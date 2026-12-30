@@ -61,7 +61,9 @@ NAMED = ("tests/test_index_developing_bar.py", "tests/test_intraday_tail_current
          "tests/test_ffseed_wm_first_manifest.py",
          # 2026-12-28 (#6647): what bars-api's store repairs may write into the worker's store, which the device packs are
          # built from. Not named test_bars_*, and no pull-request lane ran it (its own PR's server lane planned 0 files)
-         "tests/test_pack_reconcile_repairs.py")
+         "tests/test_pack_reconcile_repairs.py",
+         # 2026-12-28: which of the worker's rows of today the 20-minute merge may put in bars-api's store
+         "tests/test_merge_own_today.py")
 REQUIRED = ("tests/test_bar_contract.py", "tests/test_bars_server_include_today.py",
             "tests/test_index_developing_bar.py", "tests/test_intraday_tail_currentness.py")
 #: path -> why it is not gated. Each one is red on a clean runner (`tools/remote_tests.py`), named here so

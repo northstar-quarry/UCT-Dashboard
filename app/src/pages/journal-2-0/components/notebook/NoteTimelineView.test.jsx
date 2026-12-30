@@ -10,6 +10,7 @@ vi.mock('../../hooks/useJ2NoteFolders', () => ({
 }))
 
 import NoteTimelineView from './NoteTimelineView'
+import { choicesOf, choose, chosen } from '../../tabs/__tests__/menuDoors'
 
 const REVIEW = { id: 'builtin:review_date', type: 'date', name: 'Review date', source: 'user_set' }
 const NOTES = [
@@ -41,47 +42,44 @@ describe('the timeline', () => {
 
   it('placing by a date property shows the undated as Unscheduled, never drops them', () => {
     renderIt()
-    fireEvent.change(screen.getByRole('combobox', { name: 'Place by' }), { target: { value: 'builtin:review_date' } })
+    expect(choicesOf('Place notes by')).toEqual(['Last updated', 'Created', 'Review date'])
+    choose('Place notes by', 'Review date')
     const unscheduled = screen.getByRole('region', { name: 'Unscheduled' })
-    expect(within(unscheduled).getByText('Unscheduled (1)')).toBeInTheDocument()
+    expect(within(unscheduled).getByRole('heading')).toHaveTextContent(/^Unscheduled\s?1$/)
     expect(within(unscheduled).getByRole('button', { name: 'Loose idea' })).toBeInTheDocument()
     expect(onSettingsChange).toHaveBeenLastCalledWith({ timeBy: 'builtin:review_date', zoom: 'month', groupBy: 'folder' })
   })
 
   it('zooms, moves, and says how many notes sit outside the window', () => {
     renderIt()
-    fireEvent.click(screen.getByRole('button', { name: 'Week' }))
+    expect(choicesOf('Zoom')).toEqual(['Week', 'Month', 'Quarter'])
+    choose('Zoom', 'Week')
     expect(screen.getByText('Week of Sep 21')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Next week' }))
     expect(screen.getByText('Week of Sep 28')).toBeInTheDocument()
-    expect(screen.getByText('Nothing placed in this week.')).toBeInTheDocument()
-    expect(screen.getByText('2 more notes sit outside this week.')).toBeInTheDocument()
+    expect(screen.getByText('No notes in this week.')).toBeInTheDocument()
+    expect(screen.getByText('2 more notes are outside this week.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Today' }))
     expect(screen.getByText('Week of Sep 21')).toBeInTheDocument()
   })
 
   /**
    * ⛔⛔ FX4 (wave 10, proof-walk item 2): clicking Today while `anchor`
-   * already equals today() was a dead click -- `setAnchor` bailed out on the
-   * same value, so nothing in the DOM said so. `aria-current="date"` is the
-   * attribute `tools/notebook_proof_walk.py`'s target census reads to mark a
-   * no-op click CURRENT rather than DEAD -- present exactly while the click
-   * really would be a no-op, gone the moment it would not be (right after
-   * paging away), and the button stays live either way.
+   * already equals today() was a dead click. The button is there only while it
+   * does something (the calendar's own rule, NoteViewParts.jsx).
    */
-  it('Today carries aria-current="date" only while the anchor is already today, matching the exact no-op condition', () => {
+  it('Today is there only after paging away, matching the exact no-op condition', () => {
     renderIt()
-    const todayBtn = screen.getByRole('button', { name: 'Today' })
-    expect(todayBtn).toHaveAttribute('aria-current', 'date')
+    expect(screen.queryByRole('button', { name: 'Today' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
-    expect(todayBtn).not.toHaveAttribute('aria-current')
-    fireEvent.click(todayBtn)
-    expect(todayBtn).toHaveAttribute('aria-current', 'date')
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }))
+    expect(screen.getByText('Sep 2026')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Today' })).toBeNull()
   })
 
   it('groups by tag', () => {
     renderIt()
-    fireEvent.change(screen.getByRole('combobox', { name: 'Group by' }), { target: { value: 'tag' } })
+    choose('Group notes by', 'Tag')
     expect(screen.getByRole('rowheader', { name: '#semis' })).toBeInTheDocument()
     expect(screen.getByRole('rowheader', { name: 'No tag' })).toBeInTheDocument()
   })
@@ -89,8 +87,9 @@ describe('the timeline', () => {
   it('restores a saved view’s settings, and falls back safely from settings it cannot use', () => {
     const { unmount } = renderIt({ initialSettings: { timeBy: 'builtin:review_date', zoom: 'quarter', groupBy: 'tag' } })
     expect(screen.getByText('Q3 2026')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Group by' })).toHaveValue('tag')
-    expect(screen.getByRole('combobox', { name: 'Place by' })).toHaveValue('builtin:review_date')
+    expect(chosen('Group notes by')).toBe('Tag')
+    expect(chosen('Place notes by')).toBe('Review date')
+    expect(chosen('Zoom')).toBe('Quarter')
     unmount()
     renderIt({ initialSettings: { timeBy: 'deleted-property', zoom: 'decade', groupBy: 'mood' } })
     expect(onSettingsChange).toHaveBeenLastCalledWith({ timeBy: 'updated', zoom: 'month', groupBy: 'folder' })
@@ -122,9 +121,9 @@ describe('D-9 -- the axis scrolls itself to today on open (rendered)', () => {
   it('a range change (zoom to Week) scrolls again, to the new window\'s today bucket', () => {
     renderIt()
     scrollSpy.mockClear()
-    fireEvent.click(screen.getByRole('button', { name: 'Week' }))
-    expect(scrollSpy).toHaveBeenCalled()
-    const el = scrollSpy.mock.contexts.at(-1)
+    choose('Zoom', 'Week')
+    const el = scrollSpy.mock.contexts.filter((x) => x.hasAttribute('data-bucket-key')).at(-1)
+    expect(el, 'the axis scrolled').toBeDefined()
     expect(el.getAttribute('data-bucket-key')).toBe('2026-09-24')
   })
 

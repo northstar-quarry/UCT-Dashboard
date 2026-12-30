@@ -153,6 +153,10 @@ describe('⛔ WHAT THE MEMBER IS TOLD', () => {
     vi.useRealTimers(); vi.clearAllMocks(); localStorage.clear(); delete globalThis.indexedDB
   })
 
+  // The two sentences: the queue will send the words again by itself, or it has given them up until the next change.
+  const NOT_SENT = /^Not saved yet\. Your words are kept (on this device|in this browser) and will be sent again\.$/
+  const GIVEN_UP = /^These words are only (on this device|in this browser) so far\. Change anything in the note to send them again\.$/
+
   async function renderEditor() {
     const NoteEditorPage = (await import('../../components/notebook/NoteEditorPage')).default
     render(<MemoryRouter><NoteEditorPage noteId="n1" onBack={vi.fn()} /></MemoryRouter>)
@@ -170,10 +174,10 @@ describe('⛔ WHAT THE MEMBER IS TOLD', () => {
 
     // ⛔ The words are on the screen and on the disk…
     expect(screen.getByPlaceholderText('Title')).toHaveValue('typed while offline')
-    // …and the header SAYS the server does not have them. Asserted as rendered
-    // TEXT, never as state — a status nobody can read is not a status.
-    await waitFor(() => expect(screen.getByText(/waiting to sync/i)).toBeInTheDocument())
-    expect(screen.getByText(/Saved (on this device|in this browser)/i)).toBeInTheDocument()
+    // …and the line under the top row SAYS the server does not have them. Asserted as
+    // rendered TEXT, never as state — a status nobody can read is not a status.
+    await waitFor(() => expect(screen.getByText(NOT_SENT)).toBeInTheDocument())
+    expect(document.querySelector('[data-save-indicator]')).toHaveTextContent(/^$/) // and nothing says "Saved" beside it
   })
 
   it('⭐⭐ THE OPEN NOTE says so when ITS OWN queued write was refused', async () => {
@@ -199,8 +203,8 @@ describe('⛔ WHAT THE MEMBER IS TOLD', () => {
     await act(async () => { vi.advanceTimersByTime(1200); await settleIdb(8) })
 
     // Rendered TEXT, and it names the action rather than only the state.
-    await waitFor(() => expect(screen.getByText(/edit it again to sync/i)).toBeInTheDocument())
-    expect(screen.getByText(/Saved (on this device|in this browser)/i)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(GIVEN_UP)).toBeInTheDocument())
+    expect(document.querySelector('[data-save-indicator]')).toHaveTextContent(/^$/)
   })
 
   it('⛔ CONTROL: ANOTHER note’s block does not badge the note on screen', async () => {
@@ -217,7 +221,8 @@ describe('⛔ WHAT THE MEMBER IS TOLD', () => {
     await renderEditor()
     await act(async () => { vi.advanceTimersByTime(1200); await settleIdb(8) })
 
-    expect(screen.queryByText(/edit it again to sync/i)).toBeNull()
+    expect(screen.queryByText(GIVEN_UP)).toBeNull()
+    expect(document.querySelector('[data-save-notice]')).toHaveTextContent(/^$/)
     expect(screen.queryByText(/n2/i)).toBeNull()
   })
 })

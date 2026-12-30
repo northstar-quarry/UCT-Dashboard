@@ -1,260 +1,215 @@
 /**
- * Trader detail — full profile for a selected trader.
- * Hero header with name + badges → 12-stat grid → trade table.
- * Back button returns to the Community grid.
- *
- * Reuses StatsGrid from the user's own Trade Journal so the
- * analytics visual is identical across personal and community views.
+ * One trader of the community: the figures of the whole record, what they hold now and the closed trades. It reads the trades and
+ * the community's positions itself: the list of traders does not need them.
  */
-
-import { useMemo } from 'react'
-import StatsGrid from './StatsGrid'
-import { summaryStats, dateWord, percent, rMultiple as fmtR, holdDaysDisplay } from '../../../lib/journal-2-0'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import useJ2CommunityTrades from '../hooks/useJ2CommunityTrades'
+import useJ2CommunityPositions from '../hooks/useJ2CommunityPositions'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
-import styles from './TraderDetail.module.css'
+import UIcon from '../../../components/ui/UIcon'
+import Waiting from '../board/Waiting'
+import LoadFailed from './LoadFailed'
+import { Figure, NoFigure, Signed } from './pageParts'
+import { averageR, factorWords, heldWords, winRateWords, FACTOR_HINT } from './traderWords'
+import { plural, rText } from './analytics/partWords'
+import { BoardPartContext } from '../lib/tabHotkey'
+import { todayET } from '../lib/calendar'
+import { dateWord, money, percent, summaryStats } from '../../../lib/journal-2-0'
+import p from './pageParts.module.css'
+import s from './Traders.module.css'
 
-function resultBadge(result) {
-  const cls =
-    result === 'Win'
-      ? styles.badgeWin
-      : result === 'Loss'
-        ? styles.badgeLoss
-        : styles.badgeBe
-  return <span className={`${styles.badge} ${cls}`}>{result}</span>
-}
+const price = (n) => (n == null ? '—' : money(Number(n)))   // privacy: price
+const share = (n) => percent(n, { signed: true, dp: 2 })
+const tone = (n) => (n > 0 ? s.pos : n < 0 ? s.neg : undefined)
+const line = (...parts) => parts.filter(Boolean).join(' · ')
 
-function sideBadge(side) {
+/** Days since a position was opened, by the exchange's calendar. */
+const daysOpen = (day) => (day ? Math.max(0, Math.round((Date.parse(todayET()) - Date.parse(String(day).slice(0, 10))) / 86_400_000)) : null)
+const openShare = ({ side, entryPrice }, now) => (now == null || !Number.isFinite(now) ? null : ((now - entryPrice) / entryPrice) * (side === 'Short' ? -1 : 1))
+
+/** What the trader wrote: two lines of it, all of it on a press. */
+function Notes({ text }) {
+  const [all, setAll] = useState(false)
+  if (!text) return null
+  const long = text.length > 110
   return (
-    <span
-      className={`${styles.sideBadge} ${side === 'Long' ? styles.sideLong : styles.sideShort}`}
-    >
-      {side.toUpperCase()}
-    </span>
+    <>
+      <span className={long && !all ? s.short : undefined}>{text}</span>
+      {long && <button type="button" className={s.more} aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Less' : 'More'}</button>}
+    </>
   )
 }
 
-function Initials({ name }) {
-  const letters = (name || 'T')
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((s) => s[0]?.toUpperCase() || '')
-    .join('') || 'T'
-  return <span className={styles.initials} aria-hidden="true">{letters}</span>
-}
-
-function daysHeld(entryDate) {
-  if (!entryDate) return null
-  const entry = new Date(entryDate)
-  if (Number.isNaN(entry.getTime())) return null
-  const ms = Date.now() - entry.getTime()
-  return Math.max(0, Math.floor(ms / 86_400_000))
-}
-
-function unrealizedPct(side, entryPrice, currentPrice) {
-  if (currentPrice == null || !Number.isFinite(currentPrice)) return null
-  const raw = (currentPrice - entryPrice) / entryPrice
-  return side === 'Short' ? -raw : raw
-}
-
-export default function TraderDetail({ trader, trades, openPositions = [], onBack }) {
-  const positionSymbols = useMemo(
-    () => openPositions.map((p) => p.symbol),
-    [openPositions],
+function Positions({ list }) {
+  const { prices } = useRealtimePrices(useMemo(() => list.map((x) => x.symbol), [list]))
+  const setups = list.some((x) => x.setup)
+  const noted = list.some((x) => x.notes)
+  return (
+    <div className={s.rows}>
+      <table className={s.table} aria-label="Open positions">
+        <thead>
+          <tr>
+            <th scope="col">Symbol</th>
+            <th scope="col" data-spare="">Side</th>
+            {setups && <th scope="col" data-spare="">Setup</th>}
+            <th scope="col" data-spare="">Entry date</th>
+            <th scope="col" data-spare="" data-number="">Entry</th>
+            <th scope="col" data-spare="" data-number="">Stop</th>
+            <th scope="col" data-spare="" data-number="">Price</th>
+            <th scope="col" data-number="">P&amp;L %</th>
+            {noted && <th scope="col" data-spare="">Notes</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((x) => {
+            const even = x.raiseToBreakeven && x.breakevenStop != null
+            const now = prices[x.symbol]?.price
+            const made = openShare(x, now)
+            const held = daysOpen(x.entryDate)
+            return (
+              <tr key={x.id}>
+                <td>
+                  <span className={s.symbol}>{x.symbol}</span>
+                  <span className={s.under}>{line(x.side, x.setup, dateWord(x.entryDate))}</span>
+                  <span className={s.under}>Stop {/* privacy: price */ price(even ? x.breakevenStop : x.stopPrice)}{even && ', at breakeven'}</span>
+                  {x.notes && <span className={s.under}><Notes text={x.notes} /></span>}
+                </td>
+                <td data-spare="">{x.side}</td>
+                {setups && <td data-spare="">{x.setup || <span className={s.dim}>—</span>}</td>}
+                <td data-spare="">{dateWord(x.entryDate)}{held > 0 && <span className={s.beside}>{plural(held, 'day')}</span>}</td>
+                <td data-spare="" data-number="">{/* privacy: price */ price(x.entryPrice)}</td>
+                <td data-spare="" data-number="">{even && <span className={s.before}>breakeven</span>}{/* privacy: price */ price(even ? x.breakevenStop : x.stopPrice)}</td>
+                <td data-spare="" data-number="">{/* privacy: price */ price(now)}</td>
+                <td data-number="">
+                  <span className={tone(made)}>{made == null ? '—' : share(made)}</span>
+                  <span className={s.under}>{/* privacy: price */ price(x.entryPrice)} to {price(now)}</span>
+                </td>
+                {noted && <td data-spare="" className={s.notes}><Notes text={x.notes} /></td>}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
   )
-  const { prices } = useRealtimePrices(positionSymbols)
+}
 
-  // summaryStats consumes Trade shape with pnlDollar — shared trades don't
-  // have that field (stripped for privacy). Synthesize pnlDollar = 0 since
-  // it's only used for Σ in aggregate rank cards that aren't shown here
-  // (Total P&L card would render as $0, but we HIDE the $ cards below).
-  // Also: wrap with the 'pnlDollar: 0' synth so summaryStats can classify
-  // streaks via result field (which IS present).
-  const tradesForStats = useMemo(
-    () => trades.map((t) => ({ ...t, pnlDollar: 0 })),
-    [trades],
+function Closed({ list }) {
+  const setups = list.some((t) => t.setup)
+  const noted = list.some((t) => t.notes)
+  // The sign says win or loss. Only a trade inside the trader's breakeven range needs the word.
+  const said = list.some((t) => t.result === 'BE')
+  return (
+    <div className={s.rows}>
+      <table className={s.table} aria-label="Closed trades">
+        <thead>
+          <tr>
+            <th scope="col">Symbol</th>
+            <th scope="col" data-spare="">Side</th>
+            {setups && <th scope="col" data-spare="">Setup</th>}
+            <th scope="col" data-spare="">Entry date</th>
+            <th scope="col" data-spare="" data-number="">Entry</th>
+            <th scope="col" data-spare="">Exit date</th>
+            <th scope="col" data-spare="" data-number="">Exit</th>
+            <th scope="col" data-spare="" data-number="">Held</th>
+            <th scope="col" data-number="">P&amp;L %</th>
+            <th scope="col" data-spare="" data-number="">R</th>
+            {said && <th scope="col" data-spare="">Result</th>}
+            {noted && <th scope="col" data-spare="">Notes</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((t) => {
+            const even = t.result === 'BE' && 'Breakeven'
+            return (
+              <tr key={t.id}>
+                <td>
+                  <span className={s.symbol}>{t.symbol}</span>
+                  <span className={s.under}>{line(t.side, t.setup, even)}</span>
+                  <span className={s.under}>{dateWord(t.entryDate)} to {dateWord(t.exitDate)}</span>
+                  {t.notes && <span className={s.under}><Notes text={t.notes} /></span>}
+                </td>
+                <td data-spare="">{t.side}</td>
+                {setups && <td data-spare="">{t.setup || <span className={s.dim}>—</span>}</td>}
+                <td data-spare="">{dateWord(t.entryDate)}</td>
+                <td data-spare="" data-number="">{/* privacy: price */ price(t.entryPrice)}</td>
+                <td data-spare="">{dateWord(t.exitDate)}</td>
+                <td data-spare="" data-number="">{/* privacy: price */ price(t.exitPrice)}</td>
+                <td data-spare="" data-number="">{heldWords(t.holdDays)}</td>
+                <td data-number="">
+                  <span className={tone(t.pnlPercent)}>{share(t.pnlPercent)}</span>
+                  <span className={s.under}>{t.rMultiple == null ? '' : rText(t.rMultiple)}</span>
+                </td>
+                <td data-spare="" data-number="">{rText(t.rMultiple)}</td>
+                {said && <td data-spare="">{even || t.result}</td>}
+                {noted && <td data-spare="" className={s.notes}><Notes text={t.notes} /></td>}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
   )
-  const summary = useMemo(() => summaryStats(tradesForStats), [tradesForStats])
+}
+
+export default function TraderDetail({ trader, onBack }) {
+  const onBoard = useContext(BoardPartContext)
+  const trades = useJ2CommunityTrades(trader.traderId)
+  const positions = useJ2CommunityPositions()
+  const heading = useRef(null)
+  // The list is gone from under the pointer or the keyboard: the page begins at its name.
+  useEffect(() => { heading.current?.focus() }, [])
+
+  const closed = trades.trades
+  const held = useMemo(() => positions.positions.filter((x) => x.traderId === trader.traderId), [positions.positions, trader.traderId])
+  const latest = useMemo(() => summaryStats(closed.map((t) => ({ ...t, pnlDollar: 0 }))), [closed])
+  const { tradeCount: n, firstTradeDate: first, lastTradeDate: end } = trader
+  const cut = closed.length > 0 && closed.length < n
+  const waits = trades.isLoading && !closed.length
+  const unread = trades.error && !closed.length
+  const missing = waits ? 'Not loaded yet' : 'The trades did not load'
+  const [rate, count] = winRateWords(trader).split(/ (?=\()/)   // the count stands small beside the percent
 
   return (
-    <div className={styles.wrap}>
-      <div className={styles.header}>
-        <button
-          type="button"
-          className={styles.backBtn}
-          onClick={onBack}
-          aria-label="Back to traders"
-        >
-          ← Traders
-        </button>
+    <div className={s.wrap} data-board={onBoard || undefined}>
+      <button type="button" className={s.back} onClick={onBack} aria-label="Back to all traders"><UIcon name="chevronLeft" size={14} gold={false} />All traders</button>
+      <div className={s.head}>
+        <h2 ref={heading} className={s.title} tabIndex={-1}>{trader.trader}</h2>
+        {trader.isMe && <span className={s.you}>You</span>}
+        <span className={s.facts}>{plural(n, 'trade')}{first === end ? ` on ${dateWord(end)}` : ` since ${dateWord(first)}, the latest on ${dateWord(end)}`}</span>
       </div>
 
-      <div className={styles.hero}>
-        <Initials name={trader.trader} />
-        <div className={styles.heroBody}>
-          <div className={styles.heroTitle}>
-            {trader.trader}
-            {trader.isMe && <span className={styles.youBadge}>You</span>}
-          </div>
-          <div className={styles.heroMeta}>
-            {trader.tradeCount} trade{trader.tradeCount === 1 ? '' : 's'}
-            {trader.firstTradeDate && <> · since {dateWord(trader.firstTradeDate)}</>}
-            {trader.lastTradeDate && <> · last {dateWord(trader.lastTradeDate)}</>}
-          </div>
+      <section className={s.card} aria-label="Figures">
+        <div className={p.figures}>
+          <Figure name="Win rate">{rate}{count && <span className={s.beside}>{count}</span>}</Figure>
+          <Figure name="Average R"><Signed n={trader.avgRMultiple}>{averageR(trader)}</Signed></Figure>
+          <Figure name="Profit factor (%)" title={FACTOR_HINT}>{factorWords(trader)}</Figure>
+          <Figure name="Average hold">{heldWords(trader.avgHoldDays)}</Figure>
+          {(waits || unread || closed.length > 0) && (
+            <>
+              <Figure name="Average win">{latest.avgWinPercent == null ? <NoFigure why={closed.length ? 'No winning trade' : missing} /> : <Signed n={latest.avgWinPercent}>{share(latest.avgWinPercent)}</Signed>}</Figure>
+              <Figure name="Average loss">{latest.avgLossPercent == null ? <NoFigure why={closed.length ? 'No losing trade' : missing} /> : <Signed n={latest.avgLossPercent}>{share(latest.avgLossPercent)}</Signed>}</Figure>
+              <Figure name="Longest streaks">{closed.length ? `${plural(latest.maxConsecWins, 'win')}, ${plural(latest.maxConsecLosses, 'loss', 'losses')}` : <NoFigure why={missing} />}</Figure>
+            </>
+          )}
         </div>
-      </div>
+        {cut && <p className={s.quiet}>Average win, average loss and streaks are from the latest {plural(closed.length, 'trade')}.</p>}
+      </section>
 
-      {/* Privacy note: $ cards (Total P&L, Largest Win, Largest Loss, Avg
-          P&L/Trade) would render as $0 since shares and pnlDollar are
-          server-stripped. We hide them explicitly below via CSS; the other
-          cards (Win rate, Avg Win %, Avg Loss %, Profit Factor, Avg Hold,
-          streaks) use scale-independent pnlPercent + result + holdDays
-          fields which ARE shared. */}
-      <div className={styles.statsWrap}>
-        <StatsGrid summary={summary} />
-        <p className={styles.privacyNote}>
-          Win rate, average % return, R-multiple, and streaks reflect scale-
-          independent performance. Dollar amounts are hidden from community
-          stats by design — sharers' portfolio sizes stay private.
-        </p>
-      </div>
+      <section className={s.card}>
+        <h3 className={s.name}>Open positions{!positions.isLoading && !positions.error && <span>{held.length || 'None now'}</span>}</h3>
+        <LoadFailed what="the open positions" error={positions.error} onRetry={positions.refresh} stale={held.length > 0} />
+        {positions.isLoading && !held.length && <Waiting kind="table" />}
+        {held.length > 0 && <Positions list={held} />}
+      </section>
 
-      <div className={styles.tradesHeader}>
-        <h3 className={styles.tradesTitle}>Open positions</h3>
-        <span className={styles.tradesCount}>{openPositions.length}</span>
-      </div>
-
-      {openPositions.length === 0 ? (
-        <div className={styles.empty}>
-          No open positions.
-        </div>
-      ) : (
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th className={styles.thLeft}>Symbol</th>
-                <th className={styles.thLeft}>Side</th>
-                <th className={styles.thRight}>Entry $</th>
-                <th className={styles.thLeft}>Entry date</th>
-                <th className={styles.thRight}>Active stop</th>
-                <th className={styles.thRight}>Current $</th>
-                <th className={styles.thRight}>Unrealized %</th>
-                <th className={styles.thRight}>Days</th>
-                <th className={styles.thLeft}>Setup</th>
-                <th className={styles.thLeft}>Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {openPositions.map((p) => {
-                const activeStop =
-                  p.raiseToBreakeven && p.breakevenStop != null
-                    ? p.breakevenStop
-                    : p.stopPrice
-                const current = prices[p.symbol]?.price
-                const uPct = unrealizedPct(p.side, p.entryPrice, current)
-                const held = daysHeld(p.entryDate)
-                return (
-                  <tr key={p.id} className={styles.row}>
-                    <td className={styles.tdLeft}><strong>{p.symbol}</strong></td>
-                    <td className={styles.tdLeft}>{sideBadge(p.side)}</td>
-                    <td className={styles.tdRight}>${Number(p.entryPrice).toFixed(2)}</td>
-                    <td className={styles.tdLeft}>{dateWord(p.entryDate)}</td>
-                    <td
-                      className={`${styles.tdRight} ${p.raiseToBreakeven ? styles.beStop : ''}`}
-                      title={p.raiseToBreakeven ? 'Raised to breakeven' : ''}
-                    >
-                      ${Number(activeStop).toFixed(2)}
-                    </td>
-                    <td className={styles.tdRight}>
-                      {current != null
-                        ? `$${/* privacy: price */ Number(current).toFixed(2)}`
-                        : <span className={styles.dash}>—</span>}
-                    </td>
-                    <td
-                      className={`${styles.tdRight} ${
-                        uPct == null ? '' : uPct > 0 ? styles.pos : uPct < 0 ? styles.neg : ''
-                      }`}
-                    >
-                      {uPct == null
-                        ? <span className={styles.dash}>—</span>
-                        : percent(uPct, { signed: true, dp: 2 })}
-                    </td>
-                    <td className={styles.tdRight}>
-                      {held == null ? <span className={styles.dash}>—</span> : held}
-                    </td>
-                    <td className={styles.tdLeft}>{p.setup || <span className={styles.dash}>—</span>}</td>
-                    <td className={styles.tdLeft}>
-                      <span className={styles.notes} title={p.notes || ''}>
-                        {p.notes || <span className={styles.dash}>—</span>}
-                      </span>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className={styles.tradesHeader}>
-        <h3 className={styles.tradesTitle}>Trade history</h3>
-        <span className={styles.tradesCount}>{trades.length}</span>
-      </div>
-
-      {trades.length === 0 ? (
-        <div className={styles.empty}>
-          No shared trades yet.
-        </div>
-      ) : (
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th className={styles.thLeft}>Symbol</th>
-                <th className={styles.thLeft}>Side</th>
-                <th className={styles.thLeft}>Result</th>
-                <th className={styles.thRight}>Entry $</th>
-                <th className={styles.thLeft}>Entry date</th>
-                <th className={styles.thRight}>Exit $</th>
-                <th className={styles.thLeft}>Exit date</th>
-                <th className={styles.thRight}>P&amp;L %</th>
-                <th className={styles.thRight}>R</th>
-                <th className={styles.thRight}>Hold</th>
-                <th className={styles.thLeft}>Setup</th>
-                <th className={styles.thLeft}>Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {trades.map((t) => (
-                <tr key={t.id} className={styles.row}>
-                  <td className={styles.tdLeft}><strong>{t.symbol}</strong></td>
-                  <td className={styles.tdLeft}>{sideBadge(t.side)}</td>
-                  <td className={styles.tdLeft}>{resultBadge(t.result)}</td>
-                  <td className={styles.tdRight}>${Number(t.entryPrice).toFixed(2)}</td>
-                  <td className={styles.tdLeft}>{dateWord(t.entryDate)}</td>
-                  <td className={styles.tdRight}>${Number(t.exitPrice).toFixed(2)}</td>
-                  <td className={styles.tdLeft}>{dateWord(t.exitDate)}</td>
-                  <td
-                    className={`${styles.tdRight} ${
-                      t.pnlPercent > 0 ? styles.pos : t.pnlPercent < 0 ? styles.neg : ''
-                    }`}
-                  >
-                    {percent(t.pnlPercent, { signed: true, dp: 2 })}
-                  </td>
-                  <td className={styles.tdRight}>{fmtR(t.rMultiple)}</td>
-                  <td className={styles.tdRight}>{holdDaysDisplay(t.holdDays)}</td>
-                  <td className={styles.tdLeft}>{t.setup || <span className={styles.dash}>—</span>}</td>
-                  <td className={styles.tdLeft}>
-                    <span className={styles.notes} title={t.notes || ''}>
-                      {t.notes || <span className={styles.dash}>—</span>}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <section className={s.card}>
+        <h3 className={s.name}>Closed trades{closed.length > 0 && <span>{cut ? `latest ${closed.length} of ${n.toLocaleString('en-US')}` : closed.length}</span>}</h3>
+        <LoadFailed what="the closed trades" error={trades.error} onRetry={trades.refresh} stale={closed.length > 0} />
+        {waits && <Waiting kind="table" />}
+        {!waits && !unread && !closed.length && <p className={s.none}>No closed trades are shared now.</p>}
+        {closed.length > 0 && <Closed list={closed} />}
+      </section>
     </div>
   )
 }

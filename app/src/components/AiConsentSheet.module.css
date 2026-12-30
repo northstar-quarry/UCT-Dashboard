@@ -1,14 +1,16 @@
-.body { display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.5; color: var(--color-text, #e8e8e8); }
+/* Asked once, from wherever an AI feature is first used, so it wears the theme of the page it stands on (signature.css). */
+.body { display: flex; flex-direction: column; gap: 10px; color: var(--set-text); font-size: 13.5px; line-height: 1.5; }
 .body p { margin: 0; }
 .providers { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
-.note { color: var(--color-text-muted, #9a9a9a); font-size: 13px; }
-.note a { color: inherit; text-decoration: underline; }
-.error { color: var(--color-danger, #f87171); font-size: 13px; }
-.actions { display: flex; justify-content: flex-end; gap: 8px; }
-.primary, .secondary { min-height: 36px; padding: 0 16px; border-radius: 8px; font: inherit; font-size: 14px; cursor: pointer; }
-.primary { background: var(--color-accent, #c9a84c); color: #111; border: 0; font-weight: 600; }
-.secondary { background: transparent; color: inherit; border: 1px solid var(--color-border, #333); }
-.primary:disabled, .secondary:disabled { opacity: 0.6; cursor: default; }
+.note { color: var(--set-dim); font-size: 12.5px; }
+.note a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.error { color: var(--set-bad); font-size: 13px; }
+.actions { display: flex; justify-content: flex-end; gap: 6px; }
+.primary, .secondary { min-height: 34px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: var(--set-text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.primary { background: var(--set-soft-top); color: var(--set-bright); font-weight: 600; }
+.primary:hover:not(:disabled) { background: var(--set-soft-top-hi); }
+.secondary:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
+.primary:disabled, .secondary:disabled { color: var(--set-faint); cursor: default; }
 @media (max-width: 1024px) {
   .primary, .secondary { min-height: var(--tap-min, 44px); }
 }

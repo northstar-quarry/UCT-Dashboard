@@ -273,7 +273,9 @@ def close_position(
                 "originalStop": position["stopPrice"],
                 "setup": position["setup"],
                 "notes": normalized["notes"],
-                "pnlDollar": derived["pnl_dollar"],
+                "pnlDollar": derived["pnl_dollar"],                                       # before fees, as in _row_to_trade
+                "pnlDollarNet": round(derived["pnl_dollar"] - normalized["fees"], 2),
+                "fees": normalized["fees"],
                 "pnlPercent": derived["pnl_percent"],
                 "rMultiple": derived["r_multiple"],
                 "holdDays": derived["hold_days"],

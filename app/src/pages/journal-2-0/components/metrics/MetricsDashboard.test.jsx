@@ -1,22 +1,24 @@
-/** MetricsDashboard — cards render from the batched payload; honest gates. */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+/** "My metrics": the cards and KPIs of the one answer, what is said where a figure cannot be, and changing the choice. */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { SWRConfig } from 'swr'
 import MetricsDashboard from './MetricsDashboard'
 
-const PREFS = { j2_custom_dashboard: { cards: ['consistency', 'payoff_kelly'], kpis: [{ name: 'edge', expr: 'net_pnl / trades' }] } }
+const prefs = vi.hoisted(() => ({ value: null, loading: false, readFailed: false, setPref: null }))
 vi.mock('../../../../hooks/usePreferences', () => ({
   __esModule: true,
-  default: () => ({ prefs: { j2_custom_dashboard: JSON.stringify(PREFS.j2_custom_dashboard) }, setPref: vi.fn() }),
+  default: () => ({ prefs: { j2_custom_dashboard: prefs.value }, setPref: prefs.setPref, loading: prefs.loading, readFailed: prefs.readFailed }),
   parsePref: (raw, fallback) => {
     try { return raw ? JSON.parse(raw) : fallback } catch { return fallback }
   },
 }))
 
+const CHOSEN = { cards: ['consistency', 'payoff_kelly'], kpis: [{ name: 'edge', expr: 'net_pnl / trades' }] }
 const REGISTRY = [
   { key: 'consistency', title: 'Consistency', description: 'x', category: 'discipline' },
   { key: 'payoff_kelly', title: 'Payoff & Kelly', description: 'x', category: 'risk' },
   { key: 'risk_ratios', title: 'Sharpe / Sortino / Calmar (annualized)', description: 'x', category: 'risk' },
-  { key: 'custom', title: 'Custom KPI', description: 'x', category: 'custom', vocabulary: ['net_pnl', 'trades'] },
+  { key: 'custom', title: 'Custom KPI', description: 'x', category: 'custom', vocabulary: ['net_pnl', 'trades', 'win_rate'] },
 ]
 const METRICS = {
   metrics: {
@@ -36,40 +38,170 @@ const METRICS = {
   rSources: { stop: 5, trueR: 15, none: 0 },
 }
 
+let metrics
+let asked
 beforeEach(() => {
-  global.fetch = vi.fn((url) => Promise.resolve({
-    ok: true,
-    json: () => Promise.resolve(String(url).includes('/registry') ? REGISTRY : METRICS),
-  }))
+  metrics = METRICS
+  asked = []
+  Object.assign(prefs, { value: JSON.stringify(CHOSEN), loading: false, readFailed: false, setPref: vi.fn() })
+  globalThis.fetch = vi.fn(async (url) => {
+    asked.push(String(url))
+    if (String(url).includes('/registry')) return { ok: true, json: async () => REGISTRY }
+    return metrics ? { ok: true, json: async () => metrics } : { ok: false, status: 500, json: async () => ({}) }
+  })
 })
+afterEach(() => { document.documentElement.removeAttribute('data-privacy') })
+
+const open = (props = { apiParams: { account_id: 'a1', date_from: '2026-08-01' } }) => render(
+  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><MetricsDashboard {...props} /></SWRConfig>,
+)
+const card = (name) => screen.getByRole('heading', { name }).closest('section')
+const figures = (box) => Object.fromEntries([...box.querySelectorAll('dl > div')].map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent]))
+const press = (name) => fireEvent.click(screen.getByRole('button', { name }))
+const kept = () => prefs.setPref.mock.calls.at(-1)
+const shown = async () => { open(); await screen.findByText('75% (9 of 12)') }
 
 describe('MetricsDashboard', () => {
-  it('renders selected cards with their values + the scope note', async () => {
-    render(<MetricsDashboard apiParams={{}} />)
-    expect(await screen.findByText('Consistency')).toBeInTheDocument()
-    // 75.0% appears in BOTH cards (profitable days + win rate) — both real
-    expect(screen.getAllByText('75.0%').length).toBeGreaterThanOrEqual(2)
-    expect(screen.getByText(/20 trades in scope/)).toBeInTheDocument()
-    expect(screen.getByText(/True R feeds 15/)).toBeInTheDocument()
+  it('shows the chosen cards and KPIs from one request, with the page’s filters', async () => {
+    await shown()
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Consistency', 'Payoff and Kelly', 'My KPIs'])
+    expect(figures(card('Consistency'))).toMatchObject({ 'Days with a gain': '75% (9 of 12)', 'Best day': '+$900.00', 'Worst day': '-$300.00', 'From your best day': '40%' })
+    expect(figures(card('My KPIs'))).toEqual({ edge: '42.5' })
+    const reads = asked.filter((u) => !u.includes('/registry'))
+    expect(reads).toHaveLength(1)
+    const params = new URL(reads[0], 'http://x').searchParams
+    expect(Object.fromEntries(params)).toEqual({ account_id: 'a1', date_from: '2026-08-01', keys: 'consistency,payoff_kelly', kpi: 'edge:net_pnl / trades' })
   })
 
-  it('shows the honest Kelly gate note instead of a fabricated number', async () => {
-    render(<MetricsDashboard apiParams={{}} />)
-    expect(await screen.findByText(/Kelly needs 20 decisive trades — 8 so far/)).toBeInTheDocument()
+  it('a card has only its results: no name of a setting is in the way before Edit', async () => {
+    await shown()
+    expect(screen.queryByRole('button', { name: /^(Move|Take|Dates of|Remove|Change) / })).toBeNull()
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent)).toEqual(['About consistency', 'Add KPI', 'Edit', 'About payoff and Kelly'])
+    expect(document.body.textContent).not.toMatch(/net_pnl/)
   })
 
-  it('renders custom KPI results and the vocabulary hint', async () => {
-    render(<MetricsDashboard apiParams={{}} />)
-    expect(await screen.findByText('edge')).toBeInTheDocument()
-    expect(screen.getByText('42.5')).toBeInTheDocument()
-    expect(screen.getByText(/Variables: net_pnl · trades/)).toBeInTheDocument()
+  it('says what Kelly needs instead of a made-up number, and that a rate stands on too few', async () => {
+    await shown()
+    expect(screen.getByText('Kelly needs 20 wins and losses. You have 8.')).toBeInTheDocument()
+    const box = figures(card('Payoff and Kelly'))
+    expect(box).toMatchObject({ 'Win rate': '6 of 8', 'Average win': '+$200.00', 'Average loss': '-$100.00', Payoff: '2.00' })
+    expect(box).not.toHaveProperty('Kelly')
+    expect(within(card('Payoff and Kelly')).getByText('Too few to judge')).toBeInTheDocument()
   })
 
-  it('offers only not-yet-added cards in the picker', async () => {
-    render(<MetricsDashboard apiParams={{}} />)
-    await screen.findByText('Consistency')
-    const options = screen.getAllByRole('option').map((o) => o.textContent)
-    expect(options).toContain('Sharpe / Sortino / Calmar (annualized)')
-    expect(options).not.toContain('Consistency')
+  it('masks every amount in privacy mode, a KPI made of dollars too', async () => {
+    prefs.value = JSON.stringify({ ...CHOSEN, kpis: [{ name: 'edge', expr: 'net_pnl / trades' }, { name: 'hit rate', expr: 'win_rate * 100' }] })
+    metrics = { ...METRICS, custom: [...METRICS.custom, { name: 'hit rate', expr: 'win_rate * 100', value: 55, error: null }] }
+    await shown()
+    for (const words of ['+$900.00', '-$300.00', '$210.50', '+$200.00', '-$100.00', '42.5']) expect(screen.getByText(words)).toHaveAttribute('data-private')
+    for (const words of ['75% (9 of 12)', '2.00', '55']) expect(screen.getByText(words)).not.toHaveAttribute('data-private')
+  })
+
+  it('says in words why a formula does not work', async () => {
+    metrics = { ...METRICS, custom: [{ name: 'edge', expr: 'pnl / trades', value: null, error: "unknown variable 'pnl'" }] }
+    await shown()
+    expect(within(card('My KPIs')).getByText('“pnl” is not a name a formula can use.')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('unknown variable')
+  })
+
+  it('Edit: the cards can move, go, and have dates of their own; Done puts it away', async () => {
+    await shown()
+    press('Edit')
+    press('Move Payoff and Kelly up')
+    expect(kept()).toEqual(['j2_custom_dashboard', expect.objectContaining({ cards: [{ key: 'payoff_kelly', period: '' }, { key: 'consistency', period: '' }], kpis: CHOSEN.kpis })])
+    press('Take Consistency away')
+    expect(kept()[1].cards).toEqual([{ key: 'payoff_kelly', period: '' }])
+    press('Dates of Consistency: Dates of the page')
+    fireEvent.click(screen.getByRole('option', { name: 'Last 30 days' }))
+    expect(kept()[1].cards[0]).toEqual({ key: 'consistency', period: '30d' })
+    expect(screen.getByRole('button', { name: 'Move Consistency up' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Move Payoff and Kelly down' })).toBeDisabled()
+    press('Done')
+    expect(screen.queryByRole('button', { name: /^Move / })).toBeNull()
+  })
+
+  it('"Add a card" offers only what is not there yet, in the Journal’s own words', async () => {
+    await shown()
+    press('Edit')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add a card' })).toBeInTheDocument())
+    press('Add a card')
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Sharpe, Sortino and Calmar'])
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sharpe, Sortino and Calmar' }))
+    expect(kept()[1].cards.at(-1)).toEqual({ key: 'risk_ratios', period: '' })
+  })
+
+  it('a card with dates of its own asks for them, and says which', async () => {
+    prefs.value = JSON.stringify({ cards: [{ key: 'consistency', period: '90d' }], kpis: [] })
+    metrics = { ...METRICS, metrics: { 'consistency@90d': METRICS.metrics.consistency } }
+    await shown()
+    expect(new URL(asked.find((u) => u.includes('keys=')), 'http://x').searchParams.get('keys')).toBe('consistency@90d')
+    expect(within(card('Consistency')).getByText('Last 90 days')).toBeInTheDocument()
+  })
+
+  it('Add KPI: the names a formula can use go into it when pressed, and the KPI is kept', async () => {
+    await shown()
+    press('Add KPI')
+    const box = screen.getByRole('dialog', { name: 'Add a KPI' })
+    expect(within(box).getByRole('button', { name: 'Add' })).toBeDisabled()
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Name' }), { target: { value: 'P&L per trade' } })
+    fireEvent.click(await within(box).findByRole('button', { name: /^net_pnl/ }))
+    expect(within(box).getByRole('textbox', { name: 'Formula' })).toHaveValue('net_pnl')
+    fireEvent.click(within(box).getByRole('button', { name: 'Add' }))
+    expect(kept()[1].kpis).toEqual([...CHOSEN.kpis, { name: 'P&L per trade', expr: 'net_pnl', period: '' }])
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each([['a name that is taken', 'edge', 'You have a KPI with this name.'], ['a sign the server reads as something else', 'a:b', 'A name cannot hold “:” or “@”.']])('a KPI with %s cannot be kept, and the window says why', async (_, name, why) => {
+    await shown()
+    press('Add KPI')
+    const box = screen.getByRole('dialog', { name: 'Add a KPI' })
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Formula' }), { target: { value: 'trades' } })
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Name' }), { target: { value: name } })
+    expect(within(box).getByRole('alert')).toHaveTextContent(why)
+    expect(within(box).getByRole('button', { name: 'Add' })).toBeDisabled()
+    expect(prefs.setPref).not.toHaveBeenCalled()
+  })
+
+  it('removing a KPI asks first', async () => {
+    await shown()
+    press('Edit')
+    press('Remove edge')
+    expect(prefs.setPref).not.toHaveBeenCalled()
+    expect(within(screen.getByRole('dialog')).getByText('Remove “edge”?')).toBeInTheDocument()
+    press('Remove the KPI')
+    await waitFor(() => expect(kept()[1]).toEqual({ cards: [{ key: 'consistency', period: '' }, { key: 'payoff_kelly', period: '' }], kpis: [] }))
+  })
+
+  it('cannot be edited before the choice is read, nor when it could not be read: a save would replace it', async () => {
+    prefs.loading = true
+    const { unmount } = open()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading')
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(asked.some((u) => u.includes('keys='))).toBe(false)
+    unmount()
+    Object.assign(prefs, { loading: false, readFailed: true, value: null })
+    open()
+    expect(await screen.findByText("Couldn't load the cards you chose.")).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add KPI' })).toBeNull()
+  })
+
+  it('a failed read says so with Try again and shows no card of dashes', async () => {
+    metrics = null
+    open()
+    expect(await screen.findByText("Couldn't load your metrics.")).toBeInTheDocument()
+    expect(screen.queryByRole('heading')).toBeNull()
+    expect(document.body.textContent).not.toContain('500')
+    metrics = METRICS
+    press('Try again')
+    expect(await screen.findByText('75% (9 of 12)')).toBeInTheDocument()
+  })
+
+  it('no cards: one line and how to get one', async () => {
+    prefs.value = JSON.stringify({ cards: [], kpis: [] })
+    open()
+    expect(screen.getByText('No cards yet.')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Add a card' })).toBeInTheDocument()
+    expect(asked.some((u) => u.includes('keys='))).toBe(false)
   })
 })

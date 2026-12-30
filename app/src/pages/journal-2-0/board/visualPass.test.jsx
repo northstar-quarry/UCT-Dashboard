@@ -39,7 +39,7 @@ describe('a window opened from inside a card', () => {
 })
 
 describe('a widget with nothing in it', () => {
-  const EMPTY = 'No closed trades in this range. Widen the range, or log a trade.'
+  const EMPTY = 'No closed share trades in this range. Widen the range, or log a trade.'
   const card = (over = {}) => ({ payload: { view: 'number', sourceKey: 'closed_trades', empty: EMPTY, measures: [], rows: [], scope: {}, ...over } })
   it('says "log a trade" once, and that is the link', () => {
     const { container } = render(<EngineWidget card={card()} />)
@@ -59,8 +59,13 @@ describe('money on the pages under the bar', () => {
     expect(screen.queryByText('∞')).toBeNull()
   })
   it('CONTROL: wins and no losses is still an endless profit factor', () => {
-    render(<ComparisonGrid accounts={[{ id: 'a', name: 'New', color: 'teal', currentBalance: 1, totalReturn: 0.1, totalPnl: 5, tradeCount: 2, profitFactor: null, maxDrawdown: 0 }]} />)
+    render(<ComparisonGrid accounts={[{ id: 'a', name: 'New', color: 'teal', currentBalance: 1, totalReturn: 0.1, totalPnl: 5, tradeCount: 2, avgWin: 2.5, profitFactor: null, maxDrawdown: 0 }]} />)
     expect(screen.getByText('∞')).toBeInTheDocument()
+  })
+  it('an account whose only trade was closed at its entry price has no profit factor either', () => {
+    render(<ComparisonGrid accounts={[{ id: 'a', name: 'New', color: 'teal', currentBalance: 1, totalReturn: 0, totalPnl: 0, tradeCount: 1, avgWin: null, profitFactor: null, maxDrawdown: 0 }]} />)
+    expect(screen.queryByText('∞')).toBeNull()
+    expect(screen.getByRole('row', { name: /^Profit factor/ })).toHaveTextContent('Profit factor—')
   })
   it('My Playbook groups its thousands, and only a signed figure wears a colour', () => {
     expect([fmtDollar(38672.13), fmtDollar(-1959.28), fmtDollar(0)]).toEqual(['+$38,672.13', '-$1,959.28', '$0.00'])
@@ -74,13 +79,15 @@ describe('money on the pages under the bar', () => {
 
 describe('a phone shows the whole of it', () => {
   it('two fields side by side may shrink: a number field\'s own width pushed Entry price off the screen', () => {
-    const shell = css('components/ModalShell.module.css')
-    expect(rule(shell, '.grid2')).toContain('repeat(2, minmax(0, 1fr))')
-    expect(rule(shell, '.numberInputInner')).toContain('min-width: 0')
-    expect(rule(shell, '.field')).toContain('min-width: 0')
+    const form = css('components/formParts.module.css')
+    expect(rule(form, '.row, .row3')).toContain('repeat(2, minmax(0, 1fr))')
+    expect(rule(form, '.moneyInput')).toContain('min-width: 0')
+    expect(rule(form, '.field')).toContain('min-width: 0')
   })
-  it('the option legs scroll sideways without being squashed to a line', () => {
-    expect(rule(css('components/options/AddOptionStrategyModal.module.css'), '.legsWrap')).toContain('flex: none')
+  it('the legs of an option strategy stand two fields to a line, not in a table wider than the screen', () => {
+    const legs = css('components/options/optionForm.module.css')
+    expect(legs).toMatch(/max-width: 640px\) \{[\s\S]*\[data-legs='each'\], \[data-legs='custom'\]\) \{ --cols: repeat\(2, minmax\(0, 1fr\)\)/)
+    expect(rule(legs, '.cell')).toContain('min-width: 0')
   })
   it('the day page is as wide as the phone, not as its table', () => {
     expect(css('components/calendar/DayDetailPage.module.css')).toMatch(/max-width: 1024px\) \{\s*\.layout \{ grid-template-columns: minmax\(0, 1fr\)/)
@@ -96,6 +103,20 @@ describe('the printed report', () => {
   })
   it('its number columns line up on the right', () => {
     expect(rule(report, '.table .right')).toContain('text-align: right')
+  })
+})
+
+describe('a chart on a board', () => {
+  // The chart brings its own card, which may be white on a dark page: whatever the board drew under it showed as a dark
+  // line round it and dark arcs in its corners.
+  it('has nothing of the board\'s own card round it, whatever card the board gives', () => {
+    const sheet = css('board/Board.module.css')
+    const bare = rule(sheet, '.w.w[data-in-chart]')
+    for (const said of ['background: transparent', 'border-color: transparent', 'box-shadow: none']) expect(bare).toContain(said)
+    // the heaviest rule it has to win over (a card with colours of its own) weighs the same, so it stands after them all
+    const at = (sel) => { const i = sheet.indexOf(`\n${sel} {`); expect(i, sel).toBeGreaterThan(-1); return i }
+    const own = ".w[data-own-colours]:is([data-card='outlined'], [data-card='bare'], [data-card='bare']:hover)"
+    for (const sel of [own, ".w[data-card='filled']", ".w[data-card='outlined']"]) expect(at('.w.w[data-in-chart]')).toBeGreaterThan(at(sel))
   })
 })
 
@@ -145,6 +166,14 @@ describe('the trades behind a figure', () => {
     unmount()
     return items
   }
+  it('is headed by what was pressed and how many are behind it', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ rows: [{ id: 't1', symbol: 'AVGO', side: 'Long', day: '2026-12-01', net: 5, r: 1 }], more: 20 }) })))
+    render(<MemoryRouter><DrillPanel params={{ sourceKey: 'closed_trades', def: {} }} cell={{}} what="Breakout" onClose={() => {}} board detached /></MemoryRouter>)
+    const panel = screen.getByRole('dialog', { name: 'Breakout: the trades behind it' })
+    await screen.findByText('21 trades')
+    expect(panel.textContent).toMatch(/^Breakout21 trades/)
+    expect(panel.textContent).not.toContain('Behind')
+  })
   it('says the setup only where the rows differ in it, and marks the row that has one (a phone gives it a line)', async () => {
     expect(await list(['Flag', 'Base'])).toEqual([[true, true], [true, true]])
     expect(await list(['Flag', ''])).toEqual([[true, true], [false, false]])

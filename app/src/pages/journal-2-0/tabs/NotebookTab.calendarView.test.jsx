@@ -144,7 +144,7 @@ describe('NotebookTab — calendar view wiring', () => {
     renderTab()
     fireEvent.click(calBtn())
     await screen.findByTestId('note-calendar')
-    expect(offersSaveView()).toBe(true)
+    expect(await offersSaveView()).toBe(true)
 
     // ⛔ A calendar without its date property is not the view the member saved
     // -- on restore the default-picker would choose again.

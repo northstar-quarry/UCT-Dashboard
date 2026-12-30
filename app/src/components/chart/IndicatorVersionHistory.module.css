@@ -18,5 +18,5 @@
 .restore:disabled { opacity: 0.55; cursor: default; }
 .restore:focus-visible { outline: 2px solid var(--menu-accent); outline-offset: 1px; }
 .note { margin: 0; color: var(--menu-text-dim); }
-.ok { margin: 0; color: var(--color-success); }
+.ok { margin: 0; color: var(--set-good); }
 .err { margin: 0; color: var(--color-danger); }

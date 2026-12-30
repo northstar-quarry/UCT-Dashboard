@@ -193,7 +193,8 @@ def test_the_census_sees_the_voice_callers(census):
     assert ("src/hooks/useVoiceMemory.js", "/api/voice/memory/facts/{}", "none") in seen
     # the sendBeacon form (a Blob around JSON.stringify), at module scope
     beacon = [c for c in calls if c["callee"] == "sendBeacon"]
-    assert beacon and beacon[0]["body"]["always"] == ["duration_seconds", "session_id"]
+    # (it names the account since 2026-12-29: the member's Compass chat of that account gets the note of the talk)
+    assert beacon and beacon[0]["body"]["always"] == ["account_id", "duration_seconds", "session_id"]
     # a key the client only sometimes sends is reported as such, not as always sent
     prepare = next(c for c in calls if c["path"] == "/api/voice/tts/prepare")
     assert prepare["body"]["always"] == ["text"] and set(prepare["body"]["maybe"]) == {"voice", "speed"}

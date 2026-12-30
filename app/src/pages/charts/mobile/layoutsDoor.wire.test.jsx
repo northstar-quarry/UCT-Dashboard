@@ -114,7 +114,7 @@ describe('the phone shell mounts the sheet', () => {
     expect(src).toContain("import MobileLayoutsSheet from './MobileLayoutsSheet'")
     expect(src).toContain('<MobileLayoutsSheet')
     expect(src).toContain("open={sheet === 'layouts'}")
-    expect(src).toContain("onOpenLayouts={() => setSheet('layouts')}")
+    expect(src).toMatch(/onOpenLayouts=\{embedded \? undefined : \(\) => setSheet\('layouts'\)\}/)   // not in a Journal card (`embedded`): that is one chart, not a layout
     expect(src).toContain('onRestored={onLayoutRestored}')              // COV-06 phone door
   })
 })

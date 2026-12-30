@@ -34,7 +34,7 @@ export default function NoteVersionPreview({ title, subtitle, bodyJson }) {
     // version with that role and no name is an axe aria-input-field-name
     // violation. It is an article named by the version's title -- the idiom the
     // public read-only page uses (public/ReadOnlyNote.jsx, lane 8B).
-    editorProps: { attributes: { role: 'article', 'aria-label': `Earlier version: ${title || 'Untitled'}` } },
+    editorProps: { attributes: { class: 'uctProse', role: 'article', 'aria-label': `Earlier version: ${title || 'Untitled'}` } },
     // BEFORE create, not onCreate -- node views can mount ahead of onCreate,
     // and a view that misses the flag would mount a live component for one
     // tick (see SharedNotePage.jsx's identical comment).

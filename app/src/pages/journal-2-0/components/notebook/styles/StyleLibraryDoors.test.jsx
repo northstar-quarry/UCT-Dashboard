@@ -28,7 +28,8 @@ import { GALLERY_CATEGORIES } from '../../../lib/templateGallery'
 import { LIBRARY_UPDATES_KEY, TRADING_STYLES } from '../../../lib/styleLibrary'
 import { STYLES_URL } from '../../../lib/journalStyles'
 import { __resetOfferApplied } from './offerApplied'
-import { libraryError, OFFLINE_SENTENCE } from './styleErrors'
+import { friendlyError, libraryError, OFFLINE_SENTENCE, serverSentence } from './styleErrors'
+import { choose, libraryFiltered, optionsOffered, pressOption } from '../../../tabs/__tests__/menuDoors'
 
 vi.mock('../../../../../hooks/usePreferences', () => ({
   default: () => ({ prefs: {}, setPref: vi.fn(), setPrefMerged: vi.fn(), loading: false }),
@@ -42,8 +43,8 @@ import StylesManager from './StylesManager'
 import KindSection from './KindSection'
 import { SENT_SENTENCE, REVISION_SENT_SENTENCE, SHARE_NOTE, OUTLINE_GONE_SENTENCE, sharedSentence } from './ShareStyleForm'
 import {
-  STALE_SENTENCE, TAKE_OUTLINE_LABEL, OUTLINE_STAYS, NOTHING_REMOVED, UP_TO_DATE_SENTENCE, NO_COPY_SENTENCE,
-  addsBlocksLine,
+  CHANGED_SENTENCE, STALE_SENTENCE, TAKE_OUTLINE_LABEL, OUTLINE_STAYS, NOTHING_REMOVED, UP_TO_DATE_SENTENCE, NO_COPY_SENTENCE,
+  addsBlocksLine, fillsInLine,
 } from './LibraryUpdateSheet'
 
 // ── the server's answers ──
@@ -160,7 +161,19 @@ const tree = (node, entry = '/journal/notebook', cache = null) => (
   </AuthContext.Provider>
 )
 const openManager = (entry, cache) => render(tree(<StylesManager open onClose={vi.fn()} />, entry, cache))
-const memberRow = async () => (await screen.findByText(MEMBER.name, { selector: 'span' })).closest('li')
+const memberRow = async () => (await screen.findByRole('button', { name: `Edit ${MEMBER.name}` })).closest('li')
+const SHARE = 'Share to the Template library'
+/** The row a named button stands in (an adopted copy may carry a built-in template's name). */
+const rowOf = (buttonName) => within(screen.getByRole('button', { name: buttonName }).closest('li'))
+/** What a row's "…" offers; the menu is closed again. */
+const offered = (name, root) => {
+  const rows = optionsOffered(name, root)
+  fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+  return rows
+}
+const updatesHead = () => screen.queryByRole('heading', { name: 'Updates from the Template library' })
+const reviewBtn = () => screen.queryByRole('button', { name: `Review the update to ${UPDATE.styleName}` })
+const UPDATED = `Updated “${APPLIED.name}”.`
 
 describe('the recorded answers hold what these rails read (non-vacuity)', () => {
   it('the Updates row is this list\'s copy, the plan adds a block, and both 409s carry the server sentence', () => {
@@ -181,42 +194,48 @@ describe('the recorded answers hold what these rails read (non-vacuity)', () => 
 })
 
 describe('with the library switch off, none of the doors render', () => {
-  it('KindSection has no "Browse the Template library" and the manager has no Share, Community or Updates', async () => {
+  it('the manager has no Share, no library door and no updates', async () => {
     flags({ library: false })
-    render(tree(<KindSection onCreate={vi.fn()} />))
-    await screen.findByRole('group', { name: 'Start from a template' })
-    expect(screen.queryByRole('button', { name: /community styles/i })).toBeNull()
-
     openManager()
-    const row = await memberRow()
-    expect(within(row).getByRole('button', { name: `Edit ${MEMBER.name}` })).toBeInTheDocument()   // control: the row rendered
-    expect(screen.queryByRole('button', { name: /Share .* to the Template library/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Community$/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Updates/ })).toBeNull()
+    await memberRow()
+    expect(offered(MEMBER.name)).toContain('Duplicate')                                                    // control: the row's menu
+    expect(offered(MEMBER.name)).not.toContain(SHARE)
+    expect(screen.queryByRole('button', { name: 'Template library' })).toBeNull()
+    expect(updatesHead()).toBeNull()
     expect(called('GET', /\/template-gallery\/updates$/)).toEqual([])                                // nothing is asked
   })
 })
 
 describe('which rows and buttons the library adds (M-3, ruling P3a-T10-R3)', () => {
-  it('Updates (N) is not shown when the recorded Updates list is empty', async () => {
+  it('the updates are not shown when the recorded Updates list is empty', async () => {
     flags()
     updatesAnswer = NONE
     openManager()
     expect(await screen.findByRole('button', { name: 'Template library' })).toBeInTheDocument()          // control: library on
     await waitFor(() => expect(called('GET', /\/template-gallery\/updates$/).length).toBeGreaterThan(0))
     await act(async () => {})
-    expect(screen.queryByRole('button', { name: /^Updates/ })).toBeNull()
+    expect(updatesHead()).toBeNull()
+  })
+
+  it('an update is a row of its own, with one button to look at it', async () => {
+    flags()
+    openManager()
+    await waitFor(() => expect(reviewBtn()).toBeInTheDocument())
+    const row = reviewBtn().closest('li')
+    expect(row).toHaveTextContent(UPDATE.styleName)
+    expect(row).toHaveTextContent('Changed by its author')
+    expect(within(row).getAllByRole('button')).toEqual([reviewBtn()])
   })
 
   it('Share is offered on the member\'s own style, never on a built-in one or on a copy adopted from the library', async () => {
     flags()
     openManager()
-    expect(within(await memberRow()).getByRole('button', { name: `Share ${MEMBER.name} to the Template library` })).toBeInTheDocument()
-    const builtin = within(screen.getAllByText(BUILTIN.name, { selector: 'span' })[0].closest('li'))
-    expect(builtin.getByRole('button', { name: `Duplicate ${BUILTIN.name} to edit` })).toBeInTheDocument()   // the row is there
-    expect(builtin.queryByRole('button', { name: /to the Template library/ })).toBeNull()
-    const copyRow = within(screen.getByRole('button', { name: `Edit ${COPY.name}` }).closest('li'))
-    expect(copyRow.queryByRole('button', { name: /to the Template library/ })).toBeNull()
+    await memberRow()
+    expect(offered(MEMBER.name)).toContain(SHARE)
+    expect(offered(BUILTIN.name)).toEqual(expect.arrayContaining(['Duplicate to edit']))   // the row is there
+    expect(offered(BUILTIN.name)).not.toContain(SHARE)
+    expect(offered(COPY.name, rowOf(`Edit ${COPY.name}`))).toContain('Duplicate')
+    expect(offered(COPY.name, rowOf(`Edit ${COPY.name}`))).not.toContain(SHARE)
   })
 })
 
@@ -227,11 +246,13 @@ describe('Duplicate carries provenance (ruling P3a-T10-R6)', () => {
     routes.unshift(['POST', /^\/api\/j2\/journal-styles$/, () => { listAnswer = listWith(COPY); listAnswer.styles.push(created); return { style: created } }])
     flags()
     openManager()
-    fireEvent.click(await screen.findByRole('button', { name: `Duplicate ${COPY.name}` }))
+    await screen.findByRole('button', { name: `Edit ${COPY.name}` })
+    pressOption(COPY.name, 'Duplicate', rowOf(`Edit ${COPY.name}`))
     await waitFor(() => expect(called('POST', /^\/api\/j2\/journal-styles$/)).toHaveLength(1))
     expect(called('POST', /^\/api\/j2\/journal-styles$/)[0].body.duplicateOf).toBe(COPY.id)
-    const dupRow = within((await screen.findByRole('button', { name: `Edit ${created.name}` })).closest('li'))
-    expect(dupRow.queryByRole('button', { name: /to the Template library/ })).toBeNull()
+    await screen.findByRole('button', { name: `Edit ${created.name}` })
+    expect(offered(created.name)).toContain('Duplicate')
+    expect(offered(created.name)).not.toContain(SHARE)
   })
 })
 
@@ -248,40 +269,56 @@ describe('libraryError: what a failed library call says', () => {
     expect(libraryError(err(BAD_TS.body.detail, 400), 'FALLBACK')).toBe(BAD_TS.body.detail)
     expect(libraryError(new TypeError('Failed to fetch'), 'FALLBACK')).toBe(OFFLINE_SENTENCE)
   })
+  it('friendlyError and serverSentence never show a bare code, nor a browser\'s own words', () => {
+    for (const say of [friendlyError, serverSentence]) {
+      expect(say(err('request failed (502)', 502), 'FALLBACK')).toBe('FALLBACK')
+      expect(say(err('500', 500), 'FALLBACK')).toBe('FALLBACK')
+      expect(say(err('That name is taken.', 409), 'FALLBACK')).toBe('That name is taken.')
+      expect(say(new TypeError('Failed to fetch'), 'FALLBACK')).not.toMatch(/fetch/)
+    }
+    // A route that words EVERY refusal for members is believed at any status; everywhere else a 5xx is ours to word.
+    expect(serverSentence(err('Couldn\'t publish right now.', 503), 'FALLBACK')).toBe('Couldn\'t publish right now.')
+    expect(friendlyError(err('boom', 503), 'FALLBACK')).toBe('FALLBACK')
+  })
 })
 
-describe('the doors open the community library at Styles', () => {
-  it('KindSection brings no second door where the window has its own (loading and loaded)', async () => {
-    flags()
-    render(tree(<KindSection onCreate={vi.fn()} door={false} />))
-    expect(document.querySelector('[data-kind-section-loading]').textContent).not.toContain('Browse the Template library')
-    await screen.findByRole('group', { name: 'Start from a template' })
-    expect(screen.queryByRole('button', { name: 'Browse the Template library' })).toBeNull()
-  })
-
-  it('KindSection\'s "Browse the Template library" opens the library with Styles chosen', async () => {
+describe('the door opens the library at Templates', () => {
+  it('the note types bring no door of their own: the window they stand in has one', async () => {
     flags()
     render(tree(<KindSection onCreate={vi.fn()} />))
-    fireEvent.click(await screen.findByRole('button', { name: 'Browse the Template library' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Template library' })
-    const types = await within(dialog).findByRole('group', { name: 'Filter by type' })
-    expect(within(types).getByRole('button', { name: 'Templates' })).toHaveAttribute('aria-pressed', 'true')
-    const style = contractBody('template-gallery.list.styles').templates[0]
-    // (this fake answers the "UCT picks" read and the full list alike, so the card can appear in both)
-    expect((await within(dialog).findAllByRole('heading', { name: style.title })).length).toBeGreaterThan(0)
-    expect(calls.some((c) => c.path === '/api/j2/template-gallery' && c.search.includes('type=style'))).toBe(true)
-    // its way back says where it goes, and closes the library
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close the library' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Template library' })).toBeNull())
+    await screen.findByRole('group', { name: 'Note types' })
+    expect(screen.queryByRole('button', { name: /Template library/ })).toBeNull()
   })
 
-  it('the manager\'s Community button opens the same library', async () => {
+  it('the manager\'s "Template library" opens it with Templates chosen, and its × gives the manager back', async () => {
     flags()
     openManager()
     fireEvent.click(await screen.findByRole('button', { name: 'Template library' }))
     const dialog = await screen.findByRole('dialog', { name: 'Template library' })
-    const types = await within(dialog).findByRole('group', { name: 'Filter by type' })
-    expect(within(types).getByRole('button', { name: 'Templates' })).toHaveAttribute('aria-pressed', 'true')
+    const style = contractBody('template-gallery.list.styles').templates[0]
+    // (this fake answers the "UCT picks" read and the full list alike, so the card can appear in both)
+    expect((await within(dialog).findAllByRole('heading', { name: style.title })).length).toBeGreaterThan(0)
+    expect(libraryFiltered('Type', within(dialog))).toBe('Templates')
+    expect(calls.some((c) => c.path === '/api/j2/template-gallery' && c.search.includes('type=style'))).toBe(true)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Template library' })).toBeNull())
+    expect(screen.getByRole('dialog', { name: 'Manage templates' })).toBeInTheDocument()
+  })
+
+  // The note used to open under both windows, and nothing said it was made.
+  it('a note made from a card is the next thing on screen: the manager closes, then the note is handed over', async () => {
+    latchNotebookFlags({ notebook_journal_styles_enabled: true, notebook_template_gallery_enabled: true,
+      notebook_style_library_enabled: true, notebook_widgets_w11_enabled: true })
+    const made = { id: 'n-made', title: 'Made here' }
+    routes.unshift(['POST', /\/preview-mine$/, { slots: [], questions: [], cards: [] }], ['POST', /\/use-template$/, { note: made }])
+    const order = []
+    render(tree(<StylesManager open onClose={() => order.push('closed')} onLandNote={(note) => order.push(note.id)} onUsePlain={vi.fn()} />))
+    fireEvent.click(await screen.findByRole('button', { name: 'Template library' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Template library' })
+    const style = contractBody('template-gallery.list.styles').templates.find((t) => !t.mine)
+    fireEvent.click((await within(dialog).findAllByRole('button', { name: `Use ${style.title}` }))[0])
+    await waitFor(() => expect(order).toEqual(['closed', 'n-made']))
+    expect(called('POST', /\/use-template$/)).toHaveLength(1)
   })
 })
 
@@ -289,13 +326,14 @@ describe('Share to the Template library', () => {
   const share = async () => {
     flags()
     openManager()
-    fireEvent.click(within(await memberRow()).getByRole('button', { name: `Share ${MEMBER.name} to the Template library` }))
-    return screen.findByRole('dialog', { name: `Share ${MEMBER.name} to the Template library` })
+    await memberRow()
+    pressOption(MEMBER.name, SHARE)
+    return screen.findByRole('dialog', { name: `Share “${MEMBER.name}”` })
   }
   const fill = (dialog) => {
     fireEvent.change(within(dialog).getByLabelText(/What it's for/), { target: { value: 'How I plan a breakout.' } })
-    fireEvent.change(within(dialog).getByLabelText('Category'), { target: { value: GALLERY_CATEGORIES[1].key } })
-    fireEvent.change(within(dialog).getByLabelText(/Trading style/), { target: { value: TRADING_STYLES[0].key } })
+    choose('Category', GALLERY_CATEGORIES[1].label, within(dialog))
+    choose('Trading style', TRADING_STYLES[0].label, within(dialog))
   }
 
   it('prefills the title, says what is shared, and posts exactly {styleId, title, description, category, tradingStyle}', async () => {
@@ -304,7 +342,7 @@ describe('Share to the Template library', () => {
     expect(within(dialog).getByText(SHARE_NOTE)).toBeInTheDocument()
     expect(SHARE_NOTE).toBe('An admin reviews it before it is listed. Your own property defaults are not shared.')
     fill(dialog)
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit for review' }))
     await waitFor(() => expect(called('POST', /\/template-gallery\/styles$/)).toHaveLength(1))
     expect(called('POST', /\/template-gallery\/styles$/)[0].body).toEqual({
       styleId: MEMBER.id, title: MEMBER.name, description: 'How I plan a breakout.',
@@ -313,14 +351,14 @@ describe('Share to the Template library', () => {
     expect(await screen.findByText(SENT_SENTENCE)).toBeInTheDocument()
     expect(SENT_SENTENCE).toBe('Sent for review. It is listed once an admin approves it.')
     expect(screen.queryByText(/property defaults (was|were) left out/)).toBeNull()
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: `Share ${MEMBER.name} to the Template library` })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: `Share “${MEMBER.name}”` })).toBeNull())
   })
 
   it('says how many of the member\'s own defaults were left out when the server says 2', async () => {
     publishAnswer = { ...PUBLISHED, droppedProperties: 2 }
     const dialog = await share()
     fill(dialog)
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit for review' }))
     expect(await screen.findByText(`${SENT_SENTENCE} 2 of your own property defaults were left out.`)).toBeInTheDocument()
     expect(sharedSentence(1)).toBe(`${SENT_SENTENCE} 1 of your own property defaults was left out.`)
   })
@@ -329,7 +367,7 @@ describe('Share to the Template library', () => {
     publishAnswer = { ...PUBLISHED, template: { ...PUBLISHED.template, status: 'approved', hasRevision: true } }
     const dialog = await share()
     fill(dialog)
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit for review' }))
     expect(await screen.findByText(REVISION_SENT_SENTENCE)).toBeInTheDocument()
     expect(REVISION_SENT_SENTENCE).toMatch(/stays listed until an admin approves this update/)
     expect(screen.queryByText(SENT_SENTENCE)).toBeNull()
@@ -339,7 +377,7 @@ describe('Share to the Template library', () => {
     publishAnswer = [BAD_TS._contract.status, BAD_TS.body]
     const dialog = await share()
     fill(dialog)
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit for review' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(BAD_TS.body.detail)
     expect(screen.queryByText(SENT_SENTENCE)).toBeNull()
   })
@@ -368,23 +406,28 @@ describe('reviewing an author\'s update', () => {
   const openSheet = async () => {
     flags()
     openManager()
-    fireEvent.click(await screen.findByRole('button', { name: `Updates (${UPDATES.updates.length})` }))
     fireEvent.click(await screen.findByRole('button', { name: `Review the update to ${UPDATE.styleName}` }))
-    return screen.findByRole('dialog', { name: `Update ${COPY.name}` })
+    return screen.findByRole('dialog', { name: `Update “${COPY.name}”` })
   }
 
   it('lists the added blocks by their label, the defaults count and the promise, and updates without the outline', async () => {
     const dialog = await openSheet()
     expect(await within(dialog).findByText(addsBlocksLine(PLAN.addBlocks))).toBeInTheDocument()
     expect(addsBlocksLine(PLAN.addBlocks)).toBe(`Adds blocks: ${PLAN.addBlocks.map(blockLabel).join(', ')}`)
-    expect(within(dialog).getByText(`Adds property defaults: ${PLAN.addProperties.length}`)).toBeInTheDocument()
+    // What there is nothing of is not listed: the recorded plan fills in no property.
+    expect(PLAN.addProperties).toEqual([])
+    expect(within(dialog).queryByText(/^Fills in/)).toBeNull()
+    expect(fillsInLine(1)).toBe('Fills in 1 more property')
+    expect(fillsInLine(3)).toBe('Fills in 3 more properties')
+    expect(within(dialog).getByText(CHANGED_SENTENCE)).toBeInTheDocument()                 // no version numbers
+    expect(dialog).not.toHaveTextContent(/version/i)
     expect(within(dialog).getByText(NOTHING_REMOVED)).toBeInTheDocument()
     // the recorded plan did not change the outline: no outline choice is offered
     expect(within(dialog).queryByRole('checkbox', { name: TAKE_OUTLINE_LABEL })).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Update my copy' }))
     await waitFor(() => expect(called('POST', PLAN_URL)).toHaveLength(1))
     expect(called('POST', PLAN_URL)[0].body).toEqual(sentBody())
-    expect(await screen.findByText(`Updated ${APPLIED.name} to the author's version ${APPLIED.sourceVersion}.`)).toBeInTheDocument()
+    expect(await screen.findByText(UPDATED)).toBeInTheDocument()
   })
 
   it('I-2: after a successful update focus lands on the updated copy\'s row, never on <body>', async () => {
@@ -399,9 +442,9 @@ describe('reviewing an author\'s update', () => {
     await waitFor(() => expect(called('POST', PLAN_URL)).toHaveLength(1))
     updatesAnswer = NONE
     await act(async () => { await swrCfg.mutate(LIBRARY_UPDATES_KEY) })
-    expect(screen.queryByRole('button', { name: `Review the update to ${UPDATE.styleName}` })).toBeNull()   // opener gone
+    expect(reviewBtn()).toBeNull()                                                                          // opener gone
     await act(async () => { land(contractBody('template-gallery.updates.apply')) })
-    await screen.findByText(`Updated ${APPLIED.name} to the author's version ${APPLIED.sourceVersion}.`)
+    await screen.findByText(UPDATED)
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: `Edit ${COPY.name}` })))
     expect(document.activeElement).not.toBe(document.body)
     expect(document.activeElement.isConnected).toBe(true)
@@ -484,14 +527,26 @@ describe('reviewing an author\'s update', () => {
     expect(await within(dialog).findByText(UP_TO_DATE_SENTENCE)).toBeInTheDocument()
     expect(within(dialog).queryByRole('alert')).toBeNull()
     expect(within(dialog).queryByText(/Couldn't check/)).toBeNull()
-    expect(within(dialog).getByText('Close', { selector: 'button' })).toBeInTheDocument()
+    // Nothing is left to do here: the way out is the window's own.
+    expect(within(dialog).getAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent)).toEqual(['Close'])
+  })
+
+  it('a plan that could not be read says so in our words, and can be asked for again', async () => {
+    planAnswer = [502, { detail: 'Bad gateway' }]
+    const dialog = await openSheet()
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't check what this update would change. Nothing was changed.")
+    expect(within(dialog).queryByRole('button', { name: 'Update my copy' })).toBeNull()
+    planAnswer = { plan: PLAN }
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }))
+    expect(await within(dialog).findByText(addsBlocksLine(PLAN.addBlocks))).toBeInTheDocument()
+    expect(within(dialog).queryByRole('alert')).toBeNull()
   })
 
   it('M-6: when the copy is not in the styles list, it says why Update is unavailable', async () => {
     listAnswer = listWith(null)
     flags()
     openManager()
-    fireEvent.click(await screen.findByRole('button', { name: `Updates (${UPDATES.updates.length})` }))
     fireEvent.click(await screen.findByRole('button', { name: `Review the update to ${UPDATE.styleName}` }))
     const dialog = await screen.findByRole('dialog', { name: /^Update / })
     await within(dialog).findByText(addsBlocksLine(PLAN.addBlocks))
@@ -503,7 +558,7 @@ describe('reviewing an author\'s update', () => {
     const dialog = await openSheet()
     await within(dialog).findByText(addsBlocksLine(PLAN.addBlocks))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Not now' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: `Update ${COPY.name}` })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: `Update “${COPY.name}”` })).toBeNull())
     expect(called('POST', PLAN_URL)).toEqual([])
   })
 })
@@ -525,7 +580,7 @@ describe('the bell notice\'s deep link', () => {
   it('?styles=1&libraryUpdate=<id> opens the update sheet for that copy, then leaves the URL clean', async () => {
     flags()
     openManager(linkTo(COPY.id))
-    const dialog = await screen.findByRole('dialog', { name: `Update ${COPY.name}` })
+    const dialog = await screen.findByRole('dialog', { name: `Update “${COPY.name}”` })
     expect(await within(dialog).findByText(addsBlocksLine(PLAN.addBlocks))).toBeInTheDocument()
     await waitFor(() => expect(new URLSearchParams(lastLocation.search).get(LINK_PARAM)).toBeNull())
     expect(new URLSearchParams(lastLocation.search).get('styles')).toBe('1')     // only its own param is taken
@@ -542,21 +597,21 @@ describe('the bell notice\'s deep link', () => {
     first.unmount()
     updatesAnswer = UPDATES                                                    // an admin approved; the bell rang
     openManager(linkTo(COPY.id), cache)
-    const dialog = await screen.findByRole('dialog', { name: `Update ${COPY.name}` })
+    const dialog = await screen.findByRole('dialog', { name: `Update “${COPY.name}”` })
     expect(await within(dialog).findByText(addsBlocksLine(PLAN.addBlocks))).toBeInTheDocument()
   })
 
   it('a dismissed deep-linked sheet does not open again', async () => {
     flags()
     openManager(linkTo(COPY.id))
-    const dialog = await screen.findByRole('dialog', { name: `Update ${COPY.name}` })
+    const dialog = await screen.findByRole('dialog', { name: `Update “${COPY.name}”` })
     await within(dialog).findByText(addsBlocksLine(PLAN.addBlocks))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Not now' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: `Update ${COPY.name}` })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: `Update “${COPY.name}”` })).toBeNull())
     await act(async () => { await swrCfg.mutate((k) => typeof k === 'string') })     // everything revalidates
-    fireEvent.click(screen.getByRole('button', { name: `Updates (${UPDATES.updates.length})` }))  // and re-renders
+    expect(reviewBtn()).toBeInTheDocument()                                          // the update is still there to look at
     await act(async () => {})
-    expect(screen.queryByRole('dialog', { name: `Update ${COPY.name}` })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: `Update “${COPY.name}”` })).toBeNull()
   })
 
   it('a style id that is not this member\'s opens nothing and shows nothing broken', async () => {

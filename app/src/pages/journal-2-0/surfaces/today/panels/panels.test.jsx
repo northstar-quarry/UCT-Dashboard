@@ -1,5 +1,5 @@
 /**
- * The five Today panels (P4a Task 4): checklist for today, my rules, market regime, today's note, notices.
+ * The five Today panels (P4a Task 4): today's checklist, my rules, market regime, today's note, notices.
  *
  * Each panel is rendered with the REAL hooks it reads through (day detail, day-notes mutation, regime, notices),
  * over a stubbed `fetch`, so the tests see the requests a member's browser would make. Only the things a panel
@@ -47,7 +47,7 @@ import TodayNotePanel from './TodayNotePanel'
 import { BoardPartContext } from '../../../lib/tabHotkey'
 import NoticesPanel from './NoticesPanel'
 
-const NO_ACCOUNT_LINE = 'Pick an account to see its rules.'
+const NO_ACCOUNT_LINE = 'Pick one account to see its rules.'
 const TODAY = todayET()
 const DAY_URL = `/api/j2/calendar/day/${TODAY}`
 
@@ -140,7 +140,7 @@ describe('ChecklistTodayPanel', () => {
     ['a tick', async () => fireEvent.click(await screen.findByLabelText('Waited for confirmation'))],
     ['an add', async () => {
       fireEvent.change(await screen.findByLabelText('New item'), { target: { value: 'No trades before 9:45' } })
-      fireEvent.click(screen.getByRole('button', { name: '+ Add' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     }],
     ['a remove', async () => fireEvent.click(await screen.findByRole('button', { name: 'Remove Sized at 1R' }))],
   ])('%s sends a PUT whose body is exactly { rules }, so it cannot overwrite the narrative or attachments', async (_, change) => {
@@ -189,17 +189,17 @@ describe('ChecklistTodayPanel', () => {
     expect(calls[0].url).toBe(`${DAY_URL}?account_id=a1&basis=closed`)
   })
 
-  it('says one muted line while the day loads', async () => {
+  it('waits while the day loads, with no field to write in', async () => {
     stubFetch([[(u, m) => m === 'GET', () => new Promise(() => {})]])
     mount(<ChecklistTodayPanel account={account} accountId="a1" />)
-    expect(await screen.findByText("Loading today's checklist…")).toBeInTheDocument()
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading')
     expect(screen.queryByLabelText('New item')).not.toBeInTheDocument()
   })
 
   it('does not offer to write when the day could not be read (a write would put an empty rules list over the real one)', async () => {
     stubFetch([[(u, m) => m === 'GET', () => json({}, 500)]])
     mount(<ChecklistTodayPanel account={account} accountId="a1" />)
-    expect(await screen.findByText("Today's checklist isn't available right now.")).toBeInTheDocument()
+    expect(await screen.findByText("Couldn't load today's checklist.")).toBeInTheDocument()
     expect(screen.queryByLabelText('New item')).not.toBeInTheDocument()
     expect(calls.some((c) => c.method === 'PUT')).toBe(false)
   })
@@ -208,7 +208,7 @@ describe('ChecklistTodayPanel', () => {
     let answers = 0
     stubFetch([[(u, m) => m === 'GET' && u.startsWith(DAY_URL), () => { answers += 1; return answers === 1 ? json({}, 500) : json(DAY) }]])
     mount(<ChecklistTodayPanel account={account} accountId="a1" />)
-    expect(await screen.findByText("Today's checklist isn't available right now.")).toBeInTheDocument()
+    expect(await screen.findByText("Couldn't load today's checklist.")).toBeInTheDocument()
     const dayReads = () => calls.filter((c) => c.method === 'GET' && c.url.startsWith(DAY_URL))
     expect(dayReads()).toHaveLength(1)
 
@@ -265,6 +265,8 @@ describe('MyRulesPanel', () => {
     const props = myRulesProbe.mock.calls.at(-1)[0]
     expect(props.params).toEqual({ which: 'active' })
     expect(props.editable).toBe(false)
+    // in words: a tick box nobody can press is not drawn
+    expect(props.plain).toBe(true)
   })
 
   it('a new rule can be written here, and a failed save says so and keeps the words', async () => {
@@ -274,7 +276,10 @@ describe('MyRulesPanel', () => {
       [(u) => u.startsWith('/api/j2/accounts/a1/rules'), () => json([])],
     ])
     mount(<MyRulesPanel account={account} accountId="a1" />)
+    expect(screen.queryByLabelText('New rule')).not.toBeInTheDocument()   // the field comes when it is asked for
+    fireEvent.click(screen.getByRole('button', { name: 'Add a rule' }))
     const box = await screen.findByLabelText('New rule')
+    expect(box).toHaveFocus()
     fireEvent.change(box, { target: { value: ' Never chase ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect(await screen.findByText('The rule could not be saved. Try again in a moment.')).toBeInTheDocument()
@@ -283,6 +288,8 @@ describe('MyRulesPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     await waitFor(() => expect(box.value).toBe(''))
     expect(calls.filter((c) => c.method === 'POST').at(-1).body).toMatchObject({ label: 'Never chase', sourceType: 'manual' })
+    fireEvent.keyDown(box, { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Add a rule' })).toBeInTheDocument()
   })
 
   it('with no account selected says exactly the pick-an-account line and mounts no block', () => {
@@ -297,14 +304,19 @@ describe('RegimePanel', () => {
     stubFetch([[(u) => u === '/api/j2/regime', () => json({ regime: 'amber', score: 62, source: 'wire_data', asOf: '2026-10-17' })]])
     mount(<RegimePanel />)
     expect(await screen.findByText('Yellow')).toBeInTheDocument()
+    expect(screen.getByText(`As of Oct 17${new Date().getFullYear() === 2026 ? '' : ', 2026'}`)).toBeInTheDocument()
     expect(screen.queryByText('Market regime is not available right now.')).not.toBeInTheDocument()
   })
 
-  it('says the market regime is not available on a 500, and names no regime', async () => {
-    stubFetch([[(u) => u === '/api/j2/regime', () => json({ detail: 'boom' }, 500)]])
+  it('says that the read failed on a 500, names no regime, and asks again on a press', async () => {
+    let answer = () => json({ detail: 'boom' }, 500)
+    stubFetch([[(u) => u === '/api/j2/regime', () => answer()]])
     mount(<RegimePanel />)
-    expect(await screen.findByText('Market regime is not available right now.')).toBeInTheDocument()
+    expect(await screen.findByText("Couldn't load the market regime.")).toBeInTheDocument()
     for (const word of ['Green', 'Yellow', 'Orange', 'Red']) expect(screen.queryByText(word)).not.toBeInTheDocument()
+    answer = () => json({ regime: 'amber' })
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Yellow')).toBeInTheDocument()
   })
 
   it('says it is not available when the payload names no regime, never a guessed one', async () => {
@@ -319,10 +331,11 @@ describe('RegimePanel', () => {
     expect(await screen.findByText('Market regime is not available right now.')).toBeInTheDocument()
   })
 
-  it('says it is not available while the read is still in flight', () => {
+  it('waits while the read is still in flight: neither a regime nor that there is none', () => {
     stubFetch([[(u) => u === '/api/j2/regime', () => new Promise(() => {})]])
     mount(<RegimePanel />)
-    expect(screen.getByText('Market regime is not available right now.')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading')
+    for (const word of ['Green', 'Yellow', 'Orange', 'Red', 'Market regime is not available right now.']) expect(screen.queryByText(word)).not.toBeInTheDocument()
   })
 
   it('adds the regime\'s own reason line only when the payload carries one', async () => {
@@ -330,6 +343,19 @@ describe('RegimePanel', () => {
     mount(<RegimePanel />)
     expect(await screen.findByText('Green')).toBeInTheDocument()
     expect(screen.getByText('Breadth is broad and trending.')).toBeInTheDocument()
+  })
+})
+
+describe('the frame of a panel', () => {
+  it('is a named card on a page, and only what is in it on a board: the widget says the name', async () => {
+    stubFetch([[(u) => u === '/api/j2/regime', () => json({ regime: 'green' })]])
+    const { unmount } = mount(<RegimePanel />)
+    expect(within(screen.getByRole('region', { name: 'Market regime' })).getByText('Market regime')).toBeInTheDocument()
+    unmount()
+    const { container } = mount(<BoardPartContext.Provider value><RegimePanel /></BoardPartContext.Provider>)
+    expect(await screen.findByText('Green')).toBeInTheDocument()
+    expect(screen.queryByRole('region')).toBeNull()
+    expect(container.textContent).toBe('Green')
   })
 })
 
@@ -505,7 +531,7 @@ describe('NoticesPanel', () => {
       insights: [],
     })
     const { container } = mount(<NoticesPanel />)
-    expect(await screen.findByText(/Notices · 1/)).toBeInTheDocument()
-    expect(within(container).getByText('Tasks due')).toBeInTheDocument()
+    expect(await screen.findByText('Tasks due')).toBeInTheDocument()
+    expect(container.querySelector('[data-tour="home-notices"] summary')).toHaveTextContent(/^Notices 1$/)
   })
 })

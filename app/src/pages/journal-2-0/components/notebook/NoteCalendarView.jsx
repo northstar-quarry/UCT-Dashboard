@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useIsPhone } from '../../../../hooks/useBreakpoint'
-import UIcon from '../../../../components/ui/UIcon'
-import { TOOLBAR_ICON } from '../../lib/notebookIcons'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import { SaveFailed } from '../LoadFailed'
 import { buildMonthGrid, monthLabel, dowLabels, todayET, monthOffset } from '../../lib/calendar'
 import { useOptimisticNoteProperty } from '../../lib/useOptimisticNoteProperty'
 import BlockedBadge from './BlockedBadge'
 import { ComputedChips } from './ComputedValue'
+import { PeriodNav, Unscheduled } from './NoteViewParts'
+import v from './noteViews.module.css'
 import styles from './NoteCalendarView.module.css'
 
 /**
@@ -64,11 +66,12 @@ export function noteDateKey(note, def) {
   return `${y}-${mo}-${d}`
 }
 
-/** "Thu, Dec 24". Built from the parts, at noon UTC, so no time zone can move the day. */
-function agendaDayLabel(ymd) {
+/** "Thursday, December 24". Built from the parts, at noon UTC, so no time zone can move the day. */
+export function dayInWords(ymd) {
   const [y, m, d] = ymd.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })
 }
+const weekday = (short) => short[0] + short.slice(1).toLowerCase()
 
 /** Date properties are the only ones that can lay out a calendar. */
 export function datedDefs(propertyDefs) {
@@ -141,28 +144,12 @@ export default function NoteCalendarView({
   }, [byDate, cursor])
 
   if (!defs.length) {
-    return (
-      <div className={styles.state}>
-        A calendar lays notes out by a <b>date</b> property, and this notebook
-        has none yet. Add one — Review date is a good first calendar — and it
-        will appear here.
-      </div>
-    )
+    return <p className={v.empty}>The calendar places notes by a date property. Add one to a note, such as Review date, and it shows here.</p>
   }
 
   const go = (delta) => setCursor((c) => monthOffset(c.year, c.month, delta))
   const blocked = blockedNoteIds || new Set()
 
-  // FX4 (wave 10, proof-walk item 2): the exact no-op condition -- clicking
-  // Today sets `cursor` to today's year/month, and when it is ALREADY there
-  // that `setCursor` call is a same-value bail-out (no re-render, nothing on
-  // screen tells a member -- or the deadclick judge -- there was nowhere to
-  // go). `aria-current="date"` is the attribute `tools/notebook_proof_walk.py`
-  // reads during target census (`el.getAttribute('aria-current') &&
-  // value !== 'false'`) to mark a control CURRENT rather than DEAD on a
-  // no-op click -- present only while true, never `"false"`, so its absence
-  // elsewhere is a real absence. The button stays live either way: clicking
-  // it while `cursor` is on another month still navigates back.
   const isCurrentMonth = cursor.year === Number(today.slice(0, 4)) && cursor.month === Number(today.slice(5, 7))
 
   const drop = (ev, dateOrNull) => {
@@ -175,7 +162,7 @@ export default function NoteCalendarView({
     setProperty(note, def.id, dateOrNull)
   }
 
-  const chip = (n, extraClass = '') => {
+  const chip = (n) => {
     const isBlocked = blocked.has?.(n.id)
     return (
       <button
@@ -183,75 +170,44 @@ export default function NoteCalendarView({
         type="button"
         draggable={!isBlocked}
         onDragStart={(ev) => ev.dataTransfer.setData('text/plain', n.id)}
-        className={`${styles.chip} ${extraClass} ${isBusy(n.id) ? styles.chipBusy : ''}`}
+        className={v.chip}
+        aria-busy={isBusy(n.id) || undefined}
         title={n.title || 'Untitled'}
         onClick={() => onOpenNote && onOpenNote(n)}
       >
-        {/* ⛔⛔ THIS USED TO RENDER NOTHING VISIBLE FOR A BLOCKED NOTE — only
-            the native `title` hover attribute carried the message, which is
-            unreachable on touch (this app's touch tier is <=1024px, most of
-            mobile/tablet). `compact` (icon only) fits this chip's
-            single-line, ellipsis-truncating layout; the button's own
-            `title` above still carries the full sentence for desktop hover
-            (BlockedBadge's own `title` would be redundant/shadowed here, so
-            the chip keeps owning it, same as it already owned the plain
-            title case). Competitive audit finding UX #15, 2026-09-22. */}
-        {isBlocked && <BlockedBadge compact className={styles.chipBlockedIcon} />}
+        {/* ⛔ The mark is drawn, not left to the `title` alone: a hover does not exist on touch. */}
+        {isBlocked && <BlockedBadge compact className={styles.chipMark} />}
         {n.title || 'Untitled'}
         <ComputedChips computed={n.computed} className={styles.chipComputed} />
       </button>
     )
   }
 
+  const month = monthLabel(cursor.year, cursor.month)
   return (
-    <div className={styles.wrap}>
-      <div className={styles.toolbar}>
-        <div className={styles.nav}>
-          <button type="button" className={styles.navBtn} onClick={() => go(-1)} aria-label="Previous month">
-            <UIcon name="chevronRight" size={14} gold={false} />
-          </button>
-          <span className={styles.monthLabel}>{monthLabel(cursor.year, cursor.month)}</span>
-          <button type="button" className={styles.navBtn} onClick={() => go(1)} aria-label="Next month">
-            <UIcon name="chevronRight" size={14} gold={false} />
-          </button>
-          <button
-            type="button"
-            className={styles.todayBtn}
-            aria-current={isCurrentMonth ? 'date' : undefined}
-            onClick={() => setCursor({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) })}
-          >
-            Today
-          </button>
-        </div>
-        <span className={styles.by}>
-        <label className={styles.byLabel} htmlFor="cal-date-prop">Date</label>
-        <span className={styles.pick}>
-        <select
-          id="cal-date-prop"
-          className={styles.bySelect}
-          value={def?.id || ''}
-          onChange={(e) => setPickedId(e.target.value)}
-        >
-          {defs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-        <UIcon name="chevronDown" {...TOOLBAR_ICON} />
-        </span>
-        </span>
-        {error ? <span className={styles.error} role="status">{error}</span> : null}
-        {elsewhere > 0 ? (
-          <span className={styles.elsewhere}>
-            {elsewhere} more in other months
+    <div className={v.view}>
+      <div className={v.bar}>
+        <PeriodNav unit="month" label={month} onStep={go} away={!isCurrentMonth}
+          onToday={() => setCursor({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) })} />
+        {elsewhere > 0 && <span className={v.note}>{elsewhere} in other months</span>}
+        <span className={v.barEnd}>
+          <span className={v.by}>
+            By
+            {defs.length > 1
+              ? <ChoiceMenu ariaLabel="Place notes by" value={def?.id || ''} onChange={setPickedId}
+                  options={defs.map((d) => ({ value: d.id, label: d.name }))} />
+              : <span data-calendar-by="">{def?.name}</span>}
           </span>
-        ) : null}
+        </span>
       </div>
+      <SaveFailed message={error} />
 
       {/* On a phone the whole month fits: a day with notes shows a dot, and the notes themselves are listed by day
-          under the month. (It used to scroll sideways, which hid Friday and Saturday and needed a Tab stop of its own:
-          VIS-7. Nothing scrolls here now, so nothing needs one.) */}
-      <div className={styles.grid} role="grid" aria-label={monthLabel(cursor.year, cursor.month)}>
+          under the month. */}
+      <div className={styles.grid} role="grid" aria-label={month}>
         <div className={styles.dowRow} role="row">
           {dowLabels().map((d) => (
-            <div key={d} className={styles.dow} role="columnheader">{d}</div>
+            <div key={d} className={styles.dow} role="columnheader">{weekday(d)}</div>
           ))}
         </div>
         {weeks.map((week, wi) => (
@@ -264,7 +220,9 @@ export default function NoteCalendarView({
                 <div
                   key={cell.date}
                   role="gridcell"
-                  aria-label={phone && dayNotes.length ? `${cell.date}, ${dayNotes.length} ${dayNotes.length === 1 ? 'note' : 'notes'}` : cell.date}
+                  data-day={cell.date}
+                  aria-current={isToday ? 'date' : undefined}
+                  aria-label={phone && dayNotes.length ? `${dayInWords(cell.date)}, ${dayNotes.length} ${dayNotes.length === 1 ? 'note' : 'notes'}` : dayInWords(cell.date)}
                   className={`${styles.cell} ${isToday ? styles.cellToday : ''} ${dragOver === cell.date ? styles.cellOver : ''}`}
                   onDragOver={(ev) => { ev.preventDefault(); setDragOver(cell.date) }}
                   onDragLeave={() => setDragOver((d) => (d === cell.date ? null : d))}
@@ -282,40 +240,24 @@ export default function NoteCalendarView({
       </div>
 
       {phone && monthDays.length > 0 && (
-        <section className={styles.agenda} aria-label={`Notes in ${monthLabel(cursor.year, cursor.month)}`}>
+        <section className={styles.agenda} aria-label={`Notes in ${month}`}>
           {monthDays.map(([date, list]) => (
             <div key={date} className={styles.agendaDay}>
-              <h4 className={styles.agendaDate}>{agendaDayLabel(date)}</h4>
-              <div className={styles.agendaNotes}>{list.map((n) => chip(n))}</div>
+              <h3 className={v.looseHead}>{dayInWords(date)}</h3>
+              {list.map((n) => chip(n))}
             </div>
           ))}
         </section>
       )}
 
-      {/*
-        ⛔ ALWAYS RENDERED, NOT ONLY WHEN IT HAS CONTENT. It is the drop target
-        that CLEARS a date, so gating it on `unscheduled.length` means the only
-        way to unschedule a note is to already have an unscheduled note — the
-        control disappears exactly when you first need it. Same ruling as the
-        board's "No value" column, which is also always present. Caught by the
-        test for that drop, not by looking at the screen.
-      */}
-      <section
-          className={`${styles.unscheduled} ${dragOver === '__unsched__' ? styles.cellOver : ''}`}
-          aria-label="Unscheduled"
-          onDragOver={(ev) => { ev.preventDefault(); setDragOver('__unsched__') }}
-          onDragLeave={() => setDragOver((d) => (d === '__unsched__' ? null : d))}
-          onDrop={(ev) => drop(ev, null)}
-        >
-          <h4 className={styles.unschedHead}>
-            Unscheduled <span className={styles.count}>{unscheduled.length}</span>
-          </h4>
-          <div className={styles.unschedList}>
-            {unscheduled.length
-              ? unscheduled.map((n) => chip(n))
-              : <p className={styles.emptyUnsched}>{phone ? 'Every note has a date' : 'Drag a note here to clear its date'}</p>}
-          </div>
-        </section>
+      {/* ⛔ ALWAYS RENDERED: it is the drop target that CLEARS a date, so with it gone a note could only be unscheduled
+          while another one already was. */}
+      <Unscheduled notes={unscheduled} chip={chip}
+        empty={phone ? 'Every note has a date.' : 'Every note has a date. Drag one here to clear its date.'}
+        className={dragOver === '__unsched__' ? styles.cellOver : ''}
+        onDragOver={(ev) => { ev.preventDefault(); setDragOver('__unsched__') }}
+        onDragLeave={() => setDragOver((d) => (d === '__unsched__' ? null : d))}
+        onDrop={(ev) => drop(ev, null)} />
     </div>
   )
 }

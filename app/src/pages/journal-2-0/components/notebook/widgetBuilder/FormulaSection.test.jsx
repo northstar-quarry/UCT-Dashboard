@@ -12,6 +12,8 @@ import {
   S_FIELD_CAP, S_FORMULA_NAME, S_FORMULA_NAME_LONG, S_FORMULA_NAME_TAKEN, S_BAD_CHARACTER, catalogFields,
 } from './formulaFields'
 import { indexCatalog } from './builderCatalog'
+import { choicesOf, choose } from '../../../tabs/__tests__/menuDoors'
+import p from '../library/parts.module.css'
 
 const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 
@@ -47,9 +49,9 @@ const fieldGroups = () => screen.getAllByTestId('formula-field')
 const boxOf = (group) => within(group).getByLabelText('Formula')
 const nameOf = (group) => within(group).getByLabelText('Name')
 
-/** "Add your own field", then type its name and formula. */
+/** "Add a field", then type its name and formula. */
 async function addField(name, expr, { wait = true } = {}) {
-  fireEvent.click(screen.getByRole('button', { name: 'Add your own field' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add a field' }))
   await flush()
   const g = fieldGroups().at(-1)
   fireEvent.change(nameOf(g), { target: { value: name } })
@@ -62,13 +64,21 @@ const listbox = () => screen.queryByRole('listbox', { name: 'Suggestions' })
 const optionLabels = () => within(listbox()).getAllByRole('option').map((o) => o.getAttribute('data-label'))
 
 describe('FormulaSection', () => {
-  it('the section is collapsed by default under the measures, and absent when the catalog offers no formats', async () => {
+  it('the section stands under the measures, one line and "Add a field" until there is one', async () => {
     await openBuilder()
     const section = screen.getByRole('region', { name: 'Your own fields' })
-    expect(within(section).getByRole('button', { name: 'Add your own field' })).toBeInTheDocument()
+    const lead = 'Your own calculation, for example profit divided by shares.'
+    expect(within(section).getAllByRole('button').map((b) => b.textContent)).toEqual(['Add a field'])
+    expect(within(section).getByText(lead)).toBeInTheDocument()
     expect(screen.queryByLabelText('Formula')).toBeNull()
     const order = [...document.querySelectorAll('[data-builder-section]')].map((s) => s.getAttribute('data-builder-section'))
     expect(order.indexOf('formulas')).toBe(order.indexOf('measure') + 1)
+    // With a field the line has said its part. An empty box says what to do, in quiet words: nothing is wrong yet.
+    const g = await addField('', '', { wait: false })
+    expect(within(section).queryByText(lead)).toBeNull()
+    expect(within(g).getByText('Type a formula.')).not.toHaveClass(p.error)
+    fireEvent.change(boxOf(g), { target: { value: '[nope]' } })
+    expect(within(g).getByText("[nope] isn't a field here.")).toHaveClass(p.error)
   })
 
   it('CONTROL: a catalog without formula formats (wave 10 dark) shows no section', async () => {
@@ -91,8 +101,14 @@ describe('FormulaSection', () => {
     unmount()
     await openBuilder({ from: { defId: 'd-1' } })
     expect(boxOf(fieldGroups()[0]).value).toBe('[Risk $] / [Shares]')
-    // The format select lists the four formats.
-    expect(within(fieldGroups()[0]).getByLabelText('Format').querySelectorAll('option')).toHaveLength(4)
+    // "Format" offers the four formats, and picking one is an edit of its own.
+    const format = within(fieldGroups()[0])
+    expect(choicesOf('Format', format)).toEqual(FORMULA_CATALOG.formats.map((x) => x.label))
+    expect(FORMULA_CATALOG.formats).toHaveLength(4)
+    const [, second] = FORMULA_CATALOG.formats
+    choose('Format', second.label, format)
+    await settle()
+    expect(lastPlan().formulas[0].format).toBe(second.key)
   })
 
   it('autocomplete_fields_on_bracket_and_functions_on_letter', async () => {
@@ -186,8 +202,8 @@ describe('FormulaSection', () => {
 
   it('a clean builder with the section mounted closes on Escape at once (fix 1, I-1)', async () => {
     const { onClose } = await openBuilder()
-    expect(screen.getByRole('button', { name: 'Add your own field' })).toBeInTheDocument()
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Add your own field' }), { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Add a field' })).toBeInTheDocument()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Add a field' }), { key: 'Escape' })
     expect(screen.queryByText(KEEP_QUESTION)).toBeNull()
     expect(onClose).toHaveBeenCalledTimes(1)
   })
@@ -419,7 +435,7 @@ describe('FormulaSection', () => {
     await openBuilder()
     for (let i = 1; i <= 5; i += 1) await addField(`F${i}`, String(i), { wait: false })
     expect(fieldGroups()).toHaveLength(5)
-    const addBtn = screen.getByRole('button', { name: 'Add your own field' })
+    const addBtn = screen.getByRole('button', { name: 'Add a field' })
     expect(addBtn).toHaveAttribute('aria-disabled', 'true')
     expect(addBtn).toHaveAccessibleDescription(S_FIELD_CAP)
     expect(screen.getByText('Use up to 5 of your own fields.')).toBeInTheDocument()

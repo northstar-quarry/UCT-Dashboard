@@ -1,0 +1,26 @@
+/* The microphone beside a text field: one quiet icon button, red while it listens. */
+.box { position: relative; display: inline-flex; align-items: center; }
+.mic {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 28px; min-height: 28px; padding: 0;
+  border: 0; border-radius: 6px; background: none; color: var(--set-dim); cursor: pointer;
+}
+.mic:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
+.mic:disabled { color: var(--set-faint); cursor: default; }
+.recording, .recording:hover:not(:disabled) { background: var(--error); color: var(--on-loss); }
+.recording { animation: compass-pulse 1.2s ease-in-out infinite; }
+
+/* What went wrong, under the microphone: the sentence, then what can be done with the kept recording. */
+.failed {
+  position: absolute; top: calc(100% + 8px); left: 0; z-index: 20; box-sizing: border-box; width: 270px; max-width: calc(100vw - 24px); padding: 10px 12px;
+  border: 1px solid var(--set-outline); border-radius: 10px; background: var(--set-raised); box-shadow: var(--set-shadow);
+  color: var(--set-text); font-size: 12.5px; line-height: 1.45; white-space: normal;
+}
+.failedActions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.failedBtn { min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--set-soft); color: var(--set-text); font: inherit; font-weight: 600; cursor: pointer; }
+.failedBtn:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+
+/* A finger, not a pointer. */
+@media (max-width: 1024px) {
+  .mic { min-width: var(--tap-min); min-height: var(--tap-min); }
+  .failedBtn { min-height: var(--tap-min); }
+}

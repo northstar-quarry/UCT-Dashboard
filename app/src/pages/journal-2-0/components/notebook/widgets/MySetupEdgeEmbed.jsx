@@ -9,7 +9,7 @@ const NO_SETUPS = 'No setups with closed trades yet.'
 /**
  * Notebook widgets: My setup edge. Rendered from `attrs.params` only.
  * ⛔ A thin sample is LABELLED, never dropped: the server marks it (`thin`, under personal_edge's mute floor) and
- * the row says "Thin sample" in words beside the count.
+ * the row says "Thin sample" in words under the setup's name, so the numbers keep their columns on a phone.
  */
 export default function MySetupEdgeEmbed({ attrs, height = 260, editable = false, onUpdateParams, uid }) {
   const p = attrs?.params || {}
@@ -37,11 +37,11 @@ export default function MySetupEdgeEmbed({ attrs, height = 260, editable = false
               <tbody>
                 {rows.map((r, i) => (
                   <tr key={`${r?.setup || 'row'}-${i}`}>
-                    <td>{r?.setup || 'No setup'}</td>
                     <td>
-                      {numCell(r?.n, (v) => String(v), 'Trade count not available')}
-                      {r?.thin === true && <span className={s.side}>Thin sample</span>}
+                      {r?.setup || 'No setup'}
+                      {r?.thin === true && <span className={s.under}>Thin sample</span>}
                     </td>
+                    <td>{numCell(r?.n, (v) => String(v), 'Trade count not available')}</td>
                     <td className={toneOf(r?.expectancyR)}>
                       {numCell(r?.expectancyR, rMultiple, 'No R recorded on these trades')}
                     </td>

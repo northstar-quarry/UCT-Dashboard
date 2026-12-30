@@ -43,6 +43,7 @@ import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
 import { SHORTCODE_BODY } from '../../lib/emojiShortcode'
 import { loadEmoji, loadedEmoji } from '../../lib/emojiLoader'
 import { applyComboboxWiring } from '../../lib/comboboxWiring'
+import caretList from '../../lib/caretList'
 import { guardedCommand, sessionStillOpen } from '../../lib/suggestionSession'
 import styles from './EmojiMenu.module.css'
 
@@ -202,21 +203,9 @@ export const EmojiMenuExtension = Extension.create({
       command: emojiCommand,
       render: () => {
         let component
-        let popup
+        let list // its box beside the caret (lib/caretList.js)
         let getRect = null
         let editorDom = null
-        const position = () => {
-          if (!popup) return
-          const rect = getRect?.()
-          if (!rect) return
-          const w = popup.offsetWidth || 0
-          const h = popup.offsetHeight || 0
-          popup.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - w - 8))}px`
-          let top = rect.bottom + 6
-          if (h && top + h > window.innerHeight - 8) top = Math.max(8, rect.top - 6 - h)
-          popup.style.top = `${top}px`
-        }
-        const onViewportChange = () => position()
         const setActive = (id) => {
           applyComboboxWiring(editorDom, { menuId: EMOJI_MENU_ID, activeId: id, showing: Boolean(id) })
         }
@@ -228,21 +217,12 @@ export const EmojiMenuExtension = Extension.create({
             getRect = props.clientRect
             editorDom = props.editor?.view?.dom || null
             component = new ReactRenderer(EmojiList, { props: { ...props, onActiveChange: setActive }, editor: props.editor })
-            popup = document.createElement('div')
-            popup.className = styles.popupWrap
-            popup.style.position = 'fixed'
-            popup.style.zIndex = 9999
-            popup.appendChild(component.element)
-            document.body.appendChild(popup)
-            position()
-            requestAnimationFrame(position)
-            window.addEventListener('scroll', onViewportChange, true)
-            window.addEventListener('resize', onViewportChange)
+            list = caretList(component.element, styles.popupWrap, () => getRect?.())
           },
           onUpdate(props) {
             getRect = props.clientRect
             component?.updateProps({ ...props, onActiveChange: setActive })
-            position()
+            list?.place()
           },
           // ⛔ Escape is NOT handled here: @tiptap/suggestion v3 owns it -- it
           // exits the session (onExit below removes the popup) and keeps that
@@ -253,12 +233,10 @@ export const EmojiMenuExtension = Extension.create({
             return component?.ref?.onKeyDown?.(props) ?? false
           },
           onExit() {
-            window.removeEventListener('scroll', onViewportChange, true)
-            window.removeEventListener('resize', onViewportChange)
             setActive(null)
-            popup?.remove()
+            list?.close()
             component?.destroy()
-            popup = null
+            list = null
             component = null
           },
         }

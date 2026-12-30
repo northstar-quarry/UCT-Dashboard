@@ -79,7 +79,7 @@ export function statsModel(metrics = {}, dailyBars = []) {
     { label: 'Market cap', value: m.market_cap || DASH },
     { label: 'P/E ratio', value: num(m.pe_forward ?? m.pe_trailing) },
     { label: 'Div yield', value: num(m.div_yield_pct, '%') },
-    { label: 'Avg volume', value: fmtVolume(avgVol) },
+    { label: 'Average volume', value: fmtVolume(avgVol) },
     { label: 'High today', value: $(today?.h) },
     { label: 'Low today', value: $(today?.l) },
     { label: 'Open', value: $(today?.o) },

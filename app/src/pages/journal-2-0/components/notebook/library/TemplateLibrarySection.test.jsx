@@ -1,4 +1,4 @@
-// Task 11.16: the Template library section and the library cards' facts.
+// Task 11.16: the Template library's rows in the New note window, and the facts of an item's preview.
 //
 // A fake server answers the routes Task 11.12 will mount, in the plan's shapes (`GET /library` -> `{templates: [row]}`,
 // each row the gallery `_summary` plus `group`, `contains`, `inYourTemplates`), and records every request, so a test
@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within, cleanup, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import TemplateLibrarySection, { IN_YOURS, SECTION_TITLE } from './TemplateLibrarySection'
-import LibraryCardFacts, { FILLS_SENTENCE, containsWords, updatedWords, usedByWords } from './LibraryCardFacts'
+import LibraryCardFacts, { FILLS_SENTENCE, cardLine, containsWords, updatedWords, usedByWords } from './LibraryCardFacts'
 import { FAMILY_GROUPS, FAMILY_TEMPLATES, LIBRARY_GROUPS, familyKeeps } from '../../../lib/templateLibrary'
 import { contractBody } from '../../../__fixtures__/contract'
 import { FAMILIES } from '../../../lib/notebookTemplates'
@@ -97,34 +97,42 @@ function installServer({ library = LIB, status = 200 } = {}) {
 beforeEach(() => installServer())
 afterEach(cleanup)
 
-const card = (id) => document.querySelector(`[data-library-card="${id}"]`)
+const rowOf = (id) => document.querySelector(`[data-library-row="${id}"]`)
+const shownIds = () => [...document.querySelectorAll('[data-library-row]')].map((r) => r.getAttribute('data-library-row'))
 async function mount(props = {}) {
   render(<TemplateLibrarySection {...props} />)
   await screen.findByRole('heading', { name: SECTION_TITLE })
-  await waitFor(() => expect(document.querySelectorAll('[data-library-card]').length).toBeGreaterThan(0))
+  await waitFor(() => expect(shownIds().length).toBeGreaterThan(0))
 }
+/** An item's facts, as its preview shows them. */
+const facts = (item) => render(<LibraryCardFacts item={item} />).container.querySelector('[data-library-facts]')
 
-describe('the library card facts', () => {
-  it('card_fields_and_new_instead_of_zero', async () => {
+describe('a row, and the facts of its preview', () => {
+  it('row_says_name_and_one_line; the facts are in the preview, never a zero', async () => {
     await mount()
-    const recap = card('g-recap')
-    // A card's title is a heading under its group's h4 (fix round 1 m-3), so heading navigation reaches every template.
-    expect(within(recap).getByRole('heading', { level: 5, name: 'Daily recap' })).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { level: 5 })).toHaveLength(LIB.length)
-    expect(within(recap).getByText('Template')).toBeInTheDocument()
-    expect(within(recap).getByText('UCT')).toBeInTheDocument()
-    expect(within(recap).getByText('For: closing the trading day')).toBeInTheDocument()
-    expect(within(recap).getByText('Contains: P&L by setup, Win rate, Daily review, Mood and 2 more')).toBeInTheDocument()
-    expect(within(recap).getByText('Used by 12 traders · Updated Oct 3 · 3 found this helpful')).toBeInTheDocument()
-    expect(within(recap).getByText(FILLS_SENTENCE)).toBeInTheDocument()
-    // An unused item reads "New", and NO card anywhere shows a zero.
-    const mind = card('g-mind')
-    expect(within(mind).getByText('New · Updated Oct 3')).toBeInTheDocument()
+    const recap = rowOf('g-recap')
+    expect(recap).toHaveAccessibleName('Daily recap, from the Template library')
+    expect(recap).toHaveAccessibleDescription('closing the trading day')
+    expect(rowOf('g-night')).toHaveAccessibleDescription(`${IN_YOURS} · planning tomorrow`)
+    // The row is calm: no author, no count, no list of what is inside.
+    const all = document.querySelector('[data-template-library]').textContent
+    expect(all).not.toMatch(/Used by|Updated|Contains|helpful|UCT/)
+    cleanup()
+
+    const f = facts(LIB[0])
+    expect(within(f).getByText('closing the trading day')).toBeInTheDocument()
+    expect(within(f).getByText('Contains: P&L by setup, Win rate, Daily review, Mood and 2 more')).toBeInTheDocument()
+    expect(f.querySelector('[data-used-by]')).toHaveTextContent(/^by UCT · .* · Used by 12 traders · Updated Oct 3 · 3 found this helpful$/)
+    expect(within(f).getByText(FILLS_SENTENCE)).toBeInTheDocument()
+    cleanup()
+    // An unused item reads "New", and nothing shows a zero.
+    const mind = facts(LIB[3])
+    expect(mind.querySelector('[data-used-by]')).toHaveTextContent(/ · New · Updated Oct 3$/)
+    expect(mind.textContent).not.toMatch(/\b0\b|\(0\)/)
     // A template that holds no widget, routine or tracker has nothing of the member's to fill in.
     expect(within(mind).queryByText(FILLS_SENTENCE)).toBeNull()
-    expect(within(card('g-night')).getByText('Used by 1 trader · Updated Oct 3')).toBeInTheDocument()
-    const all = document.querySelector('[data-template-library]').textContent
-    expect(all).not.toMatch(/\b0\b|\(0\)/)
+    cleanup()
+    expect(facts(LIB[1]).querySelector('[data-used-by]')).toHaveTextContent(/Used by 1 trader · Updated Oct 3$/)
   })
 
   it('the words, one rule each (a 0, a negative, a NaN and junk are all "New"; four names, then "and n more")', () => {
@@ -140,47 +148,51 @@ describe('the library card facts', () => {
     expect(updatedWords('not a day')).toBe('')
   })
 
-  it('a credit is the server\'s own line, drawn as it came; a type chip names each listed type', () => {
+  it('a credit is the server\'s own line, drawn as it came; a card without a description says what it is and whose', () => {
     const credit = "Based on Alice Trader's Breakout checklist"
-    const { container } = render(
-      <ul>
-        <li><LibraryCardFacts item={row({ id: 'a', credit, itemType: 'widget_definition' })} /></li>
-        <li><LibraryCardFacts item={row({ id: 'b', itemType: 'routine' })} /></li>
-        <li><LibraryCardFacts item={row({ id: 'c', itemType: 'tracker' })} /></li>
-      </ul>,
-    )
-    expect(container.querySelector('[data-credit]').textContent).toBe(credit)
-    expect([...container.querySelectorAll('[data-type-chip]')].map((n) => n.textContent)).toEqual(['Widget', 'Routine', 'Tracker'])
+    expect(facts(row({ id: 'a', credit })).querySelector('[data-credit]').textContent).toBe(credit)
+    const line = (itemType) => cardLine(row({ id: 'x', itemType, author: 'Alice Trader' }))
+    expect(['widget_definition', 'routine', 'tracker', 'style', 'page_layout'].map(line)).toEqual([
+      'Widget by Alice Trader', 'Routine by Alice Trader', 'Tracker by Alice Trader', 'Template by Alice Trader',
+      'Page layout by Alice Trader'])
+    expect(cardLine(row({ id: 'x', firm: true }))).toBe('Template by UCT')
+    expect(cardLine(row({ id: 'x', description: 'planning tomorrow' }))).toBe('planning tomorrow')
   })
 
-  it('list_cards_never_call_preview_mine (a fetch spy over the list, the badge and the chips)', async () => {
+  it('list_rows_never_call_preview_mine (a fetch spy over the list)', async () => {
     await mount()
     expect(calls).toEqual([{ path: '/api/j2/template-gallery/library', method: 'GET' }])
-    expect(within(card('g-night')).getByText(IN_YOURS)).toBeInTheDocument()
-    expect(within(card('g-recap')).queryByText(IN_YOURS)).toBeNull()
-    // CONTROL: the spy does see a preview with the member's data, once a card's Preview opens the detail.
-    await userEvent.setup().click(within(card('g-recap')).getByRole('button', { name: /^Preview Daily recap/ }))
+    // CONTROL: the spy does see a preview with the member's data, once a row's Preview opens the detail.
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Preview Daily recap, from the Template library' }))
     await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/preview-mine'))).toHaveLength(1))
     expect(calls.find((c) => c.path.endsWith('/preview-mine')).path).toBe('/api/j2/template-gallery/g-recap/preview-mine')
   })
 })
 
 describe('the Template library section', () => {
-  it('groups_in_order_and_search_matches_contains', async () => {
+  it('rows_in_the_groups_order_and_search_matches_contains', async () => {
     await mount()
-    const order = [...document.querySelectorAll('[data-library-group]')].map((g) => g.getAttribute('data-library-group'))
-    expect(order).toEqual(LIBRARY_GROUPS.map((g) => g.key).filter((k) => LIB.some((r) => r.group === k)))
-    expect(order).toEqual(['night_before', 'before_open', 'after_close', 'mindset'])
-    // Each group is a row named by its label.
-    expect(screen.getByRole('list', { name: 'The night before' })).toContainElement(card('g-night'))
+    // A trader's day in order (the server's groups), whatever order the answer had; one list, no headings inside it.
+    const groups = shownIds().map((id) => LIB.find((r) => r.id === id).group)
+    expect(groups).toEqual(['night_before', 'before_open', 'after_close', 'mindset'])
+    expect(groups).toEqual(LIBRARY_GROUPS.map((g) => g.key).filter((k) => LIB.some((r) => r.group === k)))
+    expect(screen.getByRole('group', { name: SECTION_TITLE })).toContainElement(rowOf('g-night'))
+    expect(screen.getAllByRole('heading')).toHaveLength(1)
     cleanup()
 
     // A search matches what a template CONTAINS (lower-cased, as the picker hands it), not only its title.
     await mount({ query: 'gap scan' })
-    expect([...document.querySelectorAll('[data-library-card]')].map((c) => c.getAttribute('data-library-card'))).toEqual(['g-open'])
+    expect(shownIds()).toEqual(['g-open'])
     cleanup()
     await mount({ query: 'reset after' })
-    expect([...document.querySelectorAll('[data-library-card]')].map((c) => c.getAttribute('data-library-card'))).toEqual(['g-mind'])
+    expect(shownIds()).toEqual(['g-mind'])
+  })
+
+  it('a row of a group this bundle does not know is left out, never drawn nowhere in particular', async () => {
+    installServer({ library: [...LIB, row({ id: 'g-later', title: 'From a newer server', group: 'not_yet' })] })
+    await mount()
+    expect(shownIds()).not.toContain('g-later')
+    expect(shownIds()).toHaveLength(LIB.length)
   })
 
   it("FAMILY_GROUPS is one mapping: the real chips, the server's real groups, each group under exactly ONE chip", () => {
@@ -261,36 +273,32 @@ describe('the Template library section', () => {
       .toEqual(['Options trade plan', 'Trade plan (one idea)', 'Trade replay and rules check'])
   })
 
-  it("every picker chip shows the library rows it keeps, from the server's REAL /library answer (contract fixture)", async () => {
+  it("every template of the server's REAL /library answer has its row (contract fixture)", async () => {
     // I-2: the answer is the recorded contract fixture (`template-gallery.library`), so a server shape change reds a
-    // client test here. The oracle is `familyKeeps` itself (the one rule), never a restatement of it (m-5).
+    // client test here.
     const rows = contractBody('template-gallery.library').templates
     expect(rows.length).toBeGreaterThan(20)                                  // non-vacuity: the real list
     expect(rows.every((r) => typeof r.seedKey === 'string' && r.seedKey)).toBe(true)   // the server sends the key
-    for (const fam of FAMILIES) {
-      installServer({ library: rows })
-      await mount({ category: fam.key })
-      const shown = [...document.querySelectorAll('[data-library-card]')].map((c) => c.getAttribute('data-library-card')).sort()
-      const want = rows.filter((r) => familyKeeps(fam.key, r)).map((r) => r.id).sort()
-      expect(want.length, fam.key).toBeGreaterThan(0)                        // each chip keeps something
-      expect(shown, fam.key).toEqual(want)
-      cleanup()
-    }
-    installServer()
-    render(<TemplateLibrarySection category="member" />)
-    await waitFor(() => expect(calls.length).toBe(1))
-    expect(screen.queryByRole('heading', { name: SECTION_TITLE })).toBeNull()
+    installServer({ library: rows })
+    await mount()
+    expect(shownIds().sort()).toEqual(rows.map((r) => r.id).sort())
+    for (const r of rows) expect(rowOf(r.id)).toHaveAccessibleName(`${r.title}, from the Template library`)
   })
 
-  it('onMatches reports how many templates the section shows (0 with none, 0 on the "Your templates" chip)', async () => {
+  it('onMatches reports how many templates the section shows, and whether the list has answered', async () => {
     const seen = []
-    const onMatches = (n) => seen.push(n)
-    const { rerender } = render(<TemplateLibrarySection onMatches={onMatches} query="gap scan" />)
-    await waitFor(() => expect(seen.at(-1)).toBe(1))
+    const onMatches = (n, settled) => seen.push([n, settled])
+    const { rerender, unmount } = render(<TemplateLibrarySection onMatches={onMatches} query="gap scan" />)
+    expect(seen.at(-1)).toEqual([0, false])                                  // "not yet", not "none"
+    await waitFor(() => expect(seen.at(-1)).toEqual([1, true]))
     rerender(<TemplateLibrarySection onMatches={onMatches} query="" />)
-    await waitFor(() => expect(seen.at(-1)).toBe(LIB.length))
-    rerender(<TemplateLibrarySection onMatches={onMatches} query="" category="member" />)
-    await waitFor(() => expect(seen.at(-1)).toBe(0))
+    await waitFor(() => expect(seen.at(-1)).toEqual([LIB.length, true]))
+    rerender(<TemplateLibrarySection onMatches={onMatches} query="zzzz no such thing" />)
+    await waitFor(() => expect(seen.at(-1)).toEqual([0, true]))
+    rerender(<TemplateLibrarySection onMatches={onMatches} query="" />)
+    await waitFor(() => expect(seen.at(-1)[0]).toBe(LIB.length))
+    unmount()
+    expect(seen.at(-1)[0]).toBe(0)                                           // gone: it shows nothing
   })
 
   it('a search that matches nothing shows no section (the picker says "no match"); a dark route shows none', async () => {

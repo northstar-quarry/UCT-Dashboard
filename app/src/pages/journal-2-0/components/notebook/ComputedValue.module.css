@@ -4,7 +4,7 @@
 }
 
 .empty {
-  color: var(--text-muted);
+  color: var(--set-dim);
 }
 
 .stale {
@@ -12,12 +12,12 @@
 }
 
 .label {
-  color: var(--text-muted);
+  color: var(--set-dim);
 }
 
 .mark {
-  margin-left: 1px;
-  color: var(--text-muted);
+  margin-left: 2px;
+  color: var(--set-dim);
 }
 
 .chips {
@@ -27,7 +27,7 @@
 }
 
 .chip {
-  font-size: 11px;
+  font-size: var(--text-sm);
 }
 
 .srOnly {
@@ -35,7 +35,6 @@
   width: 1px;
   height: 1px;
   padding: 0;
-  margin: -1px;
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './ChartDateNav.module.css'
 import { parseDate, maskMDY } from '../../../components/chart/dateText'
+import { menusOfPage } from '../../../components/chart/menusOf'
+import useFollowButton from '../../../hooks/useFollowButton'
 import { markFieldsSaved } from '../../../lib/reloadHolds'
 
 // Time Navigator — the top-bar date box (MarketSmith-style). Sits between the
@@ -96,13 +98,14 @@ export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYe
   const W = 312
   const left = anchor ? Math.max(8, Math.min(anchor.left, window.innerWidth - W - 8)) : 40
   const top = anchor ? anchor.bottom + 4 : 60
+  const menus = menusOfPage()
 
   const inRange = (ms) => (
     (minMs == null || ms >= minMs - 86400000) && (maxMs == null || ms <= maxMs + 86400000)
   )
 
   return createPortal(
-    <div ref={ref} className={styles.pop} style={{ left, top, width: W, ...(themeVars || {}) }} role="dialog" aria-label="Go to date">
+    <div ref={ref} className={styles.pop} data-menus={menus} style={{ left, top, width: W, ...(menus ? null : themeVars) }} role="dialog" aria-label="Go to date">
       {intro && <div className={styles.popIntro}>{intro}</div>}
       <form className={styles.goRow} onSubmit={(e) => { e.preventDefault(); goTyped() }}>
         <input
@@ -243,8 +246,10 @@ export default function ChartDateNav({ paneRef, themeVars = null, nav = null, an
     return out
   }, [meta])
 
+  const place = () => setAnchor(caretRef.current.getBoundingClientRect())
+  useFollowButton(open, caretRef, place, () => { setOpen(false); onDraft?.('', null) })
   const openMenu = () => {
-    if (caretRef.current) setAnchor(caretRef.current.getBoundingClientRect())
+    if (caretRef.current) place()
     setOpen(true)
     // Fill the year list back to the true origin — load full history without moving
     // the view. The list fills in over ~1s as the deeper bars land (polled above).

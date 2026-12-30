@@ -397,6 +397,15 @@ def _stamped(row: dict, *, budget: Optional["runtime_definitions.DetectorBudget"
     scannable, refusal = _scan_verdict(row)
     out["scannable"] = scannable
     out["scan_refusal"] = dict(refusal) if refusal is not None else None
+    # ⭐⭐ (2026-12-29) a scannable PROGRAM says where its scan results are filed. A formula's handle is its tree's hash and
+    # its semantics, which the browser derives; a program's is a hash of its stored document (`scan_script.handle`), which
+    # it cannot. ⚰️ The My Scans panel asked with `compute.fn` and "Use as filter" and the overnight bell with `ast_hash`:
+    # three keys nothing is filed under, so a program's nightly results never showed.
+    if scannable:
+        from api.services.screener import scan_script
+        handle = scan_script.results_handle(row.get("definition"))
+        if handle:
+            out["scan_handle"] = handle
     return out
 
 

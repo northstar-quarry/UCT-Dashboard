@@ -22,6 +22,7 @@ import json
 import pathlib
 import sys
 import uuid
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 OUT_DIR = pathlib.Path(__file__).parent / "wave_n_mobile_out"
 PHONE = {"width": 390, "height": 844}
@@ -185,17 +186,14 @@ def main() -> int:  # noqa: C901
         page.wait_for_timeout(400)
 
         # ── §13 · THE OPEN PICKER ────────────────────────────────────────────
-        page.get_by_role("button", name="Document excerpt").first.scroll_into_view_if_needed()
-        page.get_by_role("button", name="Document excerpt").first.click()
+        doors.choice(page, "Evidence type").first.scroll_into_view_if_needed()
+        doors.choose(page, "Evidence type", "A saved passage")
         page.wait_for_timeout(500)
         # ⛔ Screenshots AFTER the probes for this state: a full-page capture
         # moves the page under mobile emulation (see PROBE_JS).
 
-        probe(F, page, page.get_by_role("button", name="Supports"), "stance: Supports")
-        probe(F, page, page.get_by_role("button", name="Opposes"), "stance: Opposes")
-        probe(F, page, page.get_by_role("button", name="Note", exact=True), "type: Note")
-        probe(F, page, page.get_by_role("button", name="Document excerpt"),
-              "type: Document excerpt")
+        probe(F, page, doors.choice(page, "Evidence type"), "what is attached")
+        probe(F, page, doors.choice(page, "Evidence stance"), "for or against")
 
         row = page.locator('li button:has-text("Your note:")')
         row_info = probe(F, page, row, "candidate row")
@@ -206,7 +204,7 @@ def main() -> int:  # noqa: C901
                     f"candidate row is {row_info['h']}px — the passage preview "
                     "cannot be readable")
 
-        caption = page.get_by_placeholder("Why this matters (optional)")
+        caption = page.get_by_label("Why this matters")
         probe(F, page, caption, "caption field")
 
         submit = page.locator("button", has_text="Add evidence").last
@@ -304,7 +302,7 @@ def main() -> int:  # noqa: C901
         page.screenshot(path=str(OUT_DIR / "m04_attached.png"), full_page=True)
 
         page.get_by_role("button", name="Add evidence").first.click()
-        page.get_by_role("button", name="Document excerpt").first.click()
+        doors.choose(page, "Evidence type", "A saved passage")
         page.wait_for_timeout(500)
         again = page.evaluate("""
         () => {
@@ -357,7 +355,7 @@ def main() -> int:  # noqa: C901
             page.screenshot(path=str(OUT_DIR / "m06_revisit_sheet.png"), full_page=True)
             sheet = page.get_by_role("dialog")
             if F.check("13", sheet.count() > 0, "the captured-source sheet did not open"):
-                probe(F, page, sheet.get_by_role("button", name="Close captured source"),
+                probe(F, page, sheet.get_by_role("button", name="Close", exact=True).first,
                       "sheet close button")
                 st = sheet.first.inner_text()
                 F.check("13", TOKEN in st and MINE in st,

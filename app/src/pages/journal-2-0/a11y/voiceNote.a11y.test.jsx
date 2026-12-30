@@ -54,7 +54,7 @@ describe('lane 11A surfaces', () => {
   axeSurface('voice-note-dialog-preview', async () => {
     render(<Providers><VoiceNoteDialog deskVideo={{ id: 7, title: 'Live Trading — Oct 1, 2026' }} onAppend={() => ({ ok: true })} onClose={() => {}} /></Providers>)
     const preview = await screen.findByRole('region', { name: 'Voice note preview' })
-    within(preview).getByText(/AI-written · Compass · Voice note summary/)
+    within(preview).getByText('Written by AI')
     within(preview).getByRole('textbox', { name: 'Title' })
     await settle()
   })

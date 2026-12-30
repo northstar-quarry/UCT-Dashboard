@@ -69,8 +69,12 @@ describe('PropertiesSection — Suggest values (wave 10, G-165)', () => {
     const [url, opts] = fetchMock.mock.calls[0]
     expect(url).toBe('/api/j2/notes/n1/writing-help/autofill')
     expect(opts.method).toBe('POST')
-    expect(within(panel).getByText('Suggested by Compass from this note · claude-sonnet-5')).toBeTruthy()
     expect(within(panel).getByText('Nothing is saved until you accept a value.')).toBeTruthy()
+    const source = within(panel).getByText('Suggested by Compass from this note.', { exact: false, selector: 'span' })
+    expect(source).toHaveTextContent('Suggested by Compass from this note. Nothing is saved until you accept a value.')
+    // Which model wrote them is there for who looks for it, not in the line.
+    expect(source.closest('[title]')).toHaveAttribute('title', 'claude-sonnet-5')
+    expect(panel).not.toHaveTextContent('claude')
     const row = panel.querySelector('[data-suggestion="builtin:thesis_status"]')
     expect(within(row).getByText('Thesis status')).toBeTruthy()
     expect(within(row).getByText('Active')).toBeTruthy()
@@ -91,6 +95,13 @@ describe('PropertiesSection — Suggest values (wave 10, G-165)', () => {
     expect(writes()).toEqual([])
   })
 
+  it("a refusal the server puts in a sentence of its own is shown as it is", async () => {
+    updateNoteSpy.mockImplementationOnce(() => Promise.reject(new Error('This note is locked. Unlock it first.')))
+    const panel = await openSuggestions()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Accept Review date: 2026-10-14' }))
+    expect(await screen.findByText('This note is locked. Unlock it first.')).toBeTruthy()
+  })
+
   it('Dismiss writes nothing, and the last one handled closes the panel', async () => {
     const panel = await openSuggestions()
     fireEvent.click(within(panel).getByRole('button', { name: 'Dismiss Thesis status' }))
@@ -99,11 +110,12 @@ describe('PropertiesSection — Suggest values (wave 10, G-165)', () => {
     expect(updateNoteSpy).not.toHaveBeenCalled()
   })
 
-  it('a save that fails keeps the suggestion on screen with the door\'s error', async () => {
+  it('a save that fails keeps the suggestion on screen, says so in plain words, and never the code behind it', async () => {
     updateNoteSpy.mockImplementationOnce(() => Promise.reject(new Error('note changed - refresh and retry')))
     const panel = await openSuggestions()
     fireEvent.click(within(panel).getByRole('button', { name: 'Accept Review date: 2026-10-14' }))
-    expect(await screen.findByText('note changed - refresh and retry')).toBeTruthy()
+    expect(await screen.findByText('That did not save. Try again.')).toBeTruthy()
+    expect(document.body).not.toHaveTextContent('refresh and retry')
     expect(panel.querySelector('[data-suggestion="builtin:review_date"]')).toBeTruthy()
   })
 
@@ -191,7 +203,8 @@ describe('writing_help_used — an accepted autofill counts itself, and nothing 
     updateNoteSpy.mockImplementationOnce(() => Promise.reject(new Error('note changed - refresh and retry')))
     const panel = await openSuggestions()
     fireEvent.click(within(panel).getByRole('button', { name: 'Accept Review date: 2026-10-14' }))
-    expect(await screen.findByText('note changed - refresh and retry')).toBeTruthy()
+    expect(await screen.findByText('That did not save. Try again.')).toBeTruthy()
+    expect(document.body).not.toHaveTextContent('refresh and retry')
     fireEvent.click(within(panel).getByRole('button', { name: 'Dismiss Thesis status' }))
     expect(telemetry()).toEqual([])
   })

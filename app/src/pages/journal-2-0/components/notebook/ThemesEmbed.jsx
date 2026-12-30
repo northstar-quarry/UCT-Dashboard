@@ -10,7 +10,7 @@ import { embedAutoCaption } from '../../lib/widgetEmbedCore'
  * record of that day's ranking. NOT the live ThemeTrackerPage (page-grade
  * renderer — the P2 disqualification).
  */
-const PERIOD_LABEL = { '1d': 'Today', '1w': '1W', '1m': '1M', '3m': '3M', '1y': '1Y', ytd: 'YTD' }
+const PERIOD_LABEL = { '1d': 'today', '1w': '1 week', '1m': '1 month', '3m': '3 months', '1y': '1 year', ytd: 'this year' }
 
 export default function ThemesEmbed({ attrs, height = 320 }) {
   const params = attrs?.params || {}
@@ -21,7 +21,7 @@ export default function ThemesEmbed({ attrs, height = 320 }) {
     // words its archived image uses for alt (embedAutoCaption).
     <div style={{ height, overflow: 'hidden' }} role="figure" aria-label={embedAutoCaption(attrs)}>
       <FrozenList
-        title={`Themes — ${period}`}
+        title={period ? `Themes, ${period}` : 'Themes'}
         subtitle={`${Array.isArray(params.rows) ? params.rows.length : 0} themes`}
         asOf={asOfText(attrs?.capturedAt)}
         rows={params.rows}

@@ -48,8 +48,8 @@ export function loadKatex() {
 // What an EMPTY formula says in an editable note. Device-neutral ("select",
 // never "click" or "tap"): a formula opens on a click, a tap, or Enter on a
 // selected one, and the words must be true for all three (wave-5 review N7).
-const EMPTY_INLINE = 'empty formula — select to edit'
-const EMPTY_BLOCK = 'Empty math block — select it to write LaTeX'
+const EMPTY_INLINE = 'empty formula: select to edit'
+const EMPTY_BLOCK = 'Empty math block. Select it to write LaTeX.'
 export const MATH_EMPTY_LABELS = Object.freeze({ inline: EMPTY_INLINE, block: EMPTY_BLOCK })
 
 /**
@@ -136,7 +136,7 @@ function mathNodeView(display) {
       input.setAttribute('spellcheck', 'false')
       input.setAttribute('autocomplete', 'off')
       input.setAttribute('autocapitalize', 'off')
-      input.placeholder = display ? 'e.g. E = mc^2 — Enter to finish, Shift+Enter for a new line' : 'e.g. x^2'
+      input.placeholder = display ? 'E = mc^2 (Enter to finish, Shift+Enter for a new line)' : 'x^2'
       let preview = null
       const sizeInput = () => {
         if (display) input.rows = Math.max(2, input.value.split('\n').length)

@@ -2,6 +2,7 @@
 // "Got it". The LAZY half (NotebookTipSlot.jsx decides when, records it, and announces it in its status line, so this
 // card's text is not a second live region).
 import { useEffect } from 'react'
+import p from './library/parts.module.css'
 import styles from './NotebookTip.module.css'
 import { TIP_COPY } from '../../lib/notebookTips'
 
@@ -11,7 +12,7 @@ export default function NotebookTip({ id, text, onDismiss, onShown }) {
   return (
     <div className={styles.tip} role="note" aria-label={TIP_COPY.label} data-notebook-tip={id}>
       <p className={styles.text}>{text}</p>
-      <button type="button" className={`btn btn-secondary btn-sm ${styles.dismiss}`} onClick={onDismiss}>
+      <button type="button" className={p.btn} onClick={onDismiss}>
         {TIP_COPY.dismiss}
       </button>
     </div>

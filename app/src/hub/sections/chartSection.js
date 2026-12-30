@@ -327,7 +327,7 @@ export function ChartHubMount({ apiRef, symbol, msg, onToast, planTrade, onClose
  *   sheet owned by the hub would have to live above the route, and this one is about the chart's
  *   own symbol.
  */
-export default function useChartHubSection({ tf, symbol, customTfs, onTf, onDraw }) {
+export default function useChartHubSection({ tf, symbol, customTfs, onTf, onDraw, guest = false }) {
   const scrubRef = useRef(null)
   const apiRef = useRef(NO_ACTIONS)
   const [planTrade, setPlanTrade] = useState(null)
@@ -394,7 +394,7 @@ export default function useChartHubSection({ tf, symbol, customTfs, onTf, onDraw
     [tf, tfs, symbol, onTf, onFlag, onNote, onPlanTrade, onDraw, onAlert, flagged],
   )
 
-  useHubMode(config)
+  useHubMode(config, { guest })
 
   return {
     hubMount: createElement(ChartHubMount, {

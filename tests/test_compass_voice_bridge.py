@@ -93,6 +93,63 @@ def test_bridge_marks_source_in_metadata():
     assert meta.get("turn_count") == 2
 
 
+def _chats(uid, *accounts):
+    return [len(list_messages(user_id=uid, account_id=a, limit=100)["messages"]) for a in accounts]
+
+
+def _second_account(uid):
+    from api.services.journal_two import accounts
+    return accounts.create_account(uid, {"name": "IRA", "color": "purple", "startingBalance": 5000})["id"]
+
+
+def test_the_note_stands_in_the_chat_of_the_account_that_was_chosen():
+    """With another account chosen, or all of them, the note went to the default account's chat: what was said vanished
+    from the one on screen when the call ended."""
+    uid = _user()
+    first, second = get_default_account_id(uid), _second_account(uid)
+    for n, chosen in enumerate([second, "_all_", first, None]):
+        sid = _new_voice_session(uid)
+        append_transcript(sid, role="user", text="hi")
+        append_transcript(sid, role="assistant", text="ready")
+        _bridge_session_to_compass_thread(sid, uid, chosen)
+        assert _chats(uid, second, "_all_", first) == [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 1, 2]][n]
+
+
+def test_an_account_of_somebody_else_or_without_compass_is_not_written_to():
+    from api.services.auth_db import get_connection
+    uid, other = _user(), _user()
+    mine, theirs, off = get_default_account_id(uid), get_default_account_id(other), _second_account(uid)
+    conn = get_connection()
+    conn.execute("UPDATE j2_accounts SET compass_enabled = 0 WHERE id = ?", (off,))
+    conn.commit()
+    conn.close()
+    for chosen in (theirs, off, "gone"):
+        sid = _new_voice_session(uid)
+        append_transcript(sid, role="user", text="hi")
+        append_transcript(sid, role="assistant", text="ready")
+        _bridge_session_to_compass_thread(sid, uid, chosen)
+    assert _chats(uid, theirs, off, "gone", mine) == [0, 0, 0, 3] and _chats(other, theirs) == [0]
+
+
+def test_what_compass_learned_in_a_call_is_offered_beside_that_chat(monkeypatch):
+    """Every one of these was refused by the table (its source "voice_session" is none the table knows), so the paid reading
+    of the call was thrown away and nobody ever saw a suggestion."""
+    from api.services import trader_profile_auto
+    from api.services.journal_two.profile_suggestions import list_pending
+    from api.routers.voice import _auto_populate_profile_background
+    monkeypatch.setattr(trader_profile_auto, "extract_suggestions_from_transcript", lambda said: ["Prefers pullbacks.", "Avoids Mondays."])
+    uid = _user()
+    first, second = get_default_account_id(uid), _second_account(uid)
+    said = lambda account: sorted(s["said"] for s in list_pending(user_id=uid, account_id=account)["suggestions"])  # noqa: E731
+    for chosen in (second, None):
+        sid = _new_voice_session(uid)
+        for n in range(4):
+            append_transcript(sid, role="assistant" if n % 2 else "user", text="words")
+        _auto_populate_profile_background(sid, uid, chosen)
+    assert said(second) == ["Avoids Mondays.", "Prefers pullbacks."] and said(first) == []
+    assert len(said("_all_")) == 2, "nothing chosen, and more than one account: the talk was about all of them"
+
+
 def test_bridge_never_raises_on_failure(monkeypatch):
     """Bridge swallows all errors — voice session end must not break."""
     uid = _user()

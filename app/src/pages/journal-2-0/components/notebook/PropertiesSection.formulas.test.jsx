@@ -7,7 +7,7 @@
  *     (Save sends the config; Escape closes and keeps focus).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SWRConfig } from 'swr'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
@@ -26,6 +26,7 @@ vi.mock('../../hooks/useJ2PropertyDefs', () => ({
 }))
 
 import PropertiesSection from './PropertiesSection'
+import { choices, choose, chosen } from '../../lib/testing/card.testkit'
 
 const NUMBERS = [
   { id: 'e1', name: 'Entry', type: 'number', source: 'user_set' },
@@ -51,7 +52,7 @@ function renderSection() {
 
 async function openNewPropertyForm(user) {
   await user.click(screen.getByRole('button', { name: 'Add property' }))
-  await user.click(screen.getByRole('button', { name: '+ New property…' }))
+  await user.click(screen.getByRole('button', { name: 'New property' }))
 }
 
 beforeEach(() => {
@@ -75,9 +76,8 @@ describe('⛔ flag OFF — nothing about the section changes', () => {
     const user = userEvent.setup()
     renderSection()
     await openNewPropertyForm(user)
-    const types = within(screen.getByRole('combobox', { name: 'Property type' }))
-      .getAllByRole('option').map((o) => o.textContent)
-    expect(types).toEqual(['Text', 'Number', 'Select', 'Multi-select', 'Date', 'Checkbox', 'URL', 'Relation'])
+    const types = choices('Property type')
+    expect(types).toEqual(['Text', 'Number', 'Choose one', 'Choose several', 'Date', 'Tick box', 'Web link', 'Links to notes'])
     expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('saved-views'))).toBe(false)
   })
 })
@@ -85,13 +85,13 @@ describe('⛔ flag OFF — nothing about the section changes', () => {
 describe('⛔ flag OFF — there is no "Add a formula"', () => {
   beforeEach(() => latchNotebookFlags({ notebook_formulas_enabled: false }))
 
-  it('the picker offers no formula door, and its first choice is still + New property…', async () => {
+  it('the picker offers no formula door, and its first choice is still New property', async () => {
     const user = userEvent.setup()
     renderSection()
     await user.click(screen.getByRole('button', { name: 'Add property' }))
     expect(screen.queryByRole('button', { name: 'Add a formula' })).toBeNull()
-    const picker = screen.getByRole('button', { name: '+ New property…' }).parentElement
-    expect(within(picker).getAllByRole('button')[0].textContent.trim()).toBe('+ New property…')
+    const picker = screen.getByRole('group', { name: 'Add property' })
+    expect(within(picker).getAllByRole('button')[0].textContent.trim()).toBe('New property')
   })
 })
 
@@ -99,19 +99,19 @@ describe('flag ON', () => {
   beforeEach(() => latchNotebookFlags({ notebook_formulas_enabled: true }))
 
   // P0.14: the member's first move toward a formula was five steps deep (Add property,
-  // + New property, the type select, scroll the list to Formula, then the editor). The
+  // New property, the type menu, scroll the list to Formula, then the editor). The
   // picker now leads with "Add a formula", which opens the same new-property flow with the
   // type already chosen, so the editor and its starters are one click from the button.
   it('"Add a formula" is the FIRST choice in Add property, and it presets the type to Formula', async () => {
     const user = userEvent.setup()
     renderSection()
     await user.click(screen.getByRole('button', { name: 'Add property' }))
-    const picker = screen.getByRole('button', { name: '+ New property…' }).parentElement
+    const picker = screen.getByRole('group', { name: 'Add property' })
     const first = within(picker).getAllByRole('button')[0]
     expect(first.textContent.trim()).toBe('Add a formula')
     await user.click(first)
-    expect(screen.getByRole('combobox', { name: 'Property type' }).value).toBe('formula')
-    // the editor (and so its starters) is showing, not just a preset select
+    expect(chosen('Property type')).toBe('Formula')
+    // the editor (and so its starters) is showing, not just a preset kind
     expect(await screen.findByRole('group', { name: 'Start from a trader formula' })).toBeInTheDocument()
   })
 
@@ -124,7 +124,7 @@ describe('flag ON', () => {
     const user = userEvent.setup()
     renderSection()
     await user.click(screen.getByRole('button', { name: 'Add property' }))
-    const picker = screen.getByRole('button', { name: '+ New property…' }).parentElement
+    const picker = screen.getByRole('group', { name: 'Add property' })
     const labels = within(picker).getAllByRole('button').map((b) => b.textContent.trim())
     expect(labels[0]).toBe('Add a formula')
     expect(labels).toContain('Entry')
@@ -135,16 +135,20 @@ describe('flag ON', () => {
     const user = userEvent.setup()
     renderSection()
     await openNewPropertyForm(user)
-    const types = within(screen.getByRole('combobox', { name: 'Property type' }))
-      .getAllByRole('option').map((o) => o.textContent)
+    const types = choices('Property type')
+    expect(types).toHaveLength(10)
     expect(types.slice(-2)).toEqual(['Formula', 'Rollup'])
+    // Their names do not say what they are, so each says it in its tooltip.
+    fireEvent.click(screen.getByRole('button', { name: 'Property type: Text' }))
+    expect(screen.getByRole('option', { name: 'Formula' })).toHaveAttribute('title', 'worked out from other numbers')
+    expect(screen.getByRole('option', { name: 'Rollup' })).toHaveAttribute('title', 'adds up linked notes or trades')
   })
 
   it('creates a formula from a starter, stored with property ids; Create waits for a valid formula', async () => {
     const user = userEvent.setup()
     renderSection()
     await openNewPropertyForm(user)
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Property type' }), 'formula')
+    choose('Property type', /^Formula/)
     const create = screen.getByRole('button', { name: 'Create' })
     expect(create.disabled).toBe(true)
     // S13: the trader formulas lead, as buttons (the editor is its own chunk, so it is awaited)
@@ -162,7 +166,7 @@ describe('flag ON', () => {
     renderSection()
     await openNewPropertyForm(user)
     await user.type(screen.getByRole('textbox', { name: 'Property name' }), 'Bad')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Property type' }), 'formula')
+    choose('Property type', /^Formula/)
     await user.click(await screen.findByRole('button', { name: 'Write your own' }))   // S13: raw syntax behind it
     await user.type(screen.getByRole('textbox', { name: 'Formula' }), '{{Entry} +')
     expect(screen.getByRole('button', { name: 'Create' }).disabled).toBe(true)
@@ -173,9 +177,9 @@ describe('flag ON', () => {
     const user = userEvent.setup()
     renderSection()
     await openNewPropertyForm(user)
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Property type' }), 'rollup')
+    choose('Property type', /^Rollup/)
     expect(screen.queryByRole('button', { name: 'Add a formula' })).toBeNull()
-    expect(screen.getByRole('combobox', { name: 'Property type' }).value).toBe('rollup')
+    expect(chosen('Property type')).toBe('Rollup')
   })
 
   it('creates a rollup: average of R across the notes this note links to', async () => {
@@ -184,10 +188,11 @@ describe('flag ON', () => {
     renderSection()
     await openNewPropertyForm(user)
     await user.type(screen.getByRole('textbox', { name: 'Property name' }), 'Avg R')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Property type' }), 'rollup')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Summarise' }), 'links_from_this')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Calculate' }), 'avg')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Of the property' }), 'r1')
+    choose('Property type', /^Rollup/)
+    await screen.findByRole('button', { name: 'Summarize: Choose…' })
+    choose('Summarize', 'Notes this note links to')
+    choose('Calculate', 'Average')
+    choose('Of the property', 'R')
     expect(screen.getByText('Average of R across notes this note links to')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(createDefSpy).toHaveBeenCalled())
@@ -199,10 +204,11 @@ describe('flag ON', () => {
     const user = userEvent.setup()
     renderSection()
     await openNewPropertyForm(user)
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Property type' }), 'rollup')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Summarise' }), 'saved_view')
-    const view = await screen.findByRole('combobox', { name: 'Saved view' })
-    await waitFor(() => expect(within(view).getAllByRole('option').map((o) => o.textContent)).toContain('Closed trades'))
+    choose('Property type', /^Rollup/)
+    await screen.findByRole('button', { name: 'Summarize: Choose…' })
+    choose('Summarize', 'Notes in a saved view')
+    await screen.findByRole('button', { name: 'Saved view: Choose…' })
+    expect(choices('Saved view')).toContain('Closed trades')
   })
 
   it('a computed row shows its value read-only, and an empty one says why (in text, not only on hover)', () => {

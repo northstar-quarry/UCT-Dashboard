@@ -80,12 +80,13 @@ describe('AI change sets in a note’s history', () => {
 })
 
 describe('the provenance label on an AI-added block', () => {
-  it('reads “Compass · AI change · <model> · <time>” and names the change set to a screen reader', () => {
+  it('reads “AI change · <date>”, the model in its tooltip, and names the change set to a screen reader', () => {
     expect(writingHelpLabel({ action: 'ai_change', model: 'claude-sonnet-5', insertedAt: '' }))
-      .toBe('Compass · AI change · claude-sonnet-5')
+      .toBe('AI change')
+    expect(writingHelpLabel({ action: 'ai_change', insertedAt: '2026-09-22T15:00:00Z' })).toBe('AI change · Sep 22, 2026')
     render(<AskInsertView node={{ attrs: { action: 'ai_change', model: 'claude-sonnet-5',
       insertedAt: null, question: 'tag my notes' } }} />)
     expect(screen.getByRole('group', { name: 'Added by an AI change set: tag my notes' })).toBeInTheDocument()
-    expect(screen.getByText('Compass · AI change · claude-sonnet-5')).toBeInTheDocument()
+    expect(screen.getByText('AI change').closest('[title]').getAttribute('title')).toBe('Asked: tag my notes · Compass, claude-sonnet-5')
   })
 })

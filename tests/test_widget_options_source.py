@@ -319,7 +319,7 @@ def test_split_by_strategy_direction_status_in_bucket_order(conn):
     _p, _sc, res = scan_eval(conn, raw(measures=("strategies",), split={"by": "strategy"},
                                        view={"type": "bar"}))
     assert {g.label: g.values.cells[0].value for g in res.groups} == {
-        "Iron Condor": 2.0, "Long Put": 2.0, "Long Call": 1.0, "Put Credit Spread": 1.0}
+        "Iron condor": 2.0, "Long put": 2.0, "Long call": 1.0, "Put credit spread": 1.0}
     _p, _sc, res = scan_eval(conn, raw(measures=("strategies",), split={"by": "underlying"},
                                        view={"type": "bar"}))
     assert [g.label for g in res.groups] == ["SPY"]
@@ -373,7 +373,7 @@ def test_formulas_filters_and_splits_on_options(conn):
 def test_list_rows_label_underlying_and_strategy(conn):
     add_opt(conn, UID, underlying="QQQ", strategy_type="vertical_debit_call")
     out = run_out(raw(measures=("net_pnl",), view={"type": "list"}))
-    assert out["rows"][0]["label"] == "QQQ" and out["rows"][0]["label2"] == "Call Debit Spread"
+    assert out["rows"][0]["label"] == "QQQ" and out["rows"][0]["label2"] == "Call debit spread"
 
 
 def test_vocabulary_hides_options_while_wave10_is_off():

@@ -43,21 +43,17 @@
   padding-right: 12px;
   z-index: var(--z-nav);
   gap: 12px;
-  /* App defect D5 (2026-12-19): at 0.92 over a 12 px blur, scrolled text ghosted through the bar (and showed crisp
-     where the blur is not drawn). The iOS bar material: 0.96 over a saturated 20 px blur; solid where no blur. */
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
-  background: rgba(26, 28, 23, 0.96);
 }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .topBar { background: rgb(26, 28, 23); }
-}
-/* QA pass 3 (2026-12-21): the bar's material above is dark, but the page title is the theme's --text-bright, so with
-   the Light theme every phone page title ("Today", "Journal", ...) was dark text on the dark bar. A light theme
-   gets its own light material. */
-:global([data-theme='light']) .topBar { background: rgba(244, 245, 246, 0.96); }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :global([data-theme='light']) .topBar { background: var(--bg-surface, #f4f5f6); }
+/* App defect D5 (2026-12-19): at 0.92 over a 12 px blur, scrolled text ghosted through the bar (and showed crisp
+   where the blur is not drawn). The iOS bar material: 0.96 over a saturated 20 px blur; solid where no blur.
+   It is the theme's own surface (2026-12-28): a fixed olive one stood over every tinted dark theme, and the Light
+   theme's grey over every tinted light one. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red 50%, transparent)) {
+  .topBar {
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+    background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
+  }
 }
 
 .pageTitle {

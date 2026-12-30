@@ -112,19 +112,20 @@ import NotebookTab from './NotebookTab'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  chooseSavedView, chooseView, currentView, offersSaveView, pressSavedViewAction, pressToolbar, toolbarOffers, viewOption,
+  chooseSavedView, chooseView, currentView, newNoteWindow, offersSaveView, preloadNewNoteWindow, pressNewNoteRow,
+  pressSavedViewAction, pressToolbar, viewOption,
 } from './__tests__/toolbarDoors'
 import * as settleModule from '../lib/offline/settleNoteWrite'
 import { getTemplate } from '../lib/notebookTemplates'
 import { loadTemplates } from '../lib/templatesLoader'
 
-// Task 7.4: the template picker is a lazy chunk that brings the catalog with it. Both are fetched once here so the
-// file's first render does not wait on a cold transform; a picker query right after a render still awaits (findBy),
-// because the first render of a lazy view always suspends for a tick.
-beforeAll(async () => {
-  await import('../components/notebook/TemplatePicker')
-  await loadTemplates()
-}, 60000)
+// Task 7.4: the New note window is a lazy chunk that brings the catalog with it. Both are fetched once here so the
+// file's first open does not wait on a cold transform.
+preloadNewNoteWindow()
+beforeAll(async () => { await loadTemplates() }, 60000)
+
+/** The bar's one main button. */
+const plusNew = () => screen.getByRole('button', { name: /^\+\s?New$/ })
 
 let lastPostBody = null
 
@@ -189,35 +190,32 @@ describe('NotebookTab — Stage A member-validation instrumentation', () => {
 })
 
 describe('NotebookTab — template picker', () => {
-  it('empty notebook renders the picker inline with all families', async () => {
+  it('the empty notebook draws no template itself; its "Choose a template" opens the New note window with every family', async () => {
     renderTab()
-    await screen.findByRole('group', { name: 'Daily & weekly rituals' })
-    // Wave 10 lane DR-C (D-4): each family label is ALSO a category-filter chip
-    // with the identical text (both real, both correct -- the gallery's own
-    // rail covers it, TemplatePicker.gallerySearch.test.jsx "every family from
-    // the catalog has a chip"), so `getByText` is now ambiguous. `role=group`
-    // names only the family's card container (the chip is a `button`).
-    expect(screen.getByRole('group', { name: 'Daily & weekly rituals' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Around a trade' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Mindset' })).toBeInTheDocument()
-    // Exact match: a card's own name is "Daily Game Plan"; its sibling
-    // "Preview" action is named "Preview Daily Game Plan" and must not match.
-    expect(screen.getByRole('button', { name: 'Daily Game Plan' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Blank note/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /My Playbook/ })).toBeInTheDocument()
+    expect(document.querySelector('[data-template-key]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a template' }))
+    const dialog = await newNoteWindow({ open: false })
+    await within(dialog).findByRole('group', { name: 'Daily & weekly rituals' })
+    expect(within(dialog).getByRole('group', { name: 'Around a trade' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('group', { name: 'Mindset' })).toBeInTheDocument()
+    // Exact match: a row's own name is "Daily Game Plan"; the "Preview" beside it
+    // is named "Preview Daily Game Plan" and must not match.
+    expect(within(dialog).getByRole('button', { name: 'Daily Game Plan' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Blank note' })).toBeInTheDocument()
+    // setup documentation points at the Playbook, which owns it
+    expect(within(dialog).getByRole('button', { name: 'Document a setup' })).toBeInTheDocument()
   })
 
-  it('the Templates button opens the sheet picker (second picker instance)', async () => {
+  it('the ▾ opens the same window, and the page holds each template once', async () => {
     renderTab()
-    pressToolbar('Templates')
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /Tilt Log/ }).length).toBeGreaterThanOrEqual(2))
+    const dialog = await newNoteWindow()
+    await within(dialog).findByRole('button', { name: 'Tilt Log' })
+    expect(screen.getAllByRole('button', { name: 'Tilt Log' })).toHaveLength(1)
   })
 
   it('picking Daily Game Plan POSTs seeded body + template title + preset tags', async () => {
     renderTab()
-    // Exact, not /Daily Game Plan/: that regex now also matches the card's
-    // OWN sibling "Preview Daily Game Plan" button (D-4's Preview action).
-    fireEvent.click(await screen.findByRole('button', { name: 'Daily Game Plan' }))
+    await pressNewNoteRow('Daily Game Plan')
     await waitFor(() => expect(lastPostBody).not.toBeNull())
     expect(lastPost().url).toBe('/api/j2/notes')
     expect(lastPostBody.title).toMatch(/^Game Plan — /)
@@ -228,7 +226,7 @@ describe('NotebookTab — template picker', () => {
 
   it('picking Blank note POSTs with no bodyJson (existing blank behavior)', async () => {
     renderTab()
-    fireEvent.click(await screen.findByRole('button', { name: /Blank note/ }))
+    await pressNewNoteRow('Blank note')
     await waitFor(() => expect(lastPostBody).not.toBeNull())
     expect(lastPostBody.title).toBe('')
     expect(lastPostBody.bodyJson).toBeUndefined()
@@ -237,7 +235,7 @@ describe('NotebookTab — template picker', () => {
 
   it('the primary "+ New note" button still creates a blank note', async () => {
     renderTab()
-    fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+    fireEvent.click(plusNew())
     await waitFor(() => expect(lastPostBody).not.toBeNull())
     expect(lastPostBody.title).toBe('')
     expect(lastPostBody.bodyJson).toBeUndefined()
@@ -264,7 +262,7 @@ describe('NotebookTab — template picker', () => {
       failPost()
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
       renderTab()
-      fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+      fireEvent.click(plusNew())
       expect((await screen.findByRole('alert')).textContent)
         .toBe("You're offline. A new note needs a connection; nothing was saved.")
     })
@@ -273,7 +271,7 @@ describe('NotebookTab — template picker', () => {
       failPost()
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
       renderTab()
-      fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+      fireEvent.click(plusNew())
       expect((await screen.findByRole('alert')).textContent).toBe("Couldn't create that note. Nothing was saved.")
     })
 
@@ -288,34 +286,28 @@ describe('NotebookTab — template picker', () => {
       })
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
       renderTab()
-      fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+      fireEvent.click(plusNew())
       expect((await screen.findByRole('alert')).textContent).toBe("Couldn't create that note. Nothing was saved.")
     })
   })
 
   it('13Q-2: the primary "+ New note" button opens with focus in the BODY, not the title', async () => {
     renderTab()
-    fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+    fireEvent.click(plusNew())
     const editor = await screen.findByTestId('note-editor')
     expect(editor).toHaveAttribute('data-open-focus', 'body')
   })
 
   it('13Q-2: a TEMPLATE pick still opens with focus on the TITLE (I-1 unchanged)', async () => {
     renderTab()
-    fireEvent.click(await screen.findByRole('button', { name: 'Daily Game Plan' }))
+    await pressNewNoteRow('Daily Game Plan')
     const editor = await screen.findByTestId('note-editor')
     expect(editor).toHaveAttribute('data-open-focus', 'title')
   })
 
-  it('13Q-2: a "Blank note" TEMPLATE CARD pick (no body, but a typed title) still opens on the TITLE', async () => {
-    // The picker's own "Blank note" card posts no bodyJson (same request shape
-    // as the bare button above) but DOES carry a non-empty title in general use
-    // -- this fixture's title is '' either way, so the real discriminator this
-    // case exists to prove is read from `createNote`'s OWN `blank` computation
-    // (`!title && !bodyJson`) rather than from the server's response, which the
-    // next test pins directly.
+  it('13Q-2: the New note window\'s "Blank note" opens on the BODY, as the bare button does', async () => {
     renderTab()
-    fireEvent.click(await screen.findByRole('button', { name: /Blank note/ }))
+    await pressNewNoteRow('Blank note')
     const editor = await screen.findByTestId('note-editor')
     expect(editor).toHaveAttribute('data-open-focus', 'body')
   })
@@ -334,9 +326,7 @@ describe('NotebookTab — template picker', () => {
 
   it('opens the editor for the created note after a template pick', async () => {
     renderTab()
-    // Exact, not /Weekly Review/: that regex now also matches the card's OWN
-    // sibling "Preview Weekly Review" button (D-4's Preview action).
-    fireEvent.click(await screen.findByRole('button', { name: 'Weekly Review' }))
+    await pressNewNoteRow('Weekly Review')
     const editor = await screen.findByTestId('note-editor')
     expect(editor).toHaveAttribute('data-note-id', 'new1')
   })
@@ -460,7 +450,7 @@ describe('NotebookTab — template picker', () => {
   // the freshest possible copy.
   it('13Q-Q1check: "+ New note" primes the note\'s SWR cache before opening it', async () => {
     renderTab()
-    fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+    fireEvent.click(plusNew())
     await screen.findByTestId('note-editor')
     expect(swrMutateSpy).toHaveBeenCalledWith('/api/j2/notes/new1', { note: { id: 'new1' } }, false)
   })
@@ -470,20 +460,17 @@ describe('NotebookTab — template picker', () => {
 // Research Home, and the list was `?view=all` only); the cases below keep proving no page but the list or the editor
 // is drawn.
 describe('NotebookTab — the bare Notebook is the notes list (Wave H, Task 5)', () => {
-  it('bare-root (no note/folder/tag/view) renders the notes list and its empty-notebook picker', () => {
+  it('bare-root (no note/folder/tag/view) renders the notes list, here the empty one', () => {
     renderTab('/journal/notebook')
     expect(screen.queryByTestId('research-home')).not.toBeInTheDocument()
     expect(screen.getByRole('toolbar', { name: 'Notes list tools' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Daily & weekly rituals' })).toBeInTheDocument()
+    expect(screen.getByText('No notes yet')).toBeInTheDocument()
   })
 
-  it('?view=all renders the All Notes grid/picker, not Research Home', () => {
+  it('?view=all renders the All notes list, not Research Home', () => {
     renderTab('/journal/notebook?view=all')
     expect(screen.queryByTestId('research-home')).not.toBeInTheDocument()
-    // getByRole('group', ...), not getByText: the family label is ALSO a
-    // category-filter chip with the identical text (D-4), so the bare text is
-    // ambiguous -- the chip is a `button`, only the card container is a `group`.
-    expect(screen.getByRole('group', { name: 'Daily & weekly rituals' })).toBeInTheDocument()
+    expect(screen.getByText('No notes yet')).toBeInTheDocument()
   })
 
   it('opening a note leaves Research Home for the editor, even from bare-root', () => {
@@ -504,27 +491,23 @@ describe('NotebookTab — the bare Notebook is the notes list (Wave H, Task 5)',
 })
 
 describe('NotebookTab — import', () => {
-  it('header AND empty-state each expose an Import entry point; the empty-state one opens the wizard', async () => {
+  it('the empty Notebook offers Import in view, and it opens the wizard', async () => {
     renderTab()
     expect(screen.queryByTestId('import-wizard')).not.toBeInTheDocument()
     // On <=640px the toolbar row stacks above the (scrollable) list, so the
-    // empty state needs its OWN Import CTA in view — not just the header's
-    // (S11: the header's is a row of its "+ New" ▾ menu now).
-    expect(toolbarOffers('Import')).toBe(true)
+    // empty state needs its OWN Import door in view, not only the one in the
+    // New note window.
     const importButtons = screen.getAllByRole('button', { name: /import/i })
-    fireEvent.click(importButtons[importButtons.length - 1])
+    expect(importButtons).toHaveLength(1)
+    fireEvent.click(importButtons[0])
     expect(await screen.findByTestId('import-wizard')).toBeInTheDocument()
   })
 
-  it('the header Import button also opens the wizard', async () => {
+  it('the New note window\'s Import row also opens the wizard, and the window gives way to it', async () => {
     renderTab()
-    pressToolbar('Import')
+    await pressNewNoteRow('Import notes')
     expect(await screen.findByTestId('import-wizard')).toBeInTheDocument()
-  })
-
-  it('empty state pitches the import path', () => {
-    renderTab()
-    expect(screen.getByText(/Notion, Obsidian, Evernote/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'New note' })).toBeNull()
   })
 
   it('a completed import (ImportWizard calling onImported) refreshes notes', async () => {
@@ -542,7 +525,7 @@ describe('NotebookTab — import', () => {
   it('a new note (landCreatedNote) revalidates every note view (the S6 helper)', async () => {
     renderTab()
     swrMutateSpy.mockClear()
-    fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+    fireEvent.click(plusNew())
     await waitFor(() => expect(lastPostBody).not.toBeNull())
     await waitFor(() => {
       const predicates = swrMutateSpy.mock.calls.map(([k]) => k).filter((k) => typeof k === 'function')
@@ -600,7 +583,7 @@ describe('NotebookTab — initial grid loading (G-106)', () => {
     mockMainList({ notes: [], isLoading: true })
     renderTab()
     expect(screen.getByRole('status')).toHaveAccessibleName('Loading…')
-    expect(screen.queryByText('Your notebook is empty.')).not.toBeInTheDocument()
+    expect(screen.queryByText('No notes yet')).not.toBeInTheDocument()
   })
 
   it('the loading skeleton disappears once notes land', () => {
@@ -614,7 +597,7 @@ describe('NotebookTab — initial grid loading (G-106)', () => {
     mockMainList({ notes: [], isLoading: false })
     renderTab()
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(screen.getByText('Your notebook is empty.')).toBeInTheDocument()
+    expect(screen.getByText('No notes yet')).toBeInTheDocument()
   })
 })
 
@@ -637,11 +620,12 @@ describe('NotebookTab — pagination (Task 11: the browse path must survive a mi
     expect(screen.getByText('Showing 1 of 250 notes')).toBeInTheDocument()
   })
 
-  it('renders "Load more" only while more of the total remains unloaded', () => {
+  it('renders "Load more" only while more of the total remains unloaded; the count stays beside the list\'s name', () => {
     mockMainList({ notes: [{ id: 'n1', title: 'A' }], total: 1, hasMore: false })
     renderTab()
     expect(screen.queryByRole('button', { name: /load more/i })).not.toBeInTheDocument()
-    expect(screen.getByText('Showing 1 of 1 note')).toBeInTheDocument()
+    expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument()
+    expect(screen.getByRole('toolbar', { name: 'Notes list tools' }).firstElementChild).toHaveTextContent(/^All notes\s*1$/)
   })
 
   it('clicking "Load more" calls the hook\'s loadMore — fetching the next page is delegated, not reimplemented here', () => {
@@ -713,7 +697,7 @@ describe('NotebookTab — Wave 0 trash view', () => {
     renderTab()
     fireEvent.click(screen.getByText('go to trash'))
     expect(screen.getByText('Trash is empty.')).toBeInTheDocument()
-    expect(screen.queryByText('Your notebook is empty.')).not.toBeInTheDocument()
+    expect(screen.queryByText('No notes yet')).not.toBeInTheDocument()
   })
 
   it('a trashed note renders with a Restore action; clicking it POSTs to the restore endpoint and refreshes', async () => {
@@ -865,16 +849,16 @@ describe('⛔ restoring from trash lands the note revision', () => {
  * Graph fresh. Competitive audit finding UX #18, 2026-09-22.
  */
 describe('⛔ Graph mode never offers a "Save this view" trap', () => {
-  it('the Save-view row is absent in Graph mode', () => {
+  it('the Save-view row is absent in Graph mode', async () => {
     renderTab()
     chooseView('Graph')
-    expect(offersSaveView()).toBe(false)
+    expect(await offersSaveView()).toBe(false)
   })
 
-  it('⛔ CONTROL — the same row IS present in List mode', () => {
+  it('⛔ CONTROL — the same row IS present in List mode', async () => {
     renderTab()
     chooseView('List')
-    expect(offersSaveView()).toBe(true)
+    expect(await offersSaveView()).toBe(true)
   })
 })
 
@@ -912,13 +896,15 @@ describe('⛔⛔ FX2 — the view modes are one labelled set (proof-walk item 2)
     expect(src).toMatch(/role'\) === 'menuitemradio'\) && el\.getAttribute\('aria-checked'\) === 'true'/)
   })
 
-  it('Save view is a plain menuitem, set apart from the modes (an action, not a view)', () => {
+  it('"Save this view" is a plain menuitem, set apart from the modes (an action, not a view)', async () => {
     renderTab()
     viewOption('List')
     const menu = screen.getByRole('menu', { name: 'View' })
-    expect(within(menu).queryByRole('menuitemradio', { name: 'Save view' })).toBeNull()
-    expect(within(menu).getByRole('menuitem', { name: 'Save view' })).toBeInTheDocument()
-    expect(within(menu).getByRole('separator')).toBeInTheDocument()
+    const save = await within(menu).findByRole('menuitem', { name: 'Save this view' })
+    expect(within(menu).queryByRole('menuitemradio', { name: 'Save this view' })).toBeNull()
+    // it is the last row of the saved views' own group, below every mode
+    expect(within(menu).getByRole('group', { name: 'Saved views' }).contains(save)).toBe(true)
+    expect([...menu.querySelectorAll('[role^="menuitem"]')].at(-1)).toBe(save)
   })
 })
 
@@ -950,7 +936,7 @@ describe('Saved view delete clears activeView when it was the active one (UX #1)
 
     await pressSavedViewAction('Delete', 'My View')
     const dialog = screen.getByRole('dialog')
-    expect(within(dialog).getByText('Delete view "My View"?')).toBeInTheDocument()
+    expect(within(dialog).getByText('Delete view “My View”?')).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Clear filter' })).not.toBeInTheDocument())
@@ -1039,7 +1025,6 @@ describe('lane KEYS3 (Q2): the templates door, and a ticker template starts in T
       </MemoryRouter>,
     )
     fireEvent.click(await screen.findByRole('button', { name: 'More ways to start a note' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'From a template' }))
     expect(await screen.findByRole('dialog', { name: 'New note' })).toBeTruthy()
     act(() => { nav('/journal/notebook?view=all&x=1') })
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
@@ -1048,6 +1033,8 @@ describe('lane KEYS3 (Q2): the templates door, and a ticker template starts in T
 
   it('a template whose title names a ticker, picked with no ticker, opens with focus in TICKER', async () => {
     renderTab()
+    await newNoteWindow()
+    await waitFor(() => expect(card('thesis')).not.toBeNull())
     fireEvent.click(card('thesis'))
     const editor = await screen.findByTestId('note-editor')
     expect(editor).toHaveAttribute('data-open-focus', 'ticker')
@@ -1063,6 +1050,8 @@ describe('lane KEYS3 (Q2): the templates door, and a ticker template starts in T
 
   it('a template that names no ticker (the weekly review) still opens on the title', async () => {
     renderTab()
+    await newNoteWindow()
+    await waitFor(() => expect(card('weekly-review')).not.toBeNull())
     fireEvent.click(card('weekly-review'))
     const editor = await screen.findByTestId('note-editor')
     expect(editor).toHaveAttribute('data-open-focus', 'title')
@@ -1111,8 +1100,8 @@ describe('lane KEYS3 (Q11): "#notes" lands keyboard focus on the notes list\'s h
 })
 
 // P0.13: search in place. The `#search` door (the command palette's, and Research Home's search box before Task 5)
-// hands its text to the folders panel's one search. ⚰️ The panel also reported when it was searching, so Home could
-// step aside; Home is not routed since Notebook simplify Task 5, so nothing asks for that report any more.
+// hands its text to the folders panel's one search. The panel says when it is searching: on a phone, where it stands above
+// the list, the list steps aside (the CSS half: NotebookTab.phoneNote.test.jsx).
 describe('NotebookTab — P0.13 search in place', () => {
   const renderAt = (entry) => render(
     <MemoryRouter initialEntries={[entry]}>
@@ -1143,10 +1132,19 @@ describe('NotebookTab — P0.13 search in place', () => {
     expect(lastSidebarProps().searchRequest).toBe(0)
   })
 
-  it('Task 5: the tab no longer asks the panel for its search mode (Home, its only reader, is not routed)', async () => {
-    renderAt({ pathname: '/journal/notebook', hash: '#search', state: { q: 'nvda' } })
-    await screen.findByTestId('folder-sidebar')
-    expect(sidebarProps.every((p) => p.onSearchModeChange == null)).toBe(true)
+  it('the page is marked while the panel searches, and not while the panel is closed', async () => {
+    renderAt('/journal/notebook')
+    const page = (await screen.findByTestId('folder-sidebar')).closest('[data-menus="theme"]')
+    const marked = () => page.hasAttribute('data-panel-search')
+    expect(marked()).toBe(false)
+    act(() => lastSidebarProps().onSearchModeChange(true))
+    expect(marked()).toBe(true)
+    act(() => lastSidebarProps().onToggleSidebar())
+    expect(marked()).toBe(false)
+    act(() => lastSidebarProps().onToggleSidebar())
+    expect(marked()).toBe(true)
+    act(() => lastSidebarProps().onSearchModeChange(false))
+    expect(marked()).toBe(false)
   })
 
   // Fix round 1: fast typing in Home's box is one PUSH then REPLACE navigations carrying the

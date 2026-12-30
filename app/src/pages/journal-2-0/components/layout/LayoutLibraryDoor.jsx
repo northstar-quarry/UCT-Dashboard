@@ -8,7 +8,9 @@
 //    page, and a reload would throw away the trade or the day the member is looking at. A gallery that cannot
 //    load is a sentence in a sheet the member can close.
 import { Component, Suspense } from 'react'
-import Sheet from '../../../../components/mobile/Sheet'
+import Window from '../notebook/library/Window'
+import p from '../notebook/library/parts.module.css'
+import { SaveFailed } from '../LoadFailed'
 import { lazyLeaf } from '../../lib/lazyChunk'
 
 const TemplateGallery = lazyLeaf(() => import('../notebook/TemplateGallery'))
@@ -21,7 +23,7 @@ class LoadBoundary extends Component {
   static getDerivedStateFromError() { return { failed: true } }
   render() {
     if (!this.state.failed) return this.props.children
-    return <p role="alert">{LIBRARY_LOAD_FAILED}</p>
+    return <SaveFailed message={LIBRARY_LOAD_FAILED} />
   }
 }
 
@@ -29,12 +31,12 @@ class LoadBoundary extends Component {
 export default function LayoutLibraryDoor({ open, onClose }) {
   if (!open) return null
   return (
-    <Sheet open onClose={onClose} title={LIBRARY_TITLE} labelledByTitle variant="auto" maxWidth={960}>
+    <Window open onClose={onClose} title={LIBRARY_TITLE} maxWidth={960} steady>
       <LoadBoundary>
-        <Suspense fallback={<p role="status">Loading the Template library…</p>}>
-          <TemplateGallery initialType="page_layout" onBack={onClose} backLabel="Close the library" />
+        <Suspense fallback={<p className={p.note} role="status">Loading the Template library…</p>}>
+          <TemplateGallery initialType="page_layout" />
         </Suspense>
       </LoadBoundary>
-    </Sheet>
+    </Window>
   )
 }

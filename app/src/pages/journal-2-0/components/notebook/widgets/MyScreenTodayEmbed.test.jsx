@@ -56,9 +56,9 @@ describe('MyScreenTodayEmbed', () => {
     expect(screen.queryByTestId('coverage-line')).toBeNull()
   })
 
-  it('an unknown price is n/a with a reason, and the request key is never drawn', () => {
+  it('an unknown price is a dash with a reason, and the request key is never drawn', () => {
     render(<MyScreenTodayEmbed attrs={attrsOf()} />)
-    const nas = screen.getAllByText('n/a')
+    const nas = screen.getAllByText('—')
     expect(nas).toHaveLength(2)
     for (const n of nas) expect(n.getAttribute('title')).toMatch(/\w/)
     expect(document.body.textContent).not.toContain('u:abc123')

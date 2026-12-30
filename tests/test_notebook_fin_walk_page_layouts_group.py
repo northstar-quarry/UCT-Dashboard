@@ -73,7 +73,7 @@ def test_every_today_panel_has_a_word_the_walk_knows_it_by():
 
 def test_the_order_readers_name_panels_from_what_the_page_shows():
     rows = [{"tag": "div", "key": "Customize"}, {"tag": "section", "key": "Market regime"}, {"tag": "section", "key": "Quick actions"},
-            {"tag": "div", "key": "Goal Progress"}, {"tag": "section", "key": "Today's note"}, {"tag": "details", "key": "Notices · 2"}]
+            {"tag": "div", "key": "Goals"}, {"tag": "section", "key": "Today's note"}, {"tag": "details", "key": "Notices · 2"}]
     assert F.today_panel_ids(rows) == ["regime", "quickActions", "goalProgress", "todayNote", "notices"]
     assert F.today_panel_ids(None) == [] and F.today_panel_ids([{"key": "A lead card"}]) == []
     assert F.trade_panel_ids([{"id": "story"}, {"id": None, "key": "Linked notes"}, {"id": "outcome"}]) == ["story", "outcome"]

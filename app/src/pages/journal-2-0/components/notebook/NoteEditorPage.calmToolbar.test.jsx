@@ -1,19 +1,17 @@
 // Notebook simplify, Task 4 ("a calmer editor"), through a REAL NoteEditorPage.
 //
-// At 1025 px and up:
-//   - the formatting row is B, I, H1, H2, bullet list, numbered list, link, image, the mic, "Aa", Insert;
+//   - the format bar is ONE line, the same at every width: B, I, H1, H2, the three lists, link, image, the mic, "Aa",
+//     Insert; Undo, Redo and the camera are the touch tier's. Where it does not fit it slides sideways;
 //   - "Aa" ("More formatting") holds Font, Size, Text color and highlight, Quote, Code, Attach a file and
-//     Divider, each running what its row control runs; it reads as active in a quote or code block;
-//   - the header's Ask and Writing help are ONE "AI" menu when both are there, and today's plain button
-//     when only one is;
+//     Divider; it reads as active in a quote or code block;
+//   - the header has ONE "AI" button and one AI window: ask this note, ask all notes, writing help;
+//   - everything else a note can do is in one "…", in named groups;
 //   - the line under the title says the folder, up to three tags and the ticker (no sector, no
 //     "N properties", no review state).
-// The touch tier (1024 px and below) keeps its row: the row controls still exist and the desktop-only
-// ones are hidden there.
 //
-// ⛔ WHAT jsdom CAN SAY. It applies no stylesheet. "Hidden at desktop" and "desktop only" are CSS
-// facts, so the stylesheet is read (comments out) and the classes that carry them are held to it; the
-// rendered row is then read through those classes. The real-browser look is the owner's preview.
+// ⛔ WHAT jsdom CAN SAY. It applies no stylesheet. "On touch only" is a CSS fact, so the stylesheet is
+// read (comments out) and the class that carries it is held to it; the rendered row is then read
+// through that class.
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
@@ -29,6 +27,7 @@ import { EXPORT_FORMATS } from './export/exportFormats'
 import { BUILTIN_NOTE_KINDS } from '../../lib/noteKinds'
 import { FONT_OPTIONS } from '../../../../utils/fontFamilies'
 import { expectSecondView } from '../../lib/testing/menuSecondView.testkit'
+import { aiButton, formatButton, formatRow, openAi, optionGroups, pressFormat } from '../../lib/testing/note.testkit'
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -128,89 +127,84 @@ function declares(text, selector, prop, value) {
   }
   return false
 }
-const DESKTOP = mediaBlocks(CSS, '(min-width: 1025px)')
+const TOUCH = mediaBlocks(CSS, '(max-width: 1024px)')
+const PHONE = mediaBlocks(CSS, '(max-width: 640px)')
 
-// Classes that take a control out of the DESKTOP row: touch-only controls (never shown above 1024)
-// and the row controls folded into "Aa" at desktop. `.desktopOnly` is the reverse.
-const NOT_ON_DESKTOP = /\b\S*(historyBtn|scanBtn|formatToggle|insertPhone|foldDesktop)\S*\b/
-const onDesktop = (el, root) => {
-  for (let n = el; n && n !== root.parentElement; n = n.parentElement) {
-    if (NOT_ON_DESKTOP.test(n.className || '')) return false
-  }
-  return true
+// The one class that takes a control out of the bar on a computer.
+const onTouchOnly = (el, root) => {
+  for (let n = el; n && n !== root.parentElement; n = n.parentElement) if (/touchTools/.test(n.className || '')) return true
+  return false
 }
-const onTouch = (el, root) => {
-  for (let n = el; n && n !== root.parentElement; n = n.parentElement) {
-    if (/desktopOnly/.test(n.className || '')) return false
-  }
-  return true
-}
-const nameOf = (el) => {
-  const label = el.getAttribute('aria-label')
-  if (label) return label.replace(/\s+/g, ' ').trim()
-  const copy = el.cloneNode(true)
-  copy.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove())
-  return (copy.textContent || '').replace(/\s+/g, ' ').trim()
-}
+const nameOf = (el) => (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim()
 const controlsIn = (root) => [...root.querySelectorAll('button, select, input, textarea, a[href]')]
 
-const DESKTOP_ROW = ['B', 'I', 'H1', 'H2', '• List', '1. List', 'Insert link', 'Insert image', 'Start voice input',
-  'More formatting', 'Insert']
-// The touch row as it was before this task (phoneFormat's ROW_BEFORE_D3P plus the phone's Format and "+").
-const TOUCH_ROW = ['Undo', 'Redo', 'Format', 'Insert', 'Font family', 'Text size', 'B', 'I', TEXT_COLOR_MENU_LABEL,
-  'H1', 'H2', '• List', '1. List', 'Quote', '</>', 'Insert link', 'Insert image', 'Scan a document with the camera',
-  'Attach a file', 'Start voice input', 'Horizontal rule', 'Insert widget']
+const ROW = ['Bold', 'Italic', 'Heading 1', 'Heading 2', 'Bulleted list', 'Numbered list', 'Checklist', 'Insert link', 'Insert image',
+  'Start voice input', 'More formatting', 'Insert']
 
-describe('the stylesheet carries the desktop split', () => {
-  it('NON-VACUITY: a desktop block exists', () => {
-    expect(DESKTOP.length).toBeGreaterThan(200)
+describe('the stylesheet carries one line at every width', () => {
+  it('the bar never wraps: it slides sideways, and Insert stays at its end', () => {
+    expect(declares(CSS, '.toolbarRow', 'display', 'flex')).toBe(true)
+    expect(declares(CSS, '.toolbarRow', 'overflow-x', 'auto')).toBe(true)
+    expect(CSS).not.toMatch(/\.toolbarRow[^{}]*\{[^}]*flex-wrap/)
+    expect(declares(CSS, '.toolbarRow > *', 'flex-shrink', '0')).toBe(true)
+    expect(declares(CSS, '.insertBtn', 'position', 'sticky')).toBe(true)
+    expect(declares(CSS, '.insertBtn', 'right', '0')).toBe(true)
   })
-  it('folded row and header controls are hidden at desktop; desktop-only controls show only there', () => {
-    expect(declares(DESKTOP, '.toolbarRow .foldDesktop', 'display', 'none')).toBe(true)
-    expect(declares(DESKTOP, '.headerControls .foldDesktop', 'display', 'none')).toBe(true)
-    expect(declares(DESKTOP, '.askFolded [data-ask-toggle]', 'display', 'none')).toBe(true)
-    // Go-live wave 1 (D6): shown at desktop only while it is not `[hidden]`, so the attribute still hides it there.
-    expect(declares(DESKTOP, '.desktopOnly:not([hidden])', 'display', 'contents')).toBe(true)
-    expect(declares(DESKTOP, '.desktopOnly', 'display', 'contents')).toBe(false)
-    // base: hidden everywhere else
-    expect(declares(CSS, '.desktopOnly', 'display', 'none')).toBe(true)
+  it('Undo, Redo and the camera show on the touch tier only; nothing else of the bar is hidden at any width', () => {
+    expect(TOUCH.length, 'non-vacuity: a touch block exists').toBeGreaterThan(200)
+    for (const s of ['.toolGroup.touchTools', '.toolBtn.touchTools']) {
+      expect(declares(CSS, s, 'display', 'none')).toBe(true)
+      expect(declares(TOUCH, s, 'display', 'inline-flex')).toBe(true)
+    }
+    const hidden = [...CSS.matchAll(/([^{}]+)\{[^{}]*display:\s*none/g)].flatMap((m) => m[1].split(',').map((s) => s.trim()))
+      .filter((s) => /tool|insertBtn|farTools/i.test(s))
+    expect(hidden).toEqual(['.toolbarRow::-webkit-scrollbar', '.toolGroup.touchTools', '.toolBtn.touchTools'])
+  })
+  it('the header is the same at every width but for the way back, which a phone has in its corner', () => {
+    expect(declares(PHONE, '.backBtn', 'display', 'none')).toBe(true)
+    expect(CSS).not.toMatch(/\.(headerControls|aiGroup|shareSlot)[^{}]*\{[^}]*display:\s*none/)
   })
   it('CONTROL: the checker can fail', () => {
-    expect(declares('.x { display: none; }', '.desktopOnly', 'display', 'none')).toBe(false)
-    expect(mediaBlocks('@media (max-width: 640px) { .a { b: c } }', '(min-width: 1025px)')).toBe('')
+    expect(declares('.x { display: none; }', '.touchTools', 'display', 'none')).toBe(false)
+    expect(mediaBlocks('@media (max-width: 640px) { .a { b: c } }', '(max-width: 1024px)')).toBe('')
   })
 })
 
-describe('the desktop formatting row', () => {
+describe('the format bar', () => {
   it('is exactly B, I, H1, H2, the lists, link, image, the mic, "Aa", Insert, in that order', async () => {
     const { toolbar } = await mount()
-    expect(controlsIn(toolbar).filter((el) => onDesktop(el, toolbar)).map(nameOf)).toEqual(DESKTOP_ROW)
+    expect(controlsIn(toolbar).filter((el) => !onTouchOnly(el, toolbar)).map(nameOf)).toEqual(ROW)
   }, 60000)
 
-  it('the touch row is the row it was: every control, same order, and no desktop-only one', async () => {
+  it('the touch tier has the same line with Undo and Redo before it and the camera beside the picture', async () => {
     const { toolbar } = await mount()
-    expect(controlsIn(toolbar).filter((el) => onTouch(el, toolbar)).map(nameOf)).toEqual(TOUCH_ROW)
+    const image = ROW.indexOf('Insert image') + 1
+    expect(controlsIn(toolbar).map(nameOf)).toEqual(
+      ['Undo', 'Redo', ...ROW.slice(0, image), 'Scan a document with the camera', ...ROW.slice(image)])
   }, 60000)
 
-  it('two different "Aa"s: the desktop menu button and the phone Format disclosure are never the same control', async () => {
+  it('every tool is a button with a name and a tooltip, never a list of the browser\'s own', async () => {
     const { toolbar } = await mount()
-    const more = within(toolbar).getByRole('button', { name: 'More formatting' })
-    const format = within(toolbar).getByRole('button', { name: 'Format' })
-    expect(more).not.toBe(format)
-    expect(more).toHaveAttribute('aria-haspopup', 'menu')
-    expect(more).not.toHaveAttribute('data-format-toggle')
-    expect(format).toHaveAttribute('data-format-toggle')
-    expect(format).not.toHaveAttribute('aria-haspopup')
-    expect(onTouch(more, toolbar)).toBe(false)
-    expect(onDesktop(format, toolbar)).toBe(false)
+    for (const el of controlsIn(toolbar).filter((b) => nameOf(b) !== 'Start voice input')) {
+      expect(el.tagName, nameOf(el)).toBe('BUTTON')
+      expect(nameOf(el), el.outerHTML).not.toBe('')
+      expect(el.title, nameOf(el)).not.toBe('')
+    }
   }, 60000)
 
-  it('the Insert button is named "Insert" at desktop and opens the widget palette', async () => {
+  it('there is one "Aa", and it opens a menu', async () => {
     const { toolbar } = await mount()
-    const insert = controlsIn(toolbar).filter((el) => onDesktop(el, toolbar)).at(-1)
+    expect(formatButton(within(toolbar))).toHaveAttribute('aria-haspopup', 'menu')
+    expect([...toolbar.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Aa')).toHaveLength(1)
+    expect(within(toolbar).queryByRole('button', { name: 'Format' })).toBeNull()
+  }, 60000)
+
+  it('Insert is the last button and opens the panel of everything a note can hold', async () => {
+    const { toolbar } = await mount()
+    const insert = controlsIn(toolbar).at(-1)
     expect(nameOf(insert)).toBe('Insert')
     fireEvent.click(insert)
-    expect(await screen.findByRole('dialog', { name: 'Insert widget' })).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: 'Insert into this note' })).toBeTruthy()
   }, 60000)
 })
 
@@ -237,20 +231,19 @@ describe('"Aa" (More formatting)', () => {
     expect(document.activeElement).toBe(aa())
   }, 60000)
 
-  it('Quote, Code and Divider run the editor commands their row buttons run', async () => {
-    const { editor, toolbar } = await mount()
-    fireEvent.click(within(open()).getByRole('menuitem', { name: 'Quote' }))
+  it('Quote, Code and Divider run the editor\'s commands; a second press of Quote or Code takes it off again', async () => {
+    const { editor } = await mount()
+    pressFormat('Quote')
     expect(editor.isActive('blockquote')).toBe(true)
-    // the row's Quote is the same command: pressing it undoes what the menu did
-    fireEvent.click(within(toolbar).getByRole('button', { name: 'Quote' }))
+    pressFormat('Quote')
     expect(editor.isActive('blockquote')).toBe(false)
-    fireEvent.click(within(open()).getByRole('menuitem', { name: 'Code' }))
+    pressFormat('Code')
     expect(editor.isActive('codeBlock')).toBe(true)
-    fireEvent.click(within(toolbar).getByRole('button', { name: '</>' }))
+    pressFormat('Code')
     expect(editor.isActive('codeBlock')).toBe(false)
     const rules = () => editor.getJSON().content.filter((n) => n.type === 'horizontalRule').length
     expect(rules()).toBe(0)
-    fireEvent.click(within(open()).getByRole('menuitem', { name: 'Divider' }))
+    pressFormat('Divider')
     expect(rules()).toBe(1)
   }, 60000)
 
@@ -287,27 +280,26 @@ describe('"Aa" (More formatting)', () => {
     })
   }, 60000)
 
-  // Follow-up B, item 3b: the kit runs over Size as well. Its choices are "Default" and the sizes the toolbar's own
-  // "Text size" select offers (read from it, so the list is not restated here).
+  // Follow-up B, item 3b: the kit runs over Size as well.
   it('Size meets the shared second-view contract too', async () => {
-    const { toolbar } = await mount()
-    const sizes = [...within(toolbar).getByRole('combobox', { name: 'Text size' }).querySelectorAll('option')]
-      .filter((o) => o.value).map((o) => o.textContent)
-    expect(sizes.length, 'non-vacuity: the toolbar offers sizes').toBeGreaterThan(3)
-    await expectSecondView({
-      openMenu: open, parentRowName: 'Size', childRowNames: ['Default', ...sizes], trigger: aa,
-    })
+    await mount()
+    fireEvent.click(formatRow('Size'))
+    const sizes = within(screen.getByRole('menu', { name: 'More formatting' })).getAllByRole('menuitemradio').map((el) => el.textContent.trim())
+    expect(sizes[0]).toBe('Default')
+    expect(sizes.length, 'non-vacuity: the menu offers sizes').toBeGreaterThan(5)
+    expect(sizes.slice(1).every((s) => /^\d+$/.test(s))).toBe(true)
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(screen.queryByRole('menu', { name: 'More formatting' })).toBeNull()
+    await expectSecondView({ openMenu: open, parentRowName: 'Size', childRowNames: sizes, trigger: aa })
   }, 60000)
 
-  it('Attach a file presses the same file input as the row\'s Attach a file', async () => {
-    const { toolbar } = await mount()
+  it('Attach a file presses the page\'s attachment input', async () => {
+    await mount()
     const pressed = []
     vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function click() { pressed.push(this) })
-    fireEvent.mouseDown(within(toolbar).getByRole('button', { name: 'Attach a file' }))
-    fireEvent.click(within(open()).getByRole('menuitem', { name: 'Attach a file' }))
-    expect(pressed).toHaveLength(2)
-    expect(pressed[0].type).toBe('file')
-    expect(pressed[1]).toBe(pressed[0])
+    pressFormat('Attach a file')
+    expect(pressed).toEqual([screen.getByLabelText('Upload file attachment')])
   }, 60000)
 
   it('Text color and highlight opens the picker by "Aa"; Escape there returns focus to "Aa"', async () => {
@@ -349,69 +341,65 @@ describe('"Aa" (More formatting)', () => {
 describe('the header\'s AI control', () => {
   const header = () => document.querySelector('[data-note-header]')
 
-  it('with Ask and Writing help: ONE "AI" menu of two items, each opening its panel', async () => {
+  it('with writing help: ONE "AI" button, one window of three parts, each saying what it reads', async () => {
     latchNotebookFlags({ notebook_writing_help_enabled: true })
     await mount()
-    const ai = within(header()).getByRole('button', { name: 'AI' })
-    expect(ai).toHaveAttribute('aria-haspopup', 'menu')
+    const ai = aiButton(within(header()))
+    expect(ai).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(ai).toHaveAttribute('aria-expanded', 'false')
     expect(ai.closest('[data-header-control]')).toHaveAttribute('data-header-control', 'ai')
-    // today's two buttons are folded at desktop (still the touch tier's)
-    expect(screen.getByRole('button', { name: 'Ask about this note' }).closest('[class*="askFolded"]')).not.toBeNull()
-    expect(within(header()).getByRole('button', { name: 'Writing help' }).className).toMatch(/foldDesktop/)
-    expect(onTouch(ai, header())).toBe(false)
+    for (const gone of ['Ask about this note', 'Writing help']) expect(screen.queryByRole('button', { name: gone })).toBeNull()
 
-    fireEvent.click(ai)
-    let menu = screen.getByRole('menu', { name: 'AI' })
-    const items = within(menu).getAllByRole('menuitem')
-    expect(items.map((el) => el.textContent.trim())).toEqual(['Ask about this note', 'Writing help'])
-    // Go-live wave 1 (C5): the menu item carries the desktop walkthrough step's own anchor; the header button keeps
-    // `writing-help` (the touch step's), and "AI" carries `note-ai`.
-    expect(items[1]).toHaveAttribute('data-tour', 'writing-help-menu')
-    expect(within(header()).getByRole('button', { name: 'Writing help' })).toHaveAttribute('data-tour', 'writing-help')
+    const win = await openAi('Ask this note')
+    expect(ai).toHaveAttribute('aria-expanded', 'true')
+    const tabs = within(win).getAllByRole('tab')
+    expect(tabs.map((el) => el.textContent)).toEqual(['Ask this note', 'Ask all notes', 'Writing help'])
+    expect(within(win).getByTestId('ai-reads')).toHaveTextContent('Reads this note only.')
+    // Go-live wave 1 (C5): the walkthroughs point at the button, and at the tab once the window is open.
     expect(ai).toHaveAttribute('data-tour', 'note-ai')
-    fireEvent.click(items[0])
-    expect(await screen.findByRole('dialog', { name: 'Ask about this note' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Close Ask' }))
+    expect(ai.closest('[data-tour="writing-help"]')).not.toBeNull()
+    expect(tabs[2]).toHaveAttribute('data-tour', 'writing-help-menu')
+
+    await openAi('Ask all notes')
+    expect(within(win).getByTestId('ai-reads')).toHaveTextContent('Reads all your notes, their files and your saved passages.')
+    await openAi('Writing help')
+    expect(within(win).getByRole('tabpanel', { name: 'Writing help' })).toBeTruthy()
+    expect(within(win).queryByRole('textbox', { name: /Your question about/ })).toBeNull()
+    fireEvent.click(within(win).getByRole('button', { name: 'Close AI' }))
     await waitFor(() => expect(document.activeElement).toBe(ai))
-
-    fireEvent.click(ai)
-    menu = screen.getByRole('menu', { name: 'AI' })
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Writing help' }))
-    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'AI' })).toBeNull()
   }, 60000)
 
-  // Final fix (C5): with Ask already open, AI > "Ask about this note" closed it (it pressed the toggle again).
-  it('AI > "Ask about this note" with Ask already open leaves it open and puts the cursor in its field', async () => {
+  it('opens with the cursor in the question field, and keeps what was typed while it is closed and across its parts', async () => {
     latchNotebookFlags({ notebook_writing_help_enabled: true })
     await mount()
-    const ai = within(header()).getByRole('button', { name: 'AI' })
-    fireEvent.click(ai)
-    fireEvent.click(within(screen.getByRole('menu', { name: 'AI' })).getByRole('menuitem', { name: 'Ask about this note' }))
-    await screen.findByRole('dialog', { name: 'Ask about this note' })
-    ai.focus()
-    fireEvent.click(ai)
-    fireEvent.click(within(screen.getByRole('menu', { name: 'AI' })).getByRole('menuitem', { name: 'Ask about this note' }))
-    expect(screen.getByRole('dialog', { name: 'Ask about this note' })).toBeTruthy()
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: /Your question about/ })))
+    const win = await openAi('Ask this note')
+    const field = within(win).getByRole('textbox', { name: /Your question about/ })
+    await waitFor(() => expect(document.activeElement).toBe(field))
+    fireEvent.change(field, { target: { value: 'What was my stop?' } })
+    await openAi('Writing help')
+    await openAi('Ask this note')
+    expect(within(win).getByRole('textbox', { name: /Your question about/ })).toHaveValue('What was my stop?')
+    fireEvent.click(aiButton())
+    expect(screen.queryByRole('dialog', { name: 'AI' })).toBeNull()
+    const again = await openAi('Ask this note')
+    expect(within(again).getByRole('textbox', { name: /Your question about/ })).toHaveValue('What was my stop?')
   }, 60000)
 
-  it('Escape closes the AI menu and returns focus to "AI"', async () => {
+  it('Escape closes the AI window and returns focus to "AI"', async () => {
     latchNotebookFlags({ notebook_writing_help_enabled: true })
     await mount()
-    const ai = within(header()).getByRole('button', { name: 'AI' })
-    fireEvent.click(ai)
-    fireEvent.keyDown(screen.getByRole('menu', { name: 'AI' }), { key: 'Escape' })
-    expect(screen.queryByRole('menu', { name: 'AI' })).toBeNull()
-    expect(document.activeElement).toBe(ai)
+    const win = await openAi('Ask this note')
+    fireEvent.keyDown(within(win).getByRole('textbox', { name: /Your question about/ }), { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'AI' })).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(aiButton()))
   }, 60000)
 
-  it('with Ask only (no Writing help for this member): the plain "Ask about this note" button (A6), no AI menu', async () => {
+  it('without writing help for this member the same button opens the two ways to ask', async () => {
     await mount()
-    expect(within(header()).queryByRole('button', { name: 'AI' })).toBeNull()
-    const ask = screen.getByRole('button', { name: 'Ask about this note' })
-    expect(ask).toHaveTextContent(/^Ask about this note$/)
-    expect(ask.closest('[class*="askFolded"]')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Writing help' })).toBeNull()
+    const win = await openAi('Ask this note')
+    expect(within(win).getAllByRole('tab').map((el) => el.textContent)).toEqual(['Ask this note', 'Ask all notes'])
+    expect(document.querySelector('[data-tour="writing-help"], [data-tour="writing-help-menu"]')).toBeNull()
   }, 60000)
 })
 
@@ -430,41 +418,42 @@ describe('the line under the title', () => {
     const parts = [...summary().querySelectorAll('[class*="item"]')].map((el) => el.textContent)
     expect(parts).toEqual(['#breakout', '#semis', '#ai', '+1', 'NVDA'])
     expect(summary().textContent).not.toMatch(/Technology|propert|review/i)
-    // the folder select and the Details toggle are on the same line
+    // the folder and the Details toggle are on the same line
     const line = view.container.querySelector('[data-note-details-line]')
-    expect(within(line).getByRole('combobox', { name: 'Folder' })).toBeTruthy()
+    expect(within(line).getByRole('button', { name: 'Folder: Unfiled' })).toBeTruthy()
     expect(within(line).getByRole('button', { name: /^details$/i })).toBeTruthy()
   }, 60000)
 })
 
-describe('the More menu', () => {
-  const more = () => screen.getByRole('button', { name: 'More note actions' })
-  const panel = () => document.getElementById(more().getAttribute('aria-controls'))
-
-  it('is Find, Outline, History, Duplicate, Make this a thesis, Lock, Archive, Save as template, Open a note beside, Export, Move to Trash', async () => {
+describe('the note\'s options', () => {
+  it('is one list in named groups, and Move to Trash stands last and apart', async () => {
     latchNotebookFlags({ notebook_journal_styles_enabled: true })
     await mount({
       noteMenu: (note, api) => <NoteMenuActions note={note} onChanged={api.refresh} onOpenBeside={vi.fn()} />,
     })
-    fireEvent.click(more())
-    await waitFor(() => expect(within(panel()).getByRole('button', { name: /Make this a thesis/ })).toBeTruthy())
-    expect(within(panel()).getAllByRole('button').map((b) => b.textContent.trim())).toEqual([
-      'Find in note', 'Outline', 'History', 'Duplicate', 'Make this a thesis', 'Lock', 'Archive', 'Save as template',
-      'Open a note beside…', 'Export', 'Move to Trash',
-    ])
+    await waitFor(() => expect(optionGroups()[0].rows).toContain('Make this a thesis'))
+    const groups = optionGroups()
+    expect(groups.map((g) => g.name)).toEqual(['This note', 'Share and export', 'Tools'])
+    expect(groups[0].rows).toEqual(['Add to favorites', 'Duplicate note', 'Make this a thesis', 'Lock', 'Archive', 'Open a note beside…'])
+    expect(groups[1].rows).toEqual(['Export', 'Save as template'])
+    expect(groups[2].rows).toEqual(['Find in noteCtrl+F', 'Outline', 'Version history'])
+    const panel = screen.getByRole('group', { name: 'Options for this note' })
+    const all = within(panel).getAllByRole('button')
+    expect(all).toHaveLength(groups.flatMap((g) => g.rows).length + 1)
+    expect(all.at(-1).textContent).toBe('Move to Trash')
+    expect(all.at(-1).className).toMatch(/danger/)
   }, 60000)
 })
 
-describe('Export holds PNG and Print, above the file formats', () => {
+describe('Export holds the picture and Print, above the file formats', () => {
   const trigger = () => screen.getByRole('button', { name: /^export/i })
 
-  it('no PNG or Print beside Export; the menu opens on PNG, Print, then the four formats', () => {
+  it('no picture or Print beside Export; the menu opens on them, then the four formats', () => {
     render(<NoteExportControls noteId="n1" title="Plan" columnRef={{ current: null }} onMessage={() => {}} />)
-    expect(screen.queryByRole('button', { name: 'PNG' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Print' })).toBeNull()
+    expect(screen.getAllByRole('button')).toEqual([trigger()])
     fireEvent.click(trigger())
     const items = within(screen.getByRole('menu', { name: 'Export this note as' })).getAllByRole('menuitem')
-    expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(['PNG', 'Print', ...EXPORT_FORMATS.map((f) => f.menuLabel)])
+    expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(['Picture (PNG)', 'Print or PDF', ...EXPORT_FORMATS.map((f) => f.menuLabel)])
     expect(document.activeElement).toBe(items[0])
   })
 })
@@ -490,9 +479,8 @@ describe('ONE "Save as template": plain by default, or keep live blocks', () => 
     expect(screen.getAllByRole('button', { name: /Save as template/ })).toHaveLength(1)
     expect(screen.queryByRole('button', { name: 'Save as template with blocks' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Save as template' }))
-    expect(screen.getByRole('button', { name: 'Plain' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Keep live blocks' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.queryByRole('combobox', { name: 'Note type' })).toBeNull()
+    expect(screen.getByRole('checkbox', { name: 'Keep live blocks' })).not.toBeChecked()
+    expect(screen.queryByRole('button', { name: /^Note type/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
     expect(await screen.findByText(/Saved “NVDA plan” as a template/)).toBeInTheDocument()
     expect(global.fetch.mock.calls.map(([u]) => String(u))).toContain('/api/j2/note-templates')
@@ -503,9 +491,9 @@ describe('ONE "Save as template": plain by default, or keep live blocks', () => 
     latchNotebookFlags({ notebook_journal_styles_enabled: true })
     renderMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Save as template' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Keep live blocks' }))
-    expect(await screen.findByRole('combobox', { name: 'Note type' }, { timeout: 10000 })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Keep live blocks' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Keep live blocks' }))
+    expect(await screen.findByRole('button', { name: /^Note type/ }, { timeout: 10000 })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Keep live blocks' })).toBeChecked()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save template' })).not.toBeDisabled())
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
     expect(await screen.findByText('Saved as the template “NVDA plan”.')).toBeInTheDocument()
@@ -518,7 +506,7 @@ describe('ONE "Save as template": plain by default, or keep live blocks', () => 
     renderMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Save as template' }))
     expect(screen.getByRole('textbox', { name: 'Template name' })).toHaveValue('NVDA plan')
-    expect(screen.queryByRole('button', { name: 'Keep live blocks' })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: 'Keep live blocks' })).toBeNull()
   })
 })
 
@@ -533,44 +521,38 @@ describe('preview fix round 1: the layout the browser walk found wrong', () => {
     expect(declares(sheet('TextColorMenu.module.css'), '.popover', 'width', 'max-content')).toBe(true)
   })
 
-  it('item 5: the "Aa" menu hangs from the button\'s left edge, outranking the shared right-aligned menu', async () => {
-    expect(declares(sheet('NoteFormatMenu.module.css'), '.anchor > .menuStart', 'left', '0')).toBe(true)
-    expect(declares(sheet('NoteFormatMenu.module.css'), '.anchor > .menuStart', 'right', 'auto')).toBe(true)
+  it('item 5: the "Aa" menu is placed against the window, so the sliding bar never cuts it off', async () => {
+    const css = sheet('NoteFormatMenu.module.css')
+    expect(declares(css, '.anchor > .placed', 'position', 'fixed')).toBe(true)
+    expect(declares(css, '.anchor > .placed', 'right', 'auto')).toBe(true)
+    // It is measured as it opens: a transition, however short, would have it measured on its way.
+    expect(declares(css, '.anchor > .placed', 'transition', 'none')).toBe(true)
     await mount()
-    fireEvent.click(screen.getByRole('button', { name: 'More formatting' }))
+    fireEvent.click(formatButton())
     const menu = screen.getByRole('menu', { name: 'More formatting' })
-    expect(menu.className).toMatch(/menuStart/)
+    expect(menu.className).toMatch(/placed/)
     expect(menu.parentElement.className).toMatch(/anchor/)
+    expect(menu.style.top).not.toBe('')
+    expect(menu.style.left).not.toBe('')
   }, 60000)
 
-  it('item 2: at desktop the Ask panel anchors to the AI group, below the header row, not to its folded toggle', async () => {
-    expect(declares(DESKTOP, '.headerControls .aiGroup', 'position', 'relative')).toBe(true)
-    expect(declares(DESKTOP, '.askFolded > div', 'position', 'static')).toBe(true)
-    latchNotebookFlags({ notebook_writing_help_enabled: true })
+  it('item 2: on a computer the AI window hangs from the AI button, below the header row', async () => {
+    expect(declares(CSS, '.aiGroup', 'position', 'relative')).toBe(true)
+    expect(declares(sheet('AskPanel.module.css'), '.panel', 'position', 'absolute')).toBe(true)
     await mount()
-    const header = document.querySelector('[data-note-header]')
-    const ai = within(header).getByRole('button', { name: 'AI' })
-    fireEvent.click(ai)
-    fireEvent.click(within(screen.getByRole('menu', { name: 'AI' })).getByRole('menuitem', { name: 'Ask about this note' }))
-    const panel = await screen.findByRole('dialog', { name: 'Ask about this note' })
-    // the box `.askFolded > div` makes static IS the one holding the panel, and the group it then anchors to is the AI
-    // group, whose last drawn control is the AI button
-    const box = panel.parentElement
-    expect(box.parentElement.className).toMatch(/askFolded/)
-    expect(box.tagName).toBe('DIV')
-    const group = box.parentElement.parentElement
+    const win = await openAi('Ask this note')
+    const group = win.parentElement
     expect(group.getAttribute('data-header-control')).toBe('ai')
     expect(group.className).toMatch(/aiGroup/)
-    expect(group.lastElementChild.contains(ai)).toBe(true)
+    expect(group.firstElementChild.contains(aiButton())).toBe(true)
   }, 60000)
 
-  it('item 3: the header\'s AI button centres its icon, word and chevron in one row', async () => {
-    expect(declares(CSS, '.aiBtn', 'display', 'inline-flex')).toBe(true)
-    expect(declares(CSS, '.aiBtn', 'align-items', 'center')).toBe(true)
-    latchNotebookFlags({ notebook_writing_help_enabled: true })
+  it('item 3: the header\'s buttons centre their icon and word in one row', async () => {
+    expect(declares(CSS, '.chromeBtn', 'display', 'inline-flex')).toBe(true)
+    expect(declares(CSS, '.chromeBtn', 'align-items', 'center')).toBe(true)
     await mount()
-    const ai = within(document.querySelector('[data-note-header]')).getByRole('button', { name: 'AI' })
-    expect(ai.className).toMatch(/aiBtn/)
+    const ai = aiButton(within(document.querySelector('[data-note-header]')))
+    expect(ai.className).toMatch(/chromeBtn/)
     // no icon nudged by hand any more (the inline vertical-align that left the word low)
     for (const svg of ai.querySelectorAll('svg')) expect(svg.style.verticalAlign).toBe('')
   }, 60000)

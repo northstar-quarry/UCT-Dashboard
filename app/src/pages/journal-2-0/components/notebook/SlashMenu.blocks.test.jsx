@@ -1,6 +1,6 @@
 // Notebook P2a Task 12: the slash menu's P2a rail (there is no SlashMenu.test.jsx; pre-flight N6).
-// The trader blocks (P2a's three, P2b's six) and the market context stamp, offered in the Planning a trade group while journal
-// styles are on. A block item inserts its kind with its catalog defaults; "Market context" reads
+// The trader blocks (P2a's three, P2b's six) and the market context stamp, offered under "My trading" and "From the market"
+// while journal styles are on. A block item inserts its kind with its catalog defaults; "Market context" reads
 // GET /api/j2/trader-blocks/market-context and stamps what it read (R-P2-8), or inserts nothing.
 // ⛔ R-RC-4: the typed "/market context" leaves the note BEFORE the read is awaited, so a slow read
 // can never leave the command text behind.
@@ -9,7 +9,7 @@ import { createElement } from 'react'
 import { render, cleanup, waitFor, act } from '@testing-library/react'
 import { Editor } from '@tiptap/core'
 import { EditorContent } from '@tiptap/react'
-import { ITEMS, blockItemsAvailable, groupedSlashItems, blockItemGroup, rankedBlockItems } from './SlashMenu'
+import { ITEMS, blockItemsAvailable, groupedSlashItems, rankedBlockItems } from './SlashMenu'
 import { BLOCK_KINDS } from '../../lib/journalBlocks'
 import { buildExtensions } from '../../lib/tiptap'
 import { normalizeParams } from '../../../../widgets/registry'
@@ -61,17 +61,14 @@ describe('P2a slash items', () => {
     for (const t of titles) expect(ITEMS.filter((i) => i.title === t).length, t).toBe(1)
   })
 
-  it('each is offered in the Planning a trade group while the switch is on', () => {
+  it('each is offered in its section while the switch is on: the market itself apart from the member\'s own trading', () => {
     ON()
     const here = blockItemsAvailable({})
-    for (const t of titles) {
-      const item = here.find((i) => i.title === t)
-      expect(item, t).toBeTruthy()
-      expect(blockItemGroup(item), t).toBe('plan')
-    }
+    for (const t of titles) expect(here.find((i) => i.title === t), t).toBeTruthy()
     const grouped = groupedSlashItems(here, []).filter((i) => titles.includes(i.title))
     expect(grouped.map((i) => i.title).sort()).toEqual([...titles].sort())
-    expect(grouped.every((i) => i.group === 'plan')).toBe(true)
+    const market = [label('prepWire'), label('marketcontext')]
+    for (const i of grouped) expect(i.section, i.title).toBe(market.includes(i.title) ? 'market' : 'trading')
   })
 
   it('none is offered while the switch is off, though each is in the menu', () => {
@@ -328,11 +325,11 @@ describe('P2 Tier 3: the mood and focus check-in slash item', () => {
   const CHECKIN = label('moodCheckIn')
   const offered = () => blockItemsAvailable({}).some((i) => i.title === CHECKIN)
 
-  it('is in the menu, titled by the catalog, in the Planning a trade group', () => {
+  it('is in the menu, titled by the catalog, under My trading', () => {
     expect(CHECKIN).toBe('Mood and focus check-in')
     const item = ITEMS.find((i) => i.title === CHECKIN)
     expect(item).toBeTruthy()
-    expect(blockItemGroup(item)).toBe('plan')
+    expect(groupedSlashItems([item], [])[0].section).toBe('trading')
     expect(ITEMS.filter((i) => i.title === CHECKIN)).toHaveLength(1)
   })
 

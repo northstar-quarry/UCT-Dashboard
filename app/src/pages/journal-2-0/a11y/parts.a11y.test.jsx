@@ -291,11 +291,11 @@ describe('editor side sections', () => {
     // Notebook UX pass (2026-10-10): the properties and the thesis sections sit behind the one
     // "Details" line under the title, collapsed by default -- open it so they are what axe checks.
     fireEvent.click(screen.getByRole('button', { name: /^(add )?details$/i }))
-    // The three footer sections are collapsed by default: open each, so the
-    // rows (the part a member reads) are what axe checks.
-    for (const name of [/Linked from \(1\)/, /Related from \(1\)/, /Unlinked mentions \(1\)/]) {
-      fireEvent.click(await screen.findByRole('button', { name }))
-    }
+    // The foot of the note is one fold: open it, so the rows (the part a member reads) are what axe checks.
+    const links = await screen.findByRole('button', { name: /^Links/ })
+    await waitFor(() => expect(links.closest('[data-note-links]').textContent).toMatch(/Linked from 1.*Related 1.*Unlinked mentions 1/))
+    fireEvent.click(links)
+    for (const name of ['Linked from', 'Related', 'Unlinked mentions']) await screen.findByRole('region', { name })
     await screen.findByText('see the NVDA thesis for sizing')
     // The relation property (RelationPropertyValue) with its note picker open
     // and showing results (NoteSearchPicker).

@@ -25,8 +25,7 @@
 // inside, Escape back to the button. So the items are ordinary Tab stops inside the menu (Tab and
 // the arrows both walk them) and the ONE trap wraps them.
 //
-// ⚠️ The buttons borrow NoteEditorPage.module.css's `.chromeBtn` so they render exactly as the
-// rest of the toolbar. A rename of that class in the editor's stylesheet reaches them too.
+// The row wears the note's options row (NoteMoreMenu.module.css `.row`).
 //
 // ⛔ Final review M-9: every format is built from the SERVER's copy of the note, so words still
 // inside the editor's autosave window (or queued offline) would be missing from the file while
@@ -61,18 +60,18 @@ const loadExport = () => importWithOneRetry(() => import('../../lib/exportNote')
   (m) => typeof m?.exportNoteAsPng === 'function' && typeof m?.printNote === 'function')
 import { noteExportUrl, saveResponse } from './export/exportFormats'
 import { NOTEBOOK_EVENTS, trackMenuRow, trackNotebookEvent } from '../../lib/notebookTelemetry'
-import editorStyles from './NoteEditorPage.module.css'
+import { TOOLBAR_ICON } from '../../lib/notebookIcons'
+import moreStyles from './NoteMoreMenu.module.css'
 import styles from './NoteExportControls.module.css'
 
-async function failureSentence(res) {
-  try {
-    const body = await res.json()
-    if (body?.detail && typeof body.detail === 'string') return body.detail
-  } catch {
-    // not JSON
-  }
-  return 'export failed'
+/** Why a file was not made, by the answer's status: the server's own text is not for a member to read. */
+function failureSentence(status) {
+  if (status === 429) return 'Too many files at once. Wait a minute, then try again.'
+  if (status === 404) return 'This note is not there any more, so no file was made.'
+  return FILE_FAILED
 }
+export const FILE_FAILED = 'The file could not be made. Try again.'
+export const PICTURE_FAILED = 'The picture could not be made. Try again.'
 
 /** The Export menu's chunk, held once fetched (a rail warms it, or holds it back, through this slot). The loader is a
  *  property, so a rail can fail the fetch (jsdom cannot fail a real chunk), like `editorToolLoaders`. */
@@ -87,7 +86,7 @@ export const EXPORT_UNAVAILABLE = `Export could not be loaded. ${RELOAD_TO_RECOV
 export const EXPORT_WAITING = 'Export…'
 
 /** M-9: the sentence when the editor still holds words the server has not taken. */
-export const UNSENT_BEFORE_EXPORT = "Your latest edits haven't reached the server yet, so the file would miss them. Nothing was downloaded — try again in a moment."
+export const UNSENT_BEFORE_EXPORT = 'Your last words are still being saved, so the file would miss them. Nothing was made. Try again in a moment.'
 
 export default function NoteExportControls({ noteId, title, columnRef, onMessage, onBeforeExport = null }) {
   const [exportBusy, setExportBusy] = useState(false)
@@ -117,12 +116,12 @@ export default function NoteExportControls({ noteId, title, columnRef, onMessage
       setWaiting(false)
       if (!C) return setLoadFailed(true)
       // Still here: focus on Export, on nothing (<body>: a click that focuses no button, as Safari's does; the M-1 rule
-      // below), or inside its More panel (the button's nearest role="group", NoteMoreMenu.jsx). The panel closed
+      // below), or inside its More panel (`data-more-panel`, NoteMoreMenu.jsx). The panel closed
       // meanwhile, or the member moved on: nothing opens under them.
       const a = document.activeElement
       const b = triggerRef.current
       if (shown.current && (force === true || !a || a === document.body || a === b
-        || (more && b?.closest('[role="group"]')?.contains(a)))) setMenuOpen(true)
+        || (more && b?.closest('[data-more-panel]')?.contains(a)))) setMenuOpen(true)
     })
   }, [setMenuOpen, more])
   // M-1: the button to hand focus back to once the busy state clears.
@@ -149,12 +148,15 @@ export default function NoteExportControls({ noteId, title, columnRef, onMessage
     triggerRef.current?.focus()
   }, [menuOpen])
 
+  // A picked format closes the menu, and with it the note's options when the menu is in them: what happens next is said on the page.
+  const leave = () => (more ? more.done() : closeMenu(true))
+
   const savePng = async () => {
-    closeMenu(true)
+    leave()
     if (exportBusy) return
     refocusRef.current = triggerRef.current
     setExportBusy(true)
-    onMessage('rendering…')
+    onMessage('Making the picture…', 'busy')
     try {
       // exportNoteAsPng returns { ok, reason? } -- `reason`, when present, is
       // the member-facing sentence for a refused/failed render (too long for
@@ -165,49 +167,59 @@ export default function NoteExportControls({ noteId, title, columnRef, onMessage
       const { exportNoteAsPng } = await loadExport()
       const result = await exportNoteAsPng(columnRef.current, title)
       const ok = !!result?.ok
-      onMessage(ok ? 'PNG saved' : (result?.reason || 'export failed'))
+      if (ok) onMessage('Picture saved.', 'success')
+      else onMessage(result?.reason || PICTURE_FAILED, 'error')
       // Wave 10 (10D, R-16): a note left as a file. The FORMAT only — never its title.
       if (ok) trackNotebookEvent(NOTEBOOK_EVENTS.EXPORT_USED, { format: 'png', scope: 'note', count: 1 })
     } catch {
-      onMessage('export failed')
+      onMessage(PICTURE_FAILED, 'error')
     } finally {
       setExportBusy(false)
     }
   }
 
-  const print = () => {
-    closeMenu(true)
-    loadExport().then(({ printNote }) => {
-      printNote()
+  const print = async () => {
+    leave()
+    // Cards far below the screen are drawn first, which can take a moment.
+    let said = false
+    const slow = setTimeout(() => { said = true; onMessage('Getting the pages ready…', 'busy') }, 600)
+    try {
+      const { printNote } = await loadExport()
+      await printNote(columnRef.current || undefined)
       // Print opens the browser's dialog; whether a PDF was saved is not ours to know.
       trackNotebookEvent(NOTEBOOK_EVENTS.EXPORT_USED, { format: 'print', scope: 'note', count: 1 })
-    }, () => onMessage('export failed'))
+      if (said) onMessage(null)
+    } catch {
+      onMessage('Printing could not be started. Try again.', 'error')
+    } finally {
+      clearTimeout(slow)
+    }
   }
 
   // Wave C's portable single-note export, now in four formats: a bare fetch + blob
   // download (one note is bounded in size — no multi-minute wait to progress-bar).
   const download = async (format) => {
-    closeMenu(true)
+    leave()
     if (exportBusy) return
     refocusRef.current = triggerRef.current
     setExportBusy(true)
-    onMessage('preparing…')
+    onMessage('Making the file…', 'busy')
     try {
       // M-9: the server builds the file from ITS copy -- send what this editor still holds first.
       if (onBeforeExport && !(await onBeforeExport())) {
-        onMessage(UNSENT_BEFORE_EXPORT)
+        onMessage(UNSENT_BEFORE_EXPORT, 'error')
         return
       }
       const res = await fetch(noteExportUrl(noteId, format), { credentials: 'include' })
       if (!res.ok) {
-        onMessage(await failureSentence(res))
+        onMessage(failureSentence(res.status), 'error')
         return
       }
       await saveResponse(res, 'note')
-      onMessage('downloaded')
+      onMessage('File saved.', 'success')
       trackNotebookEvent(NOTEBOOK_EVENTS.EXPORT_USED, { format, scope: 'note', count: 1 })
     } catch {
-      onMessage('export failed')
+      onMessage(FILE_FAILED, 'error')
     } finally {
       setExportBusy(false)
     }
@@ -238,7 +250,7 @@ export default function NoteExportControls({ noteId, title, columnRef, onMessage
       <button
         ref={triggerRef}
         type="button"
-        className={`${editorStyles.chromeBtn} ${styles.trigger}`}
+        className={moreStyles.row}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         aria-controls={menuOpen ? menuId : undefined}
@@ -259,13 +271,14 @@ export default function NoteExportControls({ noteId, title, columnRef, onMessage
         }}
         title="Save this note as a PNG image, print it, or download it as Markdown, a web page, JSON or Word"
       >
+        <UIcon name="download" {...TOOLBAR_ICON} />
         {waiting ? EXPORT_WAITING : 'Export'}
-        <UIcon name={more ? 'chevronRight' : 'chevronDown'} size={12} gold={false} />
+        <span className={moreStyles.rowEnd}><UIcon name={more ? 'chevronRight' : 'chevronDown'} {...TOOLBAR_ICON} /></span>
       </button>
       {loadFailed && (
         <span className={styles.loadFailed} role="alert">
           {EXPORT_UNAVAILABLE}
-          <button type="button" className={editorStyles.chromeBtn} onClick={pageReload.run}>Reload</button>
+          <button type="button" className={styles.reload} onClick={pageReload.run}>Reload</button>
         </span>
       )}
       {/* In a More panel the formats replace the panel's content (its `slot`); alone they drop down here. */}

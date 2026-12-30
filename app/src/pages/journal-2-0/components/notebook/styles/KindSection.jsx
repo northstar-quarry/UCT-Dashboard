@@ -1,180 +1,130 @@
-// Notebook P1 (spec P1.4): New note -> pick a kind -> its default style applies; "Choose another
-// style" shows the others with a preview built from the member's own data (their latest ticker).
-// A lazy chunk (NotebookTab lazyView). It creates nothing itself: onKind/onStyle go to createNote.
+// The note types, in the New note window (spec P1.4): one press on a type makes a note from its default template. The
+// types used last stand first, under "Recent" (`recent`, ids from the host). A type with several templates offers the
+// others beside it, each with a preview built from the member's own data (their latest ticker).
+// A lazy chunk (NotebookTab lazyView). It creates nothing itself: every press hands `onCreate` a kind or a style.
 // ⛔ The switch is read in ONE place per layer: NotebookTab mounts this only while journalStylesEnabled(),
 // and the hook refuses to fetch with it off. This file restates neither (a guard repeated is a guard unproved).
-// P3a Task 10: "Browse the Template library" opens the community library at Styles (LibraryDoor), only while the
-// library switch (styleLibraryEnabled) is on. The gallery's import lives in this lazy chunk, never in the picker.
-// P5 Task 5: "How do you trade?" (StarterPackOffer) sits at the top while R-P5-5 holds: the starter-packs switch
-// is on, the member has no styles of their own and has not answered it. The rule is useStarterPackOffer's alone,
-// and so is which surface shows it: an empty notebook holds this section twice (inline and in the New note
-// sheet), and the hook gives the card to one of them (ruling P5-T10-R2).
-import { useId, useRef, useState } from 'react'
-import UIcon, { UICON_NAMES } from '../../../../../components/ui/UIcon'
+// "How do you trade?" (StarterPackOffer) sits at the top while R-P5-5 holds: the starter-packs switch is on, the
+// member has no styles of their own and has not answered it. The rule is useStarterPackOffer's alone, and so is which
+// surface shows it: this section or the Styles manager, never both (ruling P5-T10-R2).
+import { useEffect, useId, useState } from 'react'
+import { UICON_NAMES } from '../../../../../components/ui/UIcon'
 import useJournalStyles from '../../../hooks/useJournalStyles'
-import { defaultStyleFor, stylesOfKind, previewJournalStyle } from '../../../lib/journalStyles'
+import { defaultStyleFor, stylesOfKind } from '../../../lib/journalStyles'
 import { BUILTIN_NOTE_KINDS, kindIcon } from '../../../lib/noteKinds'
-import { BLOCK_KINDS, blockLabel, tfWord } from '../../../lib/journalBlocks'
-import { familyLabel, slotFamily, slotLabel, slotNamesOf } from '../../../lib/templateSlots'
-import { WIDGET_REGISTRY } from '../../../../../widgets/registry'
-import TemplatePreview from '../TemplatePreview'
-import { styleLibraryEnabled } from '../../../lib/styleLibraryFlag'
-import LibraryDoor from './LibraryDoor'
+import LoadFailed from '../../LoadFailed'
+import PickerRow, { RowSide } from '../TemplatePickerRow'
 import StarterPackOffer, { useStarterPackOffer } from './StarterPackOffer'
-import { reportError } from './styleErrors'
-import { TOOLBAR_ICON } from '../../../lib/notebookIcons'
+import StylePreview, { useStylePreview } from './StylePreview'
+import p from '../library/parts.module.css'
 import styles from './KindSection.module.css'
 
 const iconOf = (k) => (UICON_NAMES.includes(kindIcon(k)) ? kindIcon(k) : 'document')
+const NONE = Object.freeze([])
 
-// How a style's preview names a block. TemplatePreview (in the Notebook's first-open closure) draws no widget
-// and knows no block catalog, so each widgetEmbed is swapped, here, for a one-line italic paragraph:
-// the chart with its ticker, a style block by its catalog name, any other widget this app KNOWS by its own
-// name, and only a block this bundle does not know at all as one from a newer version.
-const KNOWN_BLOCKS = new Set(BLOCK_KINDS.map((b) => b.id))
-// Wave 11 (Task 11.14): a template slot names its target. A filled built slot is a `builtWidget` embed (its
-// `title`), a routine or tracker slot a trader block (its `name` when the preview carries one); an unfilled slot keeps
-// its family id. Each reads `Widget: Equity curve`, or the family word alone when no name came with it.
-// Ruling W11-R21: an unfilled slot takes the display name the served style or the preview answer carries for it
-// (`names`, keyed by block id as Task 11.5 serves `slotNames`, read by `slotNamesOf`), through `slotLabel`. A placed
-// node names itself (`title` / `name`); it is never looked up by a ref key the server does not send (fix round 1, m-3).
-const NODE_FAMILY = Object.freeze({ builtWidget: 'built', routine: 'routine', tracker: 'tracker' })
-const ownName = (v) => (typeof v === 'string' && v.trim() ? v : null)
-function blockLine(node, names = {}) {
-  const id = node.attrs?.widgetId
-  const p = node.attrs?.params || {}
-  if (id === 'chart' && p.symbol) return `Chart · ${p.symbol} · ${tfWord(p.tf)}`
-  if (KNOWN_BLOCKS.has(id)) return blockLabel(id)
-  if (slotFamily(id)) {
-    const own = ownName(p.title) ?? ownName(p.name)
-    return own ? familyLabel(slotFamily(id), own) : slotLabel({ block: id, settings: p }, names)
-  }
-  if (Object.hasOwn(NODE_FAMILY, id)) return familyLabel(NODE_FAMILY[id], ownName(p.title) ?? ownName(p.name))
-  return WIDGET_REGISTRY[id]?.labels?.header || blockLabel(id)
-}
-const labelled = (n, names = {}) => {
-  if (n?.type === 'widgetEmbed') return { type: 'paragraph', content: [{ type: 'text', text: blockLine(n, names), marks: [{ type: 'italic' }] }] }
-  return Array.isArray(n?.content) ? { ...n, content: n.content.map((c) => labelled(c, names)) } : n
+/** The types in the window's order: the ones used last under "Recent", then the rest; one list while searching. */
+function groupsOf(kinds, recent, searching) {
+  const last = searching ? [] : recent.map((id) => kinds.find((k) => k.id === id)).filter(Boolean)
+  return [
+    { key: 'recent', label: 'Recent', kinds: last },
+    { key: 'types', label: 'Note types', kinds: kinds.filter((k) => !last.includes(k)) },
+  ].filter((g) => g.kinds.length > 0)
 }
 
-/** The loading state, at the settled section's shape (see KindSection). Inert: nothing to press until it loads. */
-function KindSectionLoading({ headingId, door }) {
+/** The loading state, at the settled section's shape: the built-in types' rows, inert until the list is here. */
+function KindSectionLoading({ recent }) {
   return (
-    <section className={styles.wrap} aria-labelledby={headingId} aria-busy="true" data-kind-section-loading="">
+    <div className={styles.wrap} aria-busy="true" data-kind-section-loading="">
       <p className="sr-only" role="status">Loading note types…</p>
-      <h3 id={headingId} className={styles.h}>Start from a template</h3>
-      {door && styleLibraryEnabled() && (
-        <button type="button" className={styles.libraryDoor} disabled tabIndex={-1} aria-hidden="true" style={{ visibility: 'hidden' }}>
-          <UIcon name="community" size={14} gold={false} /><span>Browse the Template library</span>
-        </button>
-      )}
-      <div className={styles.grid} aria-hidden="true">
-        {BUILTIN_NOTE_KINDS.map((k) => (
-          <div key={k.id} className={styles.kind}>
-            {/* Real (disabled, unfocusable) buttons, so each card's box is the settled card's box. */}
-            <button type="button" className={styles.kindBtn} disabled tabIndex={-1} data-kind-placeholder="">
-              <UIcon name={iconOf(k)} size={16} gold={false} />
-              <span className={styles.kindName}>{k.name}</span>
-              <span className={styles.kindStyle}>…</span>
-            </button>
-            <button type="button" className={styles.another} disabled tabIndex={-1} style={{ visibility: 'hidden' }}>
-              <UIcon name="chevronDown" {...TOOLBAR_ICON} />
-            </button>
+      {groupsOf(BUILTIN_NOTE_KINDS, recent, false).map((g) => (
+        <section key={g.key} className={p.group} aria-hidden="true">
+          <div className={p.groupHead}><h3 className={p.label}>{g.label}</h3></div>
+          <div>
+            {g.kinds.map((k) => (
+              <div key={k.id}>
+                <PickerRow icon={iconOf(k)} name={k.name} disabled tabIndex={-1} data-kind-placeholder=""
+                  side={<RowSide disabled tabIndex={-1} style={{ visibility: 'hidden' }}>Preview</RowSide>} />
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-    </section>
+        </section>
+      ))}
+    </div>
   )
 }
 
-/** The line under a note type: the template it starts from, or whose it is when the two share a name. */
+/** The line beside a note type: the template it starts from, when that says more than the type's own name. */
 function startsFrom(kind, def) {
   if (!def) return 'No template yet'
   if (def.name !== kind.name) return def.name
-  return def.builtin ? 'Built-in template' : 'Your template'
+  return def.builtin ? null : 'Your template'
 }
+const factsOf = (s) => [s.isDefault && 'Default', s.builtin && 'Built-in'].filter(Boolean).join(' · ') || null
 
-/** `door`: false where the window already has its own way into the Template library. */
-export default function KindSection({ onCreate, busy = false, autoFocusFirst = false, noNotes = true, door = true }) {
-  const headingId = useId()
-  const focusedRef = useRef(false)
-  const { data, error, isLoading } = useJournalStyles()
+/** `query`: the window's search, trimmed and lower-cased; a type is found by its name or by one of its templates'.
+ *  `onMatches(n)`: how many types that leaves (null while the list loads). */
+export default function KindSection({ onCreate, busy = false, noNotes = true, query = '', recent = NONE, onMatches }) {
+  const uid = useId()
+  const { data, error, isLoading, mutate } = useJournalStyles()
   const [openKind, setOpenKind] = useState(null)
-  const [preview, setPreview] = useState(null)   // { style, loading, body, ticker, error }
+  const preview = useStylePreview()
   const offer = useStarterPackOffer(data)
 
-  // Tier 2 fix round 1 (review Important 4, measured 0.2257 CLS on a phone's empty notebook): the loading line was
-  // 21 px and the section that replaced it 1,055 px, pushing the gallery below it down. While loading, the section
-  // is drawn at its SETTLED shape -- its heading, the library door, and one card per BUILT-IN kind (a code constant,
-  // lib/noteKinds.js, the same list the server starts every member's kinds with), inert -- so arriving moves nothing.
-  // Only a member's own extra kinds can still add rows. Rail: KindSection.loadingShape.test.jsx.
-  if (isLoading) return <KindSectionLoading headingId={headingId} door={door} />
-  if (error || !data) return <p className={styles.status} role="alert">Couldn't load your templates.</p>
+  const has = (s) => s.name.toLowerCase().includes(query)
+  const kinds = (data?.kinds || NONE).filter((k) => !query || has(k) || stylesOfKind(data, k.id).some(has))
+  const count = isLoading ? null : kinds.length
+  useEffect(() => { onMatches?.(count) }, [count, onMatches])
 
-  const showPreview = async (style) => {
-    setPreview({ style, loading: true })
-    try {
-      const out = await previewJournalStyle({ styleId: style.id })
-      // The names the style itself carries, then the preview answer's (the newer reading wins).
-      const names = { ...slotNamesOf(style), ...slotNamesOf(out) }
-      setPreview({ style, loading: false, body: labelled(out.bodyJson, names), ticker: out.ticker })
-    } catch (e) {
-      setPreview({ style, loading: false, error: reportError(e, "Couldn't build the preview.") })   // never a bare "500" (M-2)
-    }
-  }
+  if (isLoading) return query ? null : <KindSectionLoading recent={recent} />
+  if (error || !data) return <LoadFailed what="your note types" error={error || true} onRetry={() => mutate()} />
+
   // A create needs the network (the server composes the note); offline says so instead of failing late.
   const offline = data.fromCache === true
+  const off = busy || offline
+  const previewSide = (s) => <RowSide aria-label={`Preview ${s.name}`} onClick={() => preview.show(s)}>Preview</RowSide>
 
   return (
-    <section className={styles.wrap} aria-labelledby={headingId} data-starter-offer={offer.settled ? 'settled' : 'deciding'}>
-      {/* Notebook simplify: asked only of an account with truly zero notes, never above a filtered-empty list. */}
-      {offer.show && noNotes && <StarterPackOffer onClose={offer.close} offline={offline} />}
-      <h3 id={headingId} className={styles.h}>Start from a template</h3>
-      {door && styleLibraryEnabled() && <LibraryDoor label="Browse the Template library" className={styles.libraryDoor} />}
-      {offline && <p className={styles.status} role="status">You're offline. These are your saved templates; a new note needs a connection.</p>}
-      <div role="group" aria-label="Start from a template" className={styles.grid}>
-        {data.kinds.map((k, i) => {
-          const def = defaultStyleFor(data, k.id)
-          return (
-            <div key={k.id} className={styles.kind}>
-              <button type="button" className={styles.kindBtn} disabled={busy || offline} aria-label={`New ${k.name}`}
-                ref={i === 0 && autoFocusFirst ? (el) => { if (el && !focusedRef.current) { focusedRef.current = true; el.focus() } } : undefined}
-                onClick={() => onCreate({ kindId: k.id })}>
-                <UIcon name={iconOf(k)} size={16} gold={false} />
-                <span className={styles.kindName}>{k.name}</span>
-                <span className={styles.kindStyle}>{startsFrom(k, def)}</span>
-              </button>
-              <button type="button" className={styles.another} aria-expanded={openKind === k.id}
-                aria-label={`Choose another template for ${k.name}`} title="Choose another template"
-                onClick={() => setOpenKind(openKind === k.id ? null : k.id)}>
-                <UIcon name="chevronDown" {...TOOLBAR_ICON} />
-              </button>
-              {openKind === k.id && (
-                stylesOfKind(data, k.id).length === 0 ? (
-                  <p className={styles.status}>No templates for this note type yet.</p>
-                ) : (
-                <ul className={styles.list} aria-label={`Templates for ${k.name}`}>
-                  {stylesOfKind(data, k.id).map((s) => (
-                    <li key={s.id} className={styles.row}>
-                      <span className={styles.rowName}>{s.name}{s.builtin ? ' · Built-in' : ''}{s.isDefault ? ' · Default' : ''}</span>
-                      <button type="button" className={styles.rowBtn} aria-label={`Preview ${s.name}`} onClick={() => showPreview(s)}>Preview</button>
-                      <button type="button" className={styles.rowBtn} disabled={busy || offline} aria-label={`Use ${s.name}`} onClick={() => onCreate({ styleId: s.id })}>Use</button>
-                    </li>
-                  ))}
-                </ul>
-                )
-              )}
-            </div>
-          )
-        })}
-      </div>
-      {preview && (
-        <TemplatePreview open onClose={() => setPreview(null)} title={preview.style.name}
-          subtitle={preview.ticker ? `Shown with ${preview.ticker}, from your notes.` : 'Add a ticker to see the chart block.'}
-          body={preview.body} loading={preview.loading} loadError={preview.error}
-          busy={busy || offline} useLabel="Use"
-          onUse={() => { const id = preview.style.id; setPreview(null); onCreate({ styleId: id }) }} />
-      )}
-    </section>
+    <div className={styles.wrap} data-starter-offer={offer.settled ? 'settled' : 'deciding'}>
+      {/* Asked only of an account with truly zero notes, never above a list. */}
+      {offer.show && noNotes && !query && <StarterPackOffer onClose={offer.close} offline={offline} />}
+      {offline && <p className={p.note} role="status">You're offline. These are your saved templates; a new note needs a connection.</p>}
+      {groupsOf(kinds, recent, Boolean(query)).map((g) => (
+        <section key={g.key} className={p.group}>
+          <div className={p.groupHead}><h3 className={p.label} id={`${uid}-${g.key}`}>{g.label}</h3></div>
+          <div role="group" aria-labelledby={`${uid}-${g.key}`}>
+            {g.kinds.map((k) => {
+              const mine = stylesOfKind(data, k.id)
+              // A search that found a template of the type, not the type, shows that template at once.
+              const byTemplate = Boolean(query) && !has(k)
+              const open = mine.length > 1 && (openKind === k.id || byTemplate)
+              return (
+                <div key={k.id} data-note-kind={k.id}>
+                  <PickerRow icon={iconOf(k)} name={k.name} label={`New ${k.name}`} hint={startsFrom(k, defaultStyleFor(data, k.id))}
+                    disabled={off} onClick={() => onCreate({ kindId: k.id })}
+                    data-template-anchor={open && byTemplate ? '' : undefined}   // Enter means the template that was found, not the type's own
+                    side={mine.length > 1 ? (
+                      <RowSide aria-expanded={open} aria-label={`Choose another template for ${k.name}`}
+                        onClick={() => setOpenKind(openKind === k.id ? null : k.id)}>
+                        {mine.length} templates
+                      </RowSide>
+                    ) : mine[0] ? previewSide(mine[0]) : null} />
+                  {open && (
+                    <ul className={styles.list} aria-label={`Templates for ${k.name}`}>
+                      {mine.filter((s) => !query || has(k) || has(s)).map((s) => (
+                        <li key={s.id}>
+                          <PickerRow sub name={s.name} label={`Use ${s.name}`} hint={factsOf(s)} disabled={off}
+                            onClick={() => onCreate({ styleId: s.id })} side={previewSide(s)} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+      <StylePreview preview={preview} busy={off} onUse={(s) => onCreate({ styleId: s.id })} />
+    </div>
   )
 }

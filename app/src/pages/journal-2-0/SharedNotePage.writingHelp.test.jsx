@@ -1,7 +1,8 @@
 /**
  * Wave 7 lane H, fix round 1 — review M-11: the PUBLIC share page labels an
- * accepted writing-help block exactly as the owner's editor does ("Compass ·
- * Rewrite · <model> · 09:41"), and an Ask insert keeps its own label.
+ * accepted writing-help block exactly as the owner's editor does ("AI ·
+ * Rewrite · Sep 25, 2026", the model and the time in its tooltip), and an Ask
+ * insert keeps its own label.
  *
  * It held by construction (the page is a read-only editor on
  * `buildExtensions()`, so an `askInsert` node renders through AskInsertView)
@@ -36,7 +37,7 @@ const PUBLIC_NOTE = {
 afterEach(() => vi.restoreAllMocks())
 
 describe('SharedNotePage — the writing-help label on a public page (M-11)', () => {
-  it('reads "Compass · Rewrite · claude-sonnet-5 · 09:41", and the Ask insert keeps its own label', async () => {
+  it('reads "AI · Rewrite · Sep 25, 2026", and the Ask insert keeps its own label', async () => {
     global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ note: PUBLIC_NOTE }) }))
     render(
       <MemoryRouter initialEntries={[sharedNotePath('tok1')]}>
@@ -44,8 +45,9 @@ describe('SharedNotePage — the writing-help label on a public page (M-11)', ()
       </MemoryRouter>,
     )
     await screen.findByTestId('shared-note')
-    expect(await screen.findByText('Compass · Rewrite · claude-sonnet-5 · 09:41')).toBeInTheDocument()
+    const label = await screen.findByText('AI · Rewrite · Sep 25, 2026')
+    expect(label.closest('[title]').getAttribute('title')).toMatch(/^Asked: Rewrite — shorter · Compass, claude-sonnet-5 · Sep 25, 2026, 9:41\sAM$/)
     expect(screen.getByText('A tighter version.')).toBeInTheDocument()
-    expect(screen.getByText(/From Ask Notebook/)).toBeInTheDocument()       // control: the other kind
+    expect(screen.getByText('AI answer · Sep 22, 2026')).toBeInTheDocument()       // control: the other kind
   })
 })

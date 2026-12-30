@@ -73,7 +73,7 @@ export default function NoteVideoHero({ youtubeId, watchUrl }) {
         )}
       </div>
       <a className={styles.videoHeroLink} href={watchUrl} target="_blank" rel="noreferrer">
-        Watch on YouTube ↗
+        Watch on YouTube
       </a>
     </div>
   )

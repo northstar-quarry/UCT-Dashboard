@@ -2,16 +2,16 @@
 //
 //  1. Switch off: no door, and nothing is fetched.
 //  5. The current year's door shows from December 1 ET and not in October (the clock is pinned),
-//     and the earlier-years picker comes from GET /api/j2/wrapped/years for the report's account.
-//  6. Every link has an accessible name, and the picker is labelled.
-//  R-T3-T8-R2: every link carries the account the report shows (`_all_` for All accounts), and the
+//     and the list of earlier years comes from GET /api/j2/wrapped/years for the report's account.
+//  6. The link, the list and each year in it have an accessible name.
+//  R-T3-T8-R2: every year carries the account the report shows (`_all_` for All accounts), and the
 //     page it opens reads THAT account, not the Journal's stored pick.
 //
 // The door is mounted through the REAL Report page, so a door that is built but never placed reds.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { computeAccessibleName } from 'dom-accessibility-api'
 import ReportPage from './ReportPage'
@@ -26,7 +26,7 @@ let calls
 let years
 function installFetch() {
   calls = []
-  global.fetch = vi.fn((url) => {
+  globalThis.fetch = vi.fn((url) => {
     const u = String(url)
     calls.push(u)
     if (u.startsWith('/api/j2/analytics')) return json(ANALYTICS)
@@ -38,7 +38,8 @@ function installFetch() {
   })
 }
 
-function renderReport(search = '?account_id=acct-1&period=ytd', page = <p>wrapped page</p>) {
+const Page = () => { const { pathname, search } = useLocation(); return <p data-testid="page">{pathname + search}</p> }
+function renderReport(search = '?account_id=acct-1&period=ytd', page = <Page />) {
   return render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
       <MemoryRouter initialEntries={[`/journal-2-0/report${search}`]}>
@@ -53,6 +54,11 @@ function renderReport(search = '?account_id=acct-1&period=ytd', page = <p>wrappe
 
 const pin = (iso) => vi.setSystemTime(new Date(iso))
 const yearsCalls = () => calls.filter((u) => u.startsWith('/api/j2/wrapped'))
+/** Opens the list of the other years and answers its lines. */
+const openYears = async (door) => {
+  await userEvent.click(await within(door).findByRole('button', { name: 'Earlier years' }))
+  return within(await screen.findByRole('menu', { name: 'Earlier years' })).getAllByRole('menuitem')
+}
 
 describe('the Report page door to Your <year> in trading', () => {
   beforeEach(() => {
@@ -85,8 +91,8 @@ describe('the Report page door to Your <year> in trading', () => {
     const door = await screen.findByRole('navigation', { name: 'Your trading year' })
     const current = within(door).getByRole('link', { name: 'Your 2026 in trading' })
     expect(current.getAttribute('href')).toBe('/journal-2-0/wrapped/2026?account_id=acct-1')
-    const picker = await within(door).findByRole('combobox', { name: 'Earlier years' })
-    expect([...picker.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['2025', '2023'])
+    expect((await openYears(door)).map((o) => o.textContent)).toEqual(['2025', '2023'])
+    expect(within(door).getAllByRole('link')).toHaveLength(1)       // one link; the others are in the list
     expect(yearsCalls()).toEqual(['/api/j2/wrapped/years?account_id=acct-1'])
   })
 
@@ -94,11 +100,11 @@ describe('the Report page door to Your <year> in trading', () => {
     pin('2026-10-17T16:00:00Z')
     renderReport()
     const door = await screen.findByRole('navigation', { name: 'Your trading year' })
-    await within(door).findByRole('combobox', { name: 'Earlier years' })
-    expect(within(door).queryByRole('link', { name: 'Your 2026 in trading' })).toBeNull()
-    expect(door.textContent).not.toContain('2026')                  // the picker lists earlier years only
     const open = within(door).getByRole('link', { name: 'Your 2025 in trading' })
     expect(open.getAttribute('href')).toBe('/journal-2-0/wrapped/2025?account_id=acct-1')
+    expect(within(door).queryByRole('link', { name: 'Your 2026 in trading' })).toBeNull()
+    expect((await openYears(door)).map((o) => o.textContent)).toEqual(['2023'])   // 2025 is the link, 2026 is not open yet
+    expect(door.textContent).not.toContain('2026')
   })
 
   it('November 30 at 11 pm ET is still not December', async () => {
@@ -108,15 +114,21 @@ describe('the Report page door to Your <year> in trading', () => {
     expect(screen.queryByRole('link', { name: 'Your 2026 in trading' })).toBeNull()
   })
 
-  it('picking a year moves the link, and the link opens that year', async () => {
+  it('a year picked in the list opens that year, for the same account', async () => {
     pin('2026-10-17T16:00:00Z')
     renderReport()
-    const picker = await screen.findByRole('combobox', { name: 'Earlier years' })
-    await userEvent.selectOptions(picker, '2023')
-    const open = screen.getByRole('link', { name: 'Your 2023 in trading' })
-    expect(open.getAttribute('href')).toBe('/journal-2-0/wrapped/2023?account_id=acct-1')
-    await userEvent.click(open)
-    expect(await screen.findByText('wrapped page')).toBeTruthy()
+    const [y2023] = await openYears(await screen.findByRole('navigation', { name: 'Your trading year' }))
+    await userEvent.click(y2023)
+    expect((await screen.findByTestId('page')).textContent).toBe('/journal-2-0/wrapped/2023?account_id=acct-1')
+  })
+
+  it('one year only: the link stands alone, with no list of nothing', async () => {
+    years = [2026, 2025]
+    pin('2026-10-17T16:00:00Z')
+    renderReport()
+    const door = await screen.findByRole('navigation', { name: 'Your trading year' })
+    expect(within(door).getByRole('link', { name: 'Your 2025 in trading' })).toBeTruthy()
+    expect(within(door).queryByRole('button')).toBeNull()
   })
 
   it('no earlier year and not yet December: no door at all', async () => {
@@ -129,16 +141,15 @@ describe('the Report page door to Your <year> in trading', () => {
     expect(screen.queryByRole('navigation', { name: 'Your trading year' })).toBeNull()
   })
 
-  it('an All accounts report writes `_all_` on every link', async () => {
+  it('an All accounts report writes `_all_` on every year', async () => {
     years = [2026, 2025]
     pin('2026-12-15T16:00:00Z')
     renderReport('?period=ytd')
     const door = await screen.findByRole('navigation', { name: 'Your trading year' })
-    await within(door).findByRole('combobox', { name: 'Earlier years' })
     expect(within(door).getByRole('link', { name: 'Your 2026 in trading' }).getAttribute('href'))
       .toBe('/journal-2-0/wrapped/2026?account_id=_all_')
-    expect(within(door).getByRole('link', { name: 'Your 2025 in trading' }).getAttribute('href'))
-      .toBe('/journal-2-0/wrapped/2025?account_id=_all_')
+    await userEvent.click((await openYears(door))[0])
+    expect((await screen.findByTestId('page')).textContent).toBe('/journal-2-0/wrapped/2025?account_id=_all_')
   })
 
   it('door to page: an acct-2 report opens the page on acct-2 while the Journal pick is acct-1', async () => {
@@ -155,15 +166,12 @@ describe('the Report page door to Your <year> in trading', () => {
     localStorage.clear()
   })
 
-  it('every link has an accessible name, and the picker is labelled', async () => {
+  it('the link, the list and each year in it have an accessible name', async () => {
     pin('2026-12-15T16:00:00Z')
     renderReport()
     const door = await screen.findByRole('navigation', { name: 'Your trading year' })
-    await within(door).findByRole('combobox', { name: 'Earlier years' })
-    const links = within(door).getAllByRole('link')
-    expect(links.length).toBe(2)                                    // non-vacuity: current + earlier
-    for (const el of [...links, within(door).getByRole('combobox')]) {
-      expect(computeAccessibleName(el).trim()).not.toBe('')
-    }
+    const items = await openYears(door)
+    const names = [...within(door).getAllByRole('link'), within(door).getByRole('button'), ...items].map((el) => computeAccessibleName(el).trim())
+    expect(names).toEqual(['Your 2026 in trading', 'Earlier years', 'Your 2025 in trading', 'Your 2023 in trading'])
   })
 })

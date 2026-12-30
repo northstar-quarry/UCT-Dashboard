@@ -30,6 +30,8 @@ const CASES = JSON.parse(fs.readFileSync(
 const PICKER_FONTS = FONT_OPTIONS.map((f) => f.value).filter(Boolean)
 const editorSource = fs.readFileSync(path.resolve(__dirname, '../components/notebook/NoteEditorPage.jsx'), 'utf8')
 const sizesMatch = editorSource.match(/const FONT_SIZES = \[([^\]]+)\]/)
+// The picker itself: the "Aa" menu, which is handed that array.
+const menuSource = fs.readFileSync(path.resolve(__dirname, '../components/notebook/NoteFormatMenu.jsx'), 'utf8')
 const PICKER_SIZES = sizesMatch[1].split(',').map((s) => `${Number(s.trim())}px`)
 
 const doc = (marks) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x', marks }] }] })
@@ -50,7 +52,8 @@ describe('the derivations found the pickers (controls)', () => {
     expect(PICKER_SIZES.length).toBeGreaterThanOrEqual(15)
     expect(PICKER_SIZES).toContain('12px')
     // the Size picker really does write `${s}px` from that array
-    expect(editorSource).toMatch(/FONT_SIZES\.map\(\(s\) => <option key=\{s\} value=\{`\$\{s\}px`\}/)
+    expect(editorSource).toMatch(/fontSizes=\{FONT_SIZES\}/)
+    expect(menuSource).toMatch(/fontSizes\.map\(\(s\) => \(\{\s*key: `size:\$\{s\}`,[^\n]*run: \(\) => chain\(\)\.setFontSize\(`\$\{s\}px`\)\.run\(\)/)
   })
 })
 

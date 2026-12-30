@@ -8,6 +8,7 @@ import { legendModeOf, nextLegendMode } from './legendMode'
 import ColorPicker, { PORTAL_POPUP_ATTR } from './ColorPicker'
 import ColorPanel from './ColorPanel'
 import ComparisonPicker from './ComparisonPicker'
+import { menusOfPage } from './menusOf'
 import UIcon from '../ui/UIcon'
 
 /** ⭐⭐ HOW MUCH OF THE CHART'S TOP EDGE THIS TOOLBAR OCCUPIES, in CSS pixels.
@@ -877,7 +878,7 @@ function FavoriteDrawingsMenu({ tools, hidden, favorites, onToggleHidden, onTogg
   const top = (anchorRect?.bottom ?? 40) + 4
   const h = hover && tools.find(t => t.id === hover)
   return createPortal(
-    <div ref={ref} className={styles.dtMenu} style={{ left: Math.max(8, left), top }} role="dialog" aria-label="Drawing tools">
+    <div ref={ref} className={styles.dtMenu} data-menus={menusOfPage()} style={{ left: Math.max(8, left), top }} role="dialog" aria-label="Drawing tools">
       <label className={styles.dtFind}>
         <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M10.2 10.2 13.5 13.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         <Input aria-label="Search drawing tools" autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Find a tool…" className={styles.dtFindInput} />
@@ -1182,6 +1183,8 @@ function ChartToolbar({
   // this strip hides ENTIRELY (its dialogs still portal out, its imperative
   // ref API still serves — only the desktop presentation goes).
   hiddenHost = false,
+  // (2026-12-29) the strip's own element, told to the host: StockChart writes the price scale's width on it
+  rootRef = null,
   // Theme class for the Sheet-hosted dialogs this toolbar mounts (the indicator
   // library) — the Sheet portals to <body>, escaping the workspace's scoped
   // theme tokens, so a Sunrise chart otherwise gets a hard-dark library while
@@ -1830,7 +1833,7 @@ function ChartToolbar({
 
   return (
     <>
-    <div data-chrome="chart-tools" className={`${styles.toolbar} ${collapsed ? styles.collapsed : ''}`} style={hiddenHost ? { display: 'none' } : prominent ? { opacity: 1 } : undefined}>
+    <div ref={rootRef} data-chrome="chart-tools" className={`${styles.toolbar} ${collapsed ? styles.collapsed : ''}`} style={hiddenHost ? { display: 'none' } : prominent ? { opacity: 1 } : undefined}>
       {/* ── Tool buttons ── */}
       {/* ⭐ GROUP HAIRLINES (owner 11-16, UCT Signature): a 1px divider sits between
           TOOLS' own groups (its 'sep' markers — lines · shapes · studies · annotation
@@ -2102,7 +2105,9 @@ function ChartToolbar({
             <UIcon name="bell" size={14} gold={false} strokeWidth={1.95} />
           </button>
           {alertPopoverOpen && currentSym && (
+            // one form per ticker (CreateAlertHost's rule): it fills in the level of the ticker it opened on, and kept it for the next
             <IndicatorAlertPopover
+              key={currentSym}
               sym={currentSym}
               onClose={() => setAlertPopoverOpen(false)}
               chartInstances={chartInstances}
@@ -2397,7 +2402,7 @@ function ChartToolbar({
             </svg>
           </button>
           {showWidths && (
-            <div className={styles.popup}>
+            <div className={styles.popup} data-menus={menusOfPage()}>
               {WIDTHS.map(w => (
                 <button
                   key={w}
@@ -2439,7 +2444,7 @@ function ChartToolbar({
               <span style={{ fontSize: 9, marginLeft: 1 }}>{fontSize}</span>
             </button>
             {showFonts && (
-              <div className={styles.popup}>
+              <div className={styles.popup} data-menus={menusOfPage()}>
                 {FONT_SIZES.map(fs => (
                   <button
                     key={fs}

@@ -1,30 +1,32 @@
 /**
- * Pre-Trade Verdict card — renders verdict label + paragraph + collapsible factors.
+ * What Compass says of a trade before it is made: its verdict in a word, why, and what it weighed when that is asked for.
  *
  * Props:
- *   verdict: null | { label: 'GO'|'HOLD'|'SKIP'|'ERROR', paragraph: string, factors: string[] }
+ *   verdict: null | { label: 'GO'|'HOLD'|'SKIP'|'ERROR', paragraph: string, factors: string[], source?: 'llm'|'hard_check' }
  *   isLoading: bool
- *   error?: string
+ *   error?: string — a sentence for the member (hooks/usePreTradeVerdict.js)
+ *
+ * 'ERROR' is no verdict but a reason why there is none (the account has no size yet): it has no word. A 'hard_check' (a
+ * limit, a muted setup) is one fact, and the text is that fact: nothing more is listed under it.
  */
-import { useState, useEffect, useRef, useContext } from 'react'
+import { useEffect, useMemo, useRef, useContext } from 'react'
 import { VoiceContext } from '../../../context/VoiceContext'
 import UIcon from '../../../components/ui/UIcon'
+import { plainWords, renderMarkdown } from '../lib/coachMarkdown'
+import styles from './CoachNote.module.css'
 
-const LABEL_STYLES = {
-  GO: { bg: 'rgba(34,197,94,0.12)', border: 'rgba(34,197,94,0.5)', text: '#22c55e' },
-  HOLD: { bg: 'rgba(201,168,76,0.10)', border: 'rgba(201,168,76,0.5)', text: '#c9a84c' },
-  SKIP: { bg: 'rgba(239,68,68,0.08)', border: 'rgba(239,68,68,0.5)', text: '#ef4444' },
-  ERROR: { bg: 'rgba(120,120,120,0.10)', border: 'var(--border)', text: 'var(--text-muted)' },
-}
+const WORDS = { GO: 'Go', HOLD: 'Hold', SKIP: 'Skip' }
+// What the server lists when it could not read the model's answer: true of the answer, not of the trade.
+const NOT_A_FACTOR = /^LLM response/
 
 export default function PreTradeVerdictCard({ verdict, isLoading, error }) {
-  const [open, setOpen] = useState(false)
+  const text = useMemo(() => renderMarkdown(verdict?.paragraph || ''), [verdict?.paragraph])
   const voice = useContext(VoiceContext)
   const spokenForRef = useRef(null)
 
   // P5-I: When a fresh verdict lands AND proactive_speak is ON, read the
   // label + paragraph aloud. One-shot per verdict — spokenForRef avoids
-  // repeats on re-renders or accordion toggles.
+  // repeats on re-renders.
   useEffect(() => {
     if (!voice) return
     if (!verdict || !verdict.label || !verdict.paragraph) return
@@ -58,17 +60,16 @@ export default function PreTradeVerdictCard({ verdict, isLoading, error }) {
         let prefix
         let speed
         if (verdict.label === 'SKIP') {
-          prefix = 'Hold up. Compass says SKIP.'
+          prefix = 'Hold up. Compass says skip.'
           speed = 1.1
         } else if (verdict.label === 'HOLD') {
-          prefix = 'Heads up. Compass says HOLD.'
+          prefix = 'Heads up. Compass says hold.'
           speed = undefined
         } else {
-          prefix = `Compass verdict: ${verdict.label}.`
+          prefix = verdict.label === 'GO' ? 'Compass says go.' : ''
           speed = undefined
         }
-        const text = `${prefix} ${verdict.paragraph}`
-        const ttsBody = { text }
+        const ttsBody = { text: `${prefix} ${plainWords(verdict.paragraph)}`.trim() }
         if (speed !== undefined) ttsBody.speed = speed
         const ttsResp = await fetch('/api/voice/tts', {
           method: 'POST',
@@ -86,7 +87,7 @@ export default function PreTradeVerdictCard({ verdict, isLoading, error }) {
         await voice.playWhenCurrent(_playGen, {
           url,
           trackId: `compass-verdict-${id}`,
-          trackLabel: `Compass — ${verdict.label}`,
+          trackLabel: WORDS[verdict.label] ? `Compass: ${WORDS[verdict.label]}` : 'Compass',
         })
       } catch { /* swallow */ }
     }
@@ -94,78 +95,23 @@ export default function PreTradeVerdictCard({ verdict, isLoading, error }) {
     return () => { cancelled = true }
   }, [verdict, voice])
 
-  if (isLoading) {
-    return (
-      <div style={cardStyle('var(--border)', 'rgba(255,255,255,0.02)')}>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          <UIcon name="compass" size={12} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass is thinking…
-        </div>
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div style={cardStyle('rgba(239,68,68,0.5)', 'rgba(239,68,68,0.06)')}>
-        <div style={{ fontSize: 12, color: '#ef4444' }}>Verdict error: {error}</div>
-      </div>
-    )
-  }
-
+  if (isLoading) return <p className={styles.note} role="status">Compass is thinking…</p>
+  if (error) return <p className={styles.note} role="alert">{error}</p>
   if (!verdict) return null
 
-  const styles = LABEL_STYLES[verdict.label] || LABEL_STYLES.ERROR
+  const word = WORDS[verdict.label]
+  const factors = !word || verdict.source === 'hard_check' ? [] : (verdict.factors || []).map(plainWords).filter((f) => f && !NOT_A_FACTOR.test(f))
   return (
-    <div style={cardStyle(styles.border, styles.bg)}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-        <div style={{ fontSize: 10, color: 'var(--text-muted)' }}><UIcon name="compass" size={10} style={{ verticalAlign: '-1px', marginRight: 4 }} />Compass</div>
-        <div style={{
-          padding: '4px 12px', fontSize: 14, fontWeight: 700,
-          borderRadius: 4, background: styles.text, color: '#000',
-        }}>
-          {verdict.label}
-        </div>
-      </div>
-      <div style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--text-bright)', marginBottom: 6 }}>
-        {verdict.paragraph}
-      </div>
-      {Array.isArray(verdict.factors) && verdict.factors.length > 0 && (
-        <>
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            style={{
-              fontSize: 11, color: 'var(--text-muted)',
-              background: 'transparent', border: 'none', cursor: 'pointer',
-              padding: 0, textDecoration: 'underline',
-            }}
-          >
-            {open ? '▾ Hide' : '▸ What Compass weighed'}
-          </button>
-          {open && (
-            <ul style={{ margin: '6px 0 0 18px', fontSize: 11, color: 'var(--text-muted)' }}>
-              {verdict.factors.map((f, i) => <li key={i}>{f}</li>)}
-            </ul>
-          )}
-        </>
+    <section className={styles.note} aria-label="What Compass says">
+      <h3 className={styles.head}><UIcon name="compass" size={14} gold={false} />{word ? <>Compass: <b data-verdict={verdict.label}>{word}</b></> : 'Compass cannot judge this trade yet'}</h3>
+      {text}
+      {factors.length > 0 && (
+        <details className={styles.more}>
+          <summary><UIcon name="chevronRight" size={11} gold={false} />What Compass weighed</summary>
+          <ul>{factors.map((f) => <li key={f}>{f}</li>)}</ul>
+        </details>
       )}
-      <div style={{
-        marginTop: 8, paddingTop: 6, borderTop: '1px solid var(--border)',
-        fontSize: 10, lineHeight: 1.4, color: 'var(--text-muted)',
-      }}>
-        Educational only — not investment advice. Compass grades setups against the
-        firm&apos;s method; you are solely responsible for your own trading decisions.
-      </div>
-    </div>
+      <p className={styles.small}>For learning, not investment advice. Every trade is your own decision.</p>
+    </section>
   )
-}
-
-function cardStyle(border, bg) {
-  return {
-    margin: '8px 0',
-    padding: '10px 14px',
-    background: bg,
-    border: `1px solid ${border}`,
-    borderRadius: 6,
-  }
 }

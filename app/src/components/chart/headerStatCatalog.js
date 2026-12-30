@@ -201,7 +201,8 @@ export function resolveHeaderStat(key, ctx) {
 /** The info row's items for the chosen stats, in order → ChartMetaRow. Colour: a signed stat takes the member's
  *  `<colorKey>:pos|neg` override by the value's sign, else the green / red tint; any other stat takes its override,
  *  else its own default (null = the row's white). A rename replaces the full AND the narrow label, and the hover
- *  then names the stat it stands for. Unknown keys are skipped; a missing value is left null (the row prints '—'). */
+ *  then names the stat it stands for. Unknown keys are skipped; a missing value is left null (the row prints '—'),
+ *  and a missing signed one is neither up nor down: no sign and no tint (its dash stood in a gain's green). */
 export function headerStatItems(keys, labels, colors, ctx) {
   const own = labels || {}
   const ov = colors || {}
@@ -219,16 +220,17 @@ export function headerStatItems(keys, labels, colors, ctx) {
     if (!f) continue
     const { value, color, sign } = resolveHeaderStat(key, ctx)
     let finalColor
+    const none = value == null || value === ''
     if (f.signed) {
       const s = sign || 'pos'
-      finalColor = ov[`${f.colorKey}:${s}`] || color || (s === 'neg' ? SIGN_NEG : SIGN_POS)
+      finalColor = none ? null : ov[`${f.colorKey}:${s}`] || color || (s === 'neg' ? SIGN_NEG : SIGN_POS)
     } else {
       finalColor = (f.colorKey ? ov[f.colorKey] : null) || color || f.dflt || null
     }
     const name = own[key]
     const item = {
       key, label: name || f.label, short: name || f.short || f.label, title: name ? f.label : f.title,
-      value: value ?? null, color: finalColor, sign: f.signed ? (sign || 'pos') : null,
+      value: value ?? null, color: finalColor, sign: f.signed && !none ? (sign || 'pos') : null,
     }
     if (looks[key]) item.style = looks[key]
     out.push(item)
@@ -247,9 +249,9 @@ function customStatItem(key, rename, ov, ctx) {
   const value = c && c.state === 'value' ? c.text : (c && c.state === 'refused' ? 'n/a' : null)
   const signed = !!(c && c.signed)
   const num = c && Number.isFinite(c.value) ? c.value : null
-  const sign = signed ? (num != null && num < 0 ? 'neg' : 'pos') : null
+  const sign = signed && num != null ? (num < 0 ? 'neg' : 'pos') : null
   const color = signed
-    ? (ov[`${key}:${sign}`] || (num == null ? null : (sign === 'neg' ? SIGN_NEG : SIGN_POS)))
+    ? (sign ? ov[`${key}:${sign}`] || (sign === 'neg' ? SIGN_NEG : SIGN_POS) : null)
     : (ov[key] || null)
   const title = [rename ? label : (c && c.title) || label, c && c.reason].filter(Boolean).join(' · ')
   return { key, label: rename || label, short: rename || short, title, value: value ?? null, color, sign, custom: true }

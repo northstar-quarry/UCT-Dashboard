@@ -9,7 +9,7 @@
 // theme's own secondary-text token and no opacity.
 //
 // This rail measures the hint against the surface the dialog is drawn on -- read from
-// Sheet.module.css's `.panel`, never typed -- in dark, oled and light, with the one
+// window.module.css's panel, never typed -- in dark, oled and light, with the one
 // formula (styles/__tests__/contrastMath.js) and the one token resolver (a11y/cssAudit.js).
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -18,8 +18,10 @@ import { contrast, composite } from '../../../../styles/__tests__/contrastMath'
 import { parseRules, declarations, themeVars, resolveVars, parseColor, THEMES } from '../../a11y/cssAudit'
 
 const SRC = join(process.cwd(), 'src')
-const CAPTURE_CSS = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook', 'CaptureDialog.module.css')
-const SHEET_CSS = join(SRC, 'components', 'mobile', 'Sheet.module.css')
+// The hint is the forms' own quiet line, on the Journal's window (CaptureDialog.jsx: FormWindow, `f.facts`).
+const HINT_CSS = join(SRC, 'pages', 'journal-2-0', 'components', 'formParts.module.css')
+const WINDOW_CSS = join(SRC, 'pages', 'journal-2-0', 'components', 'window.module.css')
+const DIALOG = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook', 'CaptureDialog.jsx')
 const BAR = 4.5
 
 const declsOf = (file, selector) => {
@@ -35,11 +37,12 @@ const rgb = (value, theme) => {
   return c.rgb
 }
 
-describe('the capture dialog hint (CaptureDialog.module.css `.hint`)', () => {
-  const hint = declsOf(CAPTURE_CSS, '.hint')
-  const surface = declsOf(SHEET_CSS, '.panel').background
+describe('the capture dialog hint (formParts.module.css `.facts`)', () => {
+  const hint = declsOf(HINT_CSS, '.facts')
+  const surface = declsOf(WINDOW_CSS, '.window > :global([data-sheet-panel]:not(.uctSunSheet))').background
 
-  it('non-vacuity: the dialog surface is read from the Sheet, and it is a token', () => {
+  it('non-vacuity: the hint is that line, and the surface is read from the window and is a token', () => {
+    expect(readFileSync(DIALOG, 'utf8')).toMatch(/<p className=\{f\.facts\} data-testid="capture-destination">/)
     expect(surface).toMatch(/^var\(--/)
     for (const t of THEMES) expect(rgb(surface, t)).toHaveLength(3)
   })
@@ -56,11 +59,10 @@ describe('the capture dialog hint (CaptureDialog.module.css `.hint`)', () => {
 
   it('control: the old rule (the body text colour, --text, at opacity 0.6) is the axe finding in light', () => {
     const fg = rgb('var(--text)', 'light')
-    const bg = rgb(surface, 'light')
+    const bg = parseColor('#f4f5f6').rgb
     const seen = composite(fg, 0.6, bg)
     // axe reported #74777a on #f4f5f6: the composite reproduces it exactly
     expect(seen).toEqual(parseColor('#74777a').rgb)
-    expect(bg).toEqual(parseColor('#f4f5f6').rgb)
     const ratio = contrast(seen, bg)
     expect(ratio).toBeLessThan(BAR)
     expect(ratio).toBeCloseTo(4.12, 1)

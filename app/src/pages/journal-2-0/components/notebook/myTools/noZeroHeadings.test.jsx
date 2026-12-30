@@ -4,6 +4,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, within, cleanup } from '@testing-library/react'
 import MyToolsSheet from './MyToolsSheet'
 import { listHeadingText } from './myToolsLib'
+import { choose } from '../../../tabs/__tests__/menuDoors'
 
 vi.mock('../../../../../hooks/useBreakpoint', () => ({
   useIsPhone: () => false, useIsTouch: () => false, useIsTablet: () => false, useIsDesktop: () => true,
@@ -27,8 +28,7 @@ function emptyServer() {
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-// Follow-up C: Templates draws no list (it points at Manage templates, whose Archived and Recently deleted views draw the
-// template list: their empty headings are railed in TemplateList.test.jsx).
+// The template manager's Archived and Recently deleted views word their empty headings the same way: TemplateList.test.jsx.
 const TABS = [
   ['Widgets', 'Your widgets'], ['Routines', 'Your routines'], ['Trackers', 'Your trackers'],
 ]
@@ -42,7 +42,7 @@ describe('no zeros in any My tools list heading', () => {
       fireEvent.click(screen.getByRole('tab', { name: tab }))
       const panel = screen.getByRole('tabpanel', { name: tab })
       for (const [filter, heading] of [[null, first], ['Archived', 'Archived'], ['Recently deleted', 'Recently deleted']]) {
-        if (filter) fireEvent.click(within(panel).getByRole('button', { name: filter, pressed: false }))
+        if (filter) choose('Show', filter, within(panel))
         expect(await within(panel).findByRole('heading', { name: heading }), `${tab} / ${heading}`).toBeInTheDocument()
         await within(panel).findByTestId('my-tools-empty')
         expect(panel.textContent, `${tab} / ${heading}`).not.toMatch(/\b0\b/)

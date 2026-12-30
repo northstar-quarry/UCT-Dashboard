@@ -26,11 +26,11 @@ function serve(today) {
   })
   return calls
 }
+/** The block, and the card that holds it, from the same fresh modules (the card's contexts are module state too). */
 async function freshBlock() {
   vi.resetModules()
-  return (await import('./RoutineBlock')).default
+  return { RoutineBlock: (await import('./RoutineBlock')).default, ...(await import('../../../lib/testing/card.testkit')) }
 }
-const menuRow = (label) => screen.getByText(label).closest('button')
 const editor = { storage: { uctJournalWidgets: { noteDay: '2026-10-26' } } }
 const FIXED = { routineId: 'r1', day: '2026-10-26', bind: 'note-day' }
 
@@ -39,13 +39,12 @@ afterEach(() => { cleanup(); setOnline(true); vi.restoreAllMocks() })
 
 describe('M-5 / W9-R35: Follow today offline', () => {
   it('with no resolved day in the layer, the row is disabled and nothing is written; it never guesses', async () => {
-    const RoutineBlock = await freshBlock()
+    const { RoutineBlock, CardHost, menuRow } = await freshBlock()
     serve('2026-10-29')
     const setParams = vi.fn()
-    render(<RoutineBlock params={FIXED} setParams={setParams} editable editor={editor} />)
+    render(<RoutineBlock params={FIXED} setParams={setParams} editable editor={editor} />, { wrapper: CardHost })
     await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(1))
     act(() => { setOnline(false); window.dispatchEvent(new Event('offline')) })
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
     const row = menuRow('Follow today')
     expect(row.disabled).toBe(true)
     fireEvent.click(row)
@@ -53,18 +52,17 @@ describe('M-5 / W9-R35: Follow today offline', () => {
   })
 
   it("with the layer's resolved day from this ET day, it follows that day and sends nothing", async () => {
-    const RoutineBlock = await freshBlock()
+    const { RoutineBlock, CardHost, pressRow } = await freshBlock()
     const calls = serve('2026-10-29')
-    const t = render(<RoutineBlock params={{ routineId: 'r1', day: '', bind: 'today' }} setParams={vi.fn()} editable editor={editor} />)
+    const t = render(<RoutineBlock params={{ routineId: 'r1', day: '', bind: 'today' }} setParams={vi.fn()} editable editor={editor} />, { wrapper: CardHost })
     await waitFor(() => expect(screen.getByText('For Thu Oct 29')).toBeTruthy())   // the layer heard the server's day
     t.unmount()
     const setParams = vi.fn()
-    render(<RoutineBlock params={FIXED} setParams={setParams} editable editor={editor} />)
+    render(<RoutineBlock params={FIXED} setParams={setParams} editable editor={editor} />, { wrapper: CardHost })
     await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(1))
     act(() => { setOnline(false); window.dispatchEvent(new Event('offline')) })
     const sent = calls.length
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow('Follow today'))
+    pressRow('Follow today')
     await waitFor(() => expect(setParams).toHaveBeenCalledTimes(1))
     expect(setParams.mock.calls[0]).toEqual([{ bind: 'today', day: '' }, { searchText: '[routine: Pre-market routine · For Thu Oct 29]' }])
     expect(calls.length).toBe(sent)

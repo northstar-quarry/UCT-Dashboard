@@ -23,10 +23,8 @@ import useJ2Positions from './useJ2Positions'
 import useJ2Trades from './useJ2Trades'
 import { computeBarTime } from '../../../components/chart/barTime'
 import { parseFillTime } from '../../../components/chart/myTradeMarkers'
-
-const COLOR_GREEN = '#22c55e'
-const COLOR_RED = '#ef4444'
-const COLOR_BE = '#eab308'
+import { exitInk } from '../lib/tradeInk'
+import useTradeInk from '../lib/useTradeInk'
 
 const EMPTY = { markers: [], priceLines: [] }
 
@@ -67,6 +65,7 @@ function activeStopFor(p) {
 export default function useJ2ChartMarkers(symbol, tf) {
   const { positions } = useJ2Positions()
   const { trades } = useJ2Trades()
+  const ink = useTradeInk()
 
   return useMemo(() => {
     if (!symbol || !tf) return EMPTY
@@ -85,31 +84,31 @@ export default function useJ2ChartMarkers(symbol, tf) {
         markers.push({
           time: entryTime,
           position: isLong ? 'belowBar' : 'aboveBar',
-          color: isLong ? COLOR_GREEN : COLOR_RED,
+          color: isLong ? ink.buy : ink.sell,
           shape: isLong ? 'arrowUp' : 'arrowDown',
           text: `${isLong ? 'L' : 'S'} ${p.shares} @ $${Number(p.entryPrice).toFixed(2)}`,
           size: 2,
         })
       }
 
-      // Entry price line (green, dashed)
+      // Entry price line (dashed)
       priceLines.push({
         price: Number(p.entryPrice),
-        color: COLOR_GREEN,
+        color: ink.entry,
         lineWidth: 1,
         lineStyle: 2,               // dashed
         axisLabelVisible: true,
         title: `${isLong ? 'L' : 'S'} Entry`,
       })
 
-      // Stop price line (red, dashed). Shows activeStop — reflects
+      // Stop price line (dashed). Shows activeStop — reflects
       // raise-to-BE toggle without changing the original stop.
       const stop = Number(activeStopFor(p))
       if (Number.isFinite(stop) && stop > 0) {
         const raisedToBe = p.raiseToBreakeven && p.breakevenStop != null
         priceLines.push({
           price: stop,
-          color: raisedToBe ? COLOR_BE : COLOR_RED,
+          color: raisedToBe ? ink.flat : ink.stop,
           lineWidth: 1,
           lineStyle: 2,
           axisLabelVisible: true,
@@ -130,7 +129,7 @@ export default function useJ2ChartMarkers(symbol, tf) {
         markers.push({
           time: entryTime,
           position: isLong ? 'belowBar' : 'aboveBar',
-          color: isLong ? COLOR_GREEN : COLOR_RED,
+          color: isLong ? ink.buy : ink.sell,
           shape: isLong ? 'arrowUp' : 'arrowDown',
           text: `${isLong ? 'BUY' : 'SHORT'} ${t.shares}`,
           size: 2,
@@ -139,12 +138,10 @@ export default function useJ2ChartMarkers(symbol, tf) {
 
       const exitTime = markerTimeFor(tf, t.exitDate)
       if (exitTime != null) {
-        const exitColor =
-          t.result === 'Win' ? COLOR_GREEN : t.result === 'Loss' ? COLOR_RED : COLOR_BE
         markers.push({
           time: exitTime,
           position: isLong ? 'aboveBar' : 'belowBar',
-          color: exitColor,
+          color: exitInk(t.result, ink),
           shape: isLong ? 'arrowDown' : 'arrowUp',
           text: `${isLong ? 'SELL' : 'COVER'} ${t.result}`,
           size: 2,
@@ -154,5 +151,5 @@ export default function useJ2ChartMarkers(symbol, tf) {
 
     markers.sort(compareTime)
     return { markers, priceLines }
-  }, [positions, trades, symbol, tf])
+  }, [positions, trades, symbol, tf, ink])
 }

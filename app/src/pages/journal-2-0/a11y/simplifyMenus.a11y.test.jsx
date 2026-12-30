@@ -4,8 +4,8 @@
 // harness OPEN, with its rows drawn (a closed menu is one button and proves nothing):
 //   * note-format-menu      -- the note's "Aa" (More formatting) menu, its first view and its Font list;
 //   * saved-views-menu-group -- the View menu's "Saved views" group, with views, inside the open menu;
-//   * notebook-ai-panel     -- the notes list's AI section: the notebook-wide question panel open and, with its switch
-//                              on, "Or tell Notebook what to change";
+//   * notebook-ai-panel     -- the notes list's AI window: a question to every note and, with its switch on, "Change
+//                              notes", each part open;
 //   * today-home-notes      -- the Daily brief's "Needs review" and "Notes on your open positions", with rows.
 // Fix round 2: the two slots that draw a chunk straight from a warmed module (lib/heldModule.js), in the state a member
 // sees before or instead of the chunk:
@@ -14,7 +14,7 @@
 //   * notebook-ai-panel-failed -- the AI section's "Ask could not be loaded." with Try again and Close.
 // Simplify pass 2 (C1-C3): the second views, drawn OPEN:
 //   * menu-second-view      -- the menu engine's second view (the View menu's "More views": Back, Graph, Timeline);
-//   * note-more-export-view -- the note's More panel with Export's formats swapped in (Back and the six formats).
+//   * note-more-export-view -- the note's options with Export's formats swapped in (Back and the six formats).
 // Each recipe proves its state rendered before axe runs.
 import { describe, beforeEach, afterEach, expect } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
@@ -31,6 +31,7 @@ import { editorToolLoaders, findBarModule, FindBarSlot, FIND_UNAVAILABLE } from 
 import NotebookAiPanelSlot, { aiPanelLoaders, aiPanelModule, ASK_UNAVAILABLE } from '../components/notebook/NotebookAiPanelSlot'
 import NoteMoreMenu from '../components/notebook/NoteMoreMenu'
 import NoteExportControls, { exportMenuModule } from '../components/notebook/NoteExportControls'
+import { noteOption } from '../lib/testing/note.testkit'
 
 const VIEWS = [
   { id: 'v1', name: 'Active theses', viewType: 'list' },
@@ -118,13 +119,16 @@ describe('the simplification\'s own menus and panel, open', () => {
     const { container } = render(
       <main>
         <NoteMoreMenu buttonClassName="btn">
-          <button type="button" className="btn">History</button>
-          <NoteExportControls noteId="n1" title="Plan" columnRef={{ current: null }} onMessage={() => {}} />
+          {() => (
+            <>
+              <button type="button" className="btn">History</button>
+              <NoteExportControls noteId="n1" title="Plan" columnRef={{ current: null }} onMessage={() => {}} />
+            </>
+          )}
         </NoteMoreMenu>
       </main>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    fireEvent.click(screen.getByRole('button', { name: /^Export/ }))
+    fireEvent.click(noteOption('Export'))
     const menu = screen.getByRole('menu', { name: 'Export this note as' })
     expect(within(menu).getAllByRole('menuitem')).toHaveLength(7)   // Back and the six formats
     return { root: container }
@@ -149,7 +153,21 @@ describe('the simplification\'s own menus and panel, open', () => {
     )
     const section = screen.getByRole('region', { name: 'Ask your Notebook' })
     expect(await within(section).findByRole('textbox')).toBeTruthy()
-    expect(await within(section).findByText(/tell Notebook what to change/i)).toBeTruthy()
+    expect(within(section).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Ask all notes', 'Change notes'])
+    return { root: container }
+  })
+
+  axeSurface('notebook-ai-panel:change', async () => {
+    latchNotebookFlags({ notebook_ai_actions_enabled: true })
+    installFetch()
+    const { container } = render(
+      <Providers route="/journal/notebook?view=all">
+        <main><NotebookAiPanel id="notebook-ai-panel" onOpenNote={() => {}} onClose={() => {}} /></main>
+      </Providers>,
+    )
+    const section = screen.getByRole('region', { name: 'Ask your Notebook' })
+    fireEvent.click(await within(section).findByRole('tab', { name: 'Change notes' }))
+    expect(await within(section).findByRole('textbox', { name: 'What should Notebook do?' })).toBeTruthy()
     return { root: container }
   })
 

@@ -28,6 +28,7 @@ for _p in (REPO / "tools", REPO / "scripts"):
         sys.path.insert(0, str(_p))
 
 import notebook_perf_harness as h  # noqa: E402
+import notebook_walk_doors as doors  # noqa: E402
 import notebook_fin_walk_keyed as K  # noqa: E402  -- corpus, unsupported(), make_docx()
 
 ORDER = ["k4", "k1", "k3", "k7", "k6", "k2", "k5", "ocr"]
@@ -221,16 +222,12 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
     # ── K4 first (before any other note mentions CRWD) ────────────────────────────────────────
     def plan_ui(p_, request):
         home(p_)
-        panel = p_.locator('section[aria-label="Or tell Notebook what to change"]').filter(visible=True).first
-        tog = panel.get_by_role("button", name="Or tell Notebook what to change", exact=True)
-        tog.scroll_into_view_if_needed(timeout=15000)
-        if tog.get_attribute("aria-expanded") != "true":
-            tog.click()
+        panel = doors.change_notes(p_)
         box = panel.get_by_role("textbox", name="What should Notebook do?")
         box.wait_for(state="visible", timeout=10000)
         box.fill(request)
         panel.get_by_role("button", name="Plan changes").click()
-        head = panel.get_by_role("heading", name=re.compile(r"Review \d+ proposed change|Nothing to change"))
+        head = panel.get_by_role("heading", name=re.compile(r"^Review \d+ change|^Nothing to change"))
         al = panel.locator('[role="alert"]')
         t0 = time.time()
         while time.time() - t0 < 180:
@@ -258,12 +255,12 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
         before = tags(p_.context.request)
         for i in range(runs):
             panel, f = plan_ui(p_, REQ_TAG)
-            two = (f["heading"] == "Review 2 proposed changes" and f["checkboxes"] == 2
+            two = (f["heading"] == "Review 2 changes" and f["checkboxes"] == 2
                    and sorted(c["note"] for c in f["server_changes"]) == sorted([a_id, b_id]))
             C.step(p_, inst_, "K4 AI actions", f"a tag that does not exist yet: a plan with two changes (run {i + 1})",
                    "PASS" if two else "FAIL", **f)
             try:
-                panel.get_by_role("button", name="Discard plan").click(timeout=6000)
+                panel.get_by_role("button", name="Discard", exact=True).click(timeout=6000)
             except Exception:  # noqa: BLE001
                 pass
             p_.wait_for_timeout(600)

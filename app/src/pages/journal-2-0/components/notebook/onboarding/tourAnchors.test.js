@@ -23,14 +23,18 @@ const JsxParser = Parser.extend(jsx())
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const WAVE = path.resolve(HERE, '..', '..', '..') // …/pages/journal-2-0
 
-/** Every `data-tour` attribute value in `src`, in order; a non-literal value is reported
- *  as `<expression>` so it cannot hide from the checks below. */
+/** Every `data-tour` value in `src`, in order: written as an attribute, or as a prop in an object handed to a component
+ *  that draws the button (`{ 'data-tour': 'x' }`). A non-literal value is reported as `<expression>` so it cannot hide
+ *  from the checks below. */
 function tourAnchorsIn(src) {
   const ast = JsxParser.parse(src, { ecmaVersion: 'latest', sourceType: 'module' })
   const out = []
   ;(function visit(n) {
     if (!n || typeof n.type !== 'string') return
     if (n.type === 'JSXAttribute' && n.name?.type === 'JSXIdentifier' && n.name.name === 'data-tour') {
+      out.push(n.value?.type === 'Literal' && typeof n.value.value === 'string' ? n.value.value : '<expression>')
+    }
+    if (n.type === 'Property' && !n.computed && (n.key?.value ?? n.key?.name) === 'data-tour') {
       out.push(n.value?.type === 'Literal' && typeof n.value.value === 'string' ? n.value.value : '<expression>')
     }
     for (const v of Object.values(n)) {
@@ -147,6 +151,11 @@ describe('CONTROLS — the parser can fail', () => {
       '}',
     ].join('\n')
     expect(tourAnchorsIn(src)).toEqual(['real', '<expression>'])
+  })
+
+  it('sees an anchor handed on as a prop in an object, and a computed value there is an expression too', () => {
+    const src = "export const A = () => <Alert buttonProps={{ 'data-tour': 'handed-on', title: 'data-tour' }} more={{ 'data-tour': dyn }} />"
+    expect(tourAnchorsIn(src)).toEqual(['handed-on', '<expression>'])
   })
 
   it('a file without the attribute yields nothing', () => {

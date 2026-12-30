@@ -66,6 +66,7 @@ for _p in (REPO / "tools", REPO / "scripts"):
 import notebook_perf_harness as h  # noqa: E402
 import notebook_fin_walk as fw  # noqa: E402  -- flag_sets, settle_first_run, BENIGN, VIEWPORTS, TOUCH_MAX
 import notebook_fin_walk_features as fwf  # noqa: E402  -- TODAY_ORDER_JS, today_panel_ids, page_layout_registry
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 import mobile_audit as ma  # noqa: E402  -- _dismiss_intro, _INTRO_SEL
 import secret_scrub  # noqa: E402
 
@@ -431,7 +432,7 @@ def open_library_door(pg):
     dlg.get_by_role("button", name="Find shared layouts", exact=True).click(timeout=T)
     door = pg.get_by_role("dialog", name=LIBRARY_TITLE)
     door.wait_for(timeout=T)
-    door.get_by_role("group", name="Filter by type").wait_for(timeout=45000)
+    door.get_by_role("button", name=re.compile(r"^Filter(,|$)")).first.wait_for(timeout=45000)
     return door
 
 
@@ -549,11 +550,9 @@ def story(browser, base: str, vp: str, run: str, states: dict) -> None:
         S["member_stored_before"] = stored_today(mctx.request, base)
         st.read("member Today order before", json.dumps(before))
         door = open_library_door(mpg)
-        chip = door.get_by_role("group", name="Filter by type").get_by_role("button", name=PAGE_LAYOUTS_CHIP, exact=True)
-        if chip.get_attribute("aria-pressed") != "true":
-            chip.click(timeout=T)
-        st.check("the Page layouts chip is pressed", chip.get_attribute("aria-pressed") == "true",
-                 st.read("chip", f"{PAGE_LAYOUTS_CHIP} aria-pressed={chip.get_attribute('aria-pressed')}"))
+        kinds = doors.library_filter_options(door, "Type")
+        st.check("Filter > Type offers Page layouts", PAGE_LAYOUTS_CHIP in kinds, st.read("types", json.dumps(kinds)))
+        doors.library_filter(door, "Type", PAGE_LAYOUTS_CHIP)
         card = door.locator(f'[data-library-layout][data-gallery-id="{S["gid"]}"]')
         card.wait_for(timeout=T)
         st.check("the author's layout is a card under Page layouts", title in st.read("card", card.inner_text()), title)
@@ -620,7 +619,7 @@ def story(browser, base: str, vp: str, run: str, states: dict) -> None:
         st.check("the listed version is still 1, without the change", item.get("version") == 1 and not note_shown,
                  st.read("member item read (held)", f"version={item.get('version')} todayNote shown={note_shown}"))
         dlg, _ = open_editor(apg)
-        line = dlg.get_by_text("Listed. Your update is waiting for review.", exact=True)
+        line = dlg.get_by_text("Shared in the Template library. Your update is waiting for review.", exact=True)
         line.wait_for(timeout=T)
         st.check("Customize says the update waits for review", True, st.read("status line", line.inner_text()))
         dlg.get_by_role("button", name="Cancel", exact=True).click(timeout=T)
@@ -683,12 +682,11 @@ def sharing_off(browser, base: str, vp: str, states: dict) -> None:
         lib, rsp = open_styles_library(pg, base)
         caps = (rsp.json() or {}).get("capabilities") or {}
         st.read("list read capabilities", json.dumps(caps))
-        types = lib.get_by_role("group", name="Filter by type")
-        types.wait_for(timeout=T)
-        labels = types.get_by_role("button").all_inner_texts()
-        st.read("type chips", json.dumps(labels))
-        st.check("control: the library's type chips rendered (Styles is one)", "Styles" in labels, json.dumps(labels))
-        st.check("the library shows no Page layouts chip", PAGE_LAYOUTS_CHIP not in labels, json.dumps(labels))
+        lib.get_by_role("button", name=re.compile(r"^Filter(,|$)")).first.wait_for(timeout=T)
+        labels = doors.library_filter_options(lib, "Type")
+        st.read("types under Filter", json.dumps(labels))
+        st.check("control: Filter > Type has its kinds", len(labels) > 1, json.dumps(labels))
+        st.check("Filter > Type has no Page layouts", PAGE_LAYOUTS_CHIP not in labels, json.dumps(labels))
 
     try:
         run_step(vp, 7, s7, {"author": (pg, w)})

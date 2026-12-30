@@ -317,7 +317,8 @@ _POSITIONS_STAMP = (
     " FROM j2_positions WHERE user_id = ?")
 _STRATEGIES_STAMP = "SELECT MAX(updated_at), COUNT(*) FROM j2_option_strategies WHERE user_id = ?"
 _CHECKINS_STAMP = "SELECT COUNT(*), MAX(created_at) FROM j2_note_checkins WHERE user_id = ?"
-_DAY_NOTES_STAMP = "SELECT COUNT(*) FROM j2_day_notes WHERE user_id = ?"
+# the newest edit too: a note emptied again is no note any more, and its row stays
+_DAY_NOTES_STAMP = "SELECT COUNT(*), MAX(updated_at) FROM j2_day_notes WHERE user_id = ?"
 # Wave 10 (Task 10.4): the notes source reads the member's notes, folders, note kinds and property
 # definitions. Folders and kinds have no `updated_at`, so their stamp is a digest of the rows
 # themselves (ordered by id): a renamed or moved folder, or a renamed kind, moves it (fix round 1,

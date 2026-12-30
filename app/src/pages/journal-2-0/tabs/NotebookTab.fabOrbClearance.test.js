@@ -1,29 +1,16 @@
-// Wave 10 lane FX -- proof walk wk-7bd834b9f clause 6c ("app chrome covers Notebook
-// controls at rest"). At 390px, once a Notebook surface scrolls as far as it goes, the
-// LAST row of content (the view-switcher's "Week"/"List view" tab, the find bar's "Show
-// replace"/"Find in note") rendered directly under two app-wide fixed overlays every
-// Notebook route shares: the Log-Trade FAB (JournalLayout.module.css `.logFab`,
-// bottom:70px + 44px tall = a 114px zone) and the voice orb (FloatingOrb.module.css
-// `.orbCluster`, bottom:16px + 64px tall = an 80px zone). Confirmed live with
-// `document.elementFromPoint` at the reported centres: it returned the FAB's own
-// button/span or the orb's own glyph, never a Notebook control.
+// At the end of a scroll on a phone, the last row of a Notebook list or note must not lie under what floats at the bottom:
+// the Notebook's one "+" (NotebookPlusFab: 56 px at bottom 16 px; the Compass gives way to it here).
 //
-// `.main` carries every Notebook surface (list views AND the open editor, via
-// `.mainNote`), so one reservation here covers both classes of finding. This rail reads
-// the stylesheet (jsdom lays nothing out): the phone-tier `.main` rule must reserve
-// enough bottom padding to clear the taller of the two zones (114px), with margin.
+// `.main` carries every Notebook surface (the lists AND the open editor, via `.mainNote`), so one reservation covers them all.
+// This rail reads the stylesheet (jsdom lays nothing out): the phone-tier `.main` rule must reserve at least that zone.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseRules, declarations } from '../a11y/cssAudit'
 
-const FILE = join(process.cwd(), 'src', 'pages', 'journal-2-0', 'tabs', 'NotebookTab.module.css')
+const FILE = join(globalThis.process.cwd(), 'src', 'pages', 'journal-2-0', 'tabs', 'NotebookTab.module.css')
 
-// The FAB's own reserved zone (JournalLayout.module.css `.logFab`/`.logFabBtn`):
-// bottom:70px + min-height 44px. The taller of the two fixed overlays.
-// S12 (audit 2026-11-05, M9 / V4): the Notebook's ONE floating "+" (NotebookPlusFab: 56 px at bottom 16 px) is
-// the only thing left at the bottom of a phone's Notebook -- the Log-Trade FAB never rendered there and the orb
-// gives way to the "+". ⚰️ The zone was 70 + 44 (the Log-Trade FAB's), which forced a 150 px pad.
+// Where the "+" stands: 56 px, 16 px above the bottom.
 const FAB_ZONE_PX = 16 + 56
 
 /** A px length, or the px term of `calc(<n>px + env(safe-area-inset-bottom, ...))`. */

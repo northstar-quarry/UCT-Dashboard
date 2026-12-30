@@ -61,9 +61,9 @@ export default function DocumentPreviewSheet({
       onClose={onClose}
       variant="fullscreen"
       ariaLabel={name ? `Preview of ${name}` : 'Document preview'}
-      className={styles.sheet}
       bodyClassName={styles.body}
-    >
+      /* One line: the file's name, what can be done with it, and the window's own Close. */
+      title={(
       <div className={styles.bar}>
         <span className={styles.name}>{name || 'Document'}</span>
         {/* Wave 8 (8A): the sheet's own controls, as one named group. */}
@@ -73,14 +73,16 @@ export default function DocumentPreviewSheet({
             href={href}
             target="_blank"
             rel="noreferrer"
+            title="Open in new tab"
           >
-            <UIcon name="link" size={13} gold={false} /> Open in new tab
+            <UIcon name="newWindow" size={16} gold={false} /> <span className={styles.word}>Open in new tab</span>
           </a>
           {/* The one download door (lib/saveFile.js): the iOS app has no download manager, so the
               file goes to its share sheet there; an anchor download everywhere else. */}
           <button
             type="button"
             className={styles.actionLink}
+            title="Download"
             data-testid="document-download"
             onClick={() => {
               setDownloadError(null)
@@ -89,7 +91,7 @@ export default function DocumentPreviewSheet({
               })
             }}
           >
-            <UIcon name="download" size={13} gold={false} /> Download
+            <UIcon name="download" size={16} gold={false} /> <span className={styles.word}>Download</span>
           </button>
           {/* Ask stays IN document context -- a member should not have to
               leave the PDF to ask a question about it, and a citation lands
@@ -112,6 +114,8 @@ export default function DocumentPreviewSheet({
           )}
         </div>
       </div>
+      )}
+    >
       {kind === DOCUMENT_KIND_IMAGE ? (
         <ImageDocumentViewer ref={viewerRef} href={href} documentId={documentId} name={name} />
       ) : kind === DOCUMENT_KIND_DOCX || kind === DOCUMENT_KIND_XLSX ? (

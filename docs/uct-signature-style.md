@@ -230,6 +230,30 @@ and corner handles are grey (tools, not a selection). Its own gold rail: `board/
 legend with the stat picker. **Not yet converted:** Breadth widget (parked), Chart Settings light
 theme, pages outside /charts.
 
-## 6. Light theme
-Not designed yet (the gold mix uses `var(--ut-gold)`, which already has a light-theme value). Until it is, UCT Signature surfaces are dark-only and the light theme keeps
-its existing styles; when it is designed, add its token column to §2 here.
+## 6. Every theme, light ones too (2026-12-28)
+
+**One authority: `app/src/styles/signature.css`.** Its `--set-*` names are the table of §2, worked out from the member's own app theme,
+so one rule is right in Graphite, OLED, every UCT App Theme and every light theme. They are on `<html>`: any page, and any window that hangs
+on `<body>`, can read them. **A new surface names these and never types a colour.** The hex values in §2 are what they come to on Graphite;
+two are a step lighter than written there, because the written ones fell under 4.5:1 in the tinted themes (`--set-faint` `#97979e`,
+`--set-bad` `#ed766b`).
+
+| Say | For |
+|---|---|
+| `--set-panel` `--set-card` `--set-raised` `--set-well` `--set-selected` | grounds: the page, a card, a floating menu, a field, the chosen row |
+| `--set-bright` `--set-text` `--set-rest` `--set-dim` `--set-faint` | words, brightest to quietest |
+| `--set-line` `--set-edge` `--set-outline` | hairline, card border, the outline of a menu or window |
+| `--set-soft` → `--set-soft-hi` · `--set-soft-top` → `--set-soft-top-hi` | a quiet button and its hover · the one main button and its hover |
+| `--set-up` `--set-down` | **money only**: they follow the member's own up/down colours |
+| `--set-good` `--set-bad` `--set-warn` | a state, an error, a warning: these never change with the up/down colours |
+| `--set-blue` `--set-violet` `--set-teal` `--set-orange` | kinds of things, where good and bad would say something untrue |
+| `--set-ring` | the keyboard's focus ring |
+
+**Pop-ups.** Menus are dark in every theme (owner, 2026-07-30), except where the page asks for its own: `data-menus="theme"` on a surface
+turns `--menu-*`, `--pick-*` and `--signature-*` into the page's theme. The Journal does this everywhere; a list opened from it carries the mark along
+(`components/chart/menusOf.js`). A menu that stays dark must not read a page colour such as `--ut-gold`: use `--menu-accent` and the `--signature-*` names.
+
+**A price chart** keeps the member's own canvas colour in every theme; only what stands around it follows the page. A white chart on a dark page is an
+ordinary state (eleven chart themes are light), so anything drawn on a chart takes its ink from the canvas, not from the page.
+
+**What proves it:** `app/src/styles/signatureSurfaces.test.js` measures every ink on every ground in every theme.

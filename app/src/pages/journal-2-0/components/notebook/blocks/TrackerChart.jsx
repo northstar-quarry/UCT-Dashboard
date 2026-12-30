@@ -1,6 +1,6 @@
 // The tracker block's small chart (Notebook widgets phase 2, wave 9, Task 9.14): the last 30 entries as inline SVG
-// (`<polyline>` and `<circle>`, no chart engine), oldest on the left, with its text alternative and a "Show as table"
-// toggle that renders the SAME points as an HTML table (spec 5.11).
+// (`<polyline>` and `<circle>`, no chart engine), oldest on the left, with its text alternative; `table` (the card's
+// "Show as table") renders the SAME points as an HTML table in its place (spec 5.11).
 //
 // ⛔ A missing value is a GAP: the line breaks there and no dot is drawn, and the table says "No data". It is never
 //    drawn at 0 and never read as 0. A missed DAY is a gap too (I-4): two entries that are not neighbours under the
@@ -8,9 +8,8 @@
 //    and the text alternative says how many days have no value.
 // ⛔ The width is the shared built-view measure (widgets/builtViews/svg.useChartWidth), whose hysteresis stops a
 //    ResizeObserver loop (rule H14). This file adds no observer of its own.
-// ⛔ The line and the dots are --accent, a graphic on the block's --bg-elevated at 3:1 or better in every theme
-//    (TrackerBlock.test.jsx measures it); the labels are --text-muted, text at 4.5:1 or better.
-import { useId, useState } from 'react'
+// ⛔ The line and the dots are --set-blue, a graphic on the card at 3:1 or better in every theme (TrackerBlock.test.jsx
+//    measures it).
 import { useChartWidth, scale, spread } from '../widgets/builtViews/svg'
 import { dayWords, sessionAfter } from '../../../lib/blocks/toolDays'
 import { valueText } from '../../../lib/blocks/trackerValues'
@@ -21,8 +20,7 @@ const PAD_X = 10
 const PAD_T = 10
 const PAD_B = 10
 export const DOT_R = 3
-export const TABLE_TOGGLE = 'Show as table'
-export const TABLE_HIDE = 'Hide table'
+export const AS_TABLE = 'Show as table'
 /** Days to walk between two entries at most when counting the days with no value (the 30 entries span a year at most). */
 const WALK_MAX = 400
 
@@ -82,11 +80,9 @@ export function chartSpeech(name, kind, unit, points, trading = false) {
   return `${what} (${dayWords(first.day)} to ${dayWords(last.day)}), ${range}.${gapText}`
 }
 
-export default function TrackerChart({ points, kind, unit, name, trading = false, width: forced }) {
+export default function TrackerChart({ points, kind, unit, name, trading = false, table = false, width: forced }) {
   const list = Array.isArray(points) ? points.filter((p) => p && typeof p.day === 'string') : []
   const [boxRef, width] = useChartWidth(forced)
-  const [table, setTable] = useState(false)
-  const tableId = useId()
   const vals = list.map((p) => p.value).filter(finite)
   if (!list.length || !vals.length) return null
   const lo = Math.min(...vals)
@@ -96,7 +92,7 @@ export default function TrackerChart({ points, kind, unit, name, trading = false
   const speech = chartSpeech(name, kind, unit, list, trading)
   return (
     <div className={own.chartWrap} data-tracker-chart="">
-      <div className={own.chartFit} ref={boxRef}>
+      <div className={own.chartFit} ref={boxRef} hidden={table || undefined}>
         <svg className={own.chart} viewBox={`0 0 ${width} ${H}`} width={width} height={H} role="img" aria-label={speech}>
           {runsOf(list, xs, y, trading).map((pts, j) => (
             <polyline key={`r${j}`} points={pts.join(' ')} className={own.chartLine} fill="none" />
@@ -106,13 +102,9 @@ export default function TrackerChart({ points, kind, unit, name, trading = false
             : null))}
         </svg>
       </div>
-      <button type="button" className={`btn btn-ghost ${own.tap} ${own.toggle}`} aria-expanded={table}
-        aria-controls={table ? tableId : undefined} onClick={() => setTable((t) => !t)}>
-        {table ? TABLE_HIDE : TABLE_TOGGLE}
-      </button>
       {table && (
-        <table id={tableId} className={own.table} data-tracker-table="">
-          <caption className={own.caption}>{`${name || 'Tracker'}, as a table`}</caption>
+        <table className={own.table} data-tracker-table="">
+          <caption className="sr-only">{`${name || 'Tracker'}, as a table`}</caption>
           <thead>
             <tr><th scope="col">Day</th><th scope="col">Value</th></tr>
           </thead>

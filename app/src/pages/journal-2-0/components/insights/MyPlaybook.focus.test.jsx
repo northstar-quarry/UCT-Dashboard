@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import process from 'node:process'
 import MyPlaybook from './MyPlaybook'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 
@@ -53,7 +54,7 @@ function renderPage(props = {}) {
 
 beforeEach(() => {
   latchNotebookFlags({ notebook_playbook_enabled: true })
-  global.fetch = vi.fn((url) => (String(url).startsWith('/api/j2/my-playbook') ? json(PAYLOAD) : json({})))
+  globalThis.fetch = vi.fn((url) => (String(url).startsWith('/api/j2/my-playbook') ? json(PAYLOAD) : json({})))
 })
 afterEach(() => { __resetNotebookFlags(); vi.restoreAllMocks() })
 
@@ -71,7 +72,7 @@ describe('I-10 -- a number that opens its trades says so and moves focus', () =>
     const drill = within(card).getByTestId('playbook-drill')
     expect(win.getAttribute('aria-controls')).toBe(drill.id)
     // the others on the card are still collapsed
-    expect(number(card, 'Avg R')).toHaveAttribute('aria-expanded', 'false')
+    expect(number(card, 'Average R')).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('opening moves focus to the heading of the trades table', async () => {
@@ -88,11 +89,11 @@ describe('I-10 -- a number that opens its trades says so and moves focus', () =>
     renderPage()
     const card = await screen.findByRole('article', { name: 'Pullback' })
     await user.click(number(card, 'Win rate'))
-    await user.click(number(card, 'Avg R'))
-    const heading = within(card).getByRole('heading', { name: /Pullback avg r: the 25 trades with an R behind it/ })
+    await user.click(number(card, 'Average R'))
+    const heading = within(card).getByRole('heading', { name: /Pullback average R: the 25 trades with an R behind it/ })
     await waitFor(() => expect(heading).toHaveFocus())
     expect(number(card, 'Win rate')).toHaveAttribute('aria-expanded', 'false')
-    expect(number(card, 'Avg R')).toHaveAttribute('aria-expanded', 'true')
+    expect(number(card, 'Average R')).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('Close returns focus to the number that opened it', async () => {
@@ -153,17 +154,17 @@ describe('M-16 -- the snapshot result is a status that was already there', () =>
 })
 
 describe('M-10 -- links are not told apart by colour alone', () => {
-  const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/insights/MyPlaybook.module.css'), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-  const body = (selector) => {
+  const body = (file, selector) => {
+    const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components', file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const at = css.indexOf('\n' + selector + ' {')
     expect(at, selector).toBeGreaterThanOrEqual(0)
     return css.slice(at, css.indexOf('}', at))
   }
 
-  it('.link and .linkBtn are underlined at rest', () => {
-    expect(body('.link')).toMatch(/text-decoration:\s*underline/)
-    expect(body('.linkBtn')).toMatch(/text-decoration:\s*underline/)
-    expect(body('.link')).not.toMatch(/text-decoration:\s*none/)
+  it('a link in a sentence, and the button in one ("Open the note"), are underlined at rest', () => {
+    const link = body('insights/MyPlaybook.module.css', '.link')
+    expect(link).toMatch(/text-decoration:\s*underline/)
+    expect(link).not.toMatch(/text-decoration:\s*none/)
+    expect(body('analytics/parts.module.css', '.inline')).toMatch(/text-decoration:\s*underline/)
   })
 })

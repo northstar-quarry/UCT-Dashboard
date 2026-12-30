@@ -26,11 +26,10 @@ from api.services.auth_db import get_connection
 from api.services.journal_two import excursions_store, revenge_detect, sample_marker
 from api.services.journal_two.calendar import (
     _row_et_day,
-    _strategy_scope_where,
     to_et_date,
 )
 from api.services.journal_two.filters import (
-    ANALYTICS_INCLUDED_SQL, FilterSpec, trades_where,
+    ANALYTICS_INCLUDED_SQL, FilterSpec, strategies_where, trades_where,
 )
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
@@ -1542,11 +1541,8 @@ def _fetch_option_strategies(
     Open strategies are excluded from analytics since they have no realized
     P&L yet; they're still visible in Open Positions + Expiring-soon banner.
 
-    The Scope symbol facet (``spec``) filters strategies by ``underlying`` ONLY
-    — side/setups/tags have no option-strategy analog — mirroring the SHIPPED
-    rule Trade Journal + Calendar already apply, so Analytics options agree with
-    those surfaces under a symbol scope. The date facet (date_from/date_to) still
-    applies (analytics options are date-ranged).
+    The filter's symbol, side, setup and tags apply by the one rule the trade log and
+    the calendar follow (``strategies_where``), and so do its dates (date_from/date_to).
     """
     # Defensive date parse (Finding 2): a shared link with a non-ISO bound
     # (e.g. ?sc_from=garbage) must NOT 500. A bound that won't parse as an ISO
@@ -1580,11 +1576,7 @@ def _fetch_option_strategies(
                 " OR (trading_day_et IS NULL AND closed_at <= ?))")
         params.append(date_to)
         params.append((Date.fromisoformat(date_to) + timedelta(days=1)).isoformat() + "T23:59:59Z")
-    # Scope symbol facet (Finding 1): symbol-only, on the `underlying` column.
-    # MIRROR: calendar._strategy_scope_where / filters.py symbol semantics — the
-    # helper is REUSED directly (calendar is already imported here, no cycle); a
-    # later refactor consolidates both into a shared filters.strategy_scope_where.
-    scope_frag, scope_params = _strategy_scope_where(spec)
+    scope_frag, scope_params = strategies_where(spec)
     if scope_frag:
         sql += " " + scope_frag
         params.extend(scope_params)

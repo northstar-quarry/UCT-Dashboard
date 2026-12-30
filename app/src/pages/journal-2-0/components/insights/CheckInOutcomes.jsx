@@ -1,159 +1,64 @@
 /**
- * CheckInOutcomes — the "By check-in" view in Insights → Psychology (P2 Tier 3, Task 5).
+ * Insights, Psychology, "By check-in" (P2 Tier 3, Task 5): how a day's check-in lines up with that day's trades, by mood or
+ * by focus, one row for each level the member has had (`psychology.checkIns`, made by `analytics._checkin_section`). The
+ * words for a level are the server's (tests/test_analytics_checkins.py holds them to checkinWords.js).
  *
- * Reads `analytics.psychology.checkIns` (built server-side by `analytics._checkin_section`) and
- * shows how the day's mood and focus check-in line up with that day's trades: a two-tab table,
- * Mood · Focus, one row per level, each row the level's word, days, trades, win rate and average
- * net P&L.
+ * ⛔ LAZY ONLY. PsychologySection loads this through `lazyLeaf`, and only while `tier3Enabled()`.
  *
- * ⛔ LAZY ONLY. PsychologySection loads this through `lazyLeaf`, and only while `tier3Enabled()`,
- * so this file does not ride the Notebook's first open. It does not import `checkinWords.js`: the
- * words are the payload's, pinned to that file server-side by tests/test_analytics_checkins.py.
- * The switch lives in PsychologySection, once; this view does not ask it again.
- *
- * The sample wording comes from `lib/sampleSize.js` (ruling R3), and the band keys on the n the
- * win rate actually rests on: `decisiveCount` (wins + losses), never `tradeCount` (ruling
- * R-T3-T5-R4). 12 trades with 11 breakevens is a rate on ONE trade, so it is greyed with
- * `Too few trades`; a thin row shows its 95% range from `sampleSize.js`'s own `rateStat` /
- * `wordStat`. The trades column still shows `tradeCount`. The server sends every level 1..5,
- * with avgPnl / winRate null when a level has no trades, so a zero is never shown as a measured
- * result.
- *
- * Presentational, no fetching. No emoji.
+ * The words for a small sample are ruling R3's (lib/sampleSize.js), and they rest on `decisiveCount` (wins and losses),
+ * never on the trades (ruling R-T3-T5-R4): 12 trades with 11 break-evens is a rate on ONE trade. A level without trades has
+ * dashes: a zero is never shown as a measured result.
  */
-
-import { useCallback, useId, useRef, useState } from 'react'
-import { band, rateStat, WORDING, wordStat } from '../../lib/sampleSize'
-import styles from './CheckInOutcomes.module.css'
+import { useState } from 'react'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { fmtSignedDollar } from '../../lib/calendar'
+import { rateStat, wordStat } from '../../lib/sampleSize'
+import { plural, rateText } from '../analytics/partWords'
+import { Nothing, Part, StatTable } from '../analytics/parts'
+import p from '../analytics/parts.module.css'
+import s from './CheckInOutcomes.module.css'
 
-export const EMPTY_TEXT =
-  'Add a check-in block to your daily note to see how mood and focus line up with your trading.'
-export const TOO_FEW_TEXT = 'Too few trades'
+export const EMPTY_TEXT = 'Add a check-in block to your daily note to see how mood and focus line up with your trading.'
+const KINDS = [{ value: 'mood', label: 'By mood' }, { value: 'focus', label: 'By focus' }]
+const pct = (v) => `${Math.round(v * 100)}%`
 
-const TABS = Object.freeze([
-  Object.freeze({ key: 'mood', label: 'Mood' }),
-  Object.freeze({ key: 'focus', label: 'Focus' }),
-])
-
-const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
-const fmtDollar = (v) => fmtSignedDollar(v || 0)
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+function Rate({ r }) {
+  const n = r.decisiveCount || 0
+  if (r.winRate == null || !n) return '—'
+  const won = Math.round(r.winRate * n)
+  const { rangeText } = wordStat(rateStat(won, n), pct)
+  return (
+    <span className={s.rate}>
+      {rateText(r.winRate, n, won)}
+      {rangeText && <span className={s.range}>likely {rangeText}</span>}
+    </span>
+  )
+}
 
 export default function CheckInOutcomes({ checkIns }) {
-  const [active, setActive] = useState('mood')
-  const tabRefs = useRef({})
-  const baseId = useId()
-
-  const onKeyDown = useCallback((e) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-    e.preventDefault()
-    const i = TABS.findIndex((t) => t.key === active)
-    const next = TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]
-    setActive(next.key)
-    tabRefs.current[next.key]?.focus()
-  }, [active])
-
+  const [kind, setKind] = useState('mood')
   const days = checkIns?.checkInDays || 0
-
+  if (!days) return <Part title="Days with a check-in"><Nothing>{EMPTY_TEXT}</Nothing></Part>
+  const rows = (checkIns[kind] || []).filter((r) => r.days || r.tradeCount)
+  const left = checkIns.unjoined || 0
   return (
-    <section className={styles.panel} aria-labelledby={`${baseId}-title`}>
-      <h5 id={`${baseId}-title`} className={styles.title}>By check-in</h5>
-      {days === 0 ? (
-        <p className={styles.empty}>{EMPTY_TEXT}</p>
-      ) : (
-        <>
-          <p className={styles.sub}>
-            Your trades grouped by the day&apos;s mood and focus check-in.{' '}
-            {plural(days, 'check-in day', 'check-in days')}, {plural(checkIns.joinedTrades || 0, 'trade', 'trades')} on them.
-            A day with two check-ins takes their average.
-          </p>
-          <div className={styles.tabs} role="tablist" aria-label="Check-in dimension">
-            {TABS.map((t) => (
-              <button
-                key={t.key}
-                ref={(el) => { tabRefs.current[t.key] = el }}
-                type="button"
-                role="tab"
-                id={`${baseId}-tab-${t.key}`}
-                aria-selected={active === t.key}
-                aria-controls={`${baseId}-panel`}
-                tabIndex={active === t.key ? 0 : -1}
-                className={active === t.key ? `${styles.tab} ${styles.tabActive}` : styles.tab}
-                onClick={() => setActive(t.key)}
-                onKeyDown={onKeyDown}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <div id={`${baseId}-panel`} role="tabpanel" aria-labelledby={`${baseId}-tab-${active}`}>
-            <LevelTable rows={Array.isArray(checkIns[active]) ? checkIns[active] : []} />
-          </div>
-          {checkIns.unjoined > 0 && (
-            <p className={styles.note}>
-              {plural(checkIns.unjoined, 'trade has', 'trades have')} no trading day, so{' '}
-              {checkIns.unjoined === 1 ? 'it is' : 'they are'} left out.
-            </p>
-          )}
-        </>
-      )}
-    </section>
-  )
-}
-
-function LevelTable({ rows }) {
-  return (
-    <div className={styles.tableWrap}>
-      <table className={styles.table}>
-        <thead>
-          <tr>
-            <th scope="col">Level</th>
-            <th scope="col" className={styles.num}>Days</th>
-            <th scope="col" className={styles.num}>Trades</th>
-            <th scope="col" className={styles.num}>Win rate</th>
-            <th scope="col" className={styles.num}>Avg P&amp;L</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => <LevelRow key={r.level} r={r} />)}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-function LevelRow({ r }) {
-  const n = r.tradeCount || 0
-  // The rate's own n. Missing reads 0 (greyed): never fall back to tradeCount, which is the bug.
-  const decisive = typeof r.decisiveCount === 'number' ? r.decisiveCount : 0
-  const b = band(decisive)
-  const tooFew = b === 'too_few'
-  const avg = typeof r.avgPnl === 'number' ? r.avgPnl : null
-  const winRate = typeof r.winRate === 'number' ? r.winRate : null
-  // The wins behind the rate, so sampleSize.js computes the range; rate * n is wins exactly
-  // up to float error, hence the round.
-  const rangeText = winRate === null
-    ? null
-    : wordStat(rateStat(Math.round(winRate * decisive), decisive), fmtPct).rangeText
-  return (
-    <tr className={tooFew ? styles.rowThin : undefined} data-band={b}>
-      <th scope="row" className={styles.level}>
-        <span className={styles.word}>{r.word}</span>
-        {tooFew && <span className={styles.tag}>{TOO_FEW_TEXT}</span>}
-        {b === 'thin' && <span className={styles.tag}>{WORDING.thin}</span>}
-      </th>
-      <td className={styles.num}>{r.days || 0}</td>
-      <td className={styles.num}>{n}</td>
-      <td className={styles.num}>
-        <span>{winRate === null ? '—' : fmtPct(winRate)}</span>
-        {rangeText && <span className={styles.range}>{rangeText}</span>}
-      </td>
-      <td data-private
-        className={`${styles.num} ${avg === null ? '' : avg >= 0 ? styles.pos : styles.neg}`}
-      >
-        {avg === null ? '—' : fmtDollar(avg)}
-      </td>
-    </tr>
+    <Part
+      title="Days with a check-in" hint={`${plural(days, 'day')}, ${plural(checkIns.joinedTrades || 0, 'trade')}`}
+      help="Your trades by the mood or the focus you noted that day. A day with two check-ins takes their average."
+      right={<ChoiceMenu ariaLabel="Check-in" value={kind} options={KINDS} onChange={setKind} />}
+    >
+      <StatTable
+        label={kind === 'mood' ? 'Results by mood' : 'Results by focus'} rows={rows} keyOf={(r) => r.word}
+        countOf={(r) => (r.tradeCount ? r.decisiveCount || 0 : Infinity)}
+        columns={[
+          { key: 'word', label: kind === 'mood' ? 'Mood' : 'Focus', cell: (r) => r.word },
+          { key: 'avg', label: 'Average result', main: true, money: true, bar: (r) => r.avgPnl, sign: (r) => r.avgPnl, cell: (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)) }, // privacy: a money column (StatTable)
+          { key: 'days', label: 'Days', cell: (r) => r.days || 0 },
+          { key: 'n', label: 'Trades', cell: (r) => r.tradeCount || 0 },
+          { key: 'rate', label: 'Win rate', cell: (r) => <Rate r={r} /> },
+        ]}
+      />
+      {left > 0 && <p className={p.foot}>{plural(left, 'trade has', 'trades have')} no trading day, so {left === 1 ? 'it is' : 'they are'} left out.</p>}
+    </Part>
   )
 }

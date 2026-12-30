@@ -38,6 +38,12 @@ that connection reaches them, and an account deletion left every row behind:
     their id that changes every day (so the purge computes that day's hash for every day the log holds).
     Each is DELETED: none is a security, abuse or financial record. The stores `store_backup.STORES` backs up
     (`BACKED_UP`) replay this purge on a restored copy.
+  * (2026-12-29: two stores that merged with no purge. The census was not run on either pull request.)
+    `alert_sounds.db` -- the member's own alert sounds, each with its name and its AUDIO, recorded with the
+    microphone or uploaded (`api/services/alert_sound_store.py`, Alerts v2, #6691): DELETED. `table_tests.db`
+    -- the Terminal's "Test it" queue (`api/services/table_test.py`, #6225): a test is keyed by its rules alone
+    and its answer is shared by every member who asks the same rules, so the row stays and `asked_by` (who
+    asked last, kept only to cap how many of one member's tests wait) is CLEARED. Neither store is backed up.
 Naming any of these in `account_purge._DIRECT_USER_TABLES` would have matched nothing on auth.db
 and read as covered -- the trap `user_definitions_erasure.py` and `alert_erasure.py` closed.
 
@@ -240,6 +246,18 @@ AI_SEARCH_LOG_HASHED = (
     ("ai_search_feedback", "answer_id", "ai_search_log._user_bucket, through ai_search_log.answer_id"),
     ("ai_search_log", "user_bucket", "ai_search_log._user_bucket"),
     ("ai_search_usage", "bucket", "ai_search_log._user_bucket"),
+)
+
+#: alert_sounds.db -- the member's own alert sounds (Alerts v2, `alert_sound_store.py`): one row per sound with
+#: its name and its audio, recorded with the microphone or uploaded. Deleted.
+ALERT_SOUNDS_TABLES = (
+    "alert_sounds",
+)
+#: table_tests.db -- (table, column holding the member's id): the Terminal's "Test it" (`table_test.py`). A test
+#: is keyed by its RULES alone and every member who asks the same rules reads the same answer; `asked_by` is the
+#: member who asked last, kept only to cap how many of one member's tests wait. The row stays, the id is cleared.
+TABLE_TESTS_ANONYMISED = (
+    ("table_tests", "asked_by"),
 )
 
 #: study.db -- (table, column holding a reviewer's id) on the shared bank: the row stays, the id is
@@ -506,6 +524,33 @@ def _ai_search_log_connect(path: str) -> sqlite3.Connection:
     return ai_search_log._connect()
 
 
+def _alert_sounds_path() -> str:
+    from api.services import alert_sound_store
+    return alert_sound_store._db_path()
+
+
+def _alert_sounds_connect(path: str) -> sqlite3.Connection:
+    # ⛔ alert_sound_store has no process write lock: every call opens its own WAL connection with a busy
+    # timeout, and so does this.
+    from api.services import alert_sound_store
+    return alert_sound_store._conn()
+
+
+def _table_tests_path() -> str:
+    from api.services import table_test
+    return table_test._path()
+
+
+def _table_tests_connect(path: str) -> sqlite3.Connection:
+    from api.services import table_test
+    return table_test._db()
+
+
+def _table_tests_lock() -> ContextManager:
+    from api.services import table_test
+    return table_test._LOCK
+
+
 def _no_lock() -> ContextManager:
     return contextlib.nullcontext()
 
@@ -552,11 +597,16 @@ STORES: tuple[Store, ...] = (
           _indicator_demand_path, _indicator_demand_connect, _no_lock),
     Store("ai_search_log", "ai_search_log.db", (), (),
           _ai_search_log_path, _ai_search_log_connect, _no_lock),
+    # 2026-12-29: Alerts v2's own sounds and the Terminal's "Test it" queue. Neither is in `store_backup.STORES`.
+    Store("alert_sounds", "alert_sounds.db", ALERT_SOUNDS_TABLES, (),
+          _alert_sounds_path, _alert_sounds_connect, _no_lock),
+    Store("table_tests", "table_tests.db", (), (),
+          _table_tests_path, _table_tests_connect, _table_tests_lock),
 )
 BY_NAME = {s.name: s for s in STORES}
 #: store name -> its (table, column) pairs to clear.
 ANONYMISED = {"uct_agent": UCT_AGENT_ANONYMISED, "study": STUDY_ANONYMISED,
-              "pattern_vision": PATTERN_VISION_ANONYMISED}
+              "pattern_vision": PATTERN_VISION_ANONYMISED, "table_tests": TABLE_TESTS_ANONYMISED}
 #: store name -> its (table, column) pairs DELETED where the column holds the member's id under another name.
 KEYED = {"pattern_vision": PATTERN_VISION_KEYED,
          "breadth_custom_metrics": BREADTH_CUSTOM_METRICS_KEYED,

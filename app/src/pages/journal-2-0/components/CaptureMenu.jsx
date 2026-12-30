@@ -3,12 +3,13 @@ import ContextPopover from '../../../components/mobile/ContextPopover'
 import { targetsFor } from '../lib/captureTargets'
 import { sendCaptureToJournal } from '../lib/sendToJournal'
 import { buildWidgetEmbedAttrs } from '../lib/widgetEmbedCore'
+import f from './formParts.module.css'
 import styles from './CaptureMenu.module.css'
 
 /** Wave 1 (P1-1): the optional destination + comment picker for a capture.
  *
  * This is a SEPARATE, secondary trigger next to each widget's existing
- * one-click "send to Notebook" action — that default path is untouched by
+ * one-click "Save to Notebook" action — that default path is untouched by
  * this component and stays exactly as fast as before. This is what a member
  * reaches for when they want to choose WHERE a capture goes, or say why it
  * matters, instead of always taking the default (current note, inbox
@@ -88,22 +89,22 @@ export default function CaptureMenu({
   }
 
   return (
-    <ContextPopover open={open} onClose={onClose} anchor={anchor} title="Send to Notebook" width={260}>
+    <ContextPopover open={open} onClose={onClose} anchor={anchor} title="Save to Notebook" width={260} signature themed>
       <div className={styles.wrap} ref={wrapRef}>
         <textarea
-          className={styles.comment}
+          className={`${f.area} ${styles.comment}`}
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           placeholder="Add a comment (optional)"
           rows={2}
           disabled={sending}
-          aria-label="Capture comment"
+          aria-label="Comment"
         />
         {targets.map((t) => (
           <button
             key={t.id}
             type="button"
-            className={styles.targetBtn}
+            className={styles.target}
             disabled={sending}
             onClick={() => send(t.id)}
             title={t.hint}

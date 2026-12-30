@@ -7,19 +7,19 @@ beforeEach(() => {
   _resetNoteLinkTargetsBatchForTests()
 })
 afterEach(() => {
-  delete global.fetch
+  delete globalThis.fetch
 })
 
 describe('useNoteLinkTarget', () => {
   it('returns unavailable immediately for a missing id, without fetching', () => {
-    global.fetch = vi.fn()
+    globalThis.fetch = vi.fn()
     const { result } = renderHook(() => useNoteLinkTarget(null))
     expect(result.current).toEqual({ status: 'unavailable' })
-    expect(global.fetch).not.toHaveBeenCalled()
+    expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 
   it('starts loading, then resolves to the fetched title once the batch flushes', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({
+    globalThis.fetch = vi.fn(() => Promise.resolve({
       ok: true, json: () => Promise.resolve({ targets: { n1: { title: 'Thesis', status: 'active' } } }),
     }))
     const { result } = renderHook(() => useNoteLinkTarget('n1'))
@@ -28,8 +28,14 @@ describe('useNoteLinkTarget', () => {
     await waitFor(() => expect(result.current).toEqual({ status: 'active', title: 'Thesis' }))
   })
 
+  it('a lookup that failed is not an answer: the note is never called unavailable for it', async () => {
+    globalThis.fetch = vi.fn(() => Promise.resolve({ ok: false, status: 502 }))
+    const { result } = renderHook(() => useNoteLinkTarget('n1'))
+    await waitFor(() => expect(result.current).toEqual({ status: 'unread' }))
+  })
+
   it('resolves to unavailable when the target is not in the response', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ targets: {} }) }))
+    globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ targets: {} }) }))
     const { result } = renderHook(() => useNoteLinkTarget('ghost'))
     await waitFor(() => expect(result.current).toEqual({ status: 'unavailable' }))
   })

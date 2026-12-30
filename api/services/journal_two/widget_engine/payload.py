@@ -61,7 +61,7 @@ TRIM_BY_VIEW: dict[str, tuple[str, str]] = {
 
 #: The spec 5.9 empty sentence for each source this wave builds.
 S_EMPTY: dict[str, str] = {
-    "closed_trades": "No closed trades in this range. Widen the range, or log a trade.",
+    "closed_trades": "No closed share trades in this range. Widen the range, or log a trade.",
     "open_positions": "No open positions.",
     "trading_days": "No sessions in this range.",
     # wave 9 (Task 9.8)

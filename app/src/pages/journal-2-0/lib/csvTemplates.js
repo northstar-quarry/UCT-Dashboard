@@ -22,10 +22,11 @@ const RAW_EXEC_TEMPLATE_HEADERS = [
   'date', 'action', 'symbol', 'quantity', 'price',
 ]
 
+// These columns are read as a Schwab file (csv_import.detect_format), whose dates are MM/DD/YYYY: any other date is refused.
 const RAW_EXEC_SAMPLE_ROWS = [
-  ['2026-04-01', 'Buy', 'NVDA', '100', '500.00'],
-  ['2026-04-02', 'Buy', 'NVDA', '50', '505.00'],
-  ['2026-04-03', 'Sell', 'NVDA', '150', '520.00'],
+  ['04/01/2026', 'Buy', 'NVDA', '100', '500.00'],
+  ['04/02/2026', 'Buy', 'NVDA', '50', '505.00'],
+  ['04/03/2026', 'Sell', 'NVDA', '150', '520.00'],
 ]
 
 /**
@@ -54,7 +55,7 @@ export function downloadCsv(filename, headers, rows) {
 
 export function downloadPreMatchedTemplate() {
   downloadCsv(
-    'j2_pre_matched_template.csv',
+    'trades-one-row-per-trade.csv',
     PRE_MATCHED_TEMPLATE_HEADERS,
     PRE_MATCHED_SAMPLE_ROWS,
   )
@@ -62,7 +63,7 @@ export function downloadPreMatchedTemplate() {
 
 export function downloadRawExecutionsTemplate() {
   downloadCsv(
-    'j2_raw_executions_template.csv',
+    'trades-one-row-per-fill.csv',
     RAW_EXEC_TEMPLATE_HEADERS,
     RAW_EXEC_SAMPLE_ROWS,
   )

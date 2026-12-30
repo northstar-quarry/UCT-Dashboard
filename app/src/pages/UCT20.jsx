@@ -637,7 +637,7 @@ export default function UCT20() {
             <p className={styles.emptyStateTitle}>The UCT 20 could not be read right now</p>
             <p className={styles.emptyStateBody}>
               That is a gap in what we could read, not a change to the list.{' '}
-              <button type="button" onClick={() => retryRows()}>Retry</button>
+              <button type="button" className={styles.retryBtn} onClick={() => retryRows()}>Retry</button>
             </p>
           </div>
         ) : !rows ? (

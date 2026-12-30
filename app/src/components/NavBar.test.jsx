@@ -144,6 +144,19 @@ test('V19: a kept-calendar member on /terminal still sees the entry lit', async 
   }
 })
 
+// A trade's, a stock's and a day's own page stand at /journal-2-0/…: the menu named no place at all there (2026-12-29).
+test.each(['/journal-2-0/trade/t1', '/journal-2-0/position/PLTR', '/journal-2-0/calendar/2026-12-23'])('on %s the Journal is lit, and nothing else', async (path) => {
+  window.history.pushState({}, '', path)
+  stubMember({ cohorts: [], keepCalendar: false })
+  try {
+    renderNav()
+    await waitFor(() => expect(screen.getAllByRole('link').filter((a) => /active/.test(a.className)).map((a) => a.getAttribute('href'))).toEqual(['/journal']))
+  } finally {
+    window.history.pushState({}, '', '/')
+    vi.unstubAllGlobals()
+  }
+})
+
 // ── Trader Archive: lives in The Desk since 2026-10-28, so the sidebar has NO row for it ──────
 // Not even with the archive switched on: the Desk's Archive tab is the one door.
 function stubArchive({ plan, archiveOn }) {

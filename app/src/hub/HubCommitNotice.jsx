@@ -39,10 +39,11 @@ import styles from './hub.module.css'
 
 /**
  * The escalation, in words. Deliberately about the ACT rather than the feature: this same sentence
- * is shown above a stop write, a planned trade and a generic confirm, and "writes" is the one thing
- * all three have in common and the one thing that makes them different from every other bubble.
+ * is shown above a new stop, a note's ticker, a template and a generic confirm, and that it is saved
+ * at once is the one thing they have in common and the one thing that makes them different from every
+ * other bubble. "Check it", not "check the number": half of them have no number.
  */
-export const COMMIT_NOTICE_TEXT = 'This one writes. Check the number before you confirm.'
+export const COMMIT_NOTICE_TEXT = 'This is saved right away. Check it before you confirm.'
 
 /**
  * @param {{testId?: string}} props

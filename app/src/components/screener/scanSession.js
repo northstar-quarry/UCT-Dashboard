@@ -60,3 +60,9 @@ export function defaultSession(now = new Date()) {
 export function scannableScreens(rows) {
   return (Array.isArray(rows) ? rows : []).filter((row) => row && row.scannable === true)
 }
+
+/** ⭐⭐ (2026-12-29) The key a row's scan results are filed under, for "Use as filter" and the overnight bell: the server's own
+ *  (`scan_handle`, stamped on a scannable PROGRAM, whose handle is a hash of its stored document), else the row's `ast_hash`
+ *  as before. ⚰️ A program's `ast_hash` is the store's handle of its source: nothing is filed under it, so its filter matched
+ *  no stock and its bell never rang. */
+export const scanKeyOf = (row) => (row && row.scan_handle) || (row && row.ast_hash)

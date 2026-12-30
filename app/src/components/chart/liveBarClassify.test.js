@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyLiveBar } from './liveBarClassify'
+import { classifyLiveBar, rowOfEarlierSession, todayOpenOf } from './liveBarClassify'
 import { computeBarTime } from './barTime'
 
 // A weekday-session UTC second (Mon 2026-06-15 ~14:00 ET = 18:00 UTC).
@@ -153,5 +153,38 @@ describe('classifyLiveBar — daily, REST floor (no timestamp = Frankenstein cas
 describe('classifyLiveBar — guards', () => {
   it('skip when there is no last bar', () => {
     expect(classifyLiveBar({ tf: 'D', last: null, live: {}, tickSec: MON_1400_ET }).kind).toBe('skip')
+  })
+})
+
+// (2026-12-29) A price row that states an EARLIER session draws nothing dated today (`rowOfEarlierSession`).
+describe('rowOfEarlierSession / todayOpenOf', () => {
+  const sec = (iso) => Date.parse(iso) / 1000
+  const NOON = sec('2026-12-29T17:00:00Z')            // Tue 12:00 ET
+  const YDAY = sec('2026-12-28T21:00:00Z')            // Mon 16:00 ET
+  const row = (over) => ({ price: 10, day_open: 10.05, day_high: 10.2, day_low: 9.9, prev_close: 10, ...over })
+
+  it.each([
+    ['a row with no marks', row(), NOON, 10.05],
+    ['read a minute ago', row({ fetched_at_ms: (NOON - 60) * 1000 }), NOON, 10.05],
+    ['unchanged since this morning', row({ fetched_at_ms: sec('2026-12-29T14:31:00Z') * 1000 }), NOON, 10.05],
+    ['kept from yesterday', row({ fetched_at_ms: YDAY * 1000 }), NOON, null],
+    ['the last session, dated', row({ market_closed: true, session_close_at: YDAY }), NOON, null],
+    ['the last session, not dated', row({ market_closed: true, session_close_at: null }), NOON, null],
+    ['after 21:00 ET, the day that closed today', row({ market_closed: true, session_close_at: sec('2026-12-29T21:00:00Z') }), sec('2026-12-30T02:30:00Z'), 10.05],
+    ['the same row past midnight', row({ market_closed: true, session_close_at: sec('2026-12-29T21:00:00Z') }), sec('2026-12-30T05:30:00Z'), null],
+    ['a half day after its close', row({ market_closed: true, session_close_at: sec('2026-11-27T18:00:00Z') }), sec('2026-11-28T02:30:00Z'), 10.05],
+    ['no day yet', row({ day_open: 0 }), NOON, null],
+    ['no row', null, NOON, null],
+  ])('%s', (_name, r, now, open) => {
+    expect(todayOpenOf(r, now)).toBe(open)
+    if (r && r.day_open) expect(rowOfEarlierSession(r, now)).toBe(open === null)
+  })
+
+  it('a flat stock (its last close is the row\'s prev_close too) starts no bar from the last session\'s row', () => {
+    const last = { time: '2026-12-28', close: 10 }
+    const closed = row({ market_closed: true, session_close_at: YDAY })
+    expect(classifyLiveBar({ tf: 'D', last, live: closed, nowSec: NOON }).kind).toBe('skip')
+    expect(classifyLiveBar({ tf: 'D', last, live: closed, tickSec: NOON }).kind).toBe('skip')
+    expect(classifyLiveBar({ tf: 'D', last, live: row(), nowSec: NOON })).toEqual({ kind: 'new', time: '2026-12-29' })
   })
 })

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { UNSET_ACCOUNT_SIZE, resolvedAccountSize } from './accountSize'
+import { UNSET_ACCOUNT_SIZE, resolvedAccountSize, sizeOfAccounts } from './accountSize'
 import { CHART_DEFAULTS, mergeChartSettings } from '../components/chart/chartDefaults'
 
 // Round B fix 1: ONE unset account size on the client, pinned to the server's by
@@ -35,5 +35,21 @@ describe('resolvedAccountSize (OpenPositionsTab, TodayMarketLead)', () => {
   it('a payload without the answer keeps the stored value; no settings is 0', () => {
     expect(resolvedAccountSize({ accountSize: 64000 })).toBe(64000)
     expect(resolvedAccountSize(undefined)).toBe(0)
+  })
+})
+
+describe('sizeOfAccounts: what a share of "the account" is worked out from', () => {
+  const old = { accountSize: 25000 }      // the settings that are read when no single account is chosen
+  it('one account: its own size, or the default and that it is one', () => {
+    expect(sizeOfAccounts({ accountSize: 73000, accountSizeIsDefault: false })).toEqual({ size: 73000, isDefault: false })
+    expect(sizeOfAccounts({ accountSize: 100000, accountSizeIsDefault: true })).toEqual({ size: UNSET_ACCOUNT_SIZE, isDefault: true })
+  })
+  it('all accounts: their sizes together, and marked when one of them is the default', () => {
+    expect(sizeOfAccounts(old, [{ accountSize: 20000, accountSizeIsDefault: false }, { accountSize: 30000, accountSizeIsDefault: false }])).toEqual({ size: 50000, isDefault: false })
+    expect(sizeOfAccounts(old, [{ accountSize: 20000, accountSizeIsDefault: false }, { accountSize: 100000, accountSizeIsDefault: true }])).toEqual({ size: 120000, isDefault: true })
+  })
+  it('accounts read before they carried a size, and a sum of nothing, fall back to the settings', () => {
+    expect(sizeOfAccounts(old, [{ id: 'a' }, { id: 'b', accountSize: 30000 }]).size).toBe(25000)
+    expect(sizeOfAccounts(old, []).size).toBe(25000)
   })
 })

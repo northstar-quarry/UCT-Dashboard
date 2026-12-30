@@ -159,6 +159,38 @@
       }
     },
     {
+      "guard": "api/services/data_sync.py::_refuse_base::base_no_room::critical",
+      "in_population": true,
+      "audit_rows": [],
+      "what_the_guard_decides": "Whether a nightly copy of bars.db that would leave less than the reserve free on the volume it is unpacked to is reported at `critical`: once for that copy, again after 6 hours if it is still refused, and never for a copy that fits.",
+      "predicate": {
+        "file": "api/services/data_sync.py",
+        "scope": "_that_fit",
+        "pinned": "if free - m.size < keep_free:",
+        "mutation": "if False:"
+      },
+      "observed_by": [
+        "tests/test_base_fold_room.py::test_a_base_that_would_leave_too_little_is_not_begun",
+        "tests/test_base_fold_room.py::test_every_file_of_the_base_is_weighed",
+        "tests/test_base_fold_room.py::test_a_refused_base_is_left_alone_for_six_hours_and_a_new_one_is_not",
+        "tests/test_base_fold_room.py::test_the_stored_reserve_is_the_one_used"
+      ],
+      "proof": {
+        "commit": "d3de24bd26",
+        "quote": "the room check taken out of _that_fit (11 red, among them test_a_base_that_would_leave_too_little_is_not_begun, test_every_file_of_the_base_is_weighed, test_a_refused_base_is_left_alone_for_six_hours_and_a_new_one_is_not, test_the_stored_reserve_is_the_one_used; 34 passed)"
+      },
+      "wire": {
+        "kind": "chain",
+        "hops": [
+          {
+            "file": "api/bars_api_main.py",
+            "call": "data_sync.sync_with_deltas"
+          }
+        ],
+        "note": "bars-api, the leader's pull loop; web and the worker refuse a copy through the same function. The check is on unless DATA_SYNC_KEEP_FREE_GB is `off`. No flag state is asserted here."
+      }
+    },
+    {
       "guard": "api/services/wisdom/registry.py::_page::<computed>::critical",
       "in_population": true,
       "audit_rows": [

@@ -1,7 +1,7 @@
 /**
  * The Customize editor for Today and the trade page (P4a Task 7).
  *
- * The editor is a Sheet over ONE preference blob. It edits a DRAFT of the layout; Save posts that blob
+ * The editor is a window over ONE preference blob. It edits a DRAFT of the layout; Save posts that blob
  * through `setPrefMerged`, replacing only the list(s) the member changed. Everything here is asserted on
  * rendered text and on the value that would be POSTed, never on component state.
  *
@@ -35,6 +35,7 @@ vi.mock('../../../../hooks/usePreferences', async (importOriginal) => {
 
 import PageLayoutEditor from './PageLayoutEditor'
 import { DEFAULT_LAYOUT, LAYOUT_PREF } from '../../lib/pageLayouts'
+import { choicesOf, choose, chosen, optionsOffered, pressOption } from '../../tabs/__tests__/menuDoors'
 
 const clone = (v) => JSON.parse(JSON.stringify(v))
 const move = (list, id, to) => {
@@ -63,13 +64,15 @@ const SAVED = buildSaved()
 const SAVED_TEXT = JSON.stringify(SAVED)
 
 const MARKET_ORDER = [
-  ['Coach notes', true], ['This week', true], ['Goal progress', true], ['Quick actions', true],
-  ['Checklist for today', false], ['My rules', true], ['Market regime', false], ["Today's note", false], ['Notices', false],
+  ['What stands out', true], ['This week', true], ['Goals', true], ['Quick actions', true],
+  ["Today's checklist", false], ['My rules', true], ['Market regime', false], ["Today's note", false], ['Notices', false],
 ]
 
 const rowNames = () => screen.getAllByRole('checkbox').map((c) => c.getAttribute('aria-label'))
 const rowState = () => screen.getAllByRole('checkbox').map((c) => [c.getAttribute('aria-label').replace(/^Show /, ''), c.checked])
 const dialog = () => screen.getByRole('dialog')
+const showPhase = (name) => choose('Phase', name)
+const reset = () => pressOption('this layout', 'Reset to default')
 const lastPost = () => posts[posts.length - 1]
 
 function open(props = {}) {
@@ -106,32 +109,32 @@ describe('opening the editor', () => {
     expect(dialog().textContent).not.toContain('zz_future_panel')
   })
 
-  it('has three phase tabs, real buttons with aria-pressed, defaulting to the current session', () => {
+  it('has one choice of the three phases, starting at the current session', () => {
     open({ initialPhase: 'postclose' })
-    const tabs = ['Premarket', 'Market', 'After close'].map((n) => screen.getByRole('button', { name: n }))
-    expect(tabs.map((t) => t.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true'])
+    expect(choicesOf('Phase')).toEqual(['Premarket', 'Market', 'After close'])
+    expect(chosen('Phase')).toBe('After close')
     // The after-close list is the one on screen: Today's note is on there.
     expect(rowState().find(([n]) => n === "Today's note")[1]).toBe(true)
   })
 
   it('falls back to Market when the session is not a known phase', () => {
     open({ initialPhase: undefined })
-    expect(screen.getByRole('button', { name: 'Market' }).getAttribute('aria-pressed')).toBe('true')
+    expect(chosen('Phase')).toBe('Market')
   })
 
-  it('switches the list with the tab, and a tab press does not write anything', () => {
+  it('switches the list with the phase, and choosing one does not write anything', () => {
     open()
-    fireEvent.click(screen.getByRole('button', { name: 'Premarket' }))
-    expect(screen.getByRole('button', { name: 'Premarket' }).getAttribute('aria-pressed')).toBe('true')
+    showPhase('Premarket')
+    expect(chosen('Phase')).toBe('Premarket')
     expect(rowNames()[0]).toBe('Show This week')
     expect(posts).toHaveLength(0)
   })
 
-  it('the trade page has its own title, no phase tabs, and its saved order', () => {
+  it('the trade page has its own title, no phases, and its saved order', () => {
     open({ page: 'trade', initialPhase: undefined })
     expect(screen.getByText('Customize trade page')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Premarket' })).toBeNull()
-    expect(rowNames()[0]).toBe('Show The story')
+    expect(screen.queryByRole('button', { name: /^Phase: / })).toBeNull()
+    expect(rowNames()[0]).toBe('Show Notes and tags')
     expect(rowNames()).toHaveLength(9)
   })
 })
@@ -150,7 +153,7 @@ describe('editing the list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move My rules up' }))
     const names = rowNames()
     expect(names.indexOf('Show My rules')).toBe(4)
-    expect(names.indexOf('Show Checklist for today')).toBe(5)
+    expect(names.indexOf("Show Today's checklist")).toBe(5)
     expect(within(dialog()).getByRole('status').textContent.trim()).toBe('My rules moved up')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move My rules up' }))
   })
@@ -177,7 +180,7 @@ describe('editing the list', () => {
 
   it('when a move brings the row to an end, focus goes to its other move button', () => {
     open()
-    // Coach notes is first: Move down once puts This week first; move This week up to the top.
+    // What stands out is first: Move down once puts This week first; move This week up to the top.
     fireEvent.click(screen.getByRole('button', { name: 'Move This week up' }))
     expect(rowNames()[0]).toBe('Show This week')
     expect(screen.getByRole('button', { name: 'Move This week up' }).disabled).toBe(true)
@@ -195,17 +198,17 @@ describe('editing the list', () => {
 
   it('the first row cannot move up and the last row cannot move down', () => {
     open()
-    expect(screen.getByRole('button', { name: 'Move Coach notes up' }).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Move What stands out up' }).disabled).toBe(true)
     expect(screen.getByRole('button', { name: 'Move Notices down' }).disabled).toBe(true)
-    expect(screen.getByRole('button', { name: 'Move Coach notes down' }).disabled).toBe(false)
+    expect(screen.getByRole('button', { name: 'Move What stands out down' }).disabled).toBe(false)
     expect(screen.getByRole('button', { name: 'Move Notices up' }).disabled).toBe(false)
   })
 
-  it('edits on one phase survive a trip to another tab and back', () => {
+  it('edits on one phase survive a trip to another phase and back', () => {
     open()
     fireEvent.click(screen.getByRole('button', { name: 'Move My rules up' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Premarket' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Market' }))
+    showPhase('Premarket')
+    showPhase('Market')
     expect(rowNames().indexOf('Show My rules')).toBe(4)
   })
 })
@@ -237,7 +240,7 @@ describe('Save', () => {
 
   it('a save from the trade page replaces only the trade list', async () => {
     const { onClose } = open({ page: 'trade', initialPhase: undefined })
-    fireEvent.click(screen.getByRole('button', { name: 'Move The story down' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Move Notes and tags down' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     const { value } = lastPost()
@@ -249,7 +252,7 @@ describe('Save', () => {
   it('edits on two phases save both lists and nothing else', async () => {
     const { onClose } = open()
     fireEvent.click(screen.getByRole('button', { name: 'Move My rules up' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Premarket' }))
+    showPhase('Premarket')
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show Notices' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
@@ -343,13 +346,13 @@ describe('Save', () => {
 describe('Reset to default and Cancel', () => {
   it('Reset restores THIS phase to the default and leaves the other phases as they are', async () => {
     const { onClose } = open()
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
+    reset()
     // The market list is the registry default again (unknown ids are not rows).
     const defaults = DEFAULT_LAYOUT.today.market
     expect(screen.getAllByRole('checkbox').map((c) => c.checked)).toEqual(defaults.map((e) => e.shown))
-    expect(rowNames()[4]).toBe('Show Checklist for today')
+    expect(rowNames()[4]).toBe("Show Today's checklist")
     // The premarket list the member had arranged is untouched.
-    fireEvent.click(screen.getByRole('button', { name: 'Premarket' }))
+    showPhase('Premarket')
     expect(rowNames()[0]).toBe('Show This week')
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -364,13 +367,14 @@ describe('Reset to default and Cancel', () => {
 
   it('Reset on the trade page restores only the trade list', () => {
     open({ page: 'trade', initialPhase: undefined })
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
-    expect(rowNames()[0]).toBe('Show Linked notes')
+    reset()
+    expect(rowNames()[0]).toBe('Show Result')
   })
 
-  it('Reset announces itself', () => {
+  it('Reset is what the "…" holds while sharing is off, and it announces itself', () => {
     open()
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }))
+    expect(optionsOffered('this layout')).toEqual(['Reset to default'])
+    reset()
     expect(within(dialog()).getByRole('status').textContent).toMatch(/reset to the default/i)
   })
 
@@ -479,22 +483,21 @@ describe('accessibility', () => {
     }
   })
 
-  it('tab order runs the tabs, then the rows, then the actions', () => {
+  it('tab order runs the phase, the "…", then the rows, then the foot', () => {
     open()
     const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex="0"]'
     const order = Array.from(dialog().querySelectorAll(FOCUSABLE))
       .map((el) => (el.getAttribute('aria-label') || el.textContent || '').trim())
     const at = (name) => order.indexOf(name)
-    const lastTab = at('After close')
-    const firstRow = at('Show Coach notes')
+    const phase = at('Phase: Market')
+    const options = at('Options for this layout')
+    const firstRow = at('Show What stands out')
     const lastRow = at('Move Notices up')
-    const firstAction = at('Reset to default')
-    expect(lastTab).toBeGreaterThan(-1)
-    expect(['Premarket', 'Market', 'After close'].map(at).every((i) => i > -1 && i <= lastTab)).toBe(true)
-    expect(firstRow).toBeGreaterThan(lastTab)
+    expect(phase).toBeGreaterThan(-1)
+    expect(options).toBeGreaterThan(phase)
+    expect(firstRow).toBeGreaterThan(options)
     expect(lastRow).toBeGreaterThan(firstRow)
-    expect(firstAction).toBeGreaterThan(lastRow)
-    expect(at('Cancel')).toBeGreaterThan(firstAction)
+    expect(at('Cancel')).toBeGreaterThan(lastRow)
     expect(at('Save')).toBeGreaterThan(at('Cancel'))
     // Within a row the order is the box, then up, then down.
     expect(at('Move My rules up')).toBe(at('Show My rules') + 1)

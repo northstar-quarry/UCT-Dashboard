@@ -1,0 +1,6 @@
+/* A screen's own double buffer (useSoloLayers.jsx): the two layers fill the host's box, stacked. The host's box is the positioned one. */
+.layers {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}

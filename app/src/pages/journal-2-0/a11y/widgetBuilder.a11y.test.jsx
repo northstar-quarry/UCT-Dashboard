@@ -3,7 +3,8 @@
 // Wave 9 Task 9.17 fix 1 (ruling W9-R50, R-46): the widget builder through 8A's axe harness. Until this rail no axe
 // run had covered any builder level; components/notebook/widgetBuilder/ and its sections/ are now in the derived
 // population, so a new builder file fails surfaceCoverage by name. The levels a member meets: the main level with a
-// preview; the examples screen with cards in view; a filter being edited; "Which routine" with a routine already
+// preview; the pages its settings open (what to look at, the measures with three picked, the views with their
+// reasons); the examples screen with cards in view; a filter being edited; "Which routine" with a routine already
 // taken (the others aria-disabled with the engine's sentence); the date ranges on a routine source (last N trades
 // aria-disabled); and the Update-all question. Wave 10 (Task 10.16): "Your own fields" with a valid field, its offers
 // and the autocomplete list open; and a field in its error state (the dialect's sentence, and a name the server
@@ -21,6 +22,9 @@ import {
   TOOL_CATALOG, ROUTINES, TRACKERS, S_ONE_REF, S_UNKNOWN_RANGE,
 } from '../components/notebook/widgetBuilder/__fixtures__/toolCatalog'
 import { SHELF_EXAMPLES } from '../components/notebook/widgetBuilder/__fixtures__/shelfExamples'
+import {
+  addMeasure, openMeasures, openRanges, openSources, openViews, pickSource, pressMeasure, source, splitBy, startFilter,
+} from '../components/notebook/widgetBuilder/__tests__/builderDoors'
 
 const DEFS = '/api/j2/widget-definitions'
 const SHELF = SHELF_EXAMPLES   // the wave 8 shelf, read from the revision files (shelf.json is retired)
@@ -59,7 +63,29 @@ describe('a11y: the widget builder (wave 9, Task 9.17 fix 1)', () => {
     await openBuilder()
     expect(screen.getByRole('dialog', { name: 'Build a widget' })).toBeTruthy()
     expect(screen.getAllByText(SUMMARY).length).toBeGreaterThan(0)
-    expect(screen.getByRole('radio', { name: 'Closed trades' })).toBeTruthy()
+    expect(source()).toBe('Closed trades')
+  })
+
+  axeSurface('widget-builder-sources', async () => {
+    await openBuilder()
+    splitBy('Setup')
+    expect(openSources().getByRole('button', { name: 'Closed trades' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Another choice starts the filters, the split and your own fields over.')).toBeTruthy()
+  })
+
+  axeSurface('widget-builder-measures', async () => {
+    await openBuilder()
+    openMeasures()
+    for (const m of ['Win rate', 'Trades']) pressMeasure(m)
+    expect(screen.getByText('3 picked. Take one out to pick another.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Expectancy (R)' })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  axeSurface('widget-builder-views', async () => {
+    await openBuilder()
+    const bar = openViews().getByRole('button', { name: 'Bar' })
+    expect(bar).toHaveAttribute('aria-disabled', 'true')
+    expect(bar).toHaveAccessibleDescription('A bar chart needs a split.')
   })
 
   axeSurface('widget-builder-examples', async () => {
@@ -76,8 +102,7 @@ describe('a11y: the widget builder (wave 9, Task 9.17 fix 1)', () => {
 
   axeSurface('widget-builder-filter-editor', async () => {
     await openBuilder()
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Setup' }))
+    startFilter('Setup')
     await wait(50)
     expect(screen.getByRole('button', { name: 'Flag' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Flag' }))
@@ -87,16 +112,14 @@ describe('a11y: the widget builder (wave 9, Task 9.17 fix 1)', () => {
   axeSurface('widget-builder-ref-taken', async () => {
     withTools()
     await openBuilder()
-    fireEvent.click(screen.getByRole('radio', { name: 'Trading days' }))
+    pickSource('Trading days')
     await wait(PREVIEW_DEBOUNCE_MS + 50)
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine done' }))
+    startFilter('Routine done')
     fireEvent.click(await screen.findByRole('button', { name: 'Morning prep' }))
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
     await wait(PREVIEW_DEBOUNCE_MS + 50)
-    fireEvent.click(screen.getByRole('button', { name: 'No split. Pick one' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine done' }))
+    splitBy('Routine done')
     const other = await screen.findByRole('button', { name: 'Post-market review' })
     expect(other).toHaveAttribute('aria-disabled', 'true')
     expect(other).toHaveAccessibleDescription(S_ONE_REF)
@@ -105,10 +128,9 @@ describe('a11y: the widget builder (wave 9, Task 9.17 fix 1)', () => {
   axeSurface('widget-builder-range-tool', async () => {
     withTools()
     await openBuilder()
-    fireEvent.click(screen.getByRole('radio', { name: 'Routine history' }))
+    pickSource('Routine history')
     await wait(PREVIEW_DEBOUNCE_MS + 50)
-    fireEvent.click(screen.getByRole('button', { name: /Date range/ }))
-    const lastN = screen.getByRole('button', { name: 'Last 20 trades' })
+    const lastN = openRanges().getByRole('button', { name: 'Last 20 trades' })
     expect(lastN).toHaveAttribute('aria-disabled', 'true')
     expect(lastN).toHaveAccessibleDescription(S_UNKNOWN_RANGE)
   })
@@ -121,9 +143,7 @@ describe('a11y: the widget builder (wave 9, Task 9.17 fix 1)', () => {
     render(<WidgetBuilderSheet uid="u1" onClose={() => {}} editor={editor} from={{ defId: 'd-1', getPos: () => null }} />)
     await screen.findByRole('dialog', { name: 'Edit widget' })
     await wait(PREVIEW_DEBOUNCE_MS + 100)
-    fireEvent.click(screen.getByRole('button', { name: 'Measure' }))
-    fireEvent.click(screen.getByRole('button', { name: /Win rate/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    addMeasure('Win rate')
     fireEvent.click(screen.getByTestId('builder-save'))
     expect(await screen.findByText('This widget is in 14 notes.')).toBeTruthy()
   })
@@ -131,7 +151,7 @@ describe('a11y: the widget builder (wave 9, Task 9.17 fix 1)', () => {
   axeSurface('widget-builder-formulas', async () => {
     route('GET', (u) => u.endsWith('/vocabulary'), () => answer(FORMULA_CATALOG))
     await openBuilder()
-    fireEvent.click(screen.getByRole('button', { name: 'Add your own field' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add a field' }))
     const g = screen.getByTestId('formula-field')
     fireEvent.change(within(g).getByLabelText('Name'), { target: { value: 'Green' } })
     fireEvent.change(within(g).getByLabelText('Formula'), { target: { value: '[Net P&L] > 0' } })
@@ -150,7 +170,7 @@ describe('a11y: the widget builder (wave 9, Task 9.17 fix 1)', () => {
   axeSurface('widget-builder-formula-error', async () => {
     route('GET', (u) => u.endsWith('/vocabulary'), () => answer(FORMULA_CATALOG))
     await openBuilder()
-    fireEvent.click(screen.getByRole('button', { name: 'Add your own field' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add a field' }))
     const g = screen.getByTestId('formula-field')
     fireEvent.change(within(g).getByLabelText('Name'), { target: { value: 'Net P&L' } })
     fireEvent.change(within(g).getByLabelText('Formula'), { target: { value: '[nope] / 2' } })

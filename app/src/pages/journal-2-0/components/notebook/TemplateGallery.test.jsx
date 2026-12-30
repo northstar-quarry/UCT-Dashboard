@@ -1,7 +1,7 @@
-// S7 fix round 1 (audit 2026-11-05): an outline card's "Use template" COPIES (no note), so it says so: "Add to my templates". One word, one outcome.
-// Wave 12 (lane 12A) — the community template gallery, end to end in the client:
-// the door (gated), browse + filters, preview, Use template (a COPY, then the member's
-// own create door), report, publish (Share from Your templates), Your submissions with
+// One word, one outcome (audit 2026-11-05, S7): "Use" makes a note, "Add to my templates" (in a card's "…") keeps a copy.
+// Wave 12 (lane 12A) — the Template library, end to end in the client:
+// the door (gated), browse + filters, preview, Use (a COPY, then the member's
+// own create door), report, publish (Share from Manage templates), "Shared by you" with
 // unpublish, and the admin review queue. A fake server keeps state across calls, so a
 // test that forgets to send the request cannot pass on rendering alone.
 // ⛔ Feedback is asserted by RENDERED TEXT, never by a state transition.
@@ -15,15 +15,18 @@
 // (which rows are left after an unpublish) and routes; it types no shape of its own.
 // `/api/j2/note-templates` is older than this wave and keeps its one-row stand-in.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { cleanup, render, screen, within, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SWRConfig } from 'swr'
 import { MemoryRouter } from 'react-router-dom'
 import TemplatePicker from './TemplatePicker'
 import { PlainTemplatesManage } from './MemberTemplates'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
-import { GALLERY_CATEGORIES } from '../../lib/templateGallery'
+import { GALLERY_CATEGORIES, GALLERY_SORTS, REPORT_REASONS } from '../../lib/templateGallery'
 import { contract, contractBody } from '../../__fixtures__/contract'
+import {
+  choose, chosen, choicesOf, libraryFilter, libraryFilterOffers, openOptions, optionsOffered, pressOption,
+} from '../../tabs/__tests__/menuDoors'
 import { openAdoptSheet } from './library/openAdoptSheet'
 import { FILLS_SENTENCE } from './library/LibraryCardFacts'
 
@@ -131,12 +134,12 @@ const door = () => screen.getByRole('button', { name: /Browse the Template libra
 const sentTo = (path, method) => calls.filter((c) => c.path === path && c.method === method)
 
 // ⛔ AWAITED, both ends (2026-11-20): the door renders once the picker's own chunk has loaded (its skeleton
-// stands until then), and the gallery's heading takes focus in an effect after it is in the page. A synchronous
-// read of either raced it, and lost on a saturated runner ("toHaveFocus" read before the focus move).
+// stands until then), and the library is a chunk of its own inside its window.
+const library = () => screen.getByRole('dialog', { name: 'Template library' })
 async function openGallery(opts) {
   const ctx = renderPicker(opts)
   await ctx.user.click(await screen.findByRole('button', { name: /Browse the Template library/ }))
-  await screen.findByRole('heading', { name: 'Template library · From members' })
+  await within(await screen.findByRole('dialog', { name: 'Template library' })).findByRole('region', { name: 'From members' })
   return ctx
 }
 
@@ -157,45 +160,55 @@ describe('the door', () => {
   it('is absent while the gate is off, and nothing else in the picker changes', async () => {
     renderPicker()
     await screen.findByRole('button', { name: /^Swing plan/ })                // the picker (and its catalog) drew
-    expect(screen.queryByRole('button', { name: /community gallery/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Template library/i })).not.toBeInTheDocument()
     expect(calls.some((c) => c.path.startsWith('/api/j2/template-gallery'))).toBe(false)
     cleanup()
-    renderManaged()                                                         // and the manager's group has no Share
-    await screen.findByRole('button', { name: 'Rename Swing plan' })
-    expect(screen.queryByRole('button', { name: /Share Swing plan/ })).not.toBeInTheDocument()
+    renderManaged()                                                         // and the manager's rows have no Share
+    await screen.findByRole('button', { name: 'Options for Swing plan' })
+    expect(optionsOffered('Swing plan')).toEqual(['Rename', 'Delete'])
   })
 
-  it('opens the gallery with focus on its heading, and Back returns focus to the door', async () => {
+  it('opens the library in a window of its own, ready to search, and closing it returns focus to the door', async () => {
     gateOn()
     const { user } = await openGallery()
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Template library · From members' })).toHaveFocus())
-    await user.click(screen.getByRole('button', { name: 'Back to templates' }))
+    await waitFor(() => expect(screen.getByRole('searchbox', { name: 'Search the Template library' })).toHaveFocus())
+    await user.click(within(library()).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(door()).toHaveFocus())
+    expect(screen.queryByRole('dialog', { name: 'Template library' })).toBeNull()
   })
 })
 
 describe('browse', () => {
-  it('shows UCT picks above the community, each with its author, and filters by search and category', async () => {
+  it('shows UCT picks above the community, each with its one line, and filters by search and category', async () => {
     gateOn()
     const { user } = await openGallery()
     const picks = await screen.findByRole('region', { name: 'UCT picks' })
     expect(within(picks).getByRole('heading', { name: PICK.title })).toBeInTheDocument()
     for (const t of LISTED.filter((x) => x.featured)) expect(within(picks).getByRole('heading', { name: t.title })).toBeInTheDocument()
     const community = screen.getByRole('region', { name: 'From members' })
-    expect(within(community).getByText(/by Alice Trader/)).toBeInTheDocument()
-    expect(within(community).getByText(ALICE.description)).toBeInTheDocument()
+    // A card is its name, one line and two buttons; who made it and how often it is used is in its preview.
+    const card = within(community).getByRole('heading', { name: ALICE.title }).closest('[data-gallery-card]')
+    expect(within(card).getByText(ALICE.description)).toBeInTheDocument()
+    expect(within(card).getAllByRole('button').map((b) => b.getAttribute('aria-label')))
+      .toEqual([`Options for ${ALICE.title}`, `Preview ${ALICE.title}`, `Use ${ALICE.title}`])
+    expect(card).not.toHaveTextContent(/Alice Trader|Used by|New|Updated/)
     expect(within(community).queryByText(PICK.title)).not.toBeInTheDocument()   // a pick is not listed twice
     await user.type(screen.getByRole('searchbox', { name: 'Search the Template library' }), 'breakout')
     await waitFor(() => expect(calls.some((c) => c.search.includes('q=breakout'))).toBe(true))
-    const chips = within(screen.getByRole('group', { name: 'Filter by category' }))
-    expect(chips.getAllByRole('button').map((b) => b.textContent)).toEqual(['All', ...GALLERY_CATEGORIES.map((c) => c.label)])
-    await user.click(chips.getByRole('button', { name: 'Review' }))
+    expect(libraryFilterOffers('Category')).toEqual(['All categories', ...GALLERY_CATEGORIES.map((c) => c.label)])
+    expect(screen.getByRole('button', { name: 'Filter' })).toBeInTheDocument()   // nothing is filtered yet
+    libraryFilter('Category', 'Review')
     await waitFor(() => expect(calls.some((c) => c.search.includes('category=review'))).toBe(true))
-    await user.selectOptions(screen.getByLabelText('Sort'), 'most_used')
+    expect(screen.getByRole('button', { name: 'Filter, 1 on' })).toBeInTheDocument()
+    libraryFilter('Clear filters')
+    expect(screen.getByRole('button', { name: 'Filter' })).toBeInTheDocument()
+    expect(chosen('Sort')).toBe('Newest')
+    expect(choicesOf('Sort')).toEqual(GALLERY_SORTS.map((s) => s.label))
+    choose('Sort', 'Most used')
     await waitFor(() => expect(calls.some((c) => c.search.includes('sort=most_used'))).toBe(true))
   })
 
-  it('previews read-only, and Use template copies it, says so, then makes a note through the member door', async () => {
+  it('previews read-only, and Use copies it, then makes a note from the copy through the member door', async () => {
     gateOn()
     const { user, onPickMember } = await openGallery()
     await user.click(await screen.findByRole('button', { name: 'Preview Breakout checklist' }))
@@ -203,37 +216,53 @@ describe('browse', () => {
     // the preview is the body the server stored: its heading and its two lines
     expect(await within(sheet).findByText('Before the breakout')).toBeInTheDocument()
     expect(within(sheet).getByText('Is the base at least five weeks long?')).toBeInTheDocument()
+    // and who made it, what it is for and how often it is used (never a zero)
+    expect(within(sheet).getByText('by Alice Trader · Trade plan · New · Updated Oct 5')).toBeInTheDocument()
     await user.click(within(sheet).getByRole('button', { name: 'Use' }))
     const used = contractBody('template-gallery.use')
-    expect(used.properties).toEqual({ added: ['Setup'], existing: ['Thesis status'], skipped: [] })
-    expect(await screen.findByText(/Added “Breakout checklist” to Your templates\. New properties: Setup\./)).toBeInTheDocument()
+    await waitFor(() => expect(onPickMember).toHaveBeenCalledTimes(1))
+    expect(onPickMember).toHaveBeenCalledWith(expect.objectContaining({ id: used.template.id, name: 'Breakout checklist' }))
     expect(sentTo(`/api/j2/template-gallery/${ALICE.id}/use`, 'POST')).toHaveLength(1)
     expect(sentTo(`/api/j2/template-gallery/${ALICE.id}`, 'GET')).toHaveLength(1)   // the preview read the full template
+  })
+
+  it('Add to my templates keeps a copy, says so, and only then offers a note from it', async () => {
+    gateOn()
+    const { user, onPickMember } = await openGallery()
+    pressOption(ALICE.title, 'Add to my templates')
+    const used = contractBody('template-gallery.use')
+    expect(used.properties).toEqual({ added: ['Setup'], existing: ['Thesis status'], skipped: [] })
+    expect(await screen.findByText(/Added “Breakout checklist” to your templates\. New properties: Setup\./)).toBeInTheDocument()
+    expect(sentTo(`/api/j2/template-gallery/${ALICE.id}/use`, 'POST')).toHaveLength(1)
     expect(onPickMember).not.toHaveBeenCalled()                                   // a copy, not a note
     await user.click(screen.getByRole('button', { name: 'Make a note from it' }))
     expect(onPickMember).toHaveBeenCalledWith(expect.objectContaining({ id: used.template.id, name: 'Breakout checklist' }))
   })
 
-  it('a refused Use is the server’s own sentence on screen', async () => {
+  it('a refused Use says what did not happen, never the bare "Not found"', async () => {
     gateOn()
     server.useFails = true
-    const { user } = await openGallery()
-    await user.click(await screen.findByRole('button', { name: 'Add Breakout checklist to my templates' }))
-    const sentence = contractBody('template-gallery.use.not-found').detail
-    expect(await screen.findByRole('alert')).toHaveTextContent(sentence)
+    const { user, onPickMember } = await openGallery()
+    await user.click(await screen.findByRole('button', { name: 'Use Breakout checklist' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn\'t add “Breakout checklist” to your templates. Nothing was changed.')
+    expect(contractBody('template-gallery.use.not-found').detail).toBe('Not found')
+    expect(screen.queryByText(/Not found/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Added “Breakout checklist”/)).not.toBeInTheDocument()
+    expect(onPickMember).not.toHaveBeenCalled()
   })
 
   it('reports with a reason and an optional note, and thanks the member in words', async () => {
     gateOn()
     const { user } = await openGallery()
-    await user.click(await screen.findByRole('button', { name: 'Report Breakout checklist' }))
-    const form = screen.getByRole('form', { name: 'Report Breakout checklist' })
+    pressOption('Breakout checklist', 'Report')
+    const form = within(await screen.findByRole('dialog', { name: 'Report “Breakout checklist”' }))
+      .getByRole('form', { name: 'Report Breakout checklist' })
     expect(within(form).getByRole('button', { name: 'Send report' })).toBeDisabled()       // a reason first
-    await user.selectOptions(within(form).getByLabelText('Why are you reporting it?'), 'personal_info')
+    choose('Why are you reporting it?', REPORT_REASONS.find((r) => r.key === 'personal_info').label, within(form))
     await user.type(within(form).getByLabelText(/Anything a moderator should know/), 'has a phone number')
     await user.click(within(form).getByRole('button', { name: 'Send report' }))
     expect(await screen.findByText('Thanks. A moderator will review “Breakout checklist”.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /^Report/ })).toBeNull()                   // its window is done
     const sent = sentTo(`/api/j2/template-gallery/${ALICE.id}/report`, 'POST')[0].body
     expect(sent).toEqual({ reason: 'personal_info', note: 'has a phone number' })
     // the same two fields the recorded report carried
@@ -244,9 +273,9 @@ describe('browse', () => {
     gateOn()
     server.reportAnswer = 'template-gallery.report.own'
     const { user } = await openGallery()
-    await user.click(await screen.findByRole('button', { name: 'Report Breakout checklist' }))
-    const form = screen.getByRole('form', { name: 'Report Breakout checklist' })
-    await user.selectOptions(within(form).getByLabelText('Why are you reporting it?'), 'spam')
+    pressOption('Breakout checklist', 'Report')
+    const form = await screen.findByRole('form', { name: 'Report Breakout checklist' })
+    choose('Why are you reporting it?', REPORT_REASONS.find((r) => r.key === 'spam').label, within(form))
     await user.click(within(form).getByRole('button', { name: 'Send report' }))
     const sentence = contractBody('template-gallery.report.own').detail
     expect(sentence.length).toBeGreaterThan(15)
@@ -255,16 +284,18 @@ describe('browse', () => {
   })
 })
 
-describe('publishing and your submissions', () => {
-  it('Share on one of Your templates submits it for review and says what is left out', async () => {
+describe('publishing and what you shared', () => {
+  it('Share on one of your templates submits it for review and says what is left out', async () => {
     gateOn()
     const { user } = renderManaged()
-    await user.click(await screen.findByRole('button', { name: 'Share Swing plan to the Template library' }))
+    await screen.findByRole('button', { name: 'Options for Swing plan' })
+    pressOption('Swing plan', 'Share to the Template library')
     // the share form loads when Share is pressed (it is out of the Notebook's first open)
-    const form = await screen.findByRole('form', { name: 'Share Swing plan to the Template library' })
+    const win = await screen.findByRole('dialog', { name: 'Share “Swing plan”' })
+    const form = await within(win).findByRole('form', { name: 'Share Swing plan to the Template library' })
     expect(within(form).getByText(/Left out: links to your other notes, images and attachments/)).toBeInTheDocument()
-    expect(within(form).getByLabelText('Title in the gallery')).toHaveValue('Swing plan')
-    await user.selectOptions(within(form).getByLabelText('Category'), 'trade_plan')
+    expect(within(form).getByLabelText('Title in the library')).toHaveValue('Swing plan')
+    choose('Category', 'Trade plan', within(form))
     await user.click(within(form).getByRole('button', { name: 'Submit for review' }))
     // the sentence names the title the SERVER stored for the submission
     const stored = contractBody('template-gallery.publish').template.title
@@ -274,11 +305,11 @@ describe('publishing and your submissions', () => {
     expect(Object.keys(sent).sort()).toEqual(Object.keys(contract('template-gallery.publish')._contract.requestBody).sort())
   })
 
-  it('Your submissions shows where each one stands and Unpublish asks once', async () => {
+  it('Shared by you shows where each one stands and Unpublish asks once', async () => {
     gateOn()
     const { user } = await openGallery()
-    await user.click(screen.getByRole('button', { name: 'Your submissions' }))
-    const list = await screen.findByRole('list', { name: 'Your submissions' })
+    libraryFilter('Shared by you')
+    const list = await screen.findByRole('list', { name: 'Shared by you' })
     expect(within(list).getAllByText('Waiting for review')).toHaveLength(MINE.filter((t) => t.status === 'pending').length)
     expect(within(list).getByText('Listed')).toBeInTheDocument()
     expect(within(list).getByText('Not approved')).toBeInTheDocument()
@@ -301,9 +332,9 @@ describe('publishing and your submissions', () => {
       { ...listed, id: 'held', title: 'Held update', hasRevision: true },
     ]
     gateOn()
-    const { user } = await openGallery()
-    await user.click(screen.getByRole('button', { name: 'Your submissions' }))
-    const list = await screen.findByRole('list', { name: 'Your submissions' })
+    await openGallery()
+    libraryFilter('Shared by you')
+    const list = await screen.findByRole('list', { name: 'Shared by you' })
     const declined = list.querySelector('[data-gallery-row="declined"]')
     const held = list.querySelector('[data-gallery-row="held"]')
     expect(within(declined).getByText('Listed')).toBeInTheDocument()
@@ -318,16 +349,12 @@ describe('publishing and your submissions', () => {
 })
 
 describe('the style library switch (P3a), off', () => {
-  it('keeps the gallery exactly as it is: no Styles chip, no trading-style row, no Following view', async () => {
+  it('offers what it always did: no type, no trading style, no authors to follow', async () => {
     latchNotebookFlags({ notebook_template_gallery_enabled: true, notebook_style_library_enabled: false })
     await openGallery()
     await screen.findByRole('region', { name: 'UCT picks' })
-    expect(screen.queryByRole('button', { name: 'Templates' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Filter by type' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Filter by trading style' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Following' })).not.toBeInTheDocument()
-    expect(within(screen.getByRole('group', { name: 'Template library view' })).getAllByRole('button')
-      .map((b) => b.textContent)).toEqual(['Browse', 'Your submissions'])
+    expect(libraryFilterOffers()).toEqual(['Everything', 'Shared by you', 'Category'])
+    expect(optionsOffered(ALICE.title)).toEqual(['Add to my templates', 'Report'])     // no author's page either
     // the list asks exactly what it asked before the library existed
     const lists = calls.filter((c) => c.path === '/api/j2/template-gallery' && c.method === 'GET')
     expect(new Set(lists.map((c) => c.search))).toEqual(new Set(['', '?section=picks']))
@@ -339,14 +366,14 @@ describe('the review queue', () => {
     gateOn()
     await openGallery()
     await screen.findByRole('region', { name: 'UCT picks' })
-    expect(screen.queryByRole('button', { name: 'Review queue' })).not.toBeInTheDocument()
+    expect(libraryFilterOffers()).not.toContain('Review queue')
   })
 
   it('lets an admin approve, reject with a reason, hide a reported one and unhide', async () => {
     gateOn()
     server.admin = true
     const { user } = await openGallery()
-    await user.click(await screen.findByRole('button', { name: 'Review queue' }))
+    libraryFilter('Review queue')
     const [waiting] = QUEUE.pending
     const [reported] = QUEUE.reported
     const [hidden] = QUEUE.hidden
@@ -381,8 +408,8 @@ describe('the review queue', () => {
   })
 })
 
-// Task 11.16: while wave 11 is on, every gallery card shows the library facts (type chip, "For:", "Used by" or "New",
-// "Updated"), and a listed widget, routine or tracker is made the member's through the adoption sheet. Off: unchanged.
+// Task 11.16: a listed widget, routine or tracker is made the member's through the adoption sheet, which is its preview
+// too. What there is to know about an item (its author, "Used by" or "New", "Updated") is in the preview, not the card.
 describe('Task 11.16 -- library cards (wave 11)', () => {
   const TOOLS = [
     { ...ALICE, id: 'tool-w', title: 'Win rate widget', itemType: 'widget_definition', usedBy: 4, preview: [], description: 'tracking a setup' },
@@ -397,31 +424,32 @@ describe('Task 11.16 -- library cards (wave 11)', () => {
     latchNotebookFlags({ notebook_template_gallery_enabled: true, notebook_widgets_w11_enabled: w11 })
     const ctx = renderPicker()
     await ctx.user.click(door())
-    await screen.findByRole('heading', { name: 'Template library · From members' })
-    await screen.findByRole('heading', { name: ALICE.title })
+    await within(await screen.findByRole('dialog', { name: 'Template library' })).findByRole('heading', { name: ALICE.title })
     return ctx
   }
 
-  it('card_fields_and_new_instead_of_zero (outline and tool cards)', async () => {
+  it('a card says one line: what the item is for, or what it is and who shared it', async () => {
     await openWith({ w11: true })
-    const alice = galleryCard(ALICE.title)
-    expect(within(alice).getByText('Template')).toBeInTheDocument()
-    expect(within(alice).getByText(`For: ${ALICE.description}`)).toBeInTheDocument()
-    expect(within(alice).getByText('New · Updated Oct 5')).toBeInTheDocument()   // usedBy 0 is "New", never "0"
-    expect(within(alice).queryByText(FILLS_SENTENCE)).toBeNull()               // it holds no widget, routine or tracker
-    expect(within(galleryCard('Win rate widget')).getByText('Widget')).toBeInTheDocument()
-    expect(within(galleryCard('Win rate widget')).getByText('Used by 4 traders · Updated Oct 5')).toBeInTheDocument()
-    expect(within(galleryCard('Morning routine')).getByText('Routine')).toBeInTheDocument()
-    expect(within(galleryCard('Morning routine')).getByText('New · Updated Oct 5')).toBeInTheDocument()
-    expect(within(galleryCard('Focus tracker')).getByText('Tracker')).toBeInTheDocument()
-    expect(within(galleryCard('Focus tracker')).getByText('Used by 1 trader · Updated Oct 5')).toBeInTheDocument()
-    for (const el of document.querySelectorAll('[data-gallery-card]')) expect(el.textContent).not.toMatch(/Used by 0|\(0\)/)
+    expect(within(galleryCard('Win rate widget')).getByText('tracking a setup')).toBeInTheDocument()
+    expect(within(galleryCard('Morning routine')).getByText('Routine by Alice Trader')).toBeInTheDocument()
+    expect(within(galleryCard('Focus tracker')).getByText('Tracker by Alice Trader')).toBeInTheDocument()
+    for (const el of document.querySelectorAll('[data-gallery-card]')) expect(el.textContent).not.toMatch(/Used by|New|Updated|\(0\)/)
+  })
+
+  it('a preview says who made it and how often it is used, "New" instead of a zero', async () => {
+    const { user } = await openWith({ w11: true })
+    await user.click(screen.getByRole('button', { name: `Preview ${ALICE.title}` }))
+    const sheet = await screen.findByRole('dialog', { name: ALICE.title })
+    const facts = sheet.querySelector('[data-library-facts]')
+    expect(facts).toHaveTextContent(ALICE.description)
+    expect(facts).toHaveTextContent('by Alice Trader · Trade plan · New · Updated Oct 5')
+    expect(within(sheet).queryByText(FILLS_SENTENCE)).toBeNull()               // it holds no widget, routine or tracker
   })
 
   it("a tool card's Use opens the adoption sheet with its kind, and no copy is made", async () => {
     const { user } = await openWith({ w11: true })
     const widget = galleryCard('Win rate widget')
-    expect(within(widget).queryByRole('button', { name: /to my templates/ })).toBeNull()
+    expect(optionsOffered('Win rate widget')).toEqual(['Report'])              // beside the Helpful tick; no copy to keep
     expect(within(widget).queryByRole('button', { name: /^Preview/ })).toBeNull()
     await user.click(within(widget).getByRole('button', { name: 'Use Win rate widget' }))
     await waitFor(() => expect(openAdoptSheet).toHaveBeenCalledTimes(1))
@@ -430,43 +458,42 @@ describe('Task 11.16 -- library cards (wave 11)', () => {
     await waitFor(() => expect(openAdoptSheet).toHaveBeenCalledTimes(2))
     expect(openAdoptSheet.mock.calls[1][0]).toEqual({ galleryId: 'tool-t', kind: 'tracker' })
     expect(calls.some((c) => /\/use$/.test(c.path))).toBe(false)
-    // An outline card keeps Preview and Use template.
-    expect(within(galleryCard(ALICE.title)).getByRole('button', { name: `Add ${ALICE.title} to my templates` })).toBeInTheDocument()
+    // An outline card keeps its Preview, and its copy in the "…".
+    expect(within(galleryCard(ALICE.title)).getByRole('button', { name: `Preview ${ALICE.title}` })).toBeInTheDocument()
+    expect(optionsOffered(ALICE.title)).toEqual(['Add to my templates', 'Report'])
   })
 
-  it('helpful_days_sentence_under_button (a tool card)', async () => {
+  it('a Helpful the 3-day rule refuses is said on the card itself, and the next answer clears it', async () => {
     const DAYS = 'You can mark this helpful after using it on 3 different days.'
     server.helpfulRefusal = { status: 409, body: { detail: { code: 'helpful_days', message: DAYS } } }
-    const { user } = await openWith({ w11: true })
+    await openWith({ w11: true })
     const widget = galleryCard('Win rate widget')
-    const btn = within(widget).getByRole('button', { name: 'Helpful: Win rate widget' })
-    expect(btn).toHaveAttribute('aria-pressed', 'false')
+    const helpfulRow = (title) => within(openOptions(title)).queryByRole('menuitemcheckbox', { name: 'Helpful' })
+    expect(helpfulRow('Win rate widget')).toHaveAttribute('aria-checked', 'false')
     const region = widget.querySelector('[data-helpful-days]')
     expect(region).toHaveAttribute('role', 'status')                       // it exists BEFORE its text (M-3)
     expect(region).toHaveTextContent(/^$/)
-    await user.click(btn)
-    const note = await within(widget).findByText(DAYS)
-    expect(note).toBe(region)
-    expect(btn).toHaveAttribute('aria-describedby', note.id)
-    expect(btn.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    await waitFor(() => expect(btn).toBeEnabled())
+    fireEvent.click(helpfulRow('Win rate widget'))
+    expect(await within(widget).findByText(DAYS)).toBe(region)
     expect(sentTo('/api/j2/template-gallery/tool-w/helpful', 'POST')).toHaveLength(1)
-    // Only that card says it; an outline card has no Helpful at all (its rule is unchanged, W11-R8).
+    // Only that card says it; an outline has no Helpful at all (its rule is unchanged, W11-R8).
     expect(within(galleryCard('Focus tracker')).queryByText(DAYS)).toBeNull()
-    expect(within(galleryCard(ALICE.title)).queryByRole('button', { name: /^Helpful/ })).toBeNull()
+    expect(helpfulRow(ALICE.title)).toBeNull()
     server.helpfulRefusal = null
-    await user.click(btn)
+    await waitFor(() => expect(helpfulRow('Win rate widget')).toBeEnabled())
+    fireEvent.click(helpfulRow('Win rate widget'))
     await waitFor(() => expect(within(widget).queryByText(DAYS)).toBeNull())
+    await waitFor(() => expect(helpfulRow('Win rate widget')).toHaveAttribute('aria-checked', 'true'))
   })
 
-  it('CONTROL: wave 11 off, a card is exactly as before (no facts, the description, Preview and Use template)', async () => {
+  it('CONTROL: wave 11 off, nothing goes to the adoption sheet and no card has a Helpful', async () => {
     await openWith({ w11: false })
-    const alice = galleryCard(ALICE.title)
-    expect(alice.querySelector('[data-library-facts]')).toBeNull()
-    expect(within(alice).getByText(ALICE.description)).toBeInTheDocument()
-    expect(within(alice).getByRole('button', { name: `Preview ${ALICE.title}` })).toBeInTheDocument()
-    expect(within(galleryCard('Win rate widget')).getByRole('button', { name: 'Add Win rate widget to my templates' })).toBeInTheDocument()
-    expect(within(galleryCard('Win rate widget')).queryByRole('button', { name: /^Helpful/ })).toBeNull()
+    expect(within(galleryCard(ALICE.title)).getByText(ALICE.description)).toBeInTheDocument()
+    expect(within(galleryCard(ALICE.title)).getByRole('button', { name: `Preview ${ALICE.title}` })).toBeInTheDocument()
+    fireEvent.click(within(galleryCard('Win rate widget')).getByRole('button', { name: 'Use Win rate widget' }))
+    await waitFor(() => expect(sentTo('/api/j2/template-gallery/tool-w/use', 'POST')).toHaveLength(1))
+    expect(openAdoptSheet).not.toHaveBeenCalled()
+    expect(within(openOptions('Win rate widget')).queryByRole('menuitemcheckbox', { name: 'Helpful' })).toBeNull()
     expect(document.querySelector('[data-template-library]')).toBeNull()
   })
 })

@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 /**
- * Wave 6 (lane E, item 4) — Today, WIRED: the button and Ctrl/Cmd+Alt+D open
+ * Wave 6 (lane E, item 4) — Today's note, WIRED: the folders panel's row, the "…" row and Ctrl/Cmd+Alt+D open
  * the member's note for today's ET date (from `todayET`), with their daily
  * template; a template that no longer exists is said in words; a failure too.
  */
@@ -13,7 +13,9 @@ vi.mock('../hooks/useJ2Notes', () => ({
     mutate: vi.fn(), total: 1, hasMore: false, loadMore: vi.fn(), isLoadingMore: false,
   }),
 }))
-vi.mock('../components/notebook/FolderSidebar', () => ({ default: () => <div data-testid="folder-sidebar" /> }))
+vi.mock('../components/notebook/FolderSidebar', () => ({
+  default: ({ onOpenTodaysNote }) => <button type="button" onClick={onOpenTodaysNote}>Today’s note</button>,
+}))
 vi.mock('../components/notebook/NoteEditorPage', () => ({
   default: ({ noteId }) => <div data-testid="note-editor" data-note-id={noteId} />,
 }))
@@ -34,6 +36,7 @@ vi.mock('../lib/calendar', async (importOriginal) => ({
 }))
 
 import NotebookTab from './NotebookTab'
+import { pressOption } from './__tests__/menuDoors'
 
 let posts
 let answer
@@ -57,11 +60,14 @@ const renderTab = () => render(
 )
 
 describe('Today', () => {
-  it('the button opens today’s note, for the ET day, with the member’s daily template', async () => {
+  it.each([
+    ['the panel’s row', () => fireEvent.click(screen.getByRole('button', { name: /Today/ }))],
+    ['the row in the list’s "…"', () => pressOption('the Notebook', "Today's note")],
+  ])('%s opens today’s note, for the ET day, with the member’s daily template', async (_door, press) => {
     renderTab()
-    fireEvent.click(screen.getByRole('button', { name: /Today/ }))
+    press()
     await waitFor(() => expect(screen.getByTestId('note-editor')).toHaveAttribute('data-note-id', 'day1'))
-    // Simplify pass 2, fix round 1: one door, one note -- the list's button seeds a note it makes with today's plan,
+    // Simplify pass 2, fix round 1: one door, one note -- each door seeds a note it makes with today's plan,
     // as the Daily brief's Start does (the server applies the seed only when this call makes the note).
     expect(posts).toEqual([{ date: '2031-01-02', templateId: 'tpl-daily', seedToday: true }])
   })

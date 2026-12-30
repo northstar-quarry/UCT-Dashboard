@@ -12,6 +12,7 @@ import { SWRConfig } from 'swr'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../../lib/offline/notebookFlags'
 import { contractBody } from '../../../__fixtures__/contract'
 import { PACKS, STARTER_PACK_PREF } from '../../../lib/starterPacks'
+import { pressOption } from '../../../tabs/__tests__/menuDoors'
 
 const setPref = vi.fn()
 // The real hook resolves {ok: true} when the server took the write (usePreferences postPref).
@@ -89,22 +90,22 @@ beforeEach(() => {
 afterEach(() => { __resetNotebookFlags() })
 
 describe('How do you trade? (R-P5-5)', () => {
-  it('1. with the switch off there is no card and no Starter packs link', async () => {
+  it('1. with the switch off there is no card and no Starter packs row', async () => {
     flags(false)
     const { unmount } = kindSection()
-    await screen.findByRole('group', { name: 'Start from a template' })
+    await screen.findByRole('group', { name: 'Note types' })
     expect(card()).toBeNull()
     unmount()
     manager()
     await screen.findByRole('button', { name: /New template/ })
     expect(card()).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Starter packs' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Options for your templates' })).toBeNull()   // it was all there is in it
   })
 
   it('1b. Notebook simplify: with notes (noNotes false) the card never renders above a filtered-empty list', async () => {
     flags()
     const { unmount } = render(swr(<KindSection onCreate={vi.fn()} noNotes={false} />))
-    await screen.findByRole('group', { name: 'Start from a template' })
+    await screen.findByRole('group', { name: 'Note types' })
     expect(card()).toBeNull()
     unmount()
     // CONTROL: the same member and the same switch, with zero notes, is asked
@@ -112,23 +113,24 @@ describe('How do you trade? (R-P5-5)', () => {
     expect(await screen.findByRole('region', { name: TITLE })).toBeInTheDocument()
   })
 
-  it('2. test_no_offer_for_a_member_with_styles: one own style means no card, and the link still opens it', async () => {
+  it('2. test_no_offer_for_a_member_with_styles: one own style means no card, and the "…" row still opens it', async () => {
     flags()
     list = WITH_OWN
     expect(WITH_OWN.styles.some((s) => !s.builtin)).toBe(true)                  // control: the fixture has one
     manager()
-    const link = await screen.findByRole('button', { name: 'Starter packs' })
+    await screen.findByRole('button', { name: 'Options for your templates' })
     expect(card()).toBeNull()
-    fireEvent.click(link)
+    pressOption('your templates', 'Starter packs')
     const offer = await screen.findByRole('region', { name: TITLE })
     expect(within(offer).getByText(LINE)).toBeInTheDocument()
   })
 
-  it('2b. the link opens the offer even after the member dismissed it', async () => {
+  it('2b. the row opens the offer even after the member dismissed it', async () => {
     flags()
     prefsNow = { [STARTER_PACK_PREF]: JSON.stringify({ v: 1, state: 'dismissed', at: '2026-10-18T00:00:00.000Z' }) }
     manager()
-    fireEvent.click(await screen.findByRole('button', { name: 'Starter packs' }))
+    await screen.findByRole('button', { name: 'Options for your templates' })
+    pressOption('your templates', 'Starter packs')
     expect(await screen.findByRole('region', { name: TITLE })).toBeInTheDocument()
   })
 
@@ -141,16 +143,17 @@ describe('How do you trade? (R-P5-5)', () => {
     unmount()
     manager()
     const inManager = await screen.findByRole('region', { name: TITLE })
-    // at the top of the list column: before the New style button
-    const newStyle = screen.getByRole('button', { name: /New template/ })
-    expect(inManager.compareDocumentPosition(newStyle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // above every list of the window
+    const [first] = screen.getAllByRole('list')
+    expect(inManager.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(inManager.contains(first)).toBe(false)
   })
 
   it('3b. a member who already answered sees no card in KindSection', async () => {
     flags()
     prefsNow = { [STARTER_PACK_PREF]: JSON.stringify({ v: 1, state: 'installed', pack: 'day', at: '2026-10-18T00:00:00.000Z' }) }
     kindSection()
-    await screen.findByRole('group', { name: 'Start from a template' })
+    await screen.findByRole('group', { name: 'Note types' })
     expect(card()).toBeNull()
   })
 
@@ -211,7 +214,7 @@ describe('How do you trade? (R-P5-5)', () => {
     expect(card()).toBeNull()
     unmount()
     kindSection()
-    await screen.findByRole('group', { name: 'Start from a template' })
+    await screen.findByRole('group', { name: 'Note types' })
     expect(card()).toBeNull()
   })
 
@@ -363,7 +366,7 @@ describe('How do you trade? -- what the card says, and one card per page', () =>
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
     expect(cards()).toHaveLength(1)
     // the second section opened last, so it holds the card
-    const sections = screen.getAllByRole('group', { name: 'Start from a template' }).map((g) => g.closest('section'))
+    const sections = screen.getAllByRole('group', { name: 'Note types' }).map((g) => g.closest('[data-starter-offer]'))
     expect(sections).toHaveLength(2)
     expect(sections[1].contains(cards()[0])).toBe(true)
     // the Styles manager opening over them takes the card; there is still one

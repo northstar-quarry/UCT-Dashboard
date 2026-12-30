@@ -16,7 +16,9 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two import accounts as accounts_service
 from api.services.journal_two import coach_data_assembler
+from api.services.journal_two import options as options_service
 from api.services.journal_two import regime as regime_service
+from api.services.placeholder_stop import is_placeholder_stop
 
 
 class AnthropicReviewClient:
@@ -71,6 +73,64 @@ def _trade_row_to_dict(row) -> dict:
     return out
 
 
+def _share_lines(trade: dict) -> list[str]:
+    stop = None if is_placeholder_stop(trade.get("original_stop"), trade.get("entry_price")) else trade["original_stop"]
+    return [
+        f"- Symbol: {trade.get('symbol')}",
+        f"- Side: {trade.get('side')}",
+        f"- Shares: {trade.get('shares')}",
+        f"- Entry: {trade.get('entry_price')} on {trade.get('entry_date')}",
+        f"- Exit: {trade.get('exit_price')} on {trade.get('exit_date')}",
+        f"- Stop: {'(none recorded)' if stop is None else stop}",
+        f"- Setup: {trade.get('setup') or '(unspecified)'}",
+        f"- Result: {trade.get('result')}",
+        f"- R-multiple: {trade.get('r_multiple')}",
+        f"- $P&L after fees: {round((trade.get('pnl_dollar') or 0) - (trade.get('fees') or 0), 2)}",
+        f"- Hold days: {trade.get('hold_days')}",
+        # F-O8-SERVER: the model reads the member word (amber's is Yellow); the
+        # stored id is still what metadata below records.
+        f"- Regime: {regime_service.regime_word(trade.get('regime')) or trade.get('regime') or 'unknown'}",
+        f"- Trader's notes: {trade.get('notes') or '(none)'}",
+        f"- Mistake tags: {trade.get('mistake_tags')}",
+        f"- Emotion tags: {trade.get('emotion_tags')}",
+    ]
+
+
+def _money(n: float) -> str:
+    return f"${abs(n):,.2f}"
+
+
+def _option_trade(conn, strategy_id: str, user_id: str) -> tuple[dict, list[str]] | None:
+    """A CLOSED option strategy of this member, as (the trade, the lines that describe it), or None.
+
+    An option trade is a row of j2_option_strategies, never of j2_trades: looked for only there, its
+    review could not be written, and the button on every closed option trade failed."""
+    s = options_service.get_strategy(user_id, strategy_id, conn=conn)
+    if s is None or s["status"] == "open":
+        return None
+    opened, closed = (s["entryDate"] or "")[:10], (s["closedAt"] or "")[:10]
+    try:
+        held = (datetime.fromisoformat(closed) - datetime.fromisoformat(opened)).days
+    except ValueError:
+        held = None
+    debit = s["netEntry"] >= 0
+    lines = [
+        f"- Underlying: {s['underlying']}",
+        f"- Option strategy: {s['strategyType'].replace('_', ' ')} ({s['direction']})",
+        *(f"- Leg: {'bought' if leg['side'] == 'buy' else 'sold'} {leg['qty']} x {leg['strike']:g} {leg['contractType']} "
+          f"expiring {leg['expiration']}, opened at {leg['entryPrice']}, ended at {leg['exitPrice']}" for leg in s["legs"]),
+        f"- Opened: {opened}, {'paid' if debit else 'received'} {_money(s['netEntry'])}",
+        f"- Ended: {closed}, {s['status']}",
+        f"- Setup: {s['setup'] or '(unspecified)'}",
+        f"- Result: {s['result']}",
+        f"- R-multiple: {s['rMultiple']}",
+        f"- $P&L after fees: {s['pnlDollar']}",
+        f"- Hold days: {held}",
+        f"- Trader's notes: {s['notes'] or '(none)'}",
+    ]
+    return {"setup": s["setup"], "regime": None}, lines
+
+
 def generate_review(
     *,
     user_id: str,
@@ -98,14 +158,16 @@ def generate_review(
         trade_row = _conn.execute(
             """SELECT id, symbol, side, shares, entry_price, exit_price,
                       entry_date, exit_date, original_stop, setup, notes,
-                      pnl_dollar, pnl_percent, r_multiple, hold_days, result,
+                      pnl_dollar, fees, pnl_percent, r_multiple, hold_days, result,
                       mistake_tags, emotion_tags, regime
                FROM j2_trades WHERE id = ? AND user_id = ?""",
             (trade_id, user_id),
         ).fetchone()
-        if trade_row is None:
+        option = None if trade_row is not None else _option_trade(_conn, trade_id, user_id)
+        if trade_row is None and option is None:
             return {"error": f"trade {trade_id} not found"}
-        trade = _trade_row_to_dict(trade_row)
+        trade = option[0] if option else _trade_row_to_dict(trade_row)
+        about = option[1] if option else _share_lines(trade)
 
         # Setup 90d context
         from api.services.journal_two import coach_prompts
@@ -128,25 +190,9 @@ def generate_review(
             "# Trade post-mortem request",
             "",
             "## The trade",
-            f"- Symbol: {trade.get('symbol')}",
-            f"- Side: {trade.get('side')}",
-            f"- Shares: {trade.get('shares')}",
-            f"- Entry: {trade.get('entry_price')} on {trade.get('entry_date')}",
-            f"- Exit: {trade.get('exit_price')} on {trade.get('exit_date')}",
-            f"- Stop: {trade.get('original_stop')}",
-            f"- Setup: {setup_name or '(unspecified)'}",
-            f"- Result: {trade.get('result')}",
-            f"- R-multiple: {trade.get('r_multiple')}",
-            f"- $P&L: {trade.get('pnl_dollar')}",
-            f"- Hold days: {trade.get('hold_days')}",
-            # F-O8-SERVER: the model reads the member word (amber's is Yellow); the
-            # stored id is still what metadata below records.
-            f"- Regime: {regime_service.regime_word(trade.get('regime')) or trade.get('regime') or 'unknown'}",
-            f"- Trader's notes: {trade.get('notes') or '(none)'}",
-            f"- Mistake tags: {trade.get('mistake_tags')}",
-            f"- Emotion tags: {trade.get('emotion_tags')}",
+            *about,
             "",
-            f"## Setup performance over last 90 days ({setup_name or 'all'})",
+            f"## Setup performance over last 90 days ({setup_name or 'all'}{', share trades only' if option else ''})",
             f"- Trades: {setup_agg.get('trade_count', 0)}",
             f"- Wins/Losses: {setup_agg.get('wins', 0)}/{setup_agg.get('losses', 0)}",
             f"- Avg R: {setup_agg.get('avg_r')}",
@@ -196,15 +242,16 @@ def generate_review(
             _conn.close()
 
 
-def list_reviews(*, user_id: str, account_id: str, limit: int = 50, conn=None) -> dict:
+def list_reviews(*, user_id: str, account_id: str, limit: int = 50, trade_id: str | None = None, conn=None) -> dict:
+    """The latest reviews of an account; with `trade_id` the one of that trade, whichever account it was written in."""
     _conn, _close = _get_conn(conn)
     try:
         rows = _conn.execute(
-            """SELECT id, body, summary, metadata, feedback, created_at, trade_id
+            f"""SELECT id, body, summary, metadata, feedback, created_at, trade_id
                FROM j2_trade_reviews
-               WHERE user_id = ? AND account_id = ? AND forgotten = 0
+               WHERE user_id = ? AND {'trade_id' if trade_id else 'account_id'} = ? AND forgotten = 0
                ORDER BY created_at DESC LIMIT ?""",
-            (user_id, account_id, limit),
+            (user_id, trade_id or account_id, limit),
         ).fetchall()
         return {"reviews": [_row_to_dict(r) for r in rows]}
     finally:

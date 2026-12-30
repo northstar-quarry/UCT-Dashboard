@@ -1,11 +1,12 @@
-// S13 (audit 2026-11-05, detail #67): My Playbook from the Notebook's own sidebar. It opens INSIDE the Journal shell
-// (`/journal/notebook/playbook`: the Journal tabs stay, "Back to Notebook"), its data the same read as Insights'.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+// S13 (audit 2026-11-05, detail #67): the playbook from the Notebook's own sidebar, one of the pages at the top of the
+// panel ("Playbook"). It opens INSIDE the Journal shell (`/journal/notebook/playbook`: the Journal tabs stay, "Back to
+// Notebook"), its data the same read as Insights'.
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import FolderSidebar, { MORE_FOLD_KEY, TAGS_FOLD_KEY } from './FolderSidebar'
+import FolderSidebar from './FolderSidebar'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { PLAYBOOK_IN_NOTEBOOK_PATH } from '../../lib/myPlaybookLink'
 
@@ -37,23 +38,11 @@ const renderSidebar = () => render(
   </MemoryRouter>,
 )
 
-// Notebook simplify, Task 2: Unfiled/Archived/Trash/My Playbook sit under the panel's "More" fold and the tags
-// under its "Tags" fold, both closed by default. This file is about what those rows DO, so it opens both folds
-// the way a member's browser remembers them (FolderSidebar.folds.test.jsx owns the folds themselves).
-beforeEach(() => {
-  window.localStorage.setItem(MORE_FOLD_KEY, '1')
-  window.localStorage.setItem(TAGS_FOLD_KEY, '1')
-})
-afterEach(() => {
-  window.localStorage.removeItem(MORE_FOLD_KEY)
-  window.localStorage.removeItem(TAGS_FOLD_KEY)
-})
-
-describe('My Playbook in the Notebook sidebar (S13)', () => {
-  it('with its gate on: a "My Playbook" link to the page inside the Journal shell, and it goes there', async () => {
+describe('the playbook in the Notebook sidebar (S13)', () => {
+  it('with its gate on: a "Playbook" link among the pages, always in view, to the page inside the Journal shell', async () => {
     latchNotebookFlags({ notebook_playbook_enabled: true })
     renderSidebar()
-    const link = screen.getByRole('link', { name: 'My Playbook' })
+    const link = within(screen.getByRole('tree', { name: 'Pages' })).getByRole('link', { name: 'Playbook' })
     expect(link).toHaveAttribute('href', '/journal/notebook/playbook')
     link.click()
     expect(await screen.findByText('the playbook page')).toBeInTheDocument()
@@ -62,7 +51,7 @@ describe('My Playbook in the Notebook sidebar (S13)', () => {
   it('with its gate off: no link (a door that is not there gets no entry)', () => {
     latchNotebookFlags({ notebook_playbook_enabled: false })
     renderSidebar()
-    expect(screen.queryByRole('link', { name: 'My Playbook' })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Playbook/ })).toBeNull()
   })
 
   it('the route sits INSIDE the Journal shell (a child of /journal in App.jsx), beside the setups board', () => {

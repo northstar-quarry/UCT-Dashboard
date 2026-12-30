@@ -2,16 +2,18 @@
    other colour swatch: widget settings, drawings).
    UCT Signature (owner-approved 2026-11-15, docs/uct-signature-style.md): graphite panel,
    rounded swatches with air between them, sentence-case grey labels, input wells. The ONLY
-   gold is the ring on the chosen colour (§2b rule 3, "the chosen mark"). */
+   gold is the ring on the chosen colour (§2b rule 3, "the chosen mark").
+   Graphite on every theme, like each chart menu; opened from a window that wears the member's theme (data-menus="theme",
+   menusOf.js) it does too: styles/signature.css gives the --signature-* and --pick-* names their values there. */
 .panel {
   width: 252px;
   padding: 10px 12px 12px;
-  background: #111214;
-  border: 1px solid #383b41;
+  background: var(--signature-panel);
+  border: 1px solid var(--signature-outline);
   border-radius: 10px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--pick-shadow, 0 14px 36px rgba(0, 0, 0, 0.55));
   font-family: var(--font-sans, inherit);
-  color: #ededed;
+  color: var(--signature-text);
   animation: cpIn 120ms ease;
 }
 @keyframes cpIn { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
@@ -27,7 +29,7 @@
   min-width: 0;
   font-size: 13px;
   font-weight: 600;
-  color: #f8f7f3;
+  color: var(--signature-bright);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -42,13 +44,13 @@
   padding: 0;
   border: none;
   border-radius: 6px;
-  background: rgba(248, 247, 243, 0.06);
-  color: #a9a59b;
+  background: var(--pick-fill, rgba(248, 247, 243, 0.06));
+  color: var(--signature-dim);
   cursor: pointer;
   transition: background 120ms, color 120ms;
 }
-.close:hover { background: rgba(248, 247, 243, 0.11); color: #ededed; }
-.close:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.close:hover { background: var(--pick-fill-hi, rgba(248, 247, 243, 0.11)); color: var(--signature-text); }
+.close:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.4)); outline-offset: 1px; }
 
 /* Shade grid — 12 hue columns × 6 shades (the palette itself is unchanged). */
 .grid {
@@ -61,22 +63,22 @@
   aspect-ratio: 1;
   border-radius: 5px;
   border: none;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px var(--pick-swatch-edge, rgba(255, 255, 255, 0.06));
   padding: 0;
   cursor: pointer;
   transition: transform 80ms;
 }
 .sw:hover { transform: scale(1.1); position: relative; z-index: 1; }
-.sw:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.sw:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.4)); outline-offset: 1px; }
 /* The chosen colour: a thin gold ring, set off from the swatch by a panel-coloured gap. */
 .swActive,
-.swActive:hover { box-shadow: 0 0 0 2px #111214, 0 0 0 3.5px var(--ut-gold, #dcbb5e); position: relative; z-index: 1; }
+.swActive:hover { box-shadow: 0 0 0 2px var(--signature-panel), 0 0 0 3.5px var(--menu-accent); position: relative; z-index: 1; }
 
 /* Small grey section labels: Saved · Opacity · Hex · Line. */
 .label {
   font-size: 10.5px;
   font-weight: 600;
-  color: #93939a;
+  color: var(--signature-faint);
   margin: 12px 0 6px;
 }
 
@@ -97,22 +99,22 @@
   border: none;
   border-radius: 5px;
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.22);
-  color: #a9a59b;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--signature-bright) 22%, transparent);
+  color: var(--signature-dim);
   cursor: pointer;
   transition: box-shadow 120ms, color 120ms;
 }
-.addSw:hover { box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.5); color: #ededed; }
-.addSw:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.addSw:hover { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--signature-bright) 50%, transparent); color: var(--signature-text); }
+.addSw:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.4)); outline-offset: 1px; }
 .del {
   position: absolute;
   top: -5px; right: -5px;
   width: 13px; height: 13px;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid #383b41;
-  background: #1a1b1f;
-  color: #ededed;
+  border: 1px solid var(--signature-outline);
+  background: var(--signature-card);
+  color: var(--signature-text);
   font-size: 10px;
   line-height: 1;
   cursor: pointer;
@@ -123,7 +125,7 @@
 }
 .savedItem:hover .del,
 .del:focus-visible { display: inline-flex; }
-.del:hover { background: #2c2e33; color: #f0827a; }
+.del:hover { background: var(--signature-sel); color: var(--signature-down); }
 
 /* Opacity slider — transparent → colour over a checkerboard, a 14px white knob, a % box.
    The track is 14px tall (the hit area); the visible bar is an 8px strip inside it, so the
@@ -147,23 +149,23 @@
   border-radius: 4px;
 }
 .opChecker {
-  background-color: #2a2c31;
+  background-color: var(--pick-check-a, #2a2c31);
   background-image:
-    linear-gradient(45deg, #1d1e22 25%, transparent 25%),
-    linear-gradient(-45deg, #1d1e22 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #1d1e22 75%),
-    linear-gradient(-45deg, transparent 75%, #1d1e22 75%);
+    linear-gradient(45deg, var(--pick-check-b, #1d1e22) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--pick-check-b, #1d1e22) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--pick-check-b, #1d1e22) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--pick-check-b, #1d1e22) 75%);
   background-size: 8px 8px;
   background-position: 0 0, 0 4px, 4px -4px, -4px 0;
 }
-.opFill { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.opFill { box-shadow: inset 0 0 0 1px var(--pick-swatch-edge, rgba(255, 255, 255, 0.06)); }
 .opThumb {
   position: absolute;
   top: 50%;
   left: 0;
   width: 14px; height: 14px;
   border-radius: 50%;
-  background: #f8f7f3;
+  background: var(--signature-bright);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
   transform: translate(-50%, -50%);
   will-change: transform;
@@ -176,11 +178,11 @@
   display: grid;
   place-items: center;
   border-radius: 7px;
-  background: #0f1012;
-  box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.08);
+  background: var(--signature-well);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signature-bright) 8%, transparent);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: #ededed;
+  color: var(--signature-text);
 }
 
 /* Hex — a live preview square, then the input well; "Custom" opens the free picker. */
@@ -192,12 +194,12 @@
   height: 26px;
   border-radius: 7px;
   overflow: hidden;
-  background-color: #2a2c31;
+  background-color: var(--pick-check-a, #2a2c31);
   background-image:
-    linear-gradient(45deg, #1d1e22 25%, transparent 25%),
-    linear-gradient(-45deg, #1d1e22 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #1d1e22 75%),
-    linear-gradient(-45deg, transparent 75%, #1d1e22 75%);
+    linear-gradient(45deg, var(--pick-check-b, #1d1e22) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--pick-check-b, #1d1e22) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--pick-check-b, #1d1e22) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--pick-check-b, #1d1e22) 75%);
   background-size: 8px 8px;
   background-position: 0 0, 0 4px, 4px -4px, -4px 0;
 }
@@ -205,7 +207,7 @@
   position: absolute;
   inset: 0;
   border-radius: 7px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px var(--pick-swatch-edge, rgba(255, 255, 255, 0.1));
 }
 .hexWell {
   flex: 1;
@@ -216,11 +218,11 @@
   gap: 2px;
   padding: 0 9px;
   border-radius: 7px;
-  background: #0f1012;
-  box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.08);
+  background: var(--signature-well);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signature-bright) 8%, transparent);
 }
-.hexWell:focus-within { box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.3); }
-.hash { color: #93939a; font-size: 12.5px; }
+.hexWell:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signature-bright) 30%, transparent); }
+.hash { color: var(--signature-faint); font-size: 12.5px; }
 .hexInput {
   flex: 1;
   min-width: 0;
@@ -229,7 +231,7 @@
   background: transparent;
   border: none;
   outline: none;
-  color: #ededed;
+  color: var(--signature-text);
   font: 500 12.5px var(--font-sans, inherit);
   letter-spacing: 0.02em;
   text-transform: lowercase;
@@ -240,16 +242,16 @@
   padding: 0 10px;
   border: none;
   border-radius: 7px;
-  background: rgba(248, 247, 243, 0.06);
-  color: #ededed;
+  background: var(--pick-fill, rgba(248, 247, 243, 0.06));
+  color: var(--signature-text);
   font: 600 12px var(--font-sans, inherit);
   cursor: pointer;
   transition: background 120ms;
 }
-.custBtn:hover { background: rgba(248, 247, 243, 0.11); }
-.custBtn:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.custBtn:hover { background: var(--pick-fill-hi, rgba(248, 247, 243, 0.11)); }
+.custBtn:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.4)); outline-offset: 1px; }
 .custOn,
-.custOn:hover { background: #2c2e33; color: #f8f7f3; }
+.custOn:hover { background: var(--signature-sel); color: var(--signature-bright); }
 
 .customWrap { margin-top: 10px; }
 .svBox {
