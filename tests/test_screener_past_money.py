@@ -494,6 +494,8 @@ def test_m17_numbers_that_are_not_the_companys():
     # Linde's 25,000 shares before Praxair, a count in thousands, one a hundred times off; MPLX a 27th, AutoZone 9.5 times
     filed = [(20100630, 0.05), (20110630, 1.0), (20120630, 37.0), (20130630, 9500.0), (20140630, 100000.0), (20150630, None), (20160630, 0.0)]
     assert told(LARGE, filed=filed) == [37.0, 9500.0]
+    # of a company that isn't large today nobody can tell
+    assert asof_money.may_be(40_000.0, SMALL) and asof_money.may_be(0.01, SMALL) and not asof_money.may_be(40_000.0, LARGE)
     assert told(LARGE, ((20100615, 20150615), (0.1, 700.0))) == [700.0] and told(SMALL, ((20100615, 20150615), (0.1, 700.0))) == [0.1, 700.0]
     # Honda: three home shares to a receipt, and the dataset has all of them
     home = ((20100615, 20150615), (1790.0, 1810.0))
