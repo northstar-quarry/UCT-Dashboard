@@ -121,6 +121,13 @@ it('in the bar\'s second row the UCT Agent stands on its neighbours\' line (tabl
   expect(under("'agent-launch'")).toBe(under('.right > *'))
 })
 
+it('the line under a figure of the Results strip has the room its name has (tablet, 2026-12-29: "Aug 17 to Aug …")', () => {
+  const css = readFileSync(resolve(globalThis.process.cwd(), 'src/pages/journal-2-0/board/Board.module.css'), 'utf8')
+  const room = (cls) => css.match(new RegExp(`\\n\\.${cls} \\{[^}]*margin-right: (-?\\d+)px`))?.[1]
+  expect(room('figName')).toBe('-10')
+  expect(room('figUnder')).toBe(room('figName'))
+})
+
 it('a short card puts a figure\'s name on two lines where it has the room, on one where it has not', () => {
   const measures = [{ key: 'net_pnl', label: 'Net P&L', fmt: 'money', kind: 'sum', unit: 'trades' }]
   const card = { payload: { view: 'number', sourceKey: 'closed_trades', measures, value: { v1: 5, n1: 62, s1: '' }, scope: {}, coverage: [] } }
