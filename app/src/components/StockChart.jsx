@@ -2084,6 +2084,7 @@ import ScreenshotPopover from './chart/ScreenshotPopover'
 import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle, chartNeverBindsKey } from './chart/keyboardShortcuts'
 import { RANGE_OPTS, RANGE_REST_MS } from './chart/rangeOptions'
 import { prepareFrameConflation } from './chart/prepareFrame'
+import { rangeSpan, rangeSpanAt, rangeStartMs } from './chart/rangeSpan'
 import { afterPaint } from '../utils/afterPaint'
 // (2026-12-28) a range press that cannot widen the view says so, on a line of its own that never renders the chart
 import { covers, rangeAlreadyWidest, rangeAsked, ORIGIN_READ_WAIT_MS, ORIGIN_STALL_MS, RANGE_OLDER_READS, RANGE_READ_WAIT_MS } from './chart/rangeNav'
@@ -22561,24 +22562,16 @@ function StockChartBody({
     const held = _originRowsAsDrawn()
     const last = _originRows().at(-1)?.t
     if (!held.first || last == null) return false
-    const [a, b] = [_dateToMs(held.first.t ?? held.first.time), _dateToMs(last)]
-    return [...vals].every((v) => covers(held.n, _askedOf(_spanOf(v, a, b, held.n))))
+    const clock = _rangeClock()
+    return [...vals].every((v) => covers(held.n, _askedOf(rangeSpanAt(v, held.first.t ?? held.first.time, last, held.n, clock))))
   }
-  /** The lookback span of `val` in bars, at the rows' own density, and the newest row's index: { lastIdx, windowBars }, or null. */
-  const rangeSpanOf = (val, _bars) => {
-    if (!chartRef.current || !_bars || _bars.length < 2 || val === 'origin') return null
-    return _spanOf(val, _dateToMs(_bars[0].t), _dateToMs(_bars[_bars.length - 1].t), _bars.length)
-  }
-  const _spanOf = (val, firstMs, lastMs, n) => {
-    const lastIdx = n - 1
-    if (!(n > 1) || !Number.isFinite(lastMs) || !Number.isFinite(firstMs) || lastMs <= firstMs) return null
-    const d = new Date(lastMs)
-    const cutoffMs = val === 'ytd'
-      ? Date.UTC(d.getUTCFullYear(), 0, 1)
-      : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - val, d.getUTCDate())
-    const msPerBar = (lastMs - firstMs) / lastIdx
-    const windowBars = msPerBar > 0 ? (lastMs - cutoffMs) / msPerBar : lastIdx
-    return windowBars >= 1 ? { lastIdx, windowBars } : null
+  /** The bars `val` asks for on these rows, back from the newest (chart/rangeSpan): { lastIdx, windowBars, from }, or null. */
+  const rangeSpanOf = (val, _bars) => (chartRef.current && _bars ? rangeSpan(val, _bars, _rangeClock()) : null)
+  /** What a range is counted by on this chart (rangeSpan): its timeframe, and today's ET day, or the day a replay stands at. */
+  const _rangeClock = () => {
+    const today = etDateLabel(serverNow() / 1000)
+    const cut = replayCutoffRef.current ? String(replayCutoffRef.current).slice(0, 10) : null
+    return { tf: resolvedTf, intraday: isIntraday, today: cut && cut < today ? cut : today }
   }
   // ⚡ (2026-12-04, production, the test account's board: a 1Y / 5Y press on a 5m or 60m chart spent 33-160 ms of its click
   // handing the library the 9,000-20,000 older candles of the wider view, every series re-set, 64-96 ms press to pixels)
@@ -22800,12 +22793,7 @@ function StockChartBody({
         }
       } catch { _complete = false }
       _wholeDrawn = _complete
-      const _last = _rows.length ? _dateToMs(_rows[_rows.length - 1].t) : NaN
-      let _cut = NaN
-      if (Number.isFinite(_last) && val !== 'origin') {
-        const d0 = new Date(_last)
-        _cut = val === 'ytd' ? Date.UTC(d0.getUTCFullYear(), 0, 1) : Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() - val, d0.getUTCDate())
-      }
+      const _cut = _rows.length ? rangeStartMs(val, _rows[_rows.length - 1].t, _rangeClock()) : NaN
       const _loadedRows0 = _rows.length
       const _deepLoaded0 = isIntraday
         ? intradayDeepLoaded({ store: BARSTORE, barCount, fullTarget: _fullTarget, validating: !!isValidating, rows: _loadedRows0 })
@@ -22870,11 +22858,8 @@ function StockChartBody({
       const ts = chartRef.current?.timeScale()
       const _bars = __heavy.committed.filteredBars
       if (!ts || !_bars || _bars.length < 2) return
-      const lastMs = _dateToMs(_bars[_bars.length - 1].t)
-      if (!Number.isFinite(lastMs)) return
       const lastIdx = _bars.length - 1
-      const firstMs = _dateToMs(_bars[0].t)
-      if (!Number.isFinite(firstMs) || lastMs <= firstMs) return
+      if (!rangeSpanOf(val, _bars)) return   // (never under MIN_RANGE_BARS: no button is dead around New Year)
       // Anchor the LEFT edge to the cutoff DATE, not to the first bar. For a
       // short-history ticker whose IPO is INSIDE the lookback (SPCX/DRAM on 3M,
       // 6M, …) the cutoff sits before bar 0, so `from` goes negative → the bars

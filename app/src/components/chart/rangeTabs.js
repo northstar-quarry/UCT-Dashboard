@@ -23,6 +23,7 @@
  * listing keeps normal candle widths with blank space to the left, and deeper history fills it as it arrives.
  */
 import { etDateOf } from './barTime'
+import { MIN_RANGE_BARS } from './rangeSpan'
 
 export const RANGE_TABS = Object.freeze([
   Object.freeze({ key: '1D', label: '1D', name: '1 day', tf: '5', sessions: 1 }),
@@ -125,7 +126,8 @@ export function rangeBarCount(key, rows) {
     if (rowMs(rows[mid]) >= cutoff) hi = mid
     else lo = mid + 1
   }
-  if (lo > 0) return n - lo
+  // (YTD in the year's first sessions: never fewer steps back than a range button frames on the desktop chart, ./rangeSpan)
+  if (lo > 0) return r.ytd ? Math.max(n - lo, MIN_RANGE_BARS + 1) : n - lo
   // the window reaches before the first loaded row: count it at the rows' own spacing (blank space to the left)
   const firstMs = rowMs(rows[0])
   if (n < 2 || !(lastMs > firstMs) || !(firstMs > cutoff)) return n
