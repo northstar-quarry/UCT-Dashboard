@@ -26,13 +26,14 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); setSwitchEnv(); __resetSwitchSpeedForTests(); vi.useRealTimers() })
 
 const chart = (name, tf = '5') => ({ key: { name }, tf: () => tf })
-function clicking(fn) {
+function clicking(fn, t = null) {
   const ev = new MouseEvent('click', { bubbles: true })
+  if (t !== null) Object.defineProperty(ev, 'timeStamp', { value: t })
   document.body.addEventListener('click', () => fn(ev), { once: true })
   document.body.dispatchEvent(ev)
   return ev.timeStamp
 }
-const press = (sym, charts, g = G) => clicking(() => switchObserver.press({}, g, sym, new Map(charts.map((c, i) => [i + 1, c]))))
+const press = (sym, charts, g = G, t = null) => clicking(() => switchObserver.press({}, g, sym, new Map(charts.map((c, i) => [i + 1, c]))), t)
 /** The next frame, `now` on the clock; a look that waited for its timer has it before. */
 async function frame(now) {
   await Promise.resolve(); await Promise.resolve()
@@ -41,8 +42,8 @@ async function frame(now) {
   frames.splice(0).forEach((cb) => cb(now))
 }
 /** A press whose charts are drawn `ms` after it. */
-async function drawn(sym, ms, charts, g = G) {
-  const t0 = press(sym, charts, g)
+async function drawn(sym, ms, charts, g = G, t = null) {
+  const t0 = press(sym, charts, g, t)
   for (const c of charts) chartPainted(c.key, sym, 300, 'full')
   await frame(t0 + ms)
   return t0
@@ -93,13 +94,15 @@ describe('the picture and its current candle', () => {
     expect([asked.map((x) => x[3]), frames.length, vi.getTimerCount()]).toEqual([[750], 0, 1])
     // another group's press is looked at a frame again, and the resting one with it: one timer, never two
     at.b = OPEN
-    const t1 = await drawn('BBB', 10, [chart('b')], 'g2')
+    const t1 = await drawn('BBB', 10, [chart('b')], 'g2', t0 + 760)
     expect([frames.length, vi.getTimerCount()]).toEqual([1, 1])
     at.b = THERE; await frame(t1 + 30)
     expect([frames.length, vi.getTimerCount()]).toEqual([0, 1])
     at.a = THERE; clock = t0 + 1250; vi.advanceTimersByTime(LIVE_REST_MS)
     expect([frames.length, vi.getTimerCount()], 'nothing waits: nothing is asked for').toEqual([0, 0])
-    expect(takeSwitchCounts().live).toEqual([(() => { const r = row('picture', 0); r[4] = 1; return r })(), (() => { const r = row('candle', 2); r[3 + LAST] = 1; return r })()])
+    const pictures = row('picture', 0), candles = row('candle', 2)
+    pictures[3 + 1] = 1; candles[3 + LAST] = 1
+    expect(takeSwitchCounts().live).toEqual([pictures, candles])
     // left while it rests: the timer finds nothing
     at.a = OPEN
     const t2 = await drawn('CCC', 21, [chart('a')])

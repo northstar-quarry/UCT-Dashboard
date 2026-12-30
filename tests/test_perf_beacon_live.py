@@ -64,7 +64,7 @@ def _row(trig, what, session, **at):
 #: 10 typed and 4 arrow presses in regular hours, 5 typed in the extended session, and one on a daily chart
 CELLS = [_cell("typed", RTH, b0=8, b10=2), _cell("list-key", RTH, "intraday-1m", b0=4), _cell("typed", EXT, b1=5),
          _cell("typed", RTH, "daily-plus", b2=1)]
-#: 7 typed pictures at once, whose candles came 5 with them, 1 in 60 to 80 ms, 1 in 250 to 500 ms
+#: 7 typed pictures at once, whose candles came 5 with them, 1 in 60 to 100 ms, 1 in 250 to 500 ms
 LIVE = [_row("typed", "picture", RTH, b0=7), _row("typed", "candle", RTH, b0=5, b6=1, b9=1), _row("typed", "quiet", RTH, b10=1),
         _row("typed", "left", RTH, b0=1), _row("list-key", "picture", RTH, b0=4), _row("list-key", "candle", RTH, b0=4),
         _row("typed", "picture", EXT, b1=2), _row("typed", "candle", EXT, b10=2), _row("typed", "quiet", EXT, b1=3)]
@@ -130,7 +130,7 @@ def test_L3_the_digest_and_its_lines(store):
         "quiet": 1, "left": 1}
     assert _live_said(dg) == [
         "2026-12-30 press to picture AND current candle, regular hours: 81.8% under 60 ms, 90.9% under 250 ms, middle under 16 ms,"
-        " 9 in 10 under 80 ms (11); those pictures alone: 100.0% under 60 ms, 100.0% under 250 ms, middle under 16 ms, 9 in 10 under"
+        " 9 in 10 under 100 ms (11); those pictures alone: 100.0% under 60 ms, 100.0% under 250 ms, middle under 16 ms, 9 in 10 under"
         " 16 ms (11); nothing traded 1, left before it 1; by press: typed 71.4% under 60 ms, 85.7% under 250 ms, middle under 16 ms,"
         " 9 in 10 under 500 ms (7) | list-key 100.0% under 60 ms, 100.0% under 250 ms, middle under 16 ms, 9 in 10 under 16 ms (4)",
         "2026-12-30 press to picture AND current candle, extended hours: 0.0% under 60 ms, 0.0% under 250 ms, middle 500 ms or more,"
