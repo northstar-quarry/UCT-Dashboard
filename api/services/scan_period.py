@@ -117,16 +117,18 @@ _STATIC_TTL_S = 3600.0
 _static_held: dict = {}              # name -> {"fn", "at", "val"}
 _static_locks: dict = {}
 _static_refreshing: set = set()
+_monotonic = _time.monotonic          # an age, never the wall clock a test may stand in for `_time`
 
 
 def _static_read(name: str, fn):
     val = fn()
     if val:
-        _static_held[name] = {"fn": fn, "at": _time.monotonic(), "val": val}
+        _static_held[name] = {"fn": fn, "at": _monotonic(), "val": val}
     return val
 
 
-def _static(name: str, fn):
+def _static(name: str, fn, refresh: bool = True):
+    """`refresh=False`: a reader that must start no work of its own (the Agent's held reads) takes an aged one as it is."""
     def _hit():
         h = _static_held.get(name)
         return h if h is not None and h["fn"] is fn else None
@@ -136,7 +138,7 @@ def _static(name: str, fn):
             h = _hit()
             if h is None:
                 return _static_read(name, fn)
-    if _time.monotonic() - h["at"] >= _STATIC_TTL_S and name not in _static_refreshing:
+    if refresh and _monotonic() - h["at"] >= _STATIC_TTL_S and name not in _static_refreshing:
         _static_refreshing.add(name)
 
         def _run():
@@ -154,8 +156,8 @@ def _common_stocks() -> set:
     return _static("common-stocks", _common_stock_symbols)
 
 
-def _sector_map() -> dict:
-    return _static("sectors", _sector_industry_map)
+def _sector_map(refresh: bool = True) -> dict:
+    return _static("sectors", _sector_industry_map, refresh)
 
 
 _GROUP_STEPS = 9     # snap a target date back over a holiday/weekend up to this many days (covers year-end gaps)
@@ -1286,7 +1288,7 @@ def period_groups_of(base: dict, group: str) -> dict:
             if vals:
                 buckets[name] = {"vals": vals, "members": members}
     else:
-        smap = _sector_map()
+        smap = _sector_map(refresh=False)   # also the Agent's held read: never a thread of its own
         field = group  # 'sector' | 'industry'
         for sym, c in chg.items():
             g = (smap.get(sym) or {}).get(field)

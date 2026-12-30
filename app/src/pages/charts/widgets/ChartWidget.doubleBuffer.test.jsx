@@ -961,13 +961,14 @@ test("W22 a flip between funds with leveraged families renders neither layer's p
 })
 
 test('W22b the holdings window is the widget\'s: a flip keeps it, it follows the chart to another fund and stays on a stock', async () => {
+  await import('./EtfHoldingsPanel')   // a lazy import: loaded first, so a slow runner cannot decide the test
   acts.funds = new Set(['AAA', 'BBB'])
   const win = () => document.querySelectorAll('[data-testid="holdings-window"]')
   render(<Wrap chrome />)
   await settle()
   expect(symIn(layer('shadow'))).toBe('BBB')
   await act(async () => { acts.doors.AAA.set(true); await vi.dynamicImportSettled() })
-  for (let i = 0; i < 5 && !win().length; i += 1) await settle()   // (the window is a lazy import)
+  for (let i = 0; i < 5 && !win().length; i += 1) await settle()
   expect([...win()].map((w) => [w.textContent, w.dataset.group]), 'NON-VACUITY: open, on the chart\'s own group').toEqual([['AAA', 'A']])
   act(() => { setGroup('BBB') })
   expect(dbm.doubleBufferStats().flips).toBe(1)
