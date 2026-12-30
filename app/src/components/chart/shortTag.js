@@ -30,3 +30,12 @@ export function tagRestatesName(name, tag) {
   if (!n.length || !t.length) return false
   return (' ' + n.join(' ') + ' ').includes(' ' + t.join(' ') + ' ')
 }
+
+/**
+ * (2026-12-30) Is a SAVED indicator's tag only its own name again, or the start of it? It has no abbreviation of its
+ * own, so the row read "RS rating RS rating". Such a tag is not drawn at all; one the member's indicator really has is.
+ */
+export function tagIsOwnName(row, tag) {
+  const cut = String(tag || '').trim().toLowerCase()
+  return !!(row && row.userDefined) && !!cut && String(row.name || '').trim().toLowerCase().startsWith(cut)
+}

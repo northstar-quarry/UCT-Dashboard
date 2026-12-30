@@ -416,6 +416,15 @@ button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
 .resProblem { flex: 1 1 100%; font-size: 11.5px; line-height: 1.4; color: var(--color-warning, var(--ci-text)); }
 /* what the board answered to "Show on my board" (`YourIndicatorActions`): a line of its own under the doors */
 .resSaid { flex: 1 1 100%; font-size: 11.5px; line-height: 1.4; color: var(--ci-dim); }
+/* (2026-12-30) ON A PHONE "On chart" and "+" kept a column of their own beside the doors, which left the doors 178px:
+   three lines of 24px buttons. They sit in the corner of the name's line, and the doors have the whole width. */
+@media (max-width: 620px) {
+  .resRowOwn { position: relative; }
+  .resRowOwn .resTitleRow { padding-right: 92px; }
+  .resRowOwn .resAdd, .resRowOwn .resActive { position: absolute; top: 0; right: 8px; }
+  .resRowOwn .resActions { gap: 6px; margin-top: 2px; }
+  .resRowOwn .resAction { height: 34px; padding: 0 10px; }
+}
 .resActive { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; margin-left: auto; }
 .resActiveTag { font-size: 11px; font-weight: 500; color: var(--ci-dim); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .resOnDot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ci-gold); } /* §2b-7: already in use */
