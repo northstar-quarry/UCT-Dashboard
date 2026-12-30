@@ -17,6 +17,7 @@ def clean(monkeypatch):
     monkeypatch.setattr(w, "_next_full", None)
     monkeypatch.setattr(w, "_next_deep", None)
     monkeypatch.setattr(w, "_looked", (0, 0.0))
+    monkeypatch.setattr(w, "_counted", (0, float("-inf")))
     monkeypatch.setattr(w, "_rss_mb", lambda: 0.0)
     monkeypatch.setattr(w, "_LOG_MS", 200.0)
     monkeypatch.setattr(w, "_market_hours", lambda: False)
@@ -81,12 +82,48 @@ def test_a_heap_that_barely_grew_is_left_alone(clean, heap):
 
 @pytest.mark.parametrize("grown", [{"n": 1_800_000}, {"mb": 7000.0}])
 def test_a_heap_that_grew_is_looked_through_once_and_measured_from_there(clean, heap, grown):
-    looks(clean, 0, 200)
+    assert looks(clean, 0, 3700) == 0                                      # not before an hour is over
     heap.update(grown)
-    assert looks(clean, 200, 3500) == 0                                    # not before an hour is over
-    assert looks(clean, 3500, 30_000) == 1                                 # and not again for the same growth
+    assert looks(clean, 3700, 30_000) == 1                                 # and not again for the same growth
     heap.update({k: v * 2 for k, v in grown.items()})
     assert looks(clean, 30_000, 60_000) == 1
+
+
+def test_what_fills_in_the_first_hour_is_the_measure_and_not_growth(clean, heap):
+    """(review of #6915) Measured at 60 s, before the caches are full, an ordinary morning looked like 3 GB of dead cycles."""
+    heap.update(n=100_000, mb=300.0)
+    looks(clean, 0, 200)
+    heap.update(mb=3900.0)
+    assert looks(clean, 200, 3650) == 0
+    heap.update(mb=6800.0)
+    assert looks(clean, 3650, 30_000) == 0
+    heap.update(mb=6900.0)
+    assert looks(clean, 30_000, 40_000) == 1
+
+
+def test_the_numbers_anyone_can_ask_for_walk_nothing(clean, heap, monkeypatch):
+    """(review of #6915) Counting what is set aside walks all of it: 13 to 15% of a full pass, on a page open to everybody."""
+    looks(clean, 0, 200)
+    monkeypatch.setattr(w.gc, "get_freeze_count", lambda: pytest.fail("a walk through everything for a status page"))
+    assert w.stats()["set_aside"] == 1_200_000 and w.stats()["in_use_mb"] == 4000
+
+
+def test_whether_a_look_is_worth_it_is_counted_every_ten_minutes_at_most(clean, heap, monkeypatch):
+    counted = []
+    monkeypatch.setattr(w.gc, "get_freeze_count", lambda: counted.append(1) or heap["n"])
+    looks(clean, 0, 3600)
+    counted.clear()
+    assert looks(clean, 3600, 3600 + 6 * 3600) == 0
+    assert 30 <= len(counted) <= 36
+
+
+def test_the_memory_is_the_process_s_own_not_the_database_mapped_into_it(monkeypatch):
+    import builtins
+    import io
+    monkeypatch.undo()
+    monkeypatch.setattr(builtins, "open", lambda *a, **k: io.StringIO("9000 600 200 1 0 1 0\n"))
+    monkeypatch.setattr(w.os, "sysconf", lambda name: 4096, raising=False)
+    assert w._rss_mb() == pytest.approx(400 * 4096 / 1e6)
 
 
 def test_the_memory_reading_is_this_process_s_own(monkeypatch):
@@ -134,9 +171,9 @@ def test_by_day_it_looks_only_when_memory_itself_has_grown(clean, heap, monkeypa
     """What dead cycles can pile up from 04:00 to 20:00 ET has a bound: GC_DEEP_RSS_MB, one stop, then measured from there."""
     monkeypatch.setattr(w, "_deep_ok", lambda: False)
     heap.update(n=100_000, mb=300.0)
-    looks(clean, 0, 200)
+    looks(clean, 0, 3700)
     heap.update(n=2_000_000, mb=1400.0)                                    # a day's own rows: twenty times the objects
-    assert looks(clean, 200, 60_000) == 0
+    assert looks(clean, 3700, 60_000) == 0
     heap.update(mb=3299.0)
     assert looks(clean, 60_000, 70_000) == 0
     heap.update(mb=3300.0)
@@ -168,10 +205,10 @@ def test_an_hour_nobody_can_tell_belongs_to_prices_and_the_short_passes_go_on(cl
     def broken():
         raise ValueError("no calendar")
     monkeypatch.setattr(w, "_deep_ok", broken)
-    looks(clean, 0, 200)
+    looks(clean, 0, 3700)
     heap.update(n=9_000_000)
     n = clean.count("collect")
-    assert looks(clean, 200, 10_000) == 0 and clean.count("collect") - n > 50
+    assert looks(clean, 3700, 10_000) == 0 and clean.count("collect") - n > 50
     heap.update(mb=9000.0)
     assert looks(clean, 10_000, 20_000) == 1
 
@@ -314,7 +351,7 @@ def test_every_process_of_the_chart_server_starts_it_before_its_own_work(monkeyp
     from api.services import bars_api_roles, bars_boot_warm, bars_cpu_pin, trade_conditions
     did = []
     monkeypatch.setattr(w, "_grow_mb", 0.0)
-    monkeypatch.setattr(w, "start", lambda deep_ok=None: did.append("gc" if deep_ok is w.session_over else "a deep pass by day") or True)
+    monkeypatch.setattr(w, "start", lambda deep_ok=None: did.append("gc" if deep_ok is m._own_turn else "a deep pass by day") or True)
     monkeypatch.setattr(m, "_tune_interpreter", lambda: None)
     monkeypatch.setattr(trade_conditions, "start_background_load", lambda: None)
     monkeypatch.setattr(bars_cpu_pin, "claim_serving", lambda d=None: bars_cpu_pin.STATE)
@@ -330,6 +367,32 @@ def test_every_process_of_the_chart_server_starts_it_before_its_own_work(monkeyp
     asyncio.run(enter())
     assert did == (["gc", "work"] if role == "follower" else ["gc", "work", "the leader's port"])
     assert w._grow_mb == (1000 if role == "follower" else 3000)     # thirteen followers share the container with it
+
+
+def test_the_fourteen_processes_look_one_after_the_other_and_only_at_night(monkeypatch):
+    """(review of #6915) They start together: at 20:00 ET all of them would have stopped in the same seconds."""
+    from zoneinfo import ZoneInfo
+    from api import bars_api_main as m
+    from api.services import bars_api_roles
+    monkeypatch.setattr(bars_api_roles, "workers", lambda: 14)
+    pid = [0]
+    monkeypatch.setattr(m.os, "getpid", lambda: pid[0])
+
+    def turns(hour, minutes):
+        t0 = datetime(2026, 12, 30, hour, tzinfo=ZoneInfo("America/New_York")).timestamp()
+        out = []
+        for k in range(0, minutes * 60, 30):
+            got = []
+            for pid[0] in range(5, 19):
+                got += [pid[0]] if m._own_turn(t0 + k) else []
+            out.append(got)
+        return out
+    night = turns(20, 60)
+    assert all(len(got) == 1 for got in night)
+    assert all(sum(got == [p] for got in night) >= 8 for p in range(5, 19))        # two turns of two minutes each, or more
+    assert not any(got for h in (3, 9, 12, 16, 19, 21) for got in turns(h, 59))
+    monkeypatch.setattr(bars_api_roles, "workers", lambda: 1)
+    assert m._own_turn(datetime(2026, 12, 30, 20, 30, tzinfo=ZoneInfo("America/New_York")).timestamp())
 
 
 def test_a_follower_that_takes_over_may_hold_what_a_leader_holds(monkeypatch):

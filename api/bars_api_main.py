@@ -265,19 +265,28 @@ def _tune_interpreter() -> None:
         _log.warning("[bars-api] thread switch interval tuning failed (non-fatal): %s", e)
 
 
+def _own_turn(ts: float | None = None) -> bool:
+    """No US session trades, and these two minutes are this process's own. The processes start together and so would look
+    through everything in the same seconds; that stops each of them (the leader for more than a second)."""
+    from api.services import bars_api_roles, gc_watch
+    ts = time.time() if ts is None else ts
+    n = max(1, bars_api_roles.workers())
+    return int(ts // 120) % n == os.getpid() % n and gc_watch.session_over(ts)
+
+
 def _watch_collections(role: str) -> None:
     """⛔ (2026-12-30) PYTHON'S OWN FULL COLLECTIONS STOPPED THE LEADER FOR MORE THAN A SECOND AT A TIME (gc_watch; the website
     had the same until 12-23, the live-price servers until 12-29). It holds 2.5 GB of live rows and coverage, and nobody is
     served while they are walked: not the web pod's pushes (the newest candles of every chart), not a request a follower hands
     over, not a member whose connection landed here. From outside, 08:49-08:53Z that day, before the pre-market: 2 of the
     leader's 26 answers on the health page took 1,170 and 1,510 ms, none of the followers' 2,074 more than 240. Now a pass runs
-    every two minutes over what is new, and all of it is looked through only while no US session trades, or after 3 GB more
-    in use (a follower: 1 GB; they hold 0.2 to 0.7 GB each and share the container's 32). Every process has it. The numbers
+    every two minutes over what is new, and all of it is looked through only while no US session trades, one process after
+    the other (`_own_turn`), or after 3 GB more in use (a follower: 1 GB; they share the container's 32). The numbers
     are on the health page (`gc`). Off: GC_RELIEF=0."""
     try:
         from api.services import gc_watch
         gc_watch.let_grow(1000 if role == "follower" else 3000)
-        gc_watch.start(deep_ok=gc_watch.session_over)
+        gc_watch.start(deep_ok=_own_turn)
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-api] the collections are Python's own (non-fatal): %s", e)
 
