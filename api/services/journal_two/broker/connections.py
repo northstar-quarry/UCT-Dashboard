@@ -131,7 +131,9 @@ def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None) -> 
     owned = conn is None
     conn = conn or get_connection()
     try:
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
+        for link in conn.execute("SELECT * FROM j2_broker_accounts WHERE user_id = ?", (user_id,)).fetchall():
+            _keep_label(conn, link["j2_account_id"], link)
         conn.execute("DELETE FROM j2_broker_accounts WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM j2_broker_activities WHERE user_id = ?", (user_id,))
         for table in ("j2_broker_equity_snapshots", "j2_broker_cash_flows", "j2_broker_fill_records"):
@@ -387,6 +389,7 @@ def map_snaptrade_account(
                     "(snaptrade_account_ref IS NULL OR snaptrade_account_ref <> ?)",
                     (snap_id, existing["j2_account_id"], user_id, snap_id),
                 )
+                _keep_label(conn, existing["j2_account_id"], summary)
             except sqlite3.OperationalError:
                 pass  # pre-migration schema
             conn.commit()
@@ -420,6 +423,7 @@ def map_snaptrade_account(
             "snaptrade_account_ref = ?, updated_at = ? WHERE id = ? AND user_id = ?",
             (snap_id, _now_iso(), j2_id, user_id),
         )
+        _keep_label(conn, j2_id, summary)
 
         new_id = str(uuid.uuid4())
         now = _now_iso()
@@ -449,14 +453,15 @@ def _reattachable_account_id(
 ) -> str | None:
     """The j2_account this brokerage account previously owned, if it is still
     around and not already claimed by a live mapping: the one with SnapTrade's
-    id for it, else the one that bears its broker and number. A member who
+    id for it, else the one of its broker and number. A member who
     disconnects is deleted at SnapTrade, and the same account can have another
     id there when they link it again: until 2026-12-30 it then became a second
     one here, "… (2)", with the whole history once more. Returns None on a
     schema without the ref column (pre-migration), so mapping still works."""
     ways = [("a.snaptrade_account_ref = ?", summary["snaptrade_account_id"])]
     if summary["account_number_masked"]:      # the broker's name alone would be any account there
-        ways.append(("a.snaptrade_account_ref IS NOT NULL AND a.name = ?", _account_name(summary)))
+        # The name it bears here is only asked of one that was disconnected before we kept the other: its member may have changed it.
+        ways.append(("a.snaptrade_account_ref IS NOT NULL AND COALESCE(a.broker_label, a.name) = ?", _account_name(summary)))
     try:
         for which, value in ways:
             row = conn.execute(
@@ -509,6 +514,14 @@ def _account_name(summary: dict) -> str:
     base = summary["brokerage_name"] or "Brokerage"
     masked = summary["account_number_masked"]
     return (f"{base} {masked}".strip() if masked else base)[:60]
+
+
+def _keep_label(conn: sqlite3.Connection, j2_account_id: str, link: Any) -> None:
+    """Which of the broker's accounts this is, kept with the journal's own: its member may rename it, and the link does not outlive a
+    disconnect. `link`: its broker and masked number, as SnapTrade sends them or as the link has them. The caller commits."""
+    if link["account_number_masked"]:      # else it would only say which broker (`_reattachable_account_id`)
+        label = _account_name(link)
+        conn.execute("UPDATE j2_accounts SET broker_label = ? WHERE id = ? AND broker_label IS NOT ?", (label, j2_account_id, label))
 
 
 def _unique_account_name(user_id: str, summary: dict, conn: sqlite3.Connection) -> str:

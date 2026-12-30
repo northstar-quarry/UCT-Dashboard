@@ -1969,6 +1969,9 @@ _PHASE_2_ALTERS = [
     "ALTER TABLE j2_accounts ADD COLUMN snaptrade_account_ref TEXT",
     "CREATE INDEX IF NOT EXISTS idx_j2_accounts_snap_ref "
     "ON j2_accounts(user_id, snaptrade_account_ref)",
+    # ... and its broker and masked number ("Robinhood ••2364"), whatever its member calls it here: SnapTrade forgets who
+    # disconnects, and can give the same account another id (connections._reattachable_account_id).
+    "ALTER TABLE j2_accounts ADD COLUMN broker_label TEXT",
     # Broker import "warming" — after connect, the scheduler runs short full
     # re-syncs until SnapTrade's async backfill stabilizes. Nullable; null = not
     # warming. See docs/superpowers/specs/2026-06-22-broker-seamless-onboarding-design.md

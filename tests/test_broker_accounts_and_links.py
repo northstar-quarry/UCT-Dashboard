@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import threading
 
+import pytest
+
 from api.services.journal_two import accounts
 from api.services.journal_two import trades as trades_service
-from api.services.journal_two.broker import activities_store
-from tests.test_broker_hand_over import _trip, broker, empty_file, record, run  # noqa: F401
+from api.services.journal_two.broker import activities_store, connections
+from tests.test_broker_hand_over import Broker, _trip, broker, empty_file, record, run, write_on  # noqa: F401
 
 
 def another(name="Another"):
@@ -47,3 +49,46 @@ def test_an_account_whose_first_trades_are_just_coming_is_not_deleted(broker, mo
     assert said == [{"openPositionCount": 0, "tradeCount": 1}]
     assert run("SELECT t.symbol FROM j2_trades t JOIN j2_accounts a ON a.id = t.account_id") == [{"symbol": "NVDA"}]
     assert accounts.delete_account("u1", broker.account, purge=True) and run("SELECT id FROM j2_trades") == []
+
+
+# ── linked again ──────────────────────────────────────────────────────────────
+
+def everywhere(*words):
+    """Every share trade of the member's, whatever account it is in: the account's name, the stock and the words asked for."""
+    return [tuple(r.values()) for r in run(f"SELECT a.name, t.symbol, {', '.join(f't.{w}' for w in words)} FROM j2_trades t "
+                                           "LEFT JOIN j2_accounts a ON a.id = t.account_id ORDER BY t.symbol, a.created_at")]
+
+
+@pytest.mark.parametrize("name, unknown", (("Swing", "never"), ("Swing", "until it left"), (None, "when it came back")),
+                         ids=("renamed", "renamed, and linked before we kept the broker's name", "left before we kept it, not renamed"))
+def test_a_renamed_account_is_the_same_one_when_its_broker_is_linked_again(broker, name, unknown):  # noqa: F811
+    """SnapTrade forgets who disconnects, and gives the account another id. What was compared then was the name it bears here: one that the
+    member had renamed became a second account, with every trade once more and nothing written on them."""
+    broker.syncs(*_trip("b", 9, option=False, what=record), full=True)
+    write_on(broker.shares()[0], setup="Breakout")
+    if name:
+        accounts.update_account("u1", broker.account, {"name": name})
+    if unknown == "until it left":
+        run("UPDATE j2_accounts SET broker_label = NULL")
+    was = broker.account
+    broker.disconnects()
+    if unknown == "when it came back":
+        run("UPDATE j2_accounts SET broker_label = NULL")
+    connections.save_broker_user("u1", "snap-again", "secret")
+    broker.snap_id = "S2"
+    broker.link()
+    broker.syncs(full=True)
+    assert everywhere("setup") == [(name or "Schwab ••1", "NVDA", "Breakout")] and broker.account == was
+
+
+def test_two_accounts_with_the_same_last_digits_are_both_found_again(broker):  # noqa: F811
+    """The second one is "Schwab ••1 (2)" here, which is no broker's name for it either: it became a third."""
+    second = Broker(snap_id="S9")
+    for one, stock in ((broker, "AMD"), (second, "NVDA")):
+        one.syncs(*_trip(stock, 9, option=False, what=record, stock=stock), full=True)
+        write_on(one.shares()[0], notes=f"my {stock}")
+    broker.history = broker.links_again("S2")
+    second.snap_id = "S8"
+    second.link()
+    broker.syncs(full=True), second.syncs(full=True)
+    assert everywhere("notes") == [("Schwab ••1", "AMD", "my AMD"), ("Schwab ••1 (2)", "NVDA", "my NVDA")]
