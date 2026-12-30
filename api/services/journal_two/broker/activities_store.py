@@ -250,7 +250,8 @@ def _the_same(missing: list[fill_match.Fill], new: list[fill_match.Fill]) -> dic
         same[f.key] = largest[1]
 
     rest: dict[tuple, list[fill_match.Fill]] = {}
-    for f in sorted(missing, key=much_at, reverse=True):
+    moments = {(f.same, f.at) for f in new}      # of several alike the one of the same moment comes first
+    for f in sorted(missing, key=lambda f: (*much_at(f), (f.same, f.at) in moments), reverse=True):
         much, price = much_at(f)
         news = came.get(thing_and_day(f), {}).get(price, [])
         if much <= sum(n[0] for n in news) * 1.000001:

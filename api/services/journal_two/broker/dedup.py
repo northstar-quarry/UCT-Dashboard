@@ -7,7 +7,8 @@ likely-same pairs (j2_broker_dup_flags) for the user to Merge or Dismiss.
 
 Match heuristic (per user, across accounts): same symbol + side, with a
 confidence score from how closely shares / entry-date / exit-date / prices
-align. Pairs scoring >= THRESHOLD are flagged.
+align. Pairs scoring >= THRESHOLD are flagged. A trade that was moved here from another
+broker's account counts as a typed one, and only the very same numbers are asked about.
 
 Merge keeps the BROKER trade (it carries the stable external_id, so it won't
 re-duplicate on the next sync) and moves everything the member gave the typed
@@ -108,6 +109,10 @@ def scan_for_duplicates(user_id: str, conn: sqlite3.Connection | None = None) ->
             (user_id,)).fetchall()}
         for m in manual:
             for b in by_key.get((m["symbol"], m["side"]), ()):
+                # A broker sent this one too. It is there twice only if that broker was linked again and sent it once more, and then its
+                # numbers are the same. The same idea in two accounts is two trades, and "Keep one" would take one away.
+                if m["source"] == "moved" and any(abs(m[k] - b[k]) > 0.005 for k in ("shares", "entry_price", "exit_price")):
+                    continue
                 c = confidence(m, b)
                 if c < THRESHOLD:
                     continue

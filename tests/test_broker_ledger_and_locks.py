@@ -391,6 +391,8 @@ def test_read_anew_with_the_day_alone_and_its_fees_it_is_the_same_history(broker
     was = _told(broker.shares())
     _answers(broker, *sum((_again(trip, trade_date=day(40 - i * 7), fee=1.0) for i, trip in enumerate(history)), [])[1:], full=True)
     assert _told(broker.shares()) == was
+    broker.syncs(full=True)
+    assert _told(broker.shares()) == was
 
 
 @pytest.mark.parametrize("prices", ((5.0, 5.0), (5.0, 5.0, 5.0), (5.0, 5.1, 5.5)), ids=("two", "three", "at three prices"))
@@ -429,12 +431,37 @@ def test_a_thin_answer_takes_away_only_what_it_brings_again(broker):  # noqa: F8
     assert _told(broker.shares()) == was
 
 
-def test_a_record_that_came_again_stands_for_one(broker):  # noqa: F811
-    """Three trades alike on one day, and the answer has one of them, under other ids. Three they are, and three they stay."""
-    broker.syncs(*[r for i in range(3) for r in _trip(f"r{i}", 9, option=False, what=record)], full=True)
+def _alike(broker, *hours, answers):  # noqa: F811
+    """Trades alike on one day, bought at these hours, and one of a later day. Then the history is read anew, and has those of `answers` only.
+    Gives back what the member sees of them before and after it, two nights long."""
+    def trip(hour):
+        return [record(f"b{hour}", "BUY", 2, 3.0, at(40, f"{hour}:00")), record(f"s{hour}", "SELL", 2, 5.0, at(40, f"{hour}:30"))]
+
+    def sees():
+        return [(t["id"], t["entry_date"], t["exit_date"], t["shares"], t["notes"]) for t in broker.shares()]
+    later = _trip("later", 20, option=False, what=record)
+    broker.syncs(*[r for hour in hours for r in trip(hour)], *later, full=True)
+    for t, hour in zip(broker.shares(), hours):
+        write_on(t, notes=f"the one of {hour}")
+    was, nights = sees(), []
     for _night in range(2):
-        _answers(broker, *_again(_trip("r1", 9, option=False, what=record)), full=True)
-        assert [(t["shares"], t["pnl_dollar"]) for t in broker.shares()] == [(2, 4.0)] * 3
+        _answers(broker, *_again([r for hour in hours if hour in answers for r in trip(hour)]), *_again(later), full=True)
+        nights.append(sees())
+    return was, nights
+
+
+def test_a_record_that_came_again_stands_for_one(broker):  # noqa: F811
+    """Six trades alike, and the answer, a thin one, has one of them. It stands for that one: six they are, and six they stay."""
+    was, nights = _alike(broker, 10, 11, 12, 13, 14, 15, answers=[12])
+    assert len(was) == 7
+    assert nights == [was, was]
+
+
+def test_read_anew_from_the_middle_of_a_day_the_trade_of_its_morning_stays(broker):  # noqa: F811
+    """The broker's history begins between two trades alike. The first is older than all it has, and the other one is there once."""
+    was, nights = _alike(broker, 10, 13, answers=[13])
+    assert len(was) == 3
+    assert nights == [was, was]
 
 
 def test_deposits_and_dividends_that_come_again_count_once(broker):  # noqa: F811

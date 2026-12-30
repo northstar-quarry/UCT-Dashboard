@@ -249,6 +249,16 @@ def test_a_moved_trade_that_its_broker_sends_again_is_asked_about_like_a_typed_o
     assert reviews() == {(now["id"], "held too long")} and _filed_under() == [trade_refs.trade_ref_for_row(now)] * 2
 
 
+def test_the_same_idea_in_two_accounts_is_two_trades(broker):  # noqa: F811
+    """A trade typed in that looks much like the broker's is most likely the same one. One that another broker sent is not: a member who trades
+    alike in two accounts would be asked about every trade once the one is moved into the other, and "Keep one" would take a real one away."""
+    two = Broker(snap_id="S2")
+    broker.syncs(*_trip("a", 5, option=False, what=record), full=True)
+    accounts.move_all_to("u1", broker.account, two.account)
+    two.syncs(*_trip("b", 5, option=False, what=record, sold=5.01), full=True)
+    assert len(everywhere("id")) == 2 and dedup.list_flags("u1") == []
+
+
 def test_a_question_asked_before_the_move_is_still_answered_after_it(broker):  # noqa: F811
     main = another("Main")
     broker.syncs(*_trip("g", 5, option=False, what=record), full=True)
