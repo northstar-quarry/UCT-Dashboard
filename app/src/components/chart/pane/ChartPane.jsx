@@ -2,6 +2,7 @@ import {
   forwardRef, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
 import { LayerFrontFocusContext } from '../layerPaint'
+import { useLayerOpen } from '../widgetChoices'
 import { samePaneProps } from './samePaneProps'
 import { HIDDEN_LAYER_SELECTOR } from '../boardLayer'
 import { useLayerBoard, boardHiddenNow } from '../boardVisibility'
@@ -671,6 +672,7 @@ function ChartPane({
   const [paneOuterWidth, setPaneOuterWidth] = useState(null)
   const [studioDockHost, setStudioDockHost] = useState(null)
   const [studioOpen, setStudioOpen] = useState(false)
+  useLayerOpen(studioOpen)   // (../widgetChoices) the conversation stays: a swap would clip it away and bring it back a ticker later
   // ⭐ (2026-12-01, ruling C) the room the studio asks for besides its column: the rule row above the chart
   // (`strip`) and, where the pane is too narrow for a column, the conversation sheet below the chart (`sheet`)
   const [studioRoom, setStudioRoom] = useState(null)

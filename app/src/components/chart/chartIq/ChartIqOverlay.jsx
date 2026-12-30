@@ -27,6 +27,7 @@ import { flushSync } from 'react-dom'
 import { STYLE, PROJ_MAX_BARS } from './chartIqPlan'
 import { ChartIqPlanCard, ChartIqNowChip } from './ChartIqPlanCard'
 import ChartIqMarkCard from './ChartIqMarkCard'
+import { useLayerHand } from '../widgetChoices'
 import { findMark } from './chartIqMarkAlert'
 import { createScaleWatch } from '../priceScaleWatch.js'
 import { LIGHT_THEME, chartIsLight, paneColor, relightPlan } from './chartIqLight'
@@ -311,6 +312,7 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
   // the click-to-pin mark card: { id, x, y }; the mark itself is re-read from the current plan on every render, so a
   // refreshed payload (a vote saved, a switch flipped) keeps the card on its mark or closes it when the mark is gone
   const [pin, setPin] = useState(null)
+  useLayerHand(!!pin, () => setPin(null))   // (it names a mark of the ticker shown: the layer a swap hides puts it down)
   const closePin = useCallback(() => setPin(null), [])
   const svgRef = useRef(null)
   const [dockRef, dockMax] = useDockRoom()
