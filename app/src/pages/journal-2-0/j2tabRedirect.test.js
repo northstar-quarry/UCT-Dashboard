@@ -52,6 +52,7 @@ describe('mapJ2TabToRoute — tab → route mapping', () => {
       path: '/journal/compass',
       search: '',
     })
+    expect(mapJ2TabToRoute(sp('j2tab=compass&part=week')).search).toBe('?part=week')
   })
 
   it('community → /journal/community', () => {

@@ -42,15 +42,15 @@ describe('LeverageInverseControl', () => {
     expect(onSelect).toHaveBeenCalledWith('NBIS')
   })
 
-  it('panel leads with a STOCK row and lists every fund liquidity-desc with ★ on best per side', async () => {
+  it('panel leads with a STOCK row and lists every fund liquidity-desc; the group says so where there is an order', async () => {
     render(<LeverageInverseControl sym="NBIS" onSelect={() => {}} />)
     fireEvent.click(await screen.findByRole('button', { name: /more single-stock etfs/i }))
     const rows = screen.getAllByRole('menuitem')
     // STOCK row leads, then the funds liquidity-desc
     expect(rows.map(r => r.textContent.slice(0, 4))).toEqual(['NBIS', 'NBIL', 'NEBX', 'NBIZ'])
-    expect(rows[0].textContent).not.toMatch(/most liquid/i)  // STOCK row carries no ★
-    expect(rows[1].textContent).toMatch(/most liquid/i)      // NBIL = best_long
-    expect(rows[2].textContent).not.toMatch(/most liquid/i)  // NEBX not best
+    expect(rows.some(r => /most liquid/i.test(r.textContent))).toBe(false)   // a mark in every row had cut the names to six letters
+    expect(screen.getByText('Long').textContent).toBe('Long, most liquid first')
+    expect(screen.getByText('Short').textContent).toBe('Short')              // one fund: no order to tell
   })
 
   it('panel STOCK row returns to the underlying from a leveraged seat', async () => {

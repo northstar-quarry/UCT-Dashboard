@@ -24,13 +24,16 @@ describe('DefaultSizeMarker', () => {
     expect(container.textContent).toBe('')
   })
   it.each([
-    'pages/journal-2-0/tabs/OpenPositionsTab.jsx',
     'pages/journal-2-0/surfaces/today/TodayMarketLead.jsx',
     'components/tiles/JournalSnapshotTile.jsx',
-    'pages/journal-2-0/components/AddPositionModal.jsx',
+    'pages/journal-2-0/components/EntryGuards.jsx',
   ])('%s renders it from its settings', (rel) => {
     const src = readFileSync(resolve(__dirname, '../..', rel), 'utf8')
     expect(src).toMatch(/import DefaultSizeMarker from '[./a-z]*account\/DefaultSizeMarker'/)
     expect(src).toMatch(/<DefaultSizeMarker settings=\{settings\}/)
+  })
+  it.each(['OpenBookStats.jsx', 'position/PositionDetailPage.jsx'])('%s renders it from the size its shares rest on (hooks/useAccountSize.js)', (file) => {
+    const src = readFileSync(resolve(__dirname, '../../pages/journal-2-0/components', file), 'utf8')
+    expect(src).toMatch(/<DefaultSizeMarker on=\{defaultSize\}/)
   })
 })

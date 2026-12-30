@@ -6,20 +6,21 @@
  *
  * Wave 6 item 3: an `align` attr (left / center / right / full width — an attr
  * on this EXISTING node, so no schema bump: an older client drops it and the
- * image sits at its default place) and, while the image is selected in an
- * editable note, a small bar to set it and to add or remove a CAPTION. The
+ * image sits at its default place), set in the image's own "…" (as a card of the
+ * note has one), which also adds or removes a CAPTION and removes the image. The
  * caption is real text in an `imageFigure` (imageFigureNode.js explains why it
  * is a node, not an attr).
  */
 import Image from '@tiptap/extension-image'
 import { ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react'
 import { useRef, useState } from 'react'
+import MenuButton from '../board/MenuButton'
 import {
-  IMAGE_ALIGNS, normalizeImageAlign, setImageAlign, addImageCaption, removeImageCaption,
+  IMAGE_ALIGNS, normalizeImageAlign, setImageAlign, addImageCaption, removeImageCaption, removeImage,
 } from './imageFigureNode'
 import styles from './resizableImage.module.css'
 
-export const IMAGE_BAR_LABEL = 'Image'
+export const IMAGE_MENU = 'Options for this image'
 const ALIGN_LABELS = { left: 'Left', center: 'Center', right: 'Right', full: 'Full width' }
 const ALIGN_NAMES = {
   left: 'Align the image left', center: 'Center the image', right: 'Align the image right', full: 'Make the image full width',
@@ -64,7 +65,17 @@ function ResizableImageView({ node, updateAttributes, editor, selected, getPos }
   try {
     inFigure = typeof pos === 'number' && editor.state.doc.resolve(pos).parent.type.name === 'imageFigure'
   } catch { inFigure = false }
-  const keep = (e) => e.preventDefault()
+  const rows = [
+    // A second press on the current place returns it to the default.
+    ...IMAGE_ALIGNS.map((a) => ({
+      label: ALIGN_LABELS[a], name: ALIGN_NAMES[a], on: align === a, run: () => setImageAlign(editor, getPos(), align === a ? null : a),
+    })),
+    {
+      label: inFigure ? 'Remove caption' : 'Add caption', icon: inFigure ? 'x' : 'edit', line: true,
+      run: () => (inFigure ? removeImageCaption(editor, getPos()) : addImageCaption(editor, getPos())),
+    },
+    { label: 'Remove', icon: 'trash', danger: true, line: true, run: () => removeImage(editor, getPos()) },
+  ]
 
   return (
     <NodeViewWrapper
@@ -83,32 +94,10 @@ function ResizableImageView({ node, updateAttributes, editor, selected, getPos }
       {editable && align !== 'full' && (
         <span className={`${styles.handle} ${styles.hSE}`} onPointerDown={startResize} aria-hidden="true" />
       )}
-      {editable && selected && (
-        <div className={styles.bar} role="toolbar" aria-label={IMAGE_BAR_LABEL} contentEditable={false}>
-          {IMAGE_ALIGNS.map((a) => (
-            <button
-              key={a}
-              type="button"
-              className={styles.barBtn}
-              aria-pressed={align === a}
-              aria-label={ALIGN_NAMES[a]}
-              title={ALIGN_NAMES[a]}
-              onMouseDown={keep}
-              // A second press on the current alignment returns it to the default.
-              onClick={() => setImageAlign(editor, getPos(), align === a ? null : a)}
-            >
-              {ALIGN_LABELS[a]}
-            </button>
-          ))}
-          <button
-            type="button"
-            className={styles.barBtn}
-            onMouseDown={keep}
-            onClick={() => (inFigure ? removeImageCaption(editor, getPos()) : addImageCaption(editor, getPos()))}
-          >
-            {inFigure ? 'Remove caption' : 'Add caption'}
-          </button>
-        </div>
+      {editable && (
+        <span className={styles.menu} contentEditable={false} data-export-exclude="">
+          <MenuButton label={IMAGE_MENU} title={IMAGE_MENU} items={rows} className={styles.menuBtn} testId="image-menu" />
+        </span>
       )}
     </NodeViewWrapper>
   )

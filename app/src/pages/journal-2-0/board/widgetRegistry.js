@@ -6,18 +6,25 @@
 import catalogue from './catalogue.json'
 // The Journal's own pieces (trade log, open book, calendar): widgets with a component instead of a plan.
 import { MARKET_GROUP, PARTS, PARTS_GROUP, RETIRED, SAVED } from './parts'
+import { RESULTS, figuresOf, stripKey, stripTypes } from './results'
+import { SHELF, kindOfType } from './families'
 export { RETIRED }
 
-const ALL = [...PARTS, ...catalogue.widgets.map(w => Object.freeze(w))]
+const OWN = catalogue.widgets.map(w => Object.freeze(w))
+// `old`: no longer offered, because another widget shows the same with more beside it. A board that has one keeps it as it is.
+const ALL = [...PARTS, RESULTS, ...OWN.filter(w => !w.old)]
 export const GROUPS = Object.freeze([PARTS_GROUP, MARKET_GROUP, ...catalogue.groups])
 // `saved` (a widget the member built) is a real type the board draws, but not a row of the list: the picker
 // lists the member's own widgets by name instead.
-export const WIDGETS = Object.freeze(Object.fromEntries([...ALL, SAVED].map(w => [w.id, w])))
+export const WIDGETS = Object.freeze(Object.fromEntries([...ALL, ...OWN, SAVED].map(w => [w.id, w])))
 export const WIDGET_LIST = Object.freeze(ALL)
 // What the board model needs to know about a type: its sizes and nothing else.
 export const TYPES = Object.freeze(Object.fromEntries(Object.values(WIDGETS).map(w => [w.id, Object.freeze({ minW: w.minW, minH: w.minH, w: w.w, h: w.h })])))
 
 export const widgetDef = type => WIDGETS[type] || null
+
+/** The rows of one part of the list in Customize: a widget's own entry, or a kind (`of`: the widgets it unfolds into; families.js). */
+export const shelfOf = group => (SHELF[group] ? SHELF[group].map(r => (typeof r === 'string' ? WIDGETS[r] : r)) : WIDGET_LIST.filter(w => w.group === group))
 
 // The glyph in a widget's title bar (UIcon names), as every widget on the Charts board carries its catalogue
 // icon: a piece's own, else what the widget draws, else its group's. A wrong or missing glyph is never an error.
@@ -38,12 +45,20 @@ export function widgetIcon(def) {
 }
 export const widgetTitle = w => (w && typeof w.title === 'string' && w.title) || widgetDef(w?.type)?.name || 'Widget'
 
-// Find a widget by what a member would type: its name, its group, or a word from its description.
+// Find a widget by what a member would type: its name, the name of its kind, its group, or a word from its description.
+// The ones that go by that name come first; one that only mentions it comes after them.
 export function searchWidgets(query) {
   const q = String(query || '').trim().toLowerCase()
   if (!q) return WIDGET_LIST
   const words = q.split(/\s+/)
-  return WIDGET_LIST.filter(w => { const hay = `${w.name} ${w.group} ${w.blurb}`.toLowerCase(); return words.every(x => hay.includes(x)) })
+  const inAll = text => words.every(x => text.toLowerCase().includes(x))
+  const named = [], mentioned = []
+  for (const w of WIDGET_LIST) {
+    const name = `${w.name} ${kindOfType(w.id)?.name || ''}`
+    if (inAll(name)) named.push(w)
+    else if (inAll(`${name} ${w.group} ${w.blurb}`)) mentioned.push(w)
+  }
+  return [...named, ...mentioned]
 }
 
 // The date ranges a board or a widget can be set to (the engine's own tokens), in menu order.
@@ -63,20 +78,65 @@ export function cardFor(widget, board) {
   const def = widgetDef(widget?.type)
   const defId = def?.saved && typeof widget.opts?.defId === 'string' && widget.opts.defId ? widget.opts.defId : null
   if (!def || (!def.plan && !defId)) return null
-  const own = RANGE_KEYS.includes(widget.opts?.range) ? widget.opts.range : null
+  const settings = settingsFor(widget, def, board)
+  return defId ? { key: widget.id, defId, settings } : { key: widget.id, def: def.plan, settings }
+}
+/** Whether a widget can stand in a window of its own (parts.js `ownWindow`). */
+export const canLeave = (type) => widgetDef(type)?.ownWindow !== false
+/** The range a widget keeps for itself, or null. One of a kind that has a range of its own (`ownRange`, `ownDates`) keeps none: what is
+ *  stored is from what it showed before ("Show" in its settings), and is there again when it goes back to that. */
+export function ownRangeOf(widget) {
+  const def = widgetDef(widget?.type)
+  return !def?.ownRange && !def?.ownDates && RANGE_KEYS.includes(widget?.opts?.range) ? widget.opts.range : null
+}
+function settingsFor(widget, def, board) {
+  const own = ownRangeOf(widget)
   const settings = {}
   if (own) settings.range = { token: own }
   else if (!def.ownRange && RANGE_KEYS.includes(board?.range)) settings.range = { token: board.range }
   if (typeof board?.accountId === 'string' && board.accountId) settings.accountId = board.accountId
   if (board?.scope && Object.keys(board.scope).length) settings.scope = board.scope
-  return defId ? { key: widget.id, defId, settings } : { key: widget.id, def: def.plan, settings }
+  return settings
+}
+/** Every request one widget needs: one, or for the results strip one for each widget it takes a figure from. */
+export function cardsFor(widget, board) {
+  const def = widgetDef(widget?.type)
+  if (!def?.strip) { const one = cardFor(widget, board); return one ? [one] : [] }
+  const settings = settingsFor(widget, def, board)
+  return stripTypes(widget).map(type => ({ key: stripKey(widget, type), def: widgetDef(type).plan, settings }))
+}
+const planText = new Map()
+const textOf = (def) => { if (!planText.has(def.id)) planText.set(def.id, JSON.stringify(def.plan)); return planText.get(def.id) }
+/** What came back for one widget: its card, or for the strip `{ strip: { [type]: card } }`. A widget just turned into another of its
+ *  kind has none yet: the last answer (`asked`, useBoardData.js) was for what it was, and would stand under the new name. */
+export function cardOf(cards, widget) {
+  if (!widget) return undefined
+  const def = widgetDef(widget.type)
+  if (!def?.strip) { const card = cards?.[widget.id]; return card?.asked && def?.plan && card.asked !== textOf(def) ? undefined : card }
+  const strip = Object.fromEntries(stripTypes(widget).map(type => [type, cards?.[stripKey(widget, type)]]))
+  return Object.values(strip).some(Boolean) ? { strip } : undefined
+}
+/** The card a widget's settings explain: its own, or for the strip its answers as one, with the figures it shows. */
+export function explained(card, widget) {
+  if (!card?.strip) return card || null
+  const all = Object.values(card.strip).map(c => c?.payload).filter(Boolean)
+  const shown = new Set(figuresOf(widget).map(f => f.id))
+  const measures = all.flatMap(p => (Array.isArray(p.measures) ? p.measures.filter((m, k) => shown.has(p.def?.measures?.[k]?.key)) : []))
+  return all.length ? { payload: { ...all[0], summary: '', measures } } : null
+}
+/** Why a widget has nothing to show, in the server's words (null while it has something, or is still loading). */
+export function emptyOf(card) {
+  const why = p => (typeof p?.empty === 'string' && p.empty ? p.empty : null)
+  if (!card?.strip) return why(card?.payload)
+  const all = Object.values(card.strip).map(c => why(c?.payload))
+  return all.every(Boolean) ? all[0] : null
 }
 
 // What one row of a split is, for the head of a table's first column.
 const ROW_NAMES = Object.freeze({
   setup: 'Setup', symbol: 'Symbol', side: 'Side', month: 'Month', day: 'Day', weekday: 'Weekday', entry_hour_et: 'Time', hold_bucket: 'Held for',
   size_quartile: 'Size', regime: 'Market', r_bucket: 'Result in R', account: 'Account', had_stop: 'Stop', mistake: 'Mistake', emotion: 'Feeling',
-  plan_linked: 'Plan', result: 'Result', origin: 'Came from', mood: 'Mood', had_day_note: 'Day note', routine: 'Routine', strategy: 'Strategy',
+  plan_linked: 'Trading plan', result: 'Result', origin: 'Came from', mood: 'Mood', had_day_note: 'Day note', routine: 'Routine', strategy: 'Strategy',
   underlying: 'Underlying', direction: 'Direction', folder: 'Folder', prior_result: 'After a', day_order: 'Trade', day_load: 'Trades that day',
 })
 export const rowNameOf = def => ROW_NAMES[def?.plan?.split?.by] || null

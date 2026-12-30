@@ -21,6 +21,8 @@ import styles from './MobileCharts.module.css'
  * (and landscape where the browser allows it), pressed again to come back. Here rather than in the range row, whose
  * eight tabs need the row's whole width for 44 px targets; the toolbar stays on screen in full screen, so the way out
  * is where the way in was.
+ *
+ * A chart on a Journal board has no watchlist page of its own: the host passes no `onOpenWatchlist` and the star is gone.
  */
 export const CREATE_INDICATOR_TOOLBAR_LABEL = 'Create indicator'
 
@@ -51,9 +53,11 @@ export default function MobileChartToolbar({ onOpenType, onOpenIndicators, onOpe
           <UIcon name="sparkle" size={19} gold={false} />
         </button>
       )}
-      <button type="button" className={styles.tbBtn} onClick={onOpenWatchlist} aria-label="Watchlist">
-        <UIcon name="star" size={19} gold={false} />
-      </button>
+      {onOpenWatchlist && (
+        <button type="button" className={styles.tbBtn} onClick={onOpenWatchlist} aria-label="Watchlist">
+          <UIcon name="star" size={19} gold={false} />
+        </button>
+      )}
       <button type="button" className={styles.tbBtn} onClick={onOpenMore} aria-label="More tools" aria-haspopup="dialog">
         <UIcon name="more" size={19} gold={false} />
       </button>

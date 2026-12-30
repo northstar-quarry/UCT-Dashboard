@@ -46,7 +46,8 @@ describe('the ask (M7)', () => {
     expect(screen.getByText(NAMES_ASK)).toBeInTheDocument()
     expect(NAMES_ASK).toBe('Add the tickers you watch. This list, your earnings and your daily plan will follow them.')
     expect(screen.getByLabelText('Ticker to add')).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /^Add [A-Z]+$/ }).map((b) => b.textContent)).toEqual(['+ NVDA', '+ SPY', '+ QQQ'])
+    // Each says its ticker; read aloud it is "Add NVDA".
+    expect(screen.getAllByRole('button', { name: /^Add [A-Z]+$/ }).map((b) => b.textContent)).toEqual(['NVDA', 'SPY', 'QQQ'])
     await waitFor(() => expect(S.calls.some((c) => c.url.includes('include_items=1'))).toBe(true))
     expect(screen.queryByText(IMPORT_LABEL)).toBeNull()
     expect(screen.getByRole('status')).toHaveTextContent('')                  // mounted empty

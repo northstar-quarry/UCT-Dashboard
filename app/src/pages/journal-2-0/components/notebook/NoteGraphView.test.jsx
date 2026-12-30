@@ -95,7 +95,7 @@ describe('NoteGraphView', () => {
 
   it('tells a member with no notes what to do instead of showing a blank box', () => {
     render(<NoteGraphView />)
-    expect(screen.getByText(/no notes yet/i)).toBeTruthy()
+    expect(screen.getByText('The graph shows which notes link to each other. Type @ in a note to link another one.')).toBeTruthy()
   })
 
   it('counts unlinked notes, because they are the finding', () => {
@@ -113,13 +113,10 @@ describe('NoteGraphView', () => {
       },
     }
     const { container } = render(<NoteGraphView />)
-    const legend = container.querySelector('[class*="legend"]')
-    expect(legend.textContent).toMatch(/4\s*notes/)
-    expect(legend.textContent).toMatch(/2\s*unlinked/)
     // ⛔ ONE LINK IS "1 link". This asserted /1\s*links/ and so pinned the bug:
-    // production read "1 notes, 0 links", in the legend AND in the canvas
+    // production read "1 notes, 0 links", in the counts AND in the canvas
     // aria-label, which a screen reader says out loud.
-    expect(legend.textContent).toMatch(/1\s*link(?!s)/)
+    expect(container.querySelector('[data-graph-counts]').textContent).toBe('4 notes, 1 link, 2 unlinked')
   })
 
   it('DRAWS unlinked notes -- it never filters the graph down to linked ones', () => {
@@ -152,9 +149,8 @@ describe('NoteGraphView', () => {
       },
     }
     const { container } = render(<NoteGraphView />)
-    const legend = container.querySelector('[class*="legend"]').textContent
-    expect(legend).toMatch(/1\s*note(?!s)/)   // not "1 notes"
-    expect(legend).toMatch(/0\s*links/)       // zero IS plural
+    // not "1 notes"; and zero IS plural
+    expect(container.querySelector('[data-graph-counts]').textContent).toBe('1 note, 0 links, 1 unlinked')
     expect(container.querySelector('canvas').getAttribute('aria-label'))
       .toBe('Note graph: 1 note, 0 links')
   })
@@ -693,16 +689,18 @@ describe('nearestInDirection -- "right" means right', () => {
 })
 
 describe('"Show as list" -- the same graph as a table', () => {
-  const toggle = () => screen.getByRole('button', { name: 'Show as list' })
+  // One button; its words say what a press shows.
+  const toggle = () => screen.getByRole('button', { name: /^Show as (list|graph)$/ })
   const rowTitles = () => screen.getAllByRole('rowheader').map((th) => th.textContent)
 
-  it('is a real toggle button, pressed state and all, and it is remembered', () => {
+  it('is one button that says what it will show, and the choice is remembered', () => {
     swrResult = KEY_GRAPH
     const { container } = render(<NoteGraphView />)
     expect(toggle().tagName).toBe('BUTTON')
-    expect(toggle()).toHaveAttribute('aria-pressed', 'false')
+    expect(toggle()).toHaveTextContent('Show as list')
+    expect(toggle()).not.toHaveAttribute('aria-pressed')          // the words flip, so nothing is "pressed" as well
     fireEvent.click(toggle())
-    expect(toggle()).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle()).toHaveTextContent('Show as graph')
     expect(container.querySelector('canvas')).toBeNull()
     expect(screen.getByRole('table')).toBeInTheDocument()
     expect(window.localStorage.getItem(GRAPH_VIEW_KEY)).toBe('list')
@@ -713,7 +711,7 @@ describe('"Show as list" -- the same graph as a table', () => {
     swrResult = KEY_GRAPH
     render(<NoteGraphView />)
     expect(screen.getByRole('table')).toBeInTheDocument()
-    expect(toggle()).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle()).toHaveTextContent('Show as graph')
   })
 
   it('⛔ a storage that throws means canvas mode -- and the toggle still works', () => {
@@ -762,11 +760,11 @@ describe('"Show as list" -- the same graph as a table', () => {
     expect(onOpenNote).toHaveBeenCalledTimes(3)
   })
 
-  it('keeps the truncation sentence, word for word', () => {
+  it('keeps the truncation sentence, naming how many are drawn', () => {
     window.localStorage.setItem(GRAPH_VIEW_KEY, 'list')
     swrResult = { ...KEY_GRAPH, data: { ...KEY_GRAPH.data, truncated: true } }
     render(<NoteGraphView />)
-    expect(screen.getByText('showing the 3 most recently edited — older notes are not drawn')).toBeInTheDocument()
+    expect(screen.getByText('The 3 most recently edited. Older notes are not drawn.')).toBeInTheDocument()
   })
 
   it('going back to the canvas draws it again (a new canvas is a new layout)', () => {

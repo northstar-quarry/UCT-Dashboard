@@ -52,9 +52,10 @@ function layerZOf(el) {
 export const MODAL_Z = 1000
 
 export function inertBackground(own, sheetZ = MODAL_Z) {
-  if (typeof document === 'undefined' || !document.body) return () => {}
+  const page = own?.ownerDocument || globalThis.document      // the window the sheet is in (ownPage.js)
+  if (!page?.body) return () => {}
   const mine = []
-  for (const el of [...document.body.children]) {
+  for (const el of [...page.body.children]) {
     if (el === own || (own && el.contains(own)) || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue
     if (el.hasAttribute(KEEP_LIVE) && layerZOf(el) > sheetZ) continue   // drawn ABOVE this sheet: kept live
     const n = held.get(el)

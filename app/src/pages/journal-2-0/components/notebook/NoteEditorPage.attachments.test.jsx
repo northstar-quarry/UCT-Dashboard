@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { formatRow, pressFormat } from '../../lib/testing/note.testkit'
 
 // jsdom has no layout engine, so ProseMirror's scrollIntoView-after-insert
 // (fired internally by `.chain().insertContent(...).run()`, the exact
@@ -16,7 +17,7 @@ Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bott
 // (POST /notes/{id}/attachments) and the AttachmentChip TipTap node both
 // existed before this wave -- the editor's paste/drop handlers were
 // image-only, so a member could never reach either. This covers the new
-// toolbar entry point + the file-picker upload path end to end (a real
+// entry point + the file-picker upload path end to end (a real
 // AttachmentChip node lands in the editor), plus the upload-failure toast.
 // Same real-editor-mount convention as NoteEditorPage.waveB.test.jsx.
 
@@ -57,19 +58,18 @@ async function renderEditor(props = {}) {
 }
 
 describe('NoteEditorPage — Wave I live attachment authoring', () => {
-  it('renders a discoverable, accessibly-labeled "Attach a file" toolbar button', async () => {
+  it('"Attach a file" is in the format bar\'s "Aa" menu, and is not a button of its own beside it', async () => {
     await renderEditor()
-    expect(screen.getByRole('button', { name: 'Attach a file' })).toBeInTheDocument()
+    expect(formatRow('Attach a file')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Attach a file' })).toBeNull()
   })
 
-  it('clicking the toolbar button opens the hidden attachment file picker', async () => {
+  it('choosing it opens the hidden attachment file picker', async () => {
     await renderEditor()
     const input = screen.getByLabelText('Upload file attachment')
     const clickSpy = vi.spyOn(input, 'click')
-    // ToolButton fires its action on mousedown (preventing the focus-stealing
-    // default), not click -- same convention as every other toolbar button.
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Attach a file' }))
-    expect(clickSpy).toHaveBeenCalled()
+    pressFormat('Attach a file')
+    expect(clickSpy).toHaveBeenCalledTimes(1)
   })
 
   it('picking a PDF uploads it to /notes/{id}/attachments and inserts a real AttachmentChip node', async () => {
@@ -214,7 +214,7 @@ describe('NoteEditorPage — Wave I live attachment authoring', () => {
     // ⛔ No server detail to show, so the mapper's own sentence stands — and it
     // is a sentence, never a bare status code or a raw exception.
     await waitFor(() => expect(
-      screen.getByText(/Couldn't upload x\.pdf — .*server/i)).toBeInTheDocument())
+      screen.getByText(/Couldn't upload x\.pdf\. .*server/i)).toBeInTheDocument())
   })
 
   // Drop itself isn't exercised here: jsdom's ProseMirror integration needs

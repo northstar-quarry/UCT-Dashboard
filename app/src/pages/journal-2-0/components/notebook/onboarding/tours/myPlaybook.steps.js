@@ -17,7 +17,7 @@ export const COPY = Object.freeze({
     body: 'My Playbook groups your closed trades by setup. A small sample is labelled as one and shows a likely range, not a single number.',
   }),
   'setup-card': Object.freeze({
-    title: 'One card per setup',
+    title: 'One row per setup',
     body: 'Win rate, average R and expectancy for the setup. Select any number to see the exact trades it came from.',
   }),
   notes: Object.freeze({

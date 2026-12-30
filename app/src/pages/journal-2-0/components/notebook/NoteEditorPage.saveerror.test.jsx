@@ -1,15 +1,15 @@
 /**
- * NoteEditorPage — save-error sanitization (P1-1 fix).
+ * NoteEditorPage — a failed save is said in one plain sentence.
  *
- * update()'s thrown Error carries a real backend-authored `detail` when the
- * API supplied one (must be preserved verbatim), or just a bare numeric HTTP
- * status code string when it didn't (e.g. "500") -- which used to render
- * directly as "Save failed: 500" / "Save failed: 404". Neither means
- * anything to a member.
+ * update()'s thrown Error carries the server's `detail` when it sent one, or just a bare numeric HTTP status code string
+ * when it didn't (e.g. "500") -- which used to render directly as "Save failed: 500". Neither helps a member: the
+ * sentence is chosen by what happened (`saveNoticeWords`, `notSavedWords`) and says what to do; the server's own text
+ * is never shown.
  */
 import { render, screen, act, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { CHANGED_ELSEWHERE_MESSAGE, REFUSED_COPY_MESSAGE, saveNoticeWords } from './NoteEditorPage'
 
 const NOTE = {
   id: 'n1', title: 'Original Title', subtitle: '', folderId: null,
@@ -52,85 +52,77 @@ async function triggerAutosave() {
   await act(async () => { vi.advanceTimersByTime(800) })
 }
 
-describe('NoteEditorPage — save-error sanitization (P1-1 fix)', () => {
-  it('a non-retryable 4xx with no real detail (bare status "404") never shows the bare code', async () => {
-    updateMock.mockRejectedValue(httpError('404', 404))
+const notice = () => document.querySelector('[data-save-notice]')
+const NOT_YET = 'Not saved yet. Keep this page open; it tries again by itself.'
+
+describe('NoteEditorPage — a failed save, in plain words (P1-1)', () => {
+  it.each([
+    [404, '404', 'This note is not there any more, so it cannot be saved. Copy your words before you leave.'],
+    [403, 'Forbidden', 'You cannot change this note.'],
+    [413, 'body_json exceeds 2000000 bytes', 'This note is too large to save. Take out a picture or some text.'],
+    [400, 'Title is required', 'This note could not be saved. Change anything in it to try again.'],
+    [422, '[object Object]', 'This note could not be saved. Change anything in it to try again.'],
+  ])('a %i the server will not take says what the member can do, never "%s"', async (status, serverText, words) => {
+    updateMock.mockRejectedValue(httpError(serverText, status))
     await renderEditor()
+    expect(notice()).toBeEmptyDOMElement()   // the region is there, empty, before it has something to say
+    expect(notice()).toHaveAttribute('role', 'status')
     await triggerAutosave()
 
-    expect(await screen.findByText(/Save failed/)).toBeInTheDocument()
-    expect(screen.queryByText(/Save failed: 404$/)).not.toBeInTheDocument()
-    expect(screen.getByText(/This note could not be found/)).toBeInTheDocument()
-  })
-
-  it('a real backend-authored detail (not a bare status code) is preserved verbatim', async () => {
-    updateMock.mockRejectedValue(httpError('Title is required', 400))
-    await renderEditor()
-    await triggerAutosave()
-
-    expect(await screen.findByText('Save failed: Title is required')).toBeInTheDocument()
+    expect(await screen.findByText(words)).toBe(notice())
+    expect(document.body.textContent).not.toContain(serverText)
   })
 
   // ⛔⛔ Wave 10 F7 (Part A, 5d): this whole sentence used to live ONLY in the
   // `title` tooltip attribute, and the VISIBLE text was the single word
-  // "Reconnecting…" -- no explanation of what failed, no reassurance the note
-  // was unchanged. The proof walk's silent-failure sweep forced a PUT
-  // /api/j2/notes/{id} to fail offline and read this SILENT (`is_sentence`
-  // requires 3+ words and 12+ characters; "Reconnecting…" is one word). The
-  // sentence is now the VISIBLE text, same as the 'error' branch always did.
-  it('a retryable 5xx with no detail never shows the bare code, and the sentence is VISIBLE text, not just a tooltip', async () => {
-    updateMock.mockRejectedValue(httpError('500', 500))
+  // "Reconnecting…" -- no explanation of what failed. It is VISIBLE text.
+  it.each([
+    ['a 5xx with no detail', () => httpError('500', 500), '500'],
+    ['a dropped connection (Chrome)', () => new Error('Failed to fetch'), 'Failed to fetch'],
+    ['a dropped connection (Safari)', () => new TypeError('Load failed'), 'Load failed'],
+    ['a fault in the code', () => new TypeError("Cannot read properties of undefined (reading 'bodyJson')"), 'Cannot read properties'],
+  ])('%s is tried again by itself, and the page says so without naming the fault', async (_what, error, raw) => {
+    updateMock.mockRejectedValue(error())
     await renderEditor()
     await triggerAutosave()
 
-    expect(screen.queryByText('Reconnecting…')).not.toBeInTheDocument()
-    // ⛔ Queried by "retrying automatically" rather than "couldn't reach the server":
-    // NoteLinkedTradeChips's own (unrelated, unmocked-fetch) LoadFailed sentence also
-    // contains "Couldn't reach the server" -- only the autosave status carries this.
-    const status = await screen.findByText(/retrying automatically/i)
-    expect(status).toHaveAttribute('role', 'status')
-    expect(status.textContent).not.toBe('Reconnecting…')
-    expect(status.textContent).not.toContain('500')
-    expect(status.textContent).toMatch(/couldn't reach the server/i)
-    expect(status.textContent).toMatch(/retrying automatically/i)
+    expect(await screen.findByText(NOT_YET)).toBe(notice())
+    expect(document.body.textContent).not.toContain(raw)
+    expect(document.body.textContent).not.toContain('Reconnecting…')
   })
 
-  it('a network error (no status at all) never shows "undefined" or a raw status, in the VISIBLE text', async () => {
-    updateMock.mockRejectedValue(new Error('Failed to fetch'))
+  it('the sentence goes once a save lands', async () => {
+    updateMock.mockRejectedValueOnce(httpError('500', 500))
+    updateMock.mockResolvedValue({ ...NOTE, title: 'Changed Title', updatedAt: '2026-01-02T00:00:00Z' })
     await renderEditor()
     await triggerAutosave()
-
-    // "Failed to fetch" is the BROWSER's message, not the server's detail:
-    // since wave 7 fix round 1 (review M-4) friendlySaveError reads it as the
-    // network failure it is, instead of preserving it verbatim. The regression
-    // this guards is still a BARE status code slipping through.
-    const status = await screen.findByText(/retrying automatically/i)
-    expect(status.textContent).not.toMatch(/^\d{3}$/)
-    expect(status.textContent).not.toContain('Failed to fetch')
-    expect(status.textContent).toMatch(/couldn't reach the server/i)
+    await screen.findByText(NOT_YET)
+    await act(async () => { vi.advanceTimersByTime(60000) })
+    expect(updateMock.mock.calls.length).toBeGreaterThan(1)
+    expect(notice()).toBeEmptyDOMElement()
   })
+})
 
-  // Wave 7 whole-branch fix (lane H nit N-3): the network reading is keyed on the
-  // BROWSER'S network words, never on the error's class. A TypeError is also what a
-  // programming fault on the save path throws, and calling that "couldn't reach the
-  // server" sends a member to check a connection that is fine.
-  it('a code fault (a TypeError that is not a network word) is never called the network, nor shown verbatim, in the VISIBLE text', async () => {
-    updateMock.mockRejectedValue(new TypeError("Cannot read properties of undefined (reading 'bodyJson')"))
-    await renderEditor()
-    await triggerAutosave()
-
-    const status = await screen.findByText('Could not save — retrying automatically.')
-    expect(status.textContent).not.toMatch(/couldn't reach the server/i)
-    expect(status.textContent).not.toContain('Cannot read properties')
+describe('the words, by what happened and where the words are kept', () => {
+  it('names where the words are: this device when the browser has promised to keep them, else this browser', () => {
+    expect(saveNoticeWords({ status: 'reconnecting', unsynced: true, persisted: true }))
+      .toBe('Not saved yet. Your words are kept on this device and will be sent again.')
+    expect(saveNoticeWords({ status: 'reconnecting', unsynced: true, persisted: false }))
+      .toBe('Not saved yet. Your words are kept in this browser and will be sent again.')
+    expect(saveNoticeWords({ status: 'reconnecting' })).toBe(NOT_YET)
+    expect(saveNoticeWords({ status: 'error', error: 'You cannot change this note.', unsynced: true }))
+      .toBe('You cannot change this note. Your words are kept in this browser.')
+    expect(saveNoticeWords({ blocked: true, persisted: true }))
+      .toBe('These words are only on this device so far. Change anything in the note to send them again.')
   })
-
-  it('CONTROL — Safari\'s network TypeError ("Load failed") still reads as the network, in the VISIBLE text', async () => {
-    updateMock.mockRejectedValue(new TypeError('Load failed'))
-    await renderEditor()
-    await triggerAutosave()
-
-    const status = await screen.findByText(/retrying automatically/i)
-    expect(status.textContent).toMatch(/couldn't reach the server/i)
-    expect(status.textContent).not.toContain('Load failed')
+  it('two versions of a note are said as what became of the member\'s words', () => {
+    expect(saveNoticeWords({ status: 'conflict' })).toBe(CHANGED_ELSEWHERE_MESSAGE)
+    expect(saveNoticeWords({ status: 'refused' })).toBe(REFUSED_COPY_MESSAGE)
+    for (const words of [CHANGED_ELSEWHERE_MESSAGE, REFUSED_COPY_MESSAGE]) expect(words).toContain('kept as a separate note, marked “(conflicted copy)”.')
+  })
+  it('says nothing while there is nothing to say, or while the top row says it (offline, words kept here)', () => {
+    for (const status of ['saved', 'saving', 'dirty', undefined]) expect(saveNoticeWords({ status })).toBeNull()
+    expect(saveNoticeWords({ status: 'reconnecting', offline: true, unsynced: true })).toBeNull()
+    expect(saveNoticeWords({ status: 'reconnecting', offline: true, unsynced: false })).toBe(NOT_YET)
   })
 })

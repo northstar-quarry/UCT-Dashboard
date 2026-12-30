@@ -60,6 +60,7 @@ from urllib.parse import parse_qs, urlparse
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import notebook_perf_harness as h  # noqa: E402  -- imports no api.* (asserted at the end)
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 # ⛔ docs/runbooks/rig-credential-hygiene.md: a Playwright/HTTP exception embeds the request's
 # own headers, Cookie included. Run 8 of this lane's walk hit exactly the documented incident
 # shape -- an APIRequestContext ECONNRESET's call log carried a live sandbox `uct_session=...`
@@ -604,7 +605,7 @@ def walk_viewport(br, state, base, req, w: Walk, width: int, errors: list, serve
     press(arm.first, touch)
     armed_ui = False
     try:
-        stop_row.get_by_text("Alert armed").first.wait_for(state="visible", timeout=30000)
+        stop_row.get_by_text(doors.ALERT_SET, exact=True).first.wait_for(state="visible", timeout=30000)
         armed_ui = True
     except Exception as e:  # noqa: BLE001
         w.raw[f"{tag}_arm_wait_error"] = scrub(str(e))[:300]
@@ -626,7 +627,7 @@ def walk_viewport(br, state, base, req, w: Walk, width: int, errors: list, serve
     ok5 = False
     try:
         dlg.wait_for(state="visible", timeout=20000)
-        pg.get_by_text("At the note — step forward").first.wait_for(state="visible", timeout=30000)
+        pg.get_by_text("At the note. Step forward.").first.wait_for(state="visible", timeout=30000)
         press(pg.get_by_role("button", name="Step forward one bar"), touch)
         pg.get_by_text(re.compile(r"^1 bar after the note")).first.wait_for(state="visible", timeout=10000)
         ok5 = True
@@ -641,7 +642,7 @@ def walk_viewport(br, state, base, req, w: Walk, width: int, errors: list, serve
     # 6 -- switch the timeframe
     # (2026-12-22) a computer switches it in the chart's own header; the touch tier keeps the toolbar's list
     if touch:
-        frame.get_by_label("Embed timeframe").select_option("W")
+        doors.choose(frame, "Timeframe", "1W")
     else:
         frame.locator('[data-chrome="chart-head"]').get_by_role("button", name="1W", exact=True).click()
     stored, ok6 = wait_stored(req, base, nid, lambda e: (e[0].get("params") or {}).get("tf") == "W")

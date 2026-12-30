@@ -77,14 +77,13 @@ export function calendarWidgetStyleVars(s) {
     vars['--cal-fs'] = `${CALENDAR_TEXT_SIZES[s.textSize] || CALENDAR_TEXT_SIZES.m}px`
   }
 
-  // Canvas-aware bold gold for section headers + high-impact accents: dark gold on a
-  // light canvas, bright on a dark one (the chart's 1D-pill gold per theme). Emitted
-  // ALWAYS so the default themes get it too.
-  const solidBg = s.bgMode === 'gradient' ? (s.bgGradient?.top || s.bg) : s.bg
-  const bgRgb = parseColor(solidBg)
-  if (bgRgb) vars['--cal-gold-strong'] = luminance(bgRgb) > 0.5 ? '#7a5c16' : '#c9a84c'
-
   if (isCustomCanvas(s)) {
+    const solidBg = s.bgMode === 'gradient' ? (s.bgGradient?.top || s.bg) : s.bg
+    // Bold gold for section headers + high-impact accents, readable on the canvas chosen here. Without one the widget
+    // stands on the theme's own ground, and the stylesheet's fallback is the theme's own gold (a light theme such as
+    // Sand had the pale gold of a dark canvas on its light ground).
+    const bgRgb = parseColor(solidBg)
+    if (bgRgb) vars['--cal-gold-strong'] = luminance(bgRgb) > 0.5 ? '#7a5c16' : '#c9a84c'
     vars['--cal-bg'] = s.bgMode === 'gradient'
       ? `linear-gradient(to bottom, ${s.bgGradient.top} 0%, ${s.bgGradient.bottom} 100%)`
       : s.bg

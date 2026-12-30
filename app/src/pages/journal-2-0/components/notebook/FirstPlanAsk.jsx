@@ -1,58 +1,52 @@
-// Audit 2026-11-05, S17 (M7), moved out of SetupsBoard.jsx for S15: the empty setups board's ask -- "Draw your first
-// plan" -- shared by the board and the Today home's "Setups near entry" card. Small on purpose: the board's charts
-// stay in the board's chunk. Nothing is written from here.
-// Simplify pass 2 (B3): on the Daily brief it is COMPACT -- one line and the field; the card's own heading is its
-// heading. The how-to list and the suggestions stay on the board (the Chart plan walkthrough teaches the steps).
+// Audit 2026-11-05, S17 (M7), moved out of SetupsBoard.jsx for S15: the empty setups board's ask for the first plan,
+// shared by the board and the Today home's "Setups near entry" card. Small on purpose: the board's charts stay in the
+// board's chunk, and the plan maker loads on the press.
 import { useId, useState } from 'react'
-import { Link, Navigate } from 'react-router-dom'
-import styles from './SetupsBoard.module.css'
+import { useNavigate } from 'react-router-dom'
+import { notePath } from '../../../../hooks/useNoteBacklinks'
+import styles from './EmptyNamesAsk.module.css'
 
-/** S17 (audit 2026-11-05, M7): the empty board ASKS -- "Draw your first plan", a short how-to (there is no demo
- *  video asset, so the steps stand in for it), a ticker to plan, and three suggestions. Each goes to that ticker's
- *  research page, whose "Plan this trade" opens a plan with its chart. Nothing is written from here. */
+/** One line and one field. "Plan it" opens a plan note for the ticker with its chart on it; where that is not switched
+ *  on, the ticker's research page. Nothing is written before the press. */
 export const FIRST_PLAN = Object.freeze({
-  title: 'Draw your first plan',
-  steps: ['Open a ticker and press Plan this trade.', 'Draw entry, stop and target on its chart.',
-    'Your plan shows up here, closest to its entry first.'],
-  /** B3: the compact ask's one line (the Daily brief). */
-  line: 'Type a ticker to draw your first plan; it shows here, closest to its entry first.',
+  line: 'Type a ticker, draw its entry and stop on the chart, and the plan shows here.',
+  notATicker: 'That is not a ticker. Try one like NVDA.',
+  failed: "Couldn't start that plan. Nothing was saved, so try again.",
 })
-const FIRST_PLAN_SUGGESTIONS = ['NVDA', 'SPY', 'QQQ']
-const researchPath = (sym) => `/journal/notebook/research/${encodeURIComponent(sym)}`
 
-export default function FirstPlanAsk({ compact = false }) {
+export default function FirstPlanAsk() {
+  const navigate = useNavigate()
   const [value, setValue] = useState('')
-  const [go, setGo] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
   const inputId = `${useId()}-first-plan-ticker`
-  if (go) return <Navigate to={researchPath(go)} />
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault()
+    if (busy) return
     const sym = value.trim().toUpperCase().replace(/^\$/, '')
-    if (/^[A-Z][A-Z0-9.-]{0,9}$/.test(sym)) setGo(sym)
+    if (!/^[A-Z][A-Z0-9.-]{0,9}$/.test(sym)) { setProblem(FIRST_PLAN.notATicker); return }
+    setBusy(true)
+    setProblem('')
+    try {
+      const { createTradeCanvasNote, tradeCanvasEnabled } = await import('../../lib/tradeCanvasCreate')
+      if (!tradeCanvasEnabled()) navigate(`/journal/notebook/research/${encodeURIComponent(sym)}`)
+      else navigate(notePath((await createTradeCanvasNote({ ticker: sym })).id))
+    } catch (err) {
+      console.error('[setups] create trade plan failed', err)
+      setProblem(FIRST_PLAN.failed)
+      setBusy(false)
+    }
   }
   return (
-    <div className={styles.firstPlan} data-first-plan={compact ? 'compact' : ''}>
-      {compact ? <p className={styles.firstPlanLine}>{FIRST_PLAN.line}</p> : (
-        <>
-          <p className={styles.firstPlanTitle}>{FIRST_PLAN.title}</p>
-          <ol className={styles.firstPlanSteps}>
-            {FIRST_PLAN.steps.map((t) => <li key={t}>{t}</li>)}
-          </ol>
-        </>
-      )}
-      <form className={styles.firstPlanForm} onSubmit={submit}>
+    <div className={styles.ask} data-first-plan="">
+      <p className={styles.line}>{FIRST_PLAN.line}</p>
+      <form className={styles.form} onSubmit={submit} noValidate>
         <label className="sr-only" htmlFor={inputId}>Ticker to plan</label>
-        <input id={inputId} className={styles.firstPlanInput} value={value} placeholder="Ticker to plan"
-          autoComplete="off" spellCheck={false} onChange={(e) => setValue(e.target.value)} />
-        <button type="submit" className={styles.action} disabled={!value.trim()}>Plan it</button>
+        <input id={inputId} className={styles.input} value={value} placeholder="Ticker"
+          autoComplete="off" autoCapitalize="characters" spellCheck={false} onChange={(e) => { setValue(e.target.value); setProblem('') }} />
+        <button type="submit" className={styles.chip} disabled={!value.trim() || busy}>{busy ? 'Opening…' : 'Plan it'}</button>
       </form>
-      {!compact && (
-        <div className={styles.firstPlanForm} role="group" aria-label="Suggestions">
-          {FIRST_PLAN_SUGGESTIONS.map((sym) => (
-            <Link key={sym} className={styles.action} to={researchPath(sym)} aria-label={`Plan ${sym}`}>{`+ ${sym}`}</Link>
-          ))}
-        </div>
-      )}
+      {problem && <p className={styles.problem} role="alert">{problem}</p>}
     </div>
   )
 }

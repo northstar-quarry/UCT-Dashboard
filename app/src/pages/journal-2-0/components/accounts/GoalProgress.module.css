@@ -1,264 +1,37 @@
-.section {
-  padding: 16px 18px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+/* The goals of an account: rows (GoalRow.module.css), and the small form that sets or changes one. */
+.goals { container-type: inline-size; }
+/* the account a group of goals belongs to, with All accounts */
+.of { margin: 0; color: var(--set-dim); font-size: 11.5px; font-weight: 600; line-height: 18px; }
+.none { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.none > p { flex: 1 1 220px; }
+
+.editing { grid-column: 1 / -1; padding: 6px 0; }
+.form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.form > :first-child { margin-right: 4px; }
+.goals > .form { margin-top: 10px; }
+.money { position: relative; flex: 0 1 132px; }
+.money::before { content: '$'; position: absolute; top: 50%; left: 10px; color: var(--set-dim); transform: translateY(-50%); }
+.money > input {
+  box-sizing: border-box; width: 100%; height: 30px; padding: 0 10px 0 21px; border: 1px solid var(--field-edge); border-radius: 7px; background: var(--set-well);
+  color: var(--set-bright); font: 400 13px var(--font-sans, inherit); font-variant-numeric: tabular-nums;
 }
+.money > input::placeholder { color: var(--set-dim); }
+.money > input:focus-visible { outline-offset: -1px; }
+.save.save { background: var(--set-soft-top); color: var(--set-bright); font-weight: 600; }
+.save.save:hover:not(:disabled) { background: var(--set-soft-top-hi); }
+.remove.remove { margin-left: auto; background: none; color: var(--set-bad); }
+.remove.remove:hover:not(:disabled) { background: none; color: var(--set-bad); text-decoration: underline; text-underline-offset: 3px; }
+.said { margin-top: 6px; }
+.add { margin-top: 10px; }
 
-.header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.edit { display: grid; place-items: center; width: 26px; height: 26px; margin: 0 -6px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--set-dim); cursor: pointer; }
+.edit:hover { background: var(--set-soft); color: var(--set-bright); }
+@media (hover: hover) {
+  li:not(:hover, :focus-within) > span > .edit { visibility: hidden; }
 }
-
-.dot {
-  font-size: 14px;
-}
-
-.title {
-  margin: 0;
-  font-size: 14.5px;
-  font-weight: 650;
-  color: var(--text-bright);
-}
-
-.acct {
-  font-size: 11px;
-  color: var(--text);
-  margin-left: auto;
-}
-
-/* First-run nudge — subtle, dashed, clickable (opens the daily target editor). */
-.nudge {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 12px;
-  background: var(--bg);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-lg);
-  color: var(--text-muted);
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.nudge:hover {
-  border-color: var(--border-accent);
-  color: var(--text-bright);
-}
-
-.nudgeText {
-  flex: 1;
-}
-
-.nudgeCta {
-  font-weight: 700;
-  color: var(--text-bright);
-  white-space: nowrap;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.cardHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.pctLabel {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-bright);
-  font-variant-numeric: tabular-nums;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.editBtn {
-  width: 18px;
-  height: 18px;
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 11px;
-  cursor: pointer;
-  padding: 0;
-  border-radius: 3px;
-}
-
-.editBtn:hover {
-  color: var(--text-bright);
-}
-
-.editCtrls {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.dollarSign {
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.editInput {
-  width: 70px;
-  padding: 2px 6px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-sm);
-  color: var(--text-bright);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  outline: none;
-}
-
-.bar {
-  height: 4px;
-  background: var(--bg-elevated);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.barFill {
-  height: 100%;
-  border-radius: 2px;
-  transition: width 250ms ease-out;
-}
-
-.fillPos { background: var(--gain); }
-.fillNeg { background: var(--loss); }
-
-.cardFoot {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.pnl {
-  font-weight: 700;
-}
-
-.pos { color: var(--gain); }
-.neg { color: var(--loss); }
-
-.target {
-  color: var(--text-muted);
-}
-
-.defaultTag {
-  font-size: 9px;
-  color: var(--text-muted);
-  font-style: italic;
-}
-
 @media (max-width: 1024px) {
-  .grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 640px) {
-  .grid {
-    grid-template-columns: 1fr;
-  }
-  .acct { font-size: 10px; }
-}
-
-/* Touch: the edit-target affordance is the only way to change a goal — give it
- * a real tap target; bump the inline input above the iOS zoom threshold. */
-@media (hover: none) {
-  .editBtn { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
-  .editInput { font-size: 16px; min-height: var(--tap-min, 44px); }
-}
-
-/* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): headings and figures are bright
-   text, never gold; a card is a slightly lighter tile, never an outlined box; hover is bright, never gold. The page
-   itself is unchanged. ── */
-:global([data-jboard-part]) .section {
-  border: 0;
-  padding: 0;
-  background: transparent;
-}
-:global([data-jboard-part]) .card,
-:global([data-jboard-part]) .nudge {
-  border-color: transparent;
-  background: rgba(248, 247, 243, 0.035);
-}
-:global([data-jboard-part]) .nudge:hover {
-  border-color: transparent;
-  background: rgba(248, 247, 243, 0.06);
-}
-:global([data-jboard-part]) .nudgeCta,
-:global([data-jboard-part]) .editBtn:hover {
-  color: #f8f7f3;
-}
-:global([data-jboard-part]) .editInput {
-  border-color: #383b41;
-  background: #0f1012;
-}
-:global([data-jboard-part]) .bar {
-  background: rgba(248, 247, 243, 0.06);
-}
-
-/* The widget's frame already says "Goals", and the bar names the account: the section's own heading is not drawn. */
-:global([data-jboard-part]) .header .dot,
-:global([data-jboard-part]) .header .title {
-  display: none;
-}
-:global([data-jboard-part]) .header {
-  display: none;
-}
-/* The card may be a third of the board: as many goals across as fit, never four squeezed over each other. */
-:global([data-jboard-part]) .section {
-  gap: 8px;
-}
-:global([data-jboard-part]) .grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-@container (min-width: 860px) {
-  :global([data-jboard-part]) .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-@container (max-width: 300px) {
-  :global([data-jboard-part]) .grid { grid-template-columns: minmax(0, 1fr); }
-}
-:global([data-jboard-part]) .card {
-  padding: 8px 10px;
-}
-:global([data-jboard-part]) .cardFoot {
-  flex-wrap: wrap;
+  .money > input { height: var(--tap-min); }
+  .edit { width: var(--tap-min); height: var(--tap-min); margin: 0 -14px; }
+  /* where the bar stands under the words, the height of the button must not push it away */
+  @container (max-width: 460px) { .edit { margin: -10px -14px; } }
 }

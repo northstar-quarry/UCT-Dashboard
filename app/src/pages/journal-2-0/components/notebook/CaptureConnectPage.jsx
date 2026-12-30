@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import UIcon from '../../../../components/ui/UIcon'
+import plainReason from '../../lib/plainReason'
+import f from '../formParts.module.css'
 import styles from './CaptureConnectPage.module.css'
 
 /**
@@ -81,14 +83,14 @@ export default function CaptureConnectPage() {
         body: JSON.stringify({ redirectUri }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.detail || `Could not connect (${res.status})`)
+      if (!res.ok) throw new Error(body.detail)
       setDone(true)
       // Fragment, never query. `replace` so the code is not left in history.
       const frag = new URLSearchParams({ code: body.code })
       if (state) frag.set('state', state)
       window.location.replace(`${redirectUri}#${frag.toString()}`)
     } catch (e) {
-      setError(e.message || 'Could not connect')
+      setError(plainReason(e, "Couldn't connect. Try again."))
       setBusy(false)
     }
   }, [redirectUri, state])
@@ -97,13 +99,8 @@ export default function CaptureConnectPage() {
     return (
       <div className={styles.page}>
         <div className={styles.card}>
-          <h1 className={styles.title}>
-            <UIcon name="warning" size={20} /> That connection request is not valid
-          </h1>
-          <p className={styles.body}>
-            This page connects the UCT Browser Capture extension. Open it from the
-            extension itself rather than from a link.
-          </p>
+          <h1>This connection request does not work</h1>
+          <p>Browser Capture is connected from the extension itself, not from a link. Open the extension and choose Connect there.</p>
         </div>
       </div>
     )
@@ -114,16 +111,10 @@ export default function CaptureConnectPage() {
     return (
       <div className={styles.page}>
         <div className={styles.card}>
-          <h1 className={styles.title}>
-            <UIcon name="shield" size={20} /> Sign in to connect
-          </h1>
-          <p className={styles.body}>
-            Sign in to UCT and you will come straight back here to finish
-            connecting Browser Capture.
-          </p>
+          <h1>Sign in to connect</h1>
+          <p>You come straight back here to finish connecting Browser Capture.</p>
           <div className={styles.actions}>
-            <a className={styles.primary} href={`/login?next=${encodeURIComponent(next)}`}
-               data-testid="capture-connect-signin">Sign in</a>
+            <a className={f.main} href={`/login?next=${encodeURIComponent(next)}`} data-testid="capture-connect-signin">Sign in</a>
           </div>
         </div>
       </div>
@@ -133,45 +124,23 @@ export default function CaptureConnectPage() {
   return (
     <div className={styles.page}>
       <div className={styles.card}>
-        <h1 className={styles.title}>
-          <UIcon name="shield" size={20} /> Connect UCT Browser Capture
-        </h1>
-        <p className={styles.body}>
-          The extension will be able to save research into your Notebook from any
-          page you are reading. It never receives your UCT sign-in.
-        </p>
+        <h1>Connect UCT Browser Capture</h1>
+        <p>The extension saves what you read on other pages to your Notebook. It never receives your UCT sign-in.</p>
 
-        <div className={styles.grants}>
-          <h2 className={styles.grantHead}>It will be able to</h2>
-          <ul className={styles.list}>
-            {GRANTS.map((g) => (
-              <li key={g}><UIcon name="check" size={14} /> {g}</li>
-            ))}
-          </ul>
-          <h2 className={styles.grantHead}>It will not be able to</h2>
-          <ul className={`${styles.list} ${styles.listNo}`}>
-            {NOT_GRANTED.map((g) => (
-              <li key={g}><UIcon name="noEntry" size={14} /> {g}</li>
-            ))}
-          </ul>
-        </div>
+        <h2>It will be able to</h2>
+        <ul>{GRANTS.map((g) => <li key={g}><UIcon name="check" size={16} gold={false} />{g}</li>)}</ul>
+        <h2>It will not be able to</h2>
+        <ul>{NOT_GRANTED.map((g) => <li key={g}><UIcon name="x" size={16} gold={false} />{g}</li>)}</ul>
 
-        <p className={styles.fine}>
-          The connection expires after 30 days, and you can disconnect it at any
-          time in Settings.
-        </p>
+        <p className={styles.fine}>The connection ends after 30 days. You can disconnect it at any time in Settings.</p>
 
         {error && <p className={styles.error} role="alert">{error}</p>}
 
         <div className={styles.actions}>
-          <button type="button" className={styles.primary} onClick={connect}
-                  disabled={busy || done || signedIn === null}
+          <button type="button" className={f.plain} disabled={busy || done} onClick={() => window.close()}>Cancel</button>
+          <button type="button" className={f.main} onClick={connect} disabled={busy || done || signedIn === null}
                   data-testid="capture-connect-approve">
             {done ? 'Connected' : busy ? 'Connecting…' : 'Connect'}
-          </button>
-          <button type="button" className={styles.secondary} disabled={busy || done}
-                  onClick={() => window.close()}>
-            Cancel
           </button>
         </div>
       </div>

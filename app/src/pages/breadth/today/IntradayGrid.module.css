@@ -314,6 +314,23 @@
   .head > .actions { height: var(--tap-min); margin-right: -10px; }
 }
 
+/* Phone UX audit #15 (2026-12-29): the name shared ONE line with the value, the change, the info dot and the universe
+   chip, and on a 390 px card it was cut to "% above 50-d…" (three cards in a row read alike). On a phone the name has
+   the first line to itself and the reading row sits under it: value and change on the left, the info dot and the
+   universe chip at the right end (clear of the name's 44 px hit area above them).
+   · Layout only, same elements, same reading order. The line break is a zero-height, full-width flex item (::after)
+     ordered between the name and the rest, so the markup does not change and tablet and desktop are as they were.
+   · The card grows by the line it gained (260 -> 278 px), so the chart keeps its height. */
+@media (max-width: 640px) {
+  .titleRow { flex-wrap: wrap; row-gap: 2px; }
+  .titleRow::after { content: ''; order: 1; flex: 0 0 100%; height: 0; }
+  .titleRow > * { order: 2; }
+  .titleRow > .customTitle, .titleRow > .quietBtn { order: 0; }
+  .titleRow > .quietBtn { max-width: 100%; }
+  .titleRow > .reading { margin-left: 0; margin-right: auto; padding-left: 0; border-left: 0; }
+  .grid { grid-auto-rows: 278px; }
+}
+
 /* QA pass 1 (2026-12-20, app emulation): on touch the panel header's metric title and universe chip were 20 px tall
    finger targets (iPhone /breadth: 119x20, 51x20). Each hit area grows to the 44 px floor vertically with a
    pseudo-element; nothing drawn moves, and the hit areas do not widen into their neighbours. */

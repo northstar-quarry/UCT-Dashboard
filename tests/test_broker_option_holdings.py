@@ -7,8 +7,8 @@ mini option, disagreeing with `balances._opt_contract_multiplier` by 10×
 trading product: it is off by 10,000% and every internal consistency check
 still passes.
 
-The member-visible number these tests pin is the one rendered by
-`OptionStrategiesSection.jsx`:
+The member-visible number these tests pin is the one the open book shows
+(`app/src/pages/journal-2-0/lib/openBook.js`):
 
     open P&L = brokerCurrentValue - netEntry
 

@@ -145,7 +145,7 @@ describe('NotebookTab — board view wiring', () => {
     renderTab()
     fireEvent.click(boardBtn())
     await screen.findByTestId('note-board')
-    expect(offersSaveView()).toBe(true)
+    expect(await offersSaveView()).toBe(true)
 
     // ⛔ A board without what it groups by is not the view the member saved.
     // The view REPORTS its resolved grouping up; the tab puts it in the spec.
@@ -154,7 +154,7 @@ describe('NotebookTab — board view wiring', () => {
 
     // And the spec that actually goes to the server carries it.
     boardProps.onGroupByChange('builtin:thesis_status')
-    pressSaveView()
+    await pressSaveView()
     // ⛔ The dialog's confirm button carries the SAME name as the toolbar button
     // that opened it, so a name query matches two. Name the field and press
     // Enter -- which is also a real member path the component supports.

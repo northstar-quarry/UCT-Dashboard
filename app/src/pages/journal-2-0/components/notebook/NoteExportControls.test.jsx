@@ -7,14 +7,14 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { useState } from 'react'
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import NoteExportControls, {
-  EXPORT_UNAVAILABLE, EXPORT_WAITING, UNSENT_BEFORE_EXPORT, exportMenuLoader, exportMenuModule,
+  EXPORT_UNAVAILABLE, EXPORT_WAITING, FILE_FAILED, PICTURE_FAILED, UNSENT_BEFORE_EXPORT, exportMenuLoader, exportMenuModule,
 } from './NoteExportControls'
 import { pageReload } from '../../lib/heldModule'
 import { exportNoteAsPng } from '../../lib/exportNote'
 import { EXPORT_FORMATS } from './export/exportFormats'
 import { featureCalls, telemetryBodies } from '../../lib/testing/telemetryFetch'
 import { printNote } from '../../lib/exportNote'
-import NoteMoreMenu from './NoteMoreMenu'
+import NoteMoreMenu, { MORE_NOTE_ACTIONS } from './NoteMoreMenu'
 import { NOTEBOOK_DOORS, openNotebookDoor } from '../../lib/notebookDoors'
 import { expectSecondView } from '../../lib/testing/menuSecondView.testkit'
 
@@ -64,7 +64,7 @@ beforeAll(async () => { await exportMenuModule.warm() })
 
 const trigger = () => screen.getByRole('button', { name: /^export/i })
 // Notebook simplify, Task 4: PNG and Print are the Export menu's first two items, above the four formats.
-const SCREEN_ITEMS = ['PNG', 'Print']
+const SCREEN_ITEMS = ['Picture (PNG)', 'Print or PDF']
 const pressItem = (name) => {
   if (!screen.queryByRole('menu')) fireEvent.click(trigger())
   fireEvent.click(screen.getByRole('menuitem', { name }))
@@ -73,7 +73,7 @@ const pressItem = (name) => {
 describe('the Export menu button', () => {
   it('is a closed menu button, with PNG and Print inside it rather than beside it', () => {
     render(<Host />)
-    expect(screen.queryByRole('button', { name: 'PNG' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Picture (PNG)' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Print' })).toBeNull()
     expect(trigger()).toHaveAttribute('aria-haspopup', 'menu')
     expect(trigger()).toHaveAttribute('aria-expanded', 'false')
@@ -82,7 +82,7 @@ describe('the Export menu button', () => {
     expect(screen.queryByRole('button', { name: 'Markdown' })).toBeNull()
   })
 
-  it('opens onto PNG, Print and four formats, each named by its label and described by what it keeps', () => {
+  it('opens onto a picture, print and four formats, each named by its label and described by what it gives', () => {
     render(<Host />)
     fireEvent.click(trigger())
     expect(trigger()).toHaveAttribute('aria-expanded', 'true')
@@ -91,14 +91,16 @@ describe('the Export menu button', () => {
     const items = screen.getAllByRole('menuitem')
     expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(
       [...SCREEN_ITEMS, 'Markdown', 'Web page (HTML)', 'JSON', 'Word (.docx)'])
-    // The description a screen reader announces is the rendered "keeps" sentence.
-    for (const [i, f] of EXPORT_FORMATS.entries()) {
-      const describedBy = document.getElementById(items[SCREEN_ITEMS.length + i].getAttribute('aria-describedby'))
-      expect(describedBy.textContent).toBe(f.keeps)
-    }
-    for (const item of items.slice(0, SCREEN_ITEMS.length)) {
-      expect(document.getElementById(item.getAttribute('aria-describedby')).textContent).not.toBe('')
-    }
+    // The description a screen reader announces is the short line under the name, in the member's words.
+    expect(items.map((i) => document.getElementById(i.getAttribute('aria-describedby')).textContent)).toEqual([
+      'The whole note as one image, charts included',
+      'On paper, or saved as a PDF from the print window',
+      'Plain text, for Obsidian and similar apps',
+      'Opens in any browser, also offline',
+      'A complete copy, to bring back into UCT later',
+      'For Word and Google Docs',
+    ])
+    expect(EXPORT_FORMATS).toHaveLength(4)
     // Focus lands on the first item.
     expect(document.activeElement).toBe(items[0])
   })
@@ -177,12 +179,12 @@ describe('the Export menu button', () => {
 
 describe('each format downloads through the format route', () => {
   for (const f of EXPORT_FORMATS) {
-    it(`${f.menuLabel} fetches format=${f.id} and says "downloaded"`, async () => {
+    it(`${f.menuLabel} fetches format=${f.id} and says "File saved."`, async () => {
       global.fetch.mockResolvedValue(fileResponse(`attachment; filename="Plan.${f.id}"`))
       render(<Host />)
       fireEvent.click(trigger())
       fireEvent.click(screen.getByRole('menuitem', { name: f.menuLabel }))
-      await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('downloaded'))
+      await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('File saved.'))
       expect(featureCalls(global.fetch).map((c) => c[0])).toEqual([`/api/j2/export/notes/n1?format=${f.id}`])
       expect(featureCalls(global.fetch)[0][1]).toEqual({ credentials: 'include' })
       expect(clicked).toEqual([{ href: 'blob:mock', download: `Plan.${f.id}` }])
@@ -204,48 +206,53 @@ describe('each format downloads through the format route', () => {
     expect(clicked[0].download).toBe('Plan — NVDA-20260926.md')
   })
 
-  it('says "preparing…" while the file is built', async () => {
+  it('says "Making the file…" while the file is built', async () => {
     let release
     global.fetch.mockReturnValue(new Promise((r) => { release = r }))
     render(<Host />)
     fireEvent.click(trigger())
     fireEvent.click(screen.getByRole('menuitem', { name: 'JSON' }))
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('preparing…'))
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('Making the file…'))
     // ONE busy guard for all doors: the trigger is disabled mid-export, so PNG and Print (inside it) wait too.
     expect(trigger()).toBeDisabled()
     expect(screen.queryByRole('menu')).toBeNull()
     await act(async () => { release(fileResponse('attachment; filename="Plan.json"')) })
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('downloaded'))
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('File saved.'))
     expect(trigger()).not.toBeDisabled()
     expect(featureCalls(global.fetch)).toHaveLength(1)
   })
 
-  it("shows the server's own sentence when it refuses", async () => {
-    global.fetch.mockResolvedValue({
-      ok: false,
-      status: 422,
-      headers: { get: () => null },
-      json: async () => ({ detail: "That export format isn't available. Choose Markdown, Web page (HTML), JSON or Word." }),
+  // The server's own text is not for a member to read: the answer's status picks the sentence.
+  for (const [status, said] of [
+    [422, FILE_FAILED],
+    [404, 'This note is not there any more, so no file was made.'],
+    [429, 'Too many files at once. Wait a minute, then try again.'],
+  ]) {
+    it(`a ${status} is said in plain words, never in the server's`, async () => {
+      global.fetch.mockResolvedValue({
+        ok: false, status, headers: { get: () => null }, json: async () => ({ detail: 'SERVER WORDS' }),
+      })
+      render(<Host />)
+      fireEvent.click(trigger())
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Word (.docx)' }))
+      await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe(said))
+      expect(document.body.textContent).not.toMatch(/SERVER WORDS|\d{3}/)
+      expect(clicked).toEqual([])
     })
-    render(<Host />)
-    fireEvent.click(trigger())
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Word (.docx)' }))
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent)
-      .toBe("That export format isn't available. Choose Markdown, Web page (HTML), JSON or Word."))
-    expect(clicked).toEqual([])
-  })
+  }
 
-  it('says "export failed" when the response carries no sentence, or the network drops', async () => {
+  it('says the file could not be made when the answer is a 500 page, or the network drops', async () => {
     global.fetch.mockResolvedValueOnce({ ok: false, status: 500, headers: { get: () => null }, json: async () => { throw new Error('html') } })
     render(<Host />)
     fireEvent.click(trigger())
     fireEvent.click(screen.getByRole('menuitem', { name: 'Web page (HTML)' }))
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('export failed'))
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe(FILE_FAILED))
     global.fetch.mockRejectedValueOnce(new TypeError('offline'))
     fireEvent.click(trigger())
     fireEvent.click(screen.getByRole('menuitem', { name: 'JSON' }))
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('export failed'))
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe(FILE_FAILED))
+    expect(FILE_FAILED).toBe('The file could not be made. Try again.')
     expect(clicked).toEqual([])
   })
 })
@@ -265,7 +272,7 @@ describe("the editor's pending edits are sent before the file is built (M-9)", (
     render(<Host onBeforeExport={onBeforeExport} />)
     fireEvent.click(trigger())
     fireEvent.click(screen.getByRole('menuitem', { name: 'JSON' }))
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('downloaded'))
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('File saved.'))
     expect(order).toEqual(['send pending edits', 'fetch the file'])
   })
 
@@ -276,7 +283,7 @@ describe("the editor's pending edits are sent before the file is built (M-9)", (
     fireEvent.click(screen.getByRole('menuitem', { name: 'Word (.docx)' }))
     await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe(UNSENT_BEFORE_EXPORT))
     expect(UNSENT_BEFORE_EXPORT).toBe(
-      "Your latest edits haven't reached the server yet, so the file would miss them. Nothing was downloaded — try again in a moment.")
+      'Your last words are still being saved, so the file would miss them. Nothing was made. Try again in a moment.')
     expect(global.fetch).not.toHaveBeenCalled()
     expect(clicked).toEqual([])
     expect(trigger()).not.toBeDisabled()
@@ -285,8 +292,8 @@ describe("the editor's pending edits are sent before the file is built (M-9)", (
   it('PNG reads the note on screen, so it asks nothing first', async () => {
     const onBeforeExport = vi.fn(async () => false)
     render(<Host onBeforeExport={onBeforeExport} />)
-    pressItem('PNG')
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('PNG saved'))
+    pressItem('Picture (PNG)')
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('Picture saved.'))
     expect(onBeforeExport).not.toHaveBeenCalled()
   })
 })
@@ -299,19 +306,20 @@ describe('a refused PNG shows its OWN reason, not the generic failure message', 
   it('renders the reason exportNoteAsPng returns, verbatim', async () => {
     exportNoteAsPng.mockResolvedValueOnce({
       ok: false,
-      reason: 'This note is too long for one PNG image. Try Print or the Export menu instead.',
+      reason: 'This note is too long for one picture, so nothing was saved.',
     })
     render(<Host />)
-    pressItem('PNG')
+    pressItem('Picture (PNG)')
     await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent)
-      .toBe('This note is too long for one PNG image. Try Print or the Export menu instead.'))
+      .toBe('This note is too long for one picture, so nothing was saved.'))
   })
 
-  it('falls back to "export failed" when the guard gives no reason', async () => {
+  it('says the picture could not be made when the guard gives no reason', async () => {
     exportNoteAsPng.mockResolvedValueOnce({ ok: false })
     render(<Host />)
-    pressItem('PNG')
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('export failed'))
+    pressItem('Picture (PNG)')
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe(PICTURE_FAILED))
+    expect(PICTURE_FAILED).toBe('The picture could not be made. Try again.')
   })
 })
 
@@ -338,7 +346,7 @@ describe('focus comes back to the button that made the file (M-1)', () => {
     dropFocusToBody()                                            // the browser's focus fix-up
     expect(document.activeElement).toBe(document.body)
     await act(async () => { release(fileResponse('attachment; filename="Plan.json"')) })
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('downloaded'))
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('File saved.'))
     expect(document.activeElement).toBe(trigger())
   })
 
@@ -348,12 +356,12 @@ describe('focus comes back to the button that made the file (M-1)', () => {
     let release
     exportNoteAsPng.mockImplementationOnce(() => new Promise((r) => { release = r }))
     render(<Host />)
-    pressItem('PNG')
+    pressItem('Picture (PNG)')
     await waitFor(() => expect(trigger()).toBeDisabled())
     dropFocusToBody()
     expect(document.activeElement).toBe(document.body)
     await act(async () => { release({ ok: true }) })
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('PNG saved'))
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('Picture saved.'))
     expect(document.activeElement).toBe(trigger())
   })
 
@@ -367,7 +375,7 @@ describe('focus comes back to the button that made the file (M-1)', () => {
     const elsewhere = screen.getByRole('button', { name: 'elsewhere in the note' })
     elsewhere.focus()
     await act(async () => { release(fileResponse('attachment; filename="Plan.md"')) })
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('downloaded'))
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('File saved.'))
     expect(document.activeElement).toBe(elsewhere)
   })
 })
@@ -379,7 +387,7 @@ describe('export_used — the door says a note left as a file, and nothing about
     render(<Host noteId="secret-note-id" />)
     fireEvent.click(trigger())
     fireEvent.click(screen.getByRole('menuitem', { name: 'Word (.docx)' }))
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('downloaded'))
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('File saved.'))
     expect(telemetryBodies(global.fetch)).toEqual([
       { event: 'export_used', props: { format: 'docx', scope: 'note', count: 1 } },
     ])
@@ -388,16 +396,16 @@ describe('export_used — the door says a note left as a file, and nothing about
 
   it('PNG and Print count too; a refused export sends nothing', async () => {
     render(<Host />)
-    pressItem('PNG')
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('PNG saved'))
-    pressItem('Print')
+    pressItem('Picture (PNG)')
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('Picture saved.'))
+    pressItem('Print or PDF')
     // Tier 1a bytes: the print module is fetched on the press, so the call lands a tick later.
     await waitFor(() => expect(printNote).toHaveBeenCalled())
     await waitFor(() => expect(telemetryBodies(global.fetch).map((b) => b.props.format)).toEqual(['png', 'print']))
     global.fetch.mockResolvedValueOnce({ ok: false, status: 500, headers: { get: () => null }, json: async () => ({}) })
     fireEvent.click(trigger())
     fireEvent.click(screen.getByRole('menuitem', { name: 'JSON' }))
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('export failed'))
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe(FILE_FAILED))
     expect(telemetryBodies(global.fetch).map((b) => b.props.format)).toEqual(['png', 'print'])
   })
 })
@@ -412,8 +420,12 @@ describe('NoteExportControls: the palette door opens the Export menu (lane KEYS3
     return (
       <div>
         <NoteMoreMenu>
-          <button type="button">History</button>
-          <NoteExportControls noteId="n1" title="Plan" columnRef={{ current: null }} onMessage={setMsg} />
+          {() => (
+            <>
+              <button type="button">History</button>
+              <NoteExportControls noteId="n1" title="Plan" columnRef={{ current: null }} onMessage={setMsg} />
+            </>
+          )}
         </NoteMoreMenu>
         <p data-testid="chrome-msg">{msg}</p>
       </div>
@@ -422,7 +434,7 @@ describe('NoteExportControls: the palette door opens the Export menu (lane KEYS3
 
   it('the door opens More, opens the menu and puts focus on the first format', async () => {
     render(<InMore />)
-    const panel = document.querySelector('[role="group"][aria-label="More note actions"]')
+    const panel = document.querySelector(`[role="group"][aria-label="${MORE_NOTE_ACTIONS}"]`)
     expect(panel.hidden).toBe(true)
     let took
     act(() => { took = openNotebookDoor(NOTEBOOK_DOORS.EXPORT) })
@@ -432,14 +444,14 @@ describe('NoteExportControls: the palette door opens the Export menu (lane KEYS3
     // Notebook simplify, Task 4: PNG and Print first, then the formats; focus is on the first FORMAT, where pressing
     // Export puts it. Simplify pass 2 (C3): in the panel they are its second view, so "Back" comes first.
     expect(items.map((i) => i.getAttribute('aria-label')))
-      .toEqual(['Back to More note actions', ...SCREEN_ITEMS, ...EXPORT_FORMATS.map((f) => f.menuLabel)])
+      .toEqual([`Back to ${MORE_NOTE_ACTIONS}`, ...SCREEN_ITEMS, ...EXPORT_FORMATS.map((f) => f.menuLabel)])
     await waitFor(() => expect(document.activeElement).toBe(items[1]))
   })
 
   // Simplify pass 2 (C3): one "Export" row in the panel; its formats are a second view of the panel, held to the same
   // contract as the menu engine's second views by the same kit (Review focus 5).
-  const morePanel = () => document.querySelector('[role="group"][aria-label="More note actions"]')
-  const openPanel = () => { fireEvent.click(screen.getByRole('button', { name: 'More note actions' })); return morePanel() }
+  const morePanel = () => document.querySelector(`[role="group"][aria-label="${MORE_NOTE_ACTIONS}"]`)
+  const openPanel = () => { fireEvent.click(screen.getByRole('button', { name: MORE_NOTE_ACTIONS })); return morePanel() }
   const FORMAT_NAMES = [...SCREEN_ITEMS, ...EXPORT_FORMATS.map((f) => f.menuLabel)]
 
   it('C3: the panel shows ONE Export row; its formats swap in for the panel content, in today\'s order', async () => {
@@ -451,8 +463,8 @@ describe('NoteExportControls: the palette door opens the Export menu (lane KEYS3
     expect(within(panel).getByRole('button', { name: 'History', hidden: true }).closest('[hidden]')).not.toBeNull()
     const menu = within(panel).getByRole('menu', { name: 'Export this note as' })
     expect(within(menu).getAllByRole('menuitem').map((i) => i.getAttribute('aria-label')))
-      .toEqual(['Back to More note actions', ...FORMAT_NAMES])
-    await waitFor(() => expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: 'PNG' })))
+      .toEqual([`Back to ${MORE_NOTE_ACTIONS}`, ...FORMAT_NAMES])
+    await waitFor(() => expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: 'Picture (PNG)' })))
   })
 
   // Follow-up B, item 3a: Tab in the Export view does what Tab does in the panel's first view: the panel is a
@@ -462,11 +474,11 @@ describe('NoteExportControls: the palette door opens the Export menu (lane KEYS3
     render(<InMore />)
     await expectSecondView({
       openMenu: openPanel, parentRowName: 'Export', childRowNames: FORMAT_NAMES,
-      trigger: () => screen.getByRole('button', { name: 'More note actions' }), tab: 'stays',
+      trigger: () => screen.getByRole('button', { name: MORE_NOTE_ACTIONS }), tab: 'stays',
     })
   })
 
-  it('C3: a format picked from the panel still downloads, and focus comes back to Export', async () => {
+  it('C3: a format picked from the panel still downloads; the panel closes, so the page says what happened, and focus is on its button', async () => {
     // Follow-up A: the format press also posts `menu_row_used` to the telemetry door, so the file is answered by URL.
     global.fetch.mockImplementation(async (url) => (url === '/api/j2/telemetry'
       ? { ok: true } : fileResponse('attachment; filename="Plan.json"')))
@@ -474,7 +486,8 @@ describe('NoteExportControls: the palette door opens the Export menu (lane KEYS3
     const panel = openPanel()
     fireEvent.click(within(panel).getByRole('button', { name: /^Export/ }))
     fireEvent.click(within(panel).getByRole('menuitem', { name: 'JSON' }))
-    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('downloaded'))
+    expect(panel.hidden).toBe(true)
+    await waitFor(() => expect(screen.getByTestId('chrome-msg').textContent).toBe('File saved.'))
     expect(featureCalls(global.fetch)[0][0]).toContain('format=json')
     // Follow-up A: the Export row and the JSON row each count once, by their ids (exactly these props).
     expect(telemetryBodies(global.fetch).filter((b) => b.event === 'menu_row_used')).toEqual([
@@ -482,7 +495,7 @@ describe('NoteExportControls: the palette door opens the Export menu (lane KEYS3
       { event: 'menu_row_used', props: { menu: 'note_more', row: 'export_json' } },
     ])
     expect(within(panel).queryByRole('menu')).toBeNull()
-    await waitFor(() => expect(document.activeElement).toBe(within(panel).getByRole('button', { name: /^Export/ })))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: MORE_NOTE_ACTIONS }))
   })
 
   it('C3: a closed panel reopens on its first view', () => {
@@ -509,7 +522,7 @@ describe('NoteExportControls: the palette door opens the Export menu (lane KEYS3
     act(() => { took = openNotebookDoor('some-other-door') })
     expect(took).toBe(false)
     expect(screen.queryAllByRole('menuitem')).toHaveLength(0)
-    expect(document.querySelector('[role="group"][aria-label="More note actions"]').hidden).toBe(true)
+    expect(document.querySelector(`[role="group"][aria-label="${MORE_NOTE_ACTIONS}"]`).hidden).toBe(true)
   })
 })
 
@@ -524,7 +537,7 @@ describe('NoteExportControls: the menu is a held chunk', () => {
     render(<Host />)
     fireEvent.click(trigger())
     const items = await screen.findAllByRole('menuitem')
-    expect(items[0]).toHaveAttribute('aria-label', 'PNG')
+    expect(items[0]).toHaveAttribute('aria-label', 'Picture (PNG)')
     await waitFor(() => expect(document.activeElement).toBe(items[0]))
   })
 
@@ -585,11 +598,15 @@ describe('NoteExportControls: the menu is a held chunk', () => {
     try {
       render(
         <NoteMoreMenu>
-          <button type="button">History</button>
-          <NoteExportControls noteId="n1" title="Plan" columnRef={{ current: null }} onMessage={() => {}} />
+          {() => (
+            <>
+              <button type="button">History</button>
+              <NoteExportControls noteId="n1" title="Plan" columnRef={{ current: null }} onMessage={() => {}} />
+            </>
+          )}
         </NoteMoreMenu>,
       )
-      fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
+      fireEvent.click(screen.getByRole('button', { name: MORE_NOTE_ACTIONS }))
       const exp = screen.getByRole('button', { name: /^Export/ })
       exp.focus()
       fireEvent.click(exp)
@@ -602,15 +619,15 @@ describe('NoteExportControls: the menu is a held chunk', () => {
   it('M8: ArrowRight on the panel’s Export row opens the formats', async () => {
     render(
       <NoteMoreMenu>
-        <NoteExportControls noteId="n1" title="Plan" columnRef={{ current: null }} onMessage={() => {}} />
+        {() => <NoteExportControls noteId="n1" title="Plan" columnRef={{ current: null }} onMessage={() => {}} />}
       </NoteMoreMenu>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
+    fireEvent.click(screen.getByRole('button', { name: MORE_NOTE_ACTIONS }))
     const exp = screen.getByRole('button', { name: /^Export/ })
     exp.focus()
     fireEvent.keyDown(exp, { key: 'ArrowRight' })
     const menu = await screen.findByRole('menu', { name: 'Export this note as' })
-    await waitFor(() => expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: 'PNG' })))
+    await waitFor(() => expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: 'Picture (PNG)' })))
   })
 
   it('CONTROL: alone (no panel) ArrowRight is not the door; ArrowDown is', () => {
@@ -634,7 +651,7 @@ describe('NoteExportControls: the menu is a held chunk', () => {
       const alert = await screen.findByRole('alert', {}, { timeout: 3000 })
       expect(alert).toHaveTextContent(EXPORT_UNAVAILABLE)
       expect(EXPORT_UNAVAILABLE).toBe('Export could not be loaded. Reload the page to get this back.')   // Find's and Ask's words
-      expect(screen.getByTestId('chrome-msg').textContent).not.toBe('export failed')
+      expect(screen.getByTestId('chrome-msg').textContent).not.toBe(FILE_FAILED)
       expect(screen.queryByRole('menu')).toBeNull()
       expect(trigger().textContent).toBe('Export')
       expect(reload).not.toHaveBeenCalled()                                  // never an automatic reload

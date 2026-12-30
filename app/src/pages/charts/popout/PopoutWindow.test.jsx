@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
-import PopoutWindow, { markAppClosing, clearAppClosing, __resetAppClosingForTests } from './PopoutWindow'
+import PopoutWindow, { answerWidths, markAppClosing, clearAppClosing, __resetAppClosingForTests } from './PopoutWindow'
 import { reloadNow } from '../../../lib/reloadGuard'
 import { hasOpenPopouts } from '../../../lib/popoutRegistry'
 
@@ -308,6 +308,98 @@ describe('PopoutWindow', () => {
     } finally {
       document.head.removeChild(style)
     }
+  })
+
+  it('wears the app theme, a tinted one too, and changes with it', async () => {
+    const fake = makeFakeWindow()
+    openSpy = vi.spyOn(window, 'open').mockReturnValue(fake)
+    const html = document.documentElement
+    const to = fake.document.documentElement
+    html.dataset.theme = 'oled'
+    html.dataset.appTheme = 'navy'
+    html.style.setProperty('--bg', '#0b1220')
+
+    try {
+      render(<PopoutWindow><p>x</p></PopoutWindow>)
+      expect(to.dataset.theme).toBe('oled')
+      expect(to.style.getPropertyValue('--bg'), 'a tinted theme keeps its colors in the style attribute').toBe('#0b1220')
+
+      html.dataset.theme = 'light'
+      delete html.dataset.appTheme
+      html.removeAttribute('style')
+      await vi.waitFor(() => expect(to.dataset.theme).toBe('light'))
+      expect(to.dataset.appTheme, 'what the app took off comes off here too').toBeUndefined()
+      expect(to.style.getPropertyValue('--bg')).toBe('')
+    } finally {
+      delete html.dataset.theme
+      delete html.dataset.appTheme
+      html.removeAttribute('style')
+    }
+  })
+})
+
+describe('what is drawn over there', () => {
+  let openSpy
+  afterEach(() => { vi.useRealTimers(); openSpy?.mockRestore(); __resetAppClosingForTests() })
+
+  it('the page draws while that window is being used and a moment after, so its watchers hear of a new size', () => {
+    vi.useFakeTimers()
+    const fake = makeFakeWindow()
+    openSpy = vi.spyOn(window, 'open').mockReturnValue(fake)
+    const draws = vi.spyOn(window, 'requestAnimationFrame')
+    try {
+      const { unmount } = render(<PopoutWindow><p>x</p></PopoutWindow>)
+      act(() => { vi.advanceTimersByTime(1000) })
+      const before = draws.mock.calls.length
+      for (const what of ['resize', 'pointerdown', 'click', 'input']) {
+        const from = draws.mock.calls.length
+        act(() => { fake._fire(what); vi.advanceTimersByTime(300) })
+        expect(draws.mock.calls.length, what).toBeGreaterThan(from + 5)
+      }
+      act(() => { vi.advanceTimersByTime(1000) })
+      const after = draws.mock.calls.length
+      act(() => { vi.advanceTimersByTime(3000) })
+      expect(draws.mock.calls.length, 'and then it rests').toBe(after)
+      expect(after).toBeGreaterThan(before)
+      unmount()
+      fake._fire('resize')
+      expect(draws.mock.calls.length, 'a closed window asks for nothing').toBe(after)
+    } finally { draws.mockRestore() }
+  })
+
+  it('answers how wide the screen is as the opener would', () => {
+    const at = (words) => [1440, 820, 390].map((width) => answerWidths(words, width))
+    expect(at('(max-width: 640px)')).toEqual(['not all', 'not all', '(min-width: 0px)'])
+    expect(at('(min-width: 641px) and (max-width: 1024px)')).toEqual(['not all', '(min-width: 0px) and (min-width: 0px)', 'not all'])
+    expect(at('(hover: hover) and (min-width:1025px)')).toEqual(['(hover: hover) and (min-width: 0px)', 'not all', 'not all'])
+    expect(at('(max-width: 1024px), (hover: none)')[0], 'the other half of a list still counts').toBe('not all, (hover: none)')
+    expect(at('print')).toEqual(['print', 'print', 'print'])
+    expect(at('(max-height: 500px)')[0]).toBe('(max-height: 500px)')
+  })
+
+  it.each([[true, ['not all', '(min-width: 0px)']], [false, ['(max-width: 640px)', '(min-width: 1025px)']]])('asOpener %s: its own copy of the styles', (asOpener, words) => {
+    vi.stubGlobal('innerWidth', 1440)
+    const frame = document.body.appendChild(document.createElement('iframe'))
+    const there = frame.contentWindow
+    const fake = Object.assign(makeFakeWindow(), { document: there.document })
+    openSpy = vi.spyOn(window, 'open').mockReturnValue(fake)
+    const style = document.head.appendChild(document.createElement('style'))
+    style.textContent = '.probe { color: red } @media (max-width: 640px) { .probe { color: blue } } @supports (color: red) { @media (min-width: 1025px) { .probe { color: green } } }'
+    try {
+      const { unmount } = render(<PopoutWindow asOpener={asOpener}><p>x</p></PopoutWindow>)
+      const copy = [...there.document.querySelectorAll('style')].find((s) => s.textContent.includes('.probe')).sheet
+      const found = []
+      const walk = (rules) => { for (const r of rules) { if (r.media) found.push(r.media.mediaText); if (r.cssRules) walk(r.cssRules) } }
+      const said = () => { found.length = 0; walk(copy.cssRules); return [...found] }
+      expect(said()).toEqual(words)
+      expect(style.sheet.cssRules[1].media.mediaText, 'the page keeps its own').toBe('(max-width: 640px)')
+      if (asOpener) {
+        vi.stubGlobal('innerWidth', 390)
+        act(() => { window.dispatchEvent(new Event('resize')) })
+        expect(said(), 'the page made narrow: a phone here and there').toEqual(['(min-width: 0px)', 'not all'])
+      }
+      unmount()
+    } finally { style.remove(); frame.remove(); vi.unstubAllGlobals() }
   })
 })
 

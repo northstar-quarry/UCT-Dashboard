@@ -37,7 +37,7 @@ import { readToolbarFormatState, toolbarStateReducer } from './NoteEditorPage'
 function fakeEditor(overrides = {}) {
   const state = {
     bold: false, italic: false, h1: false, h2: false, bulletList: false,
-    orderedList: false, blockquote: false, codeBlock: false,
+    orderedList: false, taskList: false, blockquote: false, codeBlock: false, link: false,
     fontFamily: '', fontSize: '', textColor: '',
     highlightActive: false, highlightColor: '',
     canUndo: true, canRedo: false, selectionEmpty: true, canBlockquote: true,
@@ -52,6 +52,8 @@ function fakeEditor(overrides = {}) {
       if (name === 'italic') return state.italic
       if (name === 'bulletList') return state.bulletList
       if (name === 'orderedList') return state.orderedList
+      if (name === 'taskList') return state.taskList
+      if (name === 'link') return state.link
       if (name === 'blockquote') return state.blockquote
       if (name === 'codeBlock') return state.codeBlock
       if (name === 'highlight') return state.highlightActive
@@ -78,7 +80,7 @@ describe('readToolbarFormatState', () => {
     const s = readToolbarFormatState(fakeEditor({ bold: true, fontFamily: 'Georgia', canRedo: true }))
     expect(s).toEqual({
       bold: true, italic: false, h1: false, h2: false, bulletList: false,
-      orderedList: false, blockquote: false, canBlockquote: true, codeBlock: false,
+      orderedList: false, taskList: false, blockquote: false, canBlockquote: true, codeBlock: false, link: false,
       fontFamily: 'Georgia', fontSize: '', textColor: '',
       highlightActive: false, highlightColor: '',
       canUndo: true, canRedo: true, selectionEmpty: true,

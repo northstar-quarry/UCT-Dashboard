@@ -4,11 +4,11 @@
 // asks axe-core). The gallery and style-library recipes never render a layout item (their lists carry none, and
 // layout sharing is off without `capabilities.layoutSharing`), so these are recipes of their own. Each proves the
 // state it is about rendered before axe runs:
-//   * layout-library-card    -- the Page layouts chip on, a layout card with its badge and Helpful toggle;
-//   * layout-library-preview -- a Today layout's Preview: the phase tabs and the Shared / Yours now lists;
+//   * layout-library-card    -- the library at Page layouts, a layout card with its page and its "…" open;
+//   * layout-library-preview -- a Today layout's Preview: the phase choice and the Shared / Yours now lists;
 //   * layout-library-adopt   -- the adopt confirm with its list of what changes.
 // P4b Task 9 (P4b-AUD-3) adds what Tasks 7 and 8 left out:
-//   * layout-library-preview-phase-{premarket,market,postclose} -- EACH phase tab pressed in the Preview, the
+//   * layout-library-preview-phase-{premarket,market,postclose} -- EACH phase chosen in the Preview, the
 //     last one a phase the layout has no list for (its "doesn't change" note);
 //   * layout-library-card-unsupported -- a payload:null layout: Use says LAYOUT_UNSUPPORTED_SENTENCE and opens no
 //     confirm, and its Preview says the same;
@@ -16,7 +16,7 @@
 // LibraryCard.jsx (the dispatcher that renders the card) is covered by the first.
 // The fake server answers with the recorded contract fixtures (`__fixtures__/contract`).
 import { describe, beforeEach, afterEach, vi, expect } from 'vitest'
-import { render, screen, within, act } from '@testing-library/react'
+import { render, screen, within, act, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Providers } from './fixtures'
 import { axeSurface } from './surface'
@@ -26,8 +26,10 @@ import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/noteboo
 import { DEFAULT_LAYOUT, LAYOUT_PREF } from '../lib/pageLayouts'
 import { contract, contractBody } from '../__fixtures__/contract'
 import { LAYOUT_UNSUPPORTED_SENTENCE } from '../lib/styleLibrary'
+import { categoryLabel } from '../lib/templateGallery'
 import PageLayoutEditor from '../components/layout/PageLayoutEditor'
 import { LAYOUT_SENT_SENTENCE } from '../components/layout/ShareLayoutForm'
+import { choiceBtn, choicesOf, choose, chosen, libraryFiltered, openOptions, pressOption } from '../tabs/__tests__/menuDoors'
 
 const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 const json = (body, status = 200) => Promise.resolve({ ok: status < 400, status, headers: { get: () => null }, json: () => Promise.resolve(body) })
@@ -36,7 +38,7 @@ const ITEM = contractBody('template-gallery.layouts.item').template
 // A Today layout: the recorded Today share as a listed row, with a payload for one phase.
 const TODAY = { ...contractBody('template-gallery.layouts.publish.today').template, mine: false, id: 'today-layout-1' }
 const TODAY_PAYLOAD = { page: 'today', lists: { market: [{ id: 'regime', shown: true }] } }
-// Task 9: a Today layout with lists for Premarket and Market and none for After close, so every tab is rendered and
+// Task 9: a Today layout with lists for Premarket and Market and none for After close, so every phase is rendered and
 // the last one is the "doesn't change" state.
 const PHASED = { ...TODAY, id: 'today-layout-phased', title: 'Phased Today layout' }
 const PHASED_PAYLOAD = { page: 'today', lists: {
@@ -67,7 +69,7 @@ function renderGallery() {
   const user = userEvent.setup()
   render(
     <Providers>
-      <TemplateGallery onBack={() => {}} initialType="page_layout" />
+      <TemplateGallery initialType="page_layout" />
     </Providers>,
   )
   return user
@@ -86,8 +88,8 @@ describe('P4b surfaces (shared page layouts)', () => {
     renderGallery()
     const card = (await screen.findByRole('heading', { name: ROW.title })).closest('[data-library-layout]')
     within(card).getByText('Trade page')
-    within(card).getByRole('button', { name: `Helpful: ${ROW.title}` })
-    within(screen.getByRole('group', { name: 'Filter by type' })).getByRole('button', { name: 'Page layouts' })
+    expect(libraryFiltered('Type')).toBe('Page layouts')
+    within(openOptions(ROW.title)).getByRole('menuitemcheckbox', { name: 'Helpful' })
     await settle()
   })
 
@@ -96,10 +98,10 @@ describe('P4b surfaces (shared page layouts)', () => {
     const user = renderGallery()
     const card = (await screen.findByRole('heading', { name: TODAY.title })).closest('[data-library-layout]')
     await user.click(within(card).getByRole('button', { name: `Preview ${TODAY.title}` }))
-    const dialog = await screen.findByRole('dialog', { name: `Preview: ${TODAY.title}` })
-    await within(dialog).findByRole('group', { name: 'Phase' })
-    within(dialog).getByRole('list', { name: 'Shared, Market' })
+    const dialog = await screen.findByRole('dialog', { name: TODAY.title })
+    await within(dialog).findByRole('list', { name: 'Shared, Market' })
     within(dialog).getByRole('list', { name: 'Yours now, Market' })
+    choiceBtn('Phase', within(dialog))
     await settle()
   })
 
@@ -107,24 +109,25 @@ describe('P4b surfaces (shared page layouts)', () => {
     stub([ROW])
     const user = renderGallery()
     const card = (await screen.findByRole('heading', { name: ROW.title })).closest('[data-library-layout]')
-    await user.click(within(card).getByRole('button', { name: `Use this layout: ${ROW.title}` }))
+    await user.click(within(card).getByRole('button', { name: `Use ${ROW.title}` }))
     const dialog = await screen.findByRole('dialog', { name: 'Use this layout for the trade page?' })
     within(dialog).getByRole('list', { name: 'What changes' })
     within(dialog).getByRole('button', { name: 'Use this layout' })
     await settle()
   })
-  // Task 9: each phase tab of a Today layout's Preview, pressed in turn.
-  const PHASE_TABS = [['premarket', 'Premarket', true], ['market', 'Market', true], ['postclose', 'After close', false]]
-  for (const [id, label, hasList] of PHASE_TABS) {
+  // Task 9: each phase of a Today layout's Preview, chosen in turn.
+  const PHASE_CHOICES = [['premarket', 'Premarket', true], ['market', 'Market', true], ['postclose', 'After close', false]]
+  for (const [id, label, hasList] of PHASE_CHOICES) {
     axeSurface(`layout-library-preview-phase-${id}`, async () => {
       stub([PHASED])
       const user = renderGallery()
       const card = (await screen.findByRole('heading', { name: PHASED.title })).closest('[data-library-layout]')
       await user.click(within(card).getByRole('button', { name: `Preview ${PHASED.title}` }))
-      const dialog = await screen.findByRole('dialog', { name: `Preview: ${PHASED.title}` })
-      const tabs = await within(dialog).findByRole('group', { name: 'Phase' })
-      await user.click(within(tabs).getByRole('button', { name: label }))
-      expect(within(tabs).getByRole('button', { name: label }).getAttribute('aria-pressed')).toBe('true')
+      const dialog = await screen.findByRole('dialog', { name: PHASED.title })
+      await within(dialog).findByRole('button', { name: /^Phase: / })
+      expect(choicesOf('Phase', within(dialog))).toEqual(PHASE_CHOICES.map(([, l]) => l))
+      if (chosen('Phase', within(dialog)) !== label) choose('Phase', label, within(dialog))
+      expect(chosen('Phase', within(dialog))).toBe(label)
       if (hasList) {
         within(dialog).getByRole('list', { name: `Shared, ${label}` })
         within(dialog).getByRole('list', { name: `Yours now, ${label}` })
@@ -142,13 +145,13 @@ describe('P4b surfaces (shared page layouts)', () => {
     stub([UNUSABLE])
     const user = renderGallery()
     const card = (await screen.findByRole('heading', { name: UNUSABLE.title })).closest('[data-library-layout]')
-    await user.click(within(card).getByRole('button', { name: `Use this layout: ${UNUSABLE.title}` }))
+    await user.click(within(card).getByRole('button', { name: `Use ${UNUSABLE.title}` }))
     await screen.findByText(LAYOUT_UNSUPPORTED_SENTENCE)
     expect(screen.queryByRole('dialog', { name: /^Use this layout/ })).toBeNull()
     await user.click(within(card).getByRole('button', { name: `Preview ${UNUSABLE.title}` }))
-    const dialog = await screen.findByRole('dialog', { name: `Preview: ${UNUSABLE.title}` })
+    const dialog = await screen.findByRole('dialog', { name: UNUSABLE.title })
     await within(dialog).findByText(LAYOUT_UNSUPPORTED_SENTENCE)
-    expect(within(dialog).queryByRole('group', { name: 'Phase' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: /^Phase: / })).toBeNull()
     await settle()
   })
 
@@ -171,10 +174,11 @@ describe('P4b surfaces (shared page layouts)', () => {
     render(<Providers><PageLayoutEditor page="trade" onClose={() => {}} onSaved={() => {}} onFindLayouts={() => {}} /></Providers>)
     await screen.findAllByRole('checkbox', { name: /^Show / })
     const dialog = screen.getByRole('dialog', { name: 'Customize trade page' })
-    await user.click(await within(dialog).findByRole('button', { name: 'Share this layout' }))
+    await waitFor(() => { within(openOptions('this layout')).getByRole('menuitem', { name: 'Share this layout' }) })
+    pressOption('this layout', 'Share this layout')
     const form = within(dialog).getByRole('form', { name: 'Share this layout' })
-    await user.selectOptions(within(form).getByLabelText('Category'), 'journal')
-    await user.click(within(form).getByRole('button', { name: 'Submit' }))
+    choose('Category', categoryLabel('journal'), within(form))
+    await user.click(within(form).getByRole('button', { name: 'Submit for review' }))
     await within(dialog).findByText(`${LAYOUT_SENT_SENTENCE} 2 panels this version doesn't show were left out.`)
     await settle()
   })

@@ -4,22 +4,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { widgetPaletteLoaders, widgetPaletteModule } from './EditorToolSlots'
 import { MQ } from '../../../../styles/breakpoints'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
+import { pressFormat } from '../../lib/testing/note.testkit'
 
-// P0.6 (notebook discoverability): on a 390 px phone only two of the editor's fifteen controls
-// were on screen after "Format", the mic was clipped, and the image / file / camera-scan /
-// chart inserts were behind a sideways scroll. The phone row is now Undo, Redo, B, I, Format,
-// "+" and the mic; the "+" opens a menu with the four inserts.
+// Putting something into a note on a PHONE. One button does it, "Insert", which stands at the end of the sliding format bar
+// (NoteEditorPage.phoneToolbarCss.test.js) and opens the ONE panel of everything a note can hold (WidgetPalette.jsx), the same
+// as on a computer. The picture and the camera are tools of the bar as well, and a file is a row of "Aa".
 //
-// WHAT THIS FILE CAN SAY. jsdom lays nothing out, so "the + is shown on a phone and hidden
-// above it" is a CSS fact railed in NoteEditorPage.phoneToolbarCss.test.js. What a rendered
-// test can hold, through a REAL NoteEditorPage, and does here: the menu lists exactly the four
-// inserts, each one opens ITS door (the same ref/handler the desktop button uses), and the
-// menu closes when the member leaves the phone tier.
-//
-// The matchMedia stub matches MQ.phone only, so the shared ContextPopover renders its ANCHORED
-// branch (role="menu", items role="menuitem"), the same as the Block actions menu's tests. On
-// a real phone it renders a bottom sheet whose rows are plain buttons, which no test here can
-// reach without a second stub; the item labels and handlers are the same in both branches.
+// Through a REAL NoteEditorPage: Insert opens the panel and says whether it is open; each file door presses ITS OWN input;
+// and before the panel's code is here its frame holds the focus and gives it back.
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -45,30 +37,26 @@ vi.mock('../VoiceInputButton', async () => {
 })
 
 let phone = false
-// Fix round 2: also the touch tier, so the shared ContextPopover renders its real phone branch (a Sheet).
 let touch = false
-const mqListeners = new Set()
 let realMatchMedia
 function installMatchMedia() {
   realMatchMedia = window.matchMedia
   window.matchMedia = vi.fn((query) => ({
-    get matches() { return (phone && query === MQ.phone) || (touch && query === MQ.tabletDown) },
+    get matches() { return (phone && query === MQ.phone) || (touch && (query === MQ.tabletDown || query === '(pointer: coarse)')) },
     media: query,
     onchange: null,
-    addEventListener: (_t, fn) => { if (query === MQ.phone) mqListeners.add(fn) },
-    removeEventListener: (_t, fn) => { mqListeners.delete(fn) },
+    addEventListener: () => {},
+    removeEventListener: () => {},
     addListener: () => {},
     removeListener: () => {},
     dispatchEvent: () => false,
   }))
 }
-const setPhone = (v) => { phone = v }
 
 beforeEach(() => {
   NOTE = baseNote()
   phone = false
   touch = false
-  mqListeners.clear()
   installMatchMedia()
   __resetNotebookFlags()
   latchNotebookFlags({})
@@ -90,65 +78,71 @@ async function mountEditor() {
   })
 }
 const toolbar = () => screen.getByRole('toolbar', { name: 'Editor toolbar' })
-// Notebook simplify, Task 4: the desktop row's last control is also named "Insert" (it opens the widget palette;
-// `.desktopOnly`, never drawn at 1024 px and below). The phone "+" is the one carrying the phone-only class.
-const insertBtn = () => {
-  const hits = within(toolbar()).getAllByRole('button', { name: 'Insert' }).filter((b) => /insertPhone/.test(b.className))
-  if (hits.length !== 1) throw new Error(`expected ONE phone "+", found ${hits.length}`)
-  return hits[0]
-}
+const insertBtn = () => within(toolbar()).getByRole('button', { name: 'Insert' })
+const PANEL = { name: 'Insert into this note' }
 
-describe('P0.6: the phone "+" insert menu', () => {
-  it('the phone "+" lists image, file, camera scan and chart/block, and each opens its door', async () => {
-    setPhone(true)
+describe('Insert on a phone', () => {
+  it('is one button that says whether it is open, and opens the one panel of everything; its × closes it and gives the focus back', async () => {
+    phone = true
+    touch = true
     await mountEditor()
+    expect(insertBtn()).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(insertBtn())
-    const names = screen.getAllByRole('menuitem').map((m) => m.textContent.trim())
-    expect(names).toEqual(['Image', 'Attach a file', 'Scan with camera', 'Chart or block'])
-    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Scan with camera' }))
-    expect(click).toHaveBeenCalled()
-    click.mockRestore()
+    const list = await screen.findByRole('listbox', { name: 'What to insert' })
+    expect(insertBtn()).toHaveAttribute('aria-expanded', 'true')
+    const names = within(list).getAllByRole('option').map((o) => o.textContent)
+    for (const what of ['Image', 'Attach a file', 'Scan a page', 'Chart']) expect(names.some((n) => n.startsWith(what)), what).toBe(true)
+    fireEvent.click(within(screen.getByRole('dialog', PANEL)).getByRole('button', { name: 'Close insert panel' }))
+    expect(screen.queryByRole('dialog', PANEL)).toBeNull()
+    expect(insertBtn()).toHaveAttribute('aria-expanded', 'false')
+    await waitFor(() => expect(document.activeElement).toBe(insertBtn()))
   }, 60000)
 
-  it('each file door clicks ITS OWN input (image -> a gallery input, file -> the attach input, camera -> a capture input)', async () => {
-    setPhone(true)
+  it('each file door presses ITS OWN input (picture -> a gallery input, camera -> a capture input, file -> the attach input)', async () => {
+    phone = true
     await mountEditor()
     const clicked = []
     vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function () {
       clicked.push({ accept: this.accept || '', capture: this.getAttribute('capture') })
     })
-    const open = () => fireEvent.click(insertBtn())
-
-    open()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Image' }))
-    open()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Attach a file' }))
-    open()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Scan with camera' }))
+    fireEvent.click(within(toolbar()).getByRole('button', { name: 'Insert image' }))
+    fireEvent.click(within(toolbar()).getByRole('button', { name: 'Scan a document with the camera' }))
+    pressFormat('Attach a file')
 
     expect(clicked).toHaveLength(3)
-    expect(clicked[0].capture, 'the image door is the gallery, not the camera').toBeNull()
-    expect(clicked[2].capture, 'the scan door opens the camera').not.toBeNull()
+    expect(clicked[0].capture, 'the picture door is the gallery, not the camera').toBeNull()
+    expect(clicked[1].capture, 'the scan door opens the camera').not.toBeNull()
     // three DIFFERENT inputs, not one door three times
     expect(new Set(clicked.map((c) => `${c.accept}|${c.capture}`)).size).toBe(3)
   }, 60000)
 
-  it('Chart or block opens the widget palette', async () => {
-    setPhone(true)
+  it('the same three doors are in the panel, on the same inputs', async () => {
+    phone = true
+    touch = true
     await mountEditor()
-    fireEvent.click(insertBtn())
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Chart or block' }))
-    expect(await screen.findByRole('dialog', { name: 'Insert widget' })).toBeTruthy()
+    const clicked = []
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function () {
+      clicked.push({ accept: this.accept || '', capture: this.getAttribute('capture') })
+    })
+    for (const what of ['Image', 'Scan a page', 'Attach a file']) {
+      fireEvent.click(insertBtn())
+      const list = await screen.findByRole('listbox', { name: 'What to insert' })
+      const before = clicked.length
+      fireEvent.click(within(list).getAllByRole('option').find((o) => o.textContent.startsWith(what)))
+      await waitFor(() => expect(clicked, what).toHaveLength(before + 1))
+      expect(screen.queryByRole('dialog', PANEL), `${what}: the panel closes`).toBeNull()
+    }
+    expect(clicked[0].capture).toBeNull()
+    expect(clicked[1].capture).not.toBeNull()
+    expect(new Set(clicked.map((c) => `${c.accept}|${c.capture}`)).size).toBe(3)
   }, 60000)
 
-  // Follow-up B fix round 2: the Insert palette's cold-press frame, reached the phone's way (the "+" Sheet). The
-  // Sheet's passive cleanup hands focus back to "+"; the frame must still end up holding it, and its Close (and Escape)
-  // must hand it back to "+".
-  it('a cold "Chart or block" through the real Sheet: the frame holds focus; Close and Escape return it to "+"', async () => {
-    setPhone(true)
+  // Follow-up B fix round 2: a cold press. Until the panel's code is here its frame must hold the focus, so nothing typed
+  // reaches the note, and its Close (and Escape) must hand it back to Insert.
+  it('before the panel is here its frame holds focus; Close and Escape return it to Insert', async () => {
+    phone = true
     touch = true
-    // A fetch an earlier test started would land after a reset and draw the real palette: let it land first.
+    // A fetch an earlier test started would land after a reset and draw the real panel: let it land first.
     await act(async () => { await widgetPaletteModule.warm() })
     const realLoad = widgetPaletteLoaders.palette
     widgetPaletteLoaders.palette = () => new Promise(() => {})
@@ -157,18 +151,18 @@ describe('P0.6: the phone "+" insert menu', () => {
       await mountEditor()
       const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 60)) })
       for (const how of ['close', 'escape']) {
+        insertBtn().focus()
         fireEvent.click(insertBtn())
-        const sheet = await screen.findByRole('dialog', { name: 'Insert' })
-        fireEvent.click(within(sheet).getByRole('button', { name: 'Chart or block' }))
         await settle()
         const frame = document.querySelector('[data-palette-stand-in]')
         expect(frame, 'the frame is drawn').not.toBeNull()
-        expect(frame.contains(document.activeElement), `${how}: focus inside the frame after the Sheet closed`).toBe(true)
+        expect(frame).toHaveAttribute('aria-label', PANEL.name)
+        expect(frame.contains(document.activeElement), `${how}: focus inside the frame`).toBe(true)
         if (how === 'close') fireEvent.click(within(frame).getByRole('button', { name: 'Close insert panel' }))
         else fireEvent.keyDown(document.activeElement, { key: 'Escape' })
         await settle()
         expect(document.querySelector('[data-palette-stand-in]')).toBeNull()
-        expect(document.activeElement, `${how}: focus back on "+"`).toBe(insertBtn())
+        expect(document.activeElement, `${how}: focus back on Insert`).toBe(insertBtn())
       }
     } finally {
       widgetPaletteLoaders.palette = realLoad
@@ -176,39 +170,12 @@ describe('P0.6: the phone "+" insert menu', () => {
     }
   }, 60000)
 
-  it('the "+" is a menu button: collapsed it says so, open it says so, and a pick closes the menu', async () => {
-    setPhone(true)
-    await mountEditor()
-    const btn = insertBtn()
-    expect(btn).toHaveAttribute('aria-haspopup', 'menu')
-    expect(btn).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('menu')).toBeNull()
-    fireEvent.click(btn)
-    expect(btn).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('menu')).toBeTruthy()
-    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Image' }))
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(btn).toHaveAttribute('aria-expanded', 'false')
-  }, 60000)
-
-  it('leaving the phone tier closes an open menu (the "+" does not exist above 640 px)', async () => {
-    setPhone(true)
+  it('CONTROL: a computer has the same button and the same panel', async () => {
     await mountEditor()
     fireEvent.click(insertBtn())
-    expect(screen.getByRole('menu')).toBeTruthy()
-    expect(mqListeners.size, 'non-vacuity: something listens on the canonical phone query').toBeGreaterThan(0)
-    phone = false
-    act(() => { for (const fn of [...mqListeners]) fn({ matches: false, media: MQ.phone }) })
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(insertBtn()).toHaveAttribute('aria-expanded', 'false')
-  }, 60000)
-
-  it('CONTROL: the "+" is a toolbar button carrying the phone-only class', async () => {
-    setPhone(true)
-    await mountEditor()
-    const btn = insertBtn()
-    expect(btn.className).toMatch(/insertPhone/)
-    expect(btn.className).toMatch(/toolBtn/)
+    const list = await screen.findByRole('listbox', { name: 'What to insert' })
+    const names = within(list).getAllByRole('option').map((o) => o.textContent)
+    expect(names.some((n) => n.startsWith('Chart'))).toBe(true)
+    expect(names.some((n) => n.startsWith('Scan a page')), 'no camera row without a finger').toBe(false)
   }, 60000)
 })

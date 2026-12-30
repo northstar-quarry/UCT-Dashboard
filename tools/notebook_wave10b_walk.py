@@ -89,6 +89,7 @@ if str(REPO) not in sys.path:
 sys.path.insert(0, str(REPO / "scripts"))
 from tools import notebook_perf_harness as H  # noqa: E402  (ONE sandbox + integrity reader)
 import sandbox_identity  # noqa: E402
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 FIX = REPO / "app" / "src" / "pages" / "journal-2-0" / "lib" / "importer" / "__fixtures__" / "census"
 # Review M-8: the evidence run holds the sandbox past +120 s, so all FOUR are required.
@@ -442,9 +443,8 @@ def run_walk(base: str, art: Path) -> None:
 
             before = order()
             pg.locator(".ProseMirror td", has_text="120").first.click()
-            sort_btn = pg.get_by_role("button", name="Sort rows by this column, A to Z")
-            sort_btn.first.wait_for(state="visible", timeout=10000)
-            sort_btn.first.click()
+            pg.get_by_role("button", name=doors.TABLE_MENU, exact=True).filter(visible=True).first.click(timeout=10000)
+            pg.get_by_role("menuitem", name="Sort this column, A to Z", exact=True).first.click(timeout=10000)
             want = [["Ticker", "Price"], ["AMD", "9.5"], ["NVDA", "120"], ["TSLA", "1,050"]]
             sorted_now = wait_until(lambda: order() == want, 5) and order()
             pg.keyboard.press("Control+z")

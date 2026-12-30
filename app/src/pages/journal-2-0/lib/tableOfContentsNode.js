@@ -18,7 +18,7 @@ import { onDocChange } from './onDocChange'
  * Registered at schema 2 (a NEW node type).
  */
 export const TOC_LABEL = 'Table of contents'
-export const TOC_EMPTY = 'No headings yet — add one and it appears here.'
+export const TOC_EMPTY = 'No headings yet. Add one and it appears here.'
 export const TOC_DEBOUNCE_MS = 150
 
 /**

@@ -1,6 +1,6 @@
 import { render, fireEvent, screen, cleanup } from '@testing-library/react'
 import { useRef } from 'react'
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import useFocusTrap, { focusableWithin, isHiddenForFocus, sheetOpenAbove, inertBeneath, trapTabKey, FOCUSABLE_SELECTOR } from './useFocusTrap'
 import Sheet from './Sheet'
 
@@ -112,6 +112,37 @@ describe('trapTabKey — the wrap decision', () => {
     expect(trapTabKey(ev, container)).toBe(false)
     expect(ev.defaultPrevented).toBe(false)
     expect(document.activeElement).toBe(buttons[1])
+  })
+
+  // The Journal's window of shortcuts ended in its strip of tabs: the open one takes Tab, the other holds tabindex="-1", and Tab
+  // from the open one left the dialog for the browser's own bar (2026-12-28).
+  it('ends at the last STOP: a strip of tabs, or a list walked by the arrows, at the end of the dialog', () => {
+    document.body.innerHTML = '<div id="d"><button id="close">Close</button><button id="on" tabindex="0">Journal</button><button id="off" tabindex="-1">Chart</button></div>'
+    const [box, close, on, off] = ['d', 'close', 'on', 'off'].map((id) => document.getElementById(id))
+    const press = (from, shiftKey = false) => { from.focus(); const e = { shiftKey, preventDefault: vi.fn() }; const acted = trapTabKey(e, box); return [acted, document.activeElement.id] }
+    expect(press(on)).toEqual([true, 'close'])
+    expect(press(off)).toEqual([true, 'close'])
+    expect(press(close, true)).toEqual([true, 'on'])
+    // between two stops the browser moves by itself
+    expect(press(close)).toEqual([false, 'close'])
+    expect(press(on, true)).toEqual([false, 'on'])
+  })
+
+  it('goes round from something that is no control but took focus, after the last stop or before the first', () => {
+    document.body.innerHTML = '<div id="d"><p id="before" tabindex="-1">a</p><button id="a">A</button><button id="b">B</button><p id="after" tabindex="-1">z</p></div>'
+    const [box, before, after] = ['d', 'before', 'after'].map((id) => document.getElementById(id))
+    const press = (from, shiftKey) => { from.focus(); trapTabKey({ shiftKey, preventDefault: vi.fn() }, box); return document.activeElement.id }
+    expect(press(after, false)).toBe('a')
+    expect(press(before, true)).toBe('b')
+    expect(press(before, false)).toBe('before')   // the browser's own next stop is A
+  })
+
+  it('a list whose every row holds tabindex="-1" still keeps Tab inside', () => {
+    document.body.innerHTML = '<div id="d" tabindex="-1"><button id="a" tabindex="-1">A</button><button id="b" tabindex="-1">B</button></div>'
+    const [box, b] = ['d', 'b'].map((id) => document.getElementById(id))
+    b.focus()
+    expect(trapTabKey({ shiftKey: false, preventDefault: vi.fn() }, box)).toBe(true)
+    expect(document.activeElement.id).toBe('a')
   })
 
   it('pulls focus BACK in when it has escaped the container', () => {

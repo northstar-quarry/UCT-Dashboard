@@ -6,9 +6,11 @@
  * array of `sections`, each with `items`, and this component draws them.
  *
  * Section: { id?, title?, items: Item[] }
- * Item:    { id, label, kind?: 'action'|'toggle'|'submenu', checked?: bool,
- *            primary?: bool, danger?: bool, disabled?: bool,
+ * Item:    { id, label, kind?: 'action'|'toggle'|'choice'|'submenu', checked?: bool,
+ *            danger?: bool, disabled?: bool, swatch?: color,
+ *            value?: string (a submenu's row: what is chosen in it),
  *            submenu?: Item[], onSelect: fn }
+ *          A 'toggle' is a switch of its own; a 'choice' is one of a list where one is on.
  *
  * Selecting an item fires onSelect() then onClose() (close-on-select).
  * A 'submenu' item expands its child items inline (does not close).
@@ -51,9 +53,10 @@
  *     dialog holding the role="menu").
  */
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useIsTouch } from '../../hooks/useBreakpoint'
 import Sheet from '../mobile/Sheet'
+import { menusOfPage } from './menusOf'
 import UIcon from '../ui/UIcon'
 import styles from './ChartContextMenu.module.css'
 
@@ -148,6 +151,17 @@ export default function ChartContextMenu({ open, x, y, sections = [], onClose, a
     }
   }, [open, onClose, isTouch])
 
+  // Desktop: the whole menu stays on the screen, also after a list in it was opened. Measured before the browser paints, so it
+  // is never seen moving; nothing here is state, so opening a list costs no second render.
+  useLayoutEffect(() => {
+    const el = menuRef.current
+    if (!open || !el) return
+    const r = el.getBoundingClientRect()
+    const M = 8
+    if (r.bottom > window.innerHeight - M) el.style.top = `${Math.max(M, window.innerHeight - M - r.height)}px`
+    if (r.right > window.innerWidth - M) el.style.left = `${Math.max(M, window.innerWidth - M - r.width)}px`
+  }, [open, expanded, x, y])
+
   if (!open) return null
 
   // Drop empty sections so callers can pass conditional content freely.
@@ -199,22 +213,17 @@ export default function ChartContextMenu({ open, x, y, sections = [], onClose, a
         {/* Sheet names its dialog by `ariaLabel` (its API has no labelledby door); the
             menu inside reads the same string through the one hidden label element. */}
         <span id={labelId} className="sr-only">{ariaLabel}</span>
-        <div className={styles.sheetMenu} role="menu" aria-labelledby={labelId}>{rows}</div>
+        <div className={styles.sheetMenu} data-menus="theme" role="menu" aria-labelledby={labelId}>{rows}</div>
       </Sheet>
     )
   }
-
-  // Estimate height so the clamp keeps the whole menu on-screen.
-  const itemCount = visible.reduce((n, s) => n + s.items.length + (s.title ? 1 : 0), 0)
-  const estHeight = itemCount * 32 + visible.length * 9 + 8
-  const clampedX = Math.min(x, window.innerWidth - 220)
-  const clampedY = Math.min(y, Math.max(8, window.innerHeight - estHeight))
 
   return (
     <div
       ref={menuRef}
       className={styles.menu}
-      style={{ left: clampedX, top: clampedY }}
+      data-menus={menusOfPage()}
+      style={{ left: x, top: y }}
       role="dialog"
       aria-labelledby={labelId}
     >
@@ -234,81 +243,57 @@ export default function ChartContextMenu({ open, x, y, sections = [], onClose, a
 }
 
 // Section/item renderer shared by the desktop popover and the touch sheet.
+const roleOf = (kind) => (kind === 'toggle' ? 'menuitemcheckbox' : kind === 'choice' ? 'menuitemradio' : 'menuitem')
+
 function renderSections({ visible, styles, expanded, setExpanded, select }) {
-  return (
-    <>
-      {visible.map((section, si) => (
-        <div key={section.id || si} className={styles.section}>
-          {si > 0 && <div className={styles.separator} />}
-          {section.title && <div className={styles.sectionTitle}>{section.title}</div>}
-          {section.items.map((item) => {
-            const cls = [
-              styles.item,
-              item.primary ? styles.itemPrimary : '',
-              item.danger ? styles.itemDanger : '',
-              item.disabled ? styles.itemDisabled : '',
-            ].filter(Boolean).join(' ')
-
-            if (item.kind === 'submenu') {
-              const isOpen = expanded === (item.id || item.label)
-              const subItems = (item.submenu || []).filter(Boolean)
-              return (
-                <div key={item.id || item.label} className={styles.submenuWrap}>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    aria-haspopup="true"
-                    aria-expanded={isOpen}
-                    className={cls}
-                    onClick={() => setExpanded(isOpen ? null : (item.id || item.label))}
-                  >
-                    <span className={styles.label}>{item.label}</span>
-                    <span className={styles.caret} aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
-                  </button>
-                  {isOpen && (
-                    <div className={styles.submenu}>
-                      {subItems.length === 0 && <div className={styles.submenuEmpty}>Nothing here</div>}
-                      {subItems.map((sub) => (
-                        <button
-                          key={sub.id || sub.label}
-                          type="button"
-                          role={sub.kind === 'toggle' ? 'menuitemcheckbox' : 'menuitem'}
-                          aria-checked={sub.kind === 'toggle' ? !!sub.checked : undefined}
-                          aria-disabled={sub.disabled || undefined}
-                          className={[styles.item, sub.danger ? styles.itemDanger : '', sub.disabled ? styles.itemDisabled : ''].filter(Boolean).join(' ')}
-                          onClick={() => select(sub)}
-                        >
-                          <span className={styles.check} aria-hidden="true">
-                            {sub.swatch ? <span className={styles.swatchDot} style={{ background: sub.swatch }} /> : (sub.checked ? <UIcon name="check" size={13} /> : '')}
-                          </span>
-                          <span className={styles.label}>{sub.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )
-            }
-
-            return (
-              <button
-                key={item.id || item.label}
-                type="button"
-                role={item.kind === 'toggle' ? 'menuitemcheckbox' : 'menuitem'}
-                aria-checked={item.kind === 'toggle' ? !!item.checked : undefined}
-                aria-disabled={item.disabled || undefined}
-                className={cls}
-                onClick={() => select(item)}
-              >
-                {item.kind === 'toggle' && (
-                  <span className={styles.check} aria-hidden="true">{item.checked ? <UIcon name="check" size={13} /> : ''}</span>
-                )}
-                <span className={styles.label}>{item.label}</span>
-              </button>
-            )
-          })}
-        </div>
-      ))}
-    </>
-  )
+  const row = (item) => {
+    const ticks = item.kind === 'toggle' || item.kind === 'choice'
+    return (
+      <button
+        key={item.id || item.label}
+        type="button"
+        role={roleOf(item.kind)}
+        aria-checked={ticks ? !!item.checked : undefined}
+        aria-disabled={item.disabled || undefined}
+        className={[styles.item, item.danger ? styles.itemDanger : '', item.disabled ? styles.itemDisabled : ''].filter(Boolean).join(' ')}
+        onClick={() => select(item)}
+      >
+        {item.swatch && <span className={styles.swatchDot} style={{ background: item.swatch }} aria-hidden="true" />}
+        <span className={styles.label}>{item.label}</span>
+        {ticks && item.checked && <span className={styles.check} aria-hidden="true"><UIcon name="check" size={13} gold={false} /></span>}
+      </button>
+    )
+  }
+  return visible.map((section, si) => (
+    <div key={section.id || si} className={section.title ? styles.group : `${styles.group} ${styles.unnamed}`}>
+      {section.title && <div className={styles.groupLabel}>{section.title}</div>}
+      {section.items.map((item) => {
+        if (item.kind !== 'submenu') return row(item)
+        const key = item.id || item.label
+        const isOpen = expanded === key
+        const subItems = (item.submenu || []).filter(Boolean)
+        return (
+          <div key={key}>
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="true"
+              aria-expanded={isOpen}
+              className={isOpen ? `${styles.item} ${styles.itemOpen}` : styles.item}
+              onClick={() => setExpanded(isOpen ? null : key)}
+            >
+              <span className={styles.label}>{item.label}</span>
+              {item.value && !isOpen && <span className={styles.value}>{item.value}</span>}
+              <span className={styles.caret} aria-hidden="true"><UIcon name="chevronRight" size={12} gold={false} /></span>
+            </button>
+            {isOpen && (
+              <div className={styles.submenu}>
+                {subItems.length === 0 ? <div className={styles.submenuEmpty}>Nothing here</div> : subItems.map(row)}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  ))
 }

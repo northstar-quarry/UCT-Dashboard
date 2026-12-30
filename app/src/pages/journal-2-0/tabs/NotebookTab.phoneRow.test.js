@@ -12,17 +12,19 @@ const css = readFileSync(join(DIR, 'NotebookTab.module.css'), 'utf8').replace(/\
 const phone = [...css.matchAll(/@media \(max-width: 640px\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n')
 
 describe('the phone filter row holds the ⋯', () => {
-  it('the sort words are compact ON A PHONE only (review minor 12); the select is still named for what it orders', () => {
-    const sel = jsx.slice(jsx.indexOf('className={styles.sortSelect}'), jsx.indexOf('</select>', jsx.indexOf('className={styles.sortSelect}')))
-    expect(sel).toMatch(/SORT_OPTIONS\.map\(\(o\) => <option key=\{o\.value\} value=\{o\.value\}>\{onPhone \? o\.short : o\.label\}<\/option>\)/)
-    expect(sel).toMatch(/aria-label="Sort notes"/)
+  it('the sort words are compact ON A PHONE only (review minor 12); the choice is still named for what it orders', () => {
+    // (what each width shows is read off the screen in NotebookTab.phoneFoldFirstFrame.test.jsx)
+    expect(jsx).toMatch(/SORT_OPTIONS\.map\(\(o\) => \(\{ value: o\.value, label: onPhone \? o\.short : o\.label \}\)\)/)
+    const at = jsx.indexOf('options={sortOptions}')
+    expect(at).toBeGreaterThan(0)
+    expect(jsx.slice(jsx.lastIndexOf('<ChoiceMenu', at), at)).toMatch(/ariaLabel="Sort notes"/)
     expect(jsx).toMatch(/const onPhone = useIsPhone\(\)/)
   })
 
   it('on a phone only, the row\'s labelled buttons give up side padding', () => {
-    expect(phone).toMatch(/\.toolbar \.toolBtn, \.toolbar \.phoneFolders \{ padding-inline: 10px; \}/)
+    expect(phone).toMatch(/\.toolbar \.toolBtn, \.toolbar \.phoneFolders \{ padding-inline: 8px; \}/)
     // measured at 390 px (the Tier 2 local-build check): with a 6 px gap the ⋯ still wrapped by 2 px
-    expect(phone).toMatch(/\.toolbar \{ flex-wrap: wrap; gap: 4px;/)
+    expect(phone).toMatch(/\.toolbar,\s*\.wrap\.collapsed \.toolbar \{[^}]*flex-wrap: wrap; gap: 4px;/)
     expect(phone).toMatch(/\.main:not\(\.mainNote\) \{ padding-top: 8px; \}/)
     const outside = css.replace(/@media[^{]+\{(?:[^{}]|\{[^{}]*\})*\}/g, '')
     expect(outside).not.toMatch(/\.toolbar \.toolBtn, \.toolbar \.phoneFolders/)

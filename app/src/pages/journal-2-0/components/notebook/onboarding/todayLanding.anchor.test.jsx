@@ -5,8 +5,8 @@ import { MemoryRouter } from 'react-router-dom'
 /**
  * Tier 3b fix round 2 (N7): one UN-MOCKED case beside todayLanding.tours.test.jsx (which stands the pages in). The
  * review-drafts tour's start address renders the REAL notes list, and the tour's first anchor is on the page.
- * Go-live wave 1: Research Home (its old screen) is gone; the tour starts on the list (`?view=all`), at the New menu's
- * arrow (`templates`), and waits for the menu's "Today's recap" row, which a press on that arrow draws.
+ * Go-live wave 1: Research Home (its old screen) is gone; the tour starts on the list (`?view=all`), at the arrow beside
+ * "+ New" (`templates`), and waits for the New note window's "Draft a review" row, which a press on that arrow draws.
  */
 vi.mock('../../../hooks/useJ2Notes', () => ({
   default: () => ({
@@ -50,15 +50,15 @@ describe('the review-drafts tour start, un-mocked (N7)', () => {
     expect(entry.start).toBe('/journal/notebook?view=all')
     render(<MemoryRouter initialEntries={[entry.start]}><NotebookTab /></MemoryRouter>)
     await waitFor(() => expect(document.querySelector('[data-list-toolbar]')).not.toBeNull(), { timeout: 20000 })
-    // Simplify pass 2 (C2): the arrow, then "Draft a review" (its second view holds the reviews), then the reviews.
+    // The arrow opens the New note window; "Draft a review" is a row of it, and the reviews open under that row.
     expect(steps[0]).toMatchObject({ anchor: 'templates', waitFor: 'review-drafts-open' })
     expect(steps[1]).toMatchObject({ anchor: 'review-drafts-open', waitFor: 'review-drafts-daily' })
     const first = document.querySelector(`[data-tour="${steps[0].anchor}"]`)
     expect(first).not.toBeNull()
     expect(document.querySelector('[data-tour="review-drafts-open"]')).toBeNull()
     fireEvent.click(first)
+    await waitFor(() => expect(document.querySelector('[data-tour="review-drafts-open"]')).not.toBeNull(), { timeout: 15000 })
     const open = document.querySelector('[data-tour="review-drafts-open"]')
-    expect(open).not.toBeNull()
     expect(document.querySelector('[data-tour="review-drafts-daily"]')).toBeNull()
     fireEvent.click(open)
     for (const s of steps.slice(2)) expect(document.querySelector(`[data-tour="${s.anchor}"]`), s.anchor).not.toBeNull()

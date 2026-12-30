@@ -19,6 +19,7 @@ vi.mock('../../../../hooks/useIndicatorAlerts', () => ({
 import { currentPrice, setAlert } from '../../../terminal/alertCommand'
 import { createIndicatorAlert, useIndicatorAlertCatalog } from '../../../../hooks/useIndicatorAlerts'
 import TextAlertSheet from './TextAlertSheet'
+import { choices, choose, chosen } from '../../lib/testing/card.testkit'
 
 // The catalog as V12 shapes it: an entry per indicator with its `plots`, each plot's `conditions` objects
 // carrying `value`. `close` is the price address, and it lists below / above (and the two crossings).
@@ -55,17 +56,14 @@ describe('the prefilled alert sheet', () => {
     expect(screen.getByRole('dialog')).toBeTruthy()
     expect(screen.getByText('Set an alert')).toBeTruthy()
     expect(field('Ticker').value).toBe('NVDA')
-    const when = field('When')
-    expect(when.options[when.selectedIndex].textContent).toBe('Closes below')
+    expect(chosen('When')).toBe('Closes below')
     expect(field('Price').value).toBe('120')
-    const chart = field('Chart')
-    expect(chart.options[chart.selectedIndex].textContent).toBe('Daily')
+    expect(chosen('Chart')).toBe('Daily')
   })
 
   it('a weekly close opens on Weekly', () => {
     mount({ ...NVDA_BELOW, tf: 'W' })
-    const chart = field('Chart')
-    expect(chart.options[chart.selectedIndex].textContent).toBe('Weekly')
+    expect(chosen('Chart')).toBe('Weekly')
   })
 
   it('a close becomes a closed-bar indicator alert, and says so in words', async () => {
@@ -87,8 +85,8 @@ describe('the prefilled alert sheet', () => {
 
   it('intraday goes through setAlert, and hands on its text', async () => {
     mount({ symbol: 'NVDA', mode: 'intraday', direction: 'above', price: 130, tf: 'D' })
-    expect(field('When').options[field('When').selectedIndex].textContent).toBe('Trades above')
-    expect(screen.queryByLabelText('Chart')).toBeNull() // a chart (daily/weekly) means nothing to a live price
+    expect(chosen('When')).toBe('Trades above')
+    expect(screen.queryByRole('button', { name: /^Chart: / })).toBeNull() // a chart (daily/weekly) means nothing to a live price
     press()
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
     expect(setAlert).toHaveBeenCalledWith({ sym: 'NVDA', price: 130, direction: 'above' })
@@ -100,7 +98,7 @@ describe('the prefilled alert sheet', () => {
     mount()
     fireEvent.change(field('Ticker'), { target: { value: '$amd' } })
     fireEvent.change(field('Price'), { target: { value: '121.5' } })
-    fireEvent.change(field('When'), { target: { value: 'close-above' } })
+    choose('When', 'Closes above')
     press()
     await waitFor(() => expect(onDone).toHaveBeenCalled())
     expect(createIndicatorAlert).toHaveBeenCalledWith({ sym: 'AMD', indicator: 'close', condition: 'above', threshold: 121.5, tf: 'D' })
@@ -108,7 +106,7 @@ describe('the prefilled alert sheet', () => {
 
   it('switching to an intraday choice sends it through setAlert', async () => {
     mount()
-    fireEvent.change(field('When'), { target: { value: 'trade-reach' } })
+    choose('When', 'Reaches (above or below)')
     press()
     await waitFor(() => expect(onDone).toHaveBeenCalled())
     expect(setAlert).toHaveBeenCalledWith({ sym: 'NVDA', price: 120, direction: null })
@@ -138,7 +136,7 @@ describe('the prefilled alert sheet', () => {
     const e = new Error('raw'); e.memberText = 'No current price for NVDA right now, so above or below cannot be worked out.'
     setAlert.mockRejectedValue(e)
     mount({ symbol: 'NVDA', mode: 'intraday', direction: null, price: 130, tf: 'D' })
-    expect(field('When').options[field('When').selectedIndex].textContent).toBe('Reaches (above or below)')
+    expect(chosen('When')).toBe('Reaches (above or below)')
     press()
     expect(await screen.findByText(e.memberText)).toBeTruthy()
     expect(setAlert).toHaveBeenCalledWith({ sym: 'NVDA', price: 130, direction: null })
@@ -164,10 +162,9 @@ describe('the prefilled alert sheet', () => {
   it('the catalog has no close address: only intraday choices, and a line says so', () => {
     catalog([])
     mount()
-    const labels = Array.from(field('When').options).map((o) => o.textContent)
-    expect(labels).toEqual(['Trades below', 'Trades above', 'Reaches (above or below)'])
-    expect(field('When').options[field('When').selectedIndex].textContent).toBe('Trades below')
-    expect(screen.getByText('Close alerts are not available right now.')).toBeTruthy()
+    expect(choices('When')).toEqual(['Trades below', 'Trades above', 'Reaches (above or below)'])
+    expect(chosen('When')).toBe('Trades below')
+    expect(screen.getByText(/^Alerts on a close are not available right now\./)).toBeTruthy()
   })
 
   it('a close that cannot be created falls back to intraday and still sends nothing as a close', async () => {
@@ -182,14 +179,13 @@ describe('the prefilled alert sheet', () => {
   it('while the catalog is still loading the close choices are offered, and no "not available" line shows', () => {
     catalog([], { isLoading: true })
     mount()
-    expect(Array.from(field('When').options).map((o) => o.textContent)).toContain('Closes below')
-    expect(screen.queryByText('Close alerts are not available right now.')).toBeNull()
+    expect(choices('When')).toContain('Closes below')
+    expect(screen.queryByText(/not available right now/)).toBeNull()
   })
 
   it('a close with no direction in the sentence asks which, and sends nothing', async () => {
     mount({ ...NVDA_BELOW, direction: null })
-    const when = field('When')
-    expect(when.value).toBe('') // never a silent "below"
+    expect(chosen('When')).toBe('Choose…') // never a silent "below"
     press()
     expect(await screen.findByText('Choose when the alert should ring: Closes above or Closes below.')).toBeTruthy()
     expect(createIndicatorAlert).not.toHaveBeenCalled()

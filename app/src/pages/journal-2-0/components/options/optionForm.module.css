@@ -1,0 +1,33 @@
+/* The legs of a strategy in its two forms (AddOptionStrategyModal.jsx, CloseOptionStrategyModal.jsx): one line to a leg under one
+   line of names, no lines or boxes round them. */
+.hint { margin: 0 0 8px; color: var(--set-dim); font-size: 12.5px; line-height: 1.45; }
+.legs { --cols: minmax(84px, 0.8fr) minmax(0, 1fr) minmax(0, 1fr); display: flex; flex-direction: column; gap: 8px; }
+.legs[data-legs='days'] { --cols: minmax(84px, 0.8fr) minmax(0, 0.9fr) 142px minmax(0, 1fr); }
+.legs[data-legs='each'] { --cols: 108px minmax(0, 1fr) 138px 68px minmax(0, 1fr); }
+.legs[data-legs='custom'] { --cols: 100px minmax(0, 1fr) 134px 74px minmax(0, 1fr) 26px; }
+.legs[data-legs='close'] { --cols: minmax(0, 1fr) 72px 142px; }
+.names, .leg { display: grid; grid-template-columns: var(--cols); align-items: center; gap: 0 10px; }
+.legs:is([data-legs='each'], [data-legs='custom']) > * { column-gap: 7px; }
+.names { margin-bottom: -3px; color: var(--set-dim); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.kind { min-width: 0; color: var(--set-text); font-size: 13px; font-weight: 500; }
+.kind small { margin-left: 6px; color: var(--set-dim); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.entry { color: var(--set-dim); font-variant-numeric: tabular-nums; }
+.cell { display: block; min-width: 0; }
+.remove { margin-left: -2px; min-width: 26px; }
+.remove:disabled { visibility: hidden; }
+.add { margin: 8px 0 0 -10px; }
+.each { margin-top: 10px; color: var(--set-dim); }
+
+/* A phone: where a leg has more fields than fit on a line, its name stands over them, two to a line, each with its own name. */
+@media (max-width: 640px) {
+  .legs { --cols: minmax(76px, 0.7fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .legs:is([data-legs='days'], [data-legs='each'], [data-legs='custom']) { --cols: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .legs:is([data-legs='days'], [data-legs='each'], [data-legs='custom']) .names { display: none; }
+  .legs:is([data-legs='days'], [data-legs='each'], [data-legs='custom']) .leg { gap: 8px 12px; }
+  .legs:is([data-legs='days'], [data-legs='each'], [data-legs='custom']) .kind { grid-column: 1 / -1; }
+  .legs:is([data-legs='days'], [data-legs='each'], [data-legs='custom']) .cell::before { content: attr(data-name); display: block; margin-bottom: 5px; color: var(--set-dim); font-size: 12.5px; font-weight: 500; }
+  .legs[data-legs='custom'] .kind { grid-column: 1; grid-row: 1; }
+  .legs[data-legs='custom'] .remove { grid-column: 2; grid-row: 1; justify-self: end; margin: 0 -10px 0 0; }
+  .legs[data-legs='close'] { --cols: minmax(0, 1fr) 60px 118px; }
+  .legs[data-legs='close'] .kind small { display: block; margin-left: 0; }
+}

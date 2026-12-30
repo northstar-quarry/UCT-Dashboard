@@ -47,10 +47,13 @@ export function anchorInGap(dateMs, barMs, tf) {
   return dateMs - barMs > days * 86_400_000
 }
 
+/** A run of bars this many days from the next is a listing of its own: the server's number and the lake's
+ *  (api/services/listing_break.py GAP_STANDALONE_DAYS, tools/history_lake/identity.py DARK_DAYS). */
+export const GAP_STANDALONE_DAYS = 150
 /**
  * ⛔ (review of #4626) ...AND IS IT PROVED? The chart may say "no bars at the date" only from rows whose silence means
  * something: a window still filling, a failed read, a saved copy's first draw and intraday rows we simply lack leave the
- * same gap on the screen. So: the rows of this chart are settled, and a series of whole days (its own, or an intraday
+ * same gap on the screen. So (two exceptions in the body, a symbol's later listing): the rows of this chart are settled, and a series of whole days (its own, or an intraday
  * chart's held D) has a bar on EACH side of the date and the same gap between them; an intraday chart's own newest bar
  * must be of that last day. Anything else says nothing.
  * @param {object} o
@@ -78,6 +81,17 @@ export function anchorGapProved({ dateMs, barMs, tf, ownRows = null, settledRows
   // FINAL listing (StockChart `_firstTradeDate`; never a provisional one), only after the date (a listing before it, MGLD's
   // 1996 over bars from 2022, proves nothing), and the rows settled, as above. Days are oldest first (the loop below too).
   if (Number.isFinite(listedMs) && listedMs > dateMs && !(days?.length && toMs(days[0]?.t) <= dateMs)) return true
+  // ⭐ (2026-12-28, the goal scorecard CLEAN1222: BRR 1m at 9/11/2015 drew 8/9/2007 and said nothing) ...AND WHERE THE LISTING IS NOT
+  // FINAL. A symbol whose settled days START after the date did not trade as itself then, and rows that end 150 days or more
+  // before the date are an earlier run's. Both, or nothing is said: a day held at or before the date (its own history), or a
+  // shorter gap (a quiet name, intraday rows we lack), leaves the decision to the rule below. The held weeks stand in where no
+  // day is held (a 1m and a weekly chart on the board), their first one a whole week past the date. A FINAL listing is not asked
+  // twice: one after the date was believed or contradicted above, one at or before it (MGLD) says the symbol WAS listed then.
+  if (intraday && !ownRows && !Number.isFinite(listedMs) && dateMs - barMs >= GAP_STANDALONE_DAYS * 86_400_000) {
+    const weeks = days?.length ? null : settledRows?.('W')
+    const first = days?.length ? toMs(days[0]?.t) : weeks?.length ? toMs(weeks[0]?.t) - 7 * 86_400_000 : NaN
+    if (first > dateMs) return true
+  }
   if (!days?.length) return false
   let before = NaN
   let after = NaN

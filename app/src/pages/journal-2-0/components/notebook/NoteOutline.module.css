@@ -1,98 +1,44 @@
-/* Wave 5 — the note outline (NoteOutline.jsx). Desktop: a panel hanging off
-   the sticky chrome's bottom edge at the right, like the widget palette (an
-   ABSOLUTE child of .chrome, so it follows the pinned chrome with no
-   measurement). Touch: the list sits in the Sheet primitive. */
+/* Wave 5 — the note's outline (NoteOutline.jsx). Desktop: a panel hanging off the sticky chrome's bottom edge at the right,
+   like the Insert panel (an ABSOLUTE child of .chrome, so it follows the pinned chrome with no measurement). Touch: the list
+   sits in the Sheet. */
 .panel {
   position: absolute;
-  right: 18px;
-  top: calc(100% + 10px);
+  top: calc(100% + 6px);
+  right: 8px;
+  z-index: 45;
+  box-sizing: border-box;
   width: 268px;
   max-height: calc(100vh - 180px);
   overflow-y: auto;
-  z-index: 45;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
+  padding: 4px;
+  border: 1px solid var(--set-outline);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-popover);
-  padding: 8px;
-  box-sizing: border-box;
+  background: var(--set-raised);
+  box-shadow: var(--set-shadow);
+  color: var(--set-text);
   font-family: var(--font-sans);
 }
-.head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 2px 6px;
-}
-.title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
+.head { display: flex; align-items: center; justify-content: space-between; padding: 0 0 4px 8px; }
+.title { color: var(--set-bright); font-size: var(--text-base); font-weight: 600; }
 .closeBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: var(--radius-md); background: none;
+  color: var(--set-dim); cursor: pointer;
 }
-.closeBtn:hover { background: var(--bg-hover); color: var(--text-bright); }
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.row { margin: 0; }
+.closeBtn:hover { background: var(--set-soft); color: var(--set-bright); }
+.list { margin: 0; padding: 0; list-style: none; }
 .item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-md);
-  padding: 5px 8px;
-  color: var(--text-bright);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.35;
-  cursor: pointer;
+  display: block; width: 100%; min-height: 28px; padding: 4px 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-text);
+  font: inherit; font-size: var(--text-md); line-height: 18px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
-.item:hover { background: var(--bg-hover); }
-.item:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
-.itemCurrent { color: var(--ut-gold); background: var(--bg-hover); }
-.itemEmpty .text { color: var(--text-muted); font-style: italic; }
-.level {
-  flex: 0 0 auto;
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--text-muted);
-}
-.text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.empty {
-  margin: 4px 6px 6px;
-  font-size: 12.5px;
-  color: var(--text-muted);
-}
+.item:hover { background: var(--set-soft); color: var(--set-bright); }
+.item[aria-current] { background-color: var(--set-soft); background-image: linear-gradient(var(--ut-gold), var(--ut-gold)); background-position: 0 50%; background-size: 2px calc(100% - 12px); background-repeat: no-repeat; color: var(--set-bright); font-weight: 500; } /* gold: the part the caret is in */
+.item:focus-visible,
+.closeBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
+.itemEmpty { color: var(--set-faint); font-style: italic; }
+.empty { margin: 0; padding: 4px 8px 8px; color: var(--set-dim); font-size: var(--text-base); line-height: 1.5; }
 
-/* Touch tier: finger-sized entries and close. */
+/* Touch tier: finger-sized entries. */
 @media (max-width: 1024px) {
-  .item {
-    min-height: var(--tap-min);
-    font-size: 15px;
-  }
-  .closeBtn {
-    min-width: var(--tap-min);
-    min-height: var(--tap-min);
-  }
+  .item { min-height: var(--tap-min); font-size: var(--text-lg); }
+  .closeBtn { min-width: var(--tap-min); min-height: var(--tap-min); }
 }

@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { WorkspaceContext } from '../../../charts/WorkspaceContext'
 import AlertsWidget from '../../../charts/widgets/AlertsWidget'
 import { frozenWorkspaceValue } from './frozenWorkspace'
-import { embedAutoCaption } from '../../lib/widgetEmbedCore'
+import EmbedCard from './EmbedCard'
 import useBoardWidgetLook from './useBoardWidgetLook'
 
 /**
@@ -24,9 +24,7 @@ export default function AlertsEmbed({ attrs, height = 320 }) {
   )
   const opts = useMemo(() => ({ settings: look }), [look])
   return (
-    // Wave 8 (8A): a figure named by the embed's own caption -- the same
-    // words its archived image uses for alt (embedAutoCaption).
-    <div style={{ height, overflow: 'hidden' }} role="figure" aria-label={embedAutoCaption(attrs)}>
+    <EmbedCard attrs={attrs} height={height} title="Alerts" at={attrs?.capturedAt}>
       <WorkspaceContext.Provider value={value}>
         <AlertsWidget
           color="A"
@@ -37,6 +35,6 @@ export default function AlertsEmbed({ attrs, height = 320 }) {
           journalDoor={false}
         />
       </WorkspaceContext.Provider>
-    </div>
+    </EmbedCard>
   )
 }

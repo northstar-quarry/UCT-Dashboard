@@ -36,6 +36,14 @@
   --sheet-dock-top: calc(var(--mobile-topbar-h) + env(safe-area-inset-top, 0px));
   --m-glass: color-mix(in srgb, var(--bg) 72%, transparent);
 }
+/* The Signature inks above are made for near-black and stay the same in every theme. On a light page these names are the page's
+   own: the "Offline" line, the first-run cards and the Compass sheet's headings read 2.2:1 there. */
+:root[data-theme='light'] {
+  --m-ink: var(--text-bright);
+  --m-ink-2: var(--text-muted);
+  --m-ink-3: var(--text-muted);
+  --m-line: var(--border);
+}
 
 /* TOUCH (canonical: breakpoints.css). */
 @media (max-width: 1024px) {

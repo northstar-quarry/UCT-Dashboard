@@ -20,7 +20,8 @@
  *     (lane 13Q-5, NotebookTab's own handler). That handler moves focus itself; the stop
  *     follows focus.
  *   - Ctrl, Cmd and Alt chords (Ctrl+Alt+B to the bulk bar, Ctrl+Alt+D).
- *   - Up and Down on a <select>, and every arrow in a text field: those keys are the control's.
+ *   - Up and Down on a <select>, and every arrow in a text field: those keys are the control's. So is any arrow
+ *     a control took itself (`preventDefault`), and every key while a control has its own list open (ChoiceMenu.jsx).
  *
  * Rows are found by `rowSelector` inside the container. Controls are the row's buttons, links,
  * tick boxes and selects that are on screen. Tabindex only: nothing here changes a click or a tap.
@@ -35,6 +36,7 @@ import { isTypeaheadKey } from './useTreeRoving'
 // `[data-grid-cell]`: a cell that is a control without being one of these elements (the Trades
 // table's symbol cell is a <td> that opens its trade on Enter, and keeps its cell role).
 const CONTROLS = 'button, a[href], input, select, textarea, [data-grid-cell]'
+const hasListOpen = (el) => el.getAttribute?.('aria-haspopup') != null && el.getAttribute('aria-expanded') === 'true'
 const isText = (el) => el.tagName === 'TEXTAREA'
   || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit'].includes(el.type))
 
@@ -111,7 +113,7 @@ export default function useGridRoving({ rowSelector, enabled = true, typeahead =
   })
 
   const onKeyDown = useCallback((e) => {
-    if (!enabled) return
+    if (!enabled || e.defaultPrevented || (e.target && hasListOpen(e.target))) return
     if (typeahead && isTypeaheadKey(e)) {
       const t = e.target
       if (!t || !t.tagName || isText(t) || t.tagName === 'SELECT') return

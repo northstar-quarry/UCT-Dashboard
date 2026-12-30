@@ -1,5 +1,5 @@
-// Wave 11 lane 11C — "Or tell Notebook what to change": the request box, the review list
-// (grouped by note, before → after, a checkbox each), apply with progress and the
+// Wave 11 lane 11C — "Change notes" in the Notebook's AI window: the request box, the review
+// list (grouped by note, before and after, a checkbox each), apply with progress and the
 // partial-failure list, the one-click undo, hidden while the flag is off, and every step
 // by keyboard with accessible names.
 //
@@ -22,6 +22,7 @@ vi.mock('../../lib/noteBatch', async (importOriginal) => ({
 }))
 
 import AiActionsBox from './AiActionsPanel'
+import { forgetOutliving } from '../../hooks/useOutliving'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
 import { BLOCKED_SENTENCE, UNSENT_BLOCK_SENTENCE } from '../../lib/aiActions'
 
@@ -86,15 +87,15 @@ function renderBox(props = {}) {
 const noteGroups = () => screen.getAllByRole('group').filter((g) => g.tagName === 'FIELDSET')
 
 async function openAndPlan(user, text = 'tag every note that mentions NVDA earnings with earnings-nvda') {
-  await user.click(screen.getByRole('button', { name: 'Or tell Notebook what to change' }))
   const box = screen.getByRole('textbox', { name: 'What should Notebook do?' })
   await user.type(box, text)
   await user.click(screen.getByRole('button', { name: 'Plan changes' }))
-  await screen.findByRole('heading', { name: 'Review 3 proposed changes' })
+  await screen.findByRole('heading', { name: 'Review 3 changes' })
 }
 
 beforeEach(() => {
   __resetNotebookFlags()
+  forgetOutliving()
   latchNotebookFlags({ notebook_ai_actions_enabled: true })
   server = defaultServer()
   installFetch()
@@ -103,44 +104,39 @@ beforeEach(() => {
 })
 afterEach(() => { __resetNotebookFlags() })
 
-describe('Or tell Notebook what to change — hidden while the flag is off', () => {
+describe('Change notes: hidden while the flag is off', () => {
   it('renders nothing when the flag is off, and nothing before any payload latched', () => {
     __resetNotebookFlags()
     const { container } = renderBox()
     expect(container.textContent).toBe('')
     latchNotebookFlags({ notebook_ai_actions_enabled: false })
     renderBox()
-    expect(screen.queryByRole('button', { name: 'Or tell Notebook what to change' })).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 })
 
 describe('the request box', () => {
-  it('opens, focuses the box, and plans what was typed — writing nothing', async () => {
+  it('is there at once, says what it can do, and plans what was typed — writing nothing', async () => {
     const user = userEvent.setup()
     renderBox()
-    const toggle = screen.getByRole('button', { name: 'Or tell Notebook what to change' })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await user.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
     const box = screen.getByRole('textbox', { name: 'What should Notebook do?' })
-    expect(box).toHaveFocus()
-    expect(screen.getByText(/writes nothing until you approve them/)).toBeInTheDocument()
+    expect(box).toHaveAccessibleDescription(/It never deletes or rewrites\.$/)
     await user.type(box, 'tag my NVDA notes')
     await user.click(screen.getByRole('button', { name: 'Plan changes' }))
-    await screen.findByRole('heading', { name: 'Review 3 proposed changes' })
+    await screen.findByRole('heading', { name: 'Review 3 changes' })
     expect(posts('/plan')).toEqual([{ request: 'tag my NVDA notes' }])
     // ⛔ nothing applied by planning
     expect(posts('/apply')).toEqual([])
-    expect(screen.getByText('Nothing has been written yet. Uncheck anything you don’t want.')).toBeInTheDocument()
   })
 
   it('an empty request is refused in words, and a server refusal is shown as said', async () => {
     const user = userEvent.setup()
     server.plan = () => json(429, { detail: "You've used today's AI change plans — they reset at midnight ET." })
     renderBox()
-    await user.click(screen.getByRole('button', { name: 'Or tell Notebook what to change' }))
     await user.click(screen.getByRole('button', { name: 'Plan changes' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Type what you’d like Notebook to do first.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Say what to change first.')
+    expect(screen.getByRole('textbox', { name: 'What should Notebook do?' })).toHaveFocus()
     expect(posts('/plan')).toEqual([])
     await user.type(screen.getByRole('textbox', { name: 'What should Notebook do?' }), 'x')
     await user.click(screen.getByRole('button', { name: 'Plan changes' }))
@@ -149,7 +145,7 @@ describe('the request box', () => {
 })
 
 describe('the review list', () => {
-  it('groups changes by note, shows before → after, labels each AI, and checks all', async () => {
+  it('groups changes by note, shows before and after, and checks all', async () => {
     const user = userEvent.setup()
     renderBox()
     await openAndPlan(user)
@@ -160,11 +156,12 @@ describe('the review list', () => {
     expect(a.getAllByRole('checkbox').map((c) => c.checked)).toEqual([true, true])
     expect(a.getByRole('checkbox', { name: 'Add a line at the end' })).toHaveAccessibleDescription(
       'Before: …Long into the print After: Next earnings: Nov 19')
-    expect(a.getAllByText('AI')).toHaveLength(2)
     expect(within(groups[1]).getByRole('checkbox', { name: 'Add tag “earnings-nvda”' }))
       .toHaveAccessibleDescription('Before: (no tags) After: earnings-nvda')
     expect(screen.getByText(/You asked: “tag every note that mentions NVDA earnings with earnings-nvda”/)).toBeInTheDocument()
-    expect(screen.getByText('Skipped (1) — not changed')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Skipped changes' })).toBeNull()                       // one closed line until it is asked for
+    await user.click(screen.getByRole('button', { name: '1 skipped' }))
+    expect(screen.getByRole('list', { name: 'Skipped changes' })).toHaveTextContent('Old note: Notebook AI can\'t do that')
     expect(screen.getByRole('button', { name: 'Apply 3 changes' })).toBeEnabled()
   })
 
@@ -175,7 +172,7 @@ describe('the review list', () => {
     await user.click(within(noteGroups()[0]).getByRole('checkbox', { name: 'Add a line at the end' }))
     expect(screen.getByRole('button', { name: 'Apply 2 changes' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Apply 2 changes' }))
-    await screen.findByRole('heading', { name: 'AI change set applied' })
+    await screen.findByRole('heading', { name: /^Applied \d+ change/ })
     const sent = posts('/apply')
     expect(sent.map((b) => b.changeIds)).toEqual([['c1'], ['c3']])
     expect(sent[0].declinedIds).toEqual(['c2'])
@@ -187,7 +184,7 @@ describe('the review list', () => {
     server.plan = () => json(200, { ...SET, capped: { limit: 200, dropped: 37 } })
     renderBox()
     await openAndPlan(user)
-    expect(screen.getByText(/The plan was capped at 200 changes; 37 more were not included./)).toBeInTheDocument()
+    expect(screen.getByText(/A plan holds 200 changes at most: 37 more were left out./)).toBeInTheDocument()
   })
 })
 
@@ -211,10 +208,9 @@ describe('apply: progress, partial failures, the settle', () => {
     expect(await screen.findByText('Applying… 1 of 2 notes')).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Applying changes' })).toHaveAttribute('value', '1')
     release()
-    await screen.findByRole('heading', { name: 'AI change set applied' })
-    expect(screen.getByText('Applied 2 changes. 1 change could not be applied — listed below.')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Applied 2 changes. 1 change could not be applied.' })
     const failed = screen.getByRole('list', { name: 'Changes that were not applied' })
-    expect(failed).toHaveTextContent('Semis basket — Add tag “earnings-nvda”: Not applied. This note changed after you reviewed the plan, so this change was skipped.')
+    expect(failed).toHaveTextContent('Semis basket: Add tag “earnings-nvda”. Not applied. This note changed after you reviewed the plan, so this change was skipped.')
     expect(settled).toEqual([{ noteId: 'nA', updatedAt: 'r-c2' }])
   })
 
@@ -224,11 +220,11 @@ describe('apply: progress, partial failures, the settle', () => {
     renderBox({ blockedNoteIds: new Set(['nB']) })
     await openAndPlan(user)
     await user.click(screen.getByRole('button', { name: 'Apply 3 changes' }))
-    await screen.findByRole('heading', { name: 'AI change set applied' })
+    await screen.findByRole('heading', { name: /^Applied \d+ change/ })
     expect(posts('/apply').map((b) => b.changeIds)).toEqual([['c1']])     // the tag on nA only
     const failed = screen.getByRole('list', { name: 'Changes that were not applied' })
-    expect(failed).toHaveTextContent(`Add a line at the end: Held back. ${UNSENT_BLOCK_SENTENCE}`)
-    expect(failed).toHaveTextContent(`Semis basket — Add tag “earnings-nvda”: Held back. ${BLOCKED_SENTENCE}`)
+    expect(failed).toHaveTextContent(`NVDA thesis: Add a line at the end. Held back. ${UNSENT_BLOCK_SENTENCE}`)
+    expect(failed).toHaveTextContent(`Semis basket: Add tag “earnings-nvda”. Held back. ${BLOCKED_SENTENCE}`)
   })
 })
 
@@ -238,12 +234,10 @@ describe('undo', () => {
     renderBox()
     await openAndPlan(user)
     await user.click(screen.getByRole('button', { name: 'Apply 3 changes' }))
-    await screen.findByRole('heading', { name: 'AI change set applied' })
+    await screen.findByRole('heading', { name: /^Applied \d+ change/ })
     settled.length = 0
-    expect(screen.getByText(/change set set12345/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Undo this change set' }))
-    await screen.findByRole('heading', { name: 'AI change set undone' })
-    expect(screen.getByText('Undid 2 changes. Your notes are back as they were.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    await screen.findByRole('heading', { name: 'Undid 2 changes. Your notes are back as they were.' })
     expect(posts('/undo')).toHaveLength(1)
     expect(settled).toEqual([{ noteId: 'nA', updatedAt: 'rev-u1' }, { noteId: 'nB', updatedAt: 'rev-u2' }])
   })
@@ -259,12 +253,71 @@ describe('undo', () => {
     renderBox()
     await openAndPlan(user)
     await user.click(screen.getByRole('button', { name: 'Apply 3 changes' }))
-    await screen.findByRole('heading', { name: 'AI change set applied' })
-    await user.click(screen.getByRole('button', { name: 'Undo this change set' }))
-    await screen.findByRole('heading', { name: 'AI change set undone' })
-    expect(screen.getByText('Undid 1 change. 1 change was left as it is — listed below.')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: /^Applied \d+ change/ })
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    await screen.findByRole('heading', { name: 'Undid 1 change. 1 change was left as it is.' })
     expect(screen.getByRole('list', { name: 'Changes that were left as they are' }))
-      .toHaveTextContent('NVDA thesis — Add tag “earnings-nvda”: This note was edited after the change set was applied, so it was left as it is.')
+      .toHaveTextContent('NVDA thesis: Add tag “earnings-nvda”. This note was edited after the change set was applied, so it was left as it is.')
+  })
+})
+
+// ⚰️ The window is closed with one key, and opening a changed note takes the list with the window away: the typed request, the
+// plan with its ticks and the Undo of what was just applied were gone.
+describe('what the part holds outlives the window', () => {
+  const box = () => screen.getByRole('textbox', { name: 'What should Notebook do?' })
+
+  it('the words, then the plan with its ticks, then the Undo are there again', async () => {
+    const user = userEvent.setup()
+    let view = renderBox()
+    await user.type(box(), 'tag my NVDA notes')
+    view.unmount()
+    view = renderBox()
+    expect(box()).toHaveValue('tag my NVDA notes')
+
+    await user.click(screen.getByRole('button', { name: 'Plan changes' }))
+    await screen.findByRole('heading', { name: 'Review 3 changes' })
+    await user.click(screen.getByRole('checkbox', { name: 'Add a line at the end' }))
+    view.unmount()
+    view = renderBox()
+    expect(screen.getByRole('heading', { name: 'Review 3 changes' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Add a line at the end' })).not.toBeChecked()
+    expect(posts('/plan')).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Apply 2 changes' }))
+    await screen.findByRole('heading', { name: 'Applied 2 changes.' })
+    view.unmount()
+    view = renderBox()
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    await screen.findByRole('heading', { name: /^Undid 2 changes\./ })
+    // Done with: the next time it starts with an empty request.
+    view.unmount()
+    renderBox()
+    expect(box()).toHaveValue('')
+  })
+
+  it('a plan that comes while the window is closed is there when it is opened; a refusal is said once', async () => {
+    const user = userEvent.setup()
+    let answer
+    server.plan = () => new Promise((resolve) => { answer = resolve })
+    let view = renderBox()
+    await user.type(box(), 'tag')
+    await user.click(screen.getByRole('button', { name: 'Plan changes' }))
+    view.unmount()
+    view = renderBox()
+    expect(screen.getByRole('button', { name: 'Planning…' })).toBeDisabled()
+    view.unmount()
+    answer(json(200, SET))
+    await waitFor(() => { view = renderBox(); try { screen.getByRole('heading', { name: 'Review 3 changes' }) } catch (e) { view.unmount(); throw e } })
+    expect(posts('/plan')).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    server.plan = () => json(429, { detail: "You've used today's AI change plans — they reset at midnight ET." })
+    await user.click(screen.getByRole('button', { name: 'Plan changes' }))
+    await screen.findByRole('alert')
+    view.unmount()
+    renderBox()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(box()).toHaveValue('tag')
   })
 })
 
@@ -273,11 +326,9 @@ describe('keyboard only', () => {
     const user = userEvent.setup()
     renderBox()
     await user.tab()
-    expect(screen.getByRole('button', { name: 'Or tell Notebook what to change' })).toHaveFocus()
-    await user.keyboard('{Enter}')
     expect(screen.getByRole('textbox', { name: 'What should Notebook do?' })).toHaveFocus()
     await user.keyboard('tag NVDA notes{Control>}{Enter}{/Control}')
-    const heading = await screen.findByRole('heading', { name: 'Review 3 proposed changes' })
+    const heading = await screen.findByRole('heading', { name: 'Review 3 changes' })
     expect(heading).toHaveFocus()
     // Tab to the first checkbox and uncheck it with Space.
     await user.tab()
@@ -287,9 +338,9 @@ describe('keyboard only', () => {
     expect(screen.getByRole('button', { name: 'Apply 2 changes' })).toBeInTheDocument()
     screen.getByRole('button', { name: 'Apply 2 changes' }).focus()
     await user.keyboard('{Enter}')
-    expect(await screen.findByRole('heading', { name: 'AI change set applied' })).toHaveFocus()
-    screen.getByRole('button', { name: 'Undo this change set' }).focus()
+    expect(await screen.findByRole('heading', { name: 'Applied 2 changes.' })).toHaveFocus()
+    screen.getByRole('button', { name: 'Undo' }).focus()
     await user.keyboard('{Enter}')
-    expect(await screen.findByRole('heading', { name: 'AI change set undone' })).toHaveFocus()
+    expect(await screen.findByRole('heading', { name: /^Undid 2 changes\./ })).toHaveFocus()
   })
 })

@@ -41,6 +41,7 @@ import json
 import pathlib
 import sys
 import uuid
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 OUT_DIR = pathlib.Path(__file__).parent / "wave_n_e2e_out"
 DESKTOP = {"width": 1440, "height": 900}
@@ -147,7 +148,7 @@ def main() -> int:  # noqa: C901 - a journey is a sequence, not a graph
         # silently addresses whichever the DOM happens to put first.
         dialog = page.locator('[role="dialog"]:has([data-testid="capture-save"])').first
         # The dialog opens in "thought" mode; a source is an explicit choice.
-        switch = dialog.get_by_role("button", name="Capture a source")
+        switch = dialog.get_by_role("tab", name=doors.FROM_THE_WEB, exact=True)
         if not F.check("1", switch.count() > 0,
                        "no way to say this is from the web"):
             return _finish(F, browser, page)
@@ -198,7 +199,7 @@ def main() -> int:  # noqa: C901 - a journey is a sequence, not a graph
                        "no Add evidence affordance on a thesis-shaped note"):
             return _finish(F, browser, page)
         add.first.click()
-        page.get_by_role("button", name="Document excerpt").first.click()
+        doors.choose(page, "Evidence type", "A saved passage")
         page.wait_for_timeout(400)
         page.screenshot(path=str(OUT_DIR / "03_picker_open.png"))
 
@@ -225,9 +226,9 @@ def main() -> int:  # noqa: C901 - a journey is a sequence, not a graph
                     "the source text appears inside the member's note")
 
         # ── 8-9 · OPPOSING, AND ATTACH ───────────────────────────────────────
-        page.get_by_role("button", name="Opposes").first.click()
+        doors.choose(page, "Evidence stance", "Opposes the thesis")
         row.first.click()
-        page.get_by_placeholder("Why this matters (optional)").fill(
+        page.get_by_label("Why this matters").fill(
             "cuts against the long case")
         page.screenshot(path=str(OUT_DIR / "04_stance_chosen.png"))
         # The picker's own submit — the trigger link is gone while it is open.
@@ -397,7 +398,7 @@ def main() -> int:  # noqa: C901 - a journey is a sequence, not a graph
         # screen reports a defect that is not there.
         page.goto(f"{base}/journal/notebook?note={note_id}", wait_until="networkidle")
         page.get_by_role("button", name="Add evidence").first.click()
-        page.get_by_role("button", name="Document excerpt").first.click()
+        doors.choose(page, "Evidence type", "A saved passage")
         page.wait_for_timeout(400)
         # ⛔ Scoped to a PICKER row, not "any li button naming the source" —
         # the attached evidence row names it too, and the loose locator matched

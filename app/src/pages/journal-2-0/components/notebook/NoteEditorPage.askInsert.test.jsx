@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { clearPendingAskInsert, takePendingAskInsert, writePendingAskInsert } from '../../lib/askInsert'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
+import { openAi } from '../../lib/testing/note.testkit'
 
 // G-064 fix round 1 (F5) — `appendGate.forceFail` substitutes ONLY
 // `appendAskInsert`'s boundary return value, so a test can drive the
@@ -120,6 +121,7 @@ async function renderEditor() {
 // note's autosave (e.g. `setMeta('preventUpdate', true)` inside the same
 // transaction) read as a pass. `hasAskInsert` is the check the two
 // "reaches the autosave" assertions below make on each PUT body.
+const TODAYS_ANSWER = /^AI answer · [A-Z][a-z]{2} \d{1,2}, \d{4}$/
 const hasAskInsert = (doc) => JSON.stringify(doc || {}).includes('"askInsert"')
 
 describe('NoteEditorPage — G-064 Ask insert', () => {
@@ -127,7 +129,7 @@ describe('NoteEditorPage — G-064 Ask insert', () => {
     writePendingAskInsert('n1', NODE)
     await renderEditor()
     await waitFor(() => expect(screen.getByText('Inserted answer text.')).toBeInTheDocument())
-    expect(screen.getByText('From Ask Notebook')).toBeInTheDocument()
+    expect(screen.getByText('AI answer · Sep 22, 2026')).toBeInTheDocument()
     expect(await screen.findByText('Answer inserted at the end of this note.')).toBeInTheDocument()
     expect(takePendingAskInsert('n1')).toBeNull()
     // G-064 fix round 1 (F3) — the insert must actually REACH the note's
@@ -152,12 +154,11 @@ describe('NoteEditorPage — G-064 Ask insert', () => {
   it('"Insert into this note" appends the answer from the note\'s own Ask panel', async () => {
     latchNotebookFlags({ notebook_ask_insert_on: true })
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'Ask about this note' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Ask about this note' })
+    const dialog = await openAi('Ask this note')
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'margins?' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ask' }))
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Insert into this note' }))
-    await waitFor(() => expect(screen.getByText('From Ask Notebook')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(TODAYS_ANSWER)).toBeInTheDocument())
     expect(within(dialog).getByRole('button', { name: 'Inserted' })).toBeDisabled()
     // G-064 fix round 1 (F5) — the success toast is asserted by RENDERED
     // TEXT, not by the `insertAskAnswer` callback having been invoked (repo
@@ -194,7 +195,7 @@ describe('NoteEditorPage — G-064 Ask insert', () => {
     )
     await waitFor(() => expect(screen.getByText('Body of B.')).toBeInTheDocument())
     await waitFor(() => expect(screen.getByText('Inserted answer text.')).toBeInTheDocument())
-    expect(screen.getByText('From Ask Notebook')).toBeInTheDocument()
+    expect(screen.getByText('AI answer · Sep 22, 2026')).toBeInTheDocument()
     // Never spent against A: A's own body never gained the answer, and the
     // failure toast -- the tell that an insert was attempted and refused --
     // never fires at any point in the switch.
@@ -262,8 +263,7 @@ describe('NoteEditorPage — G-064 Ask insert', () => {
     }))
     await renderEditor()
     await screen.findByRole('button', { name: 'Restore' })
-    fireEvent.click(screen.getByRole('button', { name: 'Ask about this note' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Ask about this note' })
+    const dialog = await openAi('Ask this note')
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'margins?' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ask' }))
     // A finished, cited answer: every other condition for the button holds.
@@ -291,8 +291,7 @@ describe('NoteEditorPage — G-064 Ask insert', () => {
     fireEvent.change(screen.getByPlaceholderText('Title'), { target: { value: 'Edited Title' } })
     await waitFor(() => expect(updateSpy).toHaveBeenCalledWith('n1', expect.objectContaining({ title: 'Edited Title' })), { timeout: 3000 })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ask about this note' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Ask about this note' })
+    const dialog = await openAi('Ask this note')
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'margins?' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ask' }))
     const insert = await within(dialog).findByRole('button', { name: 'Insert into this note' })
@@ -301,7 +300,7 @@ describe('NoteEditorPage — G-064 Ask insert', () => {
     expect(updateSpy).toHaveBeenCalledTimes(1)
 
     fireEvent.click(insert)
-    await waitFor(() => expect(screen.getByText('From Ask Notebook')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(TODAYS_ANSWER)).toBeInTheDocument())
     expect(within(dialog).getByRole('button', { name: 'Inserted' })).toBeDisabled()
 
     // The normal pipeline carries it: once the held save settles, a later
@@ -379,8 +378,7 @@ describe('NoteEditorPage — an Ask citation that is exactly one block atom', ()
     // Control: nothing has selected the chip before the citation is clicked.
     expect(chip).not.toHaveClass('ProseMirror-selectednode')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ask about this note' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Ask about this note' })
+    const dialog = await openAi('Ask this note')
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'which filing?' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ask' }))
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Source 1: This note' }))

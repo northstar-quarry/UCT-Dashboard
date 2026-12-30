@@ -15,10 +15,10 @@
  * ⛔ Every sentence shown on a failure is either fixed here, or the alert routes' own member
  * sentence (`setAlert`'s `memberText`, `createIndicatorAlert`'s `error`) -- never a raw exception.
  */
-import { useEffect, useState } from 'react'
-import Sheet from '../../../../components/mobile/Sheet'
+import { useEffect, useId, useState } from 'react'
 import { MAX_DISTANCE, currentPrice, money, setAlert } from '../../../terminal/alertCommand'
 import { createIndicatorAlert, useIndicatorAlertCatalog } from '../../../../hooks/useIndicatorAlerts'
+import { CancelButton, ChoiceField, FormRow, FormWindow, MainButton, TextField } from '../formParts'
 import styles from './TextAlertSheet.module.css'
 
 const WHEN = [
@@ -28,6 +28,8 @@ const WHEN = [
   { id: 'trade-above', mode: 'intraday', direction: 'above', label: 'Trades above' },
   { id: 'trade-reach', mode: 'intraday', direction: null, label: 'Reaches (above or below)' },
 ]
+const CHARTS = [{ value: 'D', label: 'Daily' }, { value: 'W', label: 'Weekly' }]
+const NOT_CHOSEN = { value: '', label: 'Choose…', disabled: true }
 
 /** Can the catalog create a closed-bar `close` alert in both directions? (V12: entries carry `plots`,
  *  each plot an address in `value` with its `conditions`, each condition's id in `value`.) */
@@ -59,6 +61,7 @@ export default function TextAlertSheet({ open, initial, onClose, onDone }) {
   const [tf, setTf] = useState(initial?.tf === 'W' ? 'W' : 'D')
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState('')
+  const formId = useId()
 
   useEffect(() => {
     if (!isLoading && !canClose && (when === '' || when.startsWith('close'))) {
@@ -100,41 +103,31 @@ export default function TextAlertSheet({ open, initial, onClose, onDone }) {
     }
   }
 
+  if (!open) return null
   return (
-    <Sheet open={open} onClose={onClose} title="Set an alert" variant="auto" labelledByTitle>
-      <form className={styles.form} onSubmit={submit}>
-        <label className={styles.field}>Ticker
-          <input value={symbol} onChange={(e) => setSymbol(e.target.value)} autoComplete="off" spellCheck={false} />
-        </label>
-        <label className={styles.field}>When
-          <select value={when} onChange={(e) => setWhen(e.target.value)}>
-            {when === '' && <option value="" disabled>Choose…</option>}
-            {options.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
-          </select>
-        </label>
-        <label className={styles.field}>Price
-          <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" />
-        </label>
-        {closing && (
-          <label className={styles.field}>Chart
-            <select value={tf} onChange={(e) => setTf(e.target.value)}>
-              <option value="D">Daily</option>
-              <option value="W">Weekly</option>
-            </select>
-          </label>
-        )}
-        {!isLoading && !canClose && <p className={styles.note}>Close alerts are not available right now.</p>}
+    <FormWindow
+      title="Set an alert" onClose={onClose} width={420} problem={said} onEdit={() => setSaid('')}
+      foot={<><CancelButton onClick={onClose} /><MainButton type="submit" form={formId} disabled={busy}>Set alert</MainButton></>}
+    >
+      <form id={formId} className={styles.form} onSubmit={submit}>
+        <FormRow>
+          <TextField label="Ticker" value={symbol} onChange={setSymbol} autoComplete="off" spellCheck={false} />
+          <ChoiceField
+            label="When" value={when} onChange={(id) => { setWhen(id); setSaid('') }}
+            options={[...(when === '' ? [NOT_CHOSEN] : []), ...options.map((w) => ({ value: w.id, label: w.label }))]}
+          />
+        </FormRow>
+        <FormRow>
+          <TextField label="Price" value={price} onChange={setPrice} inputMode="decimal" />
+          {closing && <ChoiceField label="Chart" value={tf} options={CHARTS} onChange={setTf} />}
+        </FormRow>
         <p className={styles.note}>
+          {!isLoading && !canClose && 'Alerts on a close are not available right now. '}
           {closing
             ? 'Rings after a bar closes beyond your price. Then it stays quiet until a bar closes back on the other side, and can ring again after that.'
             : 'Rings once, the first time the live price crosses your price.'}
         </p>
-        <p role="status" aria-live="polite" className={styles.said}>{said}</p>
-        <div className={styles.actions}>
-          <button type="button" className={styles.secondary} onClick={onClose}>Cancel</button>
-          <button type="submit" className={styles.primary} disabled={busy}>Set alert</button>
-        </div>
       </form>
-    </Sheet>
+    </FormWindow>
   )
 }

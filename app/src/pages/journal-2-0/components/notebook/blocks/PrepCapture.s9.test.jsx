@@ -7,6 +7,7 @@ import { render, screen, act } from '@testing-library/react'
 import PrepEarningsBlock from './PrepEarningsBlock'
 import { FILLING_WORDS, FINAL_WORDS, RETRY_MAX, RETRY_MS, fillsItself } from './PrepCapture'
 import { contractBody } from '../../../__fixtures__/contract'
+import { CardHost, rowNames } from '../../../lib/testing/card.testkit'
 
 const NOW = new Date('2026-11-05T14:00:00Z')      // 9:00 AM in New York
 const gap = (o = {}) => ({ part: 'earnings', capturedAt: '2026-11-05T13:55:00Z', missing: 'no_earnings_yet',
@@ -42,11 +43,11 @@ describe('a gap that fills itself (S9)', () => {
   it('keeps reading quietly while the list is still missing, then stops after RETRY_MAX and offers Capture again', async () => {
     globalThis.fetch = answer(gap({ capturedAt: '2026-11-05T14:00:00Z' }))
     const setParams = vi.fn(() => true)
-    render(<PrepEarningsBlock params={{ snapshot: gap() }} setParams={setParams} editable />)
+    render(<PrepEarningsBlock params={{ snapshot: gap() }} setParams={setParams} editable />, { wrapper: CardHost })
     for (let i = 0; i < RETRY_MAX + 3; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(RETRY_MS) })
     expect(globalThis.fetch).toHaveBeenCalledTimes(RETRY_MAX)
     expect(setParams).not.toHaveBeenCalled()                           // a still-missing answer never lands
-    expect(screen.getByRole('button', { name: 'Capture again' })).toBeTruthy()
+    expect(rowNames()).toEqual(['Capture again'])
     // Fix round 1 (review finding 7a): once nothing will fill it, the block never promises a fill.
     expect(screen.getByText(FINAL_WORDS.no_earnings_yet)).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/fills in/)
@@ -69,10 +70,10 @@ describe('a gap that fills itself (S9)', () => {
     globalThis.fetch = answer(full())
     const old = gap({ capturedAt: '2026-11-04T13:55:00Z' })
     expect(fillsItself(old, NOW)).toBe(false)
-    render(<PrepEarningsBlock params={{ snapshot: old }} setParams={vi.fn()} editable />)
+    render(<PrepEarningsBlock params={{ snapshot: old }} setParams={vi.fn()} editable />, { wrapper: CardHost })
     await act(async () => { await vi.advanceTimersByTimeAsync(RETRY_MS * 3) })
     expect(globalThis.fetch).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'Capture again' })).toBeTruthy()
+    expect(rowNames()).toEqual(['Capture again'])
     // Fix round 1 (review finding 7b): an earlier day's gap reads in the past tense, never "fills in".
     expect(screen.getByText(FINAL_WORDS.no_earnings_yet)).toBeTruthy()
   })

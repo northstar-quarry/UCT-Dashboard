@@ -1,193 +1,153 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 
-// ── Mocks ────────────────────────────────────────────────────────────────────
-// EdgeScoreCard reads the live Scope via useScope (for the shareable link only —
-// it does not fetch). Mock it to return a deterministic scope with ONE active
-// facet so we can assert the sc_* param rides into the shared URL. Keeping the
-// real A6 codec (scope.js) un-mocked verifies the actual serialization.
+// The section reads the filters through useScope for the link it copies; the real codec (scope.js) writes them, so the
+// address is the one another member would open. The drawing of the image and the two ways out of the browser are mocked.
+vi.mock('echarts-for-react', () => ({ default: () => <div data-testid="echart" /> }))
 let scope
-vi.mock('../../hooks/useScope', () => ({
-  default: () => ({ scope }),
-}))
-
-// The `tradePng` feature flag gates ONLY the image actions (Copy link is always
-// available). `vi.hoisted` gives a mutable holder the mock reads at call time.
+vi.mock('../../hooks/useScope', () => ({ default: () => ({ scope }) }))
 const flag = vi.hoisted(() => ({ png: true }))
-vi.mock('../../featureFlags', () => ({
-  useFeatureFlag: () => flag.png,
-}))
-
-// The canvas PNG render + the download/clipboard helpers are mocked so the
-// image actions can be asserted without a real canvas backend.
-const mocks = vi.hoisted(() => ({
-  renderEdgeCardPng: vi.fn(),
-  downloadBlob: vi.fn(),
-  copyBlobToClipboard: vi.fn(),
-}))
-vi.mock('../../lib/edgeCardPng', () => ({
-  renderEdgeCardPng: mocks.renderEdgeCardPng,
-}))
-vi.mock('../../../../components/chart/chartScreenshot', () => ({
-  downloadBlob: mocks.downloadBlob,
-  copyBlobToClipboard: mocks.copyBlobToClipboard,
-}))
+vi.mock('../../featureFlags', () => ({ useFeatureFlag: () => flag.png }))
+const mocks = vi.hoisted(() => ({ renderEdgeCardPng: vi.fn(), downloadBlob: vi.fn(), copyBlobToClipboard: vi.fn() }))
+vi.mock('../../lib/edgeCardPng', () => ({ renderEdgeCardPng: mocks.renderEdgeCardPng }))
+vi.mock('../../../../components/chart/chartScreenshot', () => ({ downloadBlob: mocks.downloadBlob, copyBlobToClipboard: mocks.copyBlobToClipboard }))
 
 import EdgeScoreCard from './EdgeScoreCard'
 
-const FAKE_BLOB = new Blob(['png'], { type: 'image/png' })
+const BLOB = new Blob(['png'], { type: 'image/png' })
+const EDGE = { score: 1.234, components: { winRate: 0.55, profitFactor: 1.8, rConsistency: 0.62, tradeCount: 42 }, trend: [] }
+const FEW = { score: null, components: { winRate: 0.5, profitFactor: null, rConsistency: null, tradeCount: 6 } }
+const NO_R = { score: null, components: { winRate: 0.5, profitFactor: 1.2, rConsistency: null, tradeCount: 40 } }
 
-const EDGE = {
-  score: 1.234,
-  components: { winRate: 0.55, profitFactor: 1.8, rConsistency: 0.62, tradeCount: 42 },
-  trend: [],
-}
-
-// score null (n<10) — the honest "need 10+" state; some components still exist.
-const NULL_EDGE = {
-  score: null,
-  components: { winRate: 0.5, profitFactor: null, rConsistency: null, tradeCount: 6 },
-}
-
-function setClipboard(value) {
-  Object.defineProperty(navigator, 'clipboard', { value, configurable: true, writable: true })
-}
+const setClipboard = (value) => Object.defineProperty(navigator, 'clipboard', { value, configurable: true, writable: true })
+const figures = () => Object.fromEntries([...document.querySelectorAll('dl > div')].map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent]))
+const menu = () => { fireEvent.click(screen.getByRole('button', { name: 'Share the edge score' })); return screen.getByRole('menu') }
+const rows = () => within(menu()).getAllByRole('menuitem').map((r) => r.textContent)
+const choose = (words) => fireEvent.click(within(menu()).getByRole('menuitem', { name: words }))
 
 beforeEach(() => {
   scope = { acct: null, from: null, to: null, symbol: null, sides: [], setups: ['VCP'], tags: [] }
   flag.png = true
-  mocks.renderEdgeCardPng.mockReset().mockResolvedValue(FAKE_BLOB)
+  mocks.renderEdgeCardPng.mockReset().mockResolvedValue(BLOB)
   mocks.downloadBlob.mockReset()
   mocks.copyBlobToClipboard.mockReset().mockResolvedValue(true)
-})
-
-afterEach(() => {
-  // Restore a benign clipboard so a later test's absence-check is explicit.
   setClipboard({ writeText: vi.fn().mockResolvedValue() })
 })
+afterEach(() => { document.documentElement.removeAttribute('data-privacy') })
 
 describe('EdgeScoreCard', () => {
-  it('renders the score + all 4 components from mocked edge data', () => {
+  it('leads with the score and shows what it is made of', () => {
     render(<EdgeScoreCard edge={EDGE} />)
-    expect(screen.getByText('1.234')).toBeInTheDocument()
-    // The 4 component labels.
-    expect(screen.getByText('Win rate')).toBeInTheDocument()
-    expect(screen.getByText('Profit factor')).toBeInTheDocument()
-    expect(screen.getByText('R consistency')).toBeInTheDocument()
-    expect(screen.getByText('Trades')).toBeInTheDocument()
-    // At least one component value renders (win rate).
-    expect(screen.getByText('55.0%')).toBeInTheDocument()
-    expect(screen.getByText('42')).toBeInTheDocument()
+    expect(figures()).toEqual({ Score: '1.234', 'Win rate': '55%', 'Profit factor': '1.80', 'R consistency': '62%', Trades: '42' })
+    expect(screen.getByText('1.234')).toHaveAttribute('data-lead')
+    // No line over the title and no slogan under it.
+    expect(document.body.textContent).not.toMatch(/UCT|The one number/i)
   })
 
-  it('null score → the dim "need 10+" state (no fake number), components still shown', () => {
-    render(<EdgeScoreCard edge={NULL_EDGE} />)
-    // No fabricated score — the honest requirement copy is shown.
-    expect(screen.queryByText('0.000')).not.toBeInTheDocument()
-    expect(screen.getByText(/Need 10\+ trades with R-multiples/i)).toBeInTheDocument()
-    // The big score slot renders a dim em-dash, not a number.
-    const dash = screen.getByTestId('edge-score-null')
-    expect(dash.textContent).toContain('—')
-    expect(dash.className).toMatch(/dim/i)
-    // Progress still visible: trade count component renders "6".
-    expect(screen.getByText('Trades')).toBeInTheDocument()
-    expect(screen.getByText('6')).toBeInTheDocument()
+  it('under ten trades: what is missing, never a made-up score', () => {
+    render(<EdgeScoreCard edge={FEW} />)
+    expect(screen.getByText('The score needs 10 closed trades. You have 6.')).toBeInTheDocument()
+    expect(figures()).toEqual({ 'Win rate': '50%', 'Profit factor': '—', 'R consistency': '—', Trades: '6' })
+    expect(document.querySelector('[data-lead]')).toBeNull()
+    for (const dd of [...document.querySelectorAll('dd')].slice(0, 3)) expect(dd).toHaveAttribute('data-few')
   })
 
-  it('Copy link → writeText gets a scoped URL (j2tab=analytics + ins=edge + sc_setup) and shows "Copied!"', async () => {
-    const writeText = vi.fn().mockResolvedValue()
-    setClipboard({ writeText })
-    render(<EdgeScoreCard edge={EDGE} />)
-
-    fireEvent.click(screen.getByRole('button', { name: /copy link/i }))
-
-    expect(writeText).toHaveBeenCalledTimes(1)
-    const url = writeText.mock.calls[0][0]
-    expect(url).toContain('/journal?')
-    expect(url).toContain('j2tab=analytics')
-    expect(url).toContain('ins=edge')
-    // Active scope rides along via the A6 codec.
-    expect(url).toContain('sc_setup=VCP')
-
-    expect(await screen.findByText(/copied/i)).toBeInTheDocument()
+  it('enough trades but none with an R: says that a stop is missing', () => {
+    render(<EdgeScoreCard edge={NO_R} />)
+    expect(screen.getByText('The score needs your results in R, and those need a stop. Add a stop to your trades and it shows here.')).toBeInTheDocument()
+    expect(figures()).not.toHaveProperty('Score')
   })
 
-  it('builds a shareable URL even with an empty (inactive) scope', async () => {
-    scope = { acct: null, from: null, to: null, symbol: null, sides: [], setups: [], tags: [] }
-    const writeText = vi.fn().mockResolvedValue()
-    setClipboard({ writeText })
-    render(<EdgeScoreCard edge={EDGE} />)
-
-    fireEvent.click(screen.getByRole('button', { name: /copy link/i }))
-    const url = writeText.mock.calls[0][0]
-    expect(url).toContain('j2tab=analytics')
-    expect(url).toContain('ins=edge')
-    // No scope facet → no sc_ params.
-    expect(url).not.toContain('sc_')
-    expect(await screen.findByText(/copied/i)).toBeInTheDocument()
+  it('no trades at all: no row of dashes', () => {
+    render(<EdgeScoreCard edge={{ score: null, components: null, trend: [] }} />)
+    expect(screen.getByText('The score needs 10 closed trades. You have 0.')).toBeInTheDocument()
+    expect(document.querySelector('dl')).toBeNull()
   })
 
-  it('clipboard-absent path does not crash and shows a "copy failed" hint', async () => {
-    setClipboard(undefined)
+  it('how it moved is there from the second point on', () => {
+    const { rerender } = render(<EdgeScoreCard edge={{ ...EDGE, trend: [{ tradeIndex: 30, score: 1 }] }} />)
+    expect(screen.queryByText('How it moved')).toBeNull()
+    rerender(<EdgeScoreCard edge={{ ...EDGE, trend: [{ tradeIndex: 30, score: 1 }, { tradeIndex: 35, score: 1.2 }] }} />)
+    expect(screen.getByText('How it moved')).toBeInTheDocument()
+    expect(screen.getByText('Each point is the score of 30 trades')).toBeInTheDocument()
+  })
+
+  it('copies a link to this section with the filters that are set, and says so', async () => {
     render(<EdgeScoreCard edge={EDGE} />)
-    // Should not throw when clicking with no clipboard API.
-    expect(() => fireEvent.click(screen.getByRole('button', { name: /copy link/i }))).not.toThrow()
-    expect(await screen.findByText(/copy failed|couldn't copy|copy the link/i)).toBeInTheDocument()
+    choose('Copy a link to this view')
+    expect(await screen.findByText('Link copied.')).toBeInTheDocument()
+    const url = new URL(navigator.clipboard.writeText.mock.calls[0][0])
+    expect(url.pathname).toBe('/journal')
+    expect(url.searchParams.get('j2tab')).toBe('analytics')
+    expect(url.searchParams.get('ins')).toBe('edge')
+    expect(url.searchParams.get('sc_setup')).toBe('VCP')
+  })
+
+  it('without filters the link has none', async () => {
+    scope = { ...scope, setups: [] }
+    render(<EdgeScoreCard edge={EDGE} />)
+    choose('Copy a link to this view')
+    await screen.findByText('Link copied.')
+    expect(navigator.clipboard.writeText.mock.calls[0][0]).not.toContain('sc_')
+  })
+
+  it.each([['no clipboard', undefined], ['a clipboard that refuses', { writeText: () => Promise.reject(new Error('denied')) }]])('%s: shows the link itself, to be copied by hand', async (_, clipboard) => {
+    setClipboard(clipboard)
+    render(<EdgeScoreCard edge={EDGE} />)
+    choose('Copy a link to this view')
+    const field = await screen.findByLabelText('Your browser did not let us copy the link. Copy it here:')
+    expect(field.value).toContain('ins=edge')
+    expect(screen.queryByText('Link copied.')).toBeNull()
+  })
+
+  it('saves the score as an image', async () => {
+    render(<EdgeScoreCard edge={EDGE} />)
+    choose('Save as an image')
+    await waitFor(() => expect(mocks.downloadBlob).toHaveBeenCalledWith(BLOB, 'edge-score.png'))
+    expect(mocks.renderEdgeCardPng).toHaveBeenCalledWith(EDGE)
+    expect(await screen.findByText('Image saved.')).toBeInTheDocument()
+  })
+
+  it('copies it as an image, and a copy the browser refused is not called copied', async () => {
+    render(<EdgeScoreCard edge={EDGE} />)
+    choose('Copy as an image')
+    await waitFor(() => expect(mocks.copyBlobToClipboard).toHaveBeenCalledWith(BLOB))
+    expect(await screen.findByText('Image copied.')).toBeInTheDocument()
+    mocks.copyBlobToClipboard.mockResolvedValue(false)
+    choose('Copy as an image')
+    expect(await screen.findByText("Couldn't make the image. Try again.")).toBeInTheDocument()
+  })
+
+  it('an image that cannot be drawn is said, and nothing is saved', async () => {
+    mocks.renderEdgeCardPng.mockRejectedValue(new Error('boom'))
+    render(<EdgeScoreCard edge={EDGE} />)
+    choose('Save as an image')
+    expect(await screen.findByText("Couldn't make the image. Try again.")).toBeInTheDocument()
+    expect(mocks.downloadBlob).not.toHaveBeenCalled()
+  })
+
+  it('the images are left out while their switch is off or there is no score; the link stays', () => {
+    flag.png = false
+    const { unmount } = render(<EdgeScoreCard edge={EDGE} />)
+    expect(rows()).toEqual(['Copy a link to this view'])
+    unmount()
+    flag.png = true
+    render(<EdgeScoreCard edge={FEW} />)
+    expect(rows()).toEqual(['Copy a link to this view'])
+  })
+
+  it('privacy mode holds the images back and says why', () => {
+    document.documentElement.setAttribute('data-privacy', 'on')
+    render(<EdgeScoreCard edge={EDGE} />)
+    const open = menu()
+    expect(within(open).getByRole('menuitem', { name: 'Save as an image' })).toBeDisabled()
+    expect(within(open).getByRole('menuitem', { name: 'Copy as an image' })).toBeDisabled()
+    expect(within(open).getByRole('menuitem', { name: 'Copy a link to this view' })).toBeEnabled()
+    expect(screen.getByTestId('edge-menu').textContent).toMatch(/privacy/i)
   })
 
   it('renders no emoji (all iconography via UIcon)', () => {
     const { container } = render(<EdgeScoreCard edge={EDGE} />)
     expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
-  })
-
-  // ── Image actions (tradePng flag) ──────────────────────────────────────────
-
-  it('flag ON + score present → "Save as image" downloads the rendered PNG', async () => {
-    flag.png = true
-    render(<EdgeScoreCard edge={EDGE} />)
-
-    const saveBtn = screen.getByRole('button', { name: /save the edge score card as an image/i })
-    expect(saveBtn).toBeInTheDocument()
-    fireEvent.click(saveBtn)
-
-    await waitFor(() => expect(mocks.renderEdgeCardPng).toHaveBeenCalledWith(EDGE))
-    await waitFor(() => expect(mocks.downloadBlob).toHaveBeenCalledWith(FAKE_BLOB, 'edge-score.png'))
-  })
-
-  it('flag ON → "Copy image" copies the rendered PNG blob to the clipboard', async () => {
-    flag.png = true
-    render(<EdgeScoreCard edge={EDGE} />)
-
-    fireEvent.click(screen.getByRole('button', { name: /copy the edge score card image/i }))
-
-    await waitFor(() => expect(mocks.renderEdgeCardPng).toHaveBeenCalledWith(EDGE))
-    await waitFor(() => expect(mocks.copyBlobToClipboard).toHaveBeenCalledWith(FAKE_BLOB))
-  })
-
-  it('image render failure surfaces an inline error, does not crash', async () => {
-    flag.png = true
-    mocks.renderEdgeCardPng.mockRejectedValue(new Error('boom'))
-    render(<EdgeScoreCard edge={EDGE} />)
-
-    fireEvent.click(screen.getByRole('button', { name: /save the edge score card as an image/i }))
-    expect(await screen.findByText(/couldn't create the image/i)).toBeInTheDocument()
-    expect(mocks.downloadBlob).not.toHaveBeenCalled()
-  })
-
-  it('flag OFF → no image actions, but Copy link stays available', () => {
-    flag.png = false
-    render(<EdgeScoreCard edge={EDGE} />)
-
-    expect(screen.getByRole('button', { name: /copy link/i })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /save the edge score card as an image/i })).toBeNull()
-    expect(screen.queryByRole('button', { name: /copy the edge score card image/i })).toBeNull()
-  })
-
-  it('null score → image actions hidden even with the flag ON (nothing to share)', () => {
-    flag.png = true
-    render(<EdgeScoreCard edge={NULL_EDGE} />)
-
-    expect(screen.getByRole('button', { name: /copy link/i })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /save the edge score card as an image/i })).toBeNull()
   })
 })

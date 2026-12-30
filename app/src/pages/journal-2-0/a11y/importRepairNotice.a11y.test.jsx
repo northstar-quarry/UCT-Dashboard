@@ -17,7 +17,7 @@ describe('the import-repair notice', () => {
       </main>,
     )
     screen.getByRole('region', { name: 'Some imported notes are missing pictures' })
-    screen.getByRole('button', { name: 'Re-import to recover' })
+    screen.getByRole('button', { name: 'Import them again' })
     screen.getByRole('button', { name: 'Dismiss' })
     return { root: container }
   })

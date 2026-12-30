@@ -176,6 +176,23 @@ describe('R3: a clean rollback (item 3a) and the lake index\'s plan (item 3b)', 
   })
 })
 
+describe('R3b: the lake door keeps a window\'s whole-series stamps (review of #6552, item 3)', () => {
+  // network `_listingWhole` reads `complete` / `contiguous` off the FLOORED read: the door must hand them on, cut or not
+  const lake = (identity) => ({
+    windowBars: async () => ({ bars: [...STITCH, ...MID], complete: true, contiguous: true }),
+    identityOf: async () => identity,
+  })
+  it('a read cut at the floor and a read passed through both keep `complete` and `contiguous`', async () => {
+    const startOf = () => STITCHED
+    const cut = await withSeriesFloor(lake(null), startOf).windowBars(`${K}@to=${MID[0].t}`, {})
+    expect(cut.bars[0].t, 'NON-VACUITY: cut at the floor').toBe(MID[0].t)
+    expect(cut).toMatchObject({ complete: true, contiguous: true })
+    const kept = await withSeriesFloor(lake({ since: '2021-06-30', cut: true, stitched: [{ sym: 'PRE' }] }), startOf).windowBars(`${K}@to=${MID[0].t}`, {})
+    expect(kept.bars[0].t, 'NON-VACUITY: the proven stitch, not cut').toBe(STITCH[0].t)
+    expect(kept).toMatchObject({ complete: true, contiguous: true })
+  })
+})
+
 describe('R4: a copy written under the same statement keeps its stitched rows (item 4)', () => {
   const stamp = (ss) => ({ saved_series_start: ss })
   const copy = (type, extra) => ({ type, key: K, payload: { bars: [...STITCH, ...MID, ...NEW], cache_key: CK('15'), history_rev: ON, series_rev: 1, ...extra } })

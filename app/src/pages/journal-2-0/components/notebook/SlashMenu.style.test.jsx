@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { ITEMS, blockItemGroup, blockItemMatches } from './SlashMenu'
+import { ITEMS, blockItemMatches, slashItems } from './SlashMenu'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { STYLE_EVENT } from '../../lib/journalStylesFlag'
 
@@ -8,12 +8,13 @@ afterEach(() => __resetNotebookFlags())
 const item = () => ITEMS.find((i) => i.title === 'Template')
 
 describe('/style', () => {
-  it('is a Planning a trade item available only while journal styles are on', () => {
+  it('stands with the text blocks, only while journal styles are on', () => {
     expect(item()).toBeTruthy()
-    expect(blockItemGroup(item())).toBe('plan')
     expect(item().available({})).toBe(false)
+    expect(slashItems('', {}).some((i) => i.title === 'Template')).toBe(false)
     latchNotebookFlags({ notebook_journal_styles_enabled: true })
     expect(item().available({})).toBe(true)
+    expect(slashItems('', {}).find((i) => i.title === 'Template')?.section).toBe('text')
   })
   it('answers /style (a keyword now) and /template by its title', () => {
     expect(blockItemMatches(item(), 'style')).toBe(true)

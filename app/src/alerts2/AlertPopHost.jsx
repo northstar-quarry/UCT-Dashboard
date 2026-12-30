@@ -15,6 +15,7 @@ import useAlertSettings, { inQuietHours, soundFor } from './alertSettings'
 import { templateOf } from './alertTemplates'
 import { playSound, NO_SOUND } from './alertSounds'
 import { claimRing } from './ringClaim'
+import { menusOfPage } from '../components/chart/menusOf'
 import { isMutedRow } from './inboxKinds'
 import styles from './AlertPop.module.css'
 
@@ -110,6 +111,7 @@ export default function AlertPopHost() {
       {current && (
         <div
           className={styles.card}
+          data-menus={menusOfPage()}
           role="alertdialog"
           aria-label={`Alert: ${current.sym} ${current.what}`}
           data-testid="alert-pop"
@@ -137,7 +139,7 @@ export default function AlertPopHost() {
           </div>
         </div>
       )}
-      {toast && <div className={styles.toast} role="status">{toast}</div>}
+      {toast && <div className={styles.toast} data-menus={menusOfPage()} role="status">{toast}</div>}
     </>
   )
 }

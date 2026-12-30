@@ -4,6 +4,7 @@ import {
   loadPicks, pickRows, shortDay, screenName, BARE_ROWS, TRADES_URL, SCREENS_URL, loadTrades, tradeLabel,
   dedicatedSnapshotKind,
 } from './notebookWidgetsFetch'
+import { shelfSnapshotKind } from './builtInWidgets'
 
 const trade = (i, extra = {}) => ({ id: `t${i}`, symbol: 'nvda', side: 'Long', exitDate: `2026-10-${String(10 + i).padStart(2, '0')}`, ...extra })
 const screenRow = (id, name, scannable = true) => ({ def_id: id, scannable, definition: { meta: { name } } })
@@ -71,6 +72,13 @@ describe('Task 10.21: /actual, Plan vs actual over the same trades', () => {
     expect(pickRows('actual amd', DOC, insert, { actual: true })).toEqual([])
     expect(tradeLabel(trade(1))).toBe('NVDA long, Oct 11')
     expect(dedicatedSnapshotKind('tradeRecap')).toBeNull()                                     // not a dedicated kind
+  })
+
+  it('an insert that simply failed leaves the words to the insert itself ("… so nothing was added")', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ detail: 'boom' }) })))
+    for (const kind of [dedicatedSnapshotKind('myRiskLeftToday'), shelfSnapshotKind('Win rate')]) {
+      expect(await kind.capture({ defId: 'd-1' })).toEqual({ ok: false, message: '' })
+    }
   })
 
   it('loadTrades: the trades alone, a failed read rejects', async () => {

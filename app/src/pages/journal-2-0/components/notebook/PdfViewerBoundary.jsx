@@ -1,5 +1,4 @@
 import { Component, Suspense } from 'react'
-import { SkeletonBlock } from '../../../../components/Skeleton'
 import { reportError } from '../../../../lib/errorBeacon'
 import styles from './DocumentPreviewSheet.module.css'
 import { lazyLeaf } from '../../lib/lazyChunk'
@@ -34,7 +33,7 @@ const PdfDocumentViewer = lazyLeaf(() => import('./PdfDocumentViewer'))
 function PdfUnavailable() {
   return (
     <div className={styles.pdfUnavailable} data-testid="pdf-preview-unavailable" role="status">
-      PDF preview isn’t available on this browser.
+      This browser cannot show a PDF here. Open it in a new tab, or download it.
     </div>
   )
 }
@@ -70,12 +69,8 @@ export default function PdfViewerBoundary(props) {
   return (
     <Catch>
       <Suspense fallback={(
-        // G-106 (Wave B lower-frequency sweep): a chart/canvas-shaped
-        // SkeletonBlock reserving the preview's own box, instead of bare
-        // centered text -- matching the app-wide Skeleton idiom.
-        <div className={styles.pdfLoading} role="status" aria-label="Loading preview…">
-          <SkeletonBlock width="100%" height={160} />
-        </div>
+        // The viewer's own words while it opens the file, in the same place: one line for the whole wait.
+        <div className={styles.pdfLoading}><p role="status">Opening the PDF…</p></div>
       )}>
         <PdfDocumentViewer {...props} />
       </Suspense>

@@ -1,45 +1,50 @@
 .wrap {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  --days: minmax(34px, 0.36fr) repeat(5, minmax(0, 1fr)) minmax(34px, 0.36fr);
 }
+.wrap[data-weekends] { --days: repeat(7, minmax(0, 1fr)); }
 
 .dowRow {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: var(--days);
   gap: 6px;
-  padding: 0 4px;
 }
 
 .dowLabel {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.6px;
-  color: var(--text-muted);
-  text-align: center;
+  padding-left: 11px; /* over the day's number */
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--set-dim);
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: var(--days);
   gap: 6px;
 }
 
-@media (max-width: 1024px) {
-  .grid > * { min-height: 64px; }
-  .dowLabel { font-size: 9px; }
+@media (max-width: 640px) {
+  .wrap:not([data-weekends]) { --days: 27px repeat(5, minmax(0, 1fr)) 27px; }
+  .grid,
+  .dowRow { gap: 3px; }
+  .dowLabel { padding-left: 5px; font-size: 11px; }
+
+  /* seven full columns: tighter days and a smaller amount, so that it stays inside its day */
+  .wrap[data-weekends] { --day-type: clamp(9.5px, 3.1cqi, 11.5px); }
+  .wrap[data-weekends] :is(.grid, .dowRow) { gap: 2px; }
+  .wrap[data-weekends] .grid > * { padding-inline: 3px 1px; }
+  .wrap[data-weekends] .dowLabel { padding-left: 4px; }
 }
 
-@media (max-width: 640px) {
-  .grid { gap: 3px; }
-  .dowRow { gap: 3px; }
-  .grid > * { min-height: 50px; }
+/* A narrow weekend column has no room for a mark beside the day's number: it stands under it. */
+@container (max-width: 840px) {
+  .wrap:not([data-weekends]) .grid > :is(:nth-child(7n), :nth-child(7n + 1)) > :first-child { flex-direction: column; align-items: flex-start; gap: 4px; }
 }
 
 /* On a board the month fills the card, its weeks sharing the height (tabs/CalendarTab.module.css gives it the room). */
 :global([data-jboard-part]) .wrap { flex: 1; }
 :global([data-jboard-part]) .grid { flex: 1; grid-auto-rows: minmax(0, 1fr); }
 :global([data-jboard-part]) .grid > * { min-height: 58px; }
-:global([data-jboard-part]) .wrap:not([data-weekends]) :is(.grid, .dowRow) { grid-template-columns: minmax(30px, 0.32fr) repeat(5, minmax(0, 1fr)) minmax(30px, 0.32fr); }
-:global([data-jboard-part]) .dowRow { padding: 0; }
-:global([data-jboard-part]) .dowLabel { font-size: 11.5px; font-weight: 500; }

@@ -7,17 +7,17 @@
 // ⚰️ "Spacing" (roomy / compact) and "Widget style" (cards / outlined) were the Journal's own two look settings until
 // 2026-12-19; the Charts look's Space between widgets, Borders and Shadows replace them. A stored value is ignored.
 export const LOOK_FROM_OPTIONS = Object.freeze([['charts', 'Same as my Charts board'], ['own', 'This Journal\'s own']])
-export const PALETTES = Object.freeze([['classic', 'Green and red'], ['blue', 'Blue and orange']])
+// ⚰️ "Up and down colors" (`palette`) was the Journal's own until 2026-12-28; it is the app's now (Settings, Appearance:
+// `updown_colors`), and the Journal's window sets that one. A stored 'blue' is still honoured (journalLook.pairFor).
 export const OPEN_ON = Object.freeze([['last', 'The board I was on'], ['first', 'My first board'], ['session', 'The board for the time of day']])
 // What a board can be for (boardModel.SESSIONS), as the member reads it.
 export const SESSION_NAMES = Object.freeze([['premarket', 'Before the open'], ['market', 'During the session'], ['postclose', 'After the close']])
 // key in the bag -> [allowed values, default]
 const CHOICES = Object.freeze({
   lookFrom: [LOOK_FROM_OPTIONS.map(o => o[0]), 'charts'],
-  palette: [PALETTES.map(o => o[0]), 'classic'],
   openOn: [OPEN_ON.map(o => o[0]), 'last'],
 })
-export const LOOK_KEYS = Object.freeze([...Object.keys(CHOICES), 'noDrill'])
+export const LOOK_KEYS = Object.freeze([...Object.keys(CHOICES), 'palette', 'noDrill'])
 
 /** The look the page draws with. Anything stored that is not a known value reads as the default. */
 export function lookOf(settings) {

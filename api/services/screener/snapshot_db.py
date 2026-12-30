@@ -1165,6 +1165,18 @@ def count_rows_on_session(session_ymd) -> tuple[int, int] | None:
         return None
 
 
+def session_of_the_table() -> tuple[int, int, int] | None:
+    """``(the session most rows end on, how many do, all rows)``, or ``None`` when there is none or the table cannot be read."""
+    try:
+        with connect() as conn:
+            top = conn.execute("SELECT CAST(bars_asof AS INTEGER) AS s, COUNT(*) AS n FROM screener_rows "
+                               "WHERE bars_asof IS NOT NULL GROUP BY s ORDER BY n DESC, s DESC LIMIT 1").fetchone()
+            total = conn.execute("SELECT COUNT(*) FROM screener_rows").fetchone()[0]
+            return (int(top[0]), int(top[1]), int(total)) if top and top[0] else None
+    except Exception:                                       # noqa: BLE001
+        return None
+
+
 def count_rows_built_before(cutoff_ts) -> int | None:
     """Rows a build has not reached since ``cutoff_ts`` (epoch seconds): ``built_at``
     older than it, or never stamped. ``None`` when the table cannot be read, so a

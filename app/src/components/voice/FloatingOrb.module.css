@@ -188,15 +188,14 @@
 /* At its own corner (never dragged: `tuckDock`) the cluster rests 18 px off the screen edge, so a slide of its own width
    less 14 px left 32 px showing: 20 px of it over the last column of a board's corner card. With a mouse it slides those
    18 px further, and the 14 px sliver stands in the page's own margin. Touch keeps the wider target. */
-@media (min-width: 1025px) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 1025px) {
   .orbCluster.tuckedRight.tuckDock { transform: translateX(calc(100% + 4px)); }
 }
 .orbCluster.dragging { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .orbCluster { transition: opacity 0.001s; }
-  /* No slide — tucked reads as a stationary low-opacity ghost. */
-  .orbCluster.tuckedRight,
-  .orbCluster.tuckedLeft { transform: none; opacity: 0.3; }
+  /* No slide: it is in its place or aside, with nothing in between. It used to stay where it was as a faint ghost, over
+     the figures under it, for everyone whose system asks for less motion. */
+  .orbCluster { transition: none; }
 }
 
 /* Touch shells (≤1024px): dock just above the bottom safe area (the bottom
@@ -245,22 +244,17 @@
   width: 28px;
   height: 28px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(220, 187, 94, 0.4);
-  background: rgba(0, 0, 0, 0.4);
-  color: var(--accent);
+  border: 1px solid var(--set-outline);
+  background: var(--set-raised);
+  color: var(--set-dim);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  opacity: 0.7;
-  transition: opacity 120ms, transform 120ms;
   padding: 0;
 }
-.trainBtn:hover {
-  opacity: 1;
-  transform: scale(1.08);
-  border-color: #dcbb5e;
-}
+.trainBtn:hover { background: var(--set-selected); color: var(--set-bright); }
+.trainBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 .training {
   animation: thinkGlow 1.8s ease-in-out infinite !important;
 }
@@ -268,14 +262,12 @@
   position: absolute;
   top: -8px;
   right: -28px;
-  background: rgba(220, 187, 94, 0.95);
+  background: var(--ut-gold);
   color: var(--bg);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1px;
+  font-size: 11px;
+  font-weight: 600;
   padding: 2px 6px;
   border-radius: var(--radius-sm);
-  text-transform: uppercase;
   pointer-events: none;
 }
 
@@ -294,14 +286,12 @@
   position: absolute;
   top: -8px;
   right: -68px;
-  background: rgba(74, 222, 128, 0.95);
+  background: var(--set-good, var(--success-ink));
   color: var(--bg);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1px;
+  font-size: 11px;
+  font-weight: 600;
   padding: 2px 6px;
   border-radius: var(--radius-sm);
-  text-transform: uppercase;
   pointer-events: none;
   white-space: nowrap;
 }
@@ -385,8 +375,7 @@
 .coachmarkDismiss:hover { border-color: var(--ut-gold); }
 .coachmarkDismiss:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
 @media (max-width: 640px) {
-  /* A phone: full width less a 12 px gutter, above the orb's corner AND above the Journal's "+ Log" button
-     (JournalLayout.module.css `.logFab`: bottom 70 px, 44 px tall, so its top is at 114 px) -- Tier 2 review minor 14. */
+  /* A phone: full width less a 12 px gutter, above the orb's corner. */
   .coachmark { left: 12px; right: 12px; width: auto; bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
 }
 
@@ -396,6 +385,14 @@
    call is never hidden: its controls are the way out of the call. */
 @media (max-width: 640px) {
   :global(html[data-notebook-route]) .orbCluster:not([data-in-session]) {
+    display: none;
+  }
+}
+
+/* A Journal board's side panel (Customize, a widget's settings, the filters; panelKit.jsx writes `data-side-panel` on
+   <html>) stands against the right edge, where a resting orb is tucked: the orb showed as half a circle between the two. */
+@media (min-width: 1025px) {
+  :global(html[data-side-panel]) .orbCluster:not([data-in-session]) {
     display: none;
   }
 }
@@ -433,7 +430,7 @@
 /* iOS / Android app (app defect D7, 2026-12-19): the edge tuck left a 14 px sliver of the 64 px orb, which read as
    a broken half-off-screen control (iPad most of all), and the full orb sat over list and table data. In the app the
    tucked orb SHRINKS INTO ITS CORNER instead: fully on screen, about a third of the area it covered, and still the
-   tap that wakes it (FloatingOrb.jsx consumeTuckTap). Browsers and the desktop app keep the slide-to-edge tuck. */
+   tap that wakes it (FloatingOrb.jsx consumeTuckTap). The desktop, and an orb a member has moved, keep the slide to the edge. */
 :global(html[data-native]) .orbCluster.tuckedRight,
 :global(html[data-native]) .orbCluster.tuckedLeft {
   transform: scale(0.56);
@@ -454,25 +451,30 @@
    own corner (never dragged: FloatingOrb.jsx `tuckDock`), the tucked dot DOCKS INTO THE TAB BAR'S RIGHT CORNER instead:
    a 24 px dot centred on the bar's row, right of the More tab's icon and label, where the bar draws nothing. It drops
    by the bar's half row plus the 12 px it floated above the bar plus half the dot; `min()` with --m-tabbar-h keeps it
-   where it was wherever no bar shows (the full-screen chart, the desktop rail: the token is 0 there). */
+   where it was wherever no bar shows (the full-screen chart, the desktop rail: the token is 0 there).
+   In a phone's or tablet's browser too (2026-12-28): the bar is the same there, and the 28 px of the orb that its slide to the
+   edge left out covered the last figure of whatever row it came to rest beside. */
 @media (max-width: 1024px) {
-  :global(html[data-native]) .orbCluster.tuckedRight.tuckDock {
+  :global(html) .orbCluster.tuckedRight.tuckDock {
     transform: translate(10px, var(--orb-dock-y)) scale(0.375);
+    transform-origin: right bottom;
+    opacity: 0.8;
   }
-  :global(html[data-native]) {
+  :global(html) {
     --orb-dock-y: min(var(--m-tabbar-h), calc(24px + var(--m-tabbar-row) / 2));
   }
   /* the keyboard hides the bar (AppTabBar.module.css): nothing to dock into */
-  :global(html[data-native][data-keyboard-open]) { --orb-dock-y: 0px; }
+  :global(html[data-keyboard-open]) { --orb-dock-y: 0px; }
 }
+/* At rest it throws no shadow and no glow: on a light page they were a smudge over the edge of the card beside it. */
+.orbCluster:is(.tuckedRight, .tuckedLeft) .orb { box-shadow: none; animation: none; }
 /* QA pass 2 (2026-12-21), owner decision 4: the docked dot keeps its 24 px look and gets a 44 px-tall hit area. The dot
    is the 64 px orb scaled by 0.375, so lengths here are divided by 0.375. Measured on production (WebKit app, 390 and
    1032): the More tab's label ends at the dot's LEFT edge (label 334-362 px, dot 362-386 px), so a hit area centred on
    the dot would take the right of "More" and its icon. It is anchored at the dot's left edge instead and runs right,
    past the screen edge: on screen 28 x 44 (the screen ends 4 px past the dot), with no pixel of the More tab under it. */
 @media (max-width: 1024px) {
-  /* parity:exempt the tab-bar dock exists only in the phone apps (browsers and the desktop app keep the edge tuck, at full size); this is that dot's hit area */
-  :global(html[data-native]) .orbCluster.tuckedRight.tuckDock .orb::after {
+  :global(html) .orbCluster.tuckedRight.tuckDock .orb::after {
     content: ''; position: absolute; left: 0; top: 50%;
     width: calc(var(--tap-min, 44px) / 0.375); height: calc(var(--tap-min, 44px) / 0.375);
     transform: translateY(-50%);

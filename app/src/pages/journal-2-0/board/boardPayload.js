@@ -1,7 +1,7 @@
 // What a board does to a payload before a view draws it. The engine's answer is right; these say it the way a board reads:
 // a loss with its minus, a row with nothing to show out of the way, and one sentence where every figure would only say
 // "too few". Pure: each returns the payload it was given when it has nothing to change, and never changes that one.
-import { measuresOf, strategyWords, unitWord } from '../components/notebook/widgets/builtViews/builtModel'
+import { measuresOf, splitWords, unitWord } from '../components/notebook/widgets/builtViews/builtModel'
 
 const isRecord = v => v !== null && typeof v === 'object' && !Array.isArray(v)
 const finite = v => typeof v === 'number' && Number.isFinite(v)
@@ -12,14 +12,21 @@ const everyRow = p => [p?.value, p?.compare, ...LISTS.flatMap(k => (Array.isArra
 /** The engine keeps an average loss as a size ($844) and a spread as a plain number. A board colours a figure by its sign,
  *  so a loss is written with one, and a figure where up is not better is written without. */
 const FMT = Object.freeze({ r_spread: { r: 'r_plain' }, avg_return_pct: { number: 'points' }, avg_adherence: { number: 'points_plain' } })
+/** A streak in words ("3 losses", never "-3"), unless two periods stand side by side: the change between them is a number. */
+const ALONE = Object.freeze({ current_streak: { signed_count: 'streak' } })
 const MINUS = Object.freeze({ avg_loss: { money_plain: 'money', money_plain_whole: 'money_whole' } })
 /** A ratio or a share that goes below zero on any row says which side of zero every row is on. */
 const EITHER_SIDE = Object.freeze({ ratio: 'ratio_signed', pct: 'pct_signed' })
 const own = (table, key, fmt) => (Object.hasOwn(table, key ?? '') && Object.hasOwn(table[key], fmt ?? '') ? table[key][fmt] : null)
-/** Shorter names in a widget already named for the next 100 trades: its three figures sit side by side, the two
- *  drawdowns next to each other, and a name that wraps pushes the line under them out of the card. */
-const NEXT_100 = Object.freeze({ sim_loss_chance: 'Chance of a loss', sim_drawdown_bad: 'In a bad stretch' })
-const shortLabel = (m, title) => (/\b100 trades\b/i.test(title || '') && Object.hasOwn(NEXT_100, m.key ?? '') ? NEXT_100[m.key] : null)
+/** Shorter names in a widget whose own name already says the rest: its figures sit side by side, and a name that wraps
+ *  pushes the line under them out of the card. */
+const SHORTER = Object.freeze([
+  [/\b100 trades\b/i, { sim_loss_chance: 'Chance of a loss', sim_drawdown: 'Typical drawdown', sim_drawdown_bad: 'In a bad stretch' }],
+  [/\bexpectancy range\b/i, { expectancy_low: 'Low end', expectancy_high: 'High end' }],
+  [/\bdrawdown\b/i, { sim_drawdown_bad: 'In a bad stretch' }],
+  [/\bstreaks\b/i, { current_streak: 'Current', max_win_streak: 'Longest win', max_loss_streak: 'Longest loss' }],
+])
+const shortLabel = (m, title) => SHORTER.find(([named, words]) => named.test(title || '') && Object.hasOwn(words, m.key ?? ''))?.[1][m.key] ?? null
 
 export function boardFormats(p, title = null) {
   if (!Array.isArray(p?.measures)) return p
@@ -33,7 +40,7 @@ export function boardFormats(p, title = null) {
     const minus = own(MINUS, def.key, m.fmt)
     if (minus) flip.push(k + 1)
     const below = Object.hasOwn(EITHER_SIDE, m.fmt ?? '') && rows.some(r => r[`s${k + 1}`] !== 'hide' && r[`v${k + 1}`] < 0)
-    const fmt = minus || own(FMT, def.key, m.fmt) || (below ? EITHER_SIDE[m.fmt] : m.fmt)
+    const fmt = minus || own(FMT, def.key, m.fmt) || (!isRecord(p.compare) && own(ALONE, def.key, m.fmt)) || (below ? EITHER_SIDE[m.fmt] : m.fmt)
     const label = shortLabel(def, title) || m.label
     if (fmt === m.fmt && label === m.label) return m
     changed = true
@@ -107,7 +114,7 @@ export function setThinAside(p) {
   if (!few.length || list !== 'rows' || !NAMES.has(by) || rows.some(r => r?.label2)) return same
   const good = rows.filter(r => !few.includes(r))
   if (few.length === 1) return { ...same, payload: { ...p, rows: [...good, ...few] } }
-  const names = few.map(r => strategyWords(String(r.label)))
+  const names = few.map(r => splitWords(String(r.label), by))
   const more = names.length - NAMED
   const said3 = more > 1 ? `${names.slice(0, NAMED).join(', ')} and ${more} more` : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
   return { ...same, payload: { ...p, rows: good }, note: `Too few ${unit} yet: ${said3}.` }
@@ -125,8 +132,10 @@ export function boardSentence(text) {
   return text === 'No notes match.' ? 'No notes here yet.' : text
 }
 /** A rolling line that has started does not explain when it would start. */
-export function boardNotes(p) {
+export function boardNotes(p, figures = false) {
   const notes = Array.isArray(p?.footnotes) ? p.footnotes : []
   const cut = notes.map(f => (typeof f === 'string' ? f.replace(/^(Each point covers your last .+? up to that day\.) The line starts .+$/, '$1') : f))
-  return cut.some((f, i) => f !== notes[i]) ? { ...p, footnotes: cut } : p
+    // which day a weekend's trade was counted on is told where days are listed, not under a single figure
+    .filter(f => !(figures && typeof f === 'string' && / dated on a weekend or holiday /.test(f)))
+  return cut.length < notes.length || cut.some((f, i) => f !== notes[i]) ? { ...p, footnotes: cut } : p
 }

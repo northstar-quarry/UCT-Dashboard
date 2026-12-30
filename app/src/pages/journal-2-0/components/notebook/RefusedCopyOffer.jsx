@@ -51,17 +51,17 @@ function CopyPreview({ copy, previewRef }) {
   return (
     <div
       ref={previewRef}
-      className={styles.copyPreview}
+      className={styles.words}
       role="region"
       aria-label="Words in this copy"
       tabIndex={0}
       data-testid="refused-copy-preview"
     >
-      {copy.title ? <div className={styles.copyPreviewTitle}>{copy.title}</div> : null}
-      {copy.subtitle ? <div className={styles.copyPreviewSubtitle}>{copy.subtitle}</div> : null}
-      {copy.bodyText ? <div className={styles.copyPreviewBody}>{copy.bodyText}</div> : null}
-      {copy.hiddenItems ? <div className={styles.copyPreviewSubtitle}>{HIDDEN}</div> : null}
-      {empty && !copy.hiddenItems ? <div className={styles.copyPreviewSubtitle}>This copy has no text.</div> : null}
+      {copy.title ? <div className={styles.title}>{copy.title}</div> : null}
+      {copy.subtitle ? <div className={styles.dim}>{copy.subtitle}</div> : null}
+      {copy.bodyText ? <div className={styles.body}>{copy.bodyText}</div> : null}
+      {copy.hiddenItems ? <div className={styles.dim}>{HIDDEN}</div> : null}
+      {empty && !copy.hiddenItems ? <div className={styles.dim}>This copy has no text.</div> : null}
     </div>
   )
 }
@@ -133,7 +133,7 @@ export default function RefusedCopyOffer({
 
   const status = [note, clip].filter(Boolean).join(' ')
   const copyButton = (
-    <button type="button" className={styles.draftBannerBtn} onClick={copyText}>
+    <button type="button" className={styles.btn} onClick={copyText}>
       Copy text
     </button>
   )
@@ -145,7 +145,7 @@ export default function RefusedCopyOffer({
 
   return (
     <section
-      className={`${styles.draftBanner} ${styles.copyOffer}`}
+      className={styles.copyOffer}
       data-export-exclude
       data-testid="refused-copy-offer"
       aria-label="A copy of this note’s words"
@@ -154,17 +154,12 @@ export default function RefusedCopyOffer({
         <div className={styles.copyConfirm} role="group" aria-labelledby={questionId} data-testid="refused-copy-confirm">
           <span id={questionId}>{question}</span>
           <CopyPreview copy={copy} previewRef={previewRef} />
-          <div className={styles.draftBannerActions}>
+          <div className={styles.actions}>
             {copyButton}
-            <button
-              type="button"
-              className={`${styles.draftBannerBtn} ${styles.draftBannerBtnPrimary}`}
-              onClick={discard}
-              disabled={busy}
-            >
+            <button type="button" className={`${styles.btn} ${styles.bad}`} onClick={discard} disabled={busy}>
               Delete copy
             </button>
-            <button ref={keepRef} type="button" className={styles.draftBannerBtn} onClick={keep}>
+            <button ref={keepRef} type="button" className={styles.btn} onClick={keep}>
               Keep it
             </button>
           </div>
@@ -173,11 +168,11 @@ export default function RefusedCopyOffer({
         <>
           <span ref={reasonRef} tabIndex={-1} data-testid="refused-copy-reason">{copy.reason}</span>
           <CopyPreview copy={copy} previewRef={previewRef} />
-          <div className={styles.draftBannerActions}>
+          <div className={styles.actions}>
             {copy.offerPlain ? (
               <button
                 type="button"
-                className={`${styles.draftBannerBtn} ${styles.draftBannerBtnPrimary}`}
+                className={`${styles.btn} ${styles.main}`}
                 onClick={() => onSavePlain?.(copy)}
                 disabled={busy}
               >
@@ -187,7 +182,7 @@ export default function RefusedCopyOffer({
             {copy.offerSeparate ? (
               <button
                 type="button"
-                className={`${styles.draftBannerBtn} ${styles.draftBannerBtnPrimary}`}
+                className={`${styles.btn} ${styles.main}`}
                 onClick={() => onSave?.(copy)}
                 disabled={busy}
               >
@@ -195,7 +190,7 @@ export default function RefusedCopyOffer({
               </button>
             ) : null}
             {copyButton}
-            <button ref={discardRef} type="button" className={styles.draftBannerBtn} onClick={ask} disabled={busy}>
+            <button ref={discardRef} type="button" className={styles.btn} onClick={ask} disabled={busy}>
               Discard
             </button>
           </div>

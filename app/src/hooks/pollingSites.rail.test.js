@@ -448,7 +448,7 @@ const BARE_POLL_SITES = {
   'app/src/pages/community/components/MentionInbox.jsx': 1,
   'app/src/pages/community/hooks/useCommunity.js': 5,
   'app/src/pages/journal-2-0/GlobalAddPositionProvider.jsx': 1,
-  'app/src/pages/journal-2-0/components/BrokerReviewNudge.jsx': 1,
+  'app/src/pages/journal-2-0/components/NudgesBanner.jsx': 1,
   'app/src/pages/journal-2-0/components/SyncFreshnessChip.jsx': 1,
   'app/src/pages/journal-2-0/components/accounts/GoalProgress.jsx': 1,
   'app/src/pages/journal-2-0/hooks/useBrokerWarming.js': 1,

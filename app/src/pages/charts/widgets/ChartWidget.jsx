@@ -34,6 +34,10 @@ import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
 import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
 import { usePressedTf } from './usePressedTf'
 import { useLatestCallback } from '../../../components/chart/latestCallback'
+import { menusOfPage } from '../../../components/chart/menusOf'
+import { isTopmostLayer } from '../../../lib/topLayer'
+import { registerShortcuts } from '../../command/shortcutRegistry'
+import { chartCanvasColor } from '../../../components/chart/pane/headerChrome'
 import { useGroupTfSet } from '../groupTfStore'
 import { TF_ORDER } from '../../../components/chart/keyboardShortcuts'
 import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
@@ -947,12 +951,24 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const el = ctxMenuRef.current
     if (!ctxMenu || !el) return
     const r = el.getBoundingClientRect()
+    const { innerWidth, innerHeight } = el.ownerDocument.defaultView || window   // a chart can stand in a window of its own
     const M = 8
     let nx = ctxMenu.x, ny = ctxMenu.y
-    if (r.height && ctxMenu.y + r.height > window.innerHeight - M) ny = Math.max(M, window.innerHeight - M - r.height)
-    if (r.width && ctxMenu.x + r.width > window.innerWidth - M) nx = Math.max(M, window.innerWidth - M - r.width)
+    if (r.height && ctxMenu.y + r.height > innerHeight - M) ny = Math.max(M, innerHeight - M - r.height)
+    if (r.width && ctxMenu.x + r.width > innerWidth - M) nx = Math.max(M, innerWidth - M - r.width)
     if (nx !== ctxMenu.x || ny !== ctxMenu.y) setCtxMenu(m => (m ? { ...m, x: nx, y: ny } : m))
   }, [ctxMenu, ctxSub])
+  // Escape closes it, as it does every menu. The keyboard stays on the chart while it is open, so the key is heard on the page.
+  const ctxOpen = ctxMenu !== null
+  useEffect(() => {
+    if (!ctxOpen) return undefined
+    const onEscape = (e) => {
+      if (!isTopmostLayer(ctxMenuRef.current)) return
+      e.stopPropagation()
+      closeCtx()
+    }
+    try { return registerShortcuts({ 'chartWidget.menuEscape': onEscape }) } catch { return undefined }   // one is open in another window
+  }, [ctxOpen, closeCtx])
 
   // Saved chart-settings templates (the same `chart_templates` pref the settings
   // modal writes) — listed in the right-click "Chart template" flyout so a saved
@@ -1546,7 +1562,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
 
   return (
     <PaintMemberContext.Provider value={switchMember}>
-      <ChartDetailDock sym={sym} dock={dock} setDock={setDock} onPickSymbol={handleSymbolChange} chartSettings={activeStoredSettings} onGoToDate={goToDateRef.current}>
+      <ChartDetailDock sym={sym} dock={dock} setDock={setDock} onPickSymbol={handleSymbolChange} chartSettings={activeStoredSettings} canvas={chartCanvasColor(chartCs, chartsTheme)} onGoToDate={goToDateRef.current}>
       {db.on ? (
         <div className={dbStyles.slot} data-double-buffer="">
           {/* (review of #2932) a pane's refocus after a typed Enter that flipped lands in the pane shown now (ChartPane) */}
@@ -1575,7 +1591,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // touch-menu: the backdrop only CLOSES the chart menu
             onContextMenu={(e) => { e.preventDefault(); closeCtx() }}
           />
-          <div ref={ctxMenuRef} className={styles.chartCtxMenu} style={{ left: ctxMenu.x, top: ctxMenu.y, ...menuVars }} role="menu" data-guide="chart.contextMenu">
+          <div ref={ctxMenuRef} className={styles.chartCtxMenu} data-escape-layer="" data-menus={menusOfPage()} style={{ left: ctxMenu.x, top: ctxMenu.y, ...(menusOfPage() ? null : menuVars) }} role="menu" data-guide="chart.contextMenu">
             {ctxSub === 'add' ? (
               /* Add-widget picker — same roster the workspace Widgets menu shows.
                  Selecting one drops it onto the canvas as a floating widget. */

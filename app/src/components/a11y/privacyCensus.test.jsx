@@ -4,8 +4,8 @@
 // carries the privacy mask, or its line says why it needs none. A new figure without the mark fails here by file and
 // line. Market prices are never masked: they are annotated `privacy: price`, never wrapped.
 import { describe, it, expect } from 'vitest'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { uncovered } from './__tests__/privacyCensus'
 import { render } from '@testing-library/react'
 import { applyPrivacy, hideIfPrivate, PRIVACY_MASK, splitDollars } from '../../lib/privacyMode'
@@ -27,6 +27,15 @@ function walk(p, out = []) {
     walk(`${p}/${name}`, out)
   }
   return out
+}
+/** Fields: what the member is typing, in a window opened for it. There a bare `money` puts a dollar sign in the box. */
+const FIELDS = new Set(['NumberField', 'NumberBox', 'NumberSetting'])
+/** Where a component used in file `p` is written: the file itself, or the one its import names. */
+function sourceOf(p, src, name) {
+  if (new RegExp(`function ${name}\\(`).test(src)) return src
+  const from = new RegExp(`import (?:${name}\\b|[^'\\n]*\\{[^}]*\\b${name}\\b)[^'\\n]*'(\\.[^']*)'`).exec(src)?.[1]
+  const at = from && ['', '.jsx'].map((end) => join(SRC, dirname(p), from + end)).find((f) => existsSync(f) && statSync(f).isFile())
+  return at ? readFileSync(at, 'utf8') : ''
 }
 const files = SCOPE.flatMap((p) => walk(p))
   .filter((p) => /\.jsx$/.test(p) && !/\.(test|spec)\.jsx$/.test(p) && !PUBLIC_PAGES.has(p))
@@ -62,31 +71,35 @@ describe('privacy census: every member-money figure is masked when privacy mode 
     const tokens = readFileSync(join(SRC, 'styles/tokens.css'), 'utf8')
     const rule = /:root\[data-privacy="on"\] \[data-private-tone\]\s*\{([^}]*)\}/.exec(tokens)?.[1] || ''
     expect(rule).toMatch(/background:\s*var\(--bg-surface\)\s*!important/)
-    const heat = files.filter((p) => /style=\{\{\s*background:\s*bg\b/.test(readFileSync(join(SRC, p), 'utf8')))
+    // The colour is an inline fill: `background: bg`, or the whole tile `dayTile()` makes (its fill and the ink on it).
+    const FILL = /style=\{(?:\{\s*background:\s*bg\b|dayTile\(|tile\b)/
+    const heat = files.filter((p) => FILL.test(readFileSync(join(SRC, p), 'utf8')))
     expect(heat.length).toBeGreaterThanOrEqual(3)   // control: DayCell, WeekView, YearView
     const bare = heat.filter((p) => {
       const lines = readFileSync(join(SRC, p), 'utf8').split(/\r?\n/)
-      return lines.some((l, i) => /style=\{\{\s*background:\s*bg\b/.test(l) && !/data-private-tone/.test(lines.slice(i - 1, i + 2).join(' ')))
+      return lines.some((l, i) => FILL.test(l) && !/data-private-tone/.test(lines.slice(i - 1, i + 2).join(' ')))
     })
     expect(bare).toEqual([])
   })
 
-  it('every component handed `isPrivate` (or `privateCols`) really marks what it renders', () => {
+  it('every component handed `isPrivate`, `privateCols` or a bare `money` really marks what it renders', () => {
     const broken = []
     let checked = 0
     for (const p of files) {
       const src = readFileSync(join(SRC, p), 'utf8')
-      const names = new Set([...src.matchAll(/<([A-Z]\w*)\s+(?:isPrivate|privateCols)\b/g)].map((m) => m[1]))
+      const names = new Set([...src.matchAll(/<([A-Z]\w*)(?=\s)(?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*?\s(?:isPrivate|privateCols|money(?=[\s/>]))/g)].map((m) => m[1]))
       for (const name of names) {
+        if (FIELDS.has(name)) continue
         checked++
-        const def = new RegExp(`function ${name}\\(\\{[^}]*\\b(isPrivate|privateCols)\\b`).exec(src)
-        const marks = def && (def[1] === 'isPrivate'
-          ? /data-private=\{isPrivate \|\| undefined\}/.test(src)
-          : /data-private=\{privateCols\.includes\(j\) \|\| undefined\}/.test(src))
+        const home = sourceOf(p, src, name)
+        const def = new RegExp(`function ${name}\\(\\{[^}]*\\b(isPrivate|privateCols|money)\\b(?:: (\\w+))?`).exec(home)
+        const marks = def && (def[1] === 'privateCols'
+          ? /data-private=\{privateCols\.includes\(j\) \|\| undefined\}/.test(home)
+          : new RegExp(`data-private(?:-chart)?=\\{${def[2] || def[1]} \\|\\| undefined\\}`).test(home))
         if (!marks) broken.push(`${p}: <${name}> takes ${def ? def[1] : 'the prop'} but does not mark its value`)
       }
     }
-    expect(checked).toBeGreaterThanOrEqual(8)   // control: Stat, Row, Cell, Card, StatPill, MiniTable... are found
+    expect(checked).toBeGreaterThanOrEqual(8)   // control: Figure, Chart, Metric, StatBlock, Stat... are found
     expect(broken).toEqual([])
   })
 

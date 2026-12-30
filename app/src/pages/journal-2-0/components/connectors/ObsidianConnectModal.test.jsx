@@ -13,14 +13,14 @@ describe('ObsidianConnectModal', () => {
 
   it('does not call mintConnectCode on open — only the explicit Generate click fires it', async () => {
     const mintConnectCode = vi.fn()
-    render(<ObsidianConnectModal open providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />)
+    render(<ObsidianConnectModal providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />)
     await screen.findByRole('dialog')
     await new Promise((r) => setTimeout(r, 10))
     expect(mintConnectCode).not.toHaveBeenCalled()
   })
 
   it('is honest about what leaves the machine: markdown text and the images and files notes use, never written back', async () => {
-    render(<ObsidianConnectModal open providerLabel="Obsidian" attachments mintConnectCode={vi.fn()} onClose={() => {}} />)
+    render(<ObsidianConnectModal providerLabel="Obsidian" attachments mintConnectCode={vi.fn()} onClose={() => {}} />)
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(/markdown text of your notes/i)).toBeInTheDocument()
     expect(within(dialog).getByText(/and the images and files your notes use/)).toBeInTheDocument()
@@ -32,7 +32,7 @@ describe('ObsidianConnectModal', () => {
   // `obsidianAttachments` false, or absent), the text-only consent copy, word for word.
   it('shows the text-only consent when attachments are off for the member', async () => {
     for (const props of [{ attachments: false }, {}]) {
-      const { unmount } = render(<ObsidianConnectModal open providerLabel="Obsidian" {...props} mintConnectCode={vi.fn()} onClose={() => {}} />)
+      const { unmount } = render(<ObsidianConnectModal providerLabel="Obsidian" {...props} mintConnectCode={vi.fn()} onClose={() => {}} />)
       const dialog = await screen.findByRole('dialog')
       expect(within(dialog).getByText(/It does not upload attachments or images stored in your\s+vault, and nothing is ever written back to your vault\./)).toBeInTheDocument()
       expect(within(dialog).queryByText(/images and files your notes use/)).toBeNull()
@@ -42,7 +42,7 @@ describe('ObsidianConnectModal', () => {
 
   it('Generate code stays disabled until the consent checkbox is checked, and fires no request until then', async () => {
     const mintConnectCode = vi.fn()
-    render(<ObsidianConnectModal open providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />)
+    render(<ObsidianConnectModal providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />)
     const dialog = await screen.findByRole('dialog')
     const generateBtn = within(dialog).getByRole('button', { name: /generate code/i })
     expect(generateBtn).toBeDisabled()
@@ -64,7 +64,7 @@ describe('ObsidianConnectModal', () => {
     const mintConnectCode = vi.fn().mockResolvedValue({
       connectCode: 'CERT-CODE-123', expiresInSeconds: 900 })
 
-    render(<ObsidianConnectModal open providerLabel="Obsidian"
+    render(<ObsidianConnectModal providerLabel="Obsidian"
       mintConnectCode={mintConnectCode} onClose={() => {}} />)
     fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.click(screen.getByRole('button', { name: /generate code/i }))
@@ -81,7 +81,7 @@ describe('ObsidianConnectModal', () => {
     const mintConnectCode = vi.fn().mockResolvedValue({
       connectCode: 'CERT-CODE-456', expiresInSeconds: 900 })
 
-    render(<ObsidianConnectModal open providerLabel="Obsidian"
+    render(<ObsidianConnectModal providerLabel="Obsidian"
       mintConnectCode={mintConnectCode} onClose={() => {}} />)
     fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.click(screen.getByRole('button', { name: /generate code/i }))
@@ -92,7 +92,7 @@ describe('ObsidianConnectModal', () => {
 
   it('checking consent then Generate code mints once, via the "obsidian" provider key, and shows the code exactly once', async () => {
     const mintConnectCode = vi.fn().mockResolvedValue({ connectCode: 'CODE-XYZ-789', expiresInSeconds: 900 })
-    render(<ObsidianConnectModal open providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />)
+    render(<ObsidianConnectModal providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />)
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('checkbox'))
     fireEvent.click(within(dialog).getByRole('button', { name: /generate code/i }))
@@ -105,10 +105,10 @@ describe('ObsidianConnectModal', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   })
 
-  it('re-rendering with the same open modal never re-mints or clears the shown code', async () => {
+  it('re-rendering the open window never re-mints or clears the shown code', async () => {
     const mintConnectCode = vi.fn().mockResolvedValue({ connectCode: 'STABLE-CODE-1', expiresInSeconds: 900 })
     const { rerender } = render(
-      <ObsidianConnectModal open providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />
+      <ObsidianConnectModal providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />
     )
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('checkbox'))
@@ -117,7 +117,7 @@ describe('ObsidianConnectModal', () => {
     expect(mintConnectCode).toHaveBeenCalledTimes(1)
 
     rerender(
-      <ObsidianConnectModal open providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />
+      <ObsidianConnectModal providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />
     )
 
     expect(screen.getByTestId('obsidian-connect-code')).toHaveTextContent('STABLE-CODE-1')
@@ -126,20 +126,16 @@ describe('ObsidianConnectModal', () => {
 
   it('closing and reopening starts a fresh phase 1 — a prior code never leaks into a new open', async () => {
     const mintConnectCode = vi.fn().mockResolvedValue({ connectCode: 'ONE-TIME-CODE', expiresInSeconds: 900 })
-    const { rerender } = render(
-      <ObsidianConnectModal open providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />
+    const { unmount } = render(
+      <ObsidianConnectModal providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />
     )
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('checkbox'))
     fireEvent.click(within(dialog).getByRole('button', { name: /generate code/i }))
     await screen.findByTestId('obsidian-connect-code')
 
-    rerender(
-      <ObsidianConnectModal open={false} providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />
-    )
-    rerender(
-      <ObsidianConnectModal open providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />
-    )
+    unmount()
+    render(<ObsidianConnectModal providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />)
 
     expect(screen.queryByTestId('obsidian-connect-code')).not.toBeInTheDocument()
     expect(await screen.findByRole('checkbox')).not.toBeChecked()
@@ -147,7 +143,7 @@ describe('ObsidianConnectModal', () => {
 
   it('copy button writes the exact code to the clipboard', async () => {
     const mintConnectCode = vi.fn().mockResolvedValue({ connectCode: 'COPY-ME-42', expiresInSeconds: 900 })
-    render(<ObsidianConnectModal open providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />)
+    render(<ObsidianConnectModal providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />)
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('checkbox'))
     fireEvent.click(within(dialog).getByRole('button', { name: /generate code/i }))
@@ -160,14 +156,24 @@ describe('ObsidianConnectModal', () => {
     expect(await screen.findByText(/^copied$/i)).toBeInTheDocument()
   })
 
-  it('a mint failure renders the error detail inline and stays in phase 1 (no fake code shown)', async () => {
-    const mintConnectCode = vi.fn().mockRejectedValue({ detail: 'Obsidian is not configured on this server.' })
-    render(<ObsidianConnectModal open providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />)
+  it('a mint failure is said in the window, in words, and stays in phase 1 (no fake code shown)', async () => {
+    const mintConnectCode = vi.fn().mockRejectedValue({ status: 500, detail: 'NOTE_ENCRYPTION_KEY is not set' })
+    render(<ObsidianConnectModal providerLabel="Obsidian" mintConnectCode={mintConnectCode} onClose={() => {}} />)
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('checkbox'))
     fireEvent.click(within(dialog).getByRole('button', { name: /generate code/i }))
 
-    expect(await screen.findByText('Obsidian is not configured on this server.')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('No code could be made. Try again in a few minutes.')
+    expect(screen.queryByText(/NOTE_ENCRYPTION_KEY/)).toBeNull()
+    expect(screen.queryByTestId('obsidian-connect-code')).not.toBeInTheDocument()
+  })
+
+  it('an answer without a code is a failure too, never an empty box', async () => {
+    render(<ObsidianConnectModal providerLabel="Obsidian" mintConnectCode={vi.fn().mockResolvedValue({ connectCode: '', expiresInSeconds: 0 })} onClose={() => {}} />)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('checkbox'))
+    fireEvent.click(within(dialog).getByRole('button', { name: /generate code/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('No code could be made. Try again in a few minutes.')
     expect(screen.queryByTestId('obsidian-connect-code')).not.toBeInTheDocument()
   })
 })

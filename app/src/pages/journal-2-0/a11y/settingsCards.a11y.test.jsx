@@ -49,8 +49,8 @@ describe('Notebook settings cards', () => {
   axeSurface('settings-inbound-email', async () => {
     render(<Providers><InboundEmailCard /></Providers>)
     await screen.findByDisplayValue('notes-7f3a@in.uctintelligence.com')
-    fireEvent.click(screen.getByRole('button', { name: 'Make a new address…' }))
-    await screen.findByRole('group', { name: 'Make a new address' })
+    fireEvent.click(screen.getByRole('button', { name: 'Make a new address' }))
+    await screen.findByRole('dialog', { name: 'Make a new address?' })
   })
 
   axeSurface('settings-browser-capture', async () => {

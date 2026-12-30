@@ -1,6 +1,6 @@
 // Wave 8 (Task 8.15 fix 2): the re-review's findings, each with a test that fails without its fix.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, within, act } from '@testing-library/react'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import WidgetBuilderSheet, { PREVIEW_DEBOUNCE_MS, STALE_DRAFT, RESUME_OFFER, orientationOf } from './WidgetBuilderSheet'
@@ -11,6 +11,8 @@ import { blankPlan } from './builderState'
 import { typePrompt } from './sections/WhichOnesSection'
 import { __resetBuiltCaches } from '../../../lib/builtWidgets'
 import { installFetch, answer, callsTo, bodyOf, SUMMARY, CATALOG } from './__fixtures__/builderFixtures'
+import { goBack, openRanges, pickRange, pickSource, pickView, source } from './__tests__/builderDoors'
+import { chosen, openChoice } from '../../../tabs/__tests__/menuDoors'
 
 const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 
@@ -127,16 +129,18 @@ describe('Task 8.15 fix 2', () => {
     route('GET', (u) => u.endsWith('/vocabulary'), () => answer(moved))
     render(<WidgetBuilderSheet uid="u1" onClose={vi.fn()} />)
     await flush(); await flush(PREVIEW_DEBOUNCE_MS)
-    fireEvent.click(screen.getByRole('radio', { name: 'Number with comparison' }))
-    fireEvent.click(screen.getByRole('button', { name: /Date range/ }))
-    expect(screen.getByRole('button', { name: 'Year to date' })).toBeDisabled()    // 2: the range picker
-    fireEvent.click(screen.getByRole('button', { name: /Back to the widget/ }))
+    pickView('Number with comparison')
+    const ytd = openRanges().getByRole('button', { name: 'Year to date' })
+    expect(ytd).toHaveAttribute('aria-disabled', 'true')                           // 2: the range picker
+    expect(ytd).toHaveAccessibleDescription(CATALOG.reasons.no_earlier)
+    goBack()
     // 3: "The period before" (pick ytd with the comparison off, then turn it on)
-    fireEvent.click(screen.getByRole('radio', { name: /^Number(, suggested)?$/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Date range/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Year to date' }))
-    fireEvent.click(screen.getByRole('radio', { name: /^Number with comparison/ }))
-    expect(screen.getByRole('radio', { name: 'The period before' })).toBeDisabled()
+    pickView('Number')
+    pickRange('Year to date')
+    pickView('Number with comparison')
+    expect(chosen('Compare with')).toBe('All time')
+    expect(within(openChoice('Compare with')).getByRole('option', { name: 'The period before' })).toBeDisabled()
+    expect(screen.getByText(CATALOG.reasons.no_earlier)).toBeInTheDocument()       // and says why
   })
 
   it('R-35: a second split’s views are the server’s THEN_VIEWS', () => {
@@ -148,13 +152,13 @@ describe('Task 8.15 fix 2', () => {
   it('minor: Undo and Redo say they are not available inside a picker, and do nothing there', async () => {
     render(<WidgetBuilderSheet uid="u1" onClose={vi.fn()} />)
     await flush(); await flush(PREVIEW_DEBOUNCE_MS)
-    fireEvent.click(screen.getByRole('radio', { name: 'Trading days' }))
-    fireEvent.click(screen.getByRole('button', { name: /Date range/ }))
+    pickSource('Trading days')
+    openRanges()
     const undo = screen.getByRole('button', { name: 'Undo' })
     expect(undo).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(undo)
-    fireEvent.click(screen.getByRole('button', { name: /Back to the widget/ }))
-    expect(screen.getByRole('radio', { name: 'Trading days' })).toHaveAttribute('aria-checked', 'true')
+    goBack()
+    expect(source()).toBe('Trading days')
     expect(screen.getByRole('button', { name: 'Undo' })).not.toHaveAttribute('aria-disabled')
   })
 

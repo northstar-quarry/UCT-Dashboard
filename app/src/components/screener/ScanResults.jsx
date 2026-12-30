@@ -281,7 +281,7 @@ function ScanChartPane({ sym, tf, scanDefIds, edited, onStore }) {
   return <ChartPane sym={sym} tf={tf} density="compact" stored={settings} onStore={onStore} />
 }
 
-export default function ScanResults({ definition, asOf, tf = 'D', payload: given = null }) {
+export default function ScanResults({ definition, asOf, tf = 'D', payload: given = null, handle = null }) {
   // ⭐⭐ THE RESULT IDENTITY, NOT THE BARE TREE HASH (owner decision A): the sweep
   // files a semantics-2 definition's hits under `<hash>~s2`, so asking with
   // `compute.fn` would read the semantics-1 results of the same tree — another
@@ -289,8 +289,11 @@ export default function ScanResults({ definition, asOf, tf = 'D', payload: given
   // Evidence tab below compares its receipt against this same string.
   // (`compute.fn` IS the tree hash — the server refuses a disagreeing one — so the
   // identity is that handle plus the stored semantics; semantics 1 is unchanged)
-  const defHash = definition && definition.compute && definition.compute.fn
-    ? semanticIdentity(definition.compute.fn, semanticsOf(definition)) : null
+  // ⭐⭐ (2026-12-29) `handle`: where the SERVER says this definition's results are filed (the list row's `scan_handle`).
+  // A program's handle is a hash of its stored document, which this file cannot derive: its `compute.fn` names the
+  // program, and asking with it read a key nothing is filed under ("not run", every night). A formula passes none.
+  const defHash = handle || (definition && definition.compute && definition.compute.fn
+    ? semanticIdentity(definition.compute.fn, semanticsOf(definition)) : null)
 
   const [payload, setPayload] = useState(null)
   const [loadError, setLoadError] = useState(null)
@@ -376,7 +379,8 @@ export default function ScanResults({ definition, asOf, tf = 'D', payload: given
     const live = installed[0]
     let hash
     try {
-      hash = astHash(live.compute.ast)
+      // a program has no tree to name: it is named by where its results are filed
+      hash = live.compute.ast === undefined && handle ? handle : astHash(live.compute.ast)
     } catch (err) {
       setCharted(null)
       setRefusal(`This formula's tree could not be named (${String((err && err.message) || err)}).`)
@@ -394,7 +398,7 @@ export default function ScanResults({ definition, asOf, tf = 'D', payload: given
     setScanDefIds((ids) => (ids.includes(live.id) ? ids : [...ids, live.id]))
     setEdited((e) => (e && (first || !holds(e, live.id)) ? addInstance(e, live.id, engineRegistry) : e))
     setCharted({ ticker, definition: live, defHash: hash })
-  }, [])
+  }, [handle])
 
   const condition = useMemo(() => {
     if (!charted) return null

@@ -2,6 +2,7 @@
 // toolsApi is the REAL module; only `subscribe` is wrapped, to count live subscriptions.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-library/react'
+import { CardHost } from '../../../lib/testing/card.testkit'
 
 const live = { n: 0, opened: 0, closed: 0 }
 vi.mock('../../../lib/blocks/toolsApi', async (importOriginal) => {
@@ -57,11 +58,11 @@ describe('M-7: one subscription per block, gone on unmount and on a day change',
   it('mount -> 1; a params change moves it (one closed, one opened, still 1); unmount -> 0', async () => {
     serve({ today: '2026-10-27', ticks: {} })
     live.n = 0; live.opened = 0; live.closed = 0
-    const { rerender, unmount } = render(<RoutineBlock params={{ routineId: 'r1', day: '2026-10-26', bind: 'note-day' }} setParams={vi.fn()} editable editor={editor} />)
+    const { rerender, unmount } = render(<RoutineBlock params={{ routineId: 'r1', day: '2026-10-26', bind: 'note-day' }} setParams={vi.fn()} editable editor={editor} />, { wrapper: CardHost })
     await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(2))
     expect(live.n).toBe(1)
     const opened = live.opened
-    rerender(<RoutineBlock params={{ routineId: 'r1', day: '2026-10-27', bind: 'note-day' }} setParams={vi.fn()} editable editor={editor} />)
+    rerender(<RoutineBlock params={{ routineId: 'r1', day: '2026-10-27', bind: 'note-day' }} setParams={vi.fn()} editable editor={editor} />, { wrapper: CardHost })
     await waitFor(() => expect(screen.getByText('For Tue Oct 27')).toBeTruthy())
     expect(live.n).toBe(1)
     expect(live.opened - opened).toBe(1)
@@ -77,7 +78,7 @@ describe('I-1: a follow-today block across ET midnight', () => {
     vi.setSystemTime(new Date('2026-10-27T03:58:00Z'))          // 23:58 ET on Mon Oct 26
     const st = { today: '2026-10-26', ticks: { '2026-10-26': { i1: true }, '2026-10-27': { i2: true } } }
     const calls = serve(st)
-    render(<RoutineBlock params={{ routineId: 'r1', day: '', bind: 'today' }} setParams={vi.fn()} editable editor={editor} />)
+    render(<RoutineBlock params={{ routineId: 'r1', day: '', bind: 'today' }} setParams={vi.fn()} editable editor={editor} />, { wrapper: CardHost })
     await act(async () => { await vi.advanceTimersByTimeAsync(50) })
     expect(screen.getByText('For Mon Oct 26')).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Read the morning wire' }).getAttribute('aria-checked')).toBe('true')
@@ -97,16 +98,16 @@ describe('I-1: a follow-today block across ET midnight', () => {
     vi.setSystemTime(new Date('2026-10-27T03:59:00Z'))          // 23:59 ET on Mon Oct 26
     const st = { today: '2026-10-27', ticks: {}, failTicks: 1 }
     const calls = serve(st)
-    render(<RoutineBlock params={{ routineId: 'r1', day: '', bind: 'today' }} setParams={vi.fn()} editable editor={editor} />)
+    render(<RoutineBlock params={{ routineId: 'r1', day: '', bind: 'today' }} setParams={vi.fn()} editable editor={editor} />, { wrapper: CardHost })
     await act(async () => { await vi.advanceTimersByTimeAsync(50) })
     fireEvent.click(screen.getByRole('checkbox', { name: 'Mark key levels' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(50) })
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
     st.today = '2026-10-28'
     await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60 * 1000) })
     await act(async () => { await vi.advanceTimersByTimeAsync(50) })
     expect(screen.getByText('For Wed Oct 28')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()       // the old day's Retry is gone
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()       // the old day's Retry is gone
     fireEvent.click(screen.getByRole('checkbox', { name: 'Mark key levels' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(50) })
     const puts = calls.filter((c) => c.method === 'PUT').map((c) => c.url)

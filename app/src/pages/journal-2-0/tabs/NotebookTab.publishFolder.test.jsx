@@ -11,6 +11,7 @@ import { AUTH, FOLDERS, installFetch, latchWave8Flags, Providers } from '../a11y
 import { __resetNotebookFlags } from '../lib/offline/notebookFlags'
 import { publishedUrl } from '../lib/notePublishLink'
 import NotebookTab from './NotebookTab'
+import { optionsOf, optionsOffered, pressOption } from './__tests__/menuDoors'
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)) })
 const PUBLIC = 'A published page can be read by anyone with its address, without signing in. Search engines are asked not to index it.'
@@ -39,8 +40,20 @@ async function renderTab(auth = AUTH, route = '/journal/notebook') {
   await settle()
 }
 
-/** Every button in the document whose name starts "Publish " — the door, wherever it is. */
-const publishDoors = () => screen.queryAllByRole('button', { name: /^Publish / })
+/** What a folder's "…" offers (opened, read, closed again). */
+const offered = (folder) => {
+  const rows = optionsOffered(folder)
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+  expect(screen.queryByRole('menu')).toBeNull()
+  return rows
+}
+/** The folders with a row on screen (one inside a closed folder has none). */
+const shown = () => FOLDERS.map((f) => f.name).filter((name) => screen.queryByRole('treeitem', { name }))
+/** Every folder whose row offers Publish, and every control outside a menu that says it. */
+const publishDoors = () => [
+  ...shown().filter((name) => offered(name).includes('Publish')),
+  ...screen.queryAllByRole('button', { name: /^Publish/ }).map((b) => b.getAttribute('aria-label') || b.textContent),
+]
 const publishCalls = () => fetchSpy.mock.calls.filter(([u, o]) => String(u).startsWith('/api/j2/publish/') && o?.method === 'POST')
 
 describe('who sees the door (rendered DOM)', () => {
@@ -54,8 +67,8 @@ describe('who sees the door (rendered DOM)', () => {
     latchWave8Flags(true, { notebook_publish_enabled: false })
     await renderTab()
     expect(publishDoors()).toEqual([])
-    // non-vacuity: the folder row's own actions ARE rendered — the door is absent, not the row
-    expect(screen.getByRole('button', { name: 'Rename Theses' })).toBeInTheDocument()
+    // non-vacuity: the folder row's own actions ARE offered — the door is absent, not the row's menu
+    expect(offered('Theses')).toContain('Rename')
   })
 
   it('not a free member, even with the gate on (the server would only answer 402)', async () => {
@@ -64,20 +77,14 @@ describe('who sees the door (rendered DOM)', () => {
     expect(publishDoors()).toEqual([])
   })
 
-  it('a paid member with the gate on: one Publish action per folder row, named for its folder', async () => {
+  it('a paid member with the gate on: Publish is one row of every folder\'s own "…", and nothing stands on the row itself', async () => {
     latchWave8Flags(true)
     await renderTab()
-    const theses = screen.getByRole('button', { name: 'Publish Theses' })
-    expect(theses.tagName).toBe('BUTTON')
-    expect(theses).toHaveAttribute('type', 'button')
-    // a globe glyph in the 11px slot (never the label text, which wrapped long folder names);
-    // the label stays the title and the accessible name
-    expect(theses.querySelector('svg')).not.toBeNull()
-    expect(theses).toHaveAttribute('title', 'Publish')
-    expect(theses.textContent).toBe('')
-    expect(screen.getByRole('button', { name: 'Publish Plans' })).toBeInTheDocument()
-    // non-vacuity: every name is a real fixture folder, and nothing is fetched until it is pressed
-    for (const b of publishDoors()) expect(FOLDERS.map((f) => `Publish ${f.name}`)).toContain(b.getAttribute('aria-label'))
+    expect(shown()).toEqual(expect.arrayContaining(['Theses', 'Plans']))
+    expect(publishDoors()).toEqual(shown())
+    expect(offered('Theses').filter((row) => row === 'Publish')).toHaveLength(1)
+    // the "…" is named for its folder; nothing is fetched until the row is pressed
+    expect(optionsOf('Theses')).toHaveAttribute('aria-haspopup', 'menu')
     expect(fetchSpy.mock.calls.some(([u]) => String(u).startsWith('/api/j2/publish'))).toBe(false)
   })
 })
@@ -86,15 +93,14 @@ describe('selecting it opens the confirmation, never a publish (ruling D-9D1)', 
   // ⚰️ This said focus goes back to the "Publish Theses" BUTTON. Since F3 (#300, ceb38aaef5) the
   // folder tree is one Tab stop and focus that lands on a control inside a row moves to the row
   // itself (`useTreeRoving` onFocus), which NVDA verified (docs/notebook/screen-reader-pass.md, r14/r15).
-  // So the sheet's return lands on the folder's treeitem, the row that holds the action. Red on
+  // So the window's return lands on the folder's treeitem, the row that holds the "…". Red on
   // master since #300; the second test below already expected the row (verify-1009).
   it('confirm, publish once, see the address — and focus goes back to the folder\'s row on close', async () => {
     latchWave8Flags(true)
     await renderTab()
-    const action = screen.getByRole('button', { name: 'Publish Theses' })
-    action.focus()
-    fireEvent.click(action)
-    const dialog = await screen.findByRole('dialog', { name: 'Publish folder "Theses"' })
+    screen.getByRole('treeitem', { name: 'Theses' }).focus()
+    pressOption('Theses', 'Publish')
+    const dialog = await screen.findByRole('dialog', { name: 'Publish “Theses”' })
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeInTheDocument())
     expect(dialog).toHaveTextContent(PUBLIC)
     expect(dialog).toHaveTextContent(SCOPE)
@@ -106,11 +112,11 @@ describe('selecting it opens the confirmation, never a publish (ruling D-9D1)', 
     expect(publishCalls()[0][0]).toBe('/api/j2/publish/folders/f1')
     expect(within(dialog).getByRole('textbox', { name: 'Published folder address, Theses' })).toHaveValue(publishedUrl('slugT'))
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const row = screen.getByRole('treeitem', { name: 'Theses' })
     expect(document.activeElement).toBe(row)
-    expect(row.contains(screen.getByRole('button', { name: 'Publish Theses' }))).toBe(true)
+    expect(row.contains(optionsOf('Theses'))).toBe(true)
   })
 
   // Lane KEYS round 4: the folder panel is a tree (one Tab stop), so the keyboard reaches a
@@ -124,10 +130,11 @@ describe('selecting it opens the confirmation, never a publish (ruling D-9D1)', 
     await user.keyboard('{Shift>}{F10}{/Shift}')
     const menu = await screen.findByRole('menu', { name: 'Theses' })
     await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true))
-    await user.keyboard('{End}')
+    const rows = within(menu).getAllByRole('menuitem').map((el) => el.textContent.trim())
+    await user.keyboard(`{Home}${'{ArrowDown}'.repeat(rows.indexOf('Publish'))}`)
     expect(document.activeElement).toHaveAccessibleName('Publish')
     await user.keyboard('{Enter}')
-    const dialog = await screen.findByRole('dialog', { name: 'Publish folder "Theses"' })
+    const dialog = await screen.findByRole('dialog', { name: 'Publish “Theses”' })
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeInTheDocument())
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -145,8 +152,8 @@ describe('selecting it opens the confirmation, never a publish (ruling D-9D1)', 
   ])('it opens from %s', async (_label, route) => {
     latchWave8Flags(true)
     await renderTab(AUTH, route)
-    fireEvent.click(screen.getByRole('button', { name: 'Publish Plans' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Publish folder "Plans"' })
+    pressOption('Plans', 'Publish')
+    const dialog = await screen.findByRole('dialog', { name: 'Publish “Plans”' })
     expect(await within(dialog).findByRole('button', { name: 'Publish' })).toBeInTheDocument()
   })
 
@@ -154,8 +161,8 @@ describe('selecting it opens the confirmation, never a publish (ruling D-9D1)', 
     livePubs = [{ slug: 'slugLive', kind: 'folder', targetId: 'f1', state: 'active' }]
     latchWave8Flags(true)
     await renderTab()
-    fireEvent.click(screen.getByRole('button', { name: 'Publish Theses' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Publish folder "Theses"' })
+    pressOption('Theses', 'Publish')
+    const dialog = await screen.findByRole('dialog', { name: 'Publish “Theses”' })
     expect(await within(dialog).findByRole('textbox', { name: 'Published folder address, Theses' }))
       .toHaveValue(publishedUrl('slugLive'))
     expect(within(dialog).queryByRole('button', { name: 'Publish' })).toBeNull()

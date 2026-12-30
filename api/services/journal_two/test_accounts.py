@@ -186,6 +186,23 @@ def test_create_account_with_defaults(db_conn):
     assert acc["startingBalance"] == 25_000
 
 
+def test_an_account_says_its_size_and_whether_it_is_the_default(db_conn):
+    """With All Accounts chosen the open book works its shares out from all of them together, as the calendar does."""
+    from api.services.journal_two.accounts import (
+        account_size_basis, create_account, get_or_migrate_default_account, list_accounts, upsert_account_settings,
+    )
+    _add_user(db_conn, "u1", "u1@x.com")
+    get_or_migrate_default_account("u1", conn=db_conn)
+    ira = create_account("u1", {"name": "IRA", "color": "purple", "startingBalance": 42_000}, conn=db_conn)
+    upsert_account_settings("u1", ira["id"], {
+        "accountSize": 42_000, "defaultStop": {"mode": "custom"}, "positionClosing": "FIFO",
+        "breakevenRange": {"unit": "$", "value": 0}, "setups": [], "shareJournalData": False,
+    }, conn=db_conn)
+    seen = {a["name"]: (a["accountSize"], a["accountSizeIsDefault"]) for a in list_accounts("u1", conn=db_conn)}
+    assert seen == {"Default": (100_000, True), "IRA": (42_000, False)}
+    assert account_size_basis("u1", conn=db_conn) == (sum(size for size, _ in seen.values()), True)
+
+
 def test_create_account_with_copy_settings_from(db_conn):
     """copySettingsFrom clones accountSize/defaultStop/breakevenRange/setups
     from the source account; share_journal_data is NOT copied."""
@@ -428,6 +445,63 @@ def test_move_all_to(db_conn):
     result = move_all_to("u1", default["id"], paper["id"], conn=db_conn)
     assert result["movedTrades"] == 2
     assert result["movedPositions"] == 1
+
+
+def _add_option(conn, user_id, account_id, *, status="open"):
+    from api.services.journal_two.options import close_strategy, create_strategy
+    s = create_strategy(user_id, {
+        "underlying": "SPY", "strategy_type": "long_call", "direction": "bullish",
+        "entry_date": "2026-12-01", "accountId": account_id,
+        "legs": [{"side": "buy", "contract_type": "call", "strike": 700,
+                  "expiration": "2099-01-15", "qty": 1, "entry_price": 5}],
+    }, conn=conn)
+    if status != "open":
+        close_strategy(user_id, s["id"], {"exitPrices": {"0": 8}, "exitDate": "2026-12-02"}, conn=conn)
+    return s["id"]
+
+
+def test_an_account_with_nothing_but_option_trades_is_not_empty(db_conn):
+    """Until 2026-12-28 it was deleted at once, and its option trades stayed behind on an account that was gone."""
+    from api.services.journal_two.accounts import (
+        AccountConflictError, create_account, delete_account, get_account, get_or_migrate_default_account,
+    )
+    _add_user(db_conn, "u1", "u1@x.com")
+    _add_settings(db_conn, "u1")
+    get_or_migrate_default_account("u1", conn=db_conn)
+    ira = create_account("u1", {"name": "IRA", "color": "purple", "startingBalance": 5_000}, conn=db_conn)
+    _add_option(db_conn, "u1", ira["id"])
+    _add_option(db_conn, "u1", ira["id"], status="closed")
+
+    with pytest.raises(AccountConflictError) as no:
+        delete_account("u1", ira["id"], conn=db_conn)
+    # an open option is a position, a finished one a trade, as everywhere else in the Journal
+    assert no.value.payload == {"openPositionCount": 1, "tradeCount": 1}
+    assert get_account("u1", ira["id"], conn=db_conn)
+
+
+def test_moving_an_account_takes_its_option_trades_and_what_was_written_about_them(db_conn):
+    from api.services.journal_two.accounts import (
+        create_account, delete_account, get_or_migrate_default_account, move_all_to,
+    )
+    _add_user(db_conn, "u1", "u1@x.com")
+    _add_settings(db_conn, "u1")
+    home = get_or_migrate_default_account("u1", conn=db_conn)
+    ira = create_account("u1", {"name": "IRA", "color": "purple", "startingBalance": 5_000}, conn=db_conn)
+    _add_position(db_conn, "u1", account_id=ira["id"])
+    trade = _add_trade(db_conn, "u1", account_id=ira["id"])
+    options = {_add_option(db_conn, "u1", ira["id"]), _add_option(db_conn, "u1", ira["id"], status="closed")}
+    db_conn.execute("INSERT INTO j2_trade_reviews (id, user_id, account_id, trade_id, body, created_at)"
+                    " VALUES ('r1', 'u1', ?, ?, 'Held it well.', '2026-12-02')", (ira["id"], trade))
+    db_conn.commit()
+
+    assert move_all_to("u1", ira["id"], home["id"], conn=db_conn) == {"movedPositions": 2, "movedTrades": 2}
+    there = lambda table: {r[0] for r in db_conn.execute(  # noqa: E731
+        f"SELECT id FROM {table} WHERE account_id = ?", (home["id"],))}
+    assert there("j2_option_strategies") == options
+    assert there("j2_trade_reviews") == {"r1"}
+    # and now it is empty: it goes, and nothing goes with it
+    assert delete_account("u1", ira["id"], conn=db_conn) is True
+    assert there("j2_option_strategies") == options
 
 
 def test_move_to_self_rejected(db_conn):

@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { UPDATE_ALL, SAVE_NEW, usedInSentence } from '../widgetBuilder/SaveQuestion'
 import PanelHead from './PanelHead'
+import p from '../library/parts.module.css'
 import styles from './myTools.module.css'
 
 /**
@@ -20,14 +21,14 @@ export default function RestoreQuestion({ usedIn, answer, onAnswer, busy, onConf
   return (
     <div className={styles.pushPanel} data-testid="my-tools-history-question">
       <PanelHead title="Restore this version?" onBack={onBack} backLabel="Back to versions" />
-      <p className={styles.sentence} id={`${name}-q`}>{usedInSentence(usedIn)}</p>
+      <p className={p.factsLead} id={`${name}-q`}>{usedInSentence(usedIn)}</p>
       <div role="radiogroup" aria-labelledby={`${name}-q`} className={styles.options}>
         <label className={`${styles.option} ${answer === UPDATE_ALL ? styles.optionOn : ''}`}>
           <input type="radio" className={styles.radio} name={name} checked={answer === UPDATE_ALL}
             onChange={() => onAnswer(UPDATE_ALL)} />
           <span className={styles.optionText}>
             <span className={styles.optionLabel}>{`Update all ${usedIn} notes`}</span>
-            <span className={styles.hint}>Each note takes this version the next time you press See it now.</span>
+            <span className={p.note}>Each note takes this version the next time you press See it now.</span>
           </span>
         </label>
         <label className={`${styles.option} ${answer === SAVE_NEW ? styles.optionOn : ''}`}>
@@ -35,14 +36,14 @@ export default function RestoreQuestion({ usedIn, answer, onAnswer, busy, onConf
             onChange={() => onAnswer(SAVE_NEW)} />
           <span className={styles.optionText}>
             <span className={styles.optionLabel}>Save as a new widget</span>
-            <span className={styles.hint}>The notes keep the widget as it was.</span>
+            <span className={p.note}>The notes keep the widget as it was.</span>
           </span>
         </label>
       </div>
-      {error && <p className={styles.inlineError}>{error.text}</p>}
-      <div className={styles.actions}>
-        {error?.conflict && <button type="button" className={styles.btn} aria-disabled={busy || undefined} onClick={() => { if (!busy) onReload() }}>Reload</button>}
-        <button type="button" className={styles.btnPrimary} aria-disabled={busy || undefined} aria-busy={busy || undefined}
+      {error && <p className={p.error}>{error.text}</p>}
+      <div className={p.foot}>
+        {error?.conflict && <button type="button" className={p.btn} aria-disabled={busy || undefined} onClick={() => { if (!busy) onReload() }}>Reload</button>}
+        <button type="button" className={`${p.btn} ${p.main}`} aria-disabled={busy || undefined} aria-busy={busy || undefined}
           data-question-confirm="" onClick={() => { if (!busy) onConfirm(answer) }}>
           {answer === UPDATE_ALL ? `Update all ${usedIn} notes` : 'Save as a new widget'}
         </button>

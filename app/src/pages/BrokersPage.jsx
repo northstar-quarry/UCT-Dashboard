@@ -173,8 +173,8 @@ export default function BrokersPage() {
             />
             <TrustCard
               icon="check"
-              title="The Sync Trust Center"
-              body="Inside your journal, the Sync Trust Center shows exactly how fresh the data
+              title="Broker sync"
+              body="Inside your journal, Broker sync shows exactly how fresh the data
                     is, the broker-vs-imported counts, and a full sync activity log — receipts,
                     not a black box."
             />

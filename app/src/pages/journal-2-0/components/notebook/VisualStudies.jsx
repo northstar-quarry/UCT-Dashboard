@@ -30,8 +30,8 @@ export function CotMap({ data }) {
         ))}
       </div>
       <p className={styles.foot}>
-        <span className={styles.scale} aria-hidden="true">{['d3', 'd2', 'd1', 'mid', 'u1', 'u2', 'u3'].map((t) => <b key={t} data-cot={t} />)}</span>
-        <span>Most net short in 3 years ← → most net long</span><span>{data.note}</span>
+        <span>Most net short in 3 years <span className={styles.scale} aria-hidden="true">{['d3', 'd2', 'd1', 'mid', 'u1', 'u2', 'u3'].map((t) => <b key={t} data-cot={t} />)}</span> most net long</span>
+        <span>{data.note}</span>
       </p>
     </>
   )

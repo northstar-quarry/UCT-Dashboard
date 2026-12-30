@@ -61,6 +61,12 @@ const BASE_SETTINGS = {
   breakevenRange: { enabled: false, unit: '$', value: 0 },
 }
 
+// The Setup list: the button that says what is chosen, then the one to choose.
+async function pickSetup(user, name) {
+  await user.click(screen.getByRole('button', { name: /^Setup: / }))
+  await user.click(await screen.findByRole('option', { name }))
+}
+
 describe('AddPositionModal', () => {
   beforeEach(() => {
     usePreTradeVerdict.mockReturnValue(NO_VERDICT)
@@ -68,17 +74,16 @@ describe('AddPositionModal', () => {
 
   it('mounts', () => {
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
-    // Use the heading specifically (button also says "Add position")
-    expect(screen.getByRole('heading', { name: 'Add position' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Log open position' })).toBeInTheDocument()
   })
 
   it('requires a symbol', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn()
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={vi.fn()} />)
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     expect(onSave).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent(/Symbol is required/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/Enter a symbol/)
   })
 
   it('submits a normalized payload', async () => {
@@ -94,7 +99,7 @@ describe('AddPositionModal', () => {
     await user.type(numberInputs[1], '500')
     // Stop price (optional) left blank
 
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     const payload = onSave.mock.calls[0][0]
     expect(payload.symbol).toBe('NVDA')
@@ -120,7 +125,7 @@ describe('AddPositionModal', () => {
     await user.type(numberInputs[0], '100')  // shares
     await user.type(numberInputs[1], '500')  // entry
 
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     const payload = onSave.mock.calls[0][0]
     expect(payload.contextAtEntry).toEqual({
@@ -140,9 +145,9 @@ describe('AddPositionModal', () => {
     await user.type(inputs[1], '100')      // entry
     await user.type(inputs[2], '105')      // stop — invalid for Long
 
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     expect(onSave).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent(/below entry/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/goes below the entry/)
   })
 
   it('prefills stop for fixed_percent_distance on blur', async () => {
@@ -203,7 +208,7 @@ describe('AddPositionModal', () => {
   it('Esc calls onClose', () => {
     const onClose = vi.fn()
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={vi.fn()} onClose={onClose} />)
-    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(onClose).toHaveBeenCalled()
   })
 })
@@ -245,9 +250,9 @@ describe('AddPositionModal — pre-trade thesis flow (Wave 3)', () => {
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={onClose} />)
     await fillRequiredFields(user)
 
-    await user.type(screen.getByPlaceholderText('Search your notes, or type a new title…'), 'My thesis')
-    await user.click(await screen.findByText('+ Create new note: "My thesis"'))
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.type(screen.getByPlaceholderText('Search your notes, or type a new title'), 'My thesis')
+    await user.click(await screen.findByText('Create “My thesis”'))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
 
     expect(onSave).toHaveBeenCalledTimes(1)
@@ -284,9 +289,9 @@ describe('AddPositionModal — pre-trade thesis flow (Wave 3)', () => {
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={onClose} />)
     await fillRequiredFields(user)
 
-    await user.type(screen.getByPlaceholderText('Search your notes, or type a new title…'), 'Existing')
+    await user.type(screen.getByPlaceholderText('Search your notes, or type a new title'), 'Existing')
     await user.click(await screen.findByText('Existing research'))
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
 
     expect(onSave).toHaveBeenCalledTimes(1)
@@ -316,17 +321,17 @@ describe('AddPositionModal — pre-trade thesis flow (Wave 3)', () => {
 
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={onClose} />)
     await fillRequiredFields(user)
-    await user.type(screen.getByPlaceholderText('Search your notes, or type a new title…'), 'Flaky note')
-    await user.click(await screen.findByText('+ Create new note: "Flaky note"'))
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.type(screen.getByPlaceholderText('Search your notes, or type a new title'), 'Flaky note')
+    await user.click(await screen.findByText('Create “Flaky note”'))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
 
     // The position save already happened; only the link failed.
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onClose).not.toHaveBeenCalled()
-    expect(await screen.findByRole('alert')).toHaveTextContent(/linking your thesis note failed/)
-    expect(screen.getByRole('button', { name: 'Retry linking' })).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/its thesis note couldn’t be linked/)
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Retry linking' }))
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
 
     // Retrying links — it must NOT create a second position.
@@ -343,7 +348,7 @@ describe('AddPositionModal — pre-trade thesis flow (Wave 3)', () => {
 
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={onClose} />)
     await fillRequiredFields(user)
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
 
     expect(onSave).toHaveBeenCalledTimes(1)
@@ -385,9 +390,9 @@ describe('⛔ both of the trade modal\'s note doors land their revision', () => 
     vi.stubGlobal('fetch', fetchMock)
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={onClose} />)
     await fillRequiredFields(user)
-    await user.type(screen.getByPlaceholderText('Search your notes, or type a new title…'), 'My thesis')
-    await user.click(await screen.findByText('+ Create new note: "My thesis"'))
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.type(screen.getByPlaceholderText('Search your notes, or type a new title'), 'My thesis')
+    await user.click(await screen.findByText('Create “My thesis”'))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     // ⛔ Wait for THE DOOR, not for the modal closing. A refused link keeps the
     // modal open on purpose (it offers a retry), so waiting on `onClose` would
     // make the control time out for a reason that has nothing to do with the
@@ -481,7 +486,7 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     const inputs = screen.getAllByRole('spinbutton')
     await user.type(inputs[0], '100')
     await user.type(inputs[1], '500')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'VCP')
+    await pickSetup(user, 'VCP')
   }
 
   it('P2a: switch on, preference on, preEntryChecklist: the checklist shows, submit stays enabled, and a save writes the ticks under the created id', async () => {
@@ -492,7 +497,7 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     await fillAndPickVcp(user)
     const group = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     await user.click(within(group).getByRole('checkbox', { name: 'Volume dry-up' }))
-    const submit = screen.getByRole('button', { name: 'Add position' })
+    const submit = screen.getByRole('button', { name: 'Save position' })
     expect(submit).toBeEnabled()
     await user.click(submit)
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(PRE_ENTRY, expect.objectContaining({ method: 'PUT' })))
@@ -506,15 +511,15 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     const user = userEvent.setup()
     p2a.pref = 'on-warn'
     const first = render(<AddPositionModal settings={BASE_SETTINGS} onSave={vi.fn()} onClose={vi.fn()} preEntryChecklist />)
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'VCP')
+    await pickSetup(user, 'VCP')
     const group = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     expect(within(group).getByRole('status').textContent).toBe('1 checklist item not ticked. You can still log this trade.')
-    expect(screen.getByRole('button', { name: 'Add position' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Save position' })).toBeEnabled()
     first.unmount()
 
     p2a.pref = 'on'
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={vi.fn()} onClose={vi.fn()} preEntryChecklist />)
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'VCP')
+    await pickSetup(user, 'VCP')
     const again = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     expect(within(again).getAllByRole('checkbox')).toHaveLength(1)
     expect(within(again).queryByRole('status')).toBeNull()
@@ -528,7 +533,7 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={onClose} />)
     await fillAndPickVcp(user)
     await checklistNeverAppears()
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(puts()).toEqual([])
@@ -542,7 +547,7 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={onClose} preEntryChecklist />)
     await fillAndPickVcp(user)
     await checklistNeverAppears()
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(puts()).toEqual([])
@@ -561,9 +566,9 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={vi.fn(async () => ({ id: 'NEW1' }))} onClose={onClose} preEntryChecklist />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'Breakout')
+    await pickSetup(user, 'Breakout')
     expect((await screen.findByRole('checkbox', { name: 'Pivot break' })).checked).toBe(false)
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(puts()).toEqual([])
   })
@@ -574,11 +579,11 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={vi.fn(async () => ({ id: 'NEW1' }))} onClose={onClose} preEntryChecklist />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'Breakout')
+    await pickSetup(user, 'Breakout')
     await screen.findByRole('checkbox', { name: 'Pivot break' })
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'VCP')
+    await pickSetup(user, 'VCP')
     expect((await screen.findByRole('checkbox', { name: 'Volume dry-up' })).checked).toBe(true)
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(puts().map(([u, init]) => [u, JSON.parse(init.body)]))
       .toEqual([[PRE_ENTRY, { setup: 'VCP', checkedRuleIds: ['s1'], totalRules: 1 }]])
@@ -597,7 +602,7 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={onClose} preEntryChecklist />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     expect((await screen.findByRole('alert')).textContent)
       .toBe('Your trade is logged, but its pre-entry checklist was not saved. The request did not reach the server.')
     await user.click(screen.getByRole('button', { name: 'Try again' }))
@@ -617,8 +622,8 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     await fillAndPickVcp(user)
     const group = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     await user.click(within(group).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
-    expect(await screen.findByText("Couldn't save this position. Nothing was changed — try again.")).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
+    expect(await screen.findByText('Couldn’t save this position. Nothing was changed; try again.')).toBeTruthy()
     expect(puts()).toEqual([])
   })
 
@@ -632,12 +637,12 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     await fillAndPickVcp(user)
     const group = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     await user.click(within(group).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     expect((await screen.findByRole('alert')).textContent)
       .toBe(`Your trade is logged, but its pre-entry checklist was not saved. ${detail}`)
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onClose).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Add position' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save position' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()   // a 409's sentence stands
     await user.click(screen.getByRole('button', { name: 'Done' }))
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -670,7 +675,7 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     render(<Door onSave={vi.fn(async () => ({ id: 'NEW1' }))} />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     await waitFor(() => expect(releasePut).toBeTypeOf('function'))
     await act(async () => { releasePut(OK) })
     await flush()
@@ -683,7 +688,7 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     render(<Door onSave={vi.fn(async () => ({ id: 'NEW1' }))} />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     await waitFor(() => expect(releasePut).toBeTypeOf('function'))
     await user.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -701,7 +706,7 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     render(<Door onSave={vi.fn(async () => ({ id: 'NEW1' }))} />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     await screen.findByRole('button', { name: 'Try again' })
     holdPuts()
     await user.click(screen.getByRole('button', { name: 'Try again' }))
@@ -724,7 +729,7 @@ describe('AddPositionModal: the pre-entry checklist (P2a)', () => {
     await fillAndPickVcp(user)
     const group = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     await user.click(within(group).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add position' }))
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
     await screen.findByRole('button', { name: 'Try again' })
     const boxes = within(screen.getByRole('group', { name: 'Pre-entry checklist' })).getAllByRole('checkbox')
     expect(boxes.every((b) => b.disabled)).toBe(true)

@@ -10,7 +10,7 @@ import ListView from '../components/notebook/widgets/builtViews/ListView'
 import BarView from '../components/notebook/widgets/builtViews/BarView'
 import LineView, { H_MIN_BOARD } from '../components/notebook/widgets/builtViews/LineView'
 import TableAlt from '../components/notebook/widgets/builtViews/TableAlt'
-import { signedValue, periodText, spansYears, boardModel, sayOnce, tableModelOf } from '../components/notebook/widgets/builtViews/builtModel'
+import { signedValue, periodText, spansYears, dayLabel, boardModel, sayOnce, tableModelOf } from '../components/notebook/widgets/builtViews/builtModel'
 import EngineWidget, { lineRoom } from './EngineWidget'
 import { WIDGET_LIST, rowNameOf } from './widgetRegistry'
 
@@ -116,8 +116,8 @@ describe('EngineWidget draws its views as a board', () => {
 
 describe('how tall a board draws a line chart', () => {
   it('the frame body less its padding and less what else the widget draws', () => {
-    expect(lineRoom(318, [190], 190)).toBe(296)                    // the chart alone: all of the room (the body's own 10 and 12 px of padding)
-    expect(lineRoom(318, [214, 40, 18], 190)).toBe(296 - 24 - 40 - 18 - 16)   // a legend in its block, two notes, two gaps
+    expect(lineRoom(318, [190], 190)).toBe(302)                    // the chart alone: all of the room (the body's own 4 and 12 px of padding)
+    expect(lineRoom(318, [214, 40, 18], 190)).toBe(302 - 24 - 40 - 18 - 16)   // a legend in its block, two notes, two gaps
     expect(lineRoom(120, [190, 400], 190)).toBe(0)                 // no room: the chart keeps its standing height
   })
 })
@@ -132,6 +132,19 @@ describe('a period reads as a person writes it (a board)', () => {
     expect(periodText(null)).toBeNull()
     expect(spansYears(['2026-12-30', '2027-01-02'])).toBe(true)
     expect(spansYears(['2026-01-02', '2026-12-30', 'VCP'])).toBe(false)
+  })
+
+  it('a day in a list says its year only when it is not the year the answer was made in', () => {
+    expect(dayLabel('2027-01-05', '2027-01-06T15:00:00Z')).toBe('Jan 5')
+    expect(dayLabel('2026-12-30', '2027-01-06T15:00:00Z')).toBe('Dec 30, 2026')
+    expect(dayLabel('2026-12-30')).toBe('Dec 30')                 // an answer that does not say when it was made
+    expect(dayLabel('VCP', '2027-01-06T15:00:00Z')).toBe('VCP')
+    const rows = ['2027-01-05', '2026-12-30', '2026-12-28'].map((label2, i) => ({ ...ROWS[0], label: `S${i}`, label2 }))
+    const list = { ...BASE, view: 'table', measures: [M('Net P&L', 'money')], value: {}, rows }
+    const said = asOf => boardModel(tableModelOf({ ...list, asOf }), { ...list, asOf }).rows.map(r => r.label2)
+    expect(said('2027-01-06T15:00:00Z')).toEqual(['Jan 5', 'Dec 30, 2026', 'Dec 28, 2026'])
+    expect(said('2028-01-06T15:00:00Z')).toEqual(['Jan 5, 2027', 'Dec 30, 2026', 'Dec 28, 2026'])
+    expect(said(undefined)).toEqual(['Jan 5, 2027', 'Dec 30, 2026', 'Dec 28, 2026'])
   })
 
   it('a board\'s line writes its dates short, with the year only when the line spans two; a note\'s does not', () => {
@@ -174,6 +187,14 @@ describe('the remaining views on a board', () => {
     a.unmount()
     render(<EngineWidget card={{ payload: { ...NUM, notice: hint } }} />)
     expect(screen.getAllByText(hint)).toHaveLength(1)
+  })
+  it('a goal widget with no goal set is the figure and the hint: no line names a goal that is not there', () => {
+    const goal = { ...BASE, view: 'progress', measures: [M('Net P&L', 'money')], value: { v1: 11, n1: 22, s1: '', n: 22 }, targetLabel: 'Monthly goal', target: null, notice: 'Set a monthly goal to see progress.' }
+    render(<EngineWidget card={{ payload: goal }} />)
+    const drawn = screen.getByTestId('built-progress-view')
+    expect(drawn.textContent).not.toContain('Monthly goal')
+    expect(drawn.textContent).toMatch(/22 trades$/)
+    expect(drawn.textContent).not.toContain('from 22')
   })
 
   it('columns: dates read short, and the column under the pointer or the keyboard is written out', () => {
@@ -219,6 +240,27 @@ describe('found by the all-widgets sweep (2026-12-10)', () => {
     expect(m.rows[0].drill).toBe(raw.rows[0].drill)
     const setups = tableModelOf({ ...MONTHS, rows: ROWS })
     expect(boardModel(setups).rows[0]).toBe(setups.rows[0])
+  })
+  it('boardModel: a row named for a tag reads as words, and is still found by the tag', () => {
+    const p = { ...MONTHS, def: { split: { by: 'emotion' } }, rows: ['calm', 'fomo', 'over_confident', 'No feeling tagged'].map(label => ({ ...ROWS[0], label })) }
+    const m = boardModel(tableModelOf(p), p)
+    expect(m.rows.map(r => r.label)).toEqual(['Calm', 'FOMO', 'Over confident', 'No feeling tagged'])
+    expect(m.rows.map(r => r.cells[0].text)).toEqual(['Calm', 'FOMO', 'Over confident', 'No feeling tagged'])
+    expect(m.rows[1].drill).toEqual({ label: 'fomo' })
+    // a setup is the member's own word: it stays as they wrote it
+    const own = { ...p, def: { split: { by: 'setup' } } }
+    expect(boardModel(tableModelOf(own), own).rows[0].label).toBe('calm')
+  })
+  it('boardModel: under "Trading plan" a row does not say the heading again, and is still found by its whole name', () => {
+    const names = ['Linked to a trading plan', 'No trading plan linked']
+    const p = { ...MONTHS, def: { split: { by: 'plan_linked' } }, rows: names.map(label => ({ ...ROWS[0], label })) }
+    const m = boardModel(tableModelOf(p), p)
+    expect(m.rows.map(r => r.label)).toEqual(['Linked', 'None linked'])
+    expect(m.rows.map(r => r.cells[0].text)).toEqual(['Linked', 'None linked'])
+    expect(m.rows.map(r => r.drill)).toEqual(names.map(label => ({ label })))
+    // the same words in a column of the member's own stay as they wrote them
+    const own = { ...p, def: { split: { by: 'setup' } } }
+    expect(boardModel(tableModelOf(own), own).rows[0].label).toBe(names[0])
   })
 
   it('a board\'s table, bars and list name a month "Sep 2026"; a note\'s embed keeps the label as captured', () => {

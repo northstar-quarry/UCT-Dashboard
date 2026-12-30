@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import Sheet from '../../../../components/mobile/Sheet'
 import { MenuRows, useMenuButton } from './NewNoteMenu'
 import { expectSecondView } from '../../lib/testing/menuSecondView.testkit'
 
@@ -63,6 +64,46 @@ describe('the engine: presses, focus and Escape (list form)', () => {
       expect(seen[name], `${name}: focus was on the trigger when the item ran`).toBe(caret)
       expect(document.activeElement, `${name}: and it is still there afterwards`).toBe(caret)
     }
+  })
+  // A window (components/mobile/Sheet) hears Escape on `document`, in the capture phase, before the menu does: it leaves
+  // the key to a menu that is open in it, or one Escape closed the menu AND the window around it.
+  it('Escape in a menu inside a window closes the menu only; the next Escape reaches the window', () => {
+    const closeWindow = vi.fn()
+    render(<Sheet open onClose={closeWindow} title="Folders"><ListForm onFromOutline={vi.fn()} /></Sheet>)
+    const caret = screen.getByRole('button', { name: 'More ways to start a note' })
+    fireEvent.click(caret)
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'From an outline' }), { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(caret)
+    fireEvent.keyDown(caret, { key: 'Escape' })            // the keyboard went back to the button: the same
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(closeWindow).not.toHaveBeenCalled()
+    fireEvent.keyDown(caret, { key: 'Escape' })
+    expect(closeWindow).toHaveBeenCalledTimes(1)
+  })
+  it('a text field in the menu has Escape first; the menu closes only when the field lets it go', () => {
+    let keep = true
+    function WithField() {
+      const menu = useMenuButton()
+      return (
+        <div>
+          <button {...menu.triggerProps} type="button">View</button>
+          {menu.open && (
+            <div {...menu.menuProps} aria-label="View">
+              <input aria-label="New name" onKeyDown={(e) => { if (e.key === 'Escape' && keep) e.stopPropagation() }} />
+              <MenuRows menu={menu} items={[{ key: 'a', label: 'A', run: () => {} }]} />
+            </div>
+          )}
+        </div>
+      )
+    }
+    render(<WithField />)
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'New name' }), { key: 'Escape' })
+    expect(screen.getByRole('menu')).toBeTruthy()
+    keep = false
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'New name' }), { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
   })
   it('Escape closes the menu and returns focus to the trigger', () => {
     render(<ListForm onFromOutline={vi.fn()} />)

@@ -4,13 +4,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { currentBoard } from './boardModel'
 import { addressOf, boardFor, pathOf } from './sections'
+import { useArrival } from './useNamedPiece'
 
 export const useAddress = () => {
   const { pathname, search } = useLocation()
   return { ...addressOf(pathname), search }
 }
 
-/** `showsPage`: the address is a page no board stands for, so the page itself is shown. `go(id)`: open a board. */
+/** `showsPage`: the address is a page no board stands for, so the page itself is shown. `go(id)`: open a board. `named`: the widget the
+ *  address the member came by asks for, `{ id, key }`, or null (useNamedPiece.js). */
 export default function useBoardAddress(boards, api) {
   const { pathname, search, hash, key } = useLocation()
   const type = useNavigationType()
@@ -40,5 +42,7 @@ export default function useBoardAddress(boards, api) {
     const to = pathOf(currentBoard(api.peek()))
     if (to !== pathname) navigate(to, { state: { keepFocus: true } })
   }, [api, navigate, pathname])
-  return { showsPage, section, go }
+  const asked = useArrival()
+  const id = asked && section ? boardFor(boards, section, asked.search)?.widget?.id : null
+  return { showsPage, section, go, named: id ? { id, key: asked.key } : null }
 }

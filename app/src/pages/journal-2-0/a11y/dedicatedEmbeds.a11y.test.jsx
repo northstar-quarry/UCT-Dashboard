@@ -5,7 +5,7 @@
 // widget cannot pass. One named recipe per embed (OUTSIDE_POPULATION_SURFACES in notebookSurfaces.js names them: the
 // widgets/ folder is outside the derived population), then one recipe per kind and state from the table below:
 // brand-new member, normal, past the limit, a part gap, a capped list, and every chart in "Show as table".
-import { fireEvent, render, screen } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import { vi } from 'vitest'
 import { axeSurface } from './surface'
 import TiltCheckEmbed from '../components/notebook/widgets/TiltCheckEmbed'
@@ -16,6 +16,7 @@ import PropFirmEmbed from '../components/notebook/widgets/PropFirmEmbed'
 import GamePlanEmbed from '../components/notebook/widgets/GamePlanEmbed'
 import AlertsFiredEmbed from '../components/notebook/widgets/AlertsFiredEmbed'
 import FIX from '../components/notebook/widgets/__fixtures__/dedicatedPayloads.json'
+import { pressRow } from '../lib/testing/card.testkit'
 
 const EMBEDS = {
   myTiltCheck: TiltCheckEmbed,
@@ -37,9 +38,14 @@ function draw(name, { table = false } = {}) {
   const first = (f.payload.lines || [])[0]
     || f.payload.wire?.lines?.[0]
     || f.payload.accounts?.[0]?.lines?.[0]
-  if (first) expect(screen.getAllByText(first).length).toBeGreaterThan(0)
+  // An amount below zero is a span of its own (it never breaks after its minus), and a row's name heads its row.
+  const said = [...container.querySelectorAll('li, p, tr')].map((n) => {
+    const name = n.tagName === 'TR' && n.querySelector('th')
+    return name ? `${name.textContent}: ${n.lastElementChild.textContent}` : n.textContent
+  })
+  if (first) expect(said).toContain(first)
   if (table) {
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     expect(container.querySelector('table')).not.toBeNull()
   }
   return { root: container }

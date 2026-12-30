@@ -131,16 +131,16 @@ describe('acceptWritingHelp — the one document write', () => {
   it('⛔ a selection whose words CHANGED under the panel is never replaced — the draft goes after', () => {
     make([P('Original words here.')])
     select(at('Original'), at('here') + 'here'.length)
-    const req = captureWritingHelpScope(editor)
-    // the passage changes while Compass writes (a second device, a reconcile)
+    const { range, ...req } = captureWritingHelpScope(editor)
+    // the passage changes while Compass writes (a second device, a reconcile); the panel moved its end along
     editor.commands.insertContentAt(at('words'), 'new ')
-    const res = acceptWritingHelp(editor, { ...req, ...draft() })
+    select(at('Original'), at('Original'))
+    const res = acceptWritingHelp(editor, { ...req, range: { from: range.from, to: range.to + 'new '.length }, ...draft() })
     expect(res).toEqual({ ok: true, replaced: false })
-    // every word the member wrote survives, in order; the draft went in at the caret
-    const text = editor.state.doc.textContent
-    expect(text).toContain('Original new ')
-    expect(text).toContain('words here.')
-    expect(text.indexOf('Original new ')).toBeLessThan(text.indexOf('words here.'))
+    // every word the member wrote survives, in order; the draft stands right after the passage, wherever the caret is
+    const parts = []
+    editor.state.doc.forEach((n) => parts.push(n.textContent))
+    expect(parts.slice(0, 3)).toEqual(['Original new words here', 'A tighter line.Second thought.', '.'])
     expect(inserts()).toHaveLength(1)
   })
 

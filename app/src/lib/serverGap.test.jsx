@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { createServerGap, confirmGapByHealth, GAP_WINDOW_MS, POLL_MS, GIVE_UP_MS } from './serverGap'
+import { createServerGap, confirmGapByHealth, statusOf, GAP_WINDOW_MS, POLL_MS, GIVE_UP_MS } from './serverGap'
 import ServerUpdatingBanner from '../components/ServerUpdatingBanner'
 
 function harness(health) {
@@ -69,9 +69,18 @@ describe('the deploy gap is said once, and the page refills when the new pod ans
     expect(screen.getByRole('status').textContent).toMatch(/Updating UCT/)
   })
 
+  it('a read that carries its status only in its words counts too (the Journal\'s readers), and other numbers do not', () => {
+    const h = harness(() => false)
+    expect([new Error('502'), new Error('tasks 504'), Object.assign(new Error('no'), { status: 502 })].map(statusOf)).toEqual([502, 504, 502])
+    for (const e of [new Error('500'), new Error('15020 rows'), new Error('Failed to fetch'), Object.assign(new Error('502'), { status: 404 }), null, undefined]) h.gap.report(statusOf(e))
+    expect(h.gap.getState()).toBe('ok')
+    h.gap.report(statusOf(new Error('502'))); h.gap.report(statusOf(new Error('Request failed (502)')))
+    expect(h.gap.getState()).toBe('updating')
+  })
+
   it('App wires every SWR error into the detector and revalidates all keys when the pod is back', async () => {
     const src = (await import('node:fs')).readFileSync((await import('node:path')).resolve(globalThis.process.cwd(), 'src/App.jsx'), 'utf8')
-    expect(src).toMatch(/onError: \(err, key, config\) => \{ appServerGap\(\)\.report\(err\?\.status\);/) // and lib/keepAsking.js, whose own test asks it live
+    expect(src).toMatch(/onError: \(err, key, config\) => \{ appServerGap\(\)\.report\(statusOf\(err\)\);/) // and lib/keepAsking.js, whose own test asks it live
     expect(src).toMatch(/appServerGap\(\(\) => \{ swrMutateAll\(\(\) => true\) \}\)/)
     expect(src).toMatch(/<ServerUpdatingBanner \/>/)
   })

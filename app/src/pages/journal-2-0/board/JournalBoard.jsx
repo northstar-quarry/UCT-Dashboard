@@ -1,26 +1,36 @@
 // One journal board, drawn (boardModel.js holds the rules). Twelve columns that scroll with the page;
 // widgets settle upward. As on a Charts board, a widget's bar drags it and its corners resize it at any time
-// (`movable`); "Move with the arrow keys" in its menu does both from the keyboard. On a tablet a finger on a bar is
+// (`movable`); "Move with the arrow keys" in its settings does both from the keyboard. On a tablet a finger on a bar is
 // usually scrolling, so there the member turns moving on first (`edit`). On a phone it is one column in reading order
 // with no dragging: a board is arranged on a bigger screen.
 //
 // As on a Charts board, one slot can hold several widgets as tabs, a widget can float over the board, and a widget
 // can open in its own window (Charts' PopoutWindow: a portal, so it keeps this page's data and stops with it).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import GridLayout from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import { COLS, GAP, ROW_H, fitRowHeight, inOrder, isFloating, isPlaced, openSlot, openTab, pairsOf, rowsOf, tabsOf } from './boardModel'
-import { TYPES, widgetDef, widgetIcon, widgetTitle, rangeLabel, rowNameOf, RANGE_KEYS } from './widgetRegistry'
+import { TYPES, canLeave, cardOf, emptyOf, ownRangeOf, widgetDef, widgetTitle, rangeLabel, rowNameOf } from './widgetRegistry'
 import UIcon from '../../../components/ui/UIcon'
+import { OwnPage, useOwnPage } from '../../../components/mobile/ownPage'
 import { useIsTouch } from '../../../hooks/useBreakpoint'
 import EngineWidget from './EngineWidget'
+import ResultsStrip from './ResultsStrip'
 import { lookOf } from './widgetLook'
 import { frameLook } from './widgetColours'
 import PartWidget from './PartWidget'
+import Guard from '../components/Guard'
+import Toast from '../components/Toast'
+import { OPENED_THERE } from './boardWords'
 import MenuButton from './MenuButton'
 import useKeptRoom from './keptRoom'
+import useNamedPiece from './useNamedPiece'
+import { watchSize } from '../lib/watchers'
 import PopoutWindow from '../../charts/popout/PopoutWindow'
+import { CardMenuContext } from '../lib/cardMenu'
+import { CardColours } from '../lib/chartInk'
+import { useThemeVersion } from '../../../lib/theme'
 import s from './Board.module.css'
 
 const KEY_DIRS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
@@ -40,9 +50,9 @@ export const GHOST_ID = '__ghost'
 export const GHOST_REST_MS = 250
 const GLIDE_MS = 260      // a little over the grid's own 200 ms
 
-// The tabs of one slot: open one by click, rename one by double-click (Charts' widget tabs). While customizing, a tab
-// other than the slot's own first one can be taken back out onto the board, and "+" adds a tab.
-function TabStrip({ tabs, open, api, edit, onAddTab, hostId }) {
+// The tabs of one slot: open one by click, rename one by double-click (Charts' widget tabs). They are names and nothing
+// else, also while the board is being customized: the card's own menu adds a tab and takes one out.
+function TabStrip({ tabs, open, api, edit, hostId }) {
   const [naming, setNaming] = useState(null)
   const [draft, setDraft] = useState('')
   const done = (save) => {
@@ -62,30 +72,25 @@ function TabStrip({ tabs, open, api, edit, onAddTab, hostId }) {
         }
         return (
           <span key={t.id} className={s.wTabWrap}>
-            <button type="button" role="tab" className={s.wTab} aria-selected={t.id === open.id} title="Double-click to rename"
-              onClick={() => api.pickTab(hostId, t.id)} onDoubleClick={() => { setDraft(t.title || name); setNaming(t.id) }}>{name}</button>
-            {edit && t.id !== hostId && (
-              <button type="button" className={s.wTabX} aria-label={`Take ${name} out onto the board`} onClick={() => api.undockWidget(t.id)}>
-                <UIcon name="x" size={10} gold={false} />
-              </button>
-            )}
+            <button type="button" role="tab" className={s.wTab} aria-selected={t.id === open.id} title={edit ? 'Double-click to rename' : name}
+              onClick={(e) => { e.currentTarget.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }); api.pickTab(hostId, t.id) }} onDoubleClick={() => { setDraft(t.title || name); setNaming(t.id) }}>{name}</button>
           </span>
         )
       })}
-      {edit && onAddTab && (
-        <button type="button" className={s.wTabAdd} aria-label="Add a tab to this slot" onClick={e => onAddTab(hostId, e.currentTarget)}>
-          <UIcon name="plus" size={12} gold={false} />
-        </button>
-      )}
     </div>
   )
 }
 
+/** The app is in one of its light themes (styles/appThemes.js writes it on the page). */
+const appIsLight = () => document.documentElement.getAttribute('data-theme') === 'light'
+
 // `slot`: { host, tabs } when this frame shows a grid slot; `floating`: the floating box's drag and close.
-function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, onSettings, onSaid, phone, drill = true, slot = null, slim = false, onAddTab, onPop, popped = false, onUnpop, floating = null, getBoardEl = () => null, focused = false }) {
+function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movable = false, api, onSettings, onSaid, phone, drill = true, slot = null, slim = false, onPop, popped = false, onUnpop, floating = null, focused = false, named = null, pageLook = null }) {
   const def = widgetDef(w.type)
   const title = widgetTitle(w)
-  const own = !def?.ownDates && RANGE_KEYS.includes(w.opts?.range) ? w.opts.range : null
+  const me = useRef(null)
+  useNamedPiece(me, named)
+  const own = ownRangeOf(w)
   // The board's filters for a piece of the Journal that follows them, with this widget's own range when it has one.
   const { setFilter, clearFilters } = api
   const partFilters = useMemo(() => (def?.follows ? { view: own ? { ...view, range: own } : view, set: setFilter, clear: clearFilters } : null),
@@ -96,13 +101,24 @@ function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, 
   // On a phone its buttons are always out and there is no spare room beside the content: they lay over the figures.
   const bare = frame.head === false && !edit && !tabbed && !floating && !phone
   // Its own colours and layout (widgetColours.js): CSS variables on the card, data-dn-* for the shared look sheet.
-  const ownLook = frameLook(w.opts)
+  const boardColours = pageLook?.colours, pair = pageLook?.pair, filled = frame.card !== 'outlined' && frame.card !== 'bare'
+  const ownLook = useMemo(() => frameLook(w.opts, { board: boardColours, filled, pair }), [w.opts, boardColours, filled, pair])
   const grip = movable && !phone && !floating
   const isChart = def?.chart === true
   // A chart draws the title row itself, with this widget's controls in it, once it is on screen (JournalChart.jsx).
   const [chartUp, setChartUp] = useState(false)
-  const holds = isChart && !tabbed && !floating && !phone && !popped
+  const [partItems, setPartItems] = useState(null)       // what the piece inside adds to the card's menu (lib/cardMenu.js)
+  const keepOpts = useCallback(next => api.setWidget(w.id, { opts: next || {} }), [api, w.id])
+  // On every touch screen it is the chart Charts itself has there: the other one's row of drawing tools lay over the day's prices and
+  // under the chart's own "⋯" on a tablet.
+  const byFinger = useIsTouch() || phone
+  const holds = isChart && !tabbed && !floating && !byFinger && !popped
   const inChart = holds && chartUp
+  // A chart's title row and its company panel are drawn by Charts' rules for a light page (`[data-theme='light']`), which read
+  // the page's colours. On a card with colours of its own the page is that card, so the card says it is one: the row's ground
+  // was the card's and its words the app's, dark on dark wherever the two are opposites. By finger the chart is all the card's.
+  useThemeVersion()
+  const lightPage = isChart && !byFinger && Boolean(ownLook.style) && (ownLook.style.colorScheme === 'light' || appIsLight())
   const onBarKey = (e) => {
     const dir = KEY_DIRS[e.key]
     if (!dir || e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return
@@ -111,27 +127,19 @@ function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, 
     const ok = api.nudgeWidget(id, dir, e.shiftKey)
     onSaid(ok ? `${title} ${e.shiftKey ? SIZED[dir] : MOVED[dir]}.` : `${title} cannot ${e.shiftKey ? 'be resized' : 'move'} that way.`)
   }
-  // Float it where it sits now, measured from the board's top left.
-  const float = (el) => {
-    const me = el?.closest('section')?.getBoundingClientRect()
-    const b = getBoardEl()?.getBoundingClientRect()
-    api.floatWidget(w.id, me && b ? { fx: me.left - b.left + 24, fy: me.top - b.top + 24, fw: me.width, fh: me.height } : {})
-  }
   const mover = grip ? { tabIndex: edit ? 0 : -1, role: 'group', 'data-mover': '', onKeyDown: onBarKey, 'aria-label': `${title} widget. Arrow keys move it, Shift and an arrow key resize it.` } : {}
-  // The window controls: quiet, behind one hairline, the chart widgets' right-hand group.
+  // One button holds what a widget can do, in words: the choices of the piece in it, its settings, and taking it off the
+  // board. Where it stands (a tab, floating, a window of its own) is a page of its settings. At rest a card shows its name
+  // and its figures and nothing else: the button comes with the pointer or the keyboard, and is always out where there is no pointer.
+  // In a window of its own (no `onSettings`) it holds the choices of the piece alone: the rest is done on the board.
   const controls = (
     <span className={s.wCtrl}>
       {floating && <button type="button" className={s.wBtn} aria-label={`Put ${title} back on the board`} title="Put it back on the board" onClick={() => api.dropFloat(w.id)}><UIcon name="collapse" size={15} gold={false} /></button>}
-      {def && onSettings && !isChart && <button type="button" className={s.wBtn} aria-label={`Settings for ${title}`} title="Settings" onClick={(e) => onSettings(w.id, e.currentTarget)}><UIcon name="gear" size={15} gold={false} /></button>}
-      {/* Everything else a widget can do, in words: a narrow widget never hides an action behind a squeezed glyph. */}
-      {onSettings && <MenuButton label={`More for ${title}`} menuLabel={`${title}: more`} items={[
-        (isChart || slim) && { label: 'Widget settings', name: `Settings for ${title}`, icon: 'gear', run: el => onSettings(w.id, el) },
-        !phone && slot && !tabbed && onAddTab && { label: 'Add a tab here', name: `Add a tab to ${title}`, icon: 'plus', run: el => onAddTab(slot.host.id, el) },
-        !phone && !floating && { label: 'Float over the board', name: `Float ${title} over the board`, icon: 'pin', run: float },
-        grip && { label: 'Move with the arrow keys', name: `Move ${title} with the arrow keys`, icon: 'expand', run: el => el?.closest('section')?.querySelector('[data-mover]')?.focus() },
-        onPop && !phone && !popped && { label: 'Open in its own window', name: `Open ${title} in its own window`, icon: 'popOut', run: () => onPop(w.id) },
-        !edit && { label: 'Remove from the board', name: `Remove ${title} from the board`, icon: 'trash', run: () => api.removeWidget(w.id), danger: true },
-      ].filter(Boolean)} />}
+      <MenuButton label={`Options for ${title}`} menuLabel={title} title="Options" items={!onSettings ? partItems || [] : [
+        ...(partItems || []),
+        def && { label: 'Settings', line: Boolean(partItems?.length), name: `Settings for ${title}`, icon: 'sliders', run: el => onSettings(w.id, el) },
+        !edit && { label: 'Remove from the board', name: `Remove ${title} from the board`, icon: 'trash', run: () => api.removeWidget(w.id), danger: true, line: true },
+      ].filter(Boolean)} />
       {edit && <button type="button" className={s.wBtn} aria-label={`Remove ${title}`} title="Remove" onClick={() => api.removeWidget(w.id)}><UIcon name="x" size={14} gold={false} /></button>}
     </span>
   )
@@ -139,38 +147,45 @@ function WidgetFrame({ w, card, hush = false, view, edit, movable = false, api, 
     ? { left: <span className={s.chartMover} {...mover}><h3 className="sr-only">{title}</h3></span>, right: controls, dragHandleClass: grip ? s.wBar : 'uct-chart-still', onUp: setChartUp }
     : { left: null, right: null, dragHandleClass: 'uct-chart-still', onUp: setChartUp }
   return (
-    <section className={`${s.w} uct-frame`} aria-label={title} data-widget={w.type} data-testid="board-widget"
+    <section ref={me} className={`${s.w} uct-frame`} aria-label={title} data-widget={w.type} data-testid="board-widget" data-menus={isChart ? undefined : 'theme'}
       data-head={bare ? 'off' : undefined} data-card={frame.card !== 'board' ? frame.card : undefined} data-focused={focused ? '' : undefined}
       data-slim={slim ? '' : undefined} data-chart={isChart ? '' : undefined} data-in-chart={inChart ? '' : undefined} data-holds={holds && !chartUp ? '' : undefined}
       data-floating={floating ? '' : undefined} data-tabbed={tabbed ? '' : undefined}
-      style={ownLook.style} data-own-colours={ownLook.style ? '' : undefined} {...ownLook.attrs}>
+      style={ownLook.style} data-own-colours={ownLook.style ? '' : undefined} data-theme={lightPage ? 'light' : undefined} {...ownLook.attrs}>
       {!inChart && <header className={`${s.wHead} ${grip ? s.wBar : ''} ${floating ? s.wFloatBar : ''}`} data-uct-header=""
         {...mover}
         {...(floating ? { onPointerDown: floating.onGrab } : {})}>
         {((grip && (edit || bare)) || floating) && <span className={s.wGrip} aria-hidden="true">⋮⋮</span>}
-        {/* The widget's glyph before its name, as on every Charts board widget (the name stays the heading). */}
-        <span className={s.wIcon} aria-hidden="true" data-uct-icon=""><UIcon name={widgetIcon(def)} size={15} gold={false} /></span>
         {tabbed
-          ? <><h3 className="sr-only">{title}</h3><TabStrip tabs={slot.tabs} open={w} api={api} edit={movable && !phone} onAddTab={onAddTab} hostId={slot.host.id} /></>
+          ? <><h3 className="sr-only">{title}</h3><TabStrip tabs={slot.tabs} open={w} api={api} edit={edit && !phone} hostId={slot.host.id} /></>
           : <h3 className={s.wTitle}>{title}</h3>}
         {own && <span className={s.wTag}>{rangeLabel(own)}</span>}
         {(def?.unfiltered ? view.scope : def?.openNow && (view.scope?.mistakes?.length || view.scope?.emotions?.length)) && <span className={s.wTag} data-testid="own-filters" title={OWN_FILTERS_HINT}>{OWN_FILTERS}</span>}
         <span className={s.wSpace} />
         {controls}
       </header>}
+      {/* a canvas chart inside reads the card's colours from here: it cannot read the card's stylesheet */}
+      <CardColours.Provider value={ownLook.style || null}>
+      <CardMenuContext.Provider value={setPartItems}>
       <div className={s.wBody} data-chrome="body">
+        <Guard name={title} resetKey={def?.part ? partFilters : card}>
         {popped
           ? <div className={s.wPopped} data-testid="popped"><p className={s.wNote}>{POPPED_NOTE}</p><button type="button" className={s.quiet} onClick={() => onUnpop(w.id)}>Bring it back</button></div>
-          : w.opts?.pop === true && onPop && !phone
+          : w.opts?.pop === true && onPop && !phone && canLeave(w.type)
           ? <div className={s.wPopped} data-testid="was-popped"><p className={s.wNote}>{WAS_POPPED_NOTE}</p>
               <span><button type="button" className={s.quiet} onClick={() => onPop(w.id)}>Open it again</button>
                 <button type="button" className={s.quiet} onClick={() => onUnpop(w.id)}>Keep it here</button></span></div>
           : def?.part
-          ? <PartWidget part={def.part} id={w.id} chrome={chartChrome} phone={phone} filters={partFilters} opts={w.opts || null} onOptsChange={next => api.setWidget(w.id, { opts: next || {} })} />
+          ? <PartWidget part={def.part} id={w.id} chrome={chartChrome} phone={isChart ? byFinger : phone} filters={partFilters} opts={w.opts || null} onOptsChange={keepOpts} />
+          : def?.strip
+          ? <ResultsStrip widget={w} card={card} failure={failure} hush={hush} asked={view.scope || null} drillable={!edit && drill && w.opts?.drill !== false} />
           : def
           ? <EngineWidget card={card} hush={hush} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} keep={def.keep || null} rowName={rowNameOf(def)} symbols={def.plan?.split?.by === 'symbol' || def.plan?.view?.type === 'list'} title={title} opts={w.opts} waits={def.look ? 'chart' : def.plan?.view?.type || 'number'} />
           : <p className={s.wNote}>{UNKNOWN_SENTENCE}</p>}
+        </Guard>
       </div>
+      </CardMenuContext.Provider>
+      </CardColours.Provider>
       {floating && <span className={s.wFloatSize} aria-hidden="true" onPointerDown={floating.onSize} />}
     </section>
   )
@@ -240,9 +255,8 @@ function useRowHeight(ref, fit, rows, gap, boardId) {
     window.addEventListener('resize', measure)
     // What is above the board comes and goes (the line that says what it is filtered to, a first-steps card) and
     // moves the board with it. Applied inside the observer's own frame, so the board is never painted at the old size.
-    const seen = typeof ResizeObserver === 'function' ? new ResizeObserver(() => flushSync(measure)) : null
-    if (seen) document.querySelectorAll('[data-journal-bar], [data-board-lead]').forEach(n => seen.observe(n))
-    return () => { window.removeEventListener('resize', measure); seen?.disconnect() }
+    const stop = watchSize([...document.querySelectorAll('[data-journal-bar], [data-board-lead]')], () => flushSync(measure))
+    return () => { window.removeEventListener('resize', measure); stop() }
   }, [ref, fit, rows, gap, boardId])
   return fit ? height : ROW_H
 }
@@ -257,32 +271,64 @@ function useBoardWidth(ref, there) {
     if (!there || !el) return undefined
     const measure = () => { if (el.clientWidth) setWidth(el.clientWidth) }
     measure()
-    if (typeof ResizeObserver !== 'function') return undefined
-    const seen = new ResizeObserver(() => flushSync(measure))
-    seen.observe(el)
-    return () => seen.disconnect()
+    return watchSize(el, () => flushSync(measure))
   }, [ref, there])
   return width
 }
 
-// On a phone a widget is as tall as what it says; only a drawing needs room given to it. `phoneLeast` (parts.js): the
-// least a page's part ever takes there, with nothing in it, so a first visit does not start from its small wait.
+// On a phone a widget is as tall as what it says; only a drawing needs room given to it.
 const DRAWN = new Set(['bar', 'line', 'scatter', 'heat'])
-const phoneRoom = (w, shown = w) => { const d = widgetDef(w.type), least = widgetDef(shown.type)?.phoneLeast; if (least) return least; return d?.look || DRAWN.has(d?.plan?.view?.type) ? Math.min(w.h, 7) * ROW_H : undefined }
+const phoneRoom = (w, shown = w) => { const d = widgetDef(shown.type); return d?.look || DRAWN.has(d?.plan?.view?.type) ? Math.min(w.h, 7) * ROW_H : 0 }
+// What a page's part starts from on a device that has not shown it yet (`phoneFirst`, parts.js), so what is under it is not pushed down
+// from its small wait. Once it has its data it is as tall as what it says, like every other.
+const phoneFirst = w => widgetDef(w.type)?.phoneFirst || 0
 
 // A tile that says one figure is a third of a line on a phone: two of them share a row there.
 const isTile = w => w.w <= 3 && widgetDef(w.type)?.plan?.view?.type === 'number'
 
 // One card of a phone's column. It holds the room it took last time, so the cards under it are where they will stay.
-function StackItem({ id, least, half = false, children }) {
-  const [ref, held] = useKeptRoom(id)
-  return <div ref={ref} className={s.stackItem} data-half={half ? '' : undefined} style={{ minHeight: Math.max(held, least || 0) || undefined }}>{children}</div>
+function StackItem({ id, room, first, half = false, children }) {
+  const [ref, held] = useKeptRoom(id, first)
+  return <div ref={ref} className={s.stackItem} data-half={half ? '' : undefined} style={{ minHeight: Math.max(held, room) || undefined }}>{children}</div>
+}
+
+// The page of a widget's own window, in the look of the board. What the widget opens (a form, a question, a message) is drawn on it too,
+// so the page stands before the widget does: from its first draw on, a widget knows which window it is in.
+function OwnWindow({ look, children }) {
+  const [el, setEl] = useState(null)
+  return (
+    <div ref={setEl} className={`${s.page} ${s.popPage}`} data-jboard="" data-own-page="" {...(look || {})}>
+      {el && <OwnPage.Provider value={el.ownerDocument}>{children}<OpenedThere /></OwnPage.Provider>}
+    </div>
+  )
+}
+
+// What a press in there opened on the page itself, perhaps on another screen, is said where it was pressed: it would seem to do nothing.
+const OPENED = '[role="dialog"], [role="menu"], [role="listbox"]'
+function OpenedThere() {
+  const page = useOwnPage()
+  const [times, setTimes] = useState(0)
+  const done = useCallback(() => setTimes(0), [])
+  useEffect(() => {
+    let at = 0
+    const pressed = () => { at = Date.now() }
+    const seen = new MutationObserver((changes) => {
+      if (Date.now() - at > 3000 || !changes.some(c => [...c.addedNodes].some(n => n.matches?.(OPENED) || n.querySelector?.(OPENED)))) return
+      at = 0
+      setTimes(t => t + 1)
+    })
+    for (const what of ['pointerdown', 'click']) page.addEventListener(what, pressed, true)
+    seen.observe(document.body, { childList: true })
+    return () => { seen.disconnect(); for (const what of ['pointerdown', 'click']) page.removeEventListener(what, pressed, true) }
+  }, [page])
+  return times > 0 ? <Toast key={times} message={OPENED_THERE} onDismiss={done} /> : null
 }
 
 // `failure`: the sentence for a board whose one request failed; every widget without an answer says it.
-// `ghost`: { w, h } of a widget about to be added, drawn where it will land. `popped`: ids open in their own window.
+// `ghost`: { w, h } of a widget about to be added, drawn where it will land. `popped`: ids open in their own window. `named`: the widget
+// the page's address asks for (useBoardAddress.js).
 export default function JournalBoard({ board, cards, view, edit = false, movable = edit, api, onSettings, phone = false, failure = null, gap = GAP, drill = true,
-  ghost = null, fit = false, popped = null, onPop = null, onUnpop = null, onBlocked = null, onAddTab = null, focusId = null, pageLook = null }) {
+  ghost = null, fit = false, popped = null, onPop = null, onUnpop = null, onBlocked = null, focusId = null, named = null, pageLook = null }) {
   const widgets = board.widgets
   const placed = useMemo(() => widgets.filter(isPlaced), [widgets])
   const floats = useMemo(() => widgets.filter(isFloating), [widgets])
@@ -310,8 +356,8 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     const said = new Set()
     const out = new Set()
     for (const w of inOrder(placed)) {
-      const why = cards[(openTab(widgets, w.id) || w).id]?.payload?.empty
-      if (typeof why !== 'string' || !why) continue
+      const why = emptyOf(cardOf(cards, openTab(widgets, w.id) || w))
+      if (!why) continue
       if (said.has(why)) out.add((openTab(widgets, w.id) || w).id)
       said.add(why)
     }
@@ -351,15 +397,14 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
   }
   // While one is held the others make room for it, however long the hold is.
   const hold = () => { clearTimeout(gliding.current); if (boardRef.current) boardRef.current.dataset.glide = '' }
-  const getBoardEl = () => boardRef.current
   const isPopped = id => Boolean(popped && popped.has(id))
   const frame = (w, extra = {}) => {
     const tabs = extra.floating ? null : tabsOf(widgets, w.id)
     const shown = extra.floating ? w : openTab(widgets, w.id) || w
     return (
-      <WidgetFrame w={shown} card={cards[shown.id] || (failure ? { message: failure } : undefined)} hush={hushed.has(shown.id)} view={view} edit={edit} movable={movable} api={api}
-        onSettings={onSettings} onSaid={setSaid} phone={phone} drill={drill} slot={tabs ? { host: w, tabs } : null} onAddTab={onAddTab}
-        onPop={onPop} popped={isPopped(shown.id)} onUnpop={onUnpop} getBoardEl={getBoardEl} focused={focusId === shown.id || focusId === w.id} slim={touch && !phone && w.w <= 4} {...extra} />
+      <WidgetFrame w={shown} card={cardOf(cards, shown) || (failure ? { message: failure } : undefined)} failure={failure} hush={hushed.has(shown.id)} view={view} edit={edit} movable={movable} api={api}
+        onSettings={onSettings} onSaid={setSaid} phone={phone} drill={drill} slot={tabs ? { host: w, tabs } : null}
+        onPop={onPop} popped={isPopped(shown.id)} onUnpop={onUnpop} focused={focusId === shown.id || focusId === w.id} named={named?.id === shown.id ? named.key : null} slim={touch && !phone && w.w <= 4} pageLook={pageLook} {...extra} />
     )
   }
   // Each popped widget, in its own window: the same frame, the page's look around it.
@@ -368,11 +413,11 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     if (!w) return null
     return (
       <PopoutWindow key={id} title={widgetTitle(w)} width={Math.max(480, w.w * 90)} height={Math.max(360, w.h * ROW_H + 80)}
-        windowName={`uct-journal-${id}`} onClose={() => onUnpop?.(id)} onBlocked={() => (onBlocked || onUnpop)?.(id)}>
-        <div className={`${s.page} ${s.popPage}`} data-jboard="" {...(pageLook?.attrs || {})} style={pageLook?.style || undefined}>
-          {/* No gear and no menu in the window: settings and placement live on the board, where changes show too. */}
-          <WidgetFrame w={w} card={cards[w.id]} view={view} edit={false} api={api} onSettings={null} onSaid={() => {}} phone={false} drill={drill} />
-        </div>
+        windowName={`uct-journal-${id}`} asOpener onClose={() => onUnpop?.(id)} onBlocked={() => (onBlocked || onUnpop)?.(id)}>
+        <OwnWindow look={pageLook?.attrs}>
+          {/* No settings in the window: they and the placement live on the board, where changes show too. */}
+          <WidgetFrame w={w} card={cardOf(cards, w)} failure={failure} view={view} edit={false} api={api} onSettings={null} onSaid={() => {}} phone={false} drill={drill} pageLook={pageLook} />
+        </OwnWindow>
       </PopoutWindow>
     )
   })
@@ -385,7 +430,7 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     const halves = pairsOf(column, w => isTile(openTab(widgets, w.id) || w))
     return (
       <div className={s.stack} data-testid="journal-board" data-phone="">
-        {column.map(w => { const on = openTab(widgets, w.id) || w, half = halves.has(w.id); return <StackItem key={w.id} id={`card:${on.id}`} least={phoneRoom(w, on)} half={half}>{frame(w, { slim: half })}</StackItem> })}
+        {column.map(w => { const on = openTab(widgets, w.id) || w, half = halves.has(w.id); return <StackItem key={w.id} id={`card:${on.id}`} room={phoneRoom(w, on)} first={phoneFirst(on)} half={half}>{frame(w, { slim: half })}</StackItem> })}
       </div>
     )
   }

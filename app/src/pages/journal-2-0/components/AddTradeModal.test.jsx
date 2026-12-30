@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { describe, it, expect, vi, afterEach, beforeEach, beforeAll } from 'vitest'
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { SWRConfig } from 'swr'
 import AddTradeModal from './AddTradeModal'
 
 // Notebook P2a, Task 8: the Log trade checklist's three switches -- the journal styles switch, the
@@ -49,6 +50,12 @@ const SETTINGS = {
   setups: ['VCP', 'Breakout'],
 }
 
+// The Setup list: the button that says what is chosen, then the one to choose.
+async function pickSetup(user, name) {
+  await user.click(screen.getByRole('button', { name: /^Setup: / }))
+  await user.click(await screen.findByRole('option', { name }))
+}
+
 describe('AddTradeModal', () => {
   afterEach(() => {
     // Some tests stub global.fetch (verdict + discipline SWR + telemetry) —
@@ -58,16 +65,16 @@ describe('AddTradeModal', () => {
 
   it('mounts with title', () => {
     render(<AddTradeModal settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
-    expect(screen.getByRole('heading', { name: 'Add trade' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Log closed trade' })).toBeInTheDocument()
   })
 
   it('requires a symbol', async () => {
     const user = userEvent.setup({ delay: null })
     const onSave = vi.fn()
     render(<AddTradeModal settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     expect(onSave).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent(/Symbol is required/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/Enter a symbol/)
   })
 
   it('submits with empty contextAtEntry', async () => {
@@ -80,7 +87,7 @@ describe('AddTradeModal', () => {
     await user.type(screen.getByLabelText(/Entry price \*/), '29.57')
     await user.type(screen.getByLabelText(/Exit price \*/), '34.50')
 
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     const payload = onSave.mock.calls[0][0]
     expect(payload.symbol).toBe('NVDA')
@@ -102,7 +109,7 @@ describe('AddTradeModal', () => {
     fireEvent.change(screen.getByLabelText('Entry time (ET)'), { target: { value: '09:45' } })
     fireEvent.change(screen.getByLabelText('Exit time (ET)'), { target: { value: '10:30' } })
 
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     expect(onSave).toHaveBeenCalledTimes(1)
     const payload = onSave.mock.calls[0][0]
     expect(payload.entryTimeEt).toBe('09:45')
@@ -123,9 +130,9 @@ describe('AddTradeModal', () => {
     fireEvent.change(entryDateInput, { target: { value: '2026-04-10' } })
     fireEvent.change(exitDateInput, { target: { value: '2026-04-09' } })
 
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     expect(onSave).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent(/cannot be before entry/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/can’t be before the entry/)
   })
 
   it('shows live preview of P&L and R-multiple', async () => {
@@ -142,74 +149,54 @@ describe('AddTradeModal', () => {
     expect(screen.getByText(/\+3.0R/)).toBeInTheDocument()
   })
 
-  // ── Pre-trade verdict embed (Task 6) ────────────────────────────────────────
-
-  it('shows the Check with Compass button for paid users', () => {
-    // useIsPaid() returns true with no AuthProvider mounted.
-    render(<AddTradeModal settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
-    expect(screen.getByRole('button', { name: /Check with Compass/i })).toBeInTheDocument()
-  })
-
-  it('disables Check with Compass until a stop is entered', async () => {
+  it('what it came to is after fees, and says so', async () => {
     const user = userEvent.setup({ delay: null })
     render(<AddTradeModal settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
-
-    await user.type(screen.getByPlaceholderText('e.g. NVDA'), 'NVDA')
     await user.type(screen.getByLabelText(/Shares \*/), '100')
     await user.type(screen.getByLabelText(/Entry price \*/), '29.57')
-
-    const compassBtn = screen.getByRole('button', { name: /Check with Compass/i })
-    expect(compassBtn).toBeDisabled()
-    expect(compassBtn).toHaveAttribute('title', 'add a stop to check with Compass')
-
-    // Once a stop is present, the button enables + the hint clears.
-    await user.type(screen.getByLabelText(/Original stop/), '27.90')
-    expect(compassBtn).toBeEnabled()
-    expect(compassBtn).not.toHaveAttribute('title')
-  })
-
-  it('attaches the Compass verdict to the submitted payload after a run', async () => {
-    const user = userEvent.setup({ delay: null })
-    const onSave = vi.fn().mockResolvedValue({})
-    global.fetch = vi.fn((url) => {
-      if (String(url).includes('/coach/pre-trade-verdict')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({
-            verdict_id: 'v-123', label: 'GO', paragraph: 'Clean setup.', factors: [],
-          }),
-        })
-      }
-      // discipline-state SWR + telemetry + anything else
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) })
-    })
-
-    render(
-      <AddTradeModal settings={SETTINGS} onSave={onSave} onClose={vi.fn()} accountId="acc1" />,
-    )
-
-    await user.type(screen.getByPlaceholderText('e.g. NVDA'), 'NVDA')
-    await user.type(screen.getByLabelText(/Shares \*/), '100')
-    await user.type(screen.getByLabelText(/Entry price \*/), '29.57')
-    await user.type(screen.getByLabelText(/Original stop/), '27.90')
-
-    await user.click(screen.getByRole('button', { name: /Check with Compass/i }))
-
-    // Verdict card renders the label once the mocked verdict resolves.
-    await screen.findByText('GO')
-
-    // Telemetry fired for the run.
-    expect(global.fetch.mock.calls.some((c) => c[0] === '/api/j2/telemetry')).toBe(true)
-
+    expect(screen.queryByText(/\$493/)).toBeNull()             // nothing to say until the exit is in
     await user.type(screen.getByLabelText(/Exit price \*/), '34.50')
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    expect(screen.getByText('+$493.00')).toBeInTheDocument()
+    expect(screen.queryByText('after fees')).toBeNull()
+    expect(screen.queryByText(/\dR$/)).toBeNull()              // no stop, no R
+    await user.type(screen.getByRole('spinbutton', { name: 'Fees' }), '3')
+    expect(screen.getByText('+$490.00')).toBeInTheDocument()
+    expect(screen.getByText('after fees')).toBeInTheDocument()
+  })
 
-    expect(onSave).toHaveBeenCalledTimes(1)
-    const payload = onSave.mock.calls[0][0]
-    expect(payload.contextAtEntry).toEqual({
-      compass_verdict_id: 'v-123',
-      compass_verdict_label: 'GO',
-    })
+  it('has no "Check with Compass": the trade is over, so there is nothing left to decide', () => {
+    render(<AddTradeModal settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: /Compass/i })).toBeNull()
+  })
+
+  it('names the account only when there is more than one to put it in', async () => {
+    const two = [{ id: 'a1', name: 'Default' }, { id: 'a2', name: 'Roth IRA' }]
+    for (const accounts of [two.slice(0, 1), two]) {
+      const { unmount } = render(
+        <SWRConfig value={{ provider: () => new Map(), fallback: { '/api/j2/accounts': { accounts } } }}>
+          <AddTradeModal settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} accountName="Default" />
+        </SWRConfig>,
+      )
+      const dialog = screen.getByRole('dialog')
+      expect(dialog.textContent.includes('in Default')).toBe(accounts.length > 1)
+      unmount()
+    }
+  })
+
+  it('a wrong field is said beside the button, marked, and has the focus', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<AddTradeModal settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
+    await user.type(screen.getByPlaceholderText('e.g. NVDA'), 'X')
+    await user.type(screen.getByLabelText(/Shares \*/), '10')
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the entry price.')
+    const price = screen.getByLabelText(/Entry price \*/)
+    expect(price).toHaveAttribute('aria-invalid', 'true')
+    expect(price).toHaveFocus()
+    // and the words go as soon as it is being put right
+    await user.type(price, '5')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(price).not.toHaveAttribute('aria-invalid')
   })
 })
 
@@ -240,7 +227,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     await user.type(screen.getByLabelText(/Shares \*/), '100')
     await user.type(screen.getByLabelText(/Entry price \*/), '29.57')
     await user.type(screen.getByLabelText(/Exit price \*/), '34.50')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'VCP')
+    await pickSetup(user, 'VCP')
   }
 
   it('P2a: switch on, preference on, preEntryChecklist: the checklist shows, submit stays enabled, and a save writes the ticks under the created id', async () => {
@@ -251,7 +238,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     await fillAndPickVcp(user)
     const group = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     await user.click(within(group).getByRole('checkbox', { name: 'Volume dry-up' }))
-    const submit = screen.getByRole('button', { name: 'Add trade' })
+    const submit = screen.getByRole('button', { name: 'Save trade' })
     expect(submit).toBeEnabled()
     await user.click(submit)
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(ADHERENCE, expect.objectContaining({ method: 'PUT' })))
@@ -265,15 +252,15 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     const user = userEvent.setup({ delay: null })
     p2a.pref = 'on-warn'
     const first = render(<AddTradeModal settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} preEntryChecklist />)
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'VCP')
+    await pickSetup(user, 'VCP')
     const group = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     expect(within(group).getByRole('status').textContent).toBe('2 checklist items not ticked. You can still log this trade.')
-    expect(screen.getByRole('button', { name: 'Add trade' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Save trade' })).toBeEnabled()
     first.unmount()
 
     p2a.pref = 'on'
     render(<AddTradeModal settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} preEntryChecklist />)
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'VCP')
+    await pickSetup(user, 'VCP')
     const again = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     expect(within(again).getAllByRole('checkbox')).toHaveLength(2)
     expect(within(again).queryByRole('status')).toBeNull()
@@ -287,7 +274,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<AddTradeModal settings={SETTINGS} onSave={onSave} onClose={onClose} />)
     await fillAndPickVcp(user)
     await checklistNeverAppears()
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(puts()).toEqual([])
@@ -301,7 +288,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<AddTradeModal settings={SETTINGS} onSave={onSave} onClose={onClose} preEntryChecklist />)
     await fillAndPickVcp(user)
     await checklistNeverAppears()
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(puts()).toEqual([])
@@ -315,7 +302,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<AddTradeModal settings={SETTINGS} onSave={onSave} onClose={onClose} preEntryChecklist />)
     await fillAndPickVcp(user)
     await checklistNeverAppears()
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(puts()).toEqual([])
   })
@@ -333,9 +320,9 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<AddTradeModal settings={SETTINGS} onSave={vi.fn(async () => ({ id: 'NEW1' }))} onClose={onClose} preEntryChecklist />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'Breakout')
+    await pickSetup(user, 'Breakout')
     expect((await screen.findByRole('checkbox', { name: 'Pivot break' })).checked).toBe(false)
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(puts()).toEqual([])
   })
@@ -346,11 +333,11 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<AddTradeModal settings={SETTINGS} onSave={vi.fn(async () => ({ id: 'NEW1' }))} onClose={onClose} preEntryChecklist />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'Breakout')
+    await pickSetup(user, 'Breakout')
     await screen.findByRole('checkbox', { name: 'Pivot break' })
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Setup' }), 'VCP')
+    await pickSetup(user, 'VCP')
     expect((await screen.findByRole('checkbox', { name: 'Volume dry-up' })).checked).toBe(true)
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(puts().map(([u, init]) => [u, JSON.parse(init.body)]))
       .toEqual([[ADHERENCE, { setup: 'VCP', checkedRuleIds: ['s1'], totalRules: 2 }]])
@@ -368,7 +355,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
       render(<AddTradeModal settings={SETTINGS} onSave={onSave} onClose={onClose} preEntryChecklist />)
       await fillAndPickVcp(user)
       await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-      await user.click(screen.getByRole('button', { name: 'Add trade' }))
+      await user.click(screen.getByRole('button', { name: 'Save trade' }))
       await waitFor(() => expect(puts()).toHaveLength(1))
       expect(screen.queryByRole('alert')).toBeNull()
       await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
@@ -392,7 +379,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<AddTradeModal settings={SETTINGS} onSave={onSave} onClose={onClose} preEntryChecklist />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Tight closes' }))
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     expect((await screen.findByRole('alert')).textContent)
       .toBe('Your trade is logged, but its pre-entry checklist was not saved. The server answered with status 503.')
     putReply = { ok: true, status: 200, json: () => Promise.resolve({}) }
@@ -412,7 +399,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<AddTradeModal settings={SETTINGS} onSave={vi.fn(async () => ({ id: 'NEW1' }))} onClose={onClose} preEntryChecklist />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Tight closes' }))
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     await screen.findByRole('button', { name: 'Try again' })
     putReply = { ok: false, status: 502, json: () => Promise.resolve({}) }
     await user.click(screen.getByRole('button', { name: 'Try again' }))
@@ -429,7 +416,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<AddTradeModal settings={SETTINGS} onSave={vi.fn(async () => ({ id: 'NEW1' }))} onClose={onClose} preEntryChecklist />)
     await fillAndPickVcp(user)
     await screen.findByRole('group', { name: 'Pre-entry checklist' })
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(puts()).toEqual([])
   })
@@ -441,8 +428,8 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     await fillAndPickVcp(user)
     const group = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     await user.click(within(group).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
-    expect(await screen.findByText("Couldn't save this trade. Nothing was changed — try again.")).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
+    expect(await screen.findByText('Couldn’t save this trade. Nothing was changed; try again.')).toBeTruthy()
     expect(puts()).toEqual([])
   })
 
@@ -455,7 +442,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     await fillAndPickVcp(user)
     const group = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     await user.click(within(group).getByRole('checkbox', { name: 'Tight closes' }))
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     expect((await screen.findByRole('alert')).textContent)
       .toBe('Your trade is logged, but its pre-entry checklist was not saved. Trade not found.')
     expect(onSave).toHaveBeenCalledTimes(1)
@@ -473,7 +460,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<AddTradeModal settings={SETTINGS} onSave={vi.fn(async () => ({ id: 'NEW1' }))} onClose={vi.fn()} preEntryChecklist />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     expect((await screen.findByRole('alert')).textContent)
       .toBe('Your trade is logged, but its pre-entry checklist was not saved. The request did not reach the server.')
   })
@@ -505,7 +492,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<Door onSave={vi.fn(async () => ({ id: 'NEW1' }))} />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     await waitFor(() => expect(releasePut).toBeTypeOf('function'))
     await act(async () => { releasePut(OK) })
     await flush()
@@ -518,7 +505,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<Door onSave={vi.fn(async () => ({ id: 'NEW1' }))} />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     await waitFor(() => expect(releasePut).toBeTypeOf('function'))
     await user.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -536,7 +523,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     render(<Door onSave={vi.fn(async () => ({ id: 'NEW1' }))} />)
     await fillAndPickVcp(user)
     await user.click(within(await screen.findByRole('group', { name: 'Pre-entry checklist' })).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     await screen.findByRole('button', { name: 'Try again' })
     holdPuts()
     await user.click(screen.getByRole('button', { name: 'Try again' }))
@@ -559,7 +546,7 @@ describe('AddTradeModal: the pre-entry checklist (P2a)', () => {
     await fillAndPickVcp(user)
     const group = await screen.findByRole('group', { name: 'Pre-entry checklist' })
     await user.click(within(group).getByRole('checkbox', { name: 'Volume dry-up' }))
-    await user.click(screen.getByRole('button', { name: 'Add trade' }))
+    await user.click(screen.getByRole('button', { name: 'Save trade' }))
     await screen.findByRole('button', { name: 'Try again' })
     const boxes = within(screen.getByRole('group', { name: 'Pre-entry checklist' })).getAllByRole('checkbox')
     expect(boxes.every((b) => b.disabled)).toBe(true)

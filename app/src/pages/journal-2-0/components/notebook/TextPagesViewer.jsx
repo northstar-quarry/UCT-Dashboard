@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useState } from 'react'
+import UIcon from '../../../../components/ui/UIcon'
 import { fetchDocumentRow, fetchPageText } from './documentKind'
 import styles from './TextPagesViewer.module.css'
 
@@ -84,9 +85,9 @@ const TextPagesViewer = forwardRef(function TextPagesViewer(
     return () => { cancelled = true; ctrl.abort() }
   }, [docState, row?.id, page])
 
-  const retry = (
+  const retry = (words) => (
     <button type="button" className={styles.retry} onClick={() => setAttempt((n) => n + 1)}>
-      Check again
+      {words}
     </button>
   )
 
@@ -102,7 +103,7 @@ const TextPagesViewer = forwardRef(function TextPagesViewer(
               <p className={styles.status} role="status">
                 Reading this document. This can take a moment.
               </p>
-              {retry}
+              {retry('Check again')}
             </>
           )}
           {docState === 'empty' && (
@@ -116,7 +117,7 @@ const TextPagesViewer = forwardRef(function TextPagesViewer(
           {docState === 'error' && (
             <>
               <p className={styles.status} role="status">Couldn’t load this document’s text.</p>
-              {retry}
+              {retry('Try again')}
             </>
           )}
         </div>
@@ -126,6 +127,15 @@ const TextPagesViewer = forwardRef(function TextPagesViewer(
 
   return (
     <div className={styles.wrap} data-testid="text-pages-viewer">
+      <div className={styles.head}>
+      <p className={styles.note}>
+        {/* Wave 10 (G-160): a spreadsheet's page is its cell values, and a
+            formula cell is the value it last calculated (nothing is
+            recalculated) -- said here, where the member reads the numbers. */}
+        {sheet
+          ? 'The spreadsheet’s cell values, sheet by sheet, without formatting. A formula shows the value it last calculated. Open or download it to see the original.'
+          : 'The document’s text, without its formatting. Open or download it to see the original.'}
+      </p>
       <div className={styles.pager}>
         <button
           type="button"
@@ -134,7 +144,7 @@ const TextPagesViewer = forwardRef(function TextPagesViewer(
           disabled={page <= 1}
           aria-label="Previous page"
         >
-          ‹ Prev
+          <UIcon name="chevronLeft" size={16} gold={false} />
         </button>
         <span className={styles.pageLabel} aria-live="polite">
           Page {page} of {total}
@@ -146,17 +156,10 @@ const TextPagesViewer = forwardRef(function TextPagesViewer(
           disabled={page >= total}
           aria-label="Next page"
         >
-          Next ›
+          <UIcon name="chevronRight" size={16} gold={false} />
         </button>
       </div>
-      <p className={styles.note}>
-        {/* Wave 10 (G-160): a spreadsheet's page is its cell values, and a
-            formula cell is the value it last calculated (nothing is
-            recalculated) -- said here, where the member reads the numbers. */}
-        {sheet
-          ? 'The spreadsheet’s cell values, sheet by sheet, without formatting. A formula shows the value it last calculated. Open or download it to see the original.'
-          : 'The document’s text, without its formatting. Open or download it to see the original.'}
-      </p>
+      </div>
       <section className={styles.page} aria-label={`Page ${page} of ${total}`}>
         {pageState === 'loading' && (
           <p className={styles.status} role="status">Loading page {page}…</p>

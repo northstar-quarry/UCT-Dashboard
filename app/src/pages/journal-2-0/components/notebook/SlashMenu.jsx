@@ -10,13 +10,14 @@ import { Extension } from '@tiptap/react'
 import Suggestion, { SuggestionPluginKey } from '@tiptap/suggestion'
 import { ReactRenderer } from '@tiptap/react'
 import { guardedCommand, sessionStillOpen } from '../../lib/suggestionSession'
-import { useEffect, useImperativeHandle, useState, forwardRef } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react'
 import { WIDGET_REGISTRY, JOURNAL_MENU_TYPES, tfText } from '../../../../widgets/registry'
 import {
   parseChartSlashArgs, parseMtfSlashArgs, parseCompareSlashArgs, chartInsertNodes,
   parseVsSlashArgs, chartPlanEnabled, VS_BROAD, VS_KEYWORDS, parseDayToken,
 } from '../../lib/widgetEmbedCore'
 import { applyComboboxWiring } from '../../lib/comboboxWiring'
+import caretList from '../../lib/caretList'
 import { BLOCK_MATH, INLINE_MATH, insertMathAndEdit } from '../../lib/mathNodes'
 import { inColumn, insertColumns } from '../../lib/columnsNode'
 import { insertTableOfContents } from '../../lib/tableOfContentsNode'
@@ -50,108 +51,115 @@ const traderItem = (id, more) => ({
   ...more,
 })
 
+/** The editor page's own file fields answer these, on the editor's own DOM root like the image picker's. */
+export const ATTACH_EVENT = 'uct:notebook-attach-file'
+export const SCAN_EVENT = 'uct:notebook-scan-page'
+
 // Exported for the rails (SlashMenu.items.test.jsx): the block entries a bare
 // `/` offers, and what each one inserts.
 export const ITEMS = [
   {
     title: 'Heading 1',
     hint: '#',
-    description: 'Big section heading',
+    description: 'Large',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).setNode('heading', { level: 1 }).run(),
   },
   {
     title: 'Heading 2',
     hint: '##',
-    description: 'Medium section heading',
+    description: 'Medium',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).setNode('heading', { level: 2 }).run(),
   },
   {
     title: 'Heading 3',
     hint: '###',
-    description: 'Small section heading',
+    description: 'Small',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).setNode('heading', { level: 3 }).run(),
   },
   {
     title: 'Heading 4',
-    description: 'Sub-section heading — or type #### and a space',
+    hint: '####',
+    description: 'Under a heading 3',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).setNode('heading', { level: 4 }).run(),
   },
   {
     title: 'Heading 5',
-    description: 'Minor heading — or type ##### and a space',
+    hint: '#####',
+    description: 'Under a heading 4',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).setNode('heading', { level: 5 }).run(),
   },
   {
     title: 'Heading 6',
-    description: 'Smallest heading, a label — or type ###### and a space',
+    hint: '######',
+    description: 'The smallest, a label',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).setNode('heading', { level: 6 }).run(),
   },
   {
     title: 'Bullet list',
     hint: '-',
-    description: 'Unordered list',
+    description: 'Points in any order',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).toggleBulletList().run(),
   },
   {
     title: 'Numbered list',
     hint: '1.',
-    description: 'Ordered list',
+    description: 'Steps in order',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).toggleOrderedList().run(),
   },
   {
     title: 'Quote',
     hint: '>',
-    description: 'Italic indented block',
+    description: 'Words you want to stand apart',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).toggleBlockquote().run(),
   },
   {
     title: 'Code block',
-    description: 'Monospace block',
+    description: 'Fixed-width text',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).toggleCodeBlock().run(),
   },
   {
     title: 'Divider',
     hint: '---',
-    description: 'Horizontal rule',
+    description: 'A line across',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).setHorizontalRule().run(),
   },
   {
     title: 'Table',
-    description: '3x3 table with a header row',
+    description: 'Three by three, with a header row',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
   },
   {
     // Wave 6: side-by-side columns (columnsNode.js). ⛔ Never offered inside a
     // column — columns do not nest — which `available` answers per session.
     title: '2 columns',
-    description: 'Two side-by-side columns — they stack on a phone',
+    description: 'Side by side, stacked on a phone',
     available: ({ editor }) => !inColumn(editor?.state?.selection?.$from),
     command: ({ editor, range }) => insertColumns(editor, 2, range),
   },
   {
     title: '3 columns',
-    description: 'Three side-by-side columns — they stack on a phone',
+    description: 'Side by side, stacked on a phone',
     available: ({ editor }) => !inColumn(editor?.state?.selection?.$from),
     command: ({ editor, range }) => insertColumns(editor, 3, range),
   },
   {
     // Wave 6: the note's headings, live -- each one a jump (tableOfContentsNode.js).
     title: 'Table of contents',
-    description: 'Every heading in this note — choose one to jump to it',
+    description: 'This note’s headings, as links',
     keywords: ['toc', 'contents', 'outline'],
     command: ({ editor, range }) => insertTableOfContents(editor, range),
   },
   {
     title: 'Checklist',
     hint: '[]',
-    description: 'Task list. Type @tomorrow for a reminder',
+    description: 'Tasks to tick off',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).toggleTaskList().run(),
   },
   {
     // P0.9: a due date, found from the slash menu. It types the "@" a member would have typed, which
     // opens the date list (lib/dateSuggest.js): one door, not a second picker.
     title: 'Due date',
-    description: 'Add a due date: today, tomorrow or pick one',
+    description: 'Today, tomorrow or a day you pick',
     keywords: ['date', 'due', 'reminder', 'deadline'],
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).insertContent('@').run(),
   },
@@ -159,13 +167,13 @@ export const ITEMS = [
     // Tier 2 part B, item 12: a follow-up task with a date. It makes the task and types "@", which opens
     // the date list (lib/dateSuggest.js): one door for the date, not a second picker.
     title: 'Reminder',
-    description: 'A follow-up task with a date',
+    description: 'A task with a date',
     keywords: ['remind', 'reminder', 'follow up'],
     command: ({ editor, range }) => insertReminder(editor, range),
   },
   {
     title: 'Callout',
-    description: 'Highlighted box — note, info, success, warning or danger',
+    description: 'A shaded box for what matters',
     // Wave 6: a new callout is STYLED (its icon is the style control, a UIcon);
     // only an imported or older callout shows an emoji.
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).insertContent({
@@ -176,7 +184,7 @@ export const ITEMS = [
   },
   {
     title: 'Toggle',
-    description: 'Collapsible section',
+    description: 'A part that folds away',
     command: ({ editor, range }) => editor.chain().focus().deleteRange(range).insertContent({
       type: 'toggle',
       attrs: { open: true },
@@ -188,7 +196,7 @@ export const ITEMS = [
   },
   {
     title: 'Inline math',
-    description: 'A formula inside the sentence (LaTeX) — or type $x^2$ then a space',
+    description: 'A formula in the sentence (LaTeX)',
     command: ({ editor, range }) => {
       editor.chain().focus().deleteRange(range).run()
       insertMathAndEdit(editor, INLINE_MATH)
@@ -196,7 +204,7 @@ export const ITEMS = [
   },
   {
     title: 'Math block',
-    description: 'A displayed equation (LaTeX) — or type $$…$$ on its own line',
+    description: 'An equation on its own line (LaTeX)',
     command: ({ editor, range }) => {
       editor.chain().focus().deleteRange(range).run()
       insertMathAndEdit(editor, BLOCK_MATH)
@@ -204,7 +212,7 @@ export const ITEMS = [
   },
   {
     title: 'Emoji',
-    description: 'Type : and a name — e.g. :rocket or :chart',
+    description: 'Or type : and its name',
     command: ({ editor, range }) => {
       editor.chain().focus().deleteRange(range).run()
       // The `:` must start a word for the emoji menu to arm (EmojiMenu.jsx).
@@ -215,7 +223,7 @@ export const ITEMS = [
   },
   {
     title: 'Image',
-    description: 'Insert an image from your computer',
+    description: 'A picture from this device',
     command: ({ editor, range }) => {
       editor.chain().focus().deleteRange(range).run()
       // Trigger the editor's external file picker via a custom event.
@@ -229,6 +237,25 @@ export const ITEMS = [
     },
   },
   {
+    title: 'Attach a file',
+    description: 'PDF, Word, spreadsheet, audio…',
+    keywords: ['file', 'attachment', 'pdf', 'upload', 'document'],
+    command: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run()
+      editor.view.dom.dispatchEvent(new CustomEvent(ATTACH_EVENT, { bubbles: true }))
+    },
+  },
+  {
+    title: 'Scan a page',
+    description: 'Photograph it with the camera',
+    keywords: ['camera', 'photo', 'document'],
+    available: () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches === true,
+    command: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run()
+      editor.view.dom.dispatchEvent(new CustomEvent(SCAN_EVENT, { bubbles: true }))
+    },
+  },
+  {
     // Wave 7 lane H1: dictation. ⛔ The menu has no mic of its own: this asks
     // the toolbar mic of THIS editor to start — dispatched on this editor's own
     // DOM root, never `window` (the I5 rule above), so with split view open only
@@ -236,7 +263,7 @@ export const ITEMS = [
     // that mic can actually dictate (a paid member, a browser that can record),
     // so it is never a dead item.
     title: 'Dictate',
-    description: 'Speak, and your words go in at the cursor',
+    description: 'Speak, and your words go in here',
     keywords: ['voice', 'mic', 'speak', 'dictation'],
     available: ({ editor }) => editor?.storage?.uctJournalWidgets?.canDictate?.() === true,
     command: ({ editor, range }) => {
@@ -250,7 +277,7 @@ export const ITEMS = [
     // behind `notebook_writing_help_enabled` and paid-only — `canWritingHelp`
     // answers both — and dispatched on this editor's own DOM root (I5).
     title: 'Writing help',
-    description: 'Summarize, rewrite, continue or translate — you preview before anything is added',
+    description: 'AI: summarize, rewrite, continue, translate',
     keywords: ['summarize', 'rewrite', 'translate', 'continue', 'compass', 'ai'],
     available: ({ editor }) => editor?.storage?.uctJournalWidgets?.canWritingHelp?.() === true,
     command: ({ editor, range }) => {
@@ -265,7 +292,7 @@ export const ITEMS = [
     // `notebook_voice_notes_enabled` and paid-only — `canVoiceNote` answers both —
     // and dispatched on this editor's own DOM root (I5).
     title: 'Voice note',
-    description: 'Record, upload or pick a Desk session — transcript, summary, tickers and tasks',
+    description: 'Record or upload, with a transcript',
     keywords: ['voice', 'record', 'recording', 'meeting', 'audio', 'transcript', 'transcribe', 'upload'],
     available: ({ editor }) => editor?.storage?.uctJournalWidgets?.canVoiceNote?.() === true,
     command: ({ editor, range }) => {
@@ -280,7 +307,7 @@ export const ITEMS = [
     // is false inside a canvas note — and dispatched on this editor's own DOM
     // root (I5), like Dictate and Writing help.
     title: 'Trade-plan canvas',
-    description: 'A board for charts, entry/stop/target and notes — linked here',
+    description: 'A board for a chart and your levels',
     keywords: ['canvas', 'board', 'plan', 'trade', 'whiteboard', 'levels'],
     available: ({ editor }) => editor?.storage?.uctJournalWidgets?.canTradeCanvas?.() === true,
     command: ({ editor, range }) => {
@@ -294,7 +321,7 @@ export const ITEMS = [
     // `notebook_transcript_capture_enabled`, and dispatched on this editor's own DOM root (I5);
     // the sheet is TranscriptDoors' TranscriptInsertHost, mounted by the editor page.
     title: 'Transcript passage',
-    description: 'Quote an earnings call, cited with the call, its date and the speaker turn',
+    description: 'Quote an earnings call, with its source',
     keywords: ['transcript', 'earnings', 'call', 'quote', 'excerpt', 'cite'],
     available: () => transcriptCaptureEnabled(),
     command: ({ editor, range }) => {
@@ -307,7 +334,7 @@ export const ITEMS = [
     // behind `notebook_tweet_import_enabled`, dispatched on this editor's own DOM root (I5); the
     // sheet is TweetDoors' TweetInsertHost, mounted by the editor page.
     title: 'Tweet',
-    description: 'Bring in a post from X, kept with its author, link and date',
+    description: 'A post from X, with its author and date',
     keywords: ['tweet', 'twitter', 'x', 'post', 'import'],
     available: () => tweetImportEnabled(),
     command: ({ editor, range }) => {
@@ -330,16 +357,16 @@ export const ITEMS = [
       editor.view.dom.dispatchEvent(new CustomEvent(STYLE_EVENT, { bubbles: true }))
     },
   },
-  traderItem('preEntryChecklist'),
-  traderItem('priceStamps'),
-  traderItem('positionSizing'),
+  traderItem('preEntryChecklist', { description: 'What must be true before you buy' }),
+  traderItem('priceStamps', { description: 'The price beside each line, as you write' }),
+  traderItem('positionSizing', { description: 'Size from your plan’s entry and stop' }),
   // Wave 10 (Task 10.20): /size, the position size calculator, while wave 10 is on.
   traderItem('sizeCalc', { cmd: 'size', description: 'Shares for your entry, stop and risk',
     keywords: ['size', 'shares', 'risk', 'calculator', 'position'], available: () => widgetsWaveOn(10) }),
   // P2b Task 12: My rules, the Daily prep pack and the post-trade review block. Each says what it
   // shows, so six neighbouring rows can be told apart (Task 12 review, finding 6).
   traderItem('myRules', { description: 'Your trading rules and their versions' }),
-  traderItem('prepWire', { description: "The morning wire's read and exposure" }),
+  traderItem('prepWire', { description: "The Morning Wire’s read and exposure" }),
   traderItem('prepEarnings', { description: 'Who on your list reports earnings' }),
   traderItem('prepMovers', { description: 'How the names on your list are moving' }),
   traderItem('prepLevels', { description: 'The levels in your trade plans' }),
@@ -353,7 +380,7 @@ export const ITEMS = [
     // inserts nothing and SAYS so in the note's toast (R-T12-2, the /vs pattern): the typed command
     // is already gone, so silence read as the command having done nothing. `fields` is normalizeParams'.
     title: 'Market context',
-    description: 'Stamp the market as it is right now',
+    description: 'The market as it is right now',
     keywords: ['block', 'trading', 'regime'],
     command: async ({ editor, range }) => {
       const via = insertVia()   // follow-up A fix I4: the stamp lands after a read, so its insert carries the door
@@ -372,99 +399,55 @@ export const ITEMS = [
   }),
 ]
 
-// A bare `/` offers the moments a member reaches for something (Notebook widgets Task 8): before the
-// open, planning a trade, reviewing, then the everyday basics and everything else (UX pass 2026-10-10
-// put trading first; this splits it by moment). Typing narrows the list exactly as before; the groups
-// only order and label it. A block item not named here is "more".
-export const SLASH_GROUPS = [
-  { id: 'open', label: 'Before the open' },
-  { id: 'plan', label: 'Planning a trade' },
-  { id: 'review', label: 'Reviewing' },
-  { id: 'widgets', label: 'Widgets' },
-  { id: 'tools', label: 'Mine' },
-  { id: 'mine', label: 'My presets' },
-  { id: 'basics', label: 'Basics' },
-  { id: 'more', label: 'More' },
-]
-const BASICS = new Set([
-  'Heading 1', 'Heading 2', 'Heading 3', 'Bullet list', 'Numbered list', 'Checklist', 'Due date', 'Reminder', 'Quote',
-  'Divider', 'Table', 'Callout', 'Toggle', 'Image',
-])
-const MOMENT_BLOCKS = { 'Trade-plan canvas': 'plan', Template: 'plan', 'Transcript passage': 'review' }
-
-/** Which group a block item belongs to. Trader blocks plan a trade; so do the chart and fact captures. */
-export function blockItemGroup(item) {
-  if (item.trader) return 'plan'
-  return MOMENT_BLOCKS[item.title] || (BASICS.has(item.title) ? 'basics' : 'more')
-}
-
-// S8 (the audit's M3): a bare `/` reads Basics, Live data, Trading, AI, Embeds -- the everyday blocks
-// first (they sat around item 45 of 80). The moment groups above stay the items' own tags (the widget
-// palette still groups by them); a SECTION is what the menu shows and orders by. Within a section the
-// moment order is kept, captures before blocks.
+// What a note can hold, in the order and under the names both the "/" menu and the Insert panel (WidgetPalette.jsx) show.
 export const SLASH_SECTIONS = [
-  { id: 'basics', label: 'Basics' },
-  { id: 'live', label: 'Live data' },
-  { id: 'trading', label: 'Trading' },
-  { id: 'ai', label: 'AI' },
-  { id: 'embeds', label: 'Embeds' },
+  { id: 'text', label: 'Text' },
+  { id: 'lists', label: 'Lists' },
+  { id: 'media', label: 'Media' },
+  { id: 'charts', label: 'Charts' },
+  { id: 'trading', label: 'My trading' },
+  { id: 'market', label: 'From the market' },
+  { id: 'tools', label: 'My tools' },
 ]
-const AI_BLOCKS = new Set(['Dictate', 'Writing help', 'Voice note'])
+// The rows named here lead their section, in this order; the others follow in their own.
+const LEADS = new Map(Object.entries({
+  text: ['Heading 1', 'Heading 2', 'Heading 3', 'Quote', 'Callout', 'Toggle', 'Divider', 'Table', '2 columns', '3 columns',
+    'Table of contents', 'Code block', 'Emoji', 'Inline math', 'Math block', 'Heading 4', 'Heading 5', 'Heading 6', 'Writing help', 'Template'],
+  lists: ['Checklist', 'Bullet list', 'Numbered list', 'Due date', 'Reminder'],
+  media: ['Image', 'Attach a file', 'Scan a page', 'Tweet', 'Transcript passage', 'Voice note', 'Dictate'],
+  charts: ['Chart', 'MTF stack', 'Before / after', 'Versus'],
+  trading: ['Trade plan', 'Trade-plan canvas', 'My price alerts', 'Watchlist snapshot'],
+  market: ['Price', 'Ticker card', 'Options flow on a ticker', 'Market context', 'Morning wire and exposure'],
+}).flatMap(([section, titles]) => titles.map((t, rank) => [t, { section, rank }])))
+// A row that is not named above goes by when it is reached for (notebookWidgets.js `group`) or by whose it is.
+const MANAGE = new Set(['tools', 'sets'])
+const HOMES = { open: 'trading', review: 'trading', widgets: 'trading', plan: 'market', more: 'market', tools: 'tools', mine: 'tools' }
 
-/** Which section a tagged row sits in. `capture` is true for a capture row (a chart, a price, a widget). */
-export function slashSection(item, capture = false) {
-  const g = item.group
-  if (g === 'tools' || g === 'mine') return 'embeds'
-  if (capture) {
-    if (item.cmd === 'plan' || g === 'review') return 'trading'
-    return 'live'
-  }
-  if (g === 'basics') return 'basics'
-  if (g === 'plan') return 'trading'
-  if (g === 'review') return 'embeds'
-  return AI_BLOCKS.has(item.title) ? 'ai' : 'basics'
-}
-
-/** The bare-`/` list in SLASH_SECTIONS order, each item tagged with its moment group and its section. In
- *  each section the moments keep SLASH_GROUPS order, and in each moment the captures come first, then the
- *  blocks. A capture without its own group (chart, price, plan...) carries 'plan' as before. */
+/** Every row with its section, in SLASH_SECTIONS order. The member's own rows keep their section whatever they are called. */
 export function groupedSlashItems(blocks, captures) {
-  const tagged = [...captures.map((it) => {
-    const t = { ...it, group: it.group || 'plan' }
-    return { ...t, section: slashSection(t, true) }
-  }), ...blocks.map((it) => {
-    const t = { ...it, group: blockItemGroup(it) }
-    return { ...t, section: slashSection(t) }
-  })]
-  return SLASH_SECTIONS.flatMap((s) => SLASH_GROUPS.flatMap((g) => tagged.filter((it) => it.section === s.id && it.group === g.id)))
+  const at = (it, home) => {
+    const own = HOMES[it.group]
+    return { ...it, ...((own !== 'tools' && LEADS.get(it.title)) || { section: own || home, rank: MANAGE.has(it.cmd) ? 999 : 99 }) }
+  }
+  const all = [...blocks.map((it) => at(it, it.trader ? 'trading' : 'text')), ...captures.map((it) => at(it, 'market'))]
+  return SLASH_SECTIONS.flatMap((s) => all.filter((it) => it.section === s.id).sort((a, b) => a.rank - b.rank))
 }
 
-/** S8: a bare `/` shows ten rows, then "All N blocks…". The ten are a few from each section in menu order
- *  (Basics leads with the four in M3), topped up from the rest when a section has fewer. */
+/** A bare `/` shows these ten (or the next ones, where one of them is off), then "Show all N". */
 export const COMPACT_ROWS = 10
-const COMPACT_QUOTA = { basics: 4, live: 3, trading: 2, ai: 1, embeds: 0 }
-const FEATURED_BASICS = ['Heading 2', 'Checklist', 'Table', 'Image']
+const COMPACT = ['Heading 1', 'Heading 2', 'Table', 'Checklist', 'Image', 'Chart', 'Trade plan', 'My watchlist today', 'Price', 'Ticker card']
 export function compactSlashItems(items) {
   if (items.length <= COMPACT_ROWS) return items
-  const picked = new Set()
-  const take = (it) => { if (picked.size < COMPACT_ROWS) picked.add(it) }
-  for (const t of FEATURED_BASICS) {
-    const hit = items.find((it) => it.section === 'basics' && it.title === t)
-    if (hit && [...picked].filter((x) => x.section === 'basics').length < COMPACT_QUOTA.basics) take(hit)
-  }
-  for (const s of SLASH_SECTIONS) {
-    const have = () => [...picked].filter((x) => x.section === s.id).length
-    for (const it of items) if (it.section === s.id && have() < COMPACT_QUOTA[s.id] && !picked.has(it)) take(it)
-  }
-  for (const it of items) if (!picked.has(it)) take(it)
+  const first = COMPACT.map((t) => items.find((it) => it.title === t)).filter(Boolean)
+  const picked = new Set([...first, ...items.filter((it) => !first.includes(it))].slice(0, COMPACT_ROWS))
   return items.filter((it) => picked.has(it))
 }
 
 /** S8 / detail #26: where a thing the menu has no block for actually lives. */
 const ELSEWHERE = [
-  [/^(scanner|screener|scan|screen)s?$/, 'Screener results come in from the Screener page: Send to Notebook.'],
-  [/^cot$/, 'COT data comes in from the COT page: Send to Notebook.'],
-  [/^model ?book$/, 'Model Book entries come in from the Model Book page: Send to Notebook.'],
+  [/^(scanner|screener|scan|screen)s?$/, 'A screen comes in from the Screener page, with Save to Notebook.'],
+  [/^cot$/, 'COT data comes in from the COT page, with Save to Notebook.'],
+  [/^model ?book$/, 'An entry comes in from the Model Book page, with Save to Notebook.'],
 ]
 export function noMatchLines(query) {
   const q = String(query || '').trim()
@@ -541,7 +524,8 @@ export function factItems(query) {
     return [{
       title: 'Price',
       cmd: 'price',
-      description: 'Type a symbol — e.g. /price NVDA',
+      asks: true,
+      description: first === 'price' ? 'Type a symbol, like /price NVDA' : 'What it trades at now, with the time',
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).insertContent('/price ').run()
       },
@@ -553,26 +537,37 @@ export function factItems(query) {
   return [{
     title: `Price — ${symbol}`,
     cmd: 'price',
-    description: 'Capture the current price as a financial fact',
-    command: async ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).run()
-      const noteId = editor?.storage?.uctJournalWidgets?.noteId
-      if (!noteId) return
-      try {
-        const res = await fetch(`/api/j2/notes/${noteId}/facts`, {
-          method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ticker: symbol, factType: 'price' }),
-        })
-        if (!res.ok) return
+    description: 'What it trades at now, with the time',
+    command: insertFact(symbol, 'price', `There is no price for ${symbol} right now, so nothing was added.`),
+  }]
+}
+
+/** One figure with the time it was read (a price, the analysts' consensus): kept by the server, then put into the note. Where there is
+ *  none, or it can't be fetched, nothing goes in, and that is said: the window that asked for it has closed by then. */
+function insertFact(symbol, factType, none) {
+  return async ({ editor, range }) => {
+    editor.chain().focus().deleteRange(range).run()
+    const { noteId, notify } = editor?.storage?.uctJournalWidgets || {}
+    if (!noteId) return
+    let why = `${symbol} could not be looked up just now, so nothing was added.`
+    try {
+      const res = await fetch(`/api/j2/notes/${noteId}/facts`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticker: symbol, factType }),
+      })
+      if (editor.isDestroyed) return
+      if (res.ok) {
         const { fact } = await res.json()
         editor.chain().focus().insertContent({ type: 'financialFact', attrs: { factId: fact.id } }).run()
-      } catch {
-        // A failed capture must not corrupt the note (directive §48) --
-        // nothing was inserted; the member sees nothing changed and can retry.
+        return
       }
-    },
-  }]
+      if (res.status === 400) why = none      // the server looked and has no figure (note_facts.py)
+    } catch {
+      if (navigator.onLine === false) why = `You're offline, so ${symbol} was not looked up.`
+    }
+    if (!editor.isDestroyed) notify?.(why, 'error')
+  }
 }
 
 // ── Notebook widgets Task 8: the fetch-and-freeze snapshot items, one per kind whose wave is on (the
@@ -750,9 +745,9 @@ function builtRow(v, w) {
   const title = typeof w.name === 'string' && w.name.trim() ? w.name.trim() : 'Widget'
   const kind = {
     id: v.b.BUILT_KIND, title,
-    // Offline is said as the insert's own offline sentence; anything else in the client's words (a 402, busy, a cap).
+    // Offline and a plain failure are said in the insert's own words; anything else in the client's (a 402, busy, a cap).
     capture: (params) => v.b.runBuilt(params).then((got) => (got.ok ? { ok: true, payload: got.data }
-      : got.code === 'offline' ? { ok: false, reason: 'offline' } : { ok: false, message: v.b.failureText(got.code, got.message) })),
+      : got.code === 'offline' ? { ok: false, reason: 'offline' } : { ok: false, message: v.b.failureText(got.code, got.message, { failed: '' }) })),
   }
   return { title, defId: w.id, keywords: ['widget'], mark: v.b.MARK_YOURS, description: typeof w.summary === 'string' && w.summary ? w.summary : 'A widget you built',
     command: snapshotCommand(kind, { defId: w.id }) }
@@ -891,7 +886,8 @@ export function snapshotWidgetItems(query) {
     if (singleToken ? !cmd.startsWith(first) : first !== cmd) continue
     const rest = singleToken ? '' : raw.slice(first.length).trim()
     if (!rest) {
-      out.push({ ...item, cmd, description: kind.ask || `Type a symbol — e.g. /${cmd} NVDA`,
+      out.push({ ...item, cmd, asks: true,
+        description: first === cmd ? (kind.ask || `Type a symbol, like /${cmd} NVDA`) : kind.description,
         command: ({ editor, range }) => { editor.chain().focus().deleteRange(range).insertContent(`/${cmd} `).run() } })
       continue
     }
@@ -918,7 +914,8 @@ export function planItems(query) {
   const rest = singleToken ? '' : raw.trim().slice(first.length).trim()
   if (!rest) {
     return [{
-      title: 'Trade plan', cmd: 'plan', description: 'Type a symbol — e.g. /plan NVDA',
+      title: 'Trade plan', cmd: 'plan', asks: true,
+      description: first === 'plan' ? 'Type a symbol, like /plan NVDA' : 'A plan note with your levels, linked here',
       command: ({ editor, range }) => { editor.chain().focus().deleteRange(range).insertContent('/plan ').run() },
     }]
   }
@@ -927,7 +924,7 @@ export function planItems(query) {
   const symbol = symTokens[0].replace(/^\$/, '').toUpperCase()
   return [{
     title: `Trade plan — ${symbol}`, cmd: 'plan',
-    description: 'A Trade plan note with your levels and the price, linked here',
+    description: 'A plan note with your levels, linked here',
     command: ({ editor, range }) => {
       editor.chain().focus().deleteRange(range).run()
       editor.view.dom.dispatchEvent(new CustomEvent(PLAN_EVENT, { bubbles: true, detail: { symbol } }))
@@ -953,9 +950,10 @@ export function consensusFactItems(query) {
   const rest = singleToken ? '' : raw.trim().slice(first.length).trim()
   if (!rest) {
     return [{
-      title: 'Analyst Consensus',
+      title: 'Analyst consensus',
       cmd: 'consensus',
-      description: 'Type a symbol — e.g. /consensus NVDA',
+      asks: true,
+      description: first === 'consensus' ? 'Type a symbol, like /consensus NVDA' : 'The analysts’ average price target',
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).insertContent('/consensus ').run()
       },
@@ -965,32 +963,10 @@ export function consensusFactItems(query) {
   if (symTokens.length !== 1 || !FACT_SYMBOL_RE.test(symTokens[0])) return []
   const symbol = symTokens[0].toUpperCase()
   return [{
-    title: `Analyst Consensus — ${symbol}`,
+    title: `Analyst consensus — ${symbol}`,
     cmd: 'consensus',
-    description: 'Capture the analyst price-target consensus as a financial fact',
-    command: async ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).run()
-      const noteId = editor?.storage?.uctJournalWidgets?.noteId
-      if (!noteId) return
-      try {
-        const res = await fetch(`/api/j2/notes/${noteId}/facts`, {
-          method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ticker: symbol, factType: 'analyst_price_target_consensus' }),
-        })
-        // Honest missing data: a 400 here is most likely
-        // note_facts.create_fact_observation's "No analyst price target
-        // consensus available" refusal (FMP unconfigured, or no consensus
-        // for this ticker) -- never fabricate a number, just insert nothing,
-        // same as /price's own failed-capture behaviour.
-        if (!res.ok) return
-        const { fact } = await res.json()
-        editor.chain().focus().insertContent({ type: 'financialFact', attrs: { factId: fact.id } }).run()
-      } catch {
-        // A failed capture must not corrupt the note (directive §48) --
-        // nothing was inserted; the member sees nothing changed and can retry.
-      }
-    },
+    description: 'The analysts’ average price target',
+    command: insertFact(symbol, 'analyst_price_target_consensus', `There is no analyst consensus for ${symbol}, so nothing was added.`),
   }]
 }
 
@@ -1022,8 +998,8 @@ export function widgetItems(query) {
           cmd: 'chart',
           title: `Chart — ${args.symbol} · ${tfText(args.tf)}${args.day ? ` @ ${fmtDayTitle(args.day)}` : ''}`,
           description: args.day
-            ? 'Insert a chart anchored at that date'
-            : 'Insert a frozen chart snapshot',
+            ? 'As it stood that day'
+            : 'As it stands now',
           command: ({ editor, range }) => {
             // Node payload comes from chartInsertNodes — ONE builder shared with the widget palette, never a second
             // hand-written copy. The look is the member's main chart, drawn live, so nothing about it is stored here.
@@ -1040,7 +1016,8 @@ export function widgetItems(query) {
         out.push({
           title: 'Chart',
           cmd: 'chart',
-          description: 'Type a symbol — e.g. /chart AMD 15m or /chart AMD D 3/13',
+          asks: true,
+          description: first === 'chart' ? 'Type a symbol, like /chart AMD 15m or /chart AMD D 3/13' : 'Your chart of one stock, now or on a day',
           command: ({ editor, range }) => {
             editor.chain().focus().deleteRange(range).insertContent('/chart ').run()
           },
@@ -1063,7 +1040,7 @@ export function widgetItems(query) {
       out.push({
         cmd: 'mtf',
         title: `MTF stack — ${args.symbol} · ${args.tfs.map(tfText).join(' / ')}${args.day ? ` @ ${fmtDayTitle(args.day)}` : ''}`,
-        description: args.day ? 'Three charts, top-down, anchored at that date' : 'Three frozen charts, top-down',
+        description: args.day ? 'Three timeframes, as they stood that day' : 'Three timeframes, one under the other',
         command: ({ editor, range }) => {
           editor.chain().focus().deleteRange(range)
             .insertContent(chartInsertNodes('mtf', args))
@@ -1075,9 +1052,9 @@ export function widgetItems(query) {
       out.push({
         title: 'MTF stack',
         cmd: 'mtf',
-        description: planOn
-          ? 'Type a symbol — e.g. /mtf AMD (D + 1h + 15m), /mtf AMD W (W + D + 1h); add a date to anchor'
-          : 'Type a symbol — e.g. /mtf AMD (D + 1h + 15m; add a date to anchor)',
+        asks: true,
+        description: first !== 'mtf' ? 'Three timeframes, one under the other'
+          : planOn ? 'Type a symbol, like /mtf AMD, or /mtf AMD W to start from the week' : 'Type a symbol, like /mtf AMD',
         command: ({ editor, range }) => {
           editor.chain().focus().deleteRange(range).insertContent('/mtf ').run()
         },
@@ -1091,7 +1068,7 @@ export function widgetItems(query) {
       out.push({
         cmd: 'compare',
         title: `Before / after — ${args.symbol} @ ${fmtDayTitle(args.day)}${tfSuffix}`,
-        description: `Two half-width ${args.tf === 'D' ? 'dailies' : `${tfText(args.tf)} charts`}: window ending that day vs now`,
+        description: 'That day beside today',
         command: ({ editor, range }) => {
           editor.chain().focus().deleteRange(range)
             .insertContent(chartInsertNodes('compare', args))
@@ -1103,7 +1080,8 @@ export function widgetItems(query) {
       out.push({
         title: 'Before / after',
         cmd: 'compare',
-        description: 'Type symbol + day — e.g. /compare AMD 3/13 (add 15m for intraday)',
+        asks: true,
+        description: first === 'compare' ? 'Type a symbol and a day, like /compare AMD 3/13' : 'A day in the past beside today',
         command: ({ editor, range }) => {
           editor.chain().focus().deleteRange(range).insertContent('/compare ').run()
         },
@@ -1111,7 +1089,7 @@ export function widgetItems(query) {
     }
   }
   if (planOn && (singleToken ? 'vs'.startsWith(first) : first === 'vs')) {
-    out.push(...vsItems(restAfterName))
+    out.push(...vsItems(restAfterName, first === 'vs'))
   }
   return out
 }
@@ -1122,12 +1100,13 @@ export function widgetItems(query) {
  *  (GET /api/j2/chart-plan/benchmarks), and a stock with no such ETF inserts NOTHING -- an
  *  honest miss, never a guessed benchmark (the /price failure contract). */
 const VS_KEYWORD_TITLE = { sector: 'its sector ETF', theme: 'its theme ETF' }
-function vsItems(rest) {
+function vsItems(rest, typed) {
   if (!rest) {
     return [{
       title: 'Versus',
       cmd: 'vs',
-      description: 'Type a symbol — e.g. /vs AMD (beside SPY, QQQ, its sector or theme ETF)',
+      asks: true,
+      description: typed ? 'Type a symbol, like /vs AMD' : 'A stock beside SPY, QQQ or its sector',
       command: ({ editor, range }) => {
         editor.chain().focus().deleteRange(range).insertContent('/vs ').run()
       },
@@ -1141,7 +1120,7 @@ function vsItems(rest) {
   return benches.filter((b) => b !== args.symbol).map((bench) => ({
     cmd: 'vs',
     title: `Versus — ${args.symbol} vs ${VS_KEYWORD_TITLE[bench] || bench}${at}${tfSuffix}`,
-    description: 'Two half-width charts frozen at the same moment',
+    description: 'Two charts side by side, at the same moment',
     command: async ({ editor, range }) => {
       editor.chain().focus().deleteRange(range).run()
       let benchmark = bench
@@ -1178,10 +1157,9 @@ function vsItems(rest) {
   }))
 }
 
-/** The slash menu's rows for one query. `mine` is mineItems' answer (wave 5), empty otherwise: grouped
- *  under "My presets" on a bare `/`; typed, a preset row keeps its label and a chart set row does not.
- *  `builtIn` is builtInItems' answer (wave 10): bare, the "Widgets" group (a phase 1 widget listed there is not listed
- *  again under its moment); typed, ranked with the blocks, so a name match leads a keyword match. */
+/** The slash menu's rows for one query. `mine` is mineItems' answer (wave 5), empty otherwise. `builtIn` is builtInItems'
+ *  answer (wave 10): bare, a phase 1 widget listed there is not listed again under "My trading"; typed, ranked with the
+ *  blocks, so a name match leads a keyword match. Bare, every row carries its section; typed, none does. */
 export function slashItems(query, editor, mine = [], builtIn = []) {
   const q = (query || '').toLowerCase()
   const widgets = widgetItems(query)
@@ -1204,10 +1182,7 @@ export function slashItems(query, editor, mine = [], builtIn = []) {
   // ahead of a block whose title merely starts with the word ("Price stamps"), or Enter
   // inserts the block. A partial word (`/pri`) names nothing yet, so the blocks lead.
   // R-T12-4: but a block's FULL title ("/price stamps") names that block, and leads.
-  // A typed list is not grouped, so a snapshot item's own group is dropped (no label).
-  const captures = [...widgets, ...factCaptures, ...consensusCaptures, ...planCaptures,
-    ...snapshots.map(({ group, ...it }) => it), // eslint-disable-line no-unused-vars
-    ...mine.map(({ group, ...it }) => (it.cmd === 'preset' ? { ...it, group } : it))]
+  const captures = [...widgets, ...factCaptures, ...consensusCaptures, ...planCaptures, ...snapshots, ...mine]
   const cmd = q.trim().split(/\s+/)[0]
   const blocks = rankedBlockItems([...here, ...builtIn], q)
   const exact = blocks.filter((it) => it.title.toLowerCase() === q.trim())
@@ -1221,9 +1196,59 @@ export function slashItems(query, editor, mine = [], builtIn = []) {
 export const menuItems = (query, editor) => slashItems(query, editor,
   [...mineGroupItems(query, editor), ...mineItems(query, editor), ...pickItems(query, editor)], builtInItems(query, editor))
 
+/** The member's own rows load in the background (`kick`); this answers when what is on its way has landed. */
+export const menuLoads = () => Promise.allSettled([mine, picks, built, tools, builtIn].map((b) => b.wait()))
+
+/** The rows themselves, one list for the "/" menu and the Insert panel. `followRef` is set by an arrow key: the marked row is
+ *  then brought into view. `press`: the event that chooses (the menu's own press must never take focus off the note). */
+export function SlashRows({ items, menuId, name, selected, followRef, sections = true, className, press = 'onMouseDown', onHover, onChoose, onScroll }) {
+  useEffect(() => {
+    if (!followRef?.current) return
+    followRef.current = false
+    document.getElementById(`${menuId}-opt-${selected}`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [selected, followRef, menuId])
+  return (
+    <div className={className} role="listbox" id={menuId} aria-label={name} onScroll={onScroll}>
+      {items.map((item, i) => {
+        // A section's name is visual only (aria-hidden): the options keep their own names, and the listbox's children stay
+        // options for assistive tech.
+        const label = sections && item.section && item.section !== items[i - 1]?.section
+          ? SLASH_SECTIONS.find((s) => s.id === item.section)?.label : null
+        return [
+          label ? <div key={`s-${item.section}`} className={styles.groupLabel} aria-hidden="true" data-slash-label={item.section}>{label}</div>
+            : item.expand ? <div key="line" className={styles.line} aria-hidden="true" /> : null,
+          <button
+            key={`${i}:${item.title}`}
+            type="button"
+            role="option"
+            tabIndex={-1}
+            id={`${menuId}-opt-${i}`}
+            aria-selected={i === selected}
+            className={`${styles.item} ${i === selected ? styles.itemActive : ''} ${item.expand ? styles.allRow : ''}`}
+            onMouseDown={(e) => { e.preventDefault(); if (press === 'onMouseDown') onChoose(item) }}
+            onClick={press === 'onClick' ? () => onChoose(item) : undefined}
+            onMouseEnter={() => onHover(i)}
+          >
+            <span className={styles.itemTitle}>
+              {item.title}
+              {/* The W8.8 walk fix: whose widget this row inserts (an example or the member's own), in the option's
+                  own text, so it is part of its accessible name. */}
+              {item.mark && <>{' '}<span className={styles.itemMark}>{item.mark}</span></>}
+            </span>
+            <span className={styles.itemDesc}>{item.description}</span>
+            {/* M3: the markdown shortcut that already makes this block, taught on the right (visual only). */}
+            {item.hint && <span className={styles.itemHint} aria-hidden="true">{item.hint}</span>}
+          </button>,
+        ]
+      })}
+    </div>
+  )
+}
+
 export const SlashList = forwardRef((props, ref) => {
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [expanded, setExpanded] = useState(false)
+  const followRef = useRef(false)
   const all = props.items
   const menuId = props.menuId || 'uct-slash-menu'
   // S8: the Suggestion hands its query ('' for a bare `/`). A caller that renders the list directly (the rails)
@@ -1232,16 +1257,23 @@ export const SlashList = forwardRef((props, ref) => {
   const typed = query !== null && query.trim() !== ''
   const compact = query !== null && !typed && !expanded && all.length > COMPACT_ROWS
   const items = compact
-    ? [...compactSlashItems(all), { title: `All ${all.length} blocks…`, description: 'Show every block', expand: true }]
+    ? [...compactSlashItems(all), { title: `Show all ${all.length}`, description: 'Everything a note can hold', expand: true }]
     : all
-  const noMatch = !all.length && typed ? noMatchLines(query) : null
+  // While the member's own rows are on their way nothing is called missing.
+  const noMatch = !all.length && typed && !props.loading ? noMatchLines(query) : null
   // The polite region is mounted EMPTY and filled AFTER the commit (review finding 8a): a session that STARTS on a
   // no-match query (a paste) would otherwise create the region already holding its words, which is not announced.
   const noMatchWords = noMatch ? `${noMatch.title} ${noMatch.where || ''}`.trim() : ''
   const [said, setSaid] = useState('')
   useEffect(() => { setSaid(noMatchWords) }, [noMatchWords])
 
-  useEffect(() => setSelectedIndex(0), [all])
+  // Other words start at the top. The same words with more rows (the member's own came in) keep the marked row marked.
+  const drawn = useRef({ query, items })
+  useEffect(() => {
+    const before = drawn.current
+    drawn.current = { query, items }
+    setSelectedIndex((i) => Math.max(0, query !== null && before.query === query ? items.findIndex((r) => r.title === before.items[i]?.title) : 0))
+  }, [all]) // eslint-disable-line react-hooks/exhaustive-deps
   // A new session (the renderer is reused) starts compact again.
   useEffect(() => { if (query === '') setExpanded(false) }, [query === '']) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1252,7 +1284,7 @@ export const SlashList = forwardRef((props, ref) => {
     props.onActiveChange?.(items.length ? `${menuId}-opt-${selectedIndex}` : null)
   }, [selectedIndex, items.length, all, menuId, compact]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // "All N blocks…" opens the full list in place, from its top.
+  // "Show all N" opens the full list in place, from its top.
   const choose = (item) => {
     if (item.expand) { setExpanded(true); setSelectedIndex(0); return }
     props.command(item)
@@ -1265,12 +1297,9 @@ export const SlashList = forwardRef((props, ref) => {
       // normal typing the moment allowSpaces kept a mid-sentence '/'
       // suggestion alive past its first space.
       if (!items.length) return false
-      if (event.key === 'ArrowUp') {
-        setSelectedIndex((selectedIndex + items.length - 1) % items.length)
-        return true
-      }
-      if (event.key === 'ArrowDown') {
-        setSelectedIndex((selectedIndex + 1) % items.length)
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        followRef.current = true
+        setSelectedIndex((selectedIndex + (event.key === 'ArrowUp' ? items.length - 1 : 1)) % items.length)
         return true
       }
       if (event.key === 'Enter') {
@@ -1294,8 +1323,8 @@ export const SlashList = forwardRef((props, ref) => {
       <>
         {status}
         <div className={`${styles.menu} ${styles.noMatch}`} aria-hidden="true" data-testid="slash-no-match">
-          <div className={styles.itemTitle}>{noMatch.title}</div>
-          {noMatch.where && <div className={styles.itemDesc}>{noMatch.where}</div>}
+          <div className={styles.noMatchTitle}>{noMatch.title}</div>
+          {noMatch.where && <div>{noMatch.where}</div>}
           <div className={styles.footer}>Esc to keep typing</div>
         </div>
       </>
@@ -1305,44 +1334,12 @@ export const SlashList = forwardRef((props, ref) => {
   return (
     <>
       {status}
-      <div className={styles.menu} role="listbox" id={menuId} aria-label="Insert block">
-        {items.map((item, i) => {
-          // A section label is visual only (aria-hidden): the options keep their own names, and the
-          // listbox's children stay options for assistive tech. A grouped row carries its section; a typed
-          // row that keeps a moment group (a preset) shows that group's label, as before.
-          const key = (it) => (it?.section ? `s:${it.section}` : it?.group ? `g:${it.group}` : null)
-          const k = key(item)
-          const label = k && k !== key(items[i - 1])
-            ? (item.section ? SLASH_SECTIONS.find((s) => s.id === item.section)?.label : SLASH_GROUPS.find((g) => g.id === item.group)?.label)
-            : null
-          return [
-            label ? <div key={`g-${k}`} className={styles.groupLabel} aria-hidden="true" data-slash-label="">{label}</div> : null,
-            <button
-              key={`${i}:${item.title}`}
-              type="button"
-              role="option"
-              id={`${menuId}-opt-${i}`}
-              aria-selected={i === selectedIndex}
-              className={`${styles.item} ${i === selectedIndex ? styles.itemActive : ''} ${item.expand ? styles.allRow : ''}`}
-              onMouseDown={(e) => { e.preventDefault(); choose(item) }}
-              // B8: once the member has typed, the keyboard owns the highlight. A mouse resting over the menu
-              // (or a row sliding under it as the list narrows) must not move it off the top match, or Enter
-              // inserts the hovered row. A bare `/` still follows the mouse.
-              onMouseEnter={() => { if (!typed) setSelectedIndex(i) }}
-            >
-              <div className={styles.itemTitle}>
-                {item.title}
-                {/* The W8.8 walk fix: whose widget this row inserts (an example or the member's own), in the option's
-                    own text, so it is part of its accessible name. */}
-                {item.mark && <>{' '}<span className={styles.itemMark}>{item.mark}</span></>}
-              </div>
-              <div className={styles.itemDesc}>{item.description}</div>
-              {/* M3: the markdown shortcut that already makes this block, taught on the right (visual only). */}
-              {item.hint && <span className={styles.itemHint} aria-hidden="true">{item.hint}</span>}
-            </button>,
-          ]
-        })}
-      </div>
+      <SlashRows items={items} menuId={menuId} name="Insert block" className={styles.menu} selected={selectedIndex} followRef={followRef}
+        sections={!compact && !typed} onChoose={choose}
+        // B8: once the member has typed, the keyboard owns the highlight. A mouse resting over the menu (or a row sliding
+        // under it as the list narrows) must not move it off the top match, or Enter inserts the hovered row. A bare `/`
+        // still follows the mouse.
+        onHover={(i) => { if (!typed) setSelectedIndex(i) }} />
     </>
   )
 })
@@ -1375,33 +1372,13 @@ export const SlashMenuExtension = Extension.create({
           // One renderer object serves EVERY suggestion session, so all of
           // this closure state must reset in onStart.
           let component
-          let popup
+          let list                   // its box beside the caret (lib/caretList.js)
           let dismissed = false      // Esc hides for THIS session; next '/' re-arms
           let getRect = null
           let editorDom = null
+          let latest = null          // what the Suggestion last gave
+          let loading = false        // the member's own rows are on their way
           const MENU_ID = 'uct-slash-menu'
-
-          // Fixed-position popup + a scrolling editor: without reposition the
-          // menu detaches from the caret the moment the note scrolls (the app
-          // scrolls the inner .main element, hence capture-phase). Clamp keeps
-          // it inside the viewport; when it would cross the bottom edge it
-          // flips above the caret.
-          const position = () => {
-            if (!popup || dismissed) return
-            const rect = getRect?.()
-            if (!rect) return
-            const menuW = popup.offsetWidth || 0
-            const menuH = popup.offsetHeight || 0
-            const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuW - 8))
-            let top = rect.bottom + 6
-            if (menuH && top + menuH > window.innerHeight - 8) {
-              const above = rect.top - 6 - menuH
-              top = above >= 8 ? above : Math.max(8, window.innerHeight - 8 - menuH)
-            }
-            popup.style.left = `${left}px`
-            popup.style.top = `${top}px`
-          }
-          const onViewportChange = () => position()
 
           // The editor is the focused element, so it carries the combobox
           // wiring: role="combobox" + aria-autocomplete + aria-expanded +
@@ -1414,36 +1391,37 @@ export const SlashMenuExtension = Extension.create({
             applyComboboxWiring(editorDom, { menuId: MENU_ID, activeId: id, showing: Boolean(id && !dismissed) })
           }
 
+          const draw = (props) => {
+            latest = props
+            getRect = props.clientRect
+            component?.updateProps({ ...props, loading, menuId: MENU_ID, onActiveChange: setActiveDescendant })
+            list?.place()
+          }
+          // The Suggestion asks for rows only when the words change: the ones that load behind the first list join it here.
+          const join = (mine) => menuLoads().then(() => {
+            if (component !== mine) return
+            loading = false
+            draw({ ...latest, items: menuItems(latest.query, latest.editor) })
+          })
+
           return {
             onStart: (props) => {
               // Suggestion calls this after awaiting `items`; a session that ended meanwhile (the
               // trigger deleted, or a start and an end in one task) draws nothing.
               if (!sessionStillOpen(SuggestionPluginKey, props.editor, props.range)) return
               dismissed = false
+              latest = props
+              loading = true
               getRect = props.clientRect
               editorDom = props.editor?.view?.dom || null
               component = new ReactRenderer(SlashList, {
-                props: { ...props, menuId: MENU_ID, onActiveChange: setActiveDescendant },
+                props: { ...props, loading, menuId: MENU_ID, onActiveChange: setActiveDescendant },
                 editor: props.editor,
               })
-              popup = document.createElement('div')
-              popup.className = styles.popupWrap
-              popup.style.position = 'fixed'
-              popup.style.zIndex = 9999
-              popup.appendChild(component.element)
-              document.body.appendChild(popup)
-              position()
-              // Post-mount second pass: the first ran before layout knew the
-              // menu's size, so the clamp/flip had nothing to measure.
-              requestAnimationFrame(position)
-              window.addEventListener('scroll', onViewportChange, true)
-              window.addEventListener('resize', onViewportChange)
+              join(component)
+              list = caretList(component.element, styles.popupWrap, () => getRect?.())
             },
-            onUpdate(props) {
-              getRect = props.clientRect
-              component?.updateProps({ ...props, menuId: MENU_ID, onActiveChange: setActiveDescendant })
-              position()
-            },
+            onUpdate: draw,
             onKeyDown(props) {
               if (props.event.key === 'Escape') {
                 // Hide, don't destroy: the suggestion session stays alive (the
@@ -1451,7 +1429,7 @@ export const SlashMenuExtension = Extension.create({
                 // and let every key fall through to the editor. The next
                 // '/' session re-arms via onStart.
                 dismissed = true
-                if (popup) popup.style.display = 'none'
+                if (list) list.box.style.display = 'none'
                 setActiveDescendant(null)
                 return true
               }
@@ -1459,12 +1437,10 @@ export const SlashMenuExtension = Extension.create({
               return component?.ref?.onKeyDown?.(props) ?? false
             },
             onExit() {
-              window.removeEventListener('scroll', onViewportChange, true)
-              window.removeEventListener('resize', onViewportChange)
               setActiveDescendant(null)
-              popup?.remove()
+              list?.close()
               component?.destroy()
-              popup = null
+              list = null
               component = null
             },
           }

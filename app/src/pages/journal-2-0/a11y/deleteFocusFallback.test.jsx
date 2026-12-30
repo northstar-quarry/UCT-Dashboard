@@ -8,7 +8,7 @@
 //
 // Rendered over the REAL FolderSidebar and the REAL NotebookTab (only the network faked, and
 // the fake remembers the delete, so the row is really gone when the dialog closes). The
-// position delete has its own file (tabs/OpenPositionsTab.deleteFocus.test.jsx).
+// position delete is in tabs/OpenPositionsTab.test.jsx and components/position/PositionDetailPage.test.jsx.
 //
 // Each case asserts where focus LANDS, and first that the invoker is really gone -- a rail
 // whose row survived the delete would pass by returning focus to the invoker.
@@ -58,9 +58,11 @@ const TWO_VIEWS = [
 
 beforeEach(() => { latchWave8Flags(true) })
 
-async function confirmDelete(user, openerName, dialogName) {
-  const opener = await screen.findByRole('button', { name: openerName })
-  await user.click(opener)
+/** A folder's delete, from the "…" of its own row (which goes with the row). */
+async function confirmDelete(user, folder, dialogName) {
+  const openerName = `Options for ${folder}`
+  await user.click(await screen.findByRole('button', { name: openerName }))
+  await user.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Delete' }))
   const dialog = await screen.findByRole('dialog', { name: dialogName })
   await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -87,7 +89,7 @@ describe('folder delete (FolderSidebar) -- focus goes to the neighbouring folder
     const user = userEvent.setup()
     renderSidebar()
     await screen.findAllByText('Theses')
-    await confirmDelete(user, 'Delete Theses', 'Delete folder "Theses"?')
+    await confirmDelete(user, 'Theses', 'Delete folder “Theses”?')
     expect(document.activeElement).not.toBe(document.body)
     expect(document.activeElement.getAttribute('role')).toBe('treeitem')
     expect(document.activeElement.getAttribute('data-tree-folder')).toBe('f2')   // Plans
@@ -98,7 +100,7 @@ describe('folder delete (FolderSidebar) -- focus goes to the neighbouring folder
     const user = userEvent.setup()
     renderSidebar()
     await screen.findAllByText('Plans')
-    await confirmDelete(user, 'Delete Plans', 'Delete folder "Plans"?')
+    await confirmDelete(user, 'Plans', 'Delete folder “Plans”?')
     expect(document.activeElement).not.toBe(document.body)
     expect(document.activeElement.getAttribute('role')).toBe('treeitem')
     expect(document.activeElement.getAttribute('data-tree-folder')).toBe('f1')   // Theses
@@ -119,7 +121,7 @@ describe('saved-view delete (NotebookTab, from the View menu) -- focus goes back
   }
   async function confirmViewDelete(user, name) {
     await pressSavedViewAction('Delete', name)
-    const dialog = await screen.findByRole('dialog', { name: `Delete view "${name}"?` })
+    const dialog = await screen.findByRole('dialog', { name: `Delete view “${name}”?` })
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await settle()
@@ -150,11 +152,11 @@ describe('saved-view delete (NotebookTab, from the View menu) -- focus goes back
     await screen.findAllByText('Theses')
     await settle()
     await pressSavedViewAction('Delete', 'Watching')
-    const dialog = await screen.findByRole('dialog', { name: 'Delete view "Watching"?' })
+    const dialog = await screen.findByRole('dialog', { name: 'Delete view “Watching”?' })
     // leave the list without moving focus (a press, not a click that focuses)
     act(() => { screen.getByTestId('go-to-brief').click() })
     await waitFor(() => expect(screen.queryByRole('button', { name: /^View:/ })).toBeNull())
-    expect(screen.getByRole('dialog', { name: 'Delete view "Watching"?' })).toBe(dialog)
+    expect(screen.getByRole('dialog', { name: 'Delete view “Watching”?' })).toBe(dialog)
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await settle()

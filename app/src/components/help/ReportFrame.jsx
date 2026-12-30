@@ -35,8 +35,10 @@
 // page's body, where Escape would be dead.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { menusOf } from '../chart/menusOf'
 import Sheet from '../mobile/Sheet'
 import { MODAL_Z, openerLayer } from '../mobile/backgroundInert'
+import { SheetSkin } from '../mobile/sheetSkin'
 import UIcon from '../ui/UIcon'
 import { BACK_LABEL, CLOSE_LABEL } from './reportCopy'
 import useReportLayout from './useReportLayout'
@@ -110,7 +112,7 @@ function Slot({ node, className, skip = false }) {
   return <div ref={hostRef} className={className} data-report-skip={skip ? '' : undefined} />
 }
 
-function Card({ title, subtitle, returnTo, before, lift, tall, onBack, backLabel, onClose, node }) {
+function Card({ title, subtitle, returnTo, before, lift, tall, onBack, backLabel, onClose, node, skin }) {
   const titleId = useId()
   const cardRef = useRef(null)
   // `before`: where focus was before the PANEL took it (read once by the frame, below): the fallback when no opener
@@ -152,7 +154,7 @@ function Card({ title, subtitle, returnTo, before, lift, tall, onBack, backLabel
   return createPortal(
     <div ref={cardRef} className={`uct-sig ${css.card}`} role="dialog" aria-modal="false" aria-labelledby={titleId}
       tabIndex={-1} data-report-card="" data-report-skip="" data-tall={tall ? '' : undefined}
-      style={lift != null ? { zIndex: lift } : undefined} onKeyDown={onKeyDown}>
+      style={lift != null ? { zIndex: lift } : undefined} onKeyDown={onKeyDown} {...skin}>
       <div className={css.cardHead} data-back={onBack ? '' : undefined}>
         {onBack ? <BackButton label={backLabel} onBack={onBack} /> : null}
         <div className={css.headText}>
@@ -191,6 +193,12 @@ export default function ReportFrame({
   const [origin] = useState(activeEl)
   // (the Sheet takes a ref or an element; an element that has left the page is passed over for its own record)
   const sheetReturn = returnTo || (origin && origin !== document.body ? origin : null)
+  // Graphite on every theme, except where the page's own windows wear the member's theme (the Journal): opened from there this one
+  // does too, and so does what opens from it (SheetSkin). Read once, as it opens: it stays up over a change of page.
+  const [skin] = useState(() => {
+    const menus = menusOf(returnTo)
+    return menus ? { 'data-menus': menus } : null
+  })
   // The content's own node, made once: it has no box (display: contents), so the content is laid out by whichever
   // frame holds it, exactly as if it were written there.
   const [node] = useState(() => {
@@ -218,18 +226,18 @@ export default function ReportFrame({
     <div className={css.slot} onKeyDown={where === 'card' ? (e) => escapeCloses(e, onClose) : undefined}>{children}</div>,
     node,
   )
-  if (where === 'away') return <>{aside}{content}</>
+  if (where === 'away') return <SheetSkin.Provider value={skin}>{aside}{content}</SheetSkin.Provider>
   if (where === 'card') {
     return (
-      <>
+      <SheetSkin.Provider value={skin}>
         <Card title={title} subtitle={subtitle} returnTo={returnTo} before={origin} lift={lift.card} tall={tall} onBack={onBack}
-          backLabel={backLabel} onClose={onClose} node={node} />
+          backLabel={backLabel} onClose={onClose} node={node} skin={skin} />
         {content}
-      </>
+      </SheetSkin.Provider>
     )
   }
   return (
-    <>
+    <SheetSkin.Provider value={skin}>
     <Sheet open onClose={onClose} variant={where} maxWidth={420} labelledByTitle returnFocusTo={sheetReturn}
       zIndex={lift.sheet ?? undefined}
       // with a back button in the head, the dialog is named by the title's words alone (never "Back ... Your reports")
@@ -248,6 +256,6 @@ export default function ReportFrame({
       <Slot node={node} className={css.skip} skip />
     </Sheet>
     {content}
-    </>
+    </SheetSkin.Provider>
   )
 }

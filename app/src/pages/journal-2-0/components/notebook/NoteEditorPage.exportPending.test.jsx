@@ -8,6 +8,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { installFetch, latchWave8Flags, Providers } from '../../a11y/fixtures'
 import NoteEditorPage from './NoteEditorPage'
 import { preloadLazyChunks, NOTE_EDITOR_CHUNKS } from '../../../../testing/lazyChunks'
+import { noteOption } from '../../lib/testing/note.testkit'
 
 // ⛔ The lazily loaded code these tests wait on is loaded first, with its own allowance (src/testing/lazyChunks.js):
 // a first wait that raced a cold module load went red on saturated CI runners, for no fault of the feature.
@@ -49,8 +50,7 @@ describe('the editor sends its pending edits before a file is exported (M-9)', (
     await settle()
     fireEvent.change(title, { target: { value: 'NVDA thesis, revised' } })
     // straight to Export, inside the autosave window
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))   // K2 (D-3): the file doors are in the panel
-    fireEvent.click(screen.getByRole('button', { name: /^export/i }))
+    fireEvent.click(noteOption('Export'))
     // Simplify pass 2: the formats are a chunk fetched on idle or at the press (export/NoteExportMenu.jsx).
     fireEvent.click(await screen.findByRole('menuitem', { name: 'JSON' }))
     await waitFor(() => expect(callsOf().some((c) => c.url.startsWith('/api/j2/export/notes/n1'))).toBe(true), { timeout: 4000 })

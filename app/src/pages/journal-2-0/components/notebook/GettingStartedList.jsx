@@ -26,16 +26,16 @@
 //   * D4 -- closed stays closed. A capability that arms later adds its tour to the
 //     Learn menu and Help > Walkthroughs, never to this list.
 //   * THE FIRST-RUN STAGE (components/firstRun/firstRunStage.js, plan 5.6) -- this list
-//     is page content in normal flow, never portaled, never fixed. It does NOT claim the
-//     stage: claiming is for a floating first-run card, and a list that can stay on
-//     screen for days would hold the "Meet Compass" card back for all of them. A card
-//     that takes its own page space cannot stack on another; the stylesheet rail in
-//     GettingStartedChecklist.test.jsx keeps it that way.
+//     is page content in normal flow, never portaled, never fixed (the stylesheet rail in
+//     GettingStartedChecklist.test.jsx). It HOLDS the stage while it is on screen: a new
+//     member sees one thing at a time, so the "Meet Compass" card waits for the next page,
+//     for the first note, or for Hide. A tour asked for here opens all the same.
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import UIcon from '../../../../components/ui/UIcon'
 import useRovingTabIndex from '../../../../hooks/useRovingTabIndex'
 import usePreferences from '../../../../hooks/usePreferences'
+import { claimFirstRunStage } from '../../../../components/firstRun/firstRunStage'
 import useNotebookHome from '../../hooks/useNotebookHome'
 import { notebookFlag } from '../../lib/offline/notebookFlags'
 import { NOTEBOOK_TEMPLATES_TO } from '../../lib/notebookDoors'
@@ -48,13 +48,14 @@ import {
   GETTING_STARTED_HEADING_ID, useMarkGettingStartedShowing, focusFirstRunHeadingIfLost,
 } from './onboarding/keyboardDoors'
 import PoliteStatus from './PoliteStatus'
+import p from './library/parts.module.css'
 import styles from './GettingStartedList.module.css'
 
 // Where "Start a note from a template" goes: the New note sheet (`#templates` on the notes list, the command
 // palette's door, lib/notebookDoors.js). Final fix (C2): it was the bare notes list, written when this card was on
 // the old front page; the card is drawn in that list's own empty state now, so the bare link went nowhere.
 
-export default function GettingStartedList({ hasAnyNotes = false, onCreateNote = null, onAddSample = null }) {
+export default function GettingStartedList({ hasAnyNotes = false, onCreateNote = null, onAddSample = null, onImport = null }) {
   const enabled = checklistEnabled(notebookFlag)
   const { prefs, setPrefMerged, loading } = usePreferences()
   const { home } = useNotebookHome()
@@ -137,9 +138,11 @@ export default function GettingStartedList({ hasAnyNotes = false, onCreateNote =
   }, [enabled, loading, closed, allDone, setPrefMerged])
 
   // W14-keys: tells the skip link the card is on screen (same four conditions as the line below).
-  useMarkGettingStartedShowing(enabled && !loading && !closed && !allDone)
+  const showing = enabled && !loading && !closed && !allDone
+  useMarkGettingStartedShowing(showing)
+  useEffect(() => (showing ? claimFirstRunStage() : undefined), [showing])
 
-  if (!enabled || loading || closed || allDone) {
+  if (!showing) {
     // The card is gone. If this mount is the one that finished it, say so (politely).
     return finishedHere ? <PoliteStatus text={CHECKLIST_COPY.allDone} /> : null
   }
@@ -158,26 +161,31 @@ export default function GettingStartedList({ hasAnyNotes = false, onCreateNote =
     }
   }
 
-  const action = (item) => {
+  // One step: the whole line opens its door. A step that is done, or whose door is not here, only says what it is.
+  const step = (item) => {
+    const busy = item.kind === 'sample' && adding
+    const inside = (
+      <>
+        <span className={`${styles.mark} ${item.done ? styles.markDone : ''}`} aria-hidden="true">
+          {item.done ? <UIcon name="check" size={16} gold={false} /> : null}
+        </span>
+        <span className={p.rowName}>{busy ? CHECKLIST_COPY.sampleAdding : item.label}</span>
+        {item.done && <span className="sr-only"> {CHECKLIST_COPY.doneLabel}</span>}
+        {/* Final fix (A4): the sample step is shown, never counted (S5 B3), so it says so. */}
+        {item.optional && !item.done && !busy && <span className={styles.optional}>{CHECKLIST_COPY.optional}</span>}
+      </>
+    )
+    if (item.done) return <span className={`${p.rowMain} ${styles.done}`}>{inside}</span>
     if (item.kind === 'template') {
-      return <Link className={styles.action} to={NOTEBOOK_TEMPLATES_TO} {...itemProps(item.id)}>{item.label}</Link>
+      return <Link className={p.rowMain} to={NOTEBOOK_TEMPLATES_TO} {...itemProps(item.id)}>{inside}</Link>
     }
-    let onClick = null
-    let label = item.label
-    if (item.kind === 'note') onClick = onCreateNote
-    else if (item.kind === 'sample') {
-      onClick = addSample
-      if (adding) label = CHECKLIST_COPY.sampleAdding
-    } else if (item.kind === 'tour') {
-      onClick = () => startTour(item.tourId)
-    }
-    if (typeof onClick !== 'function') return <span className={styles.label}>{label}</span>
+    const onClick = item.kind === 'note' ? onCreateNote
+      : item.kind === 'sample' ? addSample
+        : item.kind === 'tour' ? () => startTour(item.tourId) : null
+    if (typeof onClick !== 'function') return <span className={p.rowMain}>{inside}</span>
     return (
-      <button type="button" className={styles.action} onClick={onClick}
-        disabled={item.kind === 'sample' && adding}
-        {...itemProps(item.id, { disabled: item.kind === 'sample' && adding })}>
-        {label}
-      </button>
+      <button type="button" className={p.rowMain} onClick={onClick} disabled={busy}
+        {...itemProps(item.id, { disabled: busy })}>{inside}</button>
     )
   }
 
@@ -191,31 +199,26 @@ export default function GettingStartedList({ hasAnyNotes = false, onCreateNote =
       <div className={styles.header}>
         <h3 id={titleId} tabIndex={-1} className={styles.title}>{CHECKLIST_COPY.title}</h3>
         <span className={styles.progress} aria-live="polite">{CHECKLIST_COPY.progress(doneCount, counted.length)}</span>
-        <button type="button" className={styles.hide} onClick={dismiss} aria-label={CHECKLIST_COPY.hideLabel}>
+        <button type="button" className={`${p.btn} ${p.ghost} ${styles.hide}`} onClick={dismiss} aria-label={CHECKLIST_COPY.hideLabel}>
           {CHECKLIST_COPY.hide}
         </button>
       </div>
-      {/* W14-keys: a plain block wrapper carries the toolbar role (the list keeps its own semantics;
-          the card's flex gap lands on this div exactly as it landed on the list). */}
+      {/* W14-keys: a plain block wrapper carries the toolbar role (the list keeps its own semantics). */}
       <div role="toolbar" aria-orientation="vertical" aria-label={CHECKLIST_COPY.stepsLabel} {...containerProps}>
-      <ol className={styles.list}>
-        {items.map((item) => (
-          <li key={item.id} className={styles.item} onFocusCapture={() => { lastFocusRef.current = item.id }}>
-            <span className={`${styles.mark} ${item.done ? styles.markDone : ''}`} aria-hidden="true">
-              {item.done ? <UIcon name="check" size={12} /> : null}
-            </span>
-            {item.done ? (
-              <span className={styles.doneLabel}>
-                {item.label}
-                <span className="sr-only"> {CHECKLIST_COPY.doneLabel}</span>
-              </span>
-            ) : action(item)}
-            {/* Final fix (A4): the sample step is shown, never counted (S5 B3), so it says so beside the count. */}
-            {item.optional && !item.done ? <span className={styles.optional}>{CHECKLIST_COPY.optional}</span> : null}
-          </li>
-        ))}
-      </ol>
+        <ol className={styles.list}>
+          {items.map((item) => (
+            <li key={item.id} className={item.done ? undefined : p.row} onFocusCapture={() => { lastFocusRef.current = item.id }}>
+              {step(item)}
+            </li>
+          ))}
+        </ol>
       </div>
+      {typeof onImport === 'function' && (
+        <p className={styles.import}>
+          {CHECKLIST_COPY.importLead}{' '}
+          <button type="button" className={p.link} onClick={onImport} aria-haspopup="dialog">{CHECKLIST_COPY.import}</button>
+        </p>
+      )}
     </section>
   )
 }

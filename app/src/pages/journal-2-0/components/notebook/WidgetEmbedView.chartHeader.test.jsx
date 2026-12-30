@@ -1,10 +1,10 @@
 // Audit 2026-11-05, spec S3: a chart widget that is safe and adjustable. The chart's header carries
-// a ticker button (the Charts page's SymbolSearch) and a Live / Snapshot segment; a key typed over
-// the selected chart opens the ticker search with that key instead of replacing the chart (the
-// editor half is railed in lib/widgetEmbedTypeToSearch.test.jsx).
+// a ticker button (the Charts page's SymbolSearch) and its timeframe; whether it follows the market is a tick in
+// the card's "…"; a key typed over the selected chart opens the ticker search with that key instead of
+// replacing the chart (the editor half is railed in lib/widgetEmbedTypeToSearch.test.jsx).
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { forwardRef, useImperativeHandle } from 'react'
-import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
 
 vi.mock('@tiptap/react', async (orig) => ({ ...(await orig()), NodeViewWrapper: forwardRef((props, ref) => <div ref={ref} {...props} />) }))
@@ -36,11 +36,13 @@ vi.mock('../../../../components/chart/SymbolSearch', () => ({
   }),
 }))
 
-import WidgetEmbedView from './WidgetEmbedView'
+import WidgetEmbedView, { chartTfWord } from './WidgetEmbedView'
 import { buildWidgetEmbedAttrs } from '../../lib/widgetEmbedCore'
 import { CHART_EMBED_TYPE_EVENT } from '../../lib/widgetEmbedNode'
+import { choices, choose, chosen, menuRow, pressRow } from '../../lib/testing/card.testkit'
 
 const nowSec = Math.floor(Date.now() / 1000)
+const SAVED = { fallback: { url: '/x.png', w: 600, h: 300 } }     // its picture is stored
 const chartAttrs = (extra = {}) => ({ ...buildWidgetEmbedAttrs('chart', { symbol: 'NVDA', tf: 'D', to: nowSec }), ...extra })
 const editor = () => ({ isEditable: true, storage: { uctJournalWidgets: { noteId: 'n' } }, on() {}, off() {}, state: { doc: { descendants() {} } } })
 
@@ -69,7 +71,8 @@ describe('S3: the chart header', () => {
   it('on a computer the chart\'s own header changes the ticker and timeframe; the toolbar repeats neither', async () => {
     const { updateAttributes } = await mount()
     expect(screen.queryByRole('button', { name: /Chart ticker/ })).toBeNull()
-    expect(screen.queryByRole('combobox', { name: 'Embed timeframe' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Timeframe: / })).toBeNull()
+    expect(chart.props.ownHead).toBe(false)
     act(() => chart.props.onSymbolChange('AMD'))
     expect(updateAttributes.mock.calls[0][0]).toMatchObject({ params: { symbol: 'AMD', tf: 'D' }, fallback: null })
     act(() => chart.props.onTfChange('W'))
@@ -86,9 +89,23 @@ describe('S3: the chart header', () => {
   it('the timeframes a note takes are exactly the chart\'s native ones (a list of its own, for the first-open budget)', async () => {
     const { NATIVE_TFS } = await vi.importActual('../../../../components/chart/timeframes')
     touch.on = true
-    await mount()
-    const list = screen.getByRole('combobox', { name: 'Embed timeframe' })
-    expect([...list.options].map((o) => o.value).sort()).toEqual([...NATIVE_TFS].sort())
+    const { updateAttributes } = await mount(chartAttrs(SAVED))
+    expect(chosen('Timeframe')).toBe('1D')
+    expect(choices('Timeframe')).toEqual(['1m', '5m', '15m', '30m', '1h', '1D', '1W', '1M'])
+    expect(choices('Timeframe').sort()).toEqual([...NATIVE_TFS].map(chartTfWord).sort())
+    choose('Timeframe', '1W')
+    expect(updateAttributes.mock.calls[0][0]).toMatchObject({ params: { symbol: 'NVDA', tf: 'W' }, fallback: null })
+  })
+
+  it('on the touch tier the row above the plot is the chart\'s only header, except while its picture is taken', async () => {
+    touch.on = true
+    await mount(chartAttrs(SAVED))
+    expect(chart.props.ownHead).toBe(true)
+    cleanup()
+    // The picture is what a reader without the chart sees, so it is taken with the chart's own header on it.
+    await mount(chartAttrs())
+    expect(chart.props.ownHead).toBe(false)
+    expect(screen.queryByRole('button', { name: /Chart ticker/ })).toBeNull()
   })
 
   it('a frozen chart\'s header offers no switch', async () => {
@@ -105,7 +122,7 @@ describe('S3: the chart header', () => {
 
   it('on the touch tier the toolbar has a ticker button that changes the ticker, clearing the old archive', async () => {
     touch.on = true
-    const { updateAttributes } = await mount()
+    const { updateAttributes } = await mount(chartAttrs(SAVED))
     fireEvent.click(await screen.findByRole('button', { name: 'Chart ticker, NVDA. Change it' }))
     expect(updateAttributes).toHaveBeenCalledTimes(1)
     const patch = updateAttributes.mock.calls[0][0]
@@ -121,12 +138,18 @@ describe('S3: the chart header', () => {
     expect(screen.getByText('This chart has drawings on NVDA. Insert a new chart for AMD.')).toBeInTheDocument()
   })
 
-  it('Live / Snapshot sits in the header and uses the same setter as before', async () => {
-    const { updateAttributes } = await mount()
-    const group = screen.getByRole('group', { name: 'Live or snapshot' })
-    expect(within(group).getByRole('button', { name: 'Snapshot' })).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.click(within(group).getByRole('button', { name: 'Live' }))
+  it('"Live prices" is a tick in the card\'s menu, with the same setter as before; the header says the day it stops at', async () => {
+    const { updateAttributes, root } = await mount()
+    expect(root.querySelector('[data-card-stamp]').textContent).toMatch(/^as of [A-Z][a-z]{2} \d{1,2}, \d{4}$/)
+    expect(menuRow('Live prices')).toHaveAttribute('aria-checked', 'false')
+    pressRow('Live prices')
     expect(updateAttributes).toHaveBeenCalledWith({ mode: 'live' })
+    cleanup()
+    const live = await mount(chartAttrs({ mode: 'live' }))
+    expect(live.root.querySelector('[data-card-stamp]').textContent).toBe('Live')
+    expect(menuRow('Live prices')).toHaveAttribute('aria-checked', 'true')
+    pressRow('Live prices')
+    expect(live.updateAttributes).toHaveBeenCalledWith({ mode: 'snapshot' })
   })
 
   it('a key typed over the selected chart opens the ticker search with that key', async () => {
@@ -137,7 +160,7 @@ describe('S3: the chart header', () => {
 
   it('...and on the touch tier it opens the toolbar\'s search', async () => {
     touch.on = true
-    const { root } = await mount()
+    const { root } = await mount(chartAttrs(SAVED))
     await screen.findByRole('button', { name: /Chart ticker/ })
     act(() => { root.dispatchEvent(new CustomEvent(CHART_EMBED_TYPE_EVENT, { bubbles: true, detail: { text: 'A' } })) })
     await waitFor(() => expect(opened.with).toEqual(['A']))

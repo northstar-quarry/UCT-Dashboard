@@ -8,10 +8,8 @@
  *
  * ⚰️ IT WAS THE ONE DOOR LEFT WITH ONLY STRUCTURAL COVERAGE. The settle-site
  * gauntlet reported it RED on the enumeration rail alone, and the reason given
- * was that the flow "ends in `window.location.href`, which jsdom cannot drive".
- * That was a reason to design the rail carefully, not a reason to skip it: the
- * navigation happens AFTER the settle, so the settle is observable and the
- * assignment is merely noisy.
+ * was that the flow ended in a full page load, which jsdom cannot drive. (It is
+ * a step inside the app since 2026-12-28; the settle still comes before it.)
  *
  * ⭐ DRIVEN THROUGH THE EVENT, NOT THROUGH A HANDLER. The provider's entry point
  * is a `uct:chart-contextmenu` CustomEvent that every chart surface dispatches;
@@ -20,6 +18,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import { mutate } from 'swr'
 import * as settleModule from './lib/offline/settleNoteWrite'
 
 const T2 = '2026-09-12T14:00:00.000000+00:00'
@@ -37,6 +37,7 @@ vi.mock('../../hooks/useTagColors', () => ({ default: () => ({ tagColors: [] }) 
 vi.mock('swr', () => ({
   default: () => ({ data: [], mutate: vi.fn() }),
   useSWRConfig: () => ({ mutate: vi.fn() }),
+  mutate: vi.fn(),
 }))
 // The modal is a different surface with its own rails; it must not render here.
 vi.mock('./components/AddPositionModal', () => ({ default: () => null }))
@@ -50,9 +51,11 @@ beforeEach(() => {
 })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
+const Where = () => { const at = useLocation(); return <output data-testid="where">{at.pathname + at.search}</output> }
+
 /** The member's own path: right-click a chart, then pick Save to Notebook. */
 async function saveToNotebookFromAChart({ withScreenshot = true } = {}) {
-  render(<GlobalAddPositionProvider />)
+  render(<MemoryRouter initialEntries={['/charts']}><GlobalAddPositionProvider /><Where /></MemoryRouter>)
   await act(async () => {
     window.dispatchEvent(new CustomEvent('uct:chart-contextmenu', {
       detail: {
@@ -89,6 +92,9 @@ describe('⛔⛔ the chart → Notebook flow lands its hero revision', () => {
     await waitFor(() => expect(calls.some((c) => c === 'POST /api/j2/notes/n-chart/hero')).toBe(true))
     await waitFor(() => expect(spy, '⛔ the chart→Notebook hero door did not land its revision').toHaveBeenCalled())
     expect(spy.mock.calls[0][0]).toBe('n-chart')
+    // The note opens inside the app, and every list of notes hears of it.
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/journal/notebook?note=n-chart'))
+    expect(mutate).toHaveBeenCalled()
   })
 
   it('⛔ CONTROL — a REFUSED hero upload lands nothing, and the note still exists', async () => {

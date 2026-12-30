@@ -92,7 +92,8 @@ export function registerHelpHost() {
 }
 export const helpHostMounted = () => helpHosts > 0
 
-/** `open()` shows the page's keyboard-shortcut sheet: returns the release. */
+/** `open()` shows the page's keyboard-shortcut sheet, `open('chart')` with the keys of the page's chart in front (the Journal's has
+ *  both): returns the release. */
 export function registerShortcutsHost(open) {
   shortcutsHost = open
   emitHosts()

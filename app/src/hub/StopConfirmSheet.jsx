@@ -157,16 +157,18 @@ export default function StopConfirmSheet({
         <p role="alert" data-testid="hub-stop-refusal" className={styles.confirmBody}>{refusal}</p>
       )}
 
-      <button
-        type="button"
-        data-testid="hub-stop-primary"
-        className={styles.confirmPrimary}
-        disabled={blocked}
-        onClick={confirm}
-      >
-        {primaryLabel}
-      </button>
-      <button type="button" data-testid="hub-stop-cancel" onClick={onClose}>Cancel</button>
+      <div className={styles.confirmFoot}>
+        <button type="button" data-testid="hub-stop-cancel" className={styles.confirmCancel} onClick={onClose}>Cancel</button>
+        <button
+          type="button"
+          data-testid="hub-stop-primary"
+          className={styles.confirmPrimary}
+          disabled={blocked}
+          onClick={confirm}
+        >
+          {primaryLabel}
+        </button>
+      </div>
     </Sheet>
   )
 }

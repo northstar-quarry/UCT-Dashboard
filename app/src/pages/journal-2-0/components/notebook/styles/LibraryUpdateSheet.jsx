@@ -10,7 +10,6 @@
 //    it. A copy changed in another tab since then, or a newer listed version, is a 409 that writes nothing, and
 //    "Look again" re-reads the copy and the plan together and captures both afresh.
 import { useEffect, useId, useRef, useState } from 'react'
-import Sheet from '../../../../../components/mobile/Sheet'
 import { blockLabel } from '../../../lib/journalBlocks'
 import { applyStyleUpdate, getUpdatePlan } from '../../../lib/styleLibrary'
 import useJournalStyles from '../../../hooks/useJournalStyles'
@@ -18,7 +17,8 @@ import { DocBody } from '../TemplatePreview'
 import { outlineWithBlockNames } from '../../../lib/templateSlots'
 import { libraryError } from './styleErrors'
 import { usableBaseline } from '../../../lib/offline/baseline'
-import styles from './StylesManager.module.css'
+import Window from '../library/Window'
+import p from '../library/parts.module.css'
 
 export const TAKE_OUTLINE_LABEL = "Use the author's new outline"
 export const OUTLINE_STAYS = 'Your outline stays unless you tick this.'
@@ -35,12 +35,15 @@ export const COPY_UNREADABLE_SENTENCE = "Couldn't read your copy of this templat
 const PLAN_FAILED = "Couldn't check what this update would change. Nothing was changed."
 const APPLY_FAILED = "Couldn't update your copy. Nothing was changed."
 
-/** "Adds blocks: Your rules, Chart" (or "none"), in the block catalog's own words. */
-export const addsBlocksLine = (ids) => `Adds blocks: ${(ids || []).map(blockLabel).join(', ') || 'none'}`
+/** "Adds blocks: Your rules, Chart", in the block catalog's own words. */
+export const addsBlocksLine = (ids) => `Adds blocks: ${(ids || []).map(blockLabel).join(', ')}`
+/** "Fills in 2 more properties". */
+export const fillsInLine = (n) => `Fills in ${n} more ${n === 1 ? 'property' : 'properties'}`
+export const CHANGED_SENTENCE = 'Its author has changed this template since you added it.'
 
 /**
  * @param styleId   the member's adopted copy (a j2_journal_styles id)
- * @param onClose   "Not now", Escape, or the Sheet's own close
+ * @param onClose   "Not now", Escape, or the window's own close
  * @param onApplied `(style) => void` with the updated copy, after the server wrote it
  */
 export default function LibraryUpdateSheet({ styleId, onClose, onApplied }) {
@@ -113,46 +116,51 @@ export default function LibraryUpdateSheet({ styleId, onClose, onApplied }) {
   // M-6: Update is unavailable without the copy; say why rather than leave a dead button.
   const copyProblem = plan && !copy ? (data ? NO_COPY_SENTENCE : listError ? COPY_UNREADABLE_SENTENCE : null) : null
   return (
-    <Sheet open onClose={onClose} title={`Update ${name}`} labelledByTitle variant="auto" maxWidth={640}
-      footer={(
-        <div className={styles.actions}>
-          <button type="button" className={styles.btn} onClick={onClose}>{state.phase === 'none' ? 'Close' : 'Not now'}</button>
-          {stale && <button type="button" className={styles.btn} onClick={lookAgain}>Look again</button>}
+    <Window open onClose={onClose} title={`Update “${name}”`} maxWidth={560}
+      footer={state.phase !== 'none' && (
+        <>
+          {notice && <p className={p.error} role="alert">{notice}</p>}
+          <button type="button" className={p.btn} onClick={onClose}>Not now</button>
+          {stale && <button type="button" className={`${p.btn} ${p.main}`} onClick={lookAgain}>Look again</button>}
+          {state.phase === 'error' && <button type="button" className={`${p.btn} ${p.main}`} onClick={lookAgain}>Try again</button>}
           {plan && !stale && (
-            <button type="button" className={styles.btn} onClick={update} disabled={busy || !copy || !base || offline}>
+            <button type="button" className={`${p.btn} ${p.main}`} onClick={update} disabled={busy || !copy || !base || offline}>
               {busy ? 'Updating…' : 'Update my copy'}
             </button>
           )}
-        </div>
+        </>
       )}>
-      <div className={styles.editor}>
-        {state.phase === 'loading' && <p className={styles.hint} role="status">Checking what the author changed…</p>}
-        {state.phase === 'none' && <p className={styles.hint} role="status">{UP_TO_DATE_SENTENCE}</p>}
-        {state.phase === 'error' && <p className={styles.error} role="alert">{state.message}</p>}
+      <div className={p.stack}>
+        {state.phase === 'loading' && <p className={p.note} role="status">Checking what the author changed…</p>}
+        {state.phase === 'none' && <p className={p.note} role="status">{UP_TO_DATE_SENTENCE}</p>}
+        {state.phase === 'error' && <p className={p.error} role="alert">{state.message}</p>}
         {plan && (
           <>
-            <p className={styles.hint}>{`The author's version ${plan.toVersion}. Your copy is from version ${plan.fromVersion}.`}</p>
-            <p>{addsBlocksLine(plan.addBlocks)}</p>
-            <p>{`Adds property defaults: ${(plan.addProperties || []).length}`}</p>
+            <p className={p.note}>{CHANGED_SENTENCE}</p>
+            {(plan.addBlocks?.length > 0 || plan.addProperties?.length > 0) && (
+              <div className={p.facts}>
+                {plan.addBlocks?.length > 0 && <p className={p.factsLead}>{addsBlocksLine(plan.addBlocks)}</p>}
+                {plan.addProperties?.length > 0 && <p className={p.factsLead}>{fillsInLine(plan.addProperties.length)}</p>}
+              </div>
+            )}
             {plan.outlineChanged && (
-              <section className={styles.fieldset} aria-labelledby={`${uid}-outline`}>
-                <label className={styles.radio} id={`${uid}-outline`}>
+              <section className={p.stack} aria-labelledby={`${uid}-outline`}>
+                <label className={p.tick} id={`${uid}-outline`}>
                   <input type="checkbox" checked={takeOutline} onChange={(e) => setTakeOutline(e.target.checked)} />
                   {TAKE_OUTLINE_LABEL}
                 </label>
-                <p className={styles.hint}>{OUTLINE_STAYS}</p>
-                <div className={styles.preview} aria-label="The author's new outline" role="region">
+                <p className={p.note}>{OUTLINE_STAYS}</p>
+                <div aria-label="The author's new outline" role="region">
                   <DocBody body={outlineWithBlockNames(plan.newOutline, null)} />
                 </div>
               </section>
             )}
-            <p className={styles.hint}>{NOTHING_REMOVED}</p>
-            {copyProblem && <p className={styles.error} role="alert">{copyProblem}</p>}
-            {offline && <p className={styles.notice}>You are offline. Updating a template needs a connection.</p>}
+            <p className={p.note}>{NOTHING_REMOVED}</p>
+            {copyProblem && <p className={p.error} role="alert">{copyProblem}</p>}
+            {offline && <p className={p.note}>You are offline. Updating a template needs a connection.</p>}
           </>
         )}
-        {notice && <p className={styles.error} role="alert">{notice}</p>}
       </div>
-    </Sheet>
+    </Window>
   )
 }

@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A program's scan results are found where they are filed. The sweep files a JavaScript indicator's hits under a hash of its stored document (`scan_script.handle`), which the browser cannot derive, so a scannable program's list row says it (`scan_handle`, `routers/user_definitions.py::_stamped`) and the My Scans panel, \"Use as filter\" and the overnight bell ask with it (`ScanResults` `handle`, `scanSession.js::scanKeyOf`). Before it they asked with `compute.fn` and `ast_hash`, keys nothing is filed under. The handle also covers the saved indicators a program copies.",
+  "mutants": [
+    {
+      "id": "PSH-1",
+      "mutant": "the list does not say a program's handle",
+      "file": "api/routers/user_definitions.py",
+      "from": "        if handle:\n            out[\"scan_handle\"] = handle\n",
+      "to": "",
+      "rail": "tests/test_program_scan_handle.py",
+      "expectRed": "a_scannable_programs_row_says_where"
+    },
+    {
+      "id": "PSH-2",
+      "mutant": "the list says the row's ast_hash as its handle",
+      "file": "api/routers/user_definitions.py",
+      "from": "handle = scan_script.results_handle(row.get(\"definition\"))",
+      "to": "handle = row.get(\"ast_hash\")",
+      "rail": "tests/test_program_scan_handle.py",
+      "expectRed": "a_scannable_programs_row_says_where"
+    },
+    {
+      "id": "PSH-3",
+      "mutant": "a program a scan refuses is stamped too",
+      "file": "api/routers/user_definitions.py",
+      "from": "    if scannable:\n        from api.services.screener import scan_script",
+      "to": "    if True:\n        from api.services.screener import scan_script",
+      "rail": "tests/test_program_scan_handle.py",
+      "expectRed": "CONTROL_a_formulas_row_and_an_unscannable"
+    },
+    {
+      "id": "PSH-4",
+      "mutant": "the copies a program uses are not part of its scan handle",
+      "file": "api/services/screener/scan_script.py",
+      "from": "    if pins:\n        body[\"uses\"] = pins\n",
+      "to": "",
+      "rail": "tests/test_program_scan_handle.py",
+      "expectRed": "two_programs_with_one_text"
+    },
+    {
+      "id": "PSH-5",
+      "mutant": "a program that uses none hashes an empty list too, moving every handle",
+      "file": "api/services/screener/scan_script.py",
+      "from": "    if pins:\n        body[\"uses\"] = pins\n",
+      "to": "    if True:\n        body[\"uses\"] = pins\n",
+      "rail": "tests/test_program_scan_handle.py",
+      "expectRed": "filed_where_it_always_was"
+    },
+    {
+      "id": "PSH-6",
+      "mutant": "a program with two outputs is given its first output's handle",
+      "file": "api/services/screener/scan_script.py",
+      "from": "    return handle(definition, plots[0]) if len(plots) == 1 else None",
+      "to": "    return handle(definition, plots[0]) if plots else None",
+      "rail": "tests/test_program_scan_handle.py",
+      "expectRed": "CONTROL_no_handle_for_a_formula"
+    },
+    {
+      "id": "PSH-7",
+      "mutant": "the panel ignores the handle it is handed",
+      "file": "app/src/components/screener/ScanResults.jsx",
+      "from": "  const defHash = handle || (definition && definition.compute && definition.compute.fn",
+      "to": "  const defHash = (definition && definition.compute && definition.compute.fn",
+      "rail": "cd app && npx vitest run src/components/screener/ScanResults.handle.test.jsx --maxWorkers=2",
+      "expectRed": "the request names the handle"
+    },
+    {
+      "id": "PSH-8",
+      "mutant": "the menu does not hand the panel a program's handle",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "{...(row.scan_handle ? { handle: row.scan_handle } : null)}",
+      "to": "{...null}",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.test.jsx --maxWorkers=2",
+      "expectRed": "is handed that handle"
+    },
+    {
+      "id": "PSH-9",
+      "mutant": "a program is used as a filter by its ast_hash",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "onClick={() => onUseScan(scanKeyOf(row), name)}>",
+      "to": "onClick={() => onUseScan(row.ast_hash, name)}>",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.test.jsx --maxWorkers=2",
+      "expectRed": "used as a filter by the handle"
+    },
+    {
+      "id": "PSH-10",
+      "mutant": "the bell subscribes a program on its ast_hash",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": ": await alerts.subscribe(scanKeyOf(row), row.def_id, name)",
+      "to": ": await alerts.subscribe(row.ast_hash, row.def_id, name)",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.screenAlerts.test.jsx --maxWorkers=2",
+      "expectRed": "PROGRAM subscribes on the handle"
+    },
+    {
+      "id": "PSH-11",
+      "mutant": "the bell shows pressed by the ast_hash",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "aria-pressed={alerts.subscribedHashes.has(String(scanKeyOf(row)))}",
+      "to": "aria-pressed={alerts.subscribedHashes.has(String(row.ast_hash))}",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.screenAlerts.test.jsx --maxWorkers=2",
+      "expectRed": "PROGRAM subscribes on the handle"
+    },
+    {
+      "id": "PSH-12",
+      "mutant": "the row's key is its ast_hash whatever the server says",
+      "file": "app/src/components/screener/scanSession.js",
+      "from": "(row && row.scan_handle) || (row && row.ast_hash)",
+      "to": "(row && row.ast_hash)",
+      "rail": "cd app && npx vitest run src/components/screener/ScanResults.handle.test.jsx --maxWorkers=2",
+      "expectRed": "is the server's handle"
+    }
+  ]
+}

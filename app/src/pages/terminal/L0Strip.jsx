@@ -15,12 +15,16 @@
 //     MarketBreadth already displays. SWR dedupes the key, so mounting this
 //     strip alongside MarketBreadth (or alone) never double-fetches.
 //   * the alert-inbox affordance is the existing `<AlertBell/>` component,
-//     rendered as-is (it owns its own feed, auth-gating and dropdown).
+//     rendered as-is (it owns its own feed, auth-gating and dropdown), and ONLY
+//     above 1024px: on a phone and a tablet the app's top bar already carries
+//     the bell (components/MobileNav.jsx), and two bells one row apart read as
+//     two different inboxes (phone UX audit 2026-12-27, #7).
 //   * the active-channel chip renders `activeChannelOf(layout)`, already
 //     computed by TerminalShell and passed in as a prop.
 import { useEffect, useState } from 'react'
 import useMarketOpen from '../../hooks/useMarketOpen'
 import useMobileSWR from '../../hooks/useMobileSWR'
+import { useIsTouch } from '../../hooks/useBreakpoint'
 import jsonFetcher from '../../utils/jsonFetcher'
 import { sessionModel } from '../../components/dashboard/sessionModel'
 import { serverFaceNow } from '../../lib/serverClock'   // (the market's time, not the PC's)
@@ -59,6 +63,10 @@ export const SHORT_SESSION_LABEL = { 'MARKET OPEN': 'OPEN', 'PRE-MARKET': 'PRE',
 export default function L0Strip({ layout, isPhone }) {
   const session = useMarketOpen()
   const now = useEtNow()
+  // 1024px and under the app's top bar is on screen and it has the notifications bell (MobileNav.jsx; its
+  // stylesheet hides the bar from 1025px up). Wider than that there is no top bar and the side rail has no bell
+  // (NavBar.jsx), so this strip's bell is the Terminal's only one and stays.
+  const topBarHasBell = useIsTouch()
   const { label, tone } = sessionModel(session)
 
   // Same key + fetcher MarketBreadth.jsx uses for `/api/breadth` — SWR's
@@ -135,9 +143,11 @@ export default function L0Strip({ layout, isPhone }) {
         <span className={styles.chipValue}>{activeChannel}</span>
       </div>
 
-      <div className={styles.bellWrap} data-testid="l0-alert-bell">
-        <AlertBell />
-      </div>
+      {!topBarHasBell && (
+        <div className={styles.bellWrap} data-testid="l0-alert-bell">
+          <AlertBell />
+        </div>
+      )}
     </div>
   )
 }

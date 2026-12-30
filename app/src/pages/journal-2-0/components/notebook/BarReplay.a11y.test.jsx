@@ -4,7 +4,7 @@
 // controls carry icons from UIcon (never glyph characters a screen reader spells out),
 // and playback does not start on its own under reduced motion.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, act, waitFor } from '@testing-library/react'
+import { render, screen, act, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -146,19 +146,16 @@ describe('BarReplay controls (I-4, M-9)', () => {
     }
   })
 
-  it('the selected speed is pressed and carries a check mark, not only a colour', async () => {
+  it('the speed is one menu that says which one is on; in the list the one in use is selected and ticked, not only coloured', async () => {
     const user = userEvent.setup()
     await openReplay(user)
-    const two = screen.getByRole('button', { name: 'Speed 2×' })
-    expect(two).toHaveAttribute('aria-pressed', 'true')
-    expect(two.querySelector('svg')).not.toBeNull()
-    const four = screen.getByRole('button', { name: 'Speed 4×' })
-    expect(four).toHaveAttribute('aria-pressed', 'false')
-    expect(four.querySelector('svg')).toBeNull()
-    await user.click(four)
-    expect(four).toHaveAttribute('aria-pressed', 'true')
-    expect(four.querySelector('svg')).not.toBeNull()
-    expect(two.querySelector('svg')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Speed: 2×' }))
+    const list = screen.getByRole('listbox', { name: 'Speed' })
+    expect(within(list).getAllByRole('option').map((o) => o.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false'])
+    expect(within(list).getByRole('option', { name: /2×/ })).toHaveTextContent('✓')
+    await user.click(within(list).getByRole('option', { name: /4×/ }))
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Speed: 4×' })).toBeInTheDocument()
   })
 
   it('does not start playing on its own under reduced motion', async () => {

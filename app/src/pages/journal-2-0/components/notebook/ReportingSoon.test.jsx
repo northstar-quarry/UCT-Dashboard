@@ -12,7 +12,7 @@
 // GET /api/j2/earnings-prep/soon and POST /api/j2/earnings-prep/{symbol}/draft). The note-create
 // and research-summary routes are older than this wave and keep small stand-ins.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 
 vi.mock('../../lib/offline/settleNoteWrite', () => ({ settleNoteWrite: vi.fn(async () => {}) }))
 
@@ -76,9 +76,13 @@ describe('ReportingSoon', () => {
     expect(screen.getByText('Wed, Oct 7, after the close')).toBeTruthy()
     expect(screen.getByText('Today, before the open')).toBeTruthy()
     expect(screen.getByText('Mon, Oct 12, time not announced yet')).toBeTruthy()
-    expect(screen.getAllByText('Open position')).toHaveLength(1)
-    expect(screen.getAllByText('Watchlist')).toHaveLength(2)
-    expect(screen.getAllByText('Flagged')).toHaveLength(1)
+    // Where each name comes from, in one quiet line under its day.
+    const from = [...document.querySelectorAll('[data-tour="reporting-soon-sources"]')].map((e) => e.textContent)
+    expect(from).toHaveLength(SOON.items.length)
+    const said = from.join(', ').split(', ')
+    expect(said.filter((w) => w === 'Open position')).toHaveLength(1)
+    expect(said.filter((w) => w === 'Watchlist')).toHaveLength(2)
+    expect(said.filter((w) => w === 'Flagged')).toHaveLength(1)
     // rendering read the list and nothing else
     expect(calls).toEqual(['GET /api/j2/earnings-prep/soon'])
 
@@ -106,7 +110,8 @@ describe('ReportingSoon', () => {
     latchNotebookFlags({ notebook_earnings_prep_enabled: true })
     stub([[/\/api\/j2\/earnings-prep\/soon$/, { ...SOON, items: [], partial: false }]])
     render(<Providers><ReportingSoon onOpenNote={() => {}} /></Providers>)
-    expect(await screen.findByText(/None of your watchlist, flagged or open-position names report in the next 7 days\./)).toBeInTheDocument()
+    expect(await screen.findByText(/^None of them report in the next 7 days\./)).toBeInTheDocument()
+    expect(screen.getByText('Your watchlist, flagged and open-position names, next 7 days.')).toBeInTheDocument()
     expect(screen.queryByText(/Couldn't check report dates/)).toBeNull()
   })
 
@@ -216,8 +221,11 @@ describe('ReportingSoon', () => {
     ])
     render(<Providers><ReportingSoon onOpenNote={() => {}} /></Providers>)
     fireEvent.click(await screen.findByRole('button', { name: 'Create prep note for EPNV' }))
-    expect((await screen.findByRole('alert')).textContent).toBe(sentence)
+    const said = await screen.findByRole('alert')
+    expect(within(said).getByText(sentence)).toBeTruthy()
     expect(calls).not.toContain('POST /api/j2/notes')
+    fireEvent.click(within(said).getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('a failed read is said, never shown as a quiet week', async () => {
@@ -233,7 +241,7 @@ describe('ReportingSoon', () => {
     latchNotebookFlags({ notebook_earnings_prep_enabled: true })
     stub([[/\/api\/j2\/earnings-prep\/soon$/, { ...contractBody('earnings-prep.soon.empty'), watched: 2 }]])
     render(<Providers><ReportingSoon onOpenNote={() => {}} /></Providers>)
-    expect(await screen.findByText(/None of your watchlist, flagged or open-position names report in the next 7 days/)).toBeTruthy()
+    expect(await screen.findByText(/^None of them report in the next 7 days/)).toBeTruthy()
     expect(screen.queryByTestId('reporting-soon-ask')).toBeNull()
   })
 
@@ -246,14 +254,14 @@ describe('ReportingSoon', () => {
     expect(await screen.findByTestId('reporting-soon-ask')).toBeTruthy()
     expect(screen.getByText(REPORTING_ASK)).toBeTruthy()
     expect(screen.getAllByRole('button', { name: /^Add (NVDA|SPY|QQQ)$/ })).toHaveLength(3)
-    expect(screen.queryByText(/None of your watchlist/)).toBeNull()
+    expect(screen.queryByText(/None of them report/)).toBeNull()
   })
 
   it('an empty week still carries the earnings-prep walkthrough\'s first anchor (W14-Q2)', async () => {
     latchNotebookFlags({ notebook_earnings_prep_enabled: true })
     stub([[/\/api\/j2\/earnings-prep\/soon$/, { ...contractBody('earnings-prep.soon.empty'), watched: 2 }]])
     const { container } = render(<Providers><ReportingSoon onOpenNote={() => {}} /></Providers>)
-    await screen.findByText(/None of your watchlist/)
+    await screen.findByText(/^None of them report/)
     const anchors = container.querySelectorAll('[data-tour="reporting-soon-list"]')
     expect(anchors).toHaveLength(1)
     expect(anchors[0].tagName).toBe('SECTION')
@@ -274,7 +282,9 @@ describe('the research workspace door', () => {
     stub([[/summary$/, SUMMARY]])
     const { unmount } = render(<Providers><TickerResearchWorkspace symbol="EPNV" onOpenNote={() => {}} /></Providers>)
     await screen.findByText('EPNV Corp')
-    expect(screen.queryByRole('button', { name: /Earnings prep/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(screen.getByRole('menuitem', { name: 'New thesis' })).toBeTruthy()       // non-vacuity: the menu is open
+    expect(screen.queryByRole('menuitem', { name: 'Earnings prep' })).toBeNull()
     unmount()
 
     latchNotebookFlags({ notebook_earnings_prep_enabled: true })
@@ -285,7 +295,8 @@ describe('the research workspace door', () => {
     ])
     const onOpenNote = vi.fn()
     render(<Providers><TickerResearchWorkspace symbol="EPNV" onOpenNote={onOpenNote} /></Providers>)
-    fireEvent.click(await screen.findByRole('button', { name: /Earnings prep/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Earnings prep' }))
     await waitFor(() => expect(onOpenNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'note-ws' })))
     expect(calls.filter((c) => c.startsWith('POST'))).toEqual(['POST /api/j2/earnings-prep/EPNV/draft', 'POST /api/j2/notes'])
   })
@@ -315,11 +326,18 @@ describe('ReportingSoon: the "#prep" door lands on the first prep button (lane K
     expect(document.activeElement).toBe(document.body)
   })
 
-  it('a week with no names: focus goes to the box\'s heading, where the reason is read', async () => {
+  it('a quiet week: focus goes to the box\'s first line, where the reason is read', async () => {
+    stub([[/\/api\/j2\/earnings-prep\/soon$/, { ...contractBody('earnings-prep.soon.empty'), watched: 2 }]])
+    render(<Providers route="/journal/notebook#prep"><ReportingSoon onOpenNote={() => {}} /></Providers>)
+    const first = await screen.findByText('Your watchlist, flagged and open-position names, next 7 days.')
+    await waitFor(() => expect(document.activeElement).toBe(first))
+    expect(first.tabIndex).toBe(-1)
+  })
+
+  it('with no names at all focus goes to the field that asks for them', async () => {
     stub([[/\/api\/j2\/earnings-prep\/soon$/, contractBody('earnings-prep.soon.empty')]])
     render(<Providers route="/journal/notebook#prep"><ReportingSoon onOpenNote={() => {}} /></Providers>)
-    const heading = await screen.findByRole('heading', { name: 'Reporting soon' })
-    await waitFor(() => expect(document.activeElement).toBe(heading))
-    expect(heading.tabIndex).toBe(-1)
+    const field = await screen.findByLabelText('Ticker to add')
+    await waitFor(() => expect(document.activeElement).toBe(field))
   })
 })

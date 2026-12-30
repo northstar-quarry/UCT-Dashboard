@@ -17,6 +17,7 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two.symbol_normalize import normalize_symbol
+from api.services.placeholder_stop import is_placeholder_stop
 
 
 class PositionValidationError(ValueError):
@@ -333,6 +334,12 @@ def update_position(
             if not isinstance(value, expected):
                 raise PositionValidationError(f"{key} type invalid")
             updates[key] = value
+
+        # A broker's import has no stop, and is stored with its entry price as one. That is only read as "none" while the two are
+        # equal: with another entry the old one stood there as a stop the member never set. So it is stored as none (0) from here on.
+        if ("stopPrice" not in updates and {"side", "entryPrice"} & updates.keys()
+                and existing["stopPrice"] and is_placeholder_stop(existing["stopPrice"], existing["entryPrice"])):
+            updates["stopPrice"] = 0.0
 
         # Derive final values (merge patch onto existing for cross-field checks)
         merged = {**existing, **updates}

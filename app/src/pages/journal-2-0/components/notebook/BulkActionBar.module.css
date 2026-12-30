@@ -1,171 +1,132 @@
-/* Wave 5 bulk operations — the toolbar shown while notes are selected.
-   Sticky at the top of the notes pane so it stays reachable while the member
-   scrolls to pick more notes. Only existing tokens; no new custom properties. */
+/* The row shown while notes are selected. It stands under the list's own bar and stays there while the member scrolls
+   to pick more notes. */
 .bar {
   position: sticky;
-  top: 0;
-  z-index: 3;
+  top: 45px;
+  z-index: 4;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
-  margin: 0 0 14px;
-  padding: 8px 12px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-accent);
-  border-radius: 10px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
-}
-.selectionInfo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 4px 4px 4px 12px;
+  background: var(--set-raised);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 1px var(--set-edge);
 }
 .count {
-  font-size: 13px;
+  margin-right: 4px;
+  font-size: var(--text-md);
   font-weight: 700;
-  color: var(--text-bright);
+  color: var(--set-bright);
+  font-variant-numeric: tabular-nums;
 }
-/* 13Q-5: the jump-shortcut hint. The bar is `position: sticky` (above), so this
-   stays on screen next to the count while the member scrolls the list below
-   it -- a sighted keyboard user reads it without needing focus here first. */
-.shortcutHint {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.linkBtn {
-  background: none;
-  border: none;
-  padding: 4px 2px;
-  font: inherit;
-  font-size: 12px;
-  color: var(--ut-gold);
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.linkBtn:disabled { opacity: 0.5; cursor: default; }
 .actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
-.action {
+.slot { position: relative; display: inline-flex; }
+/* these menus hang from their button's left edge and grow to the right */
+.slot [role='menu'] { left: 0; right: auto; }
+.action,
+.icon,
+.soft {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 4px 10px;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-bright);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 7px;
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--set-text);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-md);
   cursor: pointer;
+  white-space: nowrap;
 }
-.action:hover:not(:disabled) { border-color: var(--border-accent); }
-.action:disabled { opacity: 0.5; cursor: default; }
-.danger { color: var(--error-ink); }
-.danger:hover:not(:disabled) { border-color: var(--color-danger); }
-.moveGroup {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.moveWrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-.moveWrap > svg {
-  position: absolute;
-  right: 9px;
-  pointer-events: none;
-}
-.moveSelect {
-  appearance: none;
-  min-height: 30px;
-  padding: 4px 28px 4px 10px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-bright);
-  background: var(--bg-surface);
-  border: 1px solid var(--field-edge);
-  border-radius: 7px;
-  cursor: pointer;
-  max-width: 220px;
-}
+.icon { width: 28px; padding: 0; color: var(--set-dim); }
+.soft { padding: 0 12px; background: var(--set-soft); font-weight: 600; }
+.action:hover:not(:disabled),
+.icon:hover:not(:disabled),
+.action[aria-expanded='true'],
+.icon[aria-expanded='true'] { color: var(--set-bright); background: var(--set-soft); }
+.soft:hover:not(:disabled) { color: var(--set-bright); background: var(--set-soft-hi); }
+.action:disabled,
+.icon:disabled,
+.soft:disabled { color: var(--set-faint); cursor: default; }
+.close { margin-left: auto; }
+.bar .danger { color: var(--set-bad); }
 .busy {
-  font-size: 12px;
-  color: var(--text-muted);
+  font-size: var(--text-base);
+  color: var(--set-faint);
 }
 .tagPanel {
   flex-basis: 100%;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
+  margin-top: 4px;
+  padding: 8px 8px 8px 0;
+  border-top: 1px solid var(--set-line);
 }
 .tagForm {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .removeRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 .removeLabel {
-  font-size: 12px;
-  color: var(--text-muted);
+  margin-right: 4px;
+  font-size: var(--text-base);
+  color: var(--set-faint);
 }
 .tagChip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 26px;
-  padding: 2px 8px;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px;
   font: inherit;
-  font-size: 12px;
-  color: var(--info);
-  background: rgba(147, 197, 253, 0.08);
-  border: 1px solid rgba(147, 197, 253, 0.25);
-  border-radius: 999px;
+  font-size: var(--text-base);
+  color: var(--set-text);
+  background: var(--set-soft);
+  border: none;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
-.tagChip:hover:not(:disabled) { border-color: var(--info); }
+.tagChip:hover:not(:disabled) { color: var(--set-bright); background: var(--set-soft-hi); }
+.tagChip:disabled { color: var(--set-faint); cursor: default; }
 .hint {
   margin: 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
+  font-size: var(--text-base);
+  color: var(--set-faint);
 }
 
 /* Touch tier (phone AND tablet): every control is a finger target. */
 @media (max-width: 1024px) {
+  .bar { top: 61px; }
   .action,
-  .moveSelect,
-  .tagChip,
-  .linkBtn {
+  .icon,
+  .soft,
+  .tagChip {
     min-height: var(--tap-min);
   }
-  .linkBtn { min-width: var(--tap-min); }
+  .icon { width: var(--tap-min); }
+}
+/* On a phone the count, "Select all" and × make the first line, the actions the second. */
+@media (max-width: 640px) {
+  .bar { top: 0; }      /* the list's own bar scrolls away here (tabs/NotebookTab.module.css) */
+  .close { order: 1; }
+  .actions { order: 2; flex-basis: 100%; margin-left: -8px; }
+  .tagPanel { order: 3; }
 }

@@ -663,16 +663,15 @@ export default function MobileIndicatorSheet({ open, onClose, cs, onWrite, onBro
             <span className={styles.rowRight}><UIcon name="chevronRight" size={14} gold={false} /></span>
           </button>
         )}
-        {/* ⭐ A1.2 — Undo / Redo for this chart's indicator changes (absent without a key). */}
-        {historyKey && (
-          <div className={styles.sectionLabel} style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <IndicatorHistoryButtons surfaceKey={historyKey} userId={historyUserId} cs={cs} write={onWrite} />
-          </div>
-        )}
         {/* ⭐ A1.4 — stored indicators this chart cannot show. */}
         <UnavailableIndicators variant="group" cs={cs} registry={engineRegistry} write={(next) => onWrite({ ...next, preset: 'custom' })}
           surfaceKey={historyKey || 'global'} userId={historyUserId} />
-        <div className={styles.sectionLabel}>Moving averages</div>
+        {/* ⭐ A1.2 — Undo / Redo for this chart's indicator changes (absent without a key), in the first heading's line: always
+            there, so nothing moves under a finger when there is something to undo. */}
+        <div className={`${styles.sectionLabel} ${styles.sectionLabelRow}`}>
+          <span>Moving averages</span>
+          <IndicatorHistoryButtons surfaceKey={historyKey} userId={historyUserId} cs={cs} write={onWrite} />
+        </div>
         {/* ⛔ INDEX FIRST, FILTER SECOND — `toggleMa(i)` / `patchMa(i, …)` address
             the slot in the STORED array, so `i` must stay the real index. A moving
             average the member removed keeps its slot (positional merge; see

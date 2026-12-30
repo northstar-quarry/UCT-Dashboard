@@ -6,79 +6,116 @@
   inset: 0;
   z-index: var(--z-modal);
 }
+/* The card is a small window of the Journal: its surface, its line, its shadow (../../window.module.css). */
 .card {
   position: fixed;
   right: 24px;
   bottom: 24px;
+  box-sizing: border-box;
   width: 360px;
   max-width: calc(100vw - 32px);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 18px 18px 14px;
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-modal);
-  color: var(--text-bright);
+  gap: var(--space-xs);
+  padding: var(--space-lg);
+  border: 1px solid var(--set-outline);
+  border-radius: var(--radius-xl);
+  background: var(--set-panel);
+  box-shadow: var(--set-shadow-window);
+  color: var(--set-text);
 }
 .progress {
   margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--set-faint);
 }
 .title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 600;
-  color: var(--text-bright);
+  line-height: 1.4;
+  color: var(--set-bright);
 }
 /* The heading takes focus on every step so a screen reader reads it; the ring is the
    solid gold one (the translucent --focus-ring is 1.72:1 on the light theme). */
 .title:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--ut-gold);
+  box-shadow: 0 0 0 2px var(--set-ring);
   border-radius: var(--radius-sm);
 }
 .body {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-bright);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--set-text);
 }
 .help {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .help a {
-  color: var(--ut-gold);
+  color: var(--set-text);
+  text-decoration-color: var(--set-faint);
+  text-underline-offset: 3px;
+}
+.help a:hover {
+  color: var(--set-bright);
 }
 .actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-top: 6px;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
 }
 .nav {
   display: inline-flex;
-  gap: 8px;
+  gap: var(--space-xs);
+}
+.nav :global(.btn) {
+  padding: 8px 12px;
+  font-size: var(--text-base);
+}
+.nav :global(.btn-secondary) {
+  border-color: transparent;
+  background: none;
+  color: var(--set-dim);
+}
+.nav :global(.btn-secondary:hover:not(:disabled)) {
+  background: var(--set-soft);
+  color: var(--set-bright);
+}
+.nav :global(.btn-primary) {
+  border-color: transparent;
+  background: var(--set-soft-top);
+  color: var(--set-bright);
+}
+.nav :global(.btn-primary:hover:not(:disabled)) {
+  background: var(--set-soft-top-hi);
+}
+/* There is no step before the first one. */
+.nav [data-first] {
+  visibility: hidden;
 }
 .skip {
-  padding: 6px 4px;
+  margin-left: -8px;
+  padding: 4px 8px;
   border: 0;
+  border-radius: var(--radius-md);
   background: none;
-  color: var(--text-muted);
+  color: var(--set-dim);
   font: inherit;
-  font-size: 12px;
-  text-decoration: underline;
+  font-size: var(--text-base);
   cursor: pointer;
+}
+.skip:hover {
+  background: var(--set-soft);
+  color: var(--set-bright);
 }
 .skip:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--ut-gold);
-  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 2px var(--set-ring);
 }
 
 /* The step's anchor: outlined where it stands, never moved or measured. */
@@ -87,10 +124,12 @@
   outline-offset: 3px;
   border-radius: var(--radius-sm);
 }
+/* The folders panel fills a box that clips what stands outside it: its line is drawn inside. */
+:global([data-tour='sidebar'][data-tour-active='true']) { outline-offset: -2px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .card {
-    animation: uctTourIn 160ms ease-out;
+    animation: uctTourIn var(--duration-base) var(--ease-out);
   }
 }
 @keyframes uctTourIn {
@@ -106,8 +145,9 @@
     bottom: 0;
     width: auto;
     max-width: none;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    padding-bottom: calc(var(--space-lg) + env(safe-area-inset-bottom));
   }
   .skip,
   .nav :global(.btn) {

@@ -56,7 +56,8 @@ describe('useBarSnapshotBars — status → frame (intraday)', () => {
   // reads it as UPDATING). The legacy source returns it too (always false), so the two hooks keep ONE binding list.
   const BINDINGS = [
     '_customBaseIntraday', '_hasOverride', '_histMutateRef', '_histPrependOn', '_historyPartial', '_historyStaging', '_historyUnavailable', '_idbBasisMismatch',
-    '_intradayLike', '_isCustomTf', '_lastTailStatusRef', '_loadOlder', '_resolveDailyTodaySeed',
+    // (2026-12-27) 29: `_olderNow`, a range press's older window (StockChart holdRangeForWindow); the legacy source's is null
+    '_intradayLike', '_isCustomTf', '_lastTailStatusRef', '_loadOlder', '_olderNow', '_resolveDailyTodaySeed',
     '_staleContext', '_symU', '_tailCatchupRef', '_tfSwitchHold', 'bars', 'compareData', 'dailyRepairTodayRef',
     'data', 'error', 'idbBarsRef', 'idbReadyForRef', 'isValidating', 'mutate', 'paintSymRef',
     // (2026-12-10) 28: `retry`, the member's Retry (network STALE_ASK_MS); the legacy source's is its `mutate`

@@ -1,52 +1,8 @@
-.wrap {
-  display: flex;
-  flex-direction: column;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 4px;
-  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
-}
-
-.row:last-child {
-  border-bottom: none;
-}
-
-.ident {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 84px;
-}
-
-.spark {
-  flex: 1;
-  display: flex;
-  justify-content: center;
-}
-
-.right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 5px;
-  min-width: 92px;
-}
-
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-@media (max-width: 640px) {
-  .spark {
-    display: none;
-  }
-}
+.wrap { display: flex; flex-direction: column; }
+.row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--set-line); }
+.two { display: flex; flex-direction: column; gap: 6px; }
+.right { align-items: flex-end; margin-left: auto; }
+/* A row of the table: as high as a real one, and in a narrow card only as many bars as there is room for. */
+.line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 30px 28px; box-sizing: border-box; height: 30px; padding: 10px 0; overflow: hidden; border-bottom: 1px solid var(--set-line); }
+:is(.row, .line):last-child { border-bottom: 0; }
+@media (max-width: 1024px) { .line { height: 44px; padding: 17px 0; } }
