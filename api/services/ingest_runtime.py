@@ -112,6 +112,25 @@ SEED_LAG_S = float(os.environ.get("INGEST_SEED_LAG_S", "1.0"))
 #: up to TAPE_RETRY_MAX times, before the slow seed backoff takes over.
 TAPE_RETRY_S = 0.5
 TAPE_RETRY_MAX = 10
+
+
+def first_candle_at_once() -> bool:
+    """⭐ (2026-12-30) A CHART'S FIRST LIVE CANDLE WAITS FOR NOTHING THAT IS HERE ALREADY. Kill switch (default on):
+    INGEST_FIRST_CANDLE_AT_ONCE_ENABLED=0 waits as before.
+
+    A member: "every time i switch to new chart on intraday timeframe there is a little lag in loading the current price and
+    correct current candle". Measured on the live site in the session: 16 names an open watchlist held (their trades had been
+    arriving for 12 s and more) had the running candle 1,075-1,115 ms after the connection stood on their FIRST chart, and
+    9-23 ms after it on the second. Two waits, both for something this process already had:
+      * SEED_LAG_S lets the vendor's tape take in the FIRST live trade before it is asked for what came before it. It was slept
+        in full however long ago that trade was. It runs from that trade now (`_await_trades_flowing`); a name whose trades
+        begin with its chart waits as before.
+      * SEED_HOLD_S (2026-11-17) withheld every forming bar until the first seed landed, because a bar could then be built from
+        the trades since the subscribe alone. Since 2026-11-23 the broadcaster derives no bucket that began before the trades
+        did (`_derive`, Coverage): what it hands out is whole, and is sent. One it cannot hold whole still waits for the seed."""
+    return (os.environ.get("INGEST_FIRST_CANDLE_AT_ONCE_ENABLED", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
+
+
 #: Seconds after boot before the first Massive connect (see DEPLOY HANDOFF).
 CONNECT_GRACE_S = float(os.environ.get("INGEST_CONNECT_GRACE_S", "45"))
 #: Ingest buffers hold a connect-time snapshot (~16 bars per 1m key) on top of the
@@ -428,7 +447,7 @@ class IngestRuntime:
             self.counters["snapshots"] += 1
         for sym, key in added:
             tf, sess = fp.KEY_SPEC[key]
-            held = sym in self._seed_hold and self._holding(sym)
+            held = self._withheld(sym)
             if resumed:
                 self._added_ref.pop((cid, sym, key), None)
             else:
@@ -526,7 +545,7 @@ class IngestRuntime:
             self.counters["bars_unrouted"] += 1
             return
         final = bool(bar.get("final"))
-        if not final and sym in self._seed_hold and self._holding(sym):
+        if not final and self._withheld(sym):
             self.counters["bars_held_for_seed"] += 1
             self._wm_void_key(sym, key, "dropped_held")     # a frame withheld: nothing may vouch for this key now
             return
@@ -762,6 +781,12 @@ class IngestRuntime:
             return False
         return True
 
+    def _withheld(self, sym: str) -> bool:
+        """Is a forming bar of `sym` kept back until its first seed lands? Never with `first_candle_at_once`: a hold stands only
+        while this process seeds, and then every bar the broadcaster derives is whole. (The watermark still asks `_holding`: it
+        vouches for a key only once its first seed is through, as before.)"""
+        return sym in self._seed_hold and self._holding(sym) and not first_candle_at_once()
+
     def _now(self) -> float:
         return self.server._mono() if self.server is not None else time.monotonic()
 
@@ -788,8 +813,11 @@ class IngestRuntime:
         """Coverage: fetch the seed only once T is really flowing (its first trade arrived),
         plus SEED_LAG_S for the vendor's aggregates to catch up, so REST and T overlap and no
         trade falls between them. A name with no trade within SEED_WAIT_T_S is fetched anyway:
-        T was requested long before, so it is flowing; there was just nothing to send."""
-        if not self.bc.trades_flowing(sym):
+        T was requested long before, so it is flowing; there was just nothing to send.
+        (2026-12-30) Trades that were flowing before this seed was asked for: SEED_LAG_S runs from the first of
+        them (`first_candle_at_once`)."""
+        flowing = self.bc.trades_flowing(sym)
+        if not flowing:
             ev = self._flow_events.setdefault(sym, asyncio.Event())
             try:
                 await asyncio.wait_for(ev.wait(), SEED_WAIT_T_S)
@@ -800,8 +828,12 @@ class IngestRuntime:
         wait = SEED_LAG_S
         gap = self.bc.gap_window(sym)
         if gap is not None:
+            now_ms = self.bc._clock_ms()
+            if flowing and first_candle_at_once():
+                # (never longer than before: a first trade stamped ahead of this clock counts as "now")
+                wait = SEED_LAG_S - min(SEED_LAG_S, max(0.0, (now_ms - gap[1]) / 1000.0))
             # the minute before M must be settled at the vendor before its bar is believed
-            settle = (gap[0] + bbm._SEED_SETTLE_MS - self.bc._clock_ms()) / 1000.0
+            settle = (gap[0] + bbm._SEED_SETTLE_MS - now_ms) / 1000.0
             wait = max(wait, settle)
         if wait > 0:
             await asyncio.sleep(wait)
@@ -983,8 +1015,13 @@ class IngestRuntime:
     def _on_vendor_connected(self, n: int) -> None:
         """EVERY Massive connect, the first included, re-seeds every chart symbol: a
         seed that landed before it (during the deploy-handoff grace, or before a
-        reconnect) cannot contain the trades the socket was not there to see."""
+        reconnect) cannot contain the trades the socket was not there to see.
+        (2026-12-30) A name on the tape without a chart (a watchlist's) missed them too, and its first chart no longer waits
+        for the seed to be sent its running minute: that name's coverage starts over here as well (`first_candle_at_once`)."""
         syms = sorted({s for s, _ in self._keys})
+        if first_candle_at_once():
+            for sym in sorted(self._interest.difference(syms)):
+                self._restart_coverage(sym, forget_failure=True)
         if not syms:
             return
         self.counters["reseeds"] += 1
