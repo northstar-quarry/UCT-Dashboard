@@ -9,35 +9,14 @@
 // ⛔ A HINT, NEVER A VERDICT: it is added only to an error the sandbox raised, and only when exactly that kind of call is
 // on the line it named. With nothing found, the sandbox's words stand alone.
 import { barMembers, taHelpers, tradeCalls } from './jsApi'
+import { nearest } from './nearestName'
+import { PINE_TEXT_HINT, writtenElsewhereHint } from './jsWrittenElsewhere'
+import { looksLikeScript } from '../studio/plainWords'
 
 const NOT_A_FUNCTION = /not a function/i
 const CALL = /\bbar\s*\.\s*(?:(ta|trade)\s*\.\s*)?([A-Za-z_]\w*)\s*\(/g
 
-/** Edits between two short names (insert, delete, replace), stopping early past `max`. */
-function distance(a, b, max) {
-  if (Math.abs(a.length - b.length) > max) return max + 1
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
-  for (let i = 1; i <= a.length; i += 1) {
-    const row = [i]
-    for (let j = 1; j <= b.length; j += 1) {
-      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
-    }
-    prev = row
-  }
-  return prev[b.length]
-}
-
-/** The name nearest to `name` among `names`, within two edits, or null. */
-export function nearest(name, names) {
-  const low = name.toLowerCase()
-  let best = null
-  let bestD = 3
-  for (const n of names) {
-    const d = distance(low, n.toLowerCase(), 2)
-    if (d < bestD) { best = n; bestD = d }
-  }
-  return best
-}
+export { nearest }
 
 /**
  * A sentence naming the call the lane does not have on `line` (1-based) of `source`, or '' when the error is not that.
@@ -90,7 +69,9 @@ export function nextStepHint(error, source) {
   if (tf) return declareHint('timeframes', tf[1], source)
   const read = NOT_DECLARED.exec(message)
   if (read) return declareHint(read[2], read[1], source)
+  // (2026-12-30) a Pine script typed or pasted here: every other word about it would be about JavaScript it is not
+  if (!/\bcompute\b/.test(String(source || '')) && looksLikeScript(source)) return PINE_TEXT_HINT
   if (NO_OUTPUTS.test(message)) return NO_OUTPUTS_HINT
-  return ''
+  return writtenElsewhereHint(error, source)
 }
 

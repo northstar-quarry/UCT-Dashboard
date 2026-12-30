@@ -1654,6 +1654,31 @@ function __placed(name, fn) {
     return fn.call(this, a, b, "at " + site.id + "|" + (r.n++));
   };
 }
+// ⭐ (2026-12-30) WHAT compute ANSWERED THAT NOTHING DRAWS, for the author ('meta.said', read by the Code tab): a value under a
+// name that is no output, and a text where a number belongs. Both ran, drew nothing and said nothing. Looked for on the
+// first bars and the newest 300, never on every bar of a long run. A list of values is refused: no output has a place in it.
+var __SAID_MAX = 6, __said = { stray: [], text: [] };
+function __heard(r, typeOf) {
+  if (Array.isArray(r)) { if (r.length) throw new Error("compute(bar) must return an object of outputs, { name: value }, not a list"); return; }
+  for (var k in r) {
+    var t = Object.prototype.hasOwnProperty.call(__def.outputs, k) ? typeOf[k] : null, v = r[k];
+    var list = t === null ? __said.stray : typeof v === "string" && ["line", "step", "area", "histogram", "value", "arrow"].indexOf(t) >= 0 ? __said.text : null;
+    if (list !== null && list.length < __SAID_MAX && list.indexOf(k) < 0) list.push(k);
+  }
+}
+// the choices the declaration names that the lane does not have, so it used another: [{ of, what, given }]
+function __misnamed() {
+  var out = [], outs = __def.outputs, POS = ["above", "below", "top", "bottom", "value"];
+  if (__def.pane !== undefined && __def.pane !== "price" && __def.pane !== "own") out.push({ of: "", what: "pane", given: String(__def.pane) });
+  if (__def.overlay !== undefined && __def.pane === undefined) out.push({ of: "", what: "overlay", given: String(__def.overlay) });
+  for (var k in outs) {
+    var od = outs[k] || {};
+    if (od.type !== "marker") continue;
+    if (od.position !== undefined && POS.indexOf(od.position) < 0) out.push({ of: k, what: "position", given: String(od.position) });
+    if (od.shape !== undefined && !od.char && __SHAPES.indexOf(od.shape) < 0) out.push({ of: k, what: "shape", given: String(od.shape) });
+  }
+  return out.slice(0, __SAID_MAX);
+}
 function __handedEnd() {
   for (var k in __siteRuns) { var r = __siteRuns[k]; if (r.line && r.last && r.n !== r.last) __siteMoved(r, r.n); }
 }
@@ -5077,6 +5102,7 @@ function __run(IN) {
     if (__readsPending) throw new Error("UCT-READS-PENDING: the host is computing this run's reads");
     if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");
     // (2026-12-30) an async compute drew nothing at all, and nothing said why: its answer is a promise, which no bar waits for
+    if (r && !__portedAnswers() && (__i < 3 || n - __i <= 300)) __heard(r, typeOf);
     if (r && typeof r.then === "function") throw new Error("compute(bar) is async (it answered with a promise), and a bar does not wait: take out async and await. Every read here (bar.symbol, bar.tf, bar.data) already answers at once");
     // (2026-12-21) each pass walks only the outputs it fills (lines and the rest, then fills): every output went through both
     for (var k2 = 0; k2 < putEarly.length; k2++) {
@@ -5277,6 +5303,10 @@ function __run(IN) {
   if (__reach > 0) meta.reach = Math.floor(__reach);   // a window longer than the chart: how many bars it takes
   if (__dvRead.length) meta.breadth = __dvRead;   // the breadth this run read, for the note on the indicator
   if (__liveRead) meta.live = true;   // it read bar.isLast or bar.count: where the chart ends
+  if (!__portedAnswers()) {
+    var wrong = __misnamed();
+    if (__said.stray.length || __said.text.length || wrong.length) meta.said = { stray: __said.stray, text: __said.text, misnamed: wrong };
+  }
   // ⭐⭐ (2026-12-20, headline HL1220 relative_strength-D005, long_conversation-D001, lane_specific-D004: a 0-100 reading
   // auto-scaled to 40-60, or ran to 120) 'scale: { min, max }' frames the indicator's own pane to that range, as the chart's
   // own RSI is ('placement.scale'): it widens for a value outside it, never clips. Refused by name on the price pane.

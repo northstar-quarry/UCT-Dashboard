@@ -1,0 +1,168 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) What the Code tab says to a word written another way here, and to what runs and draws nothing.",
+  "mutants": [
+    {
+      "id": "WE-1",
+      "mutant": "a price by its bare name is not explained",
+      "file": "app/src/components/chart/builder/editor/jsWrittenElsewhere.js",
+      "from": "if (PRICES.includes(word)) return",
+      "to": "if (false) return",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "WE1"
+    },
+    {
+      "id": "WE-2",
+      "mutant": "a helper by its bare name is not explained",
+      "file": "app/src/components/chart/builder/editor/jsWrittenElsewhere.js",
+      "from": "if (helper) return",
+      "to": "if (false) return",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "WE2"
+    },
+    {
+      "id": "WE-3",
+      "mutant": "a setting's bare name is taken for something else",
+      "file": "app/src/components/chart/builder/editor/jsWrittenElsewhere.js",
+      "from": "if ((settingNamesOf(text) || []).includes(word)) return",
+      "to": "if (false) return",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "WE3"
+    },
+    {
+      "id": "WE-4",
+      "mutant": "the page's words are not explained",
+      "file": "app/src/components/chart/builder/editor/jsWrittenElsewhere.js",
+      "from": "if (PAGE.includes(word)) return NO_PAGE",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "WE4"
+    },
+    {
+      "id": "WE-5",
+      "mutant": "the member's own misspelled name is not found",
+      "file": "app/src/components/chart/builder/editor/jsWrittenElsewhere.js",
+      "from": "return near && near !== word ? `Did you mean ${near}?` : ''",
+      "to": "return ''",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "WE5"
+    },
+    {
+      "id": "WE-6",
+      "mutant": "a Pine script is not recognised",
+      "file": "app/src/components/chart/builder/editor/jsErrorHint.js",
+      "from": "&& looksLikeScript(source)) return PINE_TEXT_HINT",
+      "to": "&& false) return PINE_TEXT_HINT",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "WE6"
+    },
+    {
+      "id": "WE-7",
+      "mutant": "a value under no output's name is not heard",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "var list = t === null ? __said.stray :",
+      "to": "var list = t === null ? null :",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN1"
+    },
+    {
+      "id": "WE-8",
+      "mutant": "text for a number is not heard",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": ">= 0 ? __said.text : null;",
+      "to": ">= 0 ? null : null;",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN2"
+    },
+    {
+      "id": "WE-9",
+      "mutant": "a marker's position there is none of is not said",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (od.position !== undefined && POS.indexOf(od.position) < 0)",
+      "to": "if (false)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN3"
+    },
+    {
+      "id": "WE-10",
+      "mutant": "a shape there is none of is not said",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (od.shape !== undefined && !od.char && __SHAPES.indexOf(od.shape) < 0)",
+      "to": "if (false)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN3"
+    },
+    {
+      "id": "WE-11",
+      "mutant": "overlay is not said",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (__def.overlay !== undefined && __def.pane === undefined)",
+      "to": "if (false)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN4"
+    },
+    {
+      "id": "WE-12",
+      "mutant": "a list answered from compute passes",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (r.length) throw new Error(\"compute(bar) must return an object of outputs, { name: value }, not a list\");",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN5"
+    },
+    {
+      "id": "WE-13",
+      "mutant": "an undeclared setting is not noticed",
+      "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
+      "from": "      if (settings.includes(m[1])) continue\n",
+      "to": "      continue\n",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN6"
+    },
+    {
+      "id": "WE-14",
+      "mutant": "settings built in code are judged",
+      "file": "app/src/components/chart/builder/editor/programText.js",
+      "from": "  if (mentions.length > 1 || !open) return null",
+      "to": "  if (!open) return []",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN7"
+    },
+    {
+      "id": "WE-15",
+      "mutant": "a one-letter name is near every other",
+      "file": "app/src/components/chart/builder/editor/nearestName.js",
+      "from": "Math.min(3, low.length)",
+      "to": "3",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN6"
+    },
+    {
+      "id": "WE-16",
+      "mutant": "a spread in the settings is passed over",
+      "file": "app/src/components/chart/builder/editor/programText.js",
+      "from": "        if (!name) return null\n",
+      "to": "        if (!name) { from = i + 1; continue }\n",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN9"
+    },
+    {
+      "id": "WE-17",
+      "mutant": "a program with nothing wrong is told something",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (__said.stray.length || __said.text.length || wrong.length) meta.said",
+      "to": "meta.said",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN8"
+    },
+    {
+      "id": "WE-18",
+      "mutant": "the notes are not shown",
+      "file": "app/src/components/chart/builder/authoring/handEdit.js",
+      "from": "  notes.push(...saidNotes(meta))\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsWrittenElsewhere.test.js --maxWorkers=2",
+      "expectRed": "SN1"
+    }
+  ]
+}
