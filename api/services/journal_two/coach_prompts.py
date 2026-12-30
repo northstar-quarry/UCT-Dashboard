@@ -250,8 +250,10 @@ Rules per section:
   trades have no R, or where an average R covers only a few of them, judge
   that setup by its net P&L and quote the dollars. If only one setup was
   traded, say so and skip the comparison.
-- Psychology: if no mistake or emotion tags were applied this week, say
-  "Process tagging was thin this week — limits what I can read."
+- Psychology: if there were share trades this week and no mistake or emotion
+  tag on them, say "Process tagging was thin this week — limits what I can
+  read." In a week of option trades alone, say nothing about tags: they cannot
+  be given to an option trade.
 - Risk: skip bullets that have no information. Don't pad.
 - This week's focus: ALWAYS one to two asks. Never more, never zero. They
   must be specific and behavioral, not generic.
@@ -478,7 +480,7 @@ def assemble_user_message(*, data: dict[str, Any]) -> str:
     # Psychology
     psych = week.get("psychology") or {}
     parts.append("### Psychology")
-    parts.append(_format_psychology(psych))
+    parts.append(_format_psychology(psych, trades))
 
     # Regime context per day
     regime_days = week.get("regime_by_day") or []
@@ -541,6 +543,14 @@ def average_r(agg: dict[str, Any]) -> str:
     return f"{said} (over the {n} of {all_} trades that have an R)" if n and all_ and n < all_ else said
 
 
+def option_words(p: dict[str, Any]) -> str:
+    """An open option trade in words (a row of `coach_data_assembler._open_positions`): "long put, 1 contract, expires 2027-01-15"."""
+    n, ends = p.get("contracts"), str(p.get("expires") or "")[:10]
+    said = [p["option"].lower(), f"{n} contract{'' if n == 1 else 's'}" if n else "",
+            f"{'expired' if p.get('expired') else 'expires'} {ends}" if ends else ""]
+    return ", ".join(s for s in said if s)
+
+
 def _shares_only(written: dict[str, Any]) -> str:
     """Said behind something Compass wrote before it counted option trades, for a member who has some (coach_data_assembler)."""
     return " (written when only share trades were counted: its figures leave out the option trades)" if written.get("shares_only") else ""
@@ -568,7 +578,9 @@ def _format_discipline(d: dict[str, Any]) -> str:
     )
 
 
-def _format_psychology(p: dict[str, Any]) -> str:
+def _format_psychology(p: dict[str, Any], trades: list[dict[str, Any]] = ()) -> str:
+    if trades and all(t.get("option") for t in trades):
+        return "(only option trades this week, and mistakes and emotions cannot be recorded for them)"
     emotions = p.get("emotion_breakdown") or []
     mistakes = p.get("mistake_breakdown") or []
     parts = []
@@ -789,26 +801,26 @@ def assemble_eod_user_message(*, data: dict[str, Any]) -> str:
         parts.append(_format_discipline(disc))
 
     open_positions = today.get("open_positions") or []
-    if open_positions:
+    held = [p for p in open_positions if not p.get("expired")]
+    if held:
         parts.append("### Open positions held overnight")
-        for p in open_positions:
-            r = p.get("unrealized_r")
+        for p in held:
+            r, days = p.get("unrealized_r"), p.get("days_held")
+            since = f", day {days}" if days is not None else ", opening day not known"
             r_str = _signed(r) + "R" if r is not None else "(current price unavailable)"
             if p.get("option"):
-                n = p.get("contracts")
-                parts.append(
-                    f"- {p.get('symbol')} option trade, {p['option'].lower()}"
-                    + (f", {n} contract{'' if n == 1 else 's'}" if n else "")
-                    + (f", expires {str(p['expires'])[:10]}" if p.get("expires") else "")
-                    + f", day {p.get('days_held', '?')}: {r_str}"
-                )
+                parts.append(f"- {p.get('symbol')} option trade, {option_words(p)}{since}: {r_str}")
                 continue
             parts.append(
                 f"- {p.get('symbol')} {p.get('side')} {p.get('shares')} sh, "
-                f"entry {_money(p.get('entry_price'))}, day {p.get('days_held', '?')}: {r_str}"
+                f"entry {_money(p.get('entry_price'))}{since}: {r_str}"
             )
     else:
         parts.append("### Open positions held overnight\n\n(none)")
+    over = [p for p in open_positions if p.get("expired")]
+    if over:
+        parts.append("### Option trades that have expired and are not closed in the journal yet (held no more; no result is recorded for them)")
+        parts += [f"- {p.get('symbol')} option trade, {option_words(p)}" for p in over]
 
     # Week-to-date
     wtd = data.get("week_to_date") or {}

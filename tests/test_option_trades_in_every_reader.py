@@ -20,7 +20,7 @@ from api.services.journal_two import coach_data_assembler as cda
 from api.services.journal_two.filters import FilterSpec
 from tests.test_closed_trades_count_options import book, paid, raw, value  # noqa: F401 -- `book` is a fixture used by name
 from tests.test_widget_options_source import add_opt
-from tests.test_widget_sources import UID, add_account, add_note, add_trade, add_user, conn  # noqa: F401 -- `conn` is a fixture
+from tests.test_widget_sources import UID, add_account, add_note, add_position, add_trade, add_user, conn  # noqa: F401 -- `conn` is a fixture
 
 ALL = coach_scope.UNIFIED_ACCOUNT_ID
 OCTOBER = FilterSpec(date_from="2026-10-01", date_to="2026-10-31")
@@ -504,22 +504,104 @@ def test_a_setup_without_an_r_is_judged_by_its_dollars_and_never_by_a_zero(conn,
     assert edge["Hedge"]["note"] == "none of your 40 trades here has an R — using the firm's win-rate"
 
 
+def _broker_held(c, sid, table="j2_option_strategies", **values):
+    """This open trade was held already when the broker was connected: nobody knows since when."""
+    values = values or {"external_id": f"bkoptpos:{sid}"}
+    c.execute(f"UPDATE {table} SET {', '.join(k + ' = ?' for k in values)} WHERE id = ?", (*values.values(), sid))
+    c.commit()
+
+
 def test_compass_knows_the_option_trades_that_are_open(conn):  # noqa: F811
     from api.services import voice_session_context
     aid = add_account(conn, UID)
-    spread = add_opt(conn, UID, status="open", entry="2026-10-20T14:00:00Z", strategy_type="vertical_debit_call", legs=("2026-11-20", "2026-11-20"), account=aid)
+    spread = add_opt(conn, UID, status="open", entry="2026-10-20T14:00:00Z", strategy_type="vertical_debit_call", legs=("2099-11-20", "2099-11-20"), account=aid)
     conn.execute("UPDATE j2_option_legs SET qty = 2 WHERE strategy_id = ?", (spread,))
     paid(conn, add_opt(conn, UID, status="open", underlying="QQQ", entry="2026-10-21T14:00:00Z", strategy_type="vertical_credit_put", account=aid), net_entry=-85.0)
     add_opt(conn, UID, closed_at="2026-10-21T18:00:00Z", account=aid)
     held = cda._open_positions(conn, UID, aid)
     assert [(h["symbol"], h["option"], h["contracts"], h["expires"]) for h in held] == [
-        ("SPY", "Call debit spread", 2, "2026-11-20"), ("QQQ", "Put credit spread", None, None)]
+        ("SPY", "Call debit spread", 2, "2099-11-20"), ("QQQ", "Put credit spread", None, None)]
     assert held[0]["paid_dollar"] == 100.0 and held[1]["received_dollar"] == 85.0 and "paid_dollar" not in held[1]
     assert all(h[k] is None for h in held for k in ("shares", "entry_price", "stop_price", "unrealized_r"))
     recap = coach_prompts.assemble_eod_user_message(data=cda.assemble_day(user_id=UID, account_id=aid, day_iso="2026-10-21", conn=conn))
-    assert "- SPY option trade, call debit spread, 2 contracts, expires 2026-11-20, day " in recap and "- QQQ option trade, put credit spread, day " in recap
+    assert "- SPY option trade, call debit spread, 2 contracts, expires 2099-11-20, day " in recap and "- QQQ option trade, put credit spread, day " in recap
     said = voice_session_context._fmt_positions(held)
     assert "SPY" in said and "call debit spread" in said.lower() and "None" not in said
+
+
+def test_what_is_open_is_read_for_one_member_and_the_account_asked_for(conn):  # noqa: F811
+    aid, second = add_account(conn, UID), add_account(conn, UID, name="Second")
+    other = "u-other"
+    add_user(conn, other)
+    for uid, account, symbol in ((UID, aid, "SPY"), (UID, second, "QQQ"), (other, add_account(conn, other), "TSLA")):
+        add_opt(conn, uid, status="open", underlying=symbol, legs=("2099-01-15",), account=account)
+
+    def held(uid, account):
+        return sorted(p["symbol"] for p in cda._open_positions(conn, uid, account))
+    assert (held(UID, aid), held(UID, second), held(UID, ALL), held(other, ALL)) == (["SPY"], ["QQQ"], ["QQQ", "SPY"], ["TSLA"])
+
+
+def test_an_option_past_its_last_day_is_held_no_more(conn):  # noqa: F811
+    from api.services import voice_briefings_proactive, voice_session_context
+    from api.services.journal_two import coach
+    aid = add_account(conn, UID)
+    add_opt(conn, UID, status="open", underlying="TSLA", strategy_type="long_put", legs=("2026-01-16",), account=aid)
+    assert coach.generate_eod_recap(user_id=UID, account_id=aid, day="2026-10-21", conn=conn) == {"skipped": True, "reason": "no_activity"}
+    add_opt(conn, UID, status="open", underlying="NVDA", strategy_type="long_put", legs=("2099-01-16",), account=aid)
+    add_opt(conn, UID, status="open", underlying="SPY", strategy_type="calendar", legs=("2026-01-16", "2099-01-16"), account=aid)      # its far leg lives on
+    held = cda._open_positions(conn, UID, aid)
+    assert {p["symbol"]: (p["expires"], p.get("expired")) for p in held} == {
+        "TSLA": ("2026-01-16", True), "NVDA": ("2099-01-16", None), "SPY": ("2099-01-16", None)}
+    recap = coach_prompts.assemble_eod_user_message(data=cda.assemble_day(user_id=UID, account_id=aid, day_iso="2026-10-21", conn=conn))
+    overnight, over = recap.split("### Open positions held overnight")[1].split("### Option trades that have expired")
+    assert "NVDA" in overnight and "SPY" in overnight and "TSLA" not in overnight
+    assert "- TSLA option trade, long put, 1 contract, expired 2026-01-16" in over
+    said = voice_session_context._fmt_positions(held)
+    assert said.startswith("Open positions (2):") and said.endswith("(held no more): TSLA long put, 1 contract, expired 2026-01-16")
+    assert voice_session_context._fmt_positions([p for p in held if p.get("expired")]).startswith("Option trades that have expired")
+    # a put that was bought is "Long" in the log, and earns when the stock falls: its kind is said, never its side
+    assert voice_briefings_proactive._format_positions(held) == "You're holding: NVDA long put options, SPY calendar options."
+    assert voice_briefings_proactive._format_positions([p for p in held if p.get("expired")]) == "You have no open positions."
+    assert coach_chat_tools._exec_analyze_correlation(user_id=UID, account_id=aid, args={}, conn=conn)["open_count"] == 2
+
+
+@pytest.mark.parametrize("now, over", [("2026-12-18T16:14", False), ("2026-12-18T16:15", True), ("2026-12-19T09:00", True), ("2026-12-17T20:00", False)])
+def test_an_options_last_day_ends_after_the_close(monkeypatch, now, over):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat(now).replace(tzinfo=cda.ET).astimezone(tz)
+    monkeypatch.setattr(cda, "datetime", Clock)
+    assert cda._is_over("2026-12-18") is over and not cda._is_over(None)
+
+
+def test_nobody_is_told_how_long_a_trade_is_held_when_the_broker_never_said(conn):  # noqa: F811
+    from api.services import voice_session_context
+    aid = add_account(conn, UID)
+    _broker_held(conn, add_opt(conn, UID, status="open", legs=("2099-01-16",), account=aid))
+    _broker_held(conn, add_position(conn, UID, symbol="AAPL", account=aid), "j2_positions", entry_estimated=1)
+    add_position(conn, UID, symbol="MSFT", account=aid)
+    held = voice_session_context._load_positions(conn, UID, aid)
+    assert {p["symbol"]: (p["days_held"] is None, p["entry_date"] is None) for p in held} == {
+        "SPY": (True, True), "AAPL": (True, True), "MSFT": (False, False)}
+    recap = coach_prompts.assemble_eod_user_message(data=cda.assemble_day(user_id=UID, account_id=aid, day_iso="2026-10-21", conn=conn))
+    assert recap.count("opening day not known") == 2 and "day None" not in recap and "MSFT Long 10.0 sh, entry $100.00, day " in recap
+
+
+def test_the_stress_test_says_what_it_leaves_out(conn, monkeypatch):  # noqa: F811
+    from api.services import portfolio_stress
+    monkeypatch.setattr(portfolio_stress, "_get_sector_for", lambda _s: None)
+    aid = add_account(conn, UID)
+    for symbol in ("SPY", "QQQ"):
+        add_opt(conn, UID, status="open", underlying=symbol, legs=("2099-01-16",), account=aid)
+    add_opt(conn, UID, status="open", underlying="TSLA", legs=("2026-01-16",), account=aid)              # over: nothing to lose any more
+    alone = portfolio_stress.stress_test(UID, "regime_red")
+    assert (alone["position_count"], alone["total_expected_pnl"], alone["option_trades_left_out"]) == (0, None, 2)
+    add_position(conn, UID, symbol="AAPL", entry=400.0, shares=100, account=aid)
+    both = portfolio_stress.stress_test(UID, "regime_red")
+    assert [p["symbol"] for p in both["positions"]] == ["AAPL"]
+    assert (both["position_count"], both["total_exposure"], both["total_expected_pnl"], both["portfolio_impact_pct"]) == (1, 40000.0, -3200.0, -8.0)
+    assert both["note"].startswith("2 open option trades are not in these figures")
 
 
 def test_what_compass_wrote_before_says_that_it_counted_share_trades_alone(conn):  # noqa: F811
@@ -537,7 +619,14 @@ def test_what_compass_wrote_before_says_that_it_counted_share_trades_alone(conn)
         chat = [r.get("counted") for r in coach_chat_tools._exec_get_recent_recaps(user_id=UID, account_id=aid, args={}, conn=conn)["recaps"]]
         return weeks, day, chat
     assert told() == ([False, False], False, [None, None, None])                 # no option trades: the same figures then and now
-    add_opt(conn, UID, closed_at="2026-12-15T18:00:00Z", account=aid)
+    add_opt(conn, UID, closed_at="2026-12-15T18:00:00Z", account=add_account(conn, UID, name="Second"))
+    add_opt(conn, UID, closed_at="2026-11-10T18:00:00Z", account=aid)
+    add_user(conn, "u-other")
+    add_opt(conn, "u-other", closed_at="2026-12-15T18:00:00Z", account=aid)
+    assert told() == ([False, False], False, [None, None, None])                 # in another account, another week, or another member's
+    add_opt(conn, UID, closed_at="2026-12-19T05:00:00Z", account=aid)            # the Saturday after that week: Compass counts it in the week now
+    assert told() == ([False, True], False, [None, None, "share trades only"])
+    add_opt(conn, UID, closed_at="2026-12-29T18:00:00Z", account=aid)
     assert told() == ([False, True], True, [None, "share trades only", "share trades only"])
     assert "figures leave out the option trades" in coach_prompts._shares_only({"shares_only": True}) and coach_prompts._shares_only({}) == ""
 
@@ -557,7 +646,8 @@ def test_a_review_of_before_is_not_quoted_beside_figures_it_did_not_have(conn, m
                                          "so the Compass review is not quoted here.")
     add_trade(conn, UID, day="2026-10-12", exit_iso="2026-10-12T00:00:00+00:00", account=aid)      # Sunday evening by its clock time
     said = quote(old)[1]["sentence"]
-    assert "Eastern time, and counted share trades alone. This note covers" in said and "2 trades are in one and not the other" in said
+    assert "Eastern time, and counted share trades alone. This note covers Monday to Friday in Eastern time and the weekend after it." in said
+    assert "2 trades are in one and not the other" in said
     assert quote(new)[1] is None
 
 
@@ -581,6 +671,115 @@ def test_no_trade_known_by_its_day_alone_is_the_one_before_another_of_that_day()
     assert leak_finder._trade_before([monday, noon, late], 1) is monday
     assert leak_finder._trade_before([monday, noon], 0) is None
     assert leak_finder._trade_before([noon, trade("2026-10-21", 10)], 1) is noon
+
+
+# Two brokers write one afternoon in two ways: the win closed at 2 PM in New York, the loss at 3:30 PM, and as text the loss comes first.
+WIN_AT_TWO, LOSS_AT_HALF_PAST_THREE = "2026-12-14T19:00:00Z", "2026-12-14T15:30:00-05:00"
+
+
+def test_the_order_of_a_day_is_the_order_of_its_moments(conn):  # noqa: F811
+    from api.services import voice_briefings, voice_deep_data_tools, voice_self_qa
+    from api.services.journal_two.accounts import get_or_migrate_default_account
+    aid = get_or_migrate_default_account(UID)["id"]
+    add_trade(conn, UID, day="2026-12-14", exit_iso=LOSS_AT_HALF_PAST_THREE, pnl=-100.0, shares=10, symbol="AMD", account=aid)
+    add_trade(conn, UID, day="2026-12-14", exit_iso=WIN_AT_TWO, pnl=500.0, shares=100, symbol="AMD", setup="First", account=aid)
+    trades = review_drafts._enrich_trades(conn, UID, review_drafts._fetch_days_trades(conn, UID, aid, "2026-12-14", "2026-12-14"))
+    found = leak_finder.find_leaks(trades, baseline=leak_finder.baseline_stats(trades))
+    assert [t["result"] for t in trades] == ["Win", "Loss"] and "size_up_after_loss" not in [f["kind"] for f in found]
+
+    def after(outcome):
+        return coach_chat_tools._exec_analyze_sequence(user_id=UID, account_id=aid, args={"prior_outcome": outcome, "days": 3650}, conn=conn)["trade_count"]
+    assert (after("Win"), after("Loss")) == (1, 0)
+    # and of a share trade and an option trade that closed after it, but reads earlier
+    add_opt(conn, UID, closed_at="2026-12-14T15:45:00-05:00", underlying="AMD", setup="Last", account=aid)
+    assert "option trade" in voice_briefings.post_trade_review(symbol="AMD", user_id=UID)["narration"]
+    assert voice_deep_data_tools.get_trade_detail(symbol="AMD", user={"id": UID})["narration"].count("option") >= 1
+    assert [t["setup"] for t in voice_self_qa._find_trades(UID, symbol="AMD", days=3650)] == ["Last", None, "First"]
+
+
+def test_a_bigger_trade_beside_a_loss_of_unknown_hour_is_no_sizing_up(conn):  # noqa: F811
+    aid = add_account(conn, UID)
+    for day, stored, pnl, shares in (("2026-12-10", None, 50.0, 10), ("2026-12-11", None, 50.0, 10),
+                                     ("2026-12-14", "2026-12-14T00:00:00+00:00", -100.0, 10), ("2026-12-14", None, 80.0, 100)):
+        add_trade(conn, UID, day=day, exit_iso=stored, hour=None if stored else 13, pnl=pnl, shares=shares, account=aid)
+
+    def kinds():
+        trades = review_drafts._enrich_trades(conn, UID, review_drafts._fetch_days_trades(conn, UID, aid, "2026-12-07", "2026-12-20"))
+        return [f["kind"] for f in leak_finder.find_leaks(trades, baseline=leak_finder.baseline_stats(trades))]
+    assert "size_up_after_loss" not in kinds()                    # that loss may have come after it
+    add_trade(conn, UID, day="2026-12-15", pnl=80.0, shares=100, account=aid)
+    add_trade(conn, UID, day="2026-12-14", exit_iso="2026-12-14T20:30:00Z", hour=15, pnl=-90.0, shares=10, account=aid)
+    assert "size_up_after_loss" in kinds()                        # the day before it ended with one
+
+
+def test_the_voices_list_of_trades_keeps_to_its_account_its_days_and_the_result_after_fees(conn):  # noqa: F811
+    from api.services import voice_self_qa, voice_trades
+    from api.services.journal_two.accounts import get_or_migrate_default_account
+    aid, second = get_or_migrate_default_account(UID)["id"], add_account(conn, UID, name="Second")
+    recent = _now(24 * 60 * 5)
+    sid = add_opt(conn, UID, closed_at=recent, pnl=90.0, underlying="SPY", account=aid)
+    conn.execute("UPDATE j2_option_strategies SET fees = 6, exit_fees = 4 WHERE id = ?", (sid,))
+    conn.commit()
+    add_opt(conn, UID, closed_at=_now(24 * 60 * 200), underlying="OLD", account=aid)
+    add_opt(conn, UID, closed_at=recent, underlying="QQQ", account=second)
+    assert [(o["symbol"], o["pnlDollarNet"]) for o in voice_trades.closed_options(UID, aid)] == [("SPY", 90.0), ("OLD", 100.0)]
+    assert sorted(o["symbol"] for o in voice_trades.closed_options(UID)) == ["OLD", "QQQ", "SPY"]
+    assert [t["sym"] for t in voice_self_qa._find_trades(UID, days=30)] == ["SPY"]
+
+
+class _Heard:
+    """Stands for the model and keeps what it was sent."""
+    def write_verdict(self, *, user_message, **_more):
+        self.sent = user_message
+        return {"body": '{"label": "HOLD", "paragraph": "x", "factors": []}'}
+
+    def write_review(self, *, user_message, **_more):
+        self.sent = user_message
+        return {"body": "x"}
+
+
+@pytest.mark.parametrize("setup, named, count, net, rs", [
+    (None, "all", 3, "-$250.00", "+1.00 (over the 1 of 3 trades that have an R)"), ("Flag", "Flag", 2, "-$50.00", "+1.00 (over the 1 of 2 trades that have an R)")])
+def test_a_verdict_and_a_trade_review_are_told_the_dollars_and_what_the_average_covers(conn, setup, named, count, net, rs):  # noqa: F811
+    from api.services.journal_two import pre_trade_verdict, trade_review
+    aid = add_account(conn, UID)
+    day = _now(24 * 60 * 3)
+    reviewed = add_trade(conn, UID, day=day[:10], exit_iso=day, pnl=100.0, r=1.0, setup="Flag", account=aid)
+    add_opt(conn, UID, closed_at=_now(24 * 60 * 2), pnl=-150.0, setup="Flag", source="broker", account=aid)
+    add_opt(conn, UID, closed_at=_now(24 * 60 * 2), pnl=-200.0, source="broker", account=aid)
+    conn.execute("UPDATE j2_trades SET setup = ? WHERE id = ?", (setup, reviewed))
+    if setup is None:
+        conn.execute("UPDATE j2_option_strategies SET setup = NULL")
+    conn.commit()
+    verdict, review = _Heard(), _Heard()
+    pre_trade_verdict._llm_verdict(user_id=UID, account_id=aid, conn=conn, client=verdict,
+                                   params={"symbol": "NVDA", "side": "Long", "shares": 1, "entry_price": 100.0, "stop_price": 99.0, "setup": setup})
+    trade_review.generate_review(user_id=UID, account_id=aid, trade_id=reviewed, client=review, conn=conn)
+    for sent in (verdict.sent, review.sent):
+        told = sent.split(f"## Setup performance over last 90 days ({named})")[1].split("##")[0]
+        assert f"- Trades: {count}" in told and f"- Net P&L: {net}" in told and f"- Avg R: {rs}" in told
+
+
+def test_a_week_of_option_trades_alone_is_not_blamed_for_missing_tags(conn):  # noqa: F811
+    aid = add_account(conn, UID)
+    add_opt(conn, UID, closed_at="2026-10-21T18:00:00Z", account=aid)
+
+    def told():
+        sent = coach_prompts.assemble_user_message(data=cda.assemble_week(user_id=UID, account_id=aid, week_start="2026-10-19", conn=conn))
+        return sent.split("### Psychology")[1].split("###")[0]
+    assert "cannot be recorded for them" in told() and "no tags applied" not in told()
+    add_trade(conn, UID, day="2026-10-20", account=aid)
+    assert told().count("no tags applied this week") == 2
+
+
+def test_an_average_stands_beside_the_number_of_trades_it_is_taken_over(conn, monkeypatch):  # noqa: F811
+    from api.services import ai_search_personal, personal_edge
+    edge = {"Flag": {"n": 40, "r_n": 2, "avg_r": 1.5, "win_rate": 0.5}, "Base": {"n": 40, "r_n": 40, "avg_r": 0.5, "win_rate": 0.5}}
+    monkeypatch.setattr(ai_search_personal, "_edge_for", lambda *_: edge)
+    assert ai_search_personal._fmt_edge(UID, "a") == "YOUR EDGE BY SETUP: Flag +1.50R/2t; Base +0.50R/40t"
+    monkeypatch.setattr(notebook_widgets, "_setup_edge_read", lambda _u: {"edge": edge, "sources": []})
+    assert personal_edge._MUTE_MIN_N > 2
+    assert {r["setup"]: r["thin"] for r in notebook_widgets._my_setup_edge(UID, {}, datetime.now(timezone.utc))["rows"]} == {"Flag": True, "Base": False}
 
 
 def test_results_by_size_say_how_many_trades_have_no_share_size(conn, book):  # noqa: F811

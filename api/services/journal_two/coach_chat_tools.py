@@ -214,7 +214,7 @@ def _exec_get_trader_profile(*, user_id, account_id, args, conn=None) -> dict:
 def _exec_get_recent_recaps(*, user_id, account_id, args, conn=None) -> dict:
     kind = (args.get("kind") or "all").lower()
     limit = int(args.get("limit", 10))
-    sql = """SELECT id, output_type, body, summary, metadata, created_at
+    sql = """SELECT id, account_id, output_type, body, summary, metadata, created_at
              FROM j2_coach_outputs
              WHERE user_id = ? AND account_id = ? AND forgotten = 0"""
     params: list = [user_id, account_id]
@@ -228,7 +228,7 @@ def _exec_get_recent_recaps(*, user_id, account_id, args, conn=None) -> dict:
     params.append(limit)
     c = conn or get_connection()
     rows = c.execute(sql, params).fetchall()
-    shares_only = coach_data_assembler._counted_shares_only(c, user_id)
+    shares_only = coach_data_assembler.counted_shares_only(c, user_id)
     out = []
     for r in rows:
         try:
@@ -241,7 +241,7 @@ def _exec_get_recent_recaps(*, user_id, account_id, args, conn=None) -> dict:
             "day_or_week": meta.get("day") or meta.get("week_start"),
             "summary": r["summary"] or "",
             "body": r["body"] or "",
-            **({"counted": "share trades only"} if shares_only(r["created_at"]) else {}),
+            **({"counted": "share trades only"} if shares_only(r, meta) else {}),
         })
     return {"count": len(out), "recaps": out}
 
@@ -347,8 +347,7 @@ def _exec_analyze_sequence(*, user_id, account_id, args, conn=None) -> dict:
     n = int(args.get("n", 3))
     days = int(args.get("days", 180))
     start, end = _trades_range_to_iso(days)
-    trades = coach_data_assembler._trades_in_range(conn or get_connection(), user_id, account_id, start, end)
-    trades.sort(key=lambda t: t.get("exit_date") or "")
+    trades = coach_data_assembler._trades_in_range(conn or get_connection(), user_id, account_id, start, end)      # oldest first
     captured: list[dict] = []
     for i, t in enumerate(trades):
         if t.get("result") == prior_outcome:
@@ -399,7 +398,7 @@ def _exec_analyze_sizing_curve(*, user_id, account_id, args, conn=None) -> dict:
 
 def _exec_analyze_correlation(*, user_id, account_id, args, conn=None) -> dict:
     positions = coach_data_assembler._open_positions(conn or get_connection(), user_id, account_id)
-    open_count = len(positions)
+    open_count = sum(1 for p in positions if not p.get("expired"))
     return {"open_positions_overlap": {"sector": None, "theme": None}, "open_count": open_count,
             "note": "How the open positions overlap by sector or theme is not known here, only how many are open.",
             "confidence": _confidence_for(open_count)}
@@ -988,7 +987,7 @@ _TOOLS_UNGATED: dict[str, dict[str, Any]] = {
     },
     "get_open_positions": {
         "name": "get_open_positions",
-        "description": "List currently open positions (overnight bets): share positions, and option trades (`option` says what kind).",
+        "description": "List currently open positions (overnight bets): share positions, and option trades (`option` says what kind; `expired`: its last day is over and it is held no more, only not closed in the journal yet).",
         "requires_confirm": False,
         "executor": _exec_get_open_positions,
         "input_schema": {"type": "object", "properties": {}},

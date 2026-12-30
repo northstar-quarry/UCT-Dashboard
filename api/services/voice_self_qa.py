@@ -273,7 +273,8 @@ def _find_trades(user_id: str, *, symbol: str = "", status: str = "",
     except Exception:  # noqa: BLE001
         options = []
     if options:
-        rows = sorted([*rows, *options], key=lambda r: r.get("exitDate") or "", reverse=True)
+        from api.services.journal_two.timeutil import instant
+        rows = sorted([*rows, *options], key=lambda r: instant(r.get("exitDate")), reverse=True)
 
     out: list[dict] = []
     for r in rows:

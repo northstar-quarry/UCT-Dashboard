@@ -125,7 +125,25 @@ def test_the_strip_counts_the_trades_of_the_week(db_conn):
             (f"t{i}", acct["id"], f"p{i}", f"{day}T14:00:00Z", f"{day}T18:00:00Z", 100 * r, r, result, day))
     db_conn.commit()
     stats = ed._fetch_week_stats(db_conn, user_id="u_dig", account_id=acct["id"], week_start="2026-05-04")
-    assert (stats["trade_count"], stats["win_rate"], stats["avg_r"]) == (2, 50.0, 0.5)
+    assert (stats["trade_count"], stats["win_rate"], stats["avg_r"], stats["r_count"]) == (2, 50.0, 0.5, 2)
+    assert ">Average R<" in ed._stat_strip_html(stats)
+    assert ">Average R (1 of 4 trades)<" in ed._stat_strip_html({"trade_count": 4, "win_rate": 25.0, "avg_r": 2.0, "r_count": 1})
+    assert ">Average R<" in ed._stat_strip_html({"trade_count": 4, "win_rate": 25.0, "avg_r": None, "r_count": 0})
+
+
+@pytest.mark.parametrize("closed, written, told", [
+    ("2026-05-06T18:00:00Z", "2026-05-10T18:00:00+00:00", True), ("2026-05-06T18:00:00Z", "2027-05-10T18:00:00+00:00", False),
+    ("2026-05-13T18:00:00Z", "2026-05-10T18:00:00+00:00", False)])
+def test_a_review_from_before_says_what_its_figures_leave_out(db_conn, closed, written, told):
+    from api.services.journal_two import coach_email_digest as ed
+    from tests.test_widget_options_source import add_opt
+    acct = _seed_user_and_account(db_conn)
+    add_opt(db_conn, "u_dig", closed_at=closed, account=acct["id"])
+    review = {"body": "# Body", "metadata": {}, "created_at": written}
+    with patch("api.services.journal_two.coach.generate_weekly_review", return_value=review), \
+         patch("api.services.email_service.send_email", return_value=True) as send_mock:
+        ed.send_digest_for_account(user_id="u_dig", account_id=acct["id"], week_start="2026-05-04", conn=db_conn)
+    assert ("when only share trades were counted" in send_mock.call_args.args[2]) is told
 
 
 def test_send_digest_skips_when_no_user_email(db_conn):

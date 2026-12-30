@@ -13,7 +13,7 @@ from api.services.auth_service import create_user
 from api.services.journal_two.accounts import get_or_migrate_default_account
 from api.services.voice_backtest import analyze_setup_in_period
 from tests.test_widget_options_source import add_opt
-from tests.test_widget_sources import add_trade
+from tests.test_widget_sources import add_account, add_trade
 
 # Fixed reference clock. EVERY call below passes `now=_NOW`, so nothing in this
 # file reads wall-clock time and the literal fixture dates are pinned relative
@@ -92,11 +92,11 @@ def test_win_rate_and_avg_r():
     assert out["total_pnl_dollar"] == 500
 
 
-def test_profit_factor_undefined_when_no_losses():
+def test_wins_without_a_loss_have_the_profit_factor_every_page_gives_them():
     uid = _user()
     trades = [_trade(result="Win", r=2.0, pnl_d=400)]
     out = _ask(uid, trades, days=90)
-    assert out["profit_factor"] is None
+    assert out["profit_factor"] == 5.0 and out["narration"].endswith("400 dollars after fees, profit factor 5 or more.")
 
 
 def test_breakeven_trades_dont_count_as_win_or_loss():
@@ -151,6 +151,32 @@ def test_an_option_trade_counts_and_the_average_says_what_it_covers():
     assert out["narration"] == ("bull flag from 2026-02-14 to 2026-05-15: 2 trades, win rate 50.0%, avg R +2.00 over the 1 that have an R, "
                                 "300 dollars after fees, profit factor 4.33.")
     assert _ask(uid, [], days=90, regime="GREEN")["trade_count"] == 0
+
+
+def test_what_there_is_not_is_not_spoken_as_a_zero():
+    options = [{"closed_at": "2026-05-04T18:00:00Z", "entry": "2026-05-01T14:00:00Z", "pnl": p} for p in (300.0, -100.0)]
+    out = _ask(_user(), [], options, days=90)                       # two trades that a broker imported: no R
+    assert (out["avg_r"], out["r_count"], out["total_r"], out["by_month"][0]["total_r"]) == (None, 0, None, None)
+    out = _ask(_user(), [_trade(result="BE", r=0.0, pnl_d=-20)] * 3, days=90)
+    assert (out["win_rate_pct"], out["profit_factor"], out["by_month"][0]["win_rate_pct"]) == (None, None, None)
+    assert out["narration"] == "all setups from 2026-02-14 to 2026-05-15: 3 trades, avg R +0.00, -60 dollars after fees."
+    # a breakeven trade is on neither side of the profit factor, whatever its fees made of it
+    out = _ask(_user(), [_trade(pnl_d=150), _trade(pnl_d=150), _trade(result="Loss", r=-1.0, pnl_d=-100), _trade(result="BE", r=0.0, pnl_d=-20)], days=90)
+    assert out["profit_factor"] == 3.0
+
+
+def test_every_account_that_compass_coaches_is_counted():
+    uid = _user()
+    c = get_connection()
+    try:
+        get_or_migrate_default_account(uid)
+        add_trade(c, uid, day="2026-05-01", account=add_account(c, uid, name="Second"))
+        off = add_account(c, uid, name="Off")
+        c.execute("UPDATE j2_accounts SET compass_enabled = 0 WHERE id = ?", (off,))
+        add_trade(c, uid, day="2026-05-01", account=off)
+    finally:
+        c.close()
+    assert analyze_setup_in_period(uid, days=90, now=_NOW)["trade_count"] == 1
 
 
 def test_a_trade_counts_in_the_month_and_the_period_of_its_new_york_day():

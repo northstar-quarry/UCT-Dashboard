@@ -241,7 +241,7 @@ def _llm_verdict(
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=90)
     trades = coach_data_assembler._trades_in_range(conn, user_id, account_id, start, end)
-    setup_trades = [t for t in trades if t.get("setup") == setup_name] if setup_name else []
+    setup_trades = [t for t in trades if t.get("setup") == setup_name] if setup_name else trades
     setup_agg = coach_data_assembler._aggregate_trades(setup_trades)
 
     regime_label = None

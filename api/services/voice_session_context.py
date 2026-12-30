@@ -23,9 +23,12 @@ _UNIFIED_ACCOUNT_ID = "_all_"
 
 
 def _fmt_positions(rows: list[dict[str, Any]]) -> str:
-    """One bullet per open position. Truncated to 8."""
+    """One bullet per open position. Truncated to 8. An option trade whose last day is over is held no more: those are named apart."""
     if not rows:
         return ""
+    from api.services.journal_two.coach_prompts import option_words
+    over = [r for r in rows if r.get("expired")]
+    rows = [r for r in rows if not r.get("expired")]
     lines = []
     for r in rows[:8]:
         sym = (r.get("symbol") or "?").upper()
@@ -35,12 +38,10 @@ def _fmt_positions(rows: list[dict[str, Any]]) -> str:
         stop = r.get("stop_price")
         held = r.get("days_held")
         if r.get("option"):       # an option trade: it has contracts and an expiry, no shares and no entry price
-            n, ends = r.get("contracts"), str(r.get("expires") or "")[:10]
-            said = [r["option"].lower(), f"{n} contract{'' if n == 1 else 's'}" if n else "", f"expires {ends}" if ends else ""]
             held_str = f" (held {held}d)" if held is not None else ""
             acct = r.get("account_name")
             acct_str = f" [{acct}]" if acct and acct.lower() != "default" else ""
-            lines.append(f"  - {sym} option trade: {', '.join(s for s in said if s)}{held_str}{acct_str}")
+            lines.append(f"  - {sym} option trade: {option_words(r)}{held_str}{acct_str}")
             continue
         entry_str = f"${entry:.2f}" if isinstance(entry, (int, float)) else "?"
         stop_str = f", stop ${stop:.2f}" if isinstance(stop, (int, float)) else ""
@@ -50,7 +51,12 @@ def _fmt_positions(rows: list[dict[str, Any]]) -> str:
         lines.append(f"  - {sym} {side} {shares} @ {entry_str}{stop_str}{held_str}{acct_str}")
     if len(rows) > 8:
         lines.append(f"  ...and {len(rows) - 8} more")
-    return "Open positions ({}):\n{}".format(len(rows), "\n".join(lines))
+    said = ["Open positions ({}):\n{}".format(len(rows), "\n".join(lines))] if rows else []
+    if over:
+        said.append("Option trades that have expired and are not closed in the journal yet (held no more): "
+                    + "; ".join(f"{(r.get('symbol') or '?').upper()} {option_words(r)}" for r in over[:8])
+                    + (f"; and {len(over) - 8} more" if len(over) > 8 else ""))
+    return "\n".join(said)
 
 
 def _fmt_interventions(rows: list[dict[str, Any]]) -> str:
@@ -104,7 +110,7 @@ def _load_positions(conn, user_id: str, account_id: str) -> list[dict[str, Any]]
         today = datetime.now(timezone.utc).date()
         for r in rows:
             ed = r.get("entry_date")
-            if isinstance(ed, str):
+            if isinstance(ed, str) and not r.get("option"):      # an option trade's are counted already, in New York days
                 try:
                     edt = datetime.fromisoformat(ed.replace("Z", "+00:00")).date()
                     r["days_held"] = max(0, (today - edt).days)

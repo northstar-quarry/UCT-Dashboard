@@ -155,12 +155,28 @@ def _read_trader_profile(conn, user_id: str, account_id: str) -> str:
     return row["trader_profile"] if "trader_profile" in keys else ""
 
 
-def _counted_shares_only(conn, user_id: str) -> Callable[[Any], bool]:
-    """Does something Compass wrote at this moment count share trades alone, for a member who has finished option trades? Then its
-    figures are not the ones of today for the same period, and whoever reads the two side by side has to be told."""
-    has_options = conn.execute(
-        "SELECT 1 FROM j2_option_strategies WHERE user_id = ? AND status != 'open' LIMIT 1", (user_id,)).fetchone() is not None
-    return lambda created_at: has_options and bool(created_at) and str(created_at) < COMPASS_COUNTS_DAYS_SINCE
+def counted_shares_only(conn, user_id: str) -> Callable[[Any, dict], bool]:
+    """Did Compass count share trades alone in this review or recap (its row and its metadata), while option trades were closed in that
+    account and that period? Then its figures are not the ones of today, and whoever reads the two side by side has to be told."""
+    days: dict[str, set[str]] | None = None
+
+    def left_some_out(row: Any, meta: dict) -> bool:
+        nonlocal days
+        first = str(meta.get("day") or meta.get("week_start") or "")[:10]
+        if not first or not row["created_at"] or str(row["created_at"]) >= COMPASS_COUNTS_DAYS_SINCE:
+            return False
+        if days is None:
+            days = defaultdict(set)
+            for t in option_trades.finished(conn, user_id):
+                days[t["account_id"]].add(t["day"])
+        try:
+            last = first if meta.get("day") else (date.fromisoformat(first) + timedelta(days=6)).isoformat()
+        except ValueError:
+            return False
+        closed = set().union(*days.values()) if is_unified(row["account_id"]) else days.get(row["account_id"], ())
+        return any(first <= d <= last for d in closed)
+
+    return left_some_out
 
 
 def _recent_coach_memory(conn, user_id: str, account_id: str, limit: int) -> list[dict]:
@@ -170,14 +186,14 @@ def _recent_coach_memory(conn, user_id: str, account_id: str, limit: int) -> lis
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
-        SELECT summary, metadata, created_at FROM j2_coach_outputs
+        SELECT account_id, summary, metadata, created_at FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'weekly_review' AND forgotten = 0
          ORDER BY created_at DESC LIMIT ?
         """,
         [user_id, *ids, limit],
     ).fetchall()
-    shares_only = _counted_shares_only(conn, user_id)
+    shares_only = counted_shares_only(conn, user_id)
     out = []
     for r in rows:
         try:
@@ -188,7 +204,7 @@ def _recent_coach_memory(conn, user_id: str, account_id: str, limit: int) -> lis
             "week_start": meta.get("week_start"),
             "summary": r["summary"] or "",
             "key_observations": meta.get("key_observations") or [],
-            "shares_only": shares_only(r["created_at"]),
+            "shares_only": shares_only(r, meta),
         })
     return out
 
@@ -713,7 +729,7 @@ def _recent_eod_summaries(
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
-        SELECT summary, metadata, created_at FROM j2_coach_outputs
+        SELECT account_id, summary, metadata, created_at FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'eod_recap' AND forgotten = 0
            AND json_extract(metadata, '$.day') < ?
@@ -721,14 +737,14 @@ def _recent_eod_summaries(
         """,
         [user_id, *ids, before_day, limit],
     ).fetchall()
-    shares_only = _counted_shares_only(conn, user_id)
+    shares_only = counted_shares_only(conn, user_id)
     out: list[dict] = []
     for r in rows:
         try:
             meta = json.loads(r["metadata"]) if r["metadata"] else {}
         except (TypeError, json.JSONDecodeError):
             meta = {}
-        out.append({"day": meta.get("day"), "summary": r["summary"] or "", "shares_only": shares_only(r["created_at"])})
+        out.append({"day": meta.get("day"), "summary": r["summary"] or "", "shares_only": shares_only(r, meta)})
     return out
 
 
@@ -742,7 +758,7 @@ def _last_weekly_summary_and_focus(
     placeholders = ",".join("?" * len(ids))
     row = conn.execute(
         f"""
-        SELECT summary, metadata, created_at FROM j2_coach_outputs
+        SELECT account_id, summary, metadata, created_at FROM j2_coach_outputs
          WHERE user_id = ? AND account_id IN ({placeholders})
            AND output_type = 'weekly_review' AND forgotten = 0
          ORDER BY created_at DESC LIMIT 1
@@ -758,8 +774,19 @@ def _last_weekly_summary_and_focus(
     return {
         "summary": row["summary"] or "",
         "this_weeks_focus": meta.get("this_weeks_focus"),
-        "shares_only": _counted_shares_only(conn, user_id)(row["created_at"]),
+        "shares_only": counted_shares_only(conn, user_id)(row, meta),
     }
+
+
+#: From then on an option's last day is over (New York; options on SPY and the indexes trade until 4:15 PM).
+_OPTIONS_SHUT = time(16, 15)
+
+
+def _is_over(last_day: Any) -> bool:
+    """Is an option's last day over? Its trade stays 'open' until the member closes it as expired, or the broker's record does."""
+    now, day = datetime.now(ET), str(last_day or "")[:10]
+    today = now.date().isoformat()
+    return bool(day) and (day < today or (day == today and now.time() >= _OPTIONS_SHUT))
 
 
 def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> list[dict]:
@@ -770,8 +797,12 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
     coach prompt can attribute statements.
 
     An option trade says what it is in `option` ("Call debit spread"; no share position has that field), how many `contracts` it is
-    and when it `expires`, and has None for what it does not have: shares, an entry price, a stop. Until 2026-12-30 it was not in
-    here, and Compass said "nothing held overnight" to a member with three of them open.
+    and when it `expires`, and has None for what it does not have: shares, an entry price, a stop. One whose last day is over is
+    `expired`: it is held no more, only its row still stands open. Until 2026-12-30 option trades were not in here, and Compass said
+    "nothing held overnight" to a member with three of them open.
+
+    What a broker already held when it was connected has no known opening day (the row stores the day of the first sync): its
+    `entry_date` and its `days_held` are None.
     """
     ids = resolve_account_scope(conn, user_id, account_id)
     if not ids:
@@ -779,8 +810,8 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
-        SELECT p.symbol, p.side, p.shares, p.entry_price, p.stop_price, p.entry_date,
-               p.account_id, a.name AS account_name
+        SELECT p.symbol, p.side, p.shares, p.entry_price, p.stop_price,
+               CASE WHEN p.entry_estimated = 1 THEN NULL ELSE p.entry_date END AS entry_date, p.account_id, a.name AS account_name
           FROM j2_positions p
           LEFT JOIN j2_accounts a ON a.id = p.account_id
          WHERE p.user_id = ? AND p.account_id IN ({placeholders}) AND p.closed_at IS NULL
@@ -811,10 +842,12 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
         })
     for s in conn.execute(
         f"""
-        SELECT s.underlying, s.strategy_type, s.entry_date, s.net_entry, s.account_id, a.name AS account_name,
+        SELECT s.underlying, s.strategy_type, s.net_entry, s.account_id, a.name AS account_name,
+               CASE WHEN s.external_id LIKE 'bkoptpos:%' THEN NULL ELSE s.entry_date END AS entry_date,
                {OPTION_SIDE_SQL.format(t="s.")} AS side,
                (SELECT MIN(l.qty) FROM j2_option_legs l WHERE l.strategy_id = s.id) AS contracts,
-               (SELECT MIN(l.expiration) FROM j2_option_legs l WHERE l.strategy_id = s.id) AS expires
+               (SELECT MIN(l.expiration) FROM j2_option_legs l WHERE l.strategy_id = s.id) AS first_day,
+               (SELECT MAX(l.expiration) FROM j2_option_legs l WHERE l.strategy_id = s.id) AS last_day
           FROM j2_option_strategies s
           LEFT JOIN j2_accounts a ON a.id = s.account_id
          WHERE s.user_id = ? AND s.account_id IN ({placeholders}) AND s.status = 'open'
@@ -823,10 +856,11 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
         [user_id, *ids],
     ).fetchall():
         opened = compute_trading_day_et(s["entry_date"])
-        paid = float(s["net_entry"] or 0)
+        paid, over = float(s["net_entry"] or 0), _is_over(s["last_day"])
         out.append({
             "symbol": s["underlying"], "option": option_trades.kind(s), "side": s["side"], "contracts": s["contracts"],
-            **({"paid_dollar": paid} if paid >= 0 else {"received_dollar": -paid}), "expires": s["expires"],
+            **({"paid_dollar": paid} if paid >= 0 else {"received_dollar": -paid}),
+            "expires": s["last_day"] if _is_over(s["first_day"]) else s["first_day"], **({"expired": True} if over else {}),
             "shares": None, "entry_price": None, "stop_price": None, "entry_date": s["entry_date"],
             "days_held": (datetime.now(ET).date() - date.fromisoformat(opened)).days if opened else None,
             "unrealized_r": None, "current_price": None, "account_id": s["account_id"], "account_name": s["account_name"],

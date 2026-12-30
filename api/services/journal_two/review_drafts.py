@@ -525,7 +525,7 @@ def _same_period_or_omit(
         window = _compass_week_window(week_start, written)
         theirs = ("by the clock time each trade closed, Monday to Friday in Eastern time" if written >= _COMPASS_WEEKS_IN_ET_SINCE
                   else "from Monday 00:00 to Saturday 00:00 UTC")
-        ours = "Monday to Friday in Eastern time"
+        ours = "Monday to Friday in Eastern time and the weekend after it"
         what = "this week"
     elif period == "daily" and day_iso:
         window = _compass_day_window(day_iso)

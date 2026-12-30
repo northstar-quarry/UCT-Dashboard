@@ -40,15 +40,6 @@ def _parse_date(s: str | None) -> str | None:
         return None
 
 
-def _to_float(v) -> float | None:
-    if v is None:
-        return None
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
-
-
 def _regime_for_trade(trade: dict) -> str | None:
     """The exposure tier stamped on the trade when it was entered, in capitals. An option trade and a broker's import have none."""
     return (trade.get("regime") or "").upper() or None
@@ -58,17 +49,30 @@ def _closed_trades(user_id: str, account_id: str | None, start_iso: str, end_iso
     """The trades of these New York days, as every other answer of Compass counts them: shares and options, the result after fees.
 
     Until 2026-12-30 this read the trade list under names it does not have ("exit_date" for `exitDate`), found no trade closed, and
-    answered "No closed trades" to every member; its tests handed it rows with the wrong names too."""
+    answered "No closed trades" to every member; its tests handed it rows with the wrong names too.
+
+    Without an account: all that Compass coaches, as in the voice's other analyses (`voice_session_context`)."""
     from api.services.auth_db import get_connection
     from api.services.journal_two import coach_data_assembler as assembler
-    from api.services.journal_two.unified_coach import UNIFIED_ACCOUNT_ID
+    from api.services.voice_session_context import _resolve_account_id
     start, _ = assembler._et_bounds(start_iso, 1)
     _, end = assembler._et_bounds(end_iso, 1)
     conn = get_connection()
     try:
-        return assembler._trades_in_range(conn, user_id, account_id or UNIFIED_ACCOUNT_ID, start, end)
+        account_id = account_id or _resolve_account_id(conn, user_id)
+        return assembler._trades_in_range(conn, user_id, account_id, start, end) if account_id else []
     finally:
         conn.close()
+
+
+def _figures(trades: list[dict]) -> dict:
+    """What is said about these trades, by the rule of every other answer of Compass (`_aggregate_trades`). None: there is no such
+    figure, and it is not spoken (it was "win rate 0.0%" over breakeven trades, and "a total of 0 R" where no trade has an R)."""
+    from api.services.journal_two.coach_data_assembler import _aggregate_trades
+    agg = _aggregate_trades(trades)
+    rs = [t["r_multiple"] for t in trades if t.get("r_multiple") is not None]
+    rate = agg["win_rate"]
+    return {**agg, "win_rate_pct": None if rate is None else round(rate * 100.0, 1), "total_r": round(sum(rs), 2) if rs else None}
 
 
 def analyze_setup_in_period(
@@ -97,13 +101,6 @@ def analyze_setup_in_period(
     `now` can never get a half-honored clock. Test-facing seam; the voice tool
     does not expose it.
     """
-    if account_id is None:
-        try:
-            from api.services.trader_memory import get_default_account_id
-            account_id = get_default_account_id(user_id)
-        except Exception:
-            account_id = None
-
     # Date range
     end_iso = (
         _parse_date(end_date)
@@ -173,98 +170,45 @@ def analyze_setup_in_period(
             "setup": setup, "regime": regime,
         }
 
-    # Aggregate
-    wins = 0
-    losses = 0
-    breakeven = 0
-    total_r = 0.0
-    total_pnl_d = 0.0
-    sum_gain_d = 0.0
-    sum_loss_d = 0.0
-    r_count = 0
-    by_month: dict[str, dict] = {}
-
-    for t in filtered:
-        result = (t.get("result") or "").lower()
-        r = _to_float(t.get("r_multiple"))
-        pnl_d = _to_float(t.get("pnl_dollar")) or 0.0
-
-        if result == "win":
-            wins += 1
-        elif result == "loss":
-            losses += 1
-        else:
-            breakeven += 1
-
-        if r is not None:
-            total_r += r
-            r_count += 1
-
-        total_pnl_d += pnl_d
-        if pnl_d > 0:
-            sum_gain_d += pnl_d
-        elif pnl_d < 0:
-            sum_loss_d += abs(pnl_d)
-
-        # Monthly bucket: the month of its New York day
-        ed = (compute_trading_day_et(t.get("exit_date")) or "")[:7]  # YYYY-MM
-        bucket = by_month.setdefault(ed, {
-            "trades": 0, "wins": 0, "losses": 0, "total_r": 0.0,
-            "pnl_dollar": 0.0,
-        })
-        bucket["trades"] += 1
-        if result == "win":
-            bucket["wins"] += 1
-        elif result == "loss":
-            bucket["losses"] += 1
-        if r is not None:
-            bucket["total_r"] += r
-        bucket["pnl_dollar"] += pnl_d
-
-    decided = wins + losses
-    win_rate = (wins / decided * 100.0) if decided else 0.0
-    avg_r = (total_r / r_count) if r_count else None
-    profit_factor = (sum_gain_d / sum_loss_d) if sum_loss_d > 0 else None
-
-    by_month_list = []
-    for k in sorted(by_month.keys()):
-        b = by_month[k]
-        b_decided = b["wins"] + b["losses"]
-        b_wr = (b["wins"] / b_decided * 100.0) if b_decided else 0.0
-        by_month_list.append({
-            "month": k,
-            "trades": b["trades"],
-            "wins": b["wins"],
-            "losses": b["losses"],
-            "win_rate_pct": round(b_wr, 1),
-            "total_r": round(b["total_r"], 2),
-            "pnl_dollar": round(b["pnl_dollar"], 2),
-        })
+    agg = _figures(filtered)
+    months: dict[str, list[dict]] = {}
+    for t in filtered:      # the month of its New York day
+        months.setdefault((compute_trading_day_et(t.get("exit_date")) or "")[:7], []).append(t)
+    by_month = []
+    for month in sorted(months):
+        m = _figures(months[month])
+        by_month.append({"month": month, "trades": m["trade_count"], "wins": m["wins"], "losses": m["losses"],
+                         "win_rate_pct": m["win_rate_pct"], "total_r": m["total_r"], "pnl_dollar": m["net_pnl_dollar"]})
 
     setup_label = setup or "all setups"
     regime_clause = f" in {regime_shown} regime" if regime else ""
-    said = [f"{n} trade{'' if n == 1 else 's'}", f"win rate {win_rate:.1f}%"]
+    avg_r, r_count, factor = agg["avg_r"], agg["r_count"], agg["profit_factor"]
+    said = [f"{n} trade{'' if n == 1 else 's'}"]
+    if agg["win_rate_pct"] is not None:
+        said.append(f"win rate {agg['win_rate_pct']:.1f}%")
     if avg_r is not None:       # an option trade that a broker imported has no R: say over how many the average is
         said.append(f"avg R {avg_r:+.2f}" + (f" over the {r_count} that have an R" if r_count < n else ""))
-    said += [f"{round(total_pnl_d)} dollars after fees",
-             f"profit factor {profit_factor:.2f}" if profit_factor is not None else "profit factor unavailable"]
+    said.append(f"{round(agg['net_pnl_dollar'])} dollars after fees")
+    if factor is not None:      # 5 stands for 5 and all above, also for wins without a loss
+        said.append("profit factor 5 or more" if factor >= 5 else f"profit factor {factor:.2f}")
     narration = f"{setup_label}{regime_clause} from {start_iso} to {end_iso}: {', '.join(said)}."
 
     return {
         "ok": True,
         "narration": narration,
         "trade_count": n,
-        "wins": wins,
-        "losses": losses,
-        "breakeven": breakeven,
-        "win_rate_pct": round(win_rate, 1),
+        "wins": agg["wins"],
+        "losses": agg["losses"],
+        "breakeven": agg["bes"],
+        "win_rate_pct": agg["win_rate_pct"],
         "avg_r": round(avg_r, 2) if avg_r is not None else None,
-        "total_r": round(total_r, 2),
-        "total_pnl_dollar": round(total_pnl_d, 2),
-        "profit_factor": round(profit_factor, 2) if profit_factor is not None else None,
+        "r_count": r_count,
+        "total_r": agg["total_r"],
+        "total_pnl_dollar": agg["net_pnl_dollar"],
+        "profit_factor": round(factor, 2) if factor is not None else None,
         "start_date": start_iso,
         "end_date": end_iso,
         "setup": setup,
         "regime": regime,
-        "by_month": by_month_list,
+        "by_month": by_month,
     }

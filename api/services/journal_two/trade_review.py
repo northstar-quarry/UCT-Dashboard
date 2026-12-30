@@ -175,7 +175,7 @@ def generate_review(
         start = end - timedelta(days=90)
         recent_trades = coach_data_assembler._trades_in_range(_conn, user_id, account_id, start, end)
         setup_name = trade.get("setup")
-        setup_trades = [t for t in recent_trades if t.get("setup") == setup_name] if setup_name else []
+        setup_trades = [t for t in recent_trades if t.get("setup") == setup_name] if setup_name else recent_trades
         setup_agg = coach_data_assembler._aggregate_trades(setup_trades)
 
         # Trader profile

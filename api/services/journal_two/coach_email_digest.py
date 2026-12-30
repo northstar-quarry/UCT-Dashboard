@@ -171,6 +171,7 @@ def _fetch_week_stats(conn, *, user_id: str, account_id: str, week_start: str) -
         "trade_count": 0,
         "win_rate": None,
         "avg_r": None,
+        "r_count": 0,
         "post_mortems": 0,
         "interventions": 0,
     }
@@ -187,6 +188,7 @@ def _fetch_week_stats(conn, *, user_id: str, account_id: str, week_start: str) -
         out["win_rate"] = round(wr * 100, 1) if wr is not None else None
         avg_r = agg.get("avg_r")
         out["avg_r"] = round(avg_r, 2) if avg_r is not None else None
+        out["r_count"] = int(agg.get("r_count") or 0)
     except Exception as e:  # noqa: BLE001
         _log.warning("[compass_email_digest] aggregate fetch failed: %s", e)
 
@@ -237,10 +239,14 @@ def _stat_strip_html(stats: dict[str, Any]) -> str:
     avg_r_str = f"{avg_r:+.2f}R" if avg_r is not None else "—"
     avg_r_color = "#4ade80" if (avg_r is not None and avg_r > 0) else "#f87171" if avg_r is not None else "#6b6a60"
 
+    # an option trade that a broker imported has no R: say over how many the average is
+    n, over = stats.get("trade_count") or 0, stats.get("r_count") or 0
+    avg_r_label = f"Average R ({over} of {n} trades)" if 0 < over < n else "Average R"
+
     cells = [
         _stat_cell("Trades", str(stats.get("trade_count") or 0), "#e8e0d0"),
         _stat_cell("Win Rate", win_str, win_color),
-        _stat_cell("Average R", avg_r_str, avg_r_color),
+        _stat_cell(avg_r_label, avg_r_str, avg_r_color),
         _stat_cell("Post-Mortems", str(stats.get("post_mortems") or 0), "#c9a84c"),
         _stat_cell("Interventions", str(stats.get("interventions") or 0), "#c9a84c"),
     ]
@@ -277,8 +283,9 @@ def compose_digest_html(
     this_weeks_focus: str | None,
     stats: dict[str, Any],
     base_url: str = _BASE_URL,
+    note: str = "",
 ) -> str:
-    """Build the full digest email body (already wrapped via _wrap_html)."""
+    """Build the full digest email body (already wrapped via _wrap_html). `note`: a line under the figures."""
     from api.services.email_service import _wrap_html, _button_html
 
     week_range = _format_week_range(week_start)
@@ -294,6 +301,7 @@ def compose_digest_html(
         f'<p style="font-size:13px;color:#a8a290;margin:0 0 4px;">Hi {display_name},</p>'
         f'<p style="font-size:13px;color:#a8a290;margin:0 0 8px;">Here\'s your weekly review.</p>'
         f"{_stat_strip_html(stats)}"
+        + (f'<p style="font-size:12px;color:#a8a290;margin:0 0 8px;">{note}</p>' if note else "") +
         f"{_focus_pullout_html(this_weeks_focus)}"
         '<div style="border-top:1px solid #2a2b28;margin:20px 0 12px;"></div>'
         f"{_md_to_html(review_body)}"
@@ -370,6 +378,10 @@ def send_digest_for_account(
         focus = metadata.get("this_weeks_focus") if isinstance(metadata, dict) else None
 
         stats = _fetch_week_stats(_conn, user_id=user_id, account_id=account_id, week_start=ws)
+        from api.services.journal_two.coach_data_assembler import counted_shares_only
+        written = {"account_id": account_id, "created_at": (review or {}).get("created_at")}
+        note = ("The review below was written when only share trades were counted. Its own figures leave out this week's option trades."
+                if counted_shares_only(_conn, user_id)(written, {"week_start": ws}) else "")
 
         # Skip dead weeks (no trades + no interventions + no post-mortems)
         if (stats["trade_count"] == 0 and stats["post_mortems"] == 0
@@ -387,6 +399,7 @@ def send_digest_for_account(
             review_body=body,
             this_weeks_focus=focus,
             stats=stats,
+            note=note,
         )
         subject = f"Your Week with Compass — {_format_week_range(ws)}"
         ok = send_email(user_row["email"], subject, html)

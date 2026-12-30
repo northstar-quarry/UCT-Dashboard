@@ -569,7 +569,7 @@ def generate_eod_recap(
         # 3. Activity check — skip if nothing to recap
         today = data.get("today") or {}
         n_closed = (today.get("aggregates") or {}).get("trade_count", 0)
-        n_open = len(today.get("open_positions") or [])
+        n_open = sum(1 for p in today.get("open_positions") or [] if not p.get("expired"))
         if n_closed == 0 and n_open == 0:
             return {"skipped": True, "reason": "no_activity"}
 

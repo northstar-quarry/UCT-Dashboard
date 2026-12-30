@@ -47,7 +47,7 @@ from typing import Any
 
 from api.services.journal_two import revenge_detect, sample_size
 from api.services.journal_two.plan_grading import STATUS_MEMBER_NONE, STATUS_UNPLANNED
-from api.services.journal_two.timeutil import compute_trading_day_et
+from api.services.journal_two.timeutil import compute_trading_day_et, instant
 from api.services.journal_two.verdict_scorecard import verdict_label_from_context
 from api.services.placeholder_stop import is_placeholder_stop
 
@@ -170,21 +170,24 @@ def _dollar_risk(t: dict[str, Any]) -> float | None:
     return abs(float(entry) - float(stop)) * float(shares)
 
 
+def _day(t: dict[str, Any]) -> str | None:
+    return t.get("tradingDayEt") or compute_trading_day_et(t.get("exitDate"))
+
+
 def _trade_before(ordered: list[dict[str, Any]], i: int) -> dict[str, Any] | None:
     """The trade closed before `ordered[i]`. One with its date alone (an option trade closed by hand stands at noon, an import without
     a time at midnight) has no place among the others of its day, so within one day neither is before the other."""
-    def day(t):
-        return t.get("tradingDayEt") or compute_trading_day_et(t.get("exitDate"))
     cur = ordered[i]
     for prev in reversed(ordered[:i]):
-        if (prev.get("hourEt") is None or cur.get("hourEt") is None) and day(prev) == day(cur):
+        if (prev.get("hourEt") is None or cur.get("hourEt") is None) and _day(prev) == _day(cur):
             continue
         return prev
     return None
 
 
 def _detect_size_up_after_loss(trades: list[dict[str, Any]], baseline: dict[str, Any]) -> dict[str, Any] | None:
-    ordered = sorted(trades, key=lambda t: (t.get("exitDate") or "", t["tradeRef"]))
+    # The day, then the moment (one broker writes 7 PM UTC, another 2 PM in New York); of two at one moment the order they came in.
+    ordered = sorted(trades, key=lambda t: (_day(t) or "", instant(t.get("exitDate"))))
     risks = [r for r in (_dollar_risk(t) for t in ordered) if r is not None and r > 0]
     if len(risks) < 2:
         return None
