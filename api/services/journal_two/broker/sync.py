@@ -18,6 +18,7 @@ import asyncio
 import logging
 import random
 import sqlite3
+import threading
 import uuid
 from datetime import datetime, timezone, date, timedelta
 from typing import Any
@@ -30,9 +31,11 @@ from api.services.journal_two.broker import (
     notifications,
 )
 
-# Per-account async locks (process-local). Prevents on-open + scheduled +
-# webhook syncs from double-processing the same account concurrently.
-_locks: dict[str, asyncio.Lock] = {}
+# One sync of an account at a time (process-local): the page, the webhooks and the scheduler's jobs all start them, each on an event loop of its
+# own. So a THREADING lock, tried without waiting for it (sync_account). It was an asyncio.Lock until 2026-12-30: whoever has it on one loop does
+# not wake who waits on another. The scheduler's job slept for ever, and no sync ran for any member until the site started again.
+_locks: dict[str, threading.Lock] = {}
+_ASKS_AGAIN_S = 0.2  # how often a sync that waits looks whether it is its turn
 
 # How far before the cursor to re-pull on an incremental sync, to catch
 # late-posted same-day activities. Dedup makes the overlap harmless.
@@ -58,10 +61,10 @@ class BrokerAccountNotFound(Exception):
     pass
 
 
-def _lock_for(broker_account_id: str) -> asyncio.Lock:
-    # setdefault is atomic (no await in between) → no lazy-create TOCTOU race
-    # that could hand two coroutines distinct locks for the same account.
-    return _locks.setdefault(broker_account_id, asyncio.Lock())
+def _lock_for(broker_account_id: str) -> threading.Lock:
+    # setdefault is atomic, across threads too → no lazy-create TOCTOU race
+    # that could hand two syncs distinct locks for the same account.
+    return _locks.setdefault(broker_account_id, threading.Lock())
 
 
 def release_lock(broker_account_id: str) -> None:
@@ -162,7 +165,8 @@ def _do_sync_in_own_loop(user_id: str, broker_account_id: str, full: bool) -> di
 async def sync_account(user_id: str, broker_account_id: str, *,
                        full: bool = False, cooldown_seconds: float = 0.0,
                        off_loop: bool = False) -> dict[str, Any]:
-    """Sync one account. Serialized per account via an asyncio lock. When
+    """Sync one account. Serialized per account, whichever event loop it is
+    started from (`_locks`). When
     `cooldown_seconds` is set and the account synced that recently, skip the
     live pull and return the cached state (debounces on-open/repeated /sync).
 
@@ -177,25 +181,36 @@ async def sync_account(user_id: str, broker_account_id: str, *,
     measured 2026-10-12 on production, a journal open's background sync of a
     1,829-activity account held the loop 10.2 s (boot-probe loop-lag=10243ms)
     and stalled 31 unrelated requests (401s, /api/auth/me, chart reads) to
-    ~12 s; the 19:00Z one stalled 24 requests to 22-30 s. The per-account lock
-    stays on the CALLER's loop either way."""
+    ~12 s; the 19:00Z one stalled 24 requests to 22-30 s. The wait for another
+    sync of the account stays on the CALLER's loop either way: it holds up
+    neither the loop nor a thread."""
     if cooldown_seconds and not full:
         ba = connections.get_broker_account(user_id, broker_account_id)
         if ba and _within_cooldown(ba, cooldown_seconds):
             return {"skipped": "cooldown", "lastSyncAt": ba.get("lastSyncAt")}
-    async with _lock_for(broker_account_id):
+    lock = _lock_for(broker_account_id)
+    while not lock.acquire(blocking=False):
+        await asyncio.sleep(_ASKS_AGAIN_S)
+    in_thread: asyncio.Future | None = None
+    try:
         attempts = 1 + len(_LOCKED_RETRY_DELAYS)
         for attempt in range(attempts):
             try:
                 if off_loop:
-                    return await asyncio.to_thread(
-                        _do_sync_in_own_loop, user_id, broker_account_id, full)
+                    in_thread = asyncio.ensure_future(asyncio.to_thread(
+                        _do_sync_in_own_loop, user_id, broker_account_id, full))
+                    return await asyncio.shield(in_thread)
                 return await _do_sync(user_id, broker_account_id, full=full)
             except sqlite3.OperationalError as e:
                 if "locked" not in str(e).lower() or attempt == attempts - 1:
                     raise
                 await asyncio.sleep(_LOCKED_RETRY_DELAYS[attempt] * random.uniform(0.5, 1.5))
         raise RuntimeError("unreachable")  # loop always returns or raises
+    finally:
+        if in_thread is None or in_thread.done():
+            lock.release()
+        else:  # the caller was called off, its thread cannot be: it goes on writing, and the next sync waits for its end
+            in_thread.add_done_callback(lambda _ended: lock.release())
 
 
 async def sync_all_for_user(user_id: str, *, full: bool = False,
