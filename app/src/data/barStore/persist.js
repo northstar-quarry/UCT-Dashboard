@@ -789,7 +789,8 @@ export function createPersist({
   const rthFirst = new Map()
   /** ⭐ (2026-12-30) key → the first regular-session bar of the symbol's series, as the pack names it, for a symbol LISTED on that
    *  bar's day (deviceStore/source.js `rthListed`): nothing older exists. Noted from every copy the device offers, one the
-   *  server's answer refused included; a listing day does not move, so nothing takes it back. `heldFromListing` reads it. Bounded. */
+   *  server's answer refused included, and taken back when a newer one names the series without the listing (a night's pack whose
+   *  daily series begins earlier). `heldFromListing` reads it. Bounded. */
   const listedFirst = new Map()
   /**
    * ⭐ A NEWER RE-READ THAT FOUND NOTHING IS NOT ASKED AGAIN AT ONCE (review of #2565, P6-L1). key → {through, at}: the held
@@ -913,6 +914,7 @@ export function createPersist({
     // for a key never held. The same rule as the network's answer for a dropped key (network.js E1: `!registry.has`).
     if (!before) { _note(key, 'evicted', got); return false }
     if (got.rthListed === true) _noteListed(key, got.rthWholeFrom)
+    else if (Number.isFinite(got.rthWholeFrom)) listedFirst.delete(key)
     const held = devThrough.get(key)
     // What nearly every warm of a device-held key ends in. It reads no row: the count above is `got.n`, and for an
     // entry the device already holds `_joinRefused` returns before it reads one either. (The saving is the lazy

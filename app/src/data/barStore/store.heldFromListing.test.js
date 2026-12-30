@@ -10,6 +10,8 @@
 //   WN5 ⛔ a regular-session row EARLIER than the named bar: the name is out of date, its own rows
 //   WN6 ⛔ a symbol not known to be listed that day: its own rows. The pack names what the SERVER can serve, and the lake may hold
 //       older bars (QSEAU 5m, 2026-12-29: 40 candles, then 77 on screen 171 ms later, a judged fault; PAII-WS 543 -> 652 rows)
+//       ...and a later copy that names the series WITHOUT the listing takes the word back (a night's pack on an open page); one that
+//       names nothing leaves it
 //   WN7 the extended-hours view: its rows, as before
 //   WN8 a saved copy of an earlier visit that reaches back to the listing: covered
 //   WN10 (red first) the press itself: the prepare a held switch waits for reports at once while the lake is still loading; without
@@ -127,6 +129,23 @@ describe('a held copy that reaches back to the listing covers a regular-hours vi
   it('WN6 a symbol not known to be listed that day: its own rows', async () => {
     expect((await answeredFirst(ROWS, copyOf(ROWS, false))).rows).toBe(78)
     expect((await answeredFirst(ROWS, { ...copyOf(ROWS), rthListed: undefined })).rows).toBe(78)
+  })
+
+  it('WN6b a later copy that names the series without the listing takes the word back; one that names nothing leaves it', async () => {
+    for (const [later, want] of [[copyOf(ROWS, false), 78], [copyOf(ROWS, false, false), COVER_ROWS]]) {
+      memClear(); fakeDb._clear()
+      const copies = { 5: copyOf(ROWS) }
+      const b = boot(copies)
+      const key = keyOf({ sym: 'THIN', tf: '5' })
+      await b.pf.deviceWarm('THIN', '5')
+      await settle()
+      copies[5] = { ...later, through: through + 60 }
+      await b.store.persist.refreshDevice(key)
+      await settle()
+      answer(b, key, '5', ROWS)
+      expect(b.store.peek(key).source).toBe('rest')
+      expect(b.pf.heldRows('THIN', '5', VIEW)).toBe(want)
+    }
   })
 
   it('WN7 the extended-hours view counts the rows it holds', async () => {
