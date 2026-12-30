@@ -50,9 +50,10 @@
 //   A DAILY CHART OF A TICKER THAT HAS NOT TRADED TODAY   localStorage 'uct.press.quietDaily'   build VITE_PRESS_QUIET_DAILY
 //     (the dates lane) The device's daily copy is shown at the press, without a candle of today, when the device says the server
 //     holds none and a second witness agrees (data/barStore/quietDaily.js). '1' = that rule; 'word' = the device's word alone.
-//   A TYPED TEXT'S FIRST COMPLETIONS   localStorage 'uct.press.nameAhead'   no build variable
+//   A TYPED TEXT'S FIRST COMPLETIONS   localStorage 'uct.press.nameAhead'   build VITE_PRESS_NAME_AHEAD
 //     From the second letter on their copies are read from this computer into the page's memory (data/deviceStore/aheadMemory). No
-//     server is asked and nothing is shown. Off under the server's chart-speed kill and the device store's.
+//     server is asked and nothing is shown. ⭐ ON FOR EVERYONE since 2026-12-31, with the early
+//     fit's ways back: '0' in the key, VITE_PRESS_NAME_AHEAD=0, the server's chart-speed kill; and the device store's kill.
 //   THE BUILD'S MARK ON A DAILY COPY   localStorage 'uct.press.dayMark'   ON for everyone: '0' turns it off in this browser
 //     (the dates lane, 2026-12-29) A device's daily copy that ends before the last session paints at once when the nightly build named
 //     it the server's whole daily (data/barStore/status.deviceDayProvenOf). No build variable. Its way
@@ -301,15 +302,18 @@ export function __setPressDayMarkForTests(v) { _dayMark = v === null || v === un
 
 export const PRESS_NAME_AHEAD_KEY = 'uct.press.nameAhead'
 
+let _buildNameAhead
+try { _buildNameAhead = import.meta.env.VITE_PRESS_NAME_AHEAD } catch { _buildNameAhead = undefined }
+
 function _storedNameAhead() {
   try { return globalThis.localStorage?.getItem(PRESS_NAME_AHEAD_KEY) ?? null } catch { return null }
 }
 
 let _nameAhead = null
-/** Are the copies of a typed text's first completions read a letter early (data/deviceStore/aheadMemory)? Only in a browser that
- *  says '1' (until it is timed against today's), and never once one of the two kills was seen. */
+/** Are the copies of a typed text's first completions read a letter early (data/deviceStore/aheadMemory)? Yes, unless the
+ *  browser or the build turned it off, and never once one of the two kills was seen. */
 export function pressNameAheadOn() {
-  if (_nameAhead === null) _nameAhead = resolvePressSwitch({ stored: _storedNameAhead() })
+  if (_nameAhead === null) _nameAhead = resolvePressSwitchOn({ stored: _storedNameAhead(), buildConst: _buildNameAhead })
   return _nameAhead && !chartSpeedKilled() && !deviceStoreKillSeen()
 }
 /** Tests: force the switch (null re-reads it); a kill still wins. */
