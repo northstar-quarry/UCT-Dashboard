@@ -36,3 +36,24 @@ def test_IT_STANDS_BESIDE_the_drawings_note():
 
 def test_THE_SENTENCE_names_the_window_the_lane_reads():
     assert f"{ssl.MAX_BARS:,} bars" in ssl.STARTS_NOTE
+
+
+@pytest.mark.parametrize("shift", [0, 2])
+def test_A_USED_FORMULA_SETTLED_BY_LATER_BARS_says_the_alert_may_never_fire(shift):
+    from api.services import definition_uses as du
+    from api.services import user_definitions
+    tree = {"type": "call", "name": "pivotlow",
+            "args": [{"type": "series", "name": "close"}, {"type": "num", "value": 2}, {"type": "num", "value": 2}]}
+    tree = {"type": "offset", "value": shift, "args": [tree]} if shift else tree
+    use = {"alias": "Swing", "name": "Swing low", "def_id": "u_00000000f4a1", "version": 1, "output": "value",
+           du.COPY_TREE: tree, "tree_hash": user_definitions.ast_hash(tree), "semantics": 2}
+    doc = {"id": "u_s", "compute": {"kind": "script", "uses": [use], "source":
+           "indicator({ uses: ['Swing'], outputs: { a: {} }, compute(bar) { return { a: bar.use('Swing') !== null } } })"},
+           "plots": [{"key": "a", "style": "line"}], "inputs": []}
+    plots, note = aus._admit_script_definition({}, "u_s", doc, BARS[:300], None, "D")
+    fired = [i for i, v in enumerate(plots[0][1].column(BARS[:300], None, "D", "AAA")) if v]
+    if shift:                                               # CONTROL: read when it is known, it has a value on the newest bars
+        assert note is None and fired[-1] >= 293
+    else:
+        assert note == ssl.AHEAD_NOTE.format(name="Swing low", reach="up to 2 bars after it")
+        assert max(fired) < 298                             # the last two bars never hold one: what the note is about
