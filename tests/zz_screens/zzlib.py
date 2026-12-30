@@ -130,4 +130,6 @@ async def clear_first_run(pg):
         try:
             if await at.count() and await at.first.is_visible(): await at.first.click(timeout=1500); await pg.wait_for_timeout(250)
         except Exception: pass
-async def go(pg, path): await pg.evaluate("(p) => { window.history.pushState({}, '', p); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })) }", path)
+async def go(pg, path):
+    # With a key of its own, as the app's router writes it: without one, two entries in a row are one and the same to it, and the first jump after a load was no arrival.
+    await pg.evaluate("(p) => { const s = { usr: null, key: Math.random().toString(36).slice(2, 10), idx: ((window.history.state || {}).idx || 0) + 1 }; window.history.pushState(s, '', p); window.dispatchEvent(new PopStateEvent('popstate', { state: s })) }", path)
