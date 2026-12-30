@@ -30,6 +30,7 @@ verify exact enum values against SnapTrade docs/sandbox):
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
 from api.services.journal_two.fifo import Fill
@@ -176,6 +177,42 @@ def to_share_adjustment(act: dict, row: int) -> dict | None:
 
 
 # ── Option events ───────────────────────────────────────────────────────────
+
+def share_movements(fills: list[Fill], adjustments: list[dict]) -> list[tuple[str, str, float]]:
+    """[(symbol, when, how many shares came, below 0 when they went)] of what `partition` found."""
+    return ([(f.symbol, f.date, f.shares if f.action == "Buy" else -f.shares) for f in fills]
+            + [(a["symbol"], a["date"], a["delta"]) for a in adjustments])
+
+
+def share_income(activities: list[dict], fills: list[Fill]) -> tuple[list[Fill], list[dict]]:
+    """(purchases, adjustments) that `partition` files under cash alone, because they are income too: a dividend that was put into more of the
+    stock (REI) bought these at its price, and a dividend paid in shares makes more of the same ones. Without them the sale of all shares was
+    one of more than were held, and the rest a short one (until 2026-12-30). Some brokers send the purchase as a BUY of its own beside it."""
+    bought: dict[tuple, list[date]] = {}
+    for f in fills:
+        if f.action == "Buy":
+            bought.setdefault((f.symbol, round(f.shares, 4)), []).append(date.fromisoformat(f.date[:10]))
+    purchases, more = [], []
+    for i, act in enumerate(activities, start=1):
+        typ = str(act.get("type") or "").strip().upper() if isinstance(act, dict) else ""
+        if typ not in ("REI", "STOCK_DIVIDEND") or act.get("option_symbol") or (_num(act.get("units")) or 0) <= 0:
+            continue
+        adj = to_share_adjustment(act, i)
+        if adj is None:
+            continue
+        if typ == "STOCK_DIVIDEND":
+            more.append({**adj, "kind": "dividend"})
+        elif not adj["price"]:
+            more.append({**adj, "kind": "untold", "certain": False})
+        else:
+            twins = bought.get((adj["symbol"], round(adj["delta"], 4)), [])
+            twin = next((d for d in twins if abs((d - date.fromisoformat(adj["date"][:10])).days) <= 3), None)
+            if twin is not None:
+                twins.remove(twin)
+            else:
+                purchases.append(Fill(row=i, symbol=adj["symbol"], action="Buy", shares=adj["delta"], price=adj["price"], date=adj["date"], fee=0.0))
+    return purchases, more
+
 
 def option_contract(act: dict) -> dict | None:
     """Pull underlying / strike / expiration / call-or-put out of the

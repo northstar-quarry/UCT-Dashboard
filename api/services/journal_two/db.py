@@ -2037,6 +2037,8 @@ _PHASE_2_ALTERS = [
     # refresh stamp so we can request a budgeted on-demand refresh for stale
     # intraday holdings.
     "ALTER TABLE j2_broker_accounts ADD COLUMN holdings_synced_at TEXT",
+    # What the broker's lists of holdings said, as far as it still says something: broker/untold.py.
+    "ALTER TABLE j2_broker_accounts ADD COLUMN holdings_seen TEXT",
     "ALTER TABLE j2_broker_accounts ADD COLUMN brokerage_authorization_id TEXT",
     "ALTER TABLE j2_broker_accounts ADD COLUMN last_manual_refresh_at TEXT",
     # SnapTrade sync_status.transactions (2026-07-17) — deterministic backfill

@@ -11,7 +11,7 @@ from api.services.journal_two import note_trade_links, timeutil, trader_blocks
 from api.services.journal_two import positions as positions_service
 from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct, recent_orders,
-                                             sync)
+                                             sync, untold)
 from api.services.journal_two.broker import snaptrade_client as snap
 from tests.test_broker_hand_over import at, broker, empty_file, order, record, run  # noqa: F401
 from tests.test_broker_sync_against_its_books import Clock, _moment
@@ -24,7 +24,7 @@ SETTINGS = {"breakevenRange": {"enabled": False, "unit": "$", "value": 0}, "posi
 @pytest.fixture
 def desk(broker, monkeypatch):  # noqa: F811
     for module in (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct, positions_service, recent_orders, sync,
-                   timeutil, trades_service):
+                   timeutil, trades_service, untold):
         if hasattr(module, "datetime"):
             monkeypatch.setattr(module, "datetime", Clock)
     monkeypatch.setattr(activities_store, "_LETS_OTHERS_IN", 0)

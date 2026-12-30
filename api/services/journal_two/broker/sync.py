@@ -495,6 +495,47 @@ def run_warming_sync_blocking() -> None:
         logging.getLogger("broker_sync").warning("warming sync failed: %s", e)
 
 
+async def _as_the_broker_has_it(user_id: str, ba: dict, bu: dict) -> dict | None:
+    """The account as the broker describes it, None when it does not. Freshness bookkeeping on the way: the broker-reported holdings snapshot
+    time ("positions as of"), the authorization id (needed to request a manual refresh), and the transactions sync-status trio (deterministic
+    backfill completeness). Best-effort, except for a busy database: then sync_account does it all again, or the holdings of now are held
+    against the date of the list before."""
+    try:
+        accts = await snap.list_accounts(bu["snaptradeUserId"], bu["userSecret"])
+        match = next((a for a in (accts or []) if a.get("id") == ba["snaptradeAccountId"]), None)
+    except Exception:
+        return None
+    if not match:
+        return None
+    try:
+        ss = match.get("sync_status") or {}
+        hs = (ss.get("holdings") or {}).get("last_successful_sync")
+        tx = ss.get("transactions") or {}
+        auth_id = match.get("brokerage_authorization")
+        tx_done = tx.get("initial_sync_completed")
+        paper = match.get("is_paper")
+        if paper is None:
+            paper = (match.get("meta") or {}).get("is_paper") \
+                if isinstance(match.get("meta"), dict) else None
+        connections.record_holdings_meta(
+            user_id, ba["id"],
+            holdings_synced_at=str(hs) if hs else None,
+            authorization_id=str(auth_id) if auth_id else None,
+            tx_initial_sync_completed=(bool(tx_done)
+                                       if tx_done is not None else None),
+            tx_last_successful_sync=(str(tx["last_successful_sync"])
+                                     if tx.get("last_successful_sync") else None),
+            first_transaction_date=(str(tx["first_transaction_date"])
+                                    if tx.get("first_transaction_date") else None),
+            is_paper=(bool(paper) if paper is not None else None),
+        )
+    except sqlite3.OperationalError:
+        raise
+    except Exception:
+        pass
+    return match
+
+
 async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[str, Any]:
     ba = connections.get_broker_account(user_id, broker_account_id)
     if ba is None:
@@ -547,6 +588,19 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
             connections.record_sync_result(user_id, broker_account_id, ok=False, error=str(e))
             raise
 
+        # What is held, asked before the trades are built: it shows the shares no record tells of (untold.py). When the broker does not say,
+        # they are built all the same, and that it failed counts further down, where the open positions are brought up to date.
+        raw_positions = listed = holdings_failed = None
+        match = await _as_the_broker_has_it(user_id, ba, bu)
+        made = (connections.get_broker_account(user_id, broker_account_id) or ba).get("holdingsSyncedAt")
+        try:
+            raw_positions = await snap.get_positions(
+                bu["snaptradeUserId"], bu["userSecret"], ba["snaptradeAccountId"]
+            )
+            listed = {s: h["units"] for s, h in balances.held_by_symbol(raw_positions).items()}, made
+        except Exception as e:
+            holdings_failed = e
+
         with activities_store.while_linked(user_id, broker_account_id) as linked:      # the look for new fills rebuilds the same trades
             if not linked:
                 raise BrokerAccountNotFound(broker_account_id)
@@ -579,7 +633,7 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
             all_acts = activities_store.get_activities(user_id, broker_account_id)
             settings = accounts_service.get_account_settings(user_id, ba["j2AccountId"])
             recon = reconstruct.reconstruct_account(
-                user_id, broker_account_id, ba["j2AccountId"], all_acts, settings
+                user_id, broker_account_id, ba["j2AccountId"], all_acts, settings, listed=listed
             )
 
         # Cash-flow ledger: deposits/withdrawals/dividends/interest/fees from the
@@ -611,9 +665,8 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
         balances_error: str | None = None
         mirror_result: dict[str, Any] | None = None
         try:
-            raw_positions = await snap.get_positions(
-                bu["snaptradeUserId"], bu["userSecret"], ba["snaptradeAccountId"]
-            )
+            if holdings_failed is not None:
+                raise holdings_failed
             raw_balances = await snap.get_balances(
                 bu["snaptradeUserId"], bu["userSecret"], ba["snaptradeAccountId"]
             )
@@ -630,60 +683,19 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
                 # from "broker truly holds no options" — reconcile must never
                 # delete open strategies on missing data.
                 raw_option_holdings = None
-            with activities_store.while_linked(user_id, broker_account_id) as linked:      # the broker was asked three times since
+            with activities_store.while_linked(user_id, broker_account_id) as linked:      # the broker was asked twice since
                 if not linked:
                     raise BrokerAccountNotFound(broker_account_id)
                 pos_res = balances.reconcile_positions(
-                    user_id, ba, raw_positions, recon["openPositions"]
+                    user_id, ba, raw_positions, recon["openPositions"],
+                    held_now=recon["heldNow"], movements=recon["movements"], made=made,
                 )
-            # Prefer the broker's OWN reported account total (mirrors the user's
-            # app exactly) over our derived cash+MV. Best-effort: one extra
-            # accounts call; fall back to derived if absent.
-            broker_total = None
-            try:
-                accts = await snap.list_accounts(bu["snaptradeUserId"], bu["userSecret"])
-                match = next((a for a in (accts or [])
-                              if a.get("id") == ba["snaptradeAccountId"]), None)
-                if match:
-                    broker_total = balances._account_total_usd(match)
-                    # Freshness bookkeeping: the broker-reported holdings
-                    # snapshot time ("positions as of"), the authorization id
-                    # (needed to request a manual refresh), and the
-                    # transactions sync-status trio (deterministic backfill
-                    # completeness). Best-effort.
-                    try:
-                        ss = match.get("sync_status") or {}
-                        hs = (ss.get("holdings") or {}).get("last_successful_sync")
-                        tx = ss.get("transactions") or {}
-                        auth_id = match.get("brokerage_authorization")
-                        tx_done = tx.get("initial_sync_completed")
-                        paper = match.get("is_paper")
-                        if paper is None:
-                            paper = (match.get("meta") or {}).get("is_paper") \
-                                if isinstance(match.get("meta"), dict) else None
-                        connections.record_holdings_meta(
-                            user_id, broker_account_id,
-                            holdings_synced_at=str(hs) if hs else None,
-                            authorization_id=str(auth_id) if auth_id else None,
-                            tx_initial_sync_completed=(bool(tx_done)
-                                                       if tx_done is not None else None),
-                            tx_last_successful_sync=(str(tx["last_successful_sync"])
-                                                     if tx.get("last_successful_sync") else None),
-                            first_transaction_date=(str(tx["first_transaction_date"])
-                                                    if tx.get("first_transaction_date") else None),
-                            is_paper=(bool(paper) if paper is not None else None),
-                        )
-                    except sqlite3.OperationalError:
-                        raise
-                    except Exception:
-                        pass
-            except sqlite3.OperationalError:      # busy: once more (sync_account), or the options below are held against the date of the list before
-                raise
-            except Exception:
-                broker_total = None
-            with activities_store.while_linked(user_id, broker_account_id) as linked:      # and once more
-                if not linked:      # the account would be called a broker's again, with a balance nobody brings up to date
-                    raise BrokerAccountNotFound(broker_account_id)
+                # Prefer the broker's OWN reported account total (mirrors the user's
+                # app exactly) over our derived cash+MV; fall back to derived if absent.
+                try:
+                    broker_total = balances._account_total_usd(match) if match else None
+                except Exception:
+                    broker_total = None
                 bal_res = balances.write_balances(
                     user_id, ba, raw_balances, raw_positions,
                     raw_option_holdings=raw_option_holdings, broker_total=broker_total,
@@ -711,7 +723,7 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
             try:
                 from api.services.journal_two.broker import mirror_check as _mirror
                 mirror_result = _mirror.run_mirror_check(
-                    user_id, ba, raw_positions, raw_option_holdings, broker_total,
+                    user_id, ba, raw_positions, raw_option_holdings, broker_total, behind=pos_res["behind"],
                 )
             except Exception:
                 pass

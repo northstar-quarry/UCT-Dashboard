@@ -372,7 +372,7 @@ def held_by_now(listed: float, ours: float, since: list[float]) -> float:
     return listed
 
 
-def _since(movements: list[tuple[str, str, float]], made: str | None) -> dict[str, list[float]]:
+def since_made(movements: list[tuple[str, str, float]], made: str | None) -> dict[str, list[float]]:
     """What was bought (above 0) and sold of each stock since the broker's list was made, in its order. A record of the day alone that is of
     that day or later may be older than the list all the same: `held_by_now` finds out."""
     out: dict[str, list[float]] = {}
@@ -392,6 +392,7 @@ def reconcile_positions(
     fifo_open_positions: list[dict],
     conn: sqlite3.Connection | None = None,
     *,
+    held_now: dict[str, float] | None = None,
     movements: list[tuple[str, str, float]] = (),
     made: str | None = None,
 ) -> dict[str, Any]:
@@ -399,10 +400,11 @@ def reconcile_positions(
     {upserted, closed, discrepancies, behind}.
 
     `made`: when the broker made that list, `movements`: what our records say was
-    bought and sold, (symbol, when, how many, below 0 for a sale). A stock sold
-    this morning stood open again until the next day, whenever the list was
-    made before the sale (until 2026-12-30). `behind`: {symbol: how many are
-    held by now} for those of which the list does not know the last trade."""
+    bought and sold, (symbol, when, how many, below 0 for a sale), `held_now`:
+    what is held after them (reconstruct_account). A stock sold this morning
+    stood open again until the next day, whenever the list was made before the
+    sale (until 2026-12-30). `behind`: {symbol: how many are held by now} for
+    those of which the list does not know the last trade."""
     j2_account_id = broker_account["j2AccountId"]
     broker_account_id = broker_account["id"]
     # ONE session for the whole reconcile: read once so a sync straddling the
@@ -419,8 +421,8 @@ def reconcile_positions(
     discrepancies: list[dict] = []
     seen_ext: set[str] = set()
     listed = held_by_symbol(raw_positions)
-    since = _since(movements, made)
-    ours = {p["symbol"]: p["shares"] * (1 if p["side"] == "Long" else -1) for p in fifo_open_positions}
+    since = since_made(movements, made)
+    ours = {p["symbol"]: p["shares"] * (1 if p["side"] == "Long" else -1) for p in fifo_open_positions} | (held_now or {})
     now_held = {s: held_by_now(listed[s]["units"] if s in listed else 0.0, ours.get(s, 0.0), since.get(s, [])) for s in {*listed, *since}}
     behind = {s: units for s, units in now_held.items() if abs(units - (listed[s]["units"] if s in listed else 0.0)) > 1e-6}
     try:
@@ -785,6 +787,7 @@ def apply_intraday_fifo_to_open_positions(
     fifo_open_positions: list[dict],
     fifo_errors: list[dict] | None = None,
     conn: sqlite3.Connection | None = None,
+    held_now: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """OPTIMISTIC Open-Positions update with NO broker holdings call.
 
@@ -804,9 +807,11 @@ def apply_intraday_fifo_to_open_positions(
         ALL executed orders in its window and dedups), so the post-fill FIFO share
         count for such a symbol is trustworthy. Carried-in / diverged rows
         (``entry_estimated = 1``) have missing opening lots — their FIFO count is
-        meaningless (a sell of a carried-in long even reconstructs as a phantom
-        short), so they are NEVER touched here; the next full holdings-as-truth
-        sync owns them.
+        meaningless. ``held_now`` (reconstruct_account) counts what was there
+        before the records too, where the broker's lists have shown how many
+        (untold.py), so these go by that; without it they are not touched here,
+        and the next full holdings-as-truth sync owns them. (Until 2026-12-30
+        shares held for years stood open after their sale until the night.)
       • The recent-orders feed contains only EXECUTED orders, never phantom sells,
         so FIFO can never show FEWER shares than the broker actually holds for a
         ledger-complete symbol. Hence a shrink/close here can never drop or
@@ -841,7 +846,8 @@ def apply_intraday_fifo_to_open_positions(
     # have an untrustworthy share count — the broker may still hold the shares.
     # NEVER trim/close such a symbol here (that would false-close a still-held
     # position and lose the user's stop/setup/notes); the next full
-    # holdings-as-truth sync owns it. Normalized to match the bkpos: symbol.
+    # holdings-as-truth sync owns it — unless `held_now` has it: then the count
+    # is the one of the broker's list. Normalized to match the bkpos: symbol.
     error_syms = {
         normalize_symbol(e["symbol"])
         for e in (fifo_errors or [])
@@ -859,7 +865,7 @@ def apply_intraday_fifo_to_open_positions(
         rows = conn.execute(
             "SELECT * FROM j2_positions "
             "WHERE user_id = ? AND account_id = ? AND source = 'broker' "
-            "AND closed_at IS NULL AND entry_estimated = 0 "
+            "AND closed_at IS NULL "
             "AND (external_id LIKE 'bkpos:%' OR external_id LIKE 'bkprov:%')",
             (user_id, j2_account_id),
         ).fetchall()
@@ -874,12 +880,14 @@ def apply_intraday_fifo_to_open_positions(
             symbol, _, side = ext[len(prefix):].rpartition(":")
             if not symbol or side not in ("Long", "Short"):
                 continue
-            if symbol in error_syms:
-                continue  # untrustworthy FIFO count this rebuild — leave for the full sync
             row_shares = row["shares"] if row["shares"] is not None else 0.0
-            key = (symbol, side)
-            if key in fifo_shares:
-                fs = fifo_shares[key]
+            if symbol in (held_now or {}):
+                fs = max(held_now[symbol] if side == "Long" else -held_now[symbol], 0.0)
+            elif row["entry_estimated"] or symbol in error_syms:
+                continue  # untrustworthy FIFO count this rebuild — leave for the full sync
+            else:
+                fs = fifo_shares.get((symbol, side), 0.0)
+            if fs > 0:
                 if fs < row_shares - 1e-6:
                     conn.execute(
                         "UPDATE j2_positions SET shares = ?, updated_at = ? "

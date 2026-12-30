@@ -108,18 +108,20 @@ def run_mirror_check(user_id: str, broker_account: dict,
                      raw_positions: list[dict] | None,
                      raw_option_holdings: list[dict] | None,
                      broker_total: float | None,
-                     conn=None) -> dict[str, Any]:
+                     conn=None, behind: dict[str, float] | None = None) -> dict[str, Any]:
     """Compare the journal against the broker payload this sync used.
+    `behind`: the shares of which that payload does not know the last trade,
+    and how many are held by now (balances.reconcile_positions).
     Returns the verdict dict (also persisted). Never raises."""
     try:
         return _run(user_id, broker_account, raw_positions, raw_option_holdings,
-                    broker_total, conn=conn)
+                    broker_total, conn=conn, behind=behind or {})
     except Exception as e:  # the sentinel must never break a sync
         return {"ok": None, "error": str(e)}
 
 
 def _run(user_id, broker_account, raw_positions, raw_option_holdings,
-         broker_total, conn=None) -> dict[str, Any]:
+         broker_total, conn=None, behind=None) -> dict[str, Any]:
     if raw_positions is None:
         return {"ok": None, "skipped": "no holdings payload"}
     j2_account_id = broker_account["j2AccountId"]
@@ -175,8 +177,24 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
         stored_equity = (float(acct["broker_total_equity"])
                          if acct and acct["broker_total_equity"] is not None else None)
 
+        # So far below and above the broker's sum the Journal's may rightly be: what the list still names although it has ended here, and
+        # what was bought since the list was made. The broker's sum was made from that list; the numbers are excused below, and until
+        # 2026-12-30 the money was not, so every sold option called the owner for some days.
+        rightly = [0.0, 0.0]
+
+        def _excuse(worth: float) -> None:
+            rightly[worth > 0] += worth
+
         # ── 1. position parity ───────────────────────────────────────────
         pos_mismatches: list[str] = []
+        # Of these the list does not know the last trade: held against what is held by now. (One it does not name at all stands in a bkprov: row.)
+        for sym, now in behind.items():
+            listed = raw_by_key.pop((sym, "Long"), 0.0) - raw_by_key.pop((sym, "Short"), 0.0)
+            if abs(listed) < 1e-9:
+                continue
+            if abs(now) > 1e-9:
+                raw_by_key[(sym, "Long" if now > 0 else "Short")] = abs(now)
+            _excuse((now - listed) * mark_by_sym.get(sym, 0.0))
         j2_by_key: dict[tuple, float] = {}
         for r in j2_pos:
             j2_by_key[(r["symbol"], r["side"])] = (
@@ -193,14 +211,6 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
 
         # ── 2. option parity ─────────────────────────────────────────────
         opt_mismatches: list[str] = []
-        # So far below and above the broker's sum the Journal's may rightly be: what the list still names although it has ended here, and
-        # what was bought since the list was made. The broker's sum was made from that list; the numbers are excused below, and until
-        # 2026-12-30 the money was not, so every sold option called the owner for some days.
-        rightly = [0.0, 0.0]
-
-        def _excuse(worth: float) -> None:
-            rightly[worth > 0] += worth
-
         if raw_option_holdings is not None:
             qty_by_key: dict[tuple, float] = {}
             bcv_by_key: dict[tuple, float] = {}

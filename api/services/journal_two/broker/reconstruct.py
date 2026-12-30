@@ -24,7 +24,7 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two import timeutil
 from api.services.journal_two import trades as trades_service
-from api.services.journal_two.broker import activities_store, fill_match, hand_over
+from api.services.journal_two.broker import activities_store, fill_match, hand_over, untold
 from api.services.journal_two.broker import snaptrade_adapter as adapter
 from api.services.journal_two import fifo
 
@@ -190,6 +190,14 @@ def _fees_follow(user_id: str, j2_account_id: str, trades: list[dict], conn: sql
             conn.close()
 
 
+def _held_now(fifo_out: dict, explained: set[str]) -> dict[str, float]:
+    """{stock: how many are held after all that the records tell, below 0 for sold short}, for those of which we know what was there before."""
+    held = dict(fifo_out["spare"])
+    for p in fifo_out["open_positions"]:
+        held[p["symbol"]] = held.get(p["symbol"], 0.0) + (p["shares"] if p["side"] == "Long" else -p["shares"])
+    return {s: round(held.get(s, 0.0), 4) for s in explained}
+
+
 def reconstruct_account(
     user_id: str,
     broker_account_id: str,
@@ -198,18 +206,27 @@ def reconstruct_account(
     settings: dict[str, Any],
     conn: sqlite3.Connection | None = None,
     transfer_price_fn=None,
+    listed: tuple[dict[str, float], str | None] | None = None,
 ) -> dict[str, Any]:
     """Reconstruct + persist equity/short round-trip trades from this
     account's activities. Returns a summary including the leftover open
-    positions and the option events (for later phases)."""
+    positions and the option events (for later phases).
+
+    `listed`: what the broker says is held, {stock: how many, below 0 for sold
+    short}, and when it made that list: shares nobody told of show there
+    (broker/untold.py). The look for new fills asks for none and goes by the
+    lists before."""
     activities = _enrich_precise_times(user_id, broker_account_id, activities, conn)
     part = adapter.partition(activities)
+    purchases, dividends = adapter.share_income(activities, part["equity_fills"])
+    fills = part["equity_fills"] + purchases
     adjustments = part["share_adjustments"]
     if adjustments:
         _resolve_transfer_basis(adjustments, transfer_price_fn or _daily_close_near)
-    fifo_out = fifo.reconstruct_trades(
-        part["equity_fills"], allow_shorts=True, adjustments=adjustments
-    )
+    adjustments = adjustments + dividends
+    movements = adapter.share_movements(fills, adjustments)
+    came, explained = untold.read(user_id, broker_account_id, movements, listed, conn)
+    fifo_out = fifo.reconstruct_trades(fills, allow_shorts=True, adjustments=adjustments + came)
     trades = fifo_out["trades"]
     assign_external_ids(broker_account_id, trades)
 
@@ -219,12 +236,14 @@ def reconstruct_account(
     # imported and still shown in the trade list/export — only stat aggregates
     # skip it, and the user can un-flag it. external_id is unaffected (it hashes
     # only symbol/side/dates/shares/prices), so idempotency is preserved.
+    # Where the broker's list of holdings is explained there is nothing to
+    # suspect: what was held before the records is known, and was sold first.
     truncated = _history_truncated(
         user_id, broker_account_id, part["equity_fills"], conn=conn
     )
     phantom_suspects = 0
     for t in trades:
-        flagged = bool(t.get("phantomShortSuspect")) and truncated
+        flagged = bool(t.get("phantomShortSuspect")) and truncated and t["symbol"] not in (explained or ())
         t["analyticsExcluded"] = flagged
         if flagged:
             phantom_suspects += 1
@@ -265,6 +284,8 @@ def reconstruct_account(
         "prunedTrades": pruned_trades,
         "prunedOptions": opt_res["pruned"],
         "openPositions": fifo_out["open_positions"],
+        "heldNow": _held_now(fifo_out, explained or set()),
+        "movements": movements,
         "phantomShortSuspects": phantom_suspects,
         "historyTruncated": truncated,
         "optionEvents": part["option_events"],
