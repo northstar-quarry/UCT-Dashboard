@@ -297,6 +297,10 @@ function __checkInputs(decl) {
       __sessionSpec(d["default"], who + "'s default");
     } else if (d.type === "date") {
       if (!__isDay(d["default"])) throw new Error(who + ": a date setting's default is a calendar day spelled YYYY-MM-DD (as bar.session.day spells it), not " + JSON.stringify(d["default"]));
+    } else if (d.type === "price") {
+      if (d["default"] !== undefined && d["default"] !== null && !(typeof d["default"] === "number" && isFinite(d["default"]))) {
+        throw new Error(who + ": a price setting's default is a number, or left out: it then has no value (null) until it is set on the chart. Not " + JSON.stringify(d["default"]));
+      }
     } else if (d.type === "text") {
       if (typeof d["default"] !== "string" || d["default"].length > __TEXT_INPUT_MAX) throw new Error(who + ": a text setting's default is a text of at most " + __TEXT_INPUT_MAX + " characters");
     } else if (d.type === "source") {
@@ -314,6 +318,8 @@ function __isDay(v) {
 }
 // the member's value of a choice or source setting, held to the setting's own list (else its default)
 function __inputValue(d, has, v) {
+  // ⭐ (2026-12-30) A PRICE SETTING ({ type: 'price', label: 'Level' }) is a level the member places on the chart: null until then
+  if (d && d.type === "price") return has && typeof v === "number" && isFinite(v) ? v : typeof d["default"] === "number" ? d["default"] : null;
   if (!has) return d["default"];
   if (d && d.type === "symbol") return __dvReadOf(v) || v;   // a port's setting holds the name of what is read
   if (d && d.type === "choice") return (__choiceOptions(d) || []).indexOf(v) >= 0 ? v : d["default"];

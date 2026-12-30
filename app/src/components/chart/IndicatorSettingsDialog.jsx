@@ -42,6 +42,7 @@ import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, use
 import Sheet from '../mobile/Sheet'
 import ColorPicker, { PORTAL_POPUP_ATTR } from './ColorPicker'
 import OptionsSourcePicker from './OptionsSourcePicker'
+import { pickInputsOf } from './pinePick'
 import { effectiveColourFor } from './engine/pool'
 import { fieldsForInstance, evalActiveWhen, timeInputText, timeInputMs,
          sectionize, initialCollapsed, INLINE_MAX,
@@ -172,6 +173,8 @@ export default function IndicatorSettingsDialog({ open, instanceId, settings, on
     () => (def && instance ? fieldsForInstance(def, instance, { declared }) : { values: {}, all: [], inputs: [], style: [] }),
     [def, instance, declared],
   )
+  // (2026-12-30) the settings a click on the chart can set: a program's date has no mark of its own on the field
+  const picks = useMemo(() => new Set(pickInputsOf(def).map((p) => p.key)), [def])
 
   // The values the FORM is showing: the stored ones with the user's uncommitted
   // draft over them. `activeWhen` reads these, so a control governed by another
@@ -720,7 +723,7 @@ export default function IndicatorSettingsDialog({ open, instanceId, settings, on
           {field.pick && (value === undefined || value === null || value === '') && (
             <span className={styles.unit} data-pick-unset="">Not set</span>
           )}
-          {field.pick && typeof onPickOnChart === 'function' && (
+          {(field.pick || picks.has(field.key)) && typeof onPickOnChart === 'function' && (
             <button type="button" className={styles.pickOnChart} data-pick-on-chart={field.key}
               onClick={() => onPickOnChart(instanceId, field.key)}>
               Pick on chart

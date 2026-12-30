@@ -212,6 +212,48 @@ indicator({
 })`,
   },
   {
+    id: 'placed', name: 'Set by clicking the chart', shows: 'An anchored VWAP that starts at the bar you click, and a target you place at a price.',
+    source: `indicator({
+  name: 'Anchored VWAP',
+  pane: 'price',
+  inputs: {
+    // once this is saved to the chart, its menu there has "Set Start on chart" and "Set Target on chart"
+    start: { type: 'date', default: '2000-01-01', label: 'Start' },
+    target: { type: 'price', label: 'Target' },         // no value (null) until it is placed
+    width: { type: 'float', default: 1, min: 0, max: 5, label: 'Band width' },
+  },
+  data: [], symbols: [], timeframes: [],
+  outputs: {
+    vwap: { type: 'line', label: 'Anchored VWAP', color: '#22d3ee', width: 2 },
+    upper: { type: 'line', label: 'Upper band', color: '#787b86' },
+    lower: { type: 'line', label: 'Lower band', color: '#787b86' },
+    target: { type: 'line', label: 'Target', color: '#f59e0b' },
+    reached: { type: 'marker', label: 'Target reached', position: 'above', shape: 'circle', color: '#f59e0b' },
+    left: { type: 'value', legend: true, label: 'Left to target', format: 'percent' },
+  },
+  compute(bar) {
+    if (bar.session.day < bar.input.start) return {}
+    const s = bar.state
+    const price = (bar.high + bar.low + bar.close) / 3
+    s.volume = (s.volume || 0) + bar.volume
+    s.sum = (s.sum || 0) + price * bar.volume
+    s.squares = (s.squares || 0) + price * price * bar.volume
+    if (!s.volume) return {}
+    const vwap = s.sum / s.volume
+    const band = bar.input.width * Math.sqrt(Math.max(0, s.squares / s.volume - vwap * vwap))
+
+    const target = bar.input.target
+    const reached = target !== null && !s.done && bar.low <= target && bar.high >= target
+    if (reached) {
+      s.done = true                                      // said once, at the first bar that touches it
+      bar.alert(bar.ticker + ' reached ' + target.toFixed(2))
+    }
+    return { vwap, upper: vwap + band, lower: vwap - band, target, reached,
+      left: target === null ? null : (target / bar.close - 1) * 100 }
+  },
+})`,
+  },
+  {
     id: 'candles', name: 'Candles of your own', shows: 'Heikin Ashi candles drawn in place of the chart’s.',
     source: `indicator({
   name: 'Heikin Ashi',
