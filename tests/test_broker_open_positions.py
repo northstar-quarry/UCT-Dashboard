@@ -343,6 +343,45 @@ def test_the_one_from_before_the_records_ended_with_its_sale(desk):
     assert (held(desk, "notes"), [s[:4] for s in sold(desk)]) == ([("NVDA", 6, 221.0, "in again")], [(4, 230.0, None, "in again")])
 
 
+@pytest.mark.parametrize("after", (0, 5), ids=("and nothing after that", "and five are bought after that"))
+def test_three_more_come_and_go_before_anybody_looks(desk, after):
+    """Ten that no record tells of are sold, then three are bought and sold. Of the first sale there is no trade, so what was written about the ten
+    stood on the trade with the three."""
+    night(desk, 5, holds=[("NVDA", 10, 150.0)])
+    old = write(desk, notes="the old ones")
+    done = [("s", "SELL", 10, 220.0, at(5, "10:31")), ("b", "BUY", 3, 221.0, at(5, "10:35")), ("s2", "SELL", 3, 222.0, at(5, "10:37"))]
+    done += [("b2", "BUY", after, 223.0, at(5, "10:38"))] if after else []
+    looks(desk, 5, "10:40", *(order(*d) for d in done))
+    for days_ago in (4, 3):
+        assert [s[:4] for s in sold(desk)] == [(3, 222.0, None, None)]
+        assert held(desk, "notes") == ([("NVDA", after, 223.0, None)] if after else [])
+        gone, = run("SELECT notes, closed_at FROM j2_positions WHERE id = ?", old)
+        assert (gone["notes"], timeutil.instant(gone["closed_at"])) == ("the old ones", timeutil.instant(at(5, "10:31")))
+        night(desk, days_ago, *(record("r-" + d[0], *d[1:]) for d in done if days_ago == 4), holds=[("NVDA", after, 223.0)] if after else [])
+
+
+def test_more_is_sold_than_there_was_in_the_morning(desk):
+    """Ten in the morning, more are bought while there are some, and three times some are sold. It was never gone: all of it is of that position."""
+    night(desk, 5, record("b", "BUY", 10, 200.0, at(6)), holds=[("NVDA", 10, 200.0)])
+    write(desk)
+    looks(desk, 5, "10:40", order("b2", "BUY", 10, 205.0, at(5, "10:31")), order("s", "SELL", 10, 210.0, at(5, "10:33")), order("b3", "BUY", 5, 206.0, at(5, "10:34")),
+          order("s2", "SELL", 10, 211.0, at(5, "10:35")), order("s3", "SELL", 3, 212.0, at(5, "10:36")))
+    assert sold(desk) == [(10, 210.0, *WRITTEN), (10, 211.0, *WRITTEN), (3, 212.0, *WRITTEN)]
+    assert [(units, setup, notes) for _stock, units, _price, setup, notes in held(desk, "setup", "notes")] == [(2, *WRITTEN[:2])]
+
+
+@pytest.mark.parametrize("wrote", ("10:35", "10:45"), ids=("before the next purchase", "after it"))
+def test_written_after_a_sale_that_nobody_has_seen(desk, wrote):
+    """All ten are sold at 10:31, and three bought at 10:40. What is written at 10:35 cannot be about these. At 10:45 it can: then it is on both."""
+    night(desk, 5, record("b", "BUY", 10, 200.0, at(6)), holds=[("NVDA", 10, 200.0)])
+    now(5, wrote)
+    first = write(desk)
+    looks(desk, 5, "10:50", order("s", "SELL", 10, 210.0, at(5, "10:31")), order("b2", "BUY", 3, 212.0, at(5, "10:40")))
+    assert sold(desk) == [(10, 210.0, *WRITTEN)]
+    assert (position(desk)["id"] == first, held(desk, "setup", "notes")) == (
+        (False, [("NVDA", 3, 212.0, None, None)]) if wrote == "10:35" else (True, [("NVDA", 3, 200.0, *WRITTEN[:2])]))
+
+
 def test_the_record_of_the_purchase_is_some_seconds_later(desk):
     """Sold at 10:31 and bought again at 10:33, as the look says. The broker books them half a minute later, each of them. It is the same purchase."""
     night(desk, 4, record("b", "BUY", 10, 200.0, at(5)), holds=[("NVDA", 10, 200.0)])

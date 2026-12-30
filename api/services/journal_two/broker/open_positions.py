@@ -11,7 +11,7 @@ setup, a note and a stop, tick their rules for it, link a thesis to it, and all 
   - One that the member closed by hand stays closed as long as the broker's list may not know it yet, and then stands in nobody's way.
     Until 2026-12-30 its name was taken for good, and that stock never showed as open again.
   - One that was moved to another account is the member's own there, and does not stand in the broker's account once more (`moved_away`).
-  - One that was sold and bought again before anybody asked is another one (`another`).
+  - One that was sold and bought again before anybody asked is another one (`sold_out`).
 
 All of it within the caller's write transaction.
 """
@@ -19,6 +19,7 @@ All of it within the caller's write transaction.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from api.services.journal_two import timeutil, trade_refs
@@ -71,38 +72,40 @@ def _rows(conn: sqlite3.Connection, user_id: str, j2_account_id: str, only: str,
 
 # ── one holding, one row ──────────────────────────────────────────────────────
 
-def another(row: dict, held: float, bought: str | None, moves: list[tuple[str, float]]) -> str | None:
-    """Is what is `held` now (below 0: sold short) another holding than this open row? Then: when the row's was sold. All of it was, before the
-    first of these was `bought`: what the books say was bought and sold since then, `moves` [(when, how many)], is all there is. Between two looks for new
-    fills, or on one day at a broker that is asked at night only, a stock is sold and bought again. (Until 2026-12-30 the setup, the note and
-    the stop of the first one stayed on the second.) Only when nobody touched the row since the sale: what a member wrote after it, on a row
-    that did not know it yet, may be about the second. And of what has the day alone, nobody knows the order on that day. Then it goes on."""
-    if not bought:
+def sold_out(row: dict, held: float | None, moves: list[tuple[str, float]] | tuple) -> str | None:
+    """When was the last of what this open row stands for sold? What was bought after that is another holding. Between two looks for new fills,
+    or on one day at a broker that is asked at night only, a stock is sold and bought again. (Until 2026-12-30 the setup, the note and the stop
+    of the first one stayed on the second.) `held`: how many there are now, below 0: sold short; None: nobody can say. `moves`: what was bought
+    and sold, [(when, how many)]. From today's number we count back: shares from before all records were sold too, and make no trade.
+    None: it is still there, or nobody can say. Nobody can when the row was touched after the next purchase: what the member wrote on a row
+    that did not know of the sale yet may be about either. And of what has the day alone nobody knows the order on that day. Then it goes on."""
+    if held is None:
         return None
-    clock, day = timeutil.compute_hour_et(bought), timeutil.compute_trading_day_et(bought)
-    since, sold = 0.0, None
-    for when, units in moves:
-        if timeutil.compute_trading_day_et(when) == day and (clock is None or timeutil.compute_hour_et(when) is None) and when != bought:
-            return None
-        if when == bought or not before(when, bought):
-            since += units
-        elif units * held < 0 and (sold is None or before(sold, when)):
-            sold = when
-    return sold if sold and before(row["updated_at"], sold) and abs(held - since) <= 0.001 else None
+    way = 1 if row["side"] == "Long" else -1
+    first = datetime.fromtimestamp(timeutil.instant(row["updated_at"]) - _WAITS_DAYS * 86400, timezone.utc).date().isoformat()      # no need to go further back
+    left, out = held * way, None
+    for when, units in sorted(((when, units * way) for when, units in moves if when[:10] >= first),
+                              key=lambda m: (timeutil.place_in_day(m[0], -1 if m[1] > 0 else 1), m[1] < 0), reverse=True):
+        if left <= 0.001 < left - units:
+            out = when
+        elif units > 0 and not before(row["updated_at"], when):
+            break
+        left -= units
+    return out
 
 
 def row_of(conn: sqlite3.Connection, user_id: str, broker_account: dict, symbol: str, side: str, *, called: str, bought: str | None,
-           average: float | None, held: float = 0.0, moves: list[tuple[str, float]] | tuple = ()) -> tuple[dict | None, bool]:
+           average: float | None, held: float | None = None, moves: list[tuple[str, float]] | tuple = ()) -> tuple[dict | None, bool]:
     """(the row this holding goes on under, `called` so from now on; or did the member close it by hand, and the broker's list does not know
     yet?). Neither: it is a new holding, and its name is free. `bought`: when the first of them was, as far as the books know, `average`:
-    what they cost, as the broker says. One that was moved away counts as closed by hand. `held`, `moves`: see `another`."""
+    what they cost, as the broker says. One that was moved away counts as closed by hand. `held`, `moves`: see `sold_out`."""
     links = {r["id"] for r in conn.execute("SELECT id FROM j2_broker_accounts WHERE user_id = ?", (user_id,))} - {broker_account["id"]}
 
     def its_rows():
         return [r for r in _rows(conn, user_id, broker_account["j2AccountId"], "symbol = ? AND side = ?", symbol, side)
                 if r["external_id"].split(":")[1] not in links]
     rows = its_rows()
-    ended = {r["id"]: when for r in rows if r["closed_at"] is None and (when := another(r, held, bought, moves))}
+    ended = {r["id"]: when for r in rows if r["closed_at"] is None and (when := sold_out(r, held, moves))}
     for r in rows:
         if r["id"] in ended:
             goes(conn, r, ended[r["id"]])
@@ -158,7 +161,7 @@ def _not_known_yet(conn: sqlite3.Connection, row: dict, bought: str | None, aver
 
 def goes(conn: sqlite3.Connection, row: dict, sold: str | None = None) -> None:
     """The broker holds nothing of it any more. With something of the member's on it the row is closed, as one closed by hand is. `sold`: when
-    the last of it was, if that is known (of shares that no record tells of there is no trade that would say it)."""
+    the last of it was (`sold_out`), if that is known."""
     if not (_has_words(row) or row["id"] in _named(conn, row["user_id"])):
         conn.execute("DELETE FROM j2_positions WHERE id = ?", (row["id"],))
         return
@@ -177,25 +180,28 @@ def let_names_go(conn: sqlite3.Connection, user_id: str, broker_account: dict, h
 
 # ── what was sold out of it ───────────────────────────────────────────────────
 
-def _sold_out_of(row: dict, trades: list[dict]) -> list[dict]:
+def _sold_out_of(row: dict, trades: list[dict], over: str | None, sure: bool) -> list[dict]:
     """Which of these trades (of its account, stock and side) were sold out of this position: first seen after the row was there, ended after
-    the position had begun, and bought before it was gone. It is gone when the broker named it no more, or when as many were sold as it had."""
+    the position had begun, and bought before it was gone: `over`, None: it is still there. Is that not `sure`, then it is gone, too, when as
+    many were sold as it had."""
     began = row["created_at"] if row["entry_estimated"] else row["entry_date"]
-    out, left, over = [], float(row["shares"] or 0), row["closed_at"]
+    out, left = [], float(row["shares"] or 0)
     for t in sorted(trades, key=lambda t: (timeutil.instant(t["exit_date"]), timeutil.instant(t["entry_date"]))):
         if timeutil.instant(t["created_at"]) < timeutil.instant(row["created_at"]) or before(t["exit_date"], began) or (
                 over and not before(t["entry_date"], over)):
             continue
         out.append(t)
         left -= float(t["shares"])
-        if left <= 1e-6 and (over is None or before(t["exit_date"], over)):
+        if not sure and left <= 1e-6 and (over is None or before(t["exit_date"], over)):
             over = t["exit_date"]
     return out
 
 
-def hand_on(conn: sqlite3.Connection, user_id: str, j2_account_id: str) -> int:
+def hand_on(conn: sqlite3.Connection, user_id: str, j2_account_id: str, count: Callable[[dict], float | None],
+            moves: dict[str, list[tuple[str, float]]]) -> int:
     """What the member wrote on a position goes to every trade that was sold out of it, where the trade has nothing of the kind yet. The trade
-    has the position's id from then on, and is not asked about again: what the member takes off it stays off. Returns how many got something."""
+    has the position's id from then on, and is not asked about again: what the member takes off it stays off. `count`: how many of a row's stock
+    there are now, `moves`: {stock: what was bought and sold} (see `sold_out`). Returns how many got something."""
     since = (datetime.now(timezone.utc) - timedelta(days=_WAITS_DAYS)).isoformat()
     many, named = 0, _named(conn, user_id)
     for row in _rows(conn, user_id, j2_account_id, "(closed_at IS NULL OR (closed_at > ? AND external_id LIKE 'bkgone:%'))", since):
@@ -205,7 +211,8 @@ def hand_on(conn: sqlite3.Connection, user_id: str, j2_account_id: str) -> int:
         trades = [dict(t) for t in conn.execute(
             "SELECT * FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' AND symbol = ? AND side = ? AND position_id LIKE 'manual-%'",
             (user_id, j2_account_id, row["symbol"], row["side"]))]
-        for t in _sold_out_of(row, trades):
+        held = None if row["closed_at"] else count(row)
+        for t in _sold_out_of(row, trades, row["closed_at"] or sold_out(row, held, moves.get(row["symbol"], ())), held is not None):
             stop, r = (t["original_stop"], t["r_multiple"]) if hand_over._real_stop(t) else hand_over._stop_and_r(t, words)
             conn.execute(
                 "UPDATE j2_trades SET position_id = ?, setup = ?, notes = ?, original_stop = ?, r_multiple = ?, context_at_entry = ? WHERE id = ?",

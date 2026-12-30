@@ -39,7 +39,8 @@ class Books:
         self.before = {s: self.dice.choice((0, 0, 6, 10)) for s in STOCKS}
         self.linked = self.dice.choice((FIRST, 11, 8))
         self.orders, self.missed, self.booked, self.told = [], set(), set(), set()
-        self.texts = {}      # what the member wrote -> (the stock, its purchase that began the holding, the last order told of by then, and the last one)
+        self.texts = {}      # what the member wrote -> (the stock, its purchase that began the holding, its last order told of by then, and the last of all)
+        self.listed = {}     # the purchase that began what the broker's last list named of a stock
         self.story = [f"before: {self.before}, linked {self.linked} days ago"]
 
     # -- what happens at the broker --
@@ -88,6 +89,7 @@ class Books:
         due = [o for o in self.orders if o.n not in self.booked and (not self.late or at_last or o.ago >= ago + 3 or self.dice.random() < 0.7)]
         made = (ago + 1, self.dice.choice((13, 20))) if self.late and not at_last and self.dice.random() < 0.4 else (ago, 2)
         listed = [o for o in self.orders if o.ago > made[0] or (o.ago == made[0] and o.minute <= made[1] * 60)]
+        self.listed = {s: self._began(s, listed) for s in STOCKS}
         holds = [(s, sum(units for _p, units, _n in held), sum(p * units for p, units, _n in held) / sum(units for _p, units, _n in held))
                  for s in STOCKS for held in [self.lots(s, listed)[0]] if held]
         self.story.append(f"night {ago} days ago: {[o.n for o in due]}, list of {made}: {holds}")
@@ -109,9 +111,13 @@ class Books:
             if not p["notes"] and held and self.dice.random() < 0.5:
                 text = f"note {len(self.texts)}"
                 positions_service.update_position("u1", p["id"], {"notes": text, "setup": f"setup {len(self.texts)}"})
-                began = max((i for i, o in enumerate(known) if o.stock == p["symbol"] and not self._held(p["symbol"], known[:i])), default=None)
-                self.texts[text] = (p["symbol"], None if began is None else known[began].n, known[-1].n if known else -1, len(self.orders) - 1)
+                began = min(self._began(p["symbol"], known), self.listed[p["symbol"]])      # the row may be there because of the list
+                self.texts[text] = (p["symbol"], began, max((o.n for o in known if o.stock == p["symbol"]), default=-1), len(self.orders) - 1)
                 self.story.append(f"{text} on {p['symbol']} {ago} days ago, begun with {self.texts[text][1]}")
+
+    def _began(self, stock, orders):
+        """The purchase that began what is held after these orders, -1: it was there before all of them."""
+        return max((o.n for i, o in enumerate(orders) if o.stock == stock and not self._held(stock, orders[:i])), default=-1)
 
     def _held(self, stock, orders):
         return self.before[stock] + sum(o.units for o in orders if o.stock == stock)
@@ -144,12 +150,16 @@ class Books:
         """What was written on a position is on it as long as it is there, and on every trade that was sold out of it since; on no other. When the
         broker is late, it was sold and bought again before the member wrote on it, and nobody had told: then it may be about either, and on both."""
         for text, (stock, began, told, last) in self.texts.items():
-            wrong = [self._wrong(text, stock, -1 if began is None else began, n, rows, places, known) for n in dict.fromkeys((told, last))]
+            wrong = [self._wrong(text, stock, began, n, rows, places, known) for n in dict.fromkeys((told, last))]
             assert not all(wrong), f"{wrong}\n{said}"
 
     def _wrong(self, text, stock, first, last, rows, places, known):
-        """What is wrong with it, when it was written on what was held after the order `last`."""
-        end = next((o.n for i, o in enumerate(known) if o.stock == stock and o.n > max(first, last) and not self._held(stock, known[:i + 1])), None)
+        """What is wrong with it, when it was written on what was held after the order `last`; or on what the Journal still showed then, when
+        all of it had been sold."""
+        gone = [o.n for i, o in enumerate(known) if o.stock == stock and not self._held(stock, known[:i + 1])]      # after these nothing was left
+        end = next((n for n in gone if n > max(first, last)), None)
+        if not self._held(stock, [o for o in known if o.n <= last]):
+            end = max((n for n in gone if n <= last), default=last)
         on = {t["exit_price"] for t in rows if t["symbol"] == stock and t["notes"] == text}
         sales = {o.price for o in known if o.stock == stock and o.units < 0 and o.n > last and (end is None or o.n <= end)
                  and self.lots(stock, known, old_first=False)[1].get(o.price, (0,))[0]}
@@ -163,7 +173,7 @@ class Books:
 
 
 #: of the hundreds that were run, the ones that had found something
-SEEDS = pytest.mark.parametrize("seed", (0, 3, 7, 8, 14, 15, 18, 20))
+SEEDS = pytest.mark.parametrize("seed", (0, 3, 7, 8, 14, 15, 18, 20, 166, 329, 487))
 
 
 @SEEDS

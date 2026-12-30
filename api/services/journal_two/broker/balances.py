@@ -433,9 +433,14 @@ def reconcile_positions(
     now_held = {s: held_by_now(listed[s]["units"] if s in listed else 0.0, ours.get(s, 0.0), since.get(s, [])) for s in {*listed, *since}}
     behind = {s: units for s, units in now_held.items() if abs(units - (listed[s]["units"] if s in listed else 0.0)) > 1e-6}
     moves = moves_by_symbol(movements)
+
+    def count(row) -> float | None:
+        """How many of a row's stock there are now, where the books and the broker's list say the same (open_positions.sold_out)."""
+        n = now_held.get(row["symbol"], 0.0)
+        return n if abs(n - ours.get(row["symbol"], 0.0)) <= 0.001 else None
     try:
         conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
-        open_positions.hand_on(conn, user_id, j2_account_id)      # what was sold out of a position, before its row changes or goes
+        open_positions.hand_on(conn, user_id, j2_account_id, count, moves)      # what was sold out of a position, before its row changes or goes
         _roll_broker_marks(conn, j2_account_id, mark_session)
         for symbol, units in sorted(now_held.items()):
             if abs(units) < 1e-9:
@@ -482,7 +487,7 @@ def reconcile_positions(
             seen_ext.add(ext)
             existing, by_hand = open_positions.row_of(
                 conn, user_id, broker_account, symbol, side, called=ext,
-                bought=fifo_match["entryDate"] if fifo_match else None, average=avg_cost, held=units, moves=moves.get(symbol, []))
+                bought=fifo_match["entryDate"] if fifo_match else None, average=avg_cost, held=count({"symbol": symbol}), moves=moves.get(symbol, ()))
             if by_hand:      # the member closed it, and the broker's list does not know the sale yet; or has it in another account now
                 continue
 
@@ -593,9 +598,9 @@ def reconcile_positions(
             (user_id, j2_account_id),
         ).fetchall()
         closed = 0
-        for row in stale:
+        for row in map(dict, stale):
             if row["external_id"] not in seen_ext:
-                open_positions.goes(conn, dict(row))
+                open_positions.goes(conn, row, open_positions.sold_out(row, count(row), moves.get(row["symbol"], ())))
                 closed += 1
 
         # Provisional intraday rows (apply_intraday_growth, 'bkprov:'):
@@ -629,7 +634,7 @@ def reconcile_positions(
                 except (TypeError, ValueError):
                     expired = True
             if superseded or expired:
-                open_positions.goes(conn, dict(row))
+                open_positions.goes(conn, dict(row), open_positions.sold_out(dict(row), count(row), moves.get(row["symbol"], ())))
                 closed += 1
         open_positions.let_names_go(conn, user_id, broker_account, {
             (s, "Long" if units > 0 else "Short") for s, units in now_held.items() if abs(units) >= 1e-9})
@@ -681,7 +686,7 @@ def apply_intraday_growth(
         never touched.
       • FIFO-error symbols are skipped wholesale (untrustworthy count).
       • A position that was sold and bought again since the last look is a new
-        one (`held_now`, `movements`: see open_positions.another).
+        one (`held_now`, `movements`: see open_positions.sold_out).
 
     Cash derives forward over the same fills (live_cash), so book and cash
     move from the same ledger rows in the same minute — the conservation
@@ -737,8 +742,8 @@ def apply_intraday_growth(
             from datetime import timedelta as _td
             begins = (fill_ts is not None and origin is not None and origin >= fill_ts - _td(minutes=1)      # else carried history: the sync owns it
                       and not open_positions.moved_away(conn, user_id, broker_account_id, sym, side, str(p.get("entryDate"))))
-            ended = open_positions.another(dict(existing), (held_now or {}).get(sym, shares if side == "Long" else -shares), str(p.get("entryDate")),
-                                           moves.get(sym, [])) if existing is not None and begins else None
+            ended = open_positions.sold_out(dict(existing), (held_now or {}).get(sym, shares if side == "Long" else -shares),
+                                            moves.get(sym, ())) if existing is not None and begins else None
             if ended:
                 open_positions.goes(conn, dict(existing), ended)
                 existing = None
@@ -879,11 +884,18 @@ def apply_intraday_fifo_to_open_positions(
     conn = conn or get_connection()
     trimmed = 0
     closed = 0
-    bought = {(p["symbol"], p["side"]): p.get("entryDate") for p in fifo_open_positions if p.get("symbol")}
     moves = moves_by_symbol(movements)
+
+    def count(row) -> float | None:
+        """How many of a row's stock there are now, below 0: sold short. None: the books cannot say, that is left for the full sync."""
+        if row["symbol"] in (held_now or {}):
+            return held_now[row["symbol"]]
+        if row["entry_estimated"] or row["symbol"] in error_syms:
+            return None
+        return fifo_shares.get((row["symbol"], "Long"), 0.0) - fifo_shares.get((row["symbol"], "Short"), 0.0)
     try:
         conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
-        open_positions.hand_on(conn, user_id, j2_account_id)
+        open_positions.hand_on(conn, user_id, j2_account_id, count, moves)
         rows = conn.execute(
             "SELECT * FROM j2_positions "
             "WHERE user_id = ? AND account_id = ? AND source = 'broker' "
@@ -892,7 +904,7 @@ def apply_intraday_fifo_to_open_positions(
             (user_id, j2_account_id),
         ).fetchall()
         now = _now_iso()
-        for row in rows:
+        for row in map(dict, rows):
             ext = row["external_id"] or ""
             prefix = next((p for p in prefixes if ext.startswith(p)), None)
             if prefix is None:
@@ -903,15 +915,11 @@ def apply_intraday_fifo_to_open_positions(
             if not symbol or side not in ("Long", "Short"):
                 continue
             row_shares = row["shares"] if row["shares"] is not None else 0.0
-            if symbol in (held_now or {}):
-                fs = max(held_now[symbol] if side == "Long" else -held_now[symbol], 0.0)
-            elif row["entry_estimated"] or symbol in error_syms:
-                continue  # untrustworthy FIFO count this rebuild — leave for the full sync
-            else:
-                fs = fifo_shares.get((symbol, side), 0.0)
+            if count(row) is None:
+                continue
+            fs, sold = max(count(row) * (1 if side == "Long" else -1), 0.0), open_positions.sold_out(row, count(row), moves.get(symbol, ()))
             if fs > 0:
-                if fs < row_shares - 1e-6 and not open_positions.another(
-                        dict(row), fs if side == "Long" else -fs, bought.get((symbol, side)), moves.get(symbol, [])):
+                if fs < row_shares - 1e-6 and not sold:
                     conn.execute(
                         "UPDATE j2_positions SET shares = ?, updated_at = ? "
                         "WHERE id = ?",
@@ -921,7 +929,7 @@ def apply_intraday_fifo_to_open_positions(
                 # fs >= row_shares → add/unchanged: leave for the full sync.
             else:
                 # Position went flat in the ledger-complete FIFO → close it now.
-                open_positions.goes(conn, dict(row))
+                open_positions.goes(conn, row, sold)
                 closed += 1
         conn.commit()
     except Exception:
