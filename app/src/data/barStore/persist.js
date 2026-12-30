@@ -1422,40 +1422,46 @@ export function createPersist({
     } finally { ticket?.done() }
   }
   const _told = (fn) => { if (fn) { try { fn() } catch { /* the caller's bookkeeping */ } } }
-  /** key -> how many reads of its saved deep history are in progress (`_whileWanted`) */
+  /** key -> the reads of its saved deep history in progress (`_whileWanted`): { n, ctl, away, timer } */
   const deepReads = new Map()
   /**
-   * ⚡ (2026-12-30, lib/leftWork.js; pressSwitch `leftWork`) THE LIFE OF ONE READ OF THE SAVED DEEP HISTORY (up to 20,000 rows, a chunk
+   * ⚡ (2026-12-30, lib/leftWork.js; pressSwitch `leftWork`) THE LIFE OF A READ OF THE SAVED DEEP HISTORY (up to 20,000 rows, a chunk
    * a task, a pause between two): its `signal` aborts once nothing has wanted `key` at two looks DEEP_READ_LOOK_MS apart. Such
    * a read is over in well under a second; on a slow PC whose member keeps clicking it stood still for minutes, holding
    * the rows read so far (55 of them, 37 MB), for tickers long left. It ends with the tail record alone, as for a series
    * that has no segment, and the key's next open reads both again, as every open does (index.js `_start`).
-   * WANTED: a chart is on the key, or something holds it (a list's rows ahead, a kept timeframe): a registry pin more than
-   * the reads' own (prefetch `_hydrate` pins its key once while it reads). Never ended then: a member who stops to read
-   * has those whole as before. Null with the switch off: the read runs to its end, as before.
+   * WANTED: a chart is on the key; or something holds it (a list's rows ahead, a kept timeframe): a registry pin more than
+   * the reads' own (prefetch `_hydrate` pins its key once while it reads); or it was asked again since the last look. A
+   * member who stops to read so has them whole as before. Null with the switch off: the read runs to its end, as before.
    */
   function _whileWanted(key) {
     if (!onScreen || typeof AbortController !== 'function' || !pressLeftWorkOn()) return null
-    const ctl = new AbortController()
-    deepReads.set(key, (deepReads.get(key) ?? 0) + 1)
-    let away = 0
-    let t = null
-    const wanted = () => {
-      try { return onScreen(key) === true || (registry.refs?.(key) ?? 0) > (deepReads.get(key) ?? 0) } catch { return true }
+    let r = deepReads.get(key)
+    if (!r) {
+      const mine = r = { n: 0, ctl: new AbortController(), away: 0, timer: null }
+      const wanted = () => {
+        try { return onScreen(key) === true || (registry.refs?.(key) ?? 0) > mine.n } catch { return true }
+      }
+      const look = () => {
+        mine.away = wanted() ? 0 : mine.away + 1
+        if (mine.away < 2) { mine.timer = setTimer(look, DEEP_READ_LOOK_MS); return }
+        mine.timer = null
+        deepReads.delete(key)
+        mine.ctl.abort()
+      }
+      mine.timer = setTimer(look, DEEP_READ_LOOK_MS)
+      deepReads.set(key, mine)
     }
-    const look = () => {
-      away = wanted() ? 0 : away + 1
-      if (away >= 2) { t = null; ctl.abort(); return }
-      t = setTimer(look, DEEP_READ_LOOK_MS)
-    }
-    t = setTimer(look, DEEP_READ_LOOK_MS)
+    r.n += 1
+    r.away = 0
     return {
-      signal: ctl.signal,
+      signal: r.ctl.signal,
       done() {
-        if (t != null) clearTimer(t)
-        t = null
-        const n = (deepReads.get(key) ?? 1) - 1
-        if (n > 0) deepReads.set(key, n); else deepReads.delete(key)
+        r.n -= 1
+        if (r.n > 0 || r.timer == null) return
+        clearTimer(r.timer)
+        r.timer = null
+        if (deepReads.get(key) === r) deepReads.delete(key)
       },
     }
   }

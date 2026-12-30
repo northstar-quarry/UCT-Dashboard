@@ -42,8 +42,16 @@ const SYMS = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE', 'FFF', 'GGG', 'HHH', 'III', 'JJ
 const k5 = (sym) => keyOf({ sym, tf: '5' })
 const settle = async () => { for (let i = 0; i < 60; i++) await Promise.resolve() }
 
-beforeEach(() => { memClear(); vi.useFakeTimers(); vi.setSystemTime(NOW); __setPressLeftWorkForTests(true) })
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); __setPressLeftWorkForTests(null) })
+let hadScheduler
+beforeEach(() => {
+  memClear(); vi.useFakeTimers(); vi.setSystemTime(NOW); __setPressLeftWorkForTests(true)
+  // (rows are built and encoded in tasks of their own: here a turn is a microtask; what stands still is the database, below)
+  hadScheduler = Object.getOwnPropertyDescriptor(globalThis, 'scheduler')
+  Object.defineProperty(globalThis, 'scheduler', { configurable: true, value: { yield: () => Promise.resolve() } })
+})
+afterEach(() => {
+  if (hadScheduler) Object.defineProperty(globalThis, 'scheduler', hadScheduler); else delete globalThis.scheduler
+  vi.unstubAllGlobals(); vi.useRealTimers(); __setPressLeftWorkForTests(null) })
 
 function rig({ onScreen = () => false, stuck = true } = {}) {
   const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
@@ -97,6 +105,7 @@ describe('the saves', () => {
     const got = []
     for (const on of [true, false]) {
       __setPressLeftWorkForTests(on)
+      vi.setSystemTime(NOW)                                    // (the options carry the time of the answer)
       const r = rig()
       r.answer('AAA'); r.answer('BBB'); r.answer('CCC', DEEP)
       await manySeconds()
