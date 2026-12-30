@@ -35,6 +35,7 @@ import { newsWidgetStyleVars } from './newsWidgetSettings'
 import styles from './NewsWidget.module.css'
 import { fmtDate, fmtMove } from '../../../utils/feedFormat'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
+import { showXPosts } from '../../../lib/xPosts'
 
 const SOURCE_ICON = { catalyst: 'bolt', earnings: 'calendar', breaking: 'bell' }
 const SOURCE_LABEL = { catalyst: 'Catalyst', earnings: 'Earnings', breaking: 'Wire' }
@@ -190,7 +191,10 @@ export default function NewsWidget({
   const [fastPoll, setFastPoll] = useState(false)
   const { status: liveStatus, events: liveEvents } = useNewsCatalysts(frozenEvents ? null : sym, { generating: fastPoll, peek })
   const status = frozenEvents ? 'ready' : liveStatus
-  const events = frozenEvents ?? liveEvents
+  // Inside the phone apps the curated wire's rows (`breaking`: posts from X) are not drawn (lib/xPosts.js). The live
+  // feed arrives without them (useNewsCatalysts); a saved capture can still hold them, so they are left out here too.
+  const fed = frozenEvents ?? liveEvents
+  const events = useMemo(() => (showXPosts() ? fed : fed.filter((e) => e?.type !== 'breaking')), [fed])
   useEffect(() => { setFastPoll(status === 'generating') }, [status])
 
   const shown = useMemo(
