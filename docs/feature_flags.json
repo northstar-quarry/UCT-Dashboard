@@ -4614,6 +4614,14 @@
       "default": "1",
       "note": "2026-12-30: the look behind BARS_READ_OWN_TAIL. 6 s after an answer that carried a tail of its own, its rows are compared with what the store holds by then; a closed candle that differs or is missing is looked at once more after 45 s before it counts. Once a minute each process that had such an answer, or handed one to the leader, says `[own-tail] {...}`: closed same / differ / missing, the newest candles apart, how many went to the leader and what for, and up to five cases by name (then as a WARNING). At most two series a second are read, in the background; the rest are counted as not looked at. Never on a request's thread, never a write. Rails: tests/test_bars_read_own_tail.py."
     },
+    "BARS_API_RAISE_FILE_LIMIT": {
+      "repo": "uct-dashboard",
+      "read_at": "api/bars_api_main.py::_raise_file_limit (read once, at the start of each bars-api process). `0`: the process keeps the limit of open files it started with; anything else or unset raises it",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "2026-12-30: a process that reaches its limit of open files and sockets (1,024 on many systems) takes no connection and opens no store. bars-api runs about 64 hours without a restart over the New Year's weekend, for the first time. Each process raises its own limit to what the container allows, 65,536 at most, never lowers it, and says every ten minutes how many it holds (a warning past half). Off needs a restart; the line stays."
+    },
     "BARS_SPLIT_READ": {
       "repo": "uct-dashboard",
       "read_at": "api/services/split_read_scale.py::enabled (web's jobs process: at start and per pass) and api/services/bars_corrections.py::split_scales (every process that reads bars.db, once a minute; only web has the file). `0`/false/no/off = off: no factors are worked out or applied, and web's daily rows read exactly as stored. Anything else or unset = on",
