@@ -413,6 +413,27 @@ def test_a_record_that_cannot_be_used_adds_nobody_and_says_so(monkeypatch, tmp_p
     assert lines == [head + "the split check's record cannot be used (KeyError): nobody is added"]
 
 
+def test_a_record_that_names_more_than_the_limit_takes_nobody_and_says_so(monkeypatch, tmp_path):
+    """A broken record must never take right copies away in bulk: over 25 tickers, packed or not, nobody is added at all."""
+    vendors, limit = {"session": "2027-01-04", "symbols": {"AAA": 2.0}}, "FFSEED_SPLITS_UNMENDED_MAX"
+    split = ("2026-12-29", {"D": 1})
+    crowd = {**{f"F{i:02d}": split for i in range(24)}, "HCAI": split}
+    monkeypatch.delenv(limit, raising=False)
+    _checked(monkeypatch, tmp_path, THU, crowd)                              # 25, as many as may be
+    m, _, lines = _night(monkeypatch, THU, unmended="1")
+    assert m["splits"]["symbols"] == {"AAA": 2.0, "HCAI": None} and "1: 25 wait for the server: F00 (" in lines[0]
+    _checked(monkeypatch, tmp_path, THU, {**crowd, "F24": split})            # one more
+    first = ", ".join(f"F{i:02d} (2026-12-29 refused, not packed)" for i in range(12))
+    for how, asked, most in (("1", None, 25), ("dry", None, 25), ("1", "many", 25), ("1", "0", 0)):
+        monkeypatch.delenv(limit, raising=False) if asked is None else monkeypatch.setenv(limit, asked)
+        m, _, lines = _night(monkeypatch, THU, unmended=how)
+        assert m["splits"] == vendors, (how, asked)
+        assert lines == [f"[ffseed] split list for 2027-01-04, FFSEED_SPLITS_UNMENDED={how}: ALERT the split check's record "
+                         f"names 26 tickers, more than {most} ({limit}): nobody is added. The first: {first}"]
+    monkeypatch.setenv(limit, "26")                                          # a person has read the names
+    assert _night(monkeypatch, THU, unmended="1")[0]["splits"]["symbols"] == {"AAA": 2.0, "HCAI": None}
+
+
 def test_the_unmended_splits_make_no_list_where_the_vendor_did_not_answer(monkeypatch, tmp_path):
     _checked(monkeypatch, tmp_path, THU, VERDICTS)
     m, _, lines = _night(monkeypatch, THU, unmended="1", vendor=None)
