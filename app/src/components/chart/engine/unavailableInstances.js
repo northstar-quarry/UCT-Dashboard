@@ -69,8 +69,11 @@ export function unavailableInstances(cs, registry, opts = {}) {
     const declared = new Set((Array.isArray(def.inputs) ? def.inputs : []).map((i) => i && i.key).filter(Boolean))
     const inputs = isObj(inst.inputs) ? inst.inputs : {}
     const removed = Object.keys(inputs).filter((k) => !declared.has(k))
-    if (removed.length) { out.push({ ...row, reason: UNAVAILABLE_REASONS.INPUT_REMOVED, keys: removed }); continue }
-    const invalid = Object.keys(inputs).filter((k) => { try { return !checkInstanceInput(def, k, inputs[k]).ok } catch { return true } })
+    // (2026-12-30) a member's own indicator is drawn without a setting it no longer has (`instances.withoutGoneInputs`), so
+    // that is never why one of theirs is missing: the value it refuses is
+    const own = !!defId && USER_DEF.test(defId)
+    if (removed.length && !own) { out.push({ ...row, reason: UNAVAILABLE_REASONS.INPUT_REMOVED, keys: removed }); continue }
+    const invalid = Object.keys(inputs).filter((k) => !(own && !declared.has(k))).filter((k) => { try { return !checkInstanceInput(def, k, inputs[k]).ok } catch { return true } })
     if (invalid.length) { out.push({ ...row, reason: UNAVAILABLE_REASONS.INPUT_INVALID, keys: invalid }); continue }
     out.push({ ...row, reason: UNAVAILABLE_REASONS.MALFORMED })
   }

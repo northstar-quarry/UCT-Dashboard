@@ -100,6 +100,51 @@
       "to": "    } else if",
       "rail": "cd app && npx vitest run src/components/chart/builder/BuilderSheet.runtimeSourceEdit.test.jsx --maxWorkers=2",
       "expectRed": "never leaves the chart"
+    },
+    {
+      "id": "ES-12",
+      "mutant": "a chart no save has fitted loses the indicator",
+      "file": "app/src/components/chart/engine/instances.js",
+      "from": "fitted = withoutGoneInputs(inst, registry)",
+      "to": "fitted = inst",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES9"
+    },
+    {
+      "id": "ES-13",
+      "mutant": "a built-in's unknown setting is passed over",
+      "file": "app/src/components/chart/engine/instances.js",
+      "from": "|| !inst.defId.startsWith('u_') ||",
+      "to": "||",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES11"
+    },
+    {
+      "id": "ES-14",
+      "mutant": "every read makes a new record",
+      "file": "app/src/components/chart/engine/instances.js",
+      "from": "  fittedOf.set(inst, { def, inputs: inst.inputs, fitted })\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES9"
+    },
+    {
+      "id": "ES-15",
+      "mutant": "the setting stays gone once it is back",
+      "file": "app/src/components/chart/engine/instances.js",
+      "from": "seen.def === def && ",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES9"
+    },
+    {
+      "id": "ES-16",
+      "mutant": "the notice blames the setting that is gone",
+      "file": "app/src/components/chart/engine/unavailableInstances.js",
+      "from": "if (removed.length && !own) {",
+      "to": "if (removed.length) {",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editedSettings.test.js --maxWorkers=2",
+      "expectRed": "ES10"
     }
   ]
 }
