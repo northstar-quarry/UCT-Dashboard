@@ -4,7 +4,8 @@
     /entry ANT side:Short via:ANTD price:3.74 size:<0.1%
     /entry NVDA contract:145c 1/15   an option: its own price and result, on the stock's chart
     /exit  (pick one of your trades) all of it at the live price, or part of it
-    /trades                          who is in what, and how it is doing (private)
+    /trades                          who is in what, and how it is doing
+    /trades who:@Sam                 one person: what they have on, and their record
 
 Every entry also carries Trim, Exit, Add and Edit buttons that only its trader can use. Edit is for
 what a trader adds once the alert is out: the setup, the size, the stop, a note. An /entry in
@@ -50,6 +51,7 @@ from api.services import rth_calendar as cal
 from api.services import trade_alert_chart as chart
 from api.services import trade_alert_line as line
 from api.services import trade_alert_options as opt
+from api.services import trade_alert_record as record
 from api.services import trade_alert_store as store
 from api.services.trade_alert_store import Add, Fill, Trade, TradeError
 
@@ -941,6 +943,7 @@ def _finish(kind: str, row: Trade | Fill | Add, trade: Trade, data: dict, late: 
     private message there is no alert in the channel yet, so the bot posts it first.
     Returns (the alert is in the channel, it has its picture)."""
     t0, name, mid = time.monotonic(), f"{trade.instrument}_{kind}.png", None
+    market = None if trade.contract else quote(trade.instrument)    # as it is now: the picture takes a while
     if private_reply:
         mid, token = _send_as_bot(trade.channel_id, data), ""
     store.set_message(kind, row.id, message_id=mid, app_id=app_id, reply_token=token)
@@ -952,6 +955,9 @@ def _finish(kind: str, row: Trade | Fill | Add, trade: Trade, data: dict, late: 
     elif mid and png:
         _call("PATCH", f"/channels/{trade.channel_id}/messages/{mid}", bot=True,
               **_with_picture({"embeds": [embed]}, png, name))
+    held = contract_now(trade) if trade.contract else None
+    if seen := (held.mark if held else None) if market is None else _soon(market, STOCK_WAIT_S):
+        store.set_market(kind, row.id, seen)
     log.info("[trade-alert] %s %s%s chart=%s in %.0f ms", kind, trade.instrument, " option" if trade.contract else "",
              bool(png), (time.monotonic() - t0) * 1000)
     return bool(mid) or not private_reply, bool(png)
@@ -1605,12 +1611,12 @@ def people_menu(people: dict[str, list[Trade]], uid: str, picked: str) -> list:
         o["default"] = o["value"] == picked
     return [row for i in range(0, min(len(options), 125), 25)
             for row in _row({"type": 3, "custom_id": f"{PREFIX}|board{i // 25}|-|{uid}", "options": options[i:i + 25],
-                             "placeholder": "See one trader" if not i else "More traders"})]
+                             "placeholder": "See one trader and their record" if not i else "More traders"})]
 
 
 def _person(trades: list[Trade], prices: dict, now: float, most: int = BOARD_TEXT) -> str:
     """One person's open trades, the newest first. A line, or a link in it, is never cut in half."""
-    lines, size = [f"**{trades[0].user_name}** · {len(trades)} open"], 0
+    lines, size = [f"**{trades[0].user_name}**{' · Member' if trades[0].member else ''} · {len(trades)} open"], 0
     for t in trades[:BOARD_MAX]:
         text = board_line(t, prices.get(t.id), now)
         if (size := size + len(text) + 1) > most - 150:
@@ -1662,40 +1668,116 @@ def board_is_shared(interaction: dict) -> bool:
 
 
 def make_board(interaction: dict, who: str = ALL, shared: bool = False) -> Answer:
-    """The UCT traders' open trades, for whoever may see those. `who` is one person picked under it. A member's own
-    trades are only for them: first on a private board, in a private note under a shared one."""
-    uid, all_ = trader(interaction)[0], store.open_trades(str(interaction.get("guild_id") or ""))
+    """The UCT traders' open trades, for whoever may see those, or the page of `who`, a member too. On the board
+    a member's own trades are only for them: first on a private one, in a private note under a shared one."""
+    uid, gid = trader(interaction)[0], str(interaction.get("guild_id") or "")
+    all_ = store.open_trades(gid)
     desk = [t for t in all_ if not t.member] if can_view(interaction) else []
     own = [t for t in all_ if t.member and t.user_id == uid]
+    if who != ALL and (can_view(interaction) or who == uid) and (theirs := store.trades_of(gid, who)):
+        ans = _page(theirs)
+        ans.data["components"] = people_menu(_people(desk if shared else own + desk, uid), uid, who)
+        if shared:
+            del ans.data["flags"]
+        return ans
     shared = shared and bool(desk)
     rows = desk if shared else own + desk
     if not rows:
         none = private("Nobody has an open trade right now." if can_view(interaction) else "You have no open trade.")
         return replace(none, data={**none.data, "embeds": [], "components": []})
-    ans = _board(rows, uid, who)
+    ans = _board(rows, uid)
     if not shared:
         return ans
     del ans.data["flags"]
     if own:
-        ans.after = lambda app_id, token: _call("POST", f"/webhooks/{app_id}/{token}", json=_board(own, uid, ALL).data)
+        ans.after = lambda app_id, token: _call("POST", f"/webhooks/{app_id}/{token}", json=_board(own, uid).data)
     return ans
 
 
-def _board(rows: list[Trade], uid: str, who: str) -> Answer:
+def _named_person(data: dict, uid: str) -> str:
+    """How the server calls somebody picked in the command's box."""
+    found = data.get("resolved") or {}
+    member, user = ((found.get(k) or {}).get(uid) or {} for k in ("members", "users"))
+    name = member.get("nick") or user.get("global_name") or user.get("username") or "That person"
+    return re.sub(r"[*_`~|<>@\\\[\]()]", "", str(name))[:80] or "That person"
+
+
+def _board(rows: list[Trade], uid: str) -> Answer:
     people = _people(rows, uid)
-    who = who if who in people else ALL
-    asked = {who: people[who]} if who != ALL else people
-    priced = [t for trades in asked.values() for t in trades][:BOARD_MAX]
+    priced = [t for trades in people.values() for t in trades][:BOARD_MAX]
     now, prices = time.time(), board_prices(priced)
-    text = "\n\n".join(_person(trades, prices, now) for trades in asked.values())
-    if len(priced) < sum(map(len, asked.values())) or len(text) > BOARD_TEXT:
-        text = _long_board(asked, {t.id for t in priced}, prices, now)
-    title = f"Open trades · {len(rows)}" if who == ALL else f"Open trades · {people[who][0].user_name}"
+    text = "\n\n".join(_person(trades, prices, now) for trades in people.values())
+    if len(priced) < len(rows) or len(text) > BOARD_TEXT:
+        text = _long_board(people, {t.id for t in priced}, prices, now)
     ans = private("")
-    at = dt.datetime.fromtimestamp(now, chart.ET).strftime("%I:%M %p").lstrip("0")
-    ans.data["embeds"] = [{"title": title, "description": text, "color": GREY, "footer": {"text": f"Prices at {at} ET"}}]
-    ans.data["components"] = people_menu(people, uid, who) if len(people) > 1 else []
+    ans.data["embeds"] = [{"title": f"Open trades · {len(rows)}", "description": text, "color": GREY,
+                           "footer": {"text": _prices_at(now)}}]
+    ans.data["components"] = people_menu(people, uid, ALL)
     return ans
+
+
+def _prices_at(now: float) -> str:
+    return f"Prices at {dt.datetime.fromtimestamp(now, chart.ET).strftime('%I:%M %p').lstrip('0')} ET"
+
+
+LAST_CLOSED = 5
+MOVED = "\\*"                     # a star Discord shows, and does not read as italics
+
+
+def _page(trades: list[Trade]) -> Answer:
+    """One person: what they have on, what their closed trades did, and the last few of those."""
+    now, latest = time.time(), trades[0]
+    on = [t for t in trades if t.closed_at is None]
+    closed = sorted((t for t in trades if t.closed_at is not None), key=lambda t: -t.closed_at)
+    results = [record.result(t) for t in closed]
+    top = (_person(on, board_prices(on[:BOARD_MAX]), now, BOARD_TEXT // 2) if on else
+           f"**{latest.user_name}**{' · Member' if latest.member else ''} · nothing open")
+    parts = [top, _record(results, trades)]
+    if results:
+        parts.append("\n".join(["**Last closed**", *map(_closed_line, results[:LAST_CLOSED])]))
+    if moved := sum(r.moved for r in results):
+        parts.append(f"{MOVED} {moved} {'is' if moved == 1 else 'are'} measured at the market's price when posted: "
+                     "the typed one was better.")
+    ans = private("")
+    ans.data["embeds"] = [{"description": "\n\n".join(parts), "color": GREY, "thumbnail": {"url": latest.avatar_url},
+                           **({"footer": {"text": _prices_at(now)}} if on else {})}]
+    return ans
+
+
+def _closed_line(r: record.Result) -> str:
+    link, name = message_link(r.trade), headline(r.trade)
+    how = fmt_pct(r.pct) + (f" · {r.r:+.1f}R" if r.r is not None else "")
+    name = f"[{name}]({link})" if link else name
+    return f"{name} **{how}**{f' {MOVED}' if r.moved else ''} · {_day(r.trade.closed_at)}"
+
+
+def _day(at: float) -> str:
+    day = dt.datetime.fromtimestamp(at, chart.ET)
+    return f"{day:%b} {day.day}" + (f", {day.year}" if day.year != dt.datetime.now(chart.ET).year else "")
+
+
+def _record(results: list[record.Result], trades: list[Trade]) -> str:
+    """Shares and options apart: 80% on an option and 8% on a stock have no average worth reading."""
+    if not results:
+        return "**Record**\nNo closed trades yet."
+    lines = [f"**Record** · since {_day(min(t.opened_at for t in trades))}"]
+    kinds = {"Shares": [r for r in results if not r.trade.contract], "Options": [r for r in results if r.trade.contract]}
+    for kind, some in kinds.items():
+        if not some:
+            continue
+        s = record.summary(some)
+        flat = s.closed - s.up - s.down
+        lines.append(f"{kind}: {s.closed} closed, {s.up} up, {s.down} down" + (f", {flat} flat" if flat else ""))
+        if s.closed < record.ENOUGH:
+            continue
+        lines.append(f"Win rate **{s.win_rate:.0f}%** · average **{fmt_pct(s.average)}**" + (
+            f" · **{s.r:+.1f}R**" + (f" on the {s.with_stop} with a stop" if s.with_stop < s.closed else "")
+            if s.r is not None else ""))
+        lines.append(" · ".join(f"average {word} {fmt_pct(v)}" for word, v in (("win", s.average_up), ("loss", s.average_down))
+                                if v is not None).capitalize())
+    if any(0 < len(some) < record.ENOUGH for some in kinds.values()):
+        lines.append(f"Win rate and averages show from {record.ENOUGH} closed trades.")
+    return "\n".join(lines)
 
 
 # ── autocomplete ─────────────────────────────────────────────────────────────
@@ -1983,9 +2065,15 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
     if itype == 2 and data.get("name") == TRADES:
         if not can_view(interaction) and not member_place(interaction):
             return refuse("The open trades board is for VIP members.")
-        shared = board_is_shared(interaction)
-        return await answer(lambda: make_board(interaction, shared=shared), app_id, token,
-                            DEFER_PUBLIC if shared else DEFER_PRIVATE)
+        shared, who = board_is_shared(interaction), str(_options(interaction).get("who") or "") or ALL
+        if who not in (ALL, trader(interaction)[0]) and not can_view(interaction):
+            return refuse("Other people's trades are for VIP members.")
+
+        def board() -> Answer:
+            if who != ALL and not store.trades_of(str(interaction.get("guild_id") or ""), who, 1):
+                raise TradeError(f"{_named_person(data, who)} has not posted a trade here yet.")
+            return make_board(interaction, who, shared)
+        return await answer(board, app_id, token, DEFER_PUBLIC if shared else DEFER_PRIVATE)
     if itype == 2:
         if not may_post(interaction):
             there = sorted(_ids("TRADE_ALERT_MEMBER_CHANNEL_IDS"))
@@ -2094,5 +2182,7 @@ def build_trade_commands() -> list[dict]:
                   choices=choices(("All of it", "all"), ("3/4", "3/4"), ("2/3", "2/3"), ("Half", "1/2"),
                                   ("1/3", "1/3"), ("1/4", "1/4"))),
              note]},
-        {"name": TRADES, "type": 1, "description": "Every trader's open trades and how they are doing"},
+        {"name": TRADES, "type": 1, "description": "The traders' open trades, or one person's trades and record",
+         "options": [{"name": "who", "type": 6, "required": False,
+                      "description": "A trader or a member: their open trades and their record"}]},
     ]
