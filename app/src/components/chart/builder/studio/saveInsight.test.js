@@ -27,6 +27,16 @@ describe('insightOf', () => {
     const doc = formulaDoc({ compute: { kind: 'script', source: 'return 1' } })
     expect(insightOf(doc)).toEqual({ defId: ID, defHash: null, column: `ind:${ID}.sig` })
   })
+  it('(2026-12-29) a program with exactly one output is a screen the server replays: `program`, and still no hash of its own', () => {
+    const one = formulaDoc({ compute: { kind: 'script', source: 'x', fn: `script:${ID}` },
+      plots: [{ key: 'guide', style: 'hlines' }, { key: 'hit', style: 'line' }] })
+    expect(insightOf(one)).toEqual({ defId: ID, defHash: null, column: `ind:${ID}.hit`, program: true })
+    // CONTROL: two outputs, none, and a formula with one output carry no such key
+    const two = formulaDoc({ compute: { kind: 'script', source: 'x' } })
+    expect('program' in insightOf(two)).toBe(false)
+    expect('program' in insightOf(formulaDoc({ compute: { kind: 'script', source: 'x' }, plots: [{ key: 'g', style: 'hlines' }] }))).toBe(false)
+    expect('program' in insightOf(formulaDoc({ plots: [{ key: 'sig', style: 'markers' }] }))).toBe(false)
+  })
   it('CONTROL: a draft id (not the store’s) asks nothing', () => {
     expect(insightOf(formulaDoc({ id: '__studio_preview__' }))).toBeNull()
     expect(insightOf(null)).toBeNull()

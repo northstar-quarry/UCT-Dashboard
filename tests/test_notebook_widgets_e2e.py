@@ -259,7 +259,7 @@ def test_an_open_option_strategy_is_a_row_through_the_journals_own_reader(env):
                   "entryPrice": 6.0}]})
     payload = _get(_client("u-opt"), "myPositionsRisk")
     assert "empty" not in payload
-    assert [(r["kind"], r["side"]) for r in payload["rows"]] == [("option", "Long Call")]
+    assert [(r["kind"], r["side"]) for r in payload["rows"]] == [("option", "Long call")]
     assert payload["rows"][0]["symbol"].startswith("CRWV ") and payload["rows"][0]["symbol"].endswith(" $110C")
     assert payload["rows"][0]["openPnl"] is None              # no broker mark stored yet: unknown, never 0
 

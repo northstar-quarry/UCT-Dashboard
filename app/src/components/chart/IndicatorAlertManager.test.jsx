@@ -37,7 +37,8 @@ import { fileURLToPath } from 'node:url'
 // is "verify structure with an AST, never a grep".
 import { parse } from '@babel/parser'
 
-import IndicatorAlertManager, { groupBySymbol } from './IndicatorAlertManager'
+import IndicatorAlertManager, { groupBySymbol, headline } from './IndicatorAlertManager'
+import { FAULT_NOT_FIRING } from './alertState'
 import { AuthContext } from '../../context/AuthContext'
 
 const LIST = '/api/indicator-alerts'
@@ -69,6 +70,12 @@ const alertRow = (over = {}) => ({
 const SWEEP_DETAIL =
   'ZoneInfoNotFoundError: No time zone found with key America/New_York'
 
+/** A sentence the sweep writes in plain words (`indicator_alert_service._diagnose_user`): shown as it is, to everyone.
+ *  SWEEP_DETAIL above is engine text (an exception by its class name): since the 2026-12-27 UX audit a member reads
+ *  one fixed line in its place and only an admin reads it (./alertState.jsx, its own tests in alertState.test.jsx). */
+const PLAIN_DETAIL =
+  'no bars are stored for this symbol and timeframe yet, so nothing can be computed'
+
 let calls = []
 let served = []
 
@@ -82,9 +89,9 @@ function stubFetch() {
 
 const listings = () => calls.filter((c) => c.method === 'GET').map((c) => c.url)
 
-function mount() {
+function mount(user = { id: 7 }) {
   return render(
-    <AuthContext.Provider value={{ user: { id: 7 }, isPaid: true, loading: false }}>
+    <AuthContext.Provider value={{ user, isPaid: true, loading: false }}>
       {/* A fresh cache per test: SWR would otherwise serve the previous case's
           answer for the same key and issue no request at all. */}
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, revalidateOnFocus: false }}>
@@ -179,16 +186,31 @@ describe('🔴 a member DISCOVERS a mute alert here — `state` / `state_detail`
     // ONE symbol, and this is where a member finds it for the other eleven —
     // including the `ichimoku.chikou` alerts that go permanently silent at the
     // cutover.
-    served = [alertRow({ id: 5, sym: 'NVDA', state: 'needs_attention', state_detail: SWEEP_DETAIL })]
+    served = [alertRow({ id: 5, sym: 'NVDA', state: 'needs_attention', state_detail: PLAIN_DETAIL })]
     mount()
     const line = await screen.findByTestId('alert-state-detail')
     // ⛔ EQUALITY. A client-side summary ("this alert is broken") would be a
     // second, rotting description of a diagnosis the server already wrote.
-    expect(line.textContent).toBe(SWEEP_DETAIL)
+    expect(line.textContent).toBe(PLAIN_DETAIL)
     expect(line.getAttribute('data-state')).toBe('needs_attention')
     // …on the row for the symbol nothing is charting.
     expect(within(document.querySelector('[data-alert-id="5"]')).getByTestId('alert-state-detail'))
       .toBeTruthy()
+  })
+
+  it('a member never reads the sweep\'s ENGINE text; an admin reads it whole, under the member\'s line', async () => {
+    // (UX audit 2026-12-27, finding 2) A member read an exception's class name, a guard code and a `[gate:…]` tag in
+    // red under their alert. The row still says it is not firing: silence is not the fix.
+    served = [alertRow({ id: 5, sym: 'NVDA', state: 'needs_attention', state_detail: SWEEP_DETAIL })]
+    const member = mount()
+    const line = await screen.findByTestId('alert-state-detail')
+    expect(line.textContent).toBe(FAULT_NOT_FIRING)
+    expect(document.body.textContent).not.toContain('ZoneInfoNotFoundError')
+    expect(screen.getByTestId('alerts-needing-attention').textContent).toMatch(/1 not firing/)
+    member.unmount()
+    mount({ id: 1, role: 'admin' })
+    expect((await screen.findByTestId('alert-state-raw')).textContent).toBe(SWEEP_DETAIL)
+    expect(screen.getByTestId('alert-state-detail').firstChild.textContent).toBe(FAULT_NOT_FIRING)
   })
 
   it('⭐ `state=error` too, and the count says how many before a member reads a row', async () => {
@@ -429,5 +451,23 @@ describe('⛔ the manager is REACHABLE — mounted on the settings page', () => 
       .toContain('notifications')
     expect(cards, 'the alert manager has no search entry: a member searching "alerts" '
       + 'on /settings is told there is nothing there').toContain('indicatorAlerts')
+  })
+})
+
+// (UX audit 2026-12-27, finding 2) An alert on a member's own indicator was listed by its address,
+// "u_88083e00787b.value above @ 0 · D". The server now names it (`label_for_alert`, 2026-12-29) and leaves the address
+// only where it has no name to give (the formula is no longer saved). The row never prints the address.
+describe('headline: a member formula\'s address is never printed', () => {
+  const own = (label) => headline({ instance_label: label, indicator: 'u_88083e00787b.value', condition: 'above', threshold: 0, tf: 'D' })
+  it('the address the server could not name reads "Your indicator"', () => {
+    expect(own('u_88083e00787b.value')).toBe('Your indicator above @ 0 · D')
+    expect(own(undefined)).toBe('Your indicator above @ 0 · D')          // a row served with no label at all
+    expect(own('u_88083e00787b.value')).not.toMatch(/u_[0-9a-f]{12}/)
+  })
+  it('CONTROL: a name the server gave is printed as it is, a builtin too', () => {
+    expect(own('Gap from average(1)')).toBe('Gap from average(1) above @ 0 · D')
+    expect(headline({ instance_label: 'RSI(7)', indicator: 'rsi', condition: 'crosses_above', threshold: 70, tf: '60' }))
+      .toBe('RSI(7) crosses_above @ 70 · 60')
+    expect(headline({ indicator: 'u_turn.signal', condition: 'above', threshold: null, tf: 'D' })).toBe('u_turn.signal above · D')
   })
 })

@@ -2490,7 +2490,7 @@ def test_i5_an_open_option_alone_is_a_row_and_never_no_open_positions(monkeypatc
     _patch_prices(monkeypatch, {})
     out = nw.build("myPositionsRisk", "u1", {}, now=NOW)
     assert "empty" not in out
-    assert out["rows"] == [{"positionId": None, "symbol": "CRWV Oct 16 $110C", "side": "Long Call",
+    assert out["rows"] == [{"positionId": None, "symbol": "CRWV Oct 16 $110C", "side": "Long call",
                             "kind": "option", "sizePct": 3.0, "openPnl": 300.0, "stopPrice": None,
                             "distToStopPct": None, "noStop": None}]
     assert out["source"] == "broker"
@@ -2510,9 +2510,9 @@ def test_i5_stock_and_option_rows_together_and_labels_match_the_table(monkeypatc
     _patch_prices(monkeypatch, {"NVDA": {"price": 110.0}})
     rows = nw.build("myPositionsRisk", "u1", {}, now=NOW)["rows"]
     assert [r["kind"] for r in rows] == ["stock", "option", "option"]
-    assert (rows[1]["symbol"], rows[1]["side"]) == ("NVDA 550/560.5 Call Credit Spread Jun 20", "Short")
+    assert (rows[1]["symbol"], rows[1]["side"]) == ("NVDA 550/560.5 call credit spread Jun 20", "Short")
     assert rows[1]["openPnl"] == 180.0 and rows[1]["sizePct"] == 0.24
-    assert (rows[2]["symbol"], rows[2]["side"]) == ("CRWV Nov 6 $95.5P", "Short Put")
+    assert (rows[2]["symbol"], rows[2]["side"]) == ("CRWV Nov 6 $95.5P", "Short put")
     assert rows[2]["openPnl"] is None and rows[2]["sizePct"] is None   # no stored mark: unknown, never 0
 
 

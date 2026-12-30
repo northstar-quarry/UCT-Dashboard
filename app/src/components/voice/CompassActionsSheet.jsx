@@ -37,11 +37,11 @@ export default function CompassActionsSheet({ open, onClose, onTalk, onTrain, on
           <span className={styles.text}><span className={styles.name}>Train Me</span>
             <span className={styles.desc}>Teach Compass a preference or a correction</span></span>
         </button>
-        <div className={styles.row} data-compass-attach="">
+        <div className={`${styles.row} ${styles.attachRow}`} data-compass-attach="">
           <span className={styles.icon} aria-hidden="true"><UIcon name="paperclip" size={20} gold={false} /></span>
           <span className={styles.text}><span className={styles.name}>Attach a chart screenshot</span>
             <span className={styles.desc}>Compass reads it in your next conversation</span></span>
-          <span className={styles.attach}><VisionAttachButton /></span>
+          <VisionAttachButton inRow />
         </div>
       </div>
 

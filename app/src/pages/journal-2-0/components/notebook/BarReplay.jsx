@@ -39,7 +39,10 @@ import { drawnInRth, isRthBar } from '../../../../components/chart/barTime'
 import { resolveShowExtended } from '../../../../utils/viewSession'
 import { lazyLeaf } from '../../lib/lazyChunk'
 import { reportError } from '../../../../lib/errorBeacon'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import LoadFailed from '../LoadFailed'
 import styles from './BarReplay.module.css'
+import { resolveThemeColor } from '../../../../lib/theme'
 
 // The chart engine loads when a replay opens, never with the page that offers one.
 const ReplayChart = lazyLeaf(() => import('./ReplayChart'))
@@ -57,6 +60,7 @@ class ChartCatch extends Component {
 }
 
 export const SPEEDS = [1, 2, 4, 8]
+const SPEED_CHOICES = SPEEDS.map((s) => ({ value: s, label: `${s}×` }))
 const BASE_MS = 350          // per bar at 1×
 const WARMUP = 400           // bars before the window, so a 200-bar average is right on the window's first bar
 
@@ -79,8 +83,7 @@ const reducedMotion = () => typeof window !== 'undefined'
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // A canvas cannot paint `var(--accent)`: the token's value, for a line with no colour of its own.
-const accentColor = () => (typeof window !== 'undefined'
-  ? getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() : '') || '#c9a84c'
+const accentColor = () => resolveThemeColor('--accent', '#dcbb5e')
 
 export default function BarReplay({
   symbol, tf, title, tfNote, windowBars, priceLines = [], markersAt = null, statusAt = null,
@@ -89,7 +92,9 @@ export default function BarReplay({
   const [all, setAll] = useState(null)       // every bar the rail answered
   const [bars, setBars] = useState(null)
   const [startIdx, setStartIdx] = useState(0)
-  const [error, setError] = useState(null)
+  const [error, setError] = useState(null)   // why there is nothing to replay
+  const [failed, setFailed] = useState(null) // the bars could not be read
+  const [ask, setAsk] = useState(0)
   const [idx, setIdx] = useState(0)          // bars revealed so far
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(2)
@@ -141,6 +146,7 @@ export default function BarReplay({
   // ── Fetch + window the bars ─────────────────────────────────────────────
   useEffect(() => {
     let dead = false
+    setFailed(null)
     fetcher(`/api/bars/${encodeURIComponent(symbol)}?tf=${tf}&bars=5000`)
       .then((d) => {
         if (dead) return
@@ -155,9 +161,9 @@ export default function BarReplay({
         setPlaying(!!autoplay && !reducedMotion())
         setAll(rows)
       })
-      .catch(() => { if (!dead) setError('Couldn’t load bars.') })
+      .catch((e) => { if (!dead) setFailed(e) })
     return () => { dead = true }
-  }, [symbol, tf])   // eslint-disable-line react-hooks/exhaustive-deps -- autoplay is read once, when the bars land
+  }, [symbol, tf, ask])   // eslint-disable-line react-hooks/exhaustive-deps -- autoplay is read once, when the bars land
 
   // ── What the chart draws: the bars revealed so far, the caller's marks and its lines ──
   const shown = useMemo(() => (bars ? [...lead, ...bars.slice(0, idx)] : null), [lead, bars, idx])
@@ -190,6 +196,7 @@ export default function BarReplay({
   )
 
   const atEnd = !!bars && idx >= bars.length
+  const nothing = error || failed
   return (
     <Sheet open onClose={onClose} variant="auto" ariaLabel={title} maxWidth={820}>
       <div className={styles.panel}>
@@ -203,10 +210,11 @@ export default function BarReplay({
           </button>
         </div>
 
-        {error && <p className={styles.err} role="alert">{error}</p>}
-        {!error && !bars && <p className={styles.hint}>Loading bars…</p>}
+        {error && <p className={styles.hint} role="alert">{error}</p>}
+        <LoadFailed what="the bars to replay" error={failed} onRetry={() => setAsk((n) => n + 1)} />
 
-        <div className={styles.chart}>
+        {!nothing && <div className={styles.chart}>
+          {!bars && <p className={styles.waiting}>Loading bars…</p>}
           {shown?.length > 0 && (
             <ChartCatch>
             <Suspense fallback={null}>
@@ -214,7 +222,7 @@ export default function BarReplay({
             </Suspense>
             </ChartCatch>
           )}
-        </div>
+        </div>}
 
         {bars && (
           <>
@@ -236,7 +244,7 @@ export default function BarReplay({
                   if (atEnd) { setIdx(startIdx); setPlaying(true) } else setPlaying((p) => !p)
                 }}
               >
-                <UIcon name={atEnd ? 'refresh' : playing ? 'pause' : 'play'} size={14} gold={false} />
+                <UIcon name={atEnd ? 'refresh' : playing ? 'pause' : 'play'} size={16} gold={false} />
                 {atEnd ? 'Restart' : playing ? 'Pause' : 'Play'}
               </button>
               <button
@@ -247,22 +255,9 @@ export default function BarReplay({
                 aria-label="Step forward one bar"
               >
                 Step
-                <UIcon name="skipForward" size={14} gold={false} />
+                <UIcon name="skipForward" size={16} gold={false} />
               </button>
-              {SPEEDS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={`${styles.speedBtn} ${speed === s ? styles.speedOn : ''}`}
-                  aria-pressed={speed === s}
-                  aria-label={`Speed ${s}×`}
-                  onClick={() => setSpeed(s)}
-                >
-                  {/* M-9: the selected speed carries a check mark, not only a colour. */}
-                  {speed === s && <UIcon name="check" size={12} gold={false} />}
-                  {s}×
-                </button>
-              ))}
+              <ChoiceMenu ariaLabel="Speed" value={speed} options={SPEED_CHOICES} onChange={setSpeed} btnClassName={styles.speed} />
               <input
                 type="range"
                 className={styles.scrub}

@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react'
 import MyToolsSheet from './MyToolsSheet'
 import { installToolsFetch, refuse } from './__fixtures__/toolsFixtures'
+import { choose } from '../../../tabs/__tests__/menuDoors'
 import { openTrackerEditor } from '../routines/openTrackerEditor.js'
 import { openRoutineEditor } from '../routines/openRoutineEditor.js'
 import { openSharePreview } from '../library/openSharePreview.js'
@@ -48,12 +49,14 @@ const rows = () => screen.getAllByTestId('my-tools-tool-row')
 const nameOf = (r) => r.querySelector('[data-tool-name]')?.textContent
 const rowOf = (name) => rows().find((r) => nameOf(r) === name)
 async function menuFor(name) {
-  fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }))
+  fireEvent.click(screen.getByRole('button', { name: `Options for ${name}` }))
   return bp.touch ? screen.findByRole('dialog', { name }) : screen.findByRole('menu', { name })
 }
 const menuItem = (label) => screen.getByRole(bp.touch ? 'button' : 'menuitem', { name: label })
 const menuLabels = () => screen.queryAllByRole(bp.touch ? 'button' : 'menuitem').map((b) => b.textContent)
-const showList = (label) => fireEvent.click(screen.getByRole('button', { name: label, pressed: false }))
+/** The list on show, by the "Show" choice. */
+const showList = (label) => choose('Show', label)
+const rowButtons = (name) => within(rowOf(name)).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
 const sent = (method, path) => net.calls.filter((c) => c.method === method && c.path === path)
 
 describe('My tools, Trackers tab', () => {
@@ -71,29 +74,28 @@ describe('My tools, Trackers tab', () => {
       expect(r).not.toHaveTextContent(/Used in|Not in any note|Edited/)
       expect(r.querySelector('svg')).not.toBeNull()
     }
-    // Read-only: Open, and nothing else.
-    await menuFor('Check-in mood')
-    expect(menuLabels()).toEqual(['Open'])
-    fireEvent.click(menuItem('Open'))
+    // Read-only: a press opens it, and there is no "…" with nothing in it.
+    for (const name of ['Check-in mood', 'Check-in focus']) expect(rowButtons(name)).toEqual([`Open ${name}`])
+    fireEvent.click(within(rowOf('Check-in mood')).getByRole('button', { name: 'Open Check-in mood' }))
     await waitFor(() => expect(openTrackerEditor).toHaveBeenCalledTimes(1))
     expect(openTrackerEditor.mock.calls[0][0]).toMatchObject({ trackerId: 'checkin:mood' })
     expect(openRoutineEditor).not.toHaveBeenCalled()
     // The member's own: kind and unit, Used in, last edited.
     const sleep = rowOf('Sleep')
-    expect(sleep).toHaveTextContent('Duration')
-    expect(within(sleep).getByRole('button', { name: /^Used in 1 note/ })).toBeInTheDocument()
-    expect(sleep).toHaveTextContent('Edited Mar 4, 2025')
-    expect(sleep).not.toHaveTextContent('From your check-ins')
+    expect(rowButtons('Sleep')).toEqual(['Open Sleep', 'Options for Sleep'])
+    expect(within(sleep).getByRole('button', { name: 'Open Sleep' }))
+      .toHaveAccessibleDescription('Duration · Used in 1 note · Edited Mar 4, 2025')
     const coffee = rowOf('Coffee')
     expect(coffee).toHaveTextContent('Number · cups')
     expect(coffee).toHaveTextContent('Not in any note')
     await menuFor('Sleep')
-    expect(menuLabels()).toEqual(expect.arrayContaining(['Open', 'Rename', 'Duplicate', 'Used in 1 note', 'Archive']))
+    expect(menuLabels()).toEqual(['Rename', 'Duplicate', 'Used in 1 note', 'Archive'])
   })
 
   it('Used in lists the tracker’s notes (UsedInList takes the kind)', async () => {
     await openTab()
-    fireEvent.click(within(rowOf('Sleep')).getByRole('button', { name: /^Used in 1 note/ }))
+    await menuFor('Sleep')
+    fireEvent.click(menuItem('Used in 1 note'))
     expect(await screen.findByRole('heading', { name: '“Sleep” is in 1 note' })).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: /Sleep log/ })).toHaveAttribute('href', '/journal/notebook?note=n7')
     expect(sent('GET', 'trackers/t1/used-in')).toHaveLength(1)
@@ -114,14 +116,14 @@ describe('My tools, Trackers tab', () => {
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
   })
 
-  it('archive says what happens to the notes, and Delete permanently is only in Archived', async () => {
+  it('archive says what happens to the notes, and Delete is only in Archived', async () => {
     net = installToolsFetch([
       ['POST', 'trackers/t1/archive', () => ({ id: 't1', archived: true })],
       ['POST', 'trackers/ta1/delete', () => ({ id: 'ta1', deletedAt: '2025-03-05T17:00:00Z' })],
     ])
     await openTab()
     await menuFor('Sleep')
-    expect(menuLabels()).not.toContain('Delete permanently')
+    expect(menuLabels()).not.toContain('Delete')
     fireEvent.click(menuItem('Archive'))
     expect(await screen.findByText('It stays in your 1 note. Its history is kept.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Back to your trackers' })).toBeInTheDocument()
@@ -130,10 +132,10 @@ describe('My tools, Trackers tab', () => {
     showList('Archived')
     await screen.findByRole('heading', { name: '1 archived' })
     await menuFor('Old tracker')
-    fireEvent.click(menuItem('Delete permanently'))
+    fireEvent.click(menuItem('Delete'))
     const field = await screen.findByRole('textbox', { name: /Type Old tracker to confirm/ })
     fireEvent.change(field, { target: { value: 'Old tracker' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await saysLive('“Old tracker” moved to Recently deleted.')
     expect(sent('POST', 'trackers/ta1/delete')[0].body).toEqual({ typedName: 'Old tracker' })
   })
@@ -154,7 +156,7 @@ describe('My tools, Trackers tab', () => {
 
   it('no Share action in wave 9, on any list', async () => {
     await openTab()
-    for (const [list, name] of [[null, 'Sleep'], [null, 'Check-in focus'], ['Archived', 'Old tracker'], ['Recently deleted', 'Gone tracker']]) {
+    for (const [list, name] of [[null, 'Sleep'], ['Archived', 'Old tracker']]) {
       if (list) { showList(list); await screen.findByText(name, { exact: true }) }
       await menuFor(name)
       expect(menuLabels().length).toBeGreaterThan(0)
@@ -162,6 +164,9 @@ describe('My tools, Trackers tab', () => {
       fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' })
       await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     }
+    showList('Recently deleted')
+    await screen.findByText('Gone tracker', { exact: true })
+    expect(rowButtons('Gone tracker')).toEqual(['Restore Gone tracker'])
   })
 
   it('tools_rows_show_credit_and_share', async () => {
@@ -180,7 +185,6 @@ describe('My tools, Trackers tab', () => {
     await menuFor('Coffee')
     expect(menuLabels()).not.toContain('Share to library')                  // a copy
     expect(menuLabels()).toContain('Rename')
-    await menuFor('Check-in mood')
-    expect(menuLabels()).toEqual(['Open'])                                  // a check-in tracker: Open only, never shared
+    expect(rowButtons('Check-in mood')).toEqual(['Open Check-in mood'])     // a check-in tracker only opens, never shared
   })
 })

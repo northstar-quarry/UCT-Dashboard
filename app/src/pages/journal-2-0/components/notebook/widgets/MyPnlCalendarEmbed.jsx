@@ -25,6 +25,10 @@ export function monthCells(month, days) {
   })
 }
 
+const DAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+/** The column a day stands in: 1 is Sunday. */
+const columnOf = (day) => new Date(`${day}T00:00:00Z`).getUTCDay() + 1
+
 /** The cell's words: what a screen reader hears, and what the tooltip shows. Never colour alone. */
 function cellText(c) {
   if (!c.traded) return `${fmtDay(c.day)}: no closed trades`
@@ -59,11 +63,13 @@ export default function MyPnlCalendarEmbed({ attrs, height = 280, editable = fal
         {noTrades ? (
           <p className={s.empty}>{p.empty}</p>
         ) : (
-          <>
+          <div className={s.month}>
             <ol className={s.heat} aria-label={`Net P&L by day, ${title || 'this month'}`}>
-              {cells.map((c) => (
+              {DAYS.map((d, i) => <li key={`h${i}`} className={s.heatDay} role="presentation" aria-hidden="true">{d}</li>)}
+              {cells.map((c, i) => (
                 <li
                   key={c.day} title={cellText(c)} data-day={c.day} data-private-tone
+                  style={i === 0 ? { gridColumnStart: columnOf(c.day) } : undefined}
                   className={`${s.heatCell} ${c.traded ? toneOf(c.pnl) : s.heatIdle}`}
                 >
                   <span aria-hidden="true">{c.n}{mark(c)}</span>
@@ -75,7 +81,7 @@ export default function MyPnlCalendarEmbed({ attrs, height = 280, editable = fal
               {extreme('Best day', p.best, 'No best day this month')}
               {extreme('Worst day', p.worst, 'No worst day this month')}
             </dl>
-          </>
+          </div>
         )}
       </SnapshotFrame>
     </div>

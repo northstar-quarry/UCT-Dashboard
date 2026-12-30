@@ -46,12 +46,12 @@ describe('TickerCardEmbed', () => {
     expect(within(rowOf('Last')).queryByText('Only you')).toBeNull()
   })
 
-  it('no history says so, and null cells are n/a with a reason', () => {
+  it('no history says so, and null cells are a dash with a reason', () => {
     render(<TickerCardEmbed attrs={widgetEmbedNode('tickerCard', {
       ...PAYLOAD, price: null, changePct: null, ma50: null, earningsDay: null, impliedMovePct: null, history: null,
     }).attrs} />)
     expect(screen.getByText('No trades, open positions or notes in NVDA yet.')).toBeInTheDocument()
-    const nas = screen.getAllByText('n/a')
+    const nas = screen.getAllByText('—')
     expect(nas.length).toBeGreaterThanOrEqual(3)
     for (const na of nas) expect(na.getAttribute('title')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/\$0\.00/)
@@ -76,18 +76,18 @@ describe('TickerCardEmbed', () => {
     expect(rowOf('Your history')).toHaveTextContent('5 trades · 60% wins · +$1,234.50 · 2 open positions · 99+ notes')
   })
 
-  it('a count the capture could not read is n/a with a reason, never 0', () => {
+  it('a count the capture could not read is a dash with a reason, never 0', () => {
     render(<TickerCardEmbed attrs={widgetEmbedNode('tickerCard', {
       ...PAYLOAD, history: { trades: 0, winRate: null, netPnl: null, openPositions: null, notes: null, notesMore: false },
     }).attrs} />)
     const row = rowOf('Your history')
-    expect(row).toHaveTextContent('No closed trades · open positions n/a · notes n/a')
-    for (const na of within(row).getAllByText('n/a')) expect(na.getAttribute('title')).toBeTruthy()
+    expect(row).toHaveTextContent('No closed trades · open positions — · notes —')
+    for (const na of within(row).getAllByText('—')) expect(na.getAttribute('title')).toBeTruthy()
     expect(row.textContent).not.toMatch(/\b0 (open|notes?)/)
   })
 
   it('a snapshot taken before these counts existed shows its trades as before', () => {
     render(<TickerCardEmbed attrs={widgetEmbedNode('tickerCard', PAYLOAD).attrs} />)
-    expect(rowOf('Your history').textContent).toMatch(/5 trades · 60% wins · \+\$1,234\.50$/)
+    expect(rowOf('Your history').textContent).toMatch(/5 trades · 60% wins · \+\$1,234\.50 Only you$/)
   })
 })

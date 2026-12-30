@@ -44,7 +44,8 @@ from api.services import request_body_cap as body_cap
 from urllib.parse import quote as _urlquote
 from api.services.voice_openai import transcribe_audio, cleanup_transcript, MAX_AUDIO_BYTES, audio_too_big_sentence
 from api.services.voice_intent import run_oneshot
-from api.services.voice_tools import get_schema_for_context
+from api.services.voice_tools import get_schema_for_context, posts_kw
+from api.services.x_posts import x_posts_allowed
 from api.services.voice_usage import (
     record_mode_b_call, is_within_mode_b_cap, MODE_B_DEFAULT_CAP_CALLS,
     record_mode_c_seconds, is_within_mode_c_cap, MODE_C_DEFAULT_CAP_SECONDS,
@@ -355,9 +356,12 @@ def usage_get(user: dict = Depends(requires_voice_access)):
 # ── Slice 2: One-Shot (Mode B) ──────────────────────────────────────────────
 
 @router.get("/tools")
-def tools_get(context: str = "global", user: dict = Depends(requires_voice_access)):
-    """Return the tool catalog visible from the given page context."""
-    return {"context": context, "tools": get_schema_for_context(context)}
+def tools_get(context: str = "global", user: dict = Depends(requires_voice_access), request: Request = None):
+    """Return the tool catalog visible from the given page context.
+
+    ⛔ Posts from X never reach the iPhone, iPad or Android app (api/services/x_posts.py, a plain rule: no switch):
+    asked from there, the tools whose whole answer is posts are not in the catalog."""
+    return {"context": context, "tools": get_schema_for_context(context, **posts_kw(x_posts_allowed(request)))}
 
 
 @router.get("/agents")
@@ -813,7 +817,8 @@ def oneshot(
         _log.exception("Whisper failed")
         raise HTTPException(status_code=502, detail=f"Transcription failed: {e}")
 
-    pipeline = run_oneshot(transcript=transcript, context=context, user=user)
+    # x_posts.py: asked from a phone app, no tool that reads posts from X is offered or run
+    pipeline = run_oneshot(transcript=transcript, context=context, user=user, **posts_kw(x_posts_allowed(request)))
     narration = pipeline["narration"]
 
     voice_name = settings["voice"]
@@ -1037,7 +1042,8 @@ def session_token(
     if ctx not in _SPECIALIST_CTXS:
         ctx = "compass"
 
-    tools_schema = get_schema_for_context(ctx)
+    # x_posts.py: a session opened from a phone app is not given the tools whose whole answer is posts from X
+    tools_schema = get_schema_for_context(ctx, **posts_kw(x_posts_allowed(request)))
     _log.info("[session_token] +%.0fms %d tools loaded (ctx=%s)",
               (_time.time() - _t0) * 1000, len(tools_schema), ctx)
 
@@ -1301,6 +1307,7 @@ def exec_tool(
         user_id=user["id"],
         tool_name=body.tool,
         args=body.args or {},
+        **posts_kw(x_posts_allowed(request)),   # x_posts.py: a phone app's call gets no post from X
     )
 
 
@@ -1313,6 +1320,8 @@ class TranscriptRequest(BaseModel):
 class SessionEndRequest(BaseModel):
     session_id: int
     duration_seconds: int
+    #: The account chosen in the Journal ('_all_' is all of them): its Compass chat gets the note of the talk.
+    account_id: str | None = None
 
 
 @router.post("/transcript")
@@ -1354,12 +1363,12 @@ def session_end_post(
     # Phase 2-B unification: bridge voice session into Compass chat thread
     # so the Compass tab sees what was said in voice. Non-blocking.
     background_tasks.add_task(_bridge_session_to_compass_thread,
-                              body.session_id, user["id"])
+                              body.session_id, user["id"], body.account_id)
     # Phase 3 Sprint 8: passive Trader Profile auto-populator. Reads the
     # transcript, extracts concrete trader-preference signals via Haiku,
     # writes them as j2_profile_suggestions for one-click user approval.
     background_tasks.add_task(_auto_populate_profile_background,
-                              body.session_id, user["id"])
+                              body.session_id, user["id"], body.account_id)
 
     return {"ok": True, "duration_seconds": duration}
 
@@ -1493,13 +1502,13 @@ def _audit_session_background(session_id: int, user_id: str) -> None:
         _log.warning("hallucination audit failed for %s: %s", session_id, e)
 
 
-def _auto_populate_profile_background(session_id: int, user_id: str) -> None:
+def _auto_populate_profile_background(session_id: int, user_id: str, chosen: str | None = None) -> None:
     """Phase 3 Sprint 8: Haiku reads the transcript and writes any concrete
     trader-preference signals as j2_profile_suggestions for user review.
     Never auto-applies — always one-click approval."""
     try:
         from api.services.trader_profile_auto import auto_populate_after_session
-        result = auto_populate_after_session(session_id, user_id)
+        result = auto_populate_after_session(session_id, user_id, _compass_chat_of(user_id, chosen) if chosen else None)
         if result.get("created", 0) > 0:
             _log.info("[trader_profile_auto] session=%s suggestions_created=%d",
                        session_id, result["created"])
@@ -1507,7 +1516,26 @@ def _auto_populate_profile_background(session_id: int, user_id: str) -> None:
         _log.warning("trader_profile_auto failed for %s: %s", session_id, e)
 
 
-def _bridge_session_to_compass_thread(session_id: int, user_id: str) -> None:
+def _compass_chat_of(user_id: str, chosen: str | None) -> str | None:
+    """The Compass chat a talk is noted in: the one of the account the member had chosen, where it is theirs and has
+    Compass, else the one of their default account. (It was always the default account's: with another account chosen, or
+    all of them, what was said in a call vanished from the chat on screen when the call ended.)"""
+    from api.services.auth_db import get_connection
+    from api.services.trader_memory import get_default_account_id
+    from api.services.journal_two.coach_scope import is_unified
+    if is_unified(chosen):
+        return chosen
+    if chosen:
+        conn = get_connection()
+        try:
+            if conn.execute("SELECT 1 FROM j2_accounts WHERE id = ? AND user_id = ? AND compass_enabled = 1", (chosen, user_id)).fetchone():
+                return chosen
+        finally:
+            conn.close()
+    return get_default_account_id(user_id)
+
+
+def _bridge_session_to_compass_thread(session_id: int, user_id: str, chosen: str | None = None) -> None:
     """Phase 2-B unification: after a voice session ends, post a Compass-
     authored summary message into the user's Compass chat thread.
 
@@ -1537,9 +1565,8 @@ def _bridge_session_to_compass_thread(session_id: int, user_id: str) -> None:
             f"**Compass closed:** {closer.strip()}"
         )
 
-        from api.services.trader_memory import get_default_account_id
         from api.services.journal_two.coach_chat import append_message
-        account_id = get_default_account_id(user_id)
+        account_id = _compass_chat_of(user_id, chosen)
         if not account_id:
             return
         append_message(

@@ -1,6 +1,9 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import useSWR from 'swr'
 import TileCard from '../../../components/TileCard'
+import ConfirmModal from './ConfirmModal'
+import LoadFailed from './LoadFailed'
+import c from './connectors/connections.module.css'
 
 /**
  * Browser Capture connections — the member's revoke door (§16).
@@ -42,99 +45,59 @@ function when(iso) {
   })
 }
 
-// Visual audit issue 18: these links rendered the UA's default blue (#0000EE)
-// under a parent at opacity 0.75 -- 1.59:1, an axe "serious". The links now use
-// the theme accent with an underline, and the muted line uses --text-muted
-// rather than opacity (opacity dimmed the link along with the words).
-const LINK_STYLE = { color: 'var(--accent)', textDecoration: 'underline' }
-
 export default function BrowserCaptureCard() {
   const { data, error, isLoading, mutate } = useSWR(URL, fetcher, { revalidateOnFocus: false })
-  const [busyId, setBusyId] = useState(null)
-  const [failed, setFailed] = useState(null)
-
+  const [asking, setAsking] = useState(null)   // the browser about to be disconnected
+  const [failed, setFailed] = useState(null)   // the one that could not be
   const connections = data?.connections || []
 
-  const disconnect = useCallback(async (id) => {
-    setBusyId(id); setFailed(null)
+  const disconnect = async () => {
+    setFailed(null)
     try {
-      const res = await fetch(`${URL}/${encodeURIComponent(id)}`, {
-        method: 'DELETE', credentials: 'include',
-      })
+      const res = await fetch(`${URL}/${encodeURIComponent(asking.id)}`, { method: 'DELETE', credentials: 'include' })
       if (!res.ok) throw new Error(String(res.status))
       await mutate()
     } catch {
-      setFailed(id)
-    } finally {
-      setBusyId(null)
+      setFailed(asking)
     }
-  }, [mutate])
+  }
+  const install = (words) => <a href={CAPTURE_INSTALL_URL} target="_blank" rel="noopener noreferrer" className={c.link}>{words}</a>
 
   return (
     <TileCard icon="link" title="Browser Capture">
-      {isLoading && <div style={{ opacity: 0.7 }}>Loading…</div>}
-      {error && <div style={{ opacity: 0.7 }}>Could not load your connections.</div>}
-
-      {!isLoading && !error && connections.length === 0 && (
-        <div style={{ color: 'var(--text-muted)', lineHeight: 1.6 }}>
-          Not connected.{' '}
-          <a href={CAPTURE_INSTALL_URL} target="_blank" rel="noopener noreferrer" style={LINK_STYLE}>
-            Install the UCT Browser Capture extension
-          </a>{' '}
-          (Chrome) and choose Connect to save research from any page into your Notebook.
-        </div>
-      )}
-
-      {!isLoading && !error && connections.length > 0 && (
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>
-          On another computer?{' '}
-          <a href={CAPTURE_INSTALL_URL} target="_blank" rel="noopener noreferrer" style={LINK_STYLE}>
-            Get the extension
-          </a>
-        </div>
-      )}
-
-      {connections.map((c) => (
-        <div key={c.id} data-testid="browser-capture-connection"
-             style={{
-               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-               gap: 12, padding: '10px 0',
-               borderTop: '1px solid var(--color-border, rgba(255,255,255,0.1))',
-             }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 600 }}>
-              {c.label}{' '}
-              <span style={{ fontWeight: 400, opacity: 0.7, fontSize: 12 }}>
-                {c.expired ? 'Expired' : 'Connected'}
+      <p className={c.lead}>
+        Save links and passages from any page into your Notebook. It cannot read your notes, see your trades or sign in as you.
+        {data && (connections.length === 0
+          ? <> {install('Install the UCT Browser Capture extension')} for Chrome and choose Connect in it.</>
+          : <> On another computer? {install('Get the extension')}.</>)}
+      </p>
+      {isLoading && <p className={c.lead}>Loading…</p>}
+      <LoadFailed compact what="your browser connections" error={error} onRetry={() => mutate()} />
+      {failed && <p className={c.said} data-level="3" role="alert">Couldn&rsquo;t disconnect {failed.label}. It can still save to your Notebook. Try again.</p>}
+      <ul className={c.rows}>
+        {connections.map((x) => (
+          <li key={x.id} className={c.row} data-testid="browser-capture-connection">
+            <div className={c.who}>
+              <span className={c.name}>{x.label}</span>
+              {/* Enough to tell two installations apart and disconnect the right one: a date the member recognises, never the key. */}
+              <span className={c.note}>
+                {when(x.createdAt) && <span>Connected {when(x.createdAt)}</span>}
+                <span>{x.lastUsedAt ? `Last used ${when(x.lastUsedAt)}` : 'Not used yet'}</span>
+                {x.expired ? <span data-level="2">Expired, connect it again in the extension</span> : when(x.expiresAt) && <span>Works until {when(x.expiresAt)}</span>}
               </span>
             </div>
-            <div style={{ fontSize: 12, opacity: 0.7 }}>
-              {/* Enough to tell two installations apart and revoke the right
-                  one — a date the member recognises, never token material. */}
-              Connected {when(c.createdAt) || '—'}
-              {c.lastUsedAt ? ` · last used ${when(c.lastUsedAt)}` : ' · not used yet'}
-              {c.expiresAt ? ` · expires ${when(c.expiresAt)}` : ''}
-            </div>
-          </div>
-          <button type="button" className="btn btn-danger"
-                  disabled={busyId === c.id}
-                  onClick={() => disconnect(c.id)}>
-            {busyId === c.id ? 'Disconnecting…' : 'Disconnect'}
-          </button>
-        </div>
-      ))}
+            <button type="button" className={c.plain} aria-label={`Disconnect ${x.label}`} onClick={() => setAsking(x)}>Disconnect</button>
+          </li>
+        ))}
+      </ul>
 
-      {failed && (
-        <div role="alert" style={{ marginTop: 8, color: 'var(--color-danger, #f87171)' }}>
-          Could not disconnect. Try again.
-        </div>
+      {asking && (
+        <ConfirmModal
+          title={<span className={c.asked}>{`Disconnect ${asking.label}?`}</span>}
+          body="That browser can no longer save to your Notebook. What it saved stays, and you can connect it again from the extension."
+          confirmLabel="Disconnect" tone="danger" onConfirm={disconnect} onClose={() => setAsking(null)}
+        />
       )}
-
-      <div style={{ marginTop: 12, fontSize: 12, opacity: 0.7, lineHeight: 1.6 }}>
-        A Browser Capture connection can save links and passages into your
-        Notebook. It cannot read your notes, see your trades, or sign in as you.
-        Disconnecting here revokes it everywhere.
-      </div>
     </TileCard>
   )
 }

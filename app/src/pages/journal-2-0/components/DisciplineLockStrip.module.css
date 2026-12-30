@@ -1,0 +1,13 @@
+/* One line, like every other line above a board. */
+.line { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 6px 0 14px; box-sizing: border-box; border: 1px solid var(--set-edge); border-radius: 10px; background: var(--set-card); font-family: var(--font-sans); }
+.line > svg { flex: none; color: var(--set-bad); }
+.words { flex: 1; min-width: 0; margin: 0; padding: 8px 0; color: var(--set-text); font-size: 13px; line-height: 1.4; text-wrap: pretty; }
+.words strong { color: var(--set-bright); font-weight: 600; }
+
+/* A phone: the button under the sentence. */
+@media (max-width: 640px) {
+  .line { flex-wrap: wrap; align-items: flex-start; padding: 4px 14px 10px; }
+  .line > svg { margin-top: 11px; }
+  .words { flex-basis: calc(100% - 26px); }
+  .line > button { margin-left: 24px; }
+}

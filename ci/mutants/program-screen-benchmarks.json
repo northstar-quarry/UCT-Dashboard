@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A JavaScript indicator saved as a screen may read the sweep's declared benchmarks (`ast_table.benchmarks`: SPY, QQQ, the sector funds), as a formula's screen may; any other symbol is refused by name with that list (`scan_script.script_scan_spec`). The run is the alert lane's own on the store's bars. A benchmark with no bar of the run's session makes no symbol computable, by name, and runs nothing (`scan_evaluator._script_benchmarks_missing`). Before it every other symbol was refused, SPY included.",
+  "mutants": [
+    {
+      "id": "PSB-1",
+      "mutant": "a program screen may read any symbol",
+      "file": "api/services/screener/scan_script.py",
+      "from": "        unknown = [t for t in symbols if t not in allowed]\n",
+      "to": "        unknown = []\n",
+      "rail": "tests/test_scan_script_lane.py",
+      "expectRed": "refuses_by_gate"
+    },
+    {
+      "id": "PSB-2",
+      "mutant": "a program screen may read no other symbol, the benchmarks included",
+      "file": "api/services/screener/scan_script.py",
+      "from": "        unknown = [t for t in symbols if t not in allowed]\n",
+      "to": "        unknown = list(symbols)\n",
+      "rail": "tests/test_scan_script_lane.py",
+      "expectRed": "reads_a_benchmark_is_scannable"
+    },
+    {
+      "id": "PSB-3",
+      "mutant": "the refusal names every symbol read, the allowed ones too",
+      "file": "api/services/screener/scan_script.py",
+      "from": "                % (\", \".join(unknown), \", \".join(sorted(allowed))))",
+      "to": "                % (\", \".join(symbols), \", \".join(sorted(allowed))))",
+      "rail": "tests/test_scan_script_lane.py",
+      "expectRed": "any_other_symbol_is_refused_by_name"
+    },
+    {
+      "id": "PSB-4",
+      "mutant": "a benchmark without the session's bar is run anyway",
+      "file": "api/services/screener/scan_evaluator.py",
+      "from": "        if bench_missing:\n            not_computable += 1\n            note(sym, NOT_COMPUTABLE_REASON, bench_missing)\n            continue\n",
+      "to": "",
+      "rail": "tests/test_scan_script_lane.py",
+      "expectRed": "benchmark_without_the_sessions_bar"
+    },
+    {
+      "id": "PSB-5",
+      "mutant": "a stale benchmark counts as in hand",
+      "file": "api/services/screener/scan_evaluator.py",
+      "from": "            if _last_confirmed_index(aus._symbol_bars(t, tf_code, SCRIPT_SCAN_BARS) or [], session) is None]",
+      "to": "            if not aus._symbol_bars(t, tf_code, SCRIPT_SCAN_BARS)]",
+      "rail": "tests/test_scan_script_lane.py",
+      "expectRed": "benchmark_without_the_sessions_bar"
+    }
+  ]
+}

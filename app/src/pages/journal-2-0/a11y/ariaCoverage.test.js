@@ -43,15 +43,19 @@ export const EXEMPT = Object.freeze({
   'components/notebook/NoteStats.jsx':
     'one line of plain text (word count, reading time) read as text; deliberately NOT a live region, which would talk over typing',
   'components/notebook/TranscriptDoors.jsx':
-    'a native <button> named by its visible text ("Save from a transcript") plus a host that mounts SaveTranscriptPassage (itself a named dialog); no markup that needs aria',
+    'a native <button> named by its visible text ("Save to Notebook") plus a host that mounts SaveTranscriptPassage (itself a named dialog); no markup that needs aria',
+  'components/notebook/CardMenu.jsx':
+    'hands its rows to MenuButton, the Journal\'s one "…": a named button and a named menu; draws nothing when there are no rows',
+  'components/notebook/TextAlertSheet.jsx':
+    'renders FormWindow (the named dialog "Set an alert") round fields and menus that carry their own labels; the paragraph is read as text',
+  'components/notebook/blocks/PriceStampsBlock.jsx':
+    'one BlockTick (a button with the checkbox role and its state, named by its words) and a paragraph read as text; the group around the block is named by BlockNodeView',
   'components/notebook/blocks/PrepWireBlock.jsx':
     'plain paragraphs of text (headline, exposure, wire date) inside PrepCapture, which carries the status line and the named Capture button; the group around the block is named by BlockNodeView',
   'components/notebook/LibraryCard.jsx':
     'the community library card dispatcher (P4b): renders LayoutLibraryCard, StyleLibraryCard or GalleryCard (each a card with its own named controls) or null; no markup or control of its own',
   'components/notebook/myTools/RoutinesTab.jsx':
     'renders ToolsTab with kind routine (the list with its named filters, rows, menu and live region); no markup of its own',
-  'components/notebook/myTools/TemplatesTab.jsx':
-    'one sentence and one native button named by its visible text ("Open Manage templates"), inside My tools\' tabpanel (named by its tab); since follow-up C the list it drew lives in Manage templates; no control that needs aria',
   'components/notebook/myTools/TrackersTab.jsx':
     'renders ToolsTab with kind tracker (the list with its named filters, rows, menu and live region); no markup of its own',
   'components/notebook/myTools/UsedInList.jsx':
@@ -60,6 +64,20 @@ export const EXEMPT = Object.freeze({
     'plain lines of text on a library card (type chip, "For:", Used by / Updated / Helpful, the credit) inside the card, whose own heading and named controls carry the meaning; no control of its own',
   'components/notebook/library/PreviewParts.jsx':
     'a preview card (its title as a heading, a built view or one sentence) and a tool preview (name and item list) read as text inside the named detail or adoption sheet; no control of its own',
+  'components/notebook/library/Window.jsx':
+    'the frame of the Notebook\'s windows: renders the repo Sheet, which is the dialog named by its title; no control of its own',
+  'components/notebook/TemplatePickerSheet.jsx':
+    'renders the repo Sheet, which is the named dialog (title "New note"), around TemplatePicker (its named search and rows)',
+  'components/notebook/GalleryPublishForm.jsx':
+    'renders ShareForm (a form named after the template, with named fields and choices); no markup of its own',
+  'components/notebook/LayoutLibraryCard.jsx':
+    'renders ItemCard (a card with a heading, named buttons and a named menu) and its named dialogs; no markup of its own',
+  'components/notebook/GalleryAdminActions.jsx':
+    'hands two rows, named by their visible words, to the card\'s own named menu; no markup of its own',
+  'components/notebook/NoteTimelineView.jsx':
+    'a native <table> with a caption and column and row headers, and buttons named by their note titles; its choices are ChoiceMenu, which carries their names',
+  'components/notebook/import/ExportGuide.jsx':
+    'one ChoiceMenu, which carries its own name ("The app your notes are in"), and paragraphs read as text',
   'components/notebook/FollowupOfferSlot.jsx':
     'the eager gate: renders the lazy FollowupOffer (a named region "Earnings follow-up" with its heading and two named buttons) or null; no markup or control of its own',
 })
@@ -82,6 +100,10 @@ export function staleStubExemptions(exempt, read) {
     .map(([f]) => f)
 }
 
+/** A card in a note that draws one of Charts' own widgets says nothing itself: EmbedCard is its figure and gives it its name. */
+export const throughNamedFigure = (src) => /<EmbedCard\s|\bboardEmbed\(/.test(src)
+const source = (f) => readFileSync(join(J2_DIR, f), 'utf8')
+
 export function deriveNoAriaFiles() {
   return derivePopulation().filter((f) => !TOKEN.test(readFileSync(join(J2_DIR, f), 'utf8')))
 }
@@ -98,7 +120,7 @@ describe('the aria census is derived and fully classified', () => {
   })
 
   it('0 unclassified: every file with no aria is exempt with a reason (a new one fails here, by name)', () => {
-    const unclassified = noAria.filter((f) => !Object.hasOwn(EXEMPT, f) && !Object.hasOwn(OTHER_LANE_EXEMPT, f))
+    const unclassified = noAria.filter((f) => !Object.hasOwn(EXEMPT, f) && !Object.hasOwn(OTHER_LANE_EXEMPT, f) && !throughNamedFigure(source(f)))
     expect(unclassified, `fix (give it the role/name it needs) or add to EXEMPT with a reason: ${unclassified.join(', ')}`).toEqual([])
   })
 
@@ -149,6 +171,12 @@ describe('the aria census is derived and fully classified', () => {
   it('every embed renderer and FrozenList carries a role (a named figure or list)', () => {
     const embeds = derivePopulation().filter((f) => /Embed\.jsx$|FrozenList\.jsx$/.test(f))
     expect(embeds.length).toBeGreaterThanOrEqual(13)
-    for (const f of embeds) expect(noAria, f).not.toContain(f)
+    for (const f of embeds) expect(!noAria.includes(f) || throughNamedFigure(source(f)), f).toBe(true)
+    // ...and what they draw through is the named figure it is said to be.
+    const card = source('components/notebook/EmbedCard.jsx')
+    expect(card).toMatch(/role="figure" aria-label=\{embedAutoCaption\(attrs\)\}/)
+    expect(source('components/notebook/FrozenBoardWidget.jsx')).toMatch(/<EmbedCard attrs=\{attrs\}/)
+    // control: a renderer that draws neither is refused
+    expect(throughNamedFigure('export default () => <div><AlertsWidget frozen={x} /></div>')).toBe(false)
   })
 })

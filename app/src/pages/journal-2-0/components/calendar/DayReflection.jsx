@@ -1,17 +1,17 @@
 /**
- * Day reflection — three timed narrative sections (Pre-market Prep /
- * Mid-day Review / Post-market Recap) plus a legacy General Notes
- * catch-all. Each section has its own collapsible card + debounced
- * auto-save (1.5s) and immediate save-on-blur.
+ * The day's notes: before the open, mid-day, after the close, and a general one. Four folds in one card; one with words in
+ * it opens by itself, as does the plan of a day to come. Each saves itself 1.5 s after the last key, and on leaving the box.
  *
- * ⛔ A section saves ONLY its own field; the server keeps every field a save leaves out. It used to send all six,
+ * ⛔ A box saves ONLY its own field; the server keeps every field a save leaves out. It used to send all six,
  * so a page left open on one device put its old copy of the other five over what another device had written since.
  * ⛔ Words not saved yet are the member's: nothing read from the server replaces them, and leaving the page (or the
  * app, on a phone) inside the autosave wait saves them. The page gives each date its own copy (`key={date}`).
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import styles from './DayReflection.module.css'
+import p from '../pageParts.module.css'
 import VoiceInputButton from '../VoiceInputButton'
 import CompassAssistButton from '../../../../components/voice/CompassAssistButton'
 import UIcon from '../../../../components/ui/UIcon'
@@ -19,64 +19,49 @@ import Textarea from '../../../../components/ui/Textarea'
 import { useReloadHold, useFieldsSaved } from '../../../../lib/useReloadHold'
 
 const AUTOSAVE_DEBOUNCE_MS = 1500
+const MAX_CHARS = 10000
 
 const SECTIONS = [
-  { key: 'prepNotes', label: 'Pre-market prep', icon: 'document',
-    placeholder: "Watchlist, catalysts, key levels, plan for the day…" },
-  { key: 'midDayNotes', label: 'Mid-day review', icon: 'search',
-    placeholder: "How's the plan going? Deviations? Emotional state?" },
-  { key: 'recapNotes', label: 'Post-market recap', icon: 'breadth',
-    placeholder: "What worked? What didn't? Carries over to tomorrow?" },
-  { key: 'notes', label: 'General notes', icon: 'edit',
-    placeholder: "Anything else?" },
+  { key: 'prepNotes', from: 'initialPrep', label: 'Pre-market prep', placeholder: 'Watchlist, catalysts, key levels, plan for the day' },
+  { key: 'midDayNotes', from: 'initialMidDay', label: 'Mid-day review', placeholder: 'How is the plan going? What changed, and how do you feel?' },
+  { key: 'recapNotes', from: 'initialRecap', label: 'Post-market recap', placeholder: 'What worked, what didn’t, and what carries over to tomorrow?' },
+  { key: 'notes', from: 'initialNotes', label: 'General notes', placeholder: 'Anything else' },
 ]
 
-export default function DayReflection({
-  initialNotes = '',
-  initialPrep = '',
-  initialMidDay = '',
-  initialRecap = '',
-  onSave,
-  optionsActivity = '',
-  date = '',
-}) {
+export default function DayReflection({ onSave, optionsActivity = '', date = '', toCome = false, ...initial }) {
+  const [writing, setWriting] = useState(null)   // the box written in last: it alone shows the microphone and Assist
   return (
-    <div className={styles.stack}>
+    <div className={`${p.card} ${styles.notes}`}>
       {SECTIONS.map((s) => (
         <Section
           key={s.key}
           sectionKey={s.key}
           label={s.label}
-          icon={s.icon}
           placeholder={s.placeholder}
-          initialValue={
-            s.key === 'notes' ? initialNotes :
-            s.key === 'prepNotes' ? initialPrep :
-            s.key === 'midDayNotes' ? initialMidDay :
-            initialRecap
-          }
+          initialValue={initial[s.from] ?? ''}
+          startOpen={toCome && s.key === 'prepNotes'}
           onSave={onSave}
           suggestion={s.key === 'recapNotes' ? optionsActivity : ''}
           date={date}
+          writing={writing === s.key}
+          onWriting={() => setWriting(s.key)}
         />
       ))}
     </div>
   )
 }
 
-function Section({
-  sectionKey, label, icon, placeholder, initialValue, onSave,
-  suggestion = '',
-  date = '',
-}) {
+function Section({ sectionKey, label, placeholder, initialValue, startOpen, onSave, suggestion, date, writing, onWriting }) {
   const [text, setText] = useState(initialValue)
-  const [open, setOpen] = useState(() => Boolean(initialValue && initialValue.length > 0))
+  const [open, setOpen] = useState(() => Boolean(initialValue) || startOpen)
+  const [used, setUsed] = useState(false)    // written in once: its tools stay, so a recording that runs is never cut off
   const [status, setStatus] = useState('idle') // idle | typing | saving | saved | error
   // its debounce is cancelled on unmount: the quiet reload (lib/quietReload.js) waits until the words are saved
   useReloadHold(status === 'typing' || status === 'saving', 'a day reflection')
   // ...and once the words are saved (or back to what was saved), its textarea stops holding (the generic hold)
   const sectionRef = useRef(null)
   useFieldsSaved(sectionRef, status === 'saved' || status === 'idle')
+  const boxRef = useRef(null)
   const lastSavedRef = useRef(initialValue)
   const textRef = useRef(initialValue)      // what the box holds now, for the timers and the leave handlers
   const sendingRef = useRef(null)           // the words on their way to the server
@@ -88,7 +73,7 @@ function Section({
     setText(initialValue)
     lastSavedRef.current = initialValue
     setStatus('idle')
-    if (initialValue && initialValue.length > 0) setOpen(true)
+    if (initialValue) setOpen(true)
   }, [initialValue])
 
   const triggerSave = async (nextText) => {
@@ -132,67 +117,68 @@ function Section({
     return () => { document.removeEventListener('visibilitychange', onHide); flushRef.current() }
   }, [])
 
-  const indicator =
-    status === 'error' ? <span className={styles.error}>· couldn't save</span>
-    : status === 'saving' ? <span className={styles.muted}>· saving…</span>
-    : status === 'saved'  ? <span className={styles.saved}>· saved</span>
-    : status === 'typing' ? <span className={styles.muted}>· unsaved</span>
-    : null
+  // An empty box that is opened is about to be written in: the caret goes there, inside the press (an iPhone brings its
+  // keyboard up only then). One with words in it is opened to be read.
+  const toggle = () => {
+    flushSync(() => setOpen(!open))
+    if (!open && !textRef.current) boxRef.current?.focus()
+  }
 
-  const preview = text.trim().split('\n')[0].slice(0, 80)
+  const word = { typing: 'Unsaved', saving: 'Saving…', saved: 'Saved', error: open ? '' : 'Not saved' }[status]
+  const firstLine = text.trim().split('\n')[0]
 
   return (
-    <section ref={sectionRef} className={`${styles.section} ${open ? styles.open : ''}`}>
-      <button
-        type="button"
-        className={styles.header}
-        onClick={() => setOpen((x) => !x)}
-        aria-expanded={open}
-      >
-        <span className={styles.chev}>{open ? '▼' : '▶'}</span>
-        <span className={styles.icon}><UIcon name={icon} size={14} gold={false} /></span>
-        <span className={styles.title}>{label}</span>
-        {!open && preview && (
-          <span className={styles.preview}>{preview}{text.length > 80 ? '…' : ''}</span>
-        )}
-        <span className={styles.status}>{indicator}</span>
-      </button>
+    <section ref={sectionRef} className={styles.note}>
+      <h2 className={styles.head}>
+        <button type="button" className={styles.fold} onClick={toggle} aria-expanded={open}>
+          <UIcon name="chevronRight" size={13} gold={false} />
+          <span className={styles.label}>{label}</span>
+          {!open && firstLine && <span className={styles.first}>{firstLine}</span>}
+          {word && <span className={styles.status} data-bad={status === 'error' ? '' : undefined}>{word}</span>}
+        </button>
+      </h2>
       {open && (
         <div className={styles.body}>
-          {/* hintInFlow: the first-run tip floats above the mic otherwise, and this card cut it in half */}
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-            <VoiceInputButton
-              hintInFlow
-              onTranscript={(spoken) => change(textRef.current ? `${textRef.current} ${spoken}` : spoken)}
+          <div className={styles.field}>
+            <Textarea aria-label={label}
+              ref={boxRef}
+              className={styles.words}
+              value={text}
+              onChange={(e) => change(e.target.value)}
+              onFocus={() => { setUsed(true); onWriting() }}
+              onBlur={flush}
+              placeholder={placeholder}
+              rows={Math.min(20, Math.max(3, text.split('\n').length + 1))}
+              maxLength={MAX_CHARS}
+              spellCheck="true"
             />
-            <CompassAssistButton
-              className={styles.assist}
-              pageHint={`Daily Notes · ${label}${date ? ` · ${date}` : ''}`}
-            />
-            {suggestion && !text.includes(suggestion.slice(0, 20)) && (
-              <button
-                type="button"
-                className={styles.suggestBtn}
-                onClick={() => change(text ? `${suggestion}\n\n${text}` : suggestion)}
-                title="Prepend an auto-generated summary of today's options activity"
-              >
-                <UIcon name="sparkle" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Insert today's options summary
-              </button>
-            )}
+            <div className={styles.tools} data-on={writing ? '' : undefined}>
+              {used && (
+                <>
+                  <VoiceInputButton
+                    className={styles.tool}
+                    onTranscript={(spoken) => change(textRef.current ? `${textRef.current} ${spoken}` : spoken)}
+                  />
+                  <CompassAssistButton
+                    className={styles.tool}
+                    pageHint={`Daily Notes · ${label}${date ? ` · ${date}` : ''}`}
+                  />
+                  {suggestion && !text.includes(suggestion.slice(0, 20)) && (
+                    <button type="button" className={styles.tool} onClick={() => change(text ? `${suggestion}\n\n${text}` : suggestion)}>
+                      Add the day’s option trades
+                    </button>
+                  )}
+                </>
+              )}
+              {text.length > MAX_CHARS * 0.9 && <span className={styles.count}>{text.length.toLocaleString('en-US')} of 10,000 characters</span>}
+            </div>
           </div>
-          <Textarea aria-label={label}
-            className={styles.textarea}
-            value={text}
-            onChange={(e) => change(e.target.value)}
-            onBlur={flush}
-            placeholder={placeholder}
-            rows={6}
-            maxLength={10000}
-            spellCheck="true"
-          />
-          <p className={styles.charCount}>
-            {text.length} / 10,000
-          </p>
+          {status === 'error' && (
+            <p className={p.wrong} role="alert">
+              Couldn’t save this note. Your words are still here.{' '}
+              <button type="button" className={p.link} onClick={flush}>Try again</button>
+            </p>
+          )}
         </div>
       )}
     </section>

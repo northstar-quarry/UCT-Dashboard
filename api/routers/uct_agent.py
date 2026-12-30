@@ -47,7 +47,7 @@ from datetime import datetime
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -1135,13 +1135,18 @@ class DataReadIn(BaseModel):
 
 
 @router.post("/api/agent/data")
-def agent_data(body: DataReadIn, user: dict = Depends(require_admin_dark)):
+def agent_data(body: DataReadIn, request: Request = None, user: dict = Depends(require_admin_dark)):
     """One MD-1 market-data read (services/uct_agent/marketdata/gateway.py) -> a DataEnvelope. Read-only, no
     model call; research.company may run one metered web lookup. Gated twice: the Agent's door like every route here
-    (admin-only unless UCT_AGENT_MEMBERS_ENABLED=1), and refused unless UCT_AGENT_DATA=1 with the kind listed."""
+    (admin-only unless UCT_AGENT_MEMBERS_ENABLED=1), and refused unless UCT_AGENT_DATA=1 with the kind listed.
+
+    ⛔ Posts from X never go to the iPhone, iPad or Android app (api/services/x_posts.py, a plain rule: no switch).
+    This route holds the request, so it asks the rule once and the gateway hands the answer to the kinds that read
+    the news store. What the app is sent here is also what the browser later gives a model, so this is the one door."""
+    from api.services import x_posts
     from api.services.uct_agent.marketdata import gateway
     return gateway.read(body.kind, body.params, user_id=user.get("id"), turn_id=body.turn_id, purpose=body.purpose,
-                        role=user.get("role"))
+                        role=user.get("role"), x_posts=x_posts.x_posts_allowed(request))
 
 
 # ── Market Intelligence breadth slice 1 — LOCAL-RESULT BOUNDARY ────────────────────────────────────

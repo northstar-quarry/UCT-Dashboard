@@ -2,12 +2,14 @@
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useContext, forwardRef, useImperativeHandle, lazy, Suspense, Fragment } from 'react'
 import { createPortal } from 'react-dom'
 import { BoardVisibilityContext, whileBoardShown, boardHiddenNow } from './boardVisibility'
+import { useWidgetChoice } from './widgetChoices'
 import { CHART_DEFAULTS, PRESETS, mergeChartSettings } from './chartDefaults'
 import { keepIndicatorState } from './indicatorPreservation'
 import { legendModeOf, nextLegendMode } from './legendMode'
 import ColorPicker, { PORTAL_POPUP_ATTR } from './ColorPicker'
 import ColorPanel from './ColorPanel'
 import ComparisonPicker from './ComparisonPicker'
+import { menusOfPage } from './menusOf'
 import UIcon from '../ui/UIcon'
 
 /** ⭐⭐ HOW MUCH OF THE CHART'S TOP EDGE THIS TOOLBAR OCCUPIES, in CSS pixels.
@@ -877,7 +879,7 @@ function FavoriteDrawingsMenu({ tools, hidden, favorites, onToggleHidden, onTogg
   const top = (anchorRect?.bottom ?? 40) + 4
   const h = hover && tools.find(t => t.id === hover)
   return createPortal(
-    <div ref={ref} className={styles.dtMenu} style={{ left: Math.max(8, left), top }} role="dialog" aria-label="Drawing tools">
+    <div ref={ref} className={styles.dtMenu} data-menus={menusOfPage()} style={{ left: Math.max(8, left), top }} role="dialog" aria-label="Drawing tools">
       <label className={styles.dtFind}>
         <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M10.2 10.2 13.5 13.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         <Input aria-label="Search drawing tools" autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Find a tool…" className={styles.dtFindInput} />
@@ -1415,7 +1417,7 @@ function ChartToolbar({
   const alertRef = useRef(null)
 
   // ── Drawing-tools customization (show/hide + favorites) ──
-  const [hiddenTools, setHiddenTools] = useState(() => _loadArr(LS_HIDDEN))
+  const [hiddenTools, setHiddenTools] = useWidgetChoice('draw.hiddenTools', () => _loadArr(LS_HIDDEN))
   const [favoriteTools, setFavoriteTools] = useState(() => readFavoriteTools())
   // a ★ toggled by another toolbar in this tab, or by UCT Agent, shows here too
   // favRef is the latest list, written only in handlers (never during render): a toggle builds on it, so two toggles
@@ -1425,7 +1427,7 @@ function ChartToolbar({
   useEffect(() => onFavoriteToolsChange((list) => { favRef.current = list; setFavoriteTools(list) }), [])
   const [favMenuOpen, setFavMenuOpen] = useState(false)
   const [favMenuRect, setFavMenuRect] = useState(null)
-  const [favPos, setFavPos] = useState(() => { try { return JSON.parse(localStorage.getItem(LS_FAVPOS)) || null } catch { return null } })
+  const [favPos, setFavPos] = useWidgetChoice('draw.favPos', () => { try { return JSON.parse(localStorage.getItem(LS_FAVPOS)) || null } catch { return null } })
   const favBtnRef = useRef(null)
   const DRAW_TOOL_LIST = useMemo(() => TOOLS.filter(t => t !== 'sep'), [])
 
@@ -1436,14 +1438,14 @@ function ChartToolbar({
   const favToolbarColors = useMemo(() => toolbarFor(chartSettings?.background) || null, [chartSettings?.background])
   const toggleHiddenTool = useCallback((id) => setHiddenTools(prev => {
     const n = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]; _saveArr(LS_HIDDEN, n); return n
-  }), [])
+  }), [setHiddenTools])
   const toggleFavoriteTool = useCallback((id) => {
     const n = toggledFavorites(favRef.current, id)
     favRef.current = n
     setFavoriteTools(n)
     writeFavoriteTools(n)
   }, [])
-  const moveFavToolbar = useCallback((p) => { setFavPos(p); try { localStorage.setItem(LS_FAVPOS, JSON.stringify(p)) } catch { /* ignore */ } }, [])
+  const moveFavToolbar = useCallback((p) => { setFavPos(p); try { localStorage.setItem(LS_FAVPOS, JSON.stringify(p)) } catch { /* ignore */ } }, [setFavPos])
   const openFavMenu = useCallback(() => {
     const r = favBtnRef.current?.getBoundingClientRect()
     if (r) setFavMenuRect({ left: r.left, bottom: r.bottom })
@@ -2401,7 +2403,7 @@ function ChartToolbar({
             </svg>
           </button>
           {showWidths && (
-            <div className={styles.popup}>
+            <div className={styles.popup} data-menus={menusOfPage()}>
               {WIDTHS.map(w => (
                 <button
                   key={w}
@@ -2443,7 +2445,7 @@ function ChartToolbar({
               <span style={{ fontSize: 9, marginLeft: 1 }}>{fontSize}</span>
             </button>
             {showFonts && (
-              <div className={styles.popup}>
+              <div className={styles.popup} data-menus={menusOfPage()}>
                 {FONT_SIZES.map(fs => (
                   <button
                     key={fs}

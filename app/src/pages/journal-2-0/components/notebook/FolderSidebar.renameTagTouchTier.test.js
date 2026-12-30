@@ -1,5 +1,5 @@
 // Wave 6 lane E fix round 3, M7 (remainder) — the tag-rename controls
-// (`.renameTagBtn`, `.tagRenameActionBtn`, `.tagRenameInput`, added round 2
+// (`.rowOptions`, `.tagRenameActionBtn`, `.tagRenameInput`, added round 2
 // for I4/M7) must be finger-sized, and the input's text must clear iOS's
 // 16px focus-zoom threshold, on BOTH phone and tablet.
 //
@@ -92,11 +92,11 @@ describe('M7 (wave 6 fix round 3): the tag-rename controls are finger-sized, and
     expect(tablet).toMatch(/tagRenameInput/)
   })
 
-  it('gives the rename pencil button the ABSOLUTE floor on both widths', () => {
-    expect(pxOf(phone, '.renameTagBtn', 'min-width')).toBeGreaterThanOrEqual(FLOOR)
-    expect(pxOf(phone, '.renameTagBtn', 'min-height')).toBeGreaterThanOrEqual(FLOOR)
-    expect(pxOf(tablet, '.renameTagBtn', 'min-width')).toBeGreaterThanOrEqual(FLOOR)
-    expect(pxOf(tablet, '.renameTagBtn', 'min-height')).toBeGreaterThanOrEqual(FLOOR)
+  it('gives the row\'s "…" (Rename is in it) the ABSOLUTE floor on both widths', () => {
+    expect(pxOf(phone, '.rowOptions', 'min-width')).toBeGreaterThanOrEqual(FLOOR)
+    expect(pxOf(phone, '.rowOptions', 'min-height')).toBeGreaterThanOrEqual(FLOOR)
+    expect(pxOf(tablet, '.rowOptions', 'min-width')).toBeGreaterThanOrEqual(FLOOR)
+    expect(pxOf(tablet, '.rowOptions', 'min-height')).toBeGreaterThanOrEqual(FLOOR)
   })
 
   it('gives the Rename/Cancel action buttons the ABSOLUTE floor on both widths', () => {
@@ -115,9 +115,9 @@ describe('M7 (wave 6 fix round 3): the tag-rename controls are finger-sized, and
   })
 
   it('⭐ CONTROL — a phone-only floor does NOT satisfy the tablet width', () => {
-    const phoneOnly = '@media (max-width: 640px) { .renameTagBtn { min-height: 44px; } }'
+    const phoneOnly = '@media (max-width: 640px) { .rowOptions { min-height: 44px; } }'
     const asTablet = mediaBodiesAt(phoneOnly, TABLET).join('\n')
-    expect(pxOf(asTablet, '.renameTagBtn', 'min-height')).toBe(0)
+    expect(pxOf(asTablet, '.rowOptions', 'min-height')).toBe(0)
   })
 
   it('⭐ CONTROL — a phone-only 16px font does NOT satisfy the tablet width', () => {

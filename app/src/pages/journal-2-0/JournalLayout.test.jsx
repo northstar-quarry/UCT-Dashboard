@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 
@@ -90,9 +90,11 @@ vi.mock('./surfaces/TodaySurface', () => ({
 }))
 
 // Release 2 of Help (2026-12-23): the corner "?" (FeedbackWidget) is deleted. The Help host answers the same door and
-// draws the same one Help menu; the menu's chunk is imported here so the host's lazy load resolves at once.
+// draws the same one Help menu; the menu's chunk is imported here so the host's lazy load resolves at once, and so is the
+// shortcuts window's (its first load took longer than a test waits on a busy machine).
 import HelpHost from '../../components/help/HelpHost'
 import '../../components/help/HelpMenu'
+import './components/ShortcutCheatSheet'
 import JournalLayout, { HOTKEY_ROUTES } from './JournalLayout'
 import TodaySurface from './surfaces/TodaySurface'
 import TradesSurface from './surfaces/TradesSurface'
@@ -104,6 +106,7 @@ import CompassSurface from './surfaces/CompassSurface'
 import CommunitySurface from './surfaces/CommunitySurface'
 import AccountsSurface from './surfaces/AccountsSurface'
 import { latchNotebookFlags } from './lib/offline/notebookFlags'
+import { shortcutsHostOpen } from '../../components/feedbackDoor'
 import { SHORTCUTS_UNAVAILABLE, shortcutSheetLoaders } from './components/ShortcutCheatSheetDoor'
 
 // ⛔ Wave 10 (10C, F-8): NotebookSurface now mounts Wave K's gate, which renders
@@ -176,14 +179,14 @@ describe('JournalLayout — surfaces via nested routes', () => {
     expect(screen.getByTestId('today-surface')).toBeInTheDocument()
   })
 
-  it('navigating to Trades renders TradesSurface with the Open segment active', () => {
+  it('navigating to Trades renders TradesSurface with the open book open', () => {
     renderAt('/journal')
     const nav = screen.getByRole('navigation', { name: 'Journal sections' })
     fireEvent.click(within(nav).getByRole('link', { name: 'Trades' }))
-    // Open segment default → Open positions tab renders, Trade Journal does not.
+    // the open book first; the log is the other tab
     expect(screen.getByTestId('open-positions')).toBeInTheDocument()
     expect(screen.queryByTestId('trade-journal')).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Open positions' })).toHaveAttribute(
+    expect(screen.getByRole('tab', { name: 'Open book' })).toHaveAttribute(
       'aria-selected',
       'true',
     )
@@ -223,7 +226,7 @@ describe('JournalLayout — Compass paid gating', () => {
 
   it('gates the Compass route with a teaser for a free deep-link', () => {
     renderAt('/journal/compass', { paid: false })
-    expect(screen.getByText('Compass — your AI trading coach')).toBeInTheDocument()
+    expect(screen.getByText('Compass, your trading coach, comes with a paid plan. Upgrade to unlock Compass.')).toBeInTheDocument()
     expect(screen.queryByTestId('compass')).not.toBeInTheDocument()
   })
 })
@@ -344,15 +347,10 @@ describe('JournalLayout — "+ Log trade" header action (A5)', () => {
     expect(screen.getByRole('button', { name: /log trade/i })).toBeInTheDocument()
   })
 
-  // Phone pass 2026-10-10: the floating quick-log button sat over the note being written on a
-  // phone. The Notebook drops it; the header's own "+ Log trade" (above) stays on every surface.
-  it('the floating quick-log button is not mounted on the Notebook, and is on other surfaces', () => {
-    const { unmount } = renderAt('/journal/notebook')
-    expect(screen.queryByRole('button', { name: 'Log a trade' })).toBeNull()
-    expect(screen.getByRole('button', { name: /log trade/i })).toBeInTheDocument()
-    unmount()
+  // One door to adding a trade (2026-12-28). A second, floating one was mounted on every page and hidden at every width.
+  it('is the only one: nothing floats over a page', () => {
     renderAt('/journal/insights')
-    expect(screen.getByRole('button', { name: 'Log a trade' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /log (a )?trade/i })).toHaveLength(1)
   })
 
   it('clicking "+ Log trade" opens a menu with the two log choices', () => {
@@ -451,11 +449,10 @@ describe('JournalLayout — Community/Accounts overflow (A5)', () => {
   })
 })
 
-// ── Mobile section nav + quick-log FAB (Task B5) ─────────────────────────────
-// Both are ALWAYS mounted and CSS-hidden on desktop (`@media (max-width:640px)`
-// swaps the desktop rail for the phone nav; the FAB is display:none on desktop).
-// jsdom applies no CSS, so both are present in the DOM here — assert presence +
-// structure + that the add flow is wired.
+// ── Mobile section nav (Task B5) ─────────────────────────────────────────────
+// ALWAYS mounted and CSS-hidden on desktop (`@media (max-width:640px)` swaps the
+// desktop rail for the phone nav). jsdom applies no CSS, so both are present in
+// the DOM here — assert presence + structure.
 const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}]/u
 
 describe('JournalLayout — mobile section nav (B5)', () => {
@@ -490,48 +487,6 @@ describe('JournalLayout — mobile section nav (B5)', () => {
   })
 })
 
-describe('JournalLayout — mobile quick-log FAB (B5)', () => {
-  it('mounts a phone quick-log FAB (distinct from the header "+ Log trade")', () => {
-    renderAt('/journal')
-    const fab = screen.getByRole('button', { name: 'Log a trade' })
-    expect(fab).toBeInTheDocument()
-    // Its own fixed wrapper (CSS-hidden on desktop) — not the header pill.
-    expect(fab.parentElement.className).toContain('logFab')
-  })
-
-  it('is present on every surface, not just Today', () => {
-    renderAt('/journal/insights')
-    expect(screen.getByRole('button', { name: 'Log a trade' })).toBeInTheDocument()
-  })
-
-  it('opens a two-choice add menu that opens the AddPositionModal add flow', async () => {
-    renderAt('/journal')
-    fireEvent.click(screen.getByRole('button', { name: 'Log a trade' }))
-    const menu = screen.getByRole('menu', { name: /quick log a trade/i })
-    expect(within(menu).getByRole('menuitem', { name: /open position/i })).toBeInTheDocument()
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /open position/i }))
-    expect(await screen.findByTestId('add-position-modal')).toBeInTheDocument()
-    expect(screen.queryByTestId('add-trade-modal')).not.toBeInTheDocument()
-  })
-
-  it('the "Log closed trade" choice opens the AddTradeModal add flow', async () => {
-    renderAt('/journal')
-    fireEvent.click(screen.getByRole('button', { name: 'Log a trade' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /closed trade/i }))
-    expect(await screen.findByTestId('add-trade-modal')).toBeInTheDocument()
-    expect(screen.queryByTestId('add-position-modal')).not.toBeInTheDocument()
-  })
-
-  it('the FAB + its menu use no emoji', () => {
-    renderAt('/journal')
-    const fab = screen.getByRole('button', { name: 'Log a trade' })
-    expect(fab.textContent).not.toMatch(EMOJI)
-    fireEvent.click(fab)
-    const menu = screen.getByRole('menu', { name: /quick log a trade/i })
-    expect(menu.textContent).not.toMatch(EMOJI)
-  })
-})
-
 // ── Keyboard shortcuts door (A2R-04) ─────────────────────────────────────────
 // Second a11y review, 2026-10-01. The "Show keyboard shortcuts" button was
 // reachable by Tab but Enter did nothing, and the documented "?" shortcut did
@@ -560,8 +515,8 @@ describe('JournalLayout — keyboard shortcuts door (A2R-04)', () => {
     await user.click(opener)
     await user.click(await screen.findByRole('menuitem', { name: 'Keyboard shortcuts' }))
     const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
-    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Close' })))
-    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(opener))
   })
@@ -594,6 +549,20 @@ describe('JournalLayout — keyboard shortcuts door (A2R-04)', () => {
     // that omitted it would not be a faithful replay of a real keydown.
     fireEvent.keyDown(document.body, { key: '?', code: 'Slash', shiftKey: true })
     expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument()
+  })
+
+  // A board's chart answers the same key and asks for its own list (components/chart/KeyboardHelpOverlay.jsx): one window, 2026-12-28.
+  it('"?" with a chart on the page opens one window, on the Journal\'s keys; the chart\'s own "?" button opens it on the chart\'s', async () => {
+    renderAt('/journal')
+    fireEvent.keyDown(document.body, { key: '?', code: 'Slash', shiftKey: true })
+    act(() => shortcutsHostOpen()('chart'))
+    expect(await screen.findAllByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveLength(1)
+    expect(screen.getByRole('tab', { name: 'Journal' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyUp(document.body, { key: '?', code: 'Slash', shiftKey: true })
+    fireEvent.keyDown(document.body, { key: '?', code: 'Slash', shiftKey: true })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull())
+    act(() => shortcutsHostOpen()('chart'))
+    expect(await screen.findByRole('tab', { name: 'Chart' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('the "?" shortcut does NOT fire while typing in a text field (2.1.4)', async () => {
@@ -655,8 +624,8 @@ describe('JournalLayout — the keyboard shortcuts sheet loads on its first open
     // which goes through this same lazy load without a navigation in between.
     release()
     const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
-    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Close' })))
-    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 

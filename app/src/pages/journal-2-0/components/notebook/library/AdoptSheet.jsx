@@ -20,12 +20,12 @@
 //    beside it. A refusal (`unresolved`, `not_yours`, `count_cap`, ...) is shown in the server's own words.
 // ⛔ LAZY. Reached only through `openAdoptSheet` (its own root).
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import Sheet from '../../../../../components/mobile/Sheet'
 import { adoptTemplate, adoptTool, previewMine, updateTool, useTemplate } from '../../../lib/templateLibrary'
 import { openNoteInPlace, noteHref } from '../../../lib/noteHref'
 import { PreviewCard, PreviewTool } from './PreviewParts'
 import SlotPicker, { anyWords, numberOf } from './SlotPicker'
 import { answered, firstAnswers, questionChoice, questionsOf, slotsOf, templateNoteTitle } from './oneStepUse'
+import Window from './Window'
 import styles from './library.module.css'
 
 // S7 (one vocabulary): "Make it yours" retired; the door beside Use reads "Customize first".
@@ -96,8 +96,8 @@ function valueWords(slot, a, labels) {
 
 
 /** A refusal, in the server's own words. */
-function Refusal({ p }) {
-  return <p className={styles.notice} role="alert" data-refusal={p.code} data-refusal-slot={p.slot || undefined}>{p.message}</p>
+function Refusal({ p, className = '' }) {
+  return <p className={`${styles.notice} ${className}`} role="alert" data-refusal={p.code} data-refusal-slot={p.slot || undefined}>{p.message}</p>
 }
 
 // ── the preview: the server's words and numbers only, drawn by the ONE renderer (PreviewParts.jsx) ──
@@ -235,9 +235,11 @@ export default function AdoptSheet({ galleryId, kind, navigate = null, editor = 
         : isTemplate ? await useTemplate(galleryId, body) : await adoptTool(galleryId, body)
     if (!alive.current) return
     if (!out.ok) {
+      const refused = refusalOf(out)
       useLock.current = false
       setUsing(false)
-      setUseProblem(refusalOf(out))
+      setUseProblem(refused)
+      if (refused.slot) changeRefs.current[refused.slot]?.focus()      // the choice to change, wherever it is scrolled to
       return
     }
     // ⛔ The lock stays held: this sheet has made its one item. A throwing `onDone` never strands the member: the
@@ -274,11 +276,23 @@ export default function AdoptSheet({ galleryId, kind, navigate = null, editor = 
   const tools = listOf(answer?.tools).filter(isRecord)
 
   return (
-    <Sheet open onClose={dismiss} title={TITLE} labelledByTitle variant="auto" maxWidth={600}>
+    <Window open onClose={dismiss} title={TITLE} maxWidth={600} footer={added ? null : (
+      <>
+        {useProblem && !atSlot(useProblem) && <Refusal p={useProblem} className={styles.footSaid} />}
+        {ready && missing.length > 0 && <p className={`${styles.hint} ${styles.footSaid}`} id={`${uid}-missing`} data-missing="">{MISSING_HINT}</p>}
+        <button type="button" className={styles.btn} onClick={onClose} disabled={using}>Cancel</button>
+        {problem && !ready && (
+          <button type="button" className={styles.btn} onClick={() => ask()}>Try again</button>
+        )}
+        <button type="button" className={styles.btnPrimary} disabled={!canUse} onClick={use}
+          aria-describedby={ready && missing.length > 0 ? `${uid}-missing` : undefined}>
+          {using ? 'Working…' : USE_LABEL}
+        </button>
+      </>
+    )}>
       <div className={styles.sheet} data-adopt-sheet={kind}>
         {credit && <p className={styles.credit} data-credit="">{credit}</p>}
         {problem && !atSlot(problem) && <Refusal p={problem} />}
-        {useProblem && !atSlot(useProblem) && <Refusal p={useProblem} />}
         {added ? (
           <>
             <p className={styles.sent} role="status">{isUpdate ? UPDATED_SENTENCE : isTemplateCopy ? ADDED_TEMPLATE_SENTENCE : ADDED_SENTENCE}</p>
@@ -357,20 +371,9 @@ export default function AdoptSheet({ galleryId, kind, navigate = null, editor = 
                 </ul>
               </section>
             )}
-            <div className={styles.actions}>
-              {ready && missing.length > 0 && <p className={styles.hint} id={`${uid}-missing`} data-missing="">{MISSING_HINT}</p>}
-              <button type="button" className={styles.btn} onClick={onClose} disabled={using}>Cancel</button>
-              {problem && !ready && (
-                <button type="button" className={styles.btn} onClick={() => ask()}>Try again</button>
-              )}
-              <button type="button" className={styles.btnPrimary} disabled={!canUse} onClick={use}
-                aria-describedby={ready && missing.length > 0 ? `${uid}-missing` : undefined}>
-                {using ? 'Working…' : USE_LABEL}
-              </button>
-            </div>
           </>
         )}
       </div>
-    </Sheet>
+    </Window>
   )
 }

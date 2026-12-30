@@ -60,10 +60,10 @@ export const TF_OPTIONS = Object.freeze([
 // ⛔ `roleOf(...).color` is a CSS value (`var(--…)`), for the level chips' `--level-color` only. A chart CANVAS cannot
 // paint it (review Critical 1: the canvas stroked stop and target in an arbitrary colour), so the chart's lines are
 // built here, with real colour values (planLineColor). Rail: lib/planColors.canvas.test.js.
-export function levelAnnotations(levels) {
+export function levelAnnotations(levels, canvas = null) {
   return (levels || []).map((lv) => ({
     id: `level-${lv.id}`, type: 'horizontal', points: [{ price: lv.price }],
-    color: planLineColor(ROLE_BY_ID[lv.role] ? lv.role : 'custom'), lineWidth: 2, showPriceLabel: true,
+    color: planLineColor(ROLE_BY_ID[lv.role] ? lv.role : 'custom', canvas), lineWidth: 2, showPriceLabel: true,
   }))
 }
 

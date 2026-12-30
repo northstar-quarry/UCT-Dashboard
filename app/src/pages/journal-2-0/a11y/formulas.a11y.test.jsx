@@ -14,6 +14,7 @@ import { axeSurface } from './surface'
 import FormulaEditor from '../components/notebook/FormulaEditor'
 import RollupEditor from '../components/notebook/RollupEditor'
 import NotesTableView from '../components/notebook/NotesTableView'
+import { choiceButton } from '../lib/testing/card.testkit'
 
 const DEFS = [
   { id: 'e1', name: 'Entry', type: 'number', source: 'user_set' },
@@ -68,8 +69,8 @@ describe('lane 11B surfaces', () => {
 
   axeSurface('rollup-editor', async () => {
     render(<RollupHarness />)
-    screen.getByLabelText('Summarise')
-    screen.getByLabelText('Calculate')
+    choiceButton('Summarize')
+    choiceButton('Calculate')
   })
 
   axeSurface('table-computed-columns', async () => {

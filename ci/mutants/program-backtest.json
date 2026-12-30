@@ -1,0 +1,249 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A stored JavaScript indicator is backtested as the screen it is (`POST /api/screener/backtest`, `api/services/screener/script_replay.py`): the scan's own door, the alert lane's own run on the backtest's bars keyed as the store keys them, the receipt filed under the screen's handle. Refused by name (409), never an empty receipt: not a screen, another symbol or UCT data, a plot that is not 0/1, a run a symbol stops, a plot that reads where the chart ends, more than the budget. The Evidence view asks for a program without a hash of its own and checks the receipt against the hash the server acknowledged; the save receipt offers the study for a one-output program. Before it the door answered every program a 400.",
+  "mutants": [
+    {
+      "id": "PBT-1",
+      "mutant": "a program falls through to the formula's 400",
+      "file": "api/routers/screener_backtest.py",
+      "from": "    if scan_script.is_script(doc):\n        return _script_descriptor(row, doc, compute, def_id, plot)\n",
+      "to": "",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "replays_as_the_screen_it_is"
+    },
+    {
+      "id": "PBT-2",
+      "mutant": "the receipt is filed under the store's id, not the screen's handle",
+      "file": "api/routers/screener_backtest.py",
+      "from": "        \"def_hash\": (runtime[\"handle\"] if runtime else script[\"handle\"] if script else",
+      "to": "        \"def_hash\": (runtime[\"handle\"] if runtime else script[\"doc\"][\"id\"] if script else",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "replays_as_the_screen_it_is"
+    },
+    {
+      "id": "PBT-3",
+      "mutant": "the program's own lead is not read before the window",
+      "file": "api/routers/screener_backtest.py",
+      "from": "        warmup = (RUNTIME_HISTORY_LEAD if runtime else script_replay.HISTORY_LEAD if script\n",
+      "to": "        warmup = (RUNTIME_HISTORY_LEAD if runtime else 0 if script\n",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "lead_before_the_window"
+    },
+    {
+      "id": "PBT-4",
+      "mutant": "any plot name is accepted",
+      "file": "api/routers/screener_backtest.py",
+      "from": "    if plot is not None and plot != spec[\"plot\"]:",
+      "to": "    if False:",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "plot_named_that_is_not"
+    },
+    {
+      "id": "PBT-5",
+      "mutant": "a refused replay answers a 400",
+      "file": "api/routers/screener_backtest.py",
+      "from": "    return HTTPException(status_code=409, detail=f\"{exc.guard}: {exc.sentence}\")",
+      "to": "    return HTTPException(status_code=400, detail=f\"{exc.guard}: {exc.sentence}\")",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "refused_at_the_door"
+    },
+    {
+      "id": "PBT-6",
+      "mutant": "a benchmark with no bar in the window is replayed as a screen that never matches",
+      "file": "api/services/screener/script_replay.py",
+      "from": "            if not any(window is None or window[0] <= b[\"t\"] <= window[1] for b in held if isinstance(b[\"t\"], int)):",
+      "to": "            if False:",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "refuses_the_backtest_by_name"
+    },
+    {
+      "id": "PBT-7",
+      "mutant": "a program that reads UCT data is replayed",
+      "file": "api/services/screener/script_replay.py",
+      "from": "    if data:\n        raise ReplayRefused(",
+      "to": "    if False:\n        raise ReplayRefused(",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "uct_data_a_scan_can_read"
+    },
+    {
+      "id": "PBT-8",
+      "mutant": "the program is handed the backtest's date strings",
+      "file": "api/services/screener/script_replay.py",
+      "from": "        rows = [{**b, \"t\": store_key(b.get(\"t\"))} for b in bars]",
+      "to": "        rows = [dict(b) for b in bars]",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "stores_own_bar_times"
+    },
+    {
+      "id": "PBT-9",
+      "mutant": "a number that is not 0 / 1 is tallied as a signal",
+      "file": "api/services/screener/script_replay.py",
+      "from": "        if odd is not None:\n            raise ReplayRefused(\n                GUARD_CONDITION,",
+      "to": "        if False:\n            raise ReplayRefused(\n                GUARD_CONDITION,",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "cannot_be_a_screen"
+    },
+    {
+      "id": "PBT-10",
+      "mutant": "a run a symbol stops is an empty column",
+      "file": "api/services/screener/script_replay.py",
+      "from": "            raise ReplayRefused(exc.guard, f\"on {sym}: {exc.sentence}\") from exc",
+      "to": "            return [None] * len(rows)",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "cannot_be_a_screen"
+    },
+    {
+      "id": "PBT-11",
+      "mutant": "the budget is never charged",
+      "file": "api/services/screener/script_replay.py",
+      "from": "            self.spent += self._clock() - began",
+      "to": "            self.spent += 0.0",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "past_the_budget"
+    },
+    {
+      "id": "PBT-12",
+      "mutant": "past the budget the replay goes on",
+      "file": "api/services/screener/script_replay.py",
+      "from": "        if self.spent >= BUDGET_S:",
+      "to": "        if False:",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "past_the_budget"
+    },
+    {
+      "id": "PBT-13",
+      "mutant": "the lead is the 500 no whole-universe window fits",
+      "file": "api/services/screener/script_replay.py",
+      "from": "HISTORY_LEAD = 250\n",
+      "to": "HISTORY_LEAD = 500\n",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "default_study_fits"
+    },
+    {
+      "id": "PBT-14",
+      "mutant": "a program without a hash asks nothing",
+      "file": "app/src/components/chart/builder/EvidenceTab.jsx",
+      "from": "    if (!defId || !(defHash || program)) return undefined\n",
+      "to": "    if (!defId || !defHash) return undefined\n",
+      "rail": "cd app && npx vitest run src/components/chart/builder/EvidenceTab.program.test.jsx --maxWorkers=2",
+      "expectRed": "asks by def_id"
+    },
+    {
+      "id": "PBT-15",
+      "mutant": "the acknowledged hash is not kept",
+      "file": "app/src/components/chart/builder/EvidenceTab.jsx",
+      "from": "        setAckHash(body && typeof body.def_hash === 'string' && body.def_hash ? body.def_hash : null)\n",
+      "to": "        setAckHash(null)\n",
+      "rail": "cd app && npx vitest run src/components/chart/builder/EvidenceTab.program.test.jsx --maxWorkers=2",
+      "expectRed": "shows the receipt the server acknowledged"
+    },
+    {
+      "id": "PBT-16",
+      "mutant": "a program's receipt is never checked",
+      "file": "app/src/components/chart/builder/EvidenceTab.jsx",
+      "from": "defHash={defHash || (program ? ackHash : null)} known",
+      "to": "defHash={defHash || (program && data ? data.def_hash : null)} known",
+      "rail": "cd app && npx vitest run src/components/chart/builder/EvidenceTab.program.test.jsx --maxWorkers=2",
+      "expectRed": "another document"
+    },
+    {
+      "id": "PBT-17",
+      "mutant": "a program is told its hash is not known",
+      "file": "app/src/components/chart/builder/EvidenceTab.jsx",
+      "from": "known={!!(defHash || program)}",
+      "to": "known={!!defHash}",
+      "rail": "cd app && npx vitest run src/components/chart/builder/EvidenceTab.program.test.jsx --maxWorkers=2",
+      "expectRed": "it says it is asking"
+    },
+    {
+      "id": "PBT-18",
+      "mutant": "every script is offered the study",
+      "file": "app/src/components/chart/builder/studio/saveInsight.js",
+      "from": "compute.kind === 'script' && programOutputs(storedDoc).length === 1",
+      "to": "compute.kind === 'script'",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/saveInsight.test.js --maxWorkers=2",
+      "expectRed": "exactly one output"
+    },
+    {
+      "id": "PBT-19",
+      "mutant": "a level guide counts as an output",
+      "file": "app/src/components/chart/builder/studio/saveInsight.js",
+      "from": "  .filter((p) => p && typeof p.key === 'string' && p.key && p.style !== 'hlines')",
+      "to": "  .filter((p) => p && typeof p.key === 'string' && p.key)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/saveInsight.test.js --maxWorkers=2",
+      "expectRed": "exactly one output"
+    },
+    {
+      "id": "PBT-20",
+      "mutant": "the receipt does not offer a program the study",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "(insight.defHash || insight.program))",
+      "to": "insight.defHash)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.program.test.jsx --maxWorkers=2",
+      "expectRed": "offers the study"
+    },
+    {
+      "id": "PBT-21",
+      "mutant": "the study is not asked as a program",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": " {...(insight.program ? { program: true } : null)}",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.program.test.jsx --maxWorkers=2",
+      "expectRed": "offers the study"
+    },
+    {
+      "id": "PBT-22",
+      "mutant": "any bar at all of the benchmark is enough, however old",
+      "file": "api/services/screener/script_replay.py",
+      "from": "window is None or window[0] <= b[\"t\"] <= window[1] for b in held",
+      "to": "True for b in held",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "refuses_the_backtest_by_name"
+    },
+    {
+      "id": "PBT-23",
+      "mutant": "a day the benchmark has no bar of is tallied as a no",
+      "file": "api/services/screener/script_replay.py",
+      "from": "        return [v if all(r[\"t\"] in days for days in self._bench_days) else None for r, v in zip(rows, column)]",
+      "to": "        return column",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "is_not_computable_never_a_no"
+    },
+    {
+      "id": "PBT-24",
+      "mutant": "the benchmark is read from the store's newest bars",
+      "file": "api/services/alert_user_series.py",
+      "from": "    if supplied is not None:\n        return list(supplied(store_ticker(ticker)) or [])\n",
+      "to": "",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "own_past_bars"
+    },
+    {
+      "id": "PBT-25",
+      "mutant": "the replay's bars stay on for the alerts that follow",
+      "file": "api/services/alert_user_series.py",
+      "from": "        _SYMBOL_SUPPLY.reset(held)",
+      "to": "        pass",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "ends_with_it"
+    },
+    {
+      "id": "PBT-26",
+      "mutant": "the benchmark is asked for under the spelling the program typed",
+      "file": "api/services/alert_user_series.py",
+      "from": "        return list(supplied(store_ticker(ticker)) or [])",
+      "to": "        return list(supplied(ticker) or [])",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "ends_with_it"
+    },
+    {
+      "id": "PBT-27",
+      "mutant": "a missing benchmark is a server error, not a refusal by name",
+      "file": "api/routers/screener_backtest.py",
+      "from": "benchmark_bars=lambda t: read_bars(t, MAX_BARS_PER_SYMBOL))\n        except script_replay.ReplayRefused as exc:\n            raise _refuse_script(exc) from exc\n",
+      "to": "benchmark_bars=lambda t: read_bars(t, MAX_BARS_PER_SYMBOL))\n        except ZeroDivisionError:\n            raise\n",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "refuses_the_backtest_by_name"
+    }
+  ]
+}

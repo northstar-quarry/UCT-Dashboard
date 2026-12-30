@@ -70,39 +70,78 @@
   animation: pop 140ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 
-/* ── App theme = Light: Chart Settings follows the page (decision B2, 2026-11-07) ──
-   Every popup menu wears the one dark --menu-* palette in every theme (tokens.css), and
-   this dialog did too. B2 makes Chart Settings the exception: it is a full window that
-   opens over the page, and in the light theme it reads as part of that page. The chart
-   CANVAS it edits keeps its own theme. The small menus it opens (the colour picker, the
-   chart-themes gallery, the ticker search) stay on the shared dark menu palette.
-
-   The dialog portals to <body>, so the page tokens are the real ones here, and every
-   value below is a page token: a catalog light theme carries its own. `!important`
-   because ChartPane hands the dialog the dark palette as an INLINE style (`themeVars`),
-   which a class cannot out-rank otherwise. `--csm-ink` is the colour of the dialog's own
-   faint washes (selected row, hovers, hairlines): white on the dark panel, black here.
-   Tiers measured against --bg-elevated and --bg-surface in every light theme, rail
-   `pages/charts/lightChrome.b2.test.js`: text >= 4.5:1 at every tier, accent too. */
-:global([data-theme='light']) .panel,
-:global([data-theme='light']) .fieldMenu {
-  --menu-bg: var(--bg-elevated) !important;
-  --menu-bg-top: var(--bg-surface) !important;
-  --menu-input-bg: var(--bg-surface) !important;
-  --menu-border: var(--border-accent) !important;
-  --menu-divider: var(--border) !important;
-  --menu-text: var(--text-bright) !important;
-  --menu-text-dim: color-mix(in srgb, var(--text-muted) 55%, var(--text)) !important;
-  --menu-text-faint: var(--text-muted) !important;
+/* ── The window's colours ── one set of names, read by every rule of the window (--cs-*), by its Indicators tab (--ci-*,
+   ChartSettingsIndicators.module.css) and by the older rules above and below (--menu-*). Three grounds:
+     · Charts in a dark theme: the graphite of the approved Chart Settings Lab, whichever dark theme it is;
+     · a light theme (decision B2, 2026-11-07): it is a full window that opens over the page, so it reads as part of that page;
+     · the Journal in any theme (data-menus="theme", menusOf.js): the same, as every other window of the Journal does.
+   The chart CANVAS it edits keeps its own colours, and on Charts the small lists it opens (a drop-down, the colour panel, the
+   themes gallery) stay on the shared dark menu palette. `!important` on --menu-* because ChartPane hands the window the dark
+   palette as an INLINE style (`themeVars`), which a class cannot out-rank otherwise. `--csm-ink` is the colour of the window's
+   own faint washes (a chosen row, a hover, a hairline): white on dark, black on light.
+   data-page-look: Chart settings' own window. The Charts widget settings borrow this shell and stay graphite in both themes.
+   Rail: `pages/charts/lightChrome.b2.test.js` (text >= 4.5:1 at every tier, in every light theme). */
+.panel {
+  --cs-panel: var(--signature-panel);
+  --cs-card: var(--signature-card);
+  --cs-card-hi: var(--signature-raised);
+  --cs-sel: var(--signature-sel);
+  --cs-well: var(--signature-well);
+  --cs-outline: var(--signature-outline);
+  --cs-line: var(--signature-row);
+  --cs-text: var(--signature-text);
+  --cs-bright: var(--signature-bright);
+  --cs-rest: var(--signature-rest);
+  --cs-dim: var(--signature-dim);
+  --cs-faint: var(--signature-faint);
+  --cs-square: rgb(var(--csm-ink, 248 247 243) / 0.22);
+  --cs-scheme: dark;
+  --cs-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23f8f7f3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --menu-bg: var(--cs-panel) !important;
+  --menu-bg-top: var(--cs-card) !important;
+  --menu-input-bg: var(--cs-well) !important;
+  --menu-border: var(--cs-outline) !important;
+  --menu-divider: var(--cs-line) !important;
+  --menu-text: var(--cs-text) !important;
+  --menu-text-dim: var(--cs-dim) !important;
+  --menu-text-faint: var(--cs-faint) !important;
+  --menu-hover: rgb(var(--csm-ink, 248 247 243) / 0.05) !important;
+  --menu-shadow: rgba(0, 0, 0, 0.5) !important;
+}
+:global([data-theme='light']) .panel[data-page-look],
+:global([data-menus='theme']) .panel[data-page-look] {
+  --cs-panel: var(--set-panel);
+  --cs-card: var(--set-card);
+  --cs-card-hi: var(--set-raised);
+  --cs-sel: var(--set-selected);
+  --cs-well: var(--set-well);
+  --cs-outline: var(--set-outline);
+  --cs-line: var(--set-line);
+  --cs-text: var(--set-text);
+  --cs-bright: var(--set-bright);
+  --cs-rest: var(--set-rest);
+  --cs-dim: var(--set-dim);
+  --cs-faint: var(--set-faint);
+  --cs-square: var(--field-edge);
   --menu-accent: var(--ut-gold) !important;
   --menu-accent-bg: color-mix(in srgb, var(--ut-gold) 12%, transparent) !important;
-  --menu-hover: var(--bg-hover) !important;
-  --menu-shadow: rgba(0, 0, 0, 0.18) !important;
+  --menu-up: var(--set-up) !important;
+  --menu-down: var(--set-down) !important;
+  /* its closed drop-downs (ChoiceMenu): their fill was a white wash, so on a light window they had none */
+  --pick-fill: var(--set-soft);
+  --pick-fill-hi: var(--set-soft-hi);
+  --pick-ring: var(--set-ring);
+}
+:global([data-theme='light']) .panel[data-page-look] {
   --csm-ink: 0 0 0;
+  --cs-dim: color-mix(in srgb, var(--text-muted) 55%, var(--text));
+  --cs-scheme: light;
+  --cs-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%231f2328' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --menu-shadow: rgba(0, 0, 0, 0.18) !important;
 }
 /* The dark panel's 1px black ring and its 0.7 drop read as a heavy outline on white; the
    page's own modal shadow is what every light dialog uses. */
-:global([data-theme='light']) .panel {
+:global([data-theme='light']) .panel[data-page-look] {
   box-shadow: var(--shadow-modal), 0 0 0 1px rgb(0 0 0 / 0.06);
 }
 
@@ -259,7 +298,7 @@
   cursor: pointer;
   opacity: 0.6;
 }
-.tplDelete:hover { color: var(--error); background: rgba(255, 107, 116, 0.12); opacity: 1; }
+.tplDelete:hover { color: var(--set-bad); background: var(--set-bad-soft); opacity: 1; }
 .tplSaveRow { display: inline-flex; align-items: center; gap: 6px; }
 .tplInput {
   background: var(--menu-bg-top, #131315);
@@ -2183,13 +2222,11 @@
    findable without being the first thing the eye lands on in a form the member
    opened in order to change a period. */
 .insActionDanger:hover {
-  /* ⭐ THE APP'S OWN LOSS RED, THROUGH ITS OWN TOKENS — not a hand-mixed danger
-     hue. The three `--loss*` tokens already carry the ink, its 15%-alpha fill and
-     its 35%-alpha border, and they re-declare themselves per theme, so a light
-     canvas gets the light-theme red with no second rule here. */
-  color: var(--error, #df4646);
-  border-color: var(--loss-border, #df464635);
-  background: var(--loss-bg, #df464615);
+  /* The red that means "this takes something away", in every theme. Not the loss colour: that is the member's own
+     pick, and for somebody who reads red as up it is green. */
+  color: var(--set-bad);
+  border-color: color-mix(in srgb, var(--set-bad) 35%, transparent);
+  background: var(--set-bad-soft);
 }
 
 /* ── NOTHING SELECTED / ARRANGE ASIDE ─────────────────────────────────────── */
@@ -3187,8 +3224,8 @@
   transition: color 120ms, background 120ms, opacity 120ms;
 }
 .actRowRemove:hover {
-  color: var(--loss);
-  background: var(--loss-bg);
+  color: var(--set-bad);
+  background: var(--set-bad-soft);
   opacity: 1;
 }
 .actRowRemove:focus-visible {
@@ -3526,6 +3563,10 @@
 }
 .indTplToggle {
   align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   background: transparent;
   border: 1px solid var(--menu-border, #2c2c30);
   border-radius: 7px;
@@ -3591,9 +3632,9 @@
   color: var(--menu-text, #ededed);
 }
 .indTplDangerBtn {
-  background: var(--loss-bg, #df464615);
-  border: 1px solid var(--loss-border, #df464635);
-  color: var(--error, #df4646);
+  background: var(--set-bad-soft);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
+  color: var(--set-bad);
   font-family: inherit;
   font-size: 10.5px;
   font-weight: 600;
@@ -3611,68 +3652,56 @@
 }
 
 /* ═══ The board-menu look (owner 11-15) — Chart Settings in the widget settings menus' style
-   (Theme Tracker Settings, design B): the #111214 panel, sections as #1a1b1f cards with
-   hairline rows, sentence-case section titles, neutral selected tiles (not gold), soft pill
-   buttons and the monochrome switch. Dark only — the light theme keeps its own block above.
-   `!important` on the tokens because ChartPane hands the dialog its palette INLINE. Look only:
-   every control, tab and handler is unchanged. ═══ */
-:global(:root:not([data-theme='light'])) .panel,
-:global(:root:not([data-theme='light'])) .fieldMenu {
-  --menu-bg: #111214 !important;
-  --menu-bg-top: #1a1b1f !important;
-  --menu-input-bg: #0f1012 !important;
-  --menu-border: #383b41 !important;
-  --menu-divider: #26282c !important;
-  --menu-text: #ededed !important;
-  --menu-text-dim: #a9a59b !important;
-  --menu-text-faint: #93939a !important;
-  --menu-hover: rgba(248, 247, 243, 0.05) !important;
-  --menu-shadow: rgba(0, 0, 0, 0.5) !important;
-}
-:global(:root:not([data-theme='light'])) .panel { background: #111214; border-color: #383b41; border-radius: 12px; }
-:global(:root:not([data-theme='light'])) .panel .title { font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; }
-:global(:root:not([data-theme='light'])) .panel .resetBtn,
-:global(:root:not([data-theme='light'])) .panel .tplBtn,
-:global(:root:not([data-theme='light'])) .panel .themesBarBtn {
-  border: none; border-radius: 7px; background: rgba(248, 247, 243, 0.06); color: #ededed;
+   (Theme Tracker Settings, design B): sections as cards with hairline rows, sentence-case section titles, neutral
+   selected tiles (not gold), soft pill buttons and the monochrome switch.
+   ⚰️ It was written for the dark themes only, and a light theme kept the older drawing with these rows' pale words in it:
+   the sections' list and "Add indicator" were white on white, the cards of the Indicators tab black, a ticked square looked
+   empty. One look now, in the window's own colours (--cs-*, at the top of this file).
+   `:root:root` only keeps these rules as strong as they were when they named a theme. ═══ */
+:global(:root:root) .panel { background: var(--cs-panel); border-color: var(--cs-outline); border-radius: 12px; }
+:global(:root:root) .panel .title { font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; }
+:global(:root:root) .panel .resetBtn,
+:global(:root:root) .panel .tplBtn,
+:global(:root:root) .panel .themesBarBtn {
+  border: none; border-radius: 7px; background: rgb(var(--csm-ink, 248 247 243) / 0.06); color: var(--cs-text);
   font-weight: 600; text-transform: none; letter-spacing: 0;
 }
-:global(:root:not([data-theme='light'])) .panel .resetBtn:hover,
-:global(:root:not([data-theme='light'])) .panel .tplBtn:hover,
-:global(:root:not([data-theme='light'])) .panel .themesBarBtn:hover { background: rgba(248, 247, 243, 0.11); color: #f8f7f3; }
-:global(:root:not([data-theme='light'])) .panel .close { border-radius: 7px; background: rgba(248, 247, 243, 0.06); }
-:global(:root:not([data-theme='light'])) .panel .sectionLabel {
-  text-transform: none; letter-spacing: 0; font-size: 11.5px; font-weight: 600; color: #c9c6be; margin: 0 4px 6px;
+:global(:root:root) .panel .resetBtn:hover,
+:global(:root:root) .panel .tplBtn:hover,
+:global(:root:root) .panel .themesBarBtn:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.11); color: var(--cs-bright); }
+:global(:root:root) .panel .close { border-radius: 7px; background: rgb(var(--csm-ink, 248 247 243) / 0.06); }
+:global(:root:root) .panel .sectionLabel {
+  text-transform: none; letter-spacing: 0; font-size: 11.5px; font-weight: 600; color: var(--cs-rest); margin: 0 4px 6px;
 }
-:global(:root:not([data-theme='light'])) .panel .card { border: none; border-radius: 9px; }
-:global(:root:not([data-theme='light'])) .panel .field { min-height: 42px; }
-:global(:root:not([data-theme='light'])) .panel .fieldLabel { font-size: 12.5px; color: #ededed; }
+:global(:root:root) .panel .card { border: none; border-radius: 9px; }
+:global(:root:root) .panel .field { min-height: 42px; }
+:global(:root:root) .panel .fieldLabel { font-size: 12.5px; color: var(--cs-text); }
 /* tiles: a quiet card, the chosen one lifted in a neutral shade (gold stays for the tab line) */
-:global(:root:not([data-theme='light'])) .panel .typeCard,
-:global(:root:not([data-theme='light'])) .panel .modeCard { background: #1a1b1f; border-color: transparent; }
-:global(:root:not([data-theme='light'])) .panel .typeCard:hover,
-:global(:root:not([data-theme='light'])) .panel .modeCard:hover { background: #222327; border-color: transparent; transform: none; }
-:global(:root:not([data-theme='light'])) .panel .typeCardActive,
-:global(:root:not([data-theme='light'])) .panel .typeCardActive:hover,
-:global(:root:not([data-theme='light'])) .panel .modeCardActive,
-:global(:root:not([data-theme='light'])) .panel .modeCardActive:hover {
-  background: #2c2e33; border-color: rgba(248, 247, 243, 0.22); color: #f8f7f3;
+:global(:root:root) .panel .typeCard,
+:global(:root:root) .panel .modeCard { background: var(--cs-card); border-color: transparent; }
+:global(:root:root) .panel .typeCard:hover,
+:global(:root:root) .panel .modeCard:hover { background: var(--cs-card-hi); border-color: transparent; transform: none; }
+:global(:root:root) .panel .typeCardActive,
+:global(:root:root) .panel .typeCardActive:hover,
+:global(:root:root) .panel .modeCardActive,
+:global(:root:root) .panel .modeCardActive:hover {
+  background: var(--cs-sel); border-color: var(--cs-square); color: var(--cs-bright);
 }
-:global(:root:not([data-theme='light'])) .panel .modeCardActive .modeName { color: #f8f7f3; }
+:global(:root:root) .panel .modeCardActive .modeName { color: var(--cs-bright); }
 /* segmented controls */
-:global(:root:not([data-theme='light'])) .panel .seg { border: none; border-radius: 7px; padding: 2px; gap: 2px; background: #0f1012; }
-:global(:root:not([data-theme='light'])) .panel .segBtn { border: none !important; border-radius: 5px; text-transform: none; letter-spacing: 0; }
-:global(:root:not([data-theme='light'])) .panel .segBtnActive { background: #2c2e33 !important; color: #f8f7f3 !important; }
+:global(:root:root) .panel .seg { border: none; border-radius: 7px; padding: 2px; gap: 2px; background: var(--cs-well); }
+:global(:root:root) .panel .segBtn { border: none !important; border-radius: 5px; text-transform: none; letter-spacing: 0; }
+:global(:root:root) .panel .segBtnActive { background: var(--cs-sel) !important; color: var(--cs-bright) !important; }
 /* the monochrome switch (white when on), as in every widget settings menu */
-:global(:root:not([data-theme='light'])) .panel .toggle { width: 32px; height: 18px; border: none; background: rgba(248, 247, 243, 0.16); }
-:global(:root:not([data-theme='light'])) .panel .toggle .toggleKnob { top: 2px; left: 2px; width: 14px; height: 14px; background: #d8d6d0; box-shadow: none; }
-:global(:root:not([data-theme='light'])) .panel .toggleOn { background: #f8f7f3; }
-:global(:root:not([data-theme='light'])) .panel .toggleOn .toggleKnob { transform: translateX(14px); background: #111214; box-shadow: none; }
+:global(:root:root) .panel .toggle { width: 32px; height: 18px; border: none; background: rgb(var(--csm-ink, 248 247 243) / 0.16); }
+:global(:root:root) .panel .toggle .toggleKnob { top: 2px; left: 2px; width: 14px; height: 14px; background: var(--cs-rest); box-shadow: none; }
+:global(:root:root) .panel .toggleOn { background: var(--cs-bright); }
+:global(:root:root) .panel .toggleOn .toggleKnob { transform: translateX(14px); background: var(--cs-panel); box-shadow: none; }
 /* colour swatches: the rounded squares of the widget menus */
-:global(:root:not([data-theme='light'])) .panel .cSwatch { border-radius: 6px; }
-:global(:root:not([data-theme='light'])) .panel .cGroupLabel { text-transform: none; letter-spacing: 0; font-weight: 600; color: #c9c6be; }
-:global(:root:not([data-theme='light'])) .panel .body { scrollbar-width: thin; scrollbar-color: rgba(248, 247, 243, 0.22) transparent; }
-:global(:root:not([data-theme='light'])) .panel { color-scheme: dark; }
+:global(:root:root) .panel .cSwatch { border-radius: 6px; }
+:global(:root:root) .panel .cGroupLabel { text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--cs-rest); }
+:global(:root:root) .panel .body { scrollbar-width: thin; scrollbar-color: var(--cs-square) transparent; }
+:global(:root:root) .panel { color-scheme: var(--cs-scheme); }
 
 /* ═══ S2 · sidebar sections (owner 11-15) ═══ The window is a row: a 172px rail (title, the five
    sections with grey icons — the open one brighter with a thin light bar — and, at its foot,
@@ -3682,29 +3711,29 @@
 .shell { flex: 1 1 auto; min-height: 0; display: flex; }
 .side {
   flex: 0 0 172px; display: flex; flex-direction: column; min-height: 0;
-  border-right: 1px solid var(--menu-divider, #26282c); padding-bottom: 10px;
+  border-right: 1px solid var(--menu-divider); padding-bottom: 10px;
 }
 .side .header { border-bottom: none; background: none; padding: 16px 16px 12px; }
 .side .tabs { flex-direction: column; gap: 2px; padding: 0; border-bottom: none; }
 .side .tab {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 14px; text-align: left;
-  font-size: 12.5px; font-weight: 500; color: var(--menu-text-dim, #a9a59b);
+  font-size: 12.5px; font-weight: 500; color: var(--menu-text-dim);
 }
-.side .tab:hover { color: var(--menu-text, #ededed); background: var(--menu-hover, rgba(248, 247, 243, 0.04)); }
-.side .tabActive { color: var(--menu-text, #ededed); font-weight: 600; background: rgba(248, 247, 243, 0.04); box-shadow: inset 2px 0 0 var(--ut-gold); } /* gold mix: the open section's bar */
+.side .tab:hover { color: var(--menu-text); background: var(--menu-hover); }
+.side .tabActive { color: var(--menu-text); font-weight: 600; background: rgb(var(--csm-ink, 248 247 243) / 0.04); box-shadow: inset 2px 0 0 var(--ut-gold); } /* gold mix: the open section's bar */
 .side .tabActive::after { display: none; }
 .side .tab svg, .side .tab svg * { stroke: currentColor !important; color: inherit !important; filter: none !important; }
 .sideFoot {
   margin-top: auto; display: flex; flex-direction: column; align-items: stretch; gap: 2px;
-  padding: 10px 8px 0; border-top: 1px solid var(--menu-divider, #26282c); margin-left: 8px; margin-right: 8px;
+  padding: 10px 8px 0; border-top: 1px solid var(--menu-divider); margin-left: 8px; margin-right: 8px;
 }
 .sideFoot .tplMenuWrap { position: relative; }
 .sideFoot .tplBtn, .sideFoot .resetBtn {
   width: 100%; justify-content: flex-start; text-align: left; background: none !important; border: none !important;
-  padding: 6px 6px; font-size: 12px; font-weight: 500; color: var(--menu-text-dim, #a9a59b) !important; text-transform: none; letter-spacing: 0;
+  padding: 6px 6px; font-size: 12px; font-weight: 500; color: var(--menu-text-dim) !important; text-transform: none; letter-spacing: 0;
 }
-.sideFoot .tplBtn:hover, .sideFoot .resetBtn:hover { color: var(--menu-text, #ededed) !important; background: var(--menu-hover, rgba(248, 247, 243, 0.05)) !important; }
-.sideFoot .resetBtnConfirm { color: var(--danger-ink, #f0525a) !important; }
+.sideFoot .tplBtn:hover, .sideFoot .resetBtn:hover { color: var(--menu-text) !important; background: var(--menu-hover) !important; }
+.sideFoot .resetBtnConfirm { color: var(--set-bad) !important; }
 .sideFoot .tplMenu { top: auto; bottom: calc(100% + 4px); left: 0; }
 .sideFoot .tplSaveRow { display: flex; flex-wrap: wrap; gap: 4px; }
 .sideFoot .tplInput { width: 100%; }
@@ -3717,51 +3746,51 @@
    an on/off switch shows it first: a soft square — a faint outline when off, the selected grey
    with a white ✓ when on (our own look, not TradingView's white box). The switch keeps its role,
    label and handler; only its drawing and place change. The whole row toggles (JSX). */
-:global(:root:not([data-theme='light'])) .panel .field:has(> .toggle),
-:global(:root:not([data-theme='light'])) .panel .field:has(> .hdrRowCtl > .toggle) { position: relative; padding-left: 30px; cursor: pointer; }
-:global(:root:not([data-theme='light'])) .panel .field:has(> .toggle):hover,
-:global(:root:not([data-theme='light'])) .panel .field:has(> .hdrRowCtl > .toggle):hover { background: rgba(248, 247, 243, 0.02); }
-:global(:root:not([data-theme='light'])) .panel .field > .toggle,
-:global(:root:not([data-theme='light'])) .panel .field > .hdrRowCtl > .toggle {
+:global(:root:root) .panel .field:has(> .toggle),
+:global(:root:root) .panel .field:has(> .hdrRowCtl > .toggle) { position: relative; padding-left: 30px; cursor: pointer; }
+:global(:root:root) .panel .field:has(> .toggle):hover,
+:global(:root:root) .panel .field:has(> .hdrRowCtl > .toggle):hover { background: rgb(var(--csm-ink, 248 247 243) / 0.02); }
+:global(:root:root) .panel .field > .toggle,
+:global(:root:root) .panel .field > .hdrRowCtl > .toggle {
   position: absolute; left: 0; top: 50%; transform: translateY(-50%);
   width: 18px; height: 18px; border-radius: 5px; border: none; padding: 0;
-  background: none; box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.22);
+  background: none; box-shadow: inset 0 0 0 1.5px var(--cs-square);
   /* Owner 11-16: the ✓ appears / disappears at once, centered. The switch's own `background`
      transition (the pill track) animated the ✓'s background-position from the top-left corner. */
   transition: none;
 }
-:global(:root:not([data-theme='light'])) .panel .field > .toggle .toggleKnob,
-:global(:root:not([data-theme='light'])) .panel .field > .hdrRowCtl > .toggle .toggleKnob { display: none; }
-:global(:root:not([data-theme='light'])) .panel .field > .toggle:hover,
-:global(:root:not([data-theme='light'])) .panel .field > .hdrRowCtl > .toggle:hover { box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.5); }
-:global(:root:not([data-theme='light'])) .panel .field > .toggleOn,
-:global(:root:not([data-theme='light'])) .panel .field > .hdrRowCtl > .toggleOn {
-  background: #2c2e33 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23f8f7f3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat;
-  box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.28);
+:global(:root:root) .panel .field > .toggle .toggleKnob,
+:global(:root:root) .panel .field > .hdrRowCtl > .toggle .toggleKnob { display: none; }
+:global(:root:root) .panel .field > .toggle:hover,
+:global(:root:root) .panel .field > .hdrRowCtl > .toggle:hover { box-shadow: inset 0 0 0 1.5px rgb(var(--csm-ink, 248 247 243) / 0.5); }
+:global(:root:root) .panel .field > .toggleOn,
+:global(:root:root) .panel .field > .hdrRowCtl > .toggleOn {
+  background: var(--cs-sel) var(--cs-tick) center / 11px no-repeat;
+  box-shadow: inset 0 0 0 1px rgb(var(--csm-ink, 248 247 243) / 0.28);
 }
-:global(:root:not([data-theme='light'])) .panel .field > .toggle:focus-visible,
-:global(:root:not([data-theme='light'])) .panel .field > .hdrRowCtl > .toggle:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 2px; }
+:global(:root:root) .panel .field > .toggle:focus-visible,
+:global(:root:root) .panel .field > .hdrRowCtl > .toggle:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 2px; }
 /* rows are label-left / controls-right; a toggle row keeps its other controls (swatches, menus) on the right */
-:global(:root:not([data-theme='light'])) .panel .field:has(> .toggle) { justify-content: flex-start; }
+:global(:root:root) .panel .field:has(> .toggle) { justify-content: flex-start; }
 
 /* ═══ Chart Settings redesign · pass 1 (owner 11-15, the Chart Settings Lab) ═══ The open section's
    title + a quiet "Reset this section" icon in the main header; the window's one ✕ at the far right;
    soft-square checklists for multi-picks (watermark lines, bar info); the stat picker in UCT Signature. */
-.mainTitle { margin: 0; font-size: 15px; font-weight: 700; color: var(--menu-text, #f8f7f3); letter-spacing: 0; text-transform: none; }
-:global(:root:not([data-theme='light'])) .panel .mainTitle { color: #f8f7f3; }
+.mainTitle { margin: 0; font-size: 15px; font-weight: 700; color: var(--menu-text); letter-spacing: 0; text-transform: none; }
+:global(:root:root) .panel .mainTitle { color: var(--cs-bright); }
 .sectionReset {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 26px; min-width: 26px; padding: 0 6px;
   margin-left: 2px; border: 0; border-radius: 7px; background: none; cursor: pointer;
-  color: var(--menu-text-faint, #93939a); font: inherit; font-size: 12px; font-weight: 600; justify-content: center;
+  color: var(--menu-text-faint); font: inherit; font-size: 12px; font-weight: 600; justify-content: center;
 }
-.sectionReset:hover { background: rgba(248, 247, 243, 0.07); color: var(--menu-text, #ededed); }
-.sectionReset:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
-.sectionResetConfirm, .sectionResetConfirm:hover { color: var(--menu-text, #ededed); background: rgba(248, 247, 243, 0.07); }
+.sectionReset:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.07); color: var(--menu-text); }
+.sectionReset:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 1px; }
+.sectionResetConfirm, .sectionResetConfirm:hover { color: var(--menu-text); background: rgb(var(--csm-ink, 248 247 243) / 0.07); }
 /* the rail foot: an icon + a plain label per action */
 .sideFoot .tplBtn, .sideFoot .resetBtn { display: flex; align-items: center; gap: 9px; }
 .sideFoot .tplBtn svg, .sideFoot .resetBtn svg { flex: 0 0 auto; }
 /* hints beside a label / a section title (sentence case, faint) */
-.fieldHint, .sectionHint { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--menu-text-faint, #93939a); }
+.fieldHint, .sectionHint { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--menu-text-faint); }
 /* soft-square checklists: 2 columns (watermark lines) or 4 (bar info) */
 .softGrid { display: grid; gap: 2px 12px; }
 .softGrid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -3770,60 +3799,49 @@
 .softItem {
   display: flex; align-items: center; gap: 9px; min-width: 0; padding: 6px 2px; border: 0; border-radius: 6px;
   background: none; cursor: pointer; text-align: left; font: inherit; font-size: 12.5px; font-weight: 500;
-  color: var(--menu-text, #ededed); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--menu-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.softItem:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.softItem:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 1px; }
 .softBox {
   flex: 0 0 18px; width: 18px; height: 18px; border-radius: 5px;
-  box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.22); transition: none;
+  box-shadow: inset 0 0 0 1.5px var(--cs-square); transition: none;
 }
-.softItem:hover .softBox { box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.5); }
+.softItem:hover .softBox { box-shadow: inset 0 0 0 1.5px rgb(var(--csm-ink, 248 247 243) / 0.5); }
 .softBoxOn, .softItem:hover .softBoxOn {
-  background: #2c2e33 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23f8f7f3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat;
-  box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.28);
+  background: var(--cs-sel) var(--cs-tick) center / 11px no-repeat;
+  box-shadow: inset 0 0 0 1px rgb(var(--csm-ink, 248 247 243) / 0.28);
 }
-:global([data-theme='light']) .softBox { box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.3); }
-:global([data-theme='light']) .softBoxOn { background-color: #e4e2dc; }
 /* "+ Add a stat": the section's one primary — a soft button, one step brighter (no gold) */
-:global(:root:not([data-theme='light'])) .panel .addFieldBtn {
-  gap: 5px; height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: rgba(248, 247, 243, 0.08);
-  color: #f8f7f3; font-size: 12px; font-weight: 600;
+:global(:root:root) .panel .addFieldBtn {
+  gap: 5px; height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: rgb(var(--csm-ink, 248 247 243) / 0.08);
+  color: var(--cs-bright); font-size: 12px; font-weight: 600;
 }
-:global(:root:not([data-theme='light'])) .panel .addFieldBtn:hover { background: rgba(248, 247, 243, 0.13); color: #f8f7f3; border: 0; }
-/* the stat picker (portalled beside the window): the UCT Signature floating menu */
+:global(:root:root) .panel .addFieldBtn:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.13); color: var(--cs-bright); border: 0; }
+/* the search well of the stat picker and the custom stat page */
 .fieldFind {
   display: flex; align-items: center; gap: 8px; margin: 6px; padding: 0 10px; height: 32px; border-radius: 7px;
-  background: var(--menu-input-bg, #0f1012); color: var(--menu-text-dim, #a9a59b);
+  background: var(--menu-input-bg); color: var(--menu-text-dim);
 }
 .fieldFind .fieldSearch { flex: 1; min-width: 0; padding: 0; border: 0; background: none; height: 100%; font-size: 13px; }
-.fieldItemLabel { flex: 1; min-width: 0; }
-.fieldItemOn { font-weight: 600; }
-:global(:root:not([data-theme='light'])) .fieldMenu {
-  width: 290px; background: #111214; border: 1px solid #383b41; border-radius: 10px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
-}
-:global(:root:not([data-theme='light'])) .fieldMenu .fieldList { padding: 0 5px 5px; }
-:global(:root:not([data-theme='light'])) .fieldMenu .fieldItem { gap: 10px; padding: 7px 10px; border-radius: 6px; font-size: 13px; font-weight: 500; color: #ededed; }
-:global(:root:not([data-theme='light'])) .fieldMenu .fieldItem:hover { background: #1a1b1f; color: #f8f7f3; }
-:global(:root:not([data-theme='light'])) .fieldMenu .fieldItemOn { font-weight: 600; color: #f8f7f3; }
-/* gold mix §2b-3: the ✓ on a chosen option */
-.fieldMenu .fieldCheck { width: auto; margin-left: auto; font-size: 12px; color: var(--ut-gold, #dcbb5e); }
 
 /* ═══ Compact, like the approved Chart Settings Lab (owner 11-15) ═══ The window is the lab's size —
    700 × 620 (was 860 × 660) — so the content fills it instead of floating in a wide frame; rows are
    40px with regular-weight 13px labels; the sidebar is 168px. One size for every section. */
 .panel { width: min(700px, 96vw) !important; height: min(620px, 88vh) !important; }
 .side { flex-basis: 168px !important; }
-:global(:root:not([data-theme='light'])) .panel .field { min-height: 40px; }
-:global(:root:not([data-theme='light'])) .panel .fieldLabel { font-size: 13px; font-weight: 500; }
+:global(:root:root) .panel .field { min-height: 40px; }
+/* a row whose words take two lines keeps its distance from the line above and the line below */
+:global(:root:root) .panel .field:not(.fieldCol) { padding-block: 5px; }
+:global(:root:root) .panel .fieldLabel { font-size: 13px; font-weight: 500; line-height: 1.45; }
 
 /* Sidebar sections and foot buttons one step brighter (owner 11-15: "really dim and hard to see"):
    resting #c9c6be — the left nav's resting shade — hover/active stay #ededed / #f8f7f3. */
-.side .tab { color: #c9c6be !important; }
-.side .tab:hover { color: #f8f7f3 !important; }
-.side .tabActive { color: #f8f7f3 !important; }
-.side .sideFoot .tplBtn, .side .sideFoot .resetBtn { color: #c9c6be !important; }
-.side .sideFoot .tplBtn:hover, .side .sideFoot .resetBtn:hover { color: #f8f7f3 !important; }
-.side .sideFoot .resetBtnConfirm { color: var(--danger-ink, #f0525a) !important; }
+.side .tab { color: var(--cs-rest) !important; }
+.side .tab:hover { color: var(--cs-bright) !important; }
+.side .tabActive { color: var(--cs-bright) !important; }
+.side .sideFoot .tplBtn, .side .sideFoot .resetBtn { color: var(--cs-rest) !important; }
+.side .sideFoot .tplBtn:hover, .side .sideFoot .resetBtn:hover { color: var(--cs-bright) !important; }
+.side .sideFoot .resetBtnConfirm { color: var(--set-bad) !important; }
 
 /* ═══ "Soon" rows (owner 11-15, the approved Chart Settings Lab) ═══ Approved settings the chart cannot do
    yet: visible, disabled, a small "Soon" tag after the label. The row reads at 0.55 and never looks
@@ -3831,50 +3849,48 @@
 .soonTag {
   display: inline-block; margin-left: 7px; padding: 1px 6px; border-radius: 4px; vertical-align: 1px;
   font-size: 10.5px; font-weight: 600; line-height: 1.35; letter-spacing: 0; text-transform: none;
-  color: #93939a; background: rgba(248, 247, 243, 0.06);
+  color: var(--cs-faint); background: rgb(var(--csm-ink, 248 247 243) / 0.06);
 }
 .soonRow { opacity: 0.55; cursor: default !important; }
 .soonRow:hover { background: none !important; }
 .soonRow :disabled { opacity: 1 !important; cursor: default !important; }
 .soonCtl, .soonCtl:hover { cursor: default !important; }
-:global(:root:not([data-theme='light'])) .panel .field > .soonCtl:hover,
-:global(:root:not([data-theme='light'])) .panel .field > .hdrRowCtl > .soonCtl:hover { box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.22); }
-:global(:root:not([data-theme='light'])) .panel .field > .toggleOn.soonCtl:hover,
-:global(:root:not([data-theme='light'])) .panel .field > .hdrRowCtl > .toggleOn.soonCtl:hover { box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.28); }
-.soonSwatch, .soonSwatch:hover { cursor: default; border-color: var(--menu-border, #2b2b2d); }
+:global(:root:root) .panel .field > .soonCtl:hover,
+:global(:root:root) .panel .field > .hdrRowCtl > .soonCtl:hover { box-shadow: inset 0 0 0 1.5px var(--cs-square); }
+:global(:root:root) .panel .field > .toggleOn.soonCtl:hover,
+:global(:root:root) .panel .field > .hdrRowCtl > .toggleOn.soonCtl:hover { box-shadow: inset 0 0 0 1px rgb(var(--csm-ink, 248 247 243) / 0.28); }
+.soonSwatch, .soonSwatch:hover { cursor: default; border-color: var(--menu-border); }
 /* Canvas → Margins · Right margin: a slider, its value ("Auto" or N bars), and an "Auto" link back once set */
-.marginRange { width: 120px; margin: 0; accent-color: #d6d3cb; cursor: pointer; }  /* soft white, not gold: gold is only for current/chosen (owner 11-16) */
-.marginValue { min-width: 48px; font-size: 12px; font-weight: 500; color: var(--menu-text-dim, #a9a59b); text-align: right; }
-.marginAuto { padding: 2px 6px; border: 0; border-radius: 4px; background: rgba(248, 247, 243, 0.06); color: var(--menu-text-dim, #a9a59b); font: inherit; font-size: 11px; cursor: pointer; }
-.marginAuto:hover { color: var(--menu-text, #f8f7f3); }
+.marginRange { width: 120px; margin: 0; accent-color: var(--cs-rest); cursor: pointer; }  /* soft white, not gold: gold is only for current/chosen (owner 11-16) */
+.marginValue { min-width: 48px; font-size: 12px; font-weight: 500; color: var(--menu-text-dim); text-align: right; }
+.marginAuto { padding: 2px 6px; border: 0; border-radius: 4px; background: rgb(var(--csm-ink, 248 247 243) / 0.06); color: var(--menu-text-dim); font: inherit; font-size: 11px; cursor: pointer; }
+.marginAuto:hover { color: var(--menu-text); }
 /* Sidebar foot · "Apply to all charts" (owner 11-16, was Soon): a foot button like its neighbours, set off from them by
    a hairline; its confirm is a small card in place of the button (no window.confirm), then a one-line "Applied to N charts". */
 .applyAll {
   display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-bottom: 6px; margin-bottom: 4px;
-  border-bottom: 1px solid var(--menu-divider, #26282c);
+  border-bottom: 1px solid var(--menu-divider);
 }
 .sideFoot .applyAll .tplBtn:disabled, .sideFoot .applyAll .tplBtn:disabled:hover {
-  opacity: 0.45; cursor: default; background: none !important; color: var(--menu-text-dim, #a9a59b) !important;
+  opacity: 0.45; cursor: default; background: none !important; color: var(--menu-text-dim) !important;
 }
 .side .sideFoot .applyAll .tplBtn:disabled:hover svg { color: inherit !important; }
-.applyAllHint, .applyAllDone { padding: 0 6px 2px 29px; font-size: 11px; line-height: 1.35; color: var(--menu-text-faint, #93939a); }
-.applyAllDone { color: var(--menu-text, #ededed); }
+.applyAllHint, .applyAllDone { padding: 0 6px 2px 29px; font-size: 11px; line-height: 1.35; color: var(--menu-text-faint); }
+.applyAllDone { color: var(--menu-text); }
 .applyAllConfirm {
   display: flex; flex-direction: column; gap: 8px; padding: 8px 9px; border-radius: 9px;
-  background: var(--menu-hover, rgba(248, 247, 243, 0.05));
+  background: var(--menu-hover);
 }
-.applyAllText { font-size: 12px; line-height: 1.4; color: var(--menu-text, #ededed); }
+.applyAllText { font-size: 12px; line-height: 1.4; color: var(--menu-text); }
 .applyAllBtns { display: flex; gap: 6px; }
 .applyAllYes, .applyAllNo {
   height: 26px; padding: 0 10px; border: 0; border-radius: 7px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
 }
-.applyAllYes { background: rgba(248, 247, 243, 0.08); color: #f8f7f3; }
-.applyAllYes:hover { background: rgba(248, 247, 243, 0.13); }
-.applyAllNo { background: none; color: var(--menu-text-dim, #a9a59b); }
-.applyAllNo:hover { background: rgba(248, 247, 243, 0.07); color: var(--menu-text, #ededed); }
-.applyAllYes:focus-visible, .applyAllNo:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
-:global(:root[data-theme='light']) .applyAllYes { background: rgba(20, 24, 29, 0.08); color: #14181d; }
-:global(:root[data-theme='light']) .applyAllYes:hover { background: rgba(20, 24, 29, 0.13); }
+.applyAllYes { background: rgb(var(--csm-ink, 248 247 243) / 0.08); color: var(--cs-bright); }
+.applyAllYes:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.13); }
+.applyAllNo { background: none; color: var(--menu-text-dim); }
+.applyAllNo:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.07); color: var(--menu-text); }
+.applyAllYes:focus-visible, .applyAllNo:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 1px; }
 
 /* Sidebar section icons turn gold on hover (owner 11-15) — the action-list hover rule (§2b-6) applied to the rail. */
 .side .tab:hover svg, .side .tab:focus-visible svg { color: var(--ut-gold) !important; }
@@ -3891,42 +3907,42 @@
    UCT Signature: rows 36px, a faint grip, the name edits in place, hover-revealed row actions; the picker is the
    floating-menu look laid inside the window — search well, faint group labels with `b / total`, soft squares left of
    the label (grey/white, never gold), a description strip, a quiet footer. */
-.statEmpty { padding: 12px 4px; font-size: 12px; color: var(--menu-text-faint, #93939a); }
+.statEmpty { padding: 12px 4px; font-size: 12px; color: var(--menu-text-faint); }
 .statRow { gap: 8px; min-height: 36px !important; }
 .statRowDrag { opacity: 0.4; }
-.statRowOver { box-shadow: inset 0 2px 0 var(--menu-text-bright, #f8f7f3); }
-.statGrip { flex: 0 0 12px; width: 12px; text-align: center; font-size: 11px; letter-spacing: -2px; color: var(--menu-text-faint, #93939a); cursor: grab; user-select: none; }
+.statRowOver { box-shadow: inset 0 2px 0 var(--cs-bright); }
+.statGrip { flex: 0 0 12px; width: 12px; text-align: center; font-size: 11px; letter-spacing: -2px; color: var(--menu-text-faint); cursor: grab; user-select: none; }
 .statName {
   flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 6px; margin-left: -6px; border: 1px solid transparent; border-radius: 6px;
-  background: none; color: var(--menu-text, #ededed); font: inherit; font-size: 13px; font-weight: 500;
+  background: none; color: var(--menu-text); font: inherit; font-size: 13px; font-weight: 500;
 }
-.statName:hover { border-color: rgba(248, 247, 243, 0.10); cursor: text; }
-.statName:focus { outline: none; border-color: rgba(248, 247, 243, 0.3); background: var(--menu-input-bg, #0f1012); color: var(--menu-text-bright, #f8f7f3); }
-.statOrig { flex: 0 1 auto; min-width: 0; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--menu-text-faint, #93939a); }
+.statName:hover { border-color: rgb(var(--csm-ink, 248 247 243) / 0.10); cursor: text; }
+.statName:focus { outline: none; border-color: rgb(var(--csm-ink, 248 247 243) / 0.3); background: var(--menu-input-bg); color: var(--cs-bright); }
+.statOrig { flex: 0 1 auto; min-width: 0; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--menu-text-faint); }
 .statActs { display: inline-flex; gap: 1px; margin-left: 4px; }
 .statIconBtn {
   width: 24px; height: 24px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
-  background: none; color: var(--menu-text-dim, #a9a59b); cursor: pointer; opacity: 0; transition: opacity 120ms;
+  background: none; color: var(--menu-text-dim); cursor: pointer; opacity: 0; transition: opacity 120ms;
 }
 .statRow:hover .statIconBtn, .statRow:focus-within .statIconBtn { opacity: 1; }
-.statIconBtn:hover:not(:disabled) { background: rgba(248, 247, 243, 0.07); color: var(--menu-text, #ededed); }
+.statIconBtn:hover:not(:disabled) { background: rgb(var(--csm-ink, 248 247 243) / 0.07); color: var(--menu-text); }
 .statIconBtn:disabled { opacity: 0 !important; cursor: default; }
 .statRow:hover .statIconBtn:disabled, .statRow:focus-within .statIconBtn:disabled { opacity: 0.3 !important; }
-.statIconBtn:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; opacity: 1; }
+.statIconBtn:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 1px; opacity: 1; }
 @media (hover: none) { .statIconBtn { opacity: 1; } }
 
 .statPicker { display: flex; flex-direction: column; min-height: 0; gap: 4px; }
 .statPickHead { display: flex; align-items: center; gap: 10px; padding: 0 2px 2px; }
 .statBack {
   display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 0; border-radius: 6px; background: none;
-  color: var(--menu-text-dim, #a9a59b); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  color: var(--menu-text-dim); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
 }
-.statBack:hover { background: rgba(248, 247, 243, 0.07); color: var(--menu-text, #ededed); }
-.statPickTitle { font-size: 13px; font-weight: 600; color: var(--menu-text, #ededed); }
-.statCount { margin-left: auto; font-size: 11.5px; color: var(--menu-text-faint, #93939a); }
+.statBack:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.07); color: var(--menu-text); }
+.statPickTitle { font-size: 13px; font-weight: 600; color: var(--menu-text); }
+.statCount { margin-left: auto; font-size: 11.5px; color: var(--menu-text-faint); }
 .statPicker .fieldFind { margin: 2px 0 4px; }
 .statPickList { display: flex; flex-direction: column; }
-.statGroupLabel { display: flex; align-items: center; padding: 10px 4px 4px; font-size: 11px; font-weight: 600; color: var(--menu-text-faint, #93939a); }
+.statGroupLabel { display: flex; align-items: center; padding: 10px 4px 4px; font-size: 11px; font-weight: 600; color: var(--menu-text-faint); }
 .statGroupCount { margin-left: auto; font-weight: 500; }
 .statPickCard { padding: 2px 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
 @media (max-width: 520px) { .statPickCard { grid-template-columns: minmax(0, 1fr); } }
@@ -3934,65 +3950,65 @@
 .statPickLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .statDesc {
   position: sticky; bottom: 34px; margin-top: 6px; padding: 8px 10px; min-height: 34px; border-radius: 7px;
-  background: var(--menu-input-bg, #0f1012); font-size: 12px; line-height: 1.4; color: var(--menu-text-dim, #a9a59b);
+  background: var(--menu-input-bg); font-size: 12px; line-height: 1.4; color: var(--menu-text-dim);
 }
-.statDesc b { color: var(--menu-text, #ededed); font-weight: 600; }
-.statPickFoot { position: sticky; bottom: 0; display: flex; padding: 4px 0 2px; background: var(--menu-bg, #111214); border-top: 1px solid var(--menu-divider, #26282c);
+.statDesc b { color: var(--menu-text); font-weight: 600; }
+.statPickFoot { position: sticky; bottom: 0; display: flex; padding: 4px 0 2px; background: var(--menu-bg); border-top: 1px solid var(--menu-divider);
   /* the scroll pane's bottom padding sits BELOW a sticky bottom:0 bar, so list text showed through under it
      (owner test 11-16): paint that strip with the bar's own background */
-  box-shadow: 0 18px 0 0 var(--menu-bg, #111214); }
-.statFootBtn { border: 0; background: none; color: var(--menu-text, #ededed); font: inherit; font-size: 12.5px; font-weight: 500; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
-.statFootBtn:hover { background: rgba(248, 247, 243, 0.07); }
+  box-shadow: 0 18px 0 0 var(--menu-bg); }
+.statFootBtn { border: 0; background: none; color: var(--menu-text); font: inherit; font-size: 12.5px; font-weight: 500; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.statFootBtn:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.07); }
 
 /* ═══ Custom stats (owner 11-16): the "Custom" group in the stat picker + the builder page (CustomStatBuilder.jsx) ═══
    UCT Signature: grey/white only; the one primary ("Add to header") is the soft addFieldBtn; no gold anywhere here. */
-.csAddItem { gap: 8px; color: var(--menu-text-dim, #a9a59b); }
-.csAddItem:hover { color: var(--menu-text, #ededed); }
+.csAddItem { gap: 8px; color: var(--menu-text-dim); }
+.csAddItem:hover { color: var(--menu-text); }
 .csDefItem { text-align: left; }
-.csIntro { padding: 0 4px 2px; font-size: 12px; line-height: 1.4; color: var(--menu-text-dim, #a9a59b); }
+.csIntro { padding: 0 4px 2px; font-size: 12px; line-height: 1.4; color: var(--menu-text-dim); }
 .csChips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 2px 4px; }
 .csChip {
-  height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: rgba(248, 247, 243, 0.06);
-  color: var(--menu-text, #ededed); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: rgb(var(--csm-ink, 248 247 243) / 0.06);
+  color: var(--menu-text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
 }
-.csChip:hover { background: rgba(248, 247, 243, 0.11); }
-.csChip:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.csChip:hover { background: rgb(var(--csm-ink, 248 247 243) / 0.11); }
+.csChip:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 1px; }
 .csNumWrap { display: inline-flex; align-items: center; gap: 8px; }
 .csNum {
-  width: 84px; height: 28px; padding: 0 8px; border: 1px solid rgba(248, 247, 243, 0.10); border-radius: 7px;
-  background: var(--menu-input-bg, #0f1012); color: var(--menu-text, #ededed); font: inherit; font-size: 13px; text-align: right;
+  width: 84px; height: 28px; padding: 0 8px; border: 1px solid rgb(var(--csm-ink, 248 247 243) / 0.10); border-radius: 7px;
+  background: var(--menu-input-bg); color: var(--menu-text); font: inherit; font-size: 13px; text-align: right;
 }
-.csNum:focus { outline: none; border-color: rgba(248, 247, 243, 0.3); }
-.csNum[aria-invalid='true'] { border-color: var(--error-ink, #f0525a); }
-.csHint { font-size: 11px; color: var(--menu-text-faint, #93939a); }
+.csNum:focus { outline: none; border-color: rgb(var(--csm-ink, 248 247 243) / 0.3); }
+.csNum[aria-invalid='true'] { border-color: var(--set-bad); }
+.csHint { font-size: 11px; color: var(--menu-text-faint); }
 .statPickFoot .addFieldBtn:disabled { opacity: 0.4; cursor: default; }
 
 /* Per-stat look (owner 11-17): the row's "Aa" opens a second line — label color, shaded box, size — the same keys the
    header stat's own menu edits (header.statStyle). Grey/white, no gold. */
 .statRow { flex-wrap: wrap; }
-.statIconBtnSet { opacity: 1 !important; color: var(--menu-text, #ededed); }
+.statIconBtnSet { opacity: 1 !important; color: var(--menu-text); }
 .statStyleLine {
   flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 2px 0 8px 20px;
-  font-size: 12px; color: var(--menu-text-dim, #a9a59b);
+  font-size: 12px; color: var(--menu-text-dim);
 }
 .statStyleItem { display: inline-flex; align-items: center; gap: 8px; }
-.statStyleReset { border: 0; background: none; padding: 2px 4px; border-radius: 4px; font: inherit; font-size: 11px; color: var(--menu-text-faint, #93939a); cursor: pointer; }
-.statStyleReset:hover { color: var(--menu-text, #ededed); background: rgba(248, 247, 243, 0.07); }
-.statSizes { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(248, 247, 243, 0.05); }
-.statSize { min-width: 26px; height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: none; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--menu-text-dim, #a9a59b); cursor: pointer; }
-.statSize:hover { color: var(--menu-text, #ededed); background: rgba(248, 247, 243, 0.07); }
-.statSizeOn, .statSizeOn:hover { color: var(--menu-text-bright, #f8f7f3); background: rgba(248, 247, 243, 0.14); }
-.statSize:focus-visible, .statStyleReset:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.statStyleReset { border: 0; background: none; padding: 2px 4px; border-radius: 4px; font: inherit; font-size: 11px; color: var(--menu-text-faint); cursor: pointer; }
+.statStyleReset:hover { color: var(--menu-text); background: rgb(var(--csm-ink, 248 247 243) / 0.07); }
+.statSizes { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgb(var(--csm-ink, 248 247 243) / 0.05); }
+.statSize { min-width: 26px; height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: none; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--menu-text-dim); cursor: pointer; }
+.statSize:hover { color: var(--menu-text); background: rgb(var(--csm-ink, 248 247 243) / 0.07); }
+.statSizeOn, .statSizeOn:hover { color: var(--cs-bright); background: rgb(var(--csm-ink, 248 247 243) / 0.14); }
+.statSize:focus-visible, .statStyleReset:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 1px; }
 
 /* Thickness stepper (owner 11-17). */
-.statWeightName { min-width: 52px; text-align: center; align-self: center; font-size: 12px; color: var(--menu-text-bright, #f8f7f3); }
+.statWeightName { min-width: 52px; text-align: center; align-self: center; font-size: 12px; color: var(--cs-bright); }
 .statSize:disabled { opacity: 0.35; cursor: default; background: none; }
 
 /* A NARROW WINDOW (2026-12-12): the rail kept its 168px beside the content, which left a 390px window 90px for every row.
    Below 620 the rail lies on top: the sections, then its foot, each one line that scrolls sideways. Nothing is removed. */
 @media (max-width: 620px) {
   .shell { flex-direction: column; }
-  .side { flex: 0 0 auto !important; border-right: none; border-bottom: 1px solid var(--menu-divider, #26282c); padding-bottom: 0; }
+  .side { flex: 0 0 auto !important; border-right: none; border-bottom: 1px solid var(--menu-divider); padding-bottom: 0; }
   .side .header { padding: 12px 52px 6px 14px; }
   .side .tabs, .sideFoot { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
   .side .tabs::-webkit-scrollbar, .sideFoot::-webkit-scrollbar { display: none; }

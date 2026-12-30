@@ -14,12 +14,12 @@ describe('NoteLinkList — loading state (G-106)', () => {
   it('shows a Skeleton loading state, not bare text, while a search is in flight', () => {
     render(<NoteLinkList loading items={[]} command={vi.fn()} />)
     expect(screen.getByRole('status')).toHaveAccessibleName('Searching…')
-    expect(screen.queryByText('No matching notes')).toBeNull()
+    expect(screen.queryByText('No note by that name')).toBeNull()
   })
 
   it('shows the honest empty state once a search resolves with nothing', () => {
     render(<NoteLinkList loading={false} items={[]} command={vi.fn()} />)
-    expect(screen.getByText('No matching notes')).toBeTruthy()
+    expect(screen.getByText('No note by that name')).toBeTruthy()
     expect(screen.queryByRole('status')).toBeNull()
   })
 

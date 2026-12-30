@@ -520,6 +520,10 @@ KNOWN_UNPURGED = {
                            "(`jobs_store.ROW_RETENTION_S`)",
     "prefs": "NOT ACCOUNT: discord_chart_prefs.db, the Discord chart command's saved settings, keyed by a "
              "DISCORD user id that nothing links to a UCT account; removed on request by Discord username",
+    "trade_alerts": "NOT ACCOUNT: trade_alerts.db, the trades posted with the Discord /entry command; `user_id` is a "
+                    "DISCORD user id and no table links one to a UCT account. A row leaves when its trader undoes it",
+    "trade_alert_notes": "NOT ACCOUNT: trade_alerts.db, which days a trader was already sent the after-the-close note; "
+                         "`user_id` is a DISCORD user id and no table links one to a UCT account",
     "discord_reports": "NOT ACCOUNT: what a person sent with the Discord /report command; `discord_user_id` is a "
                        "DISCORD user id and no table links one to a UCT account. A row is deleted 180 days after "
                        "it is marked, or 365 days after it was sent if nobody marks it, and never later than "

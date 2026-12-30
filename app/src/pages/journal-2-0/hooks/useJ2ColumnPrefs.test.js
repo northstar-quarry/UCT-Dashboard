@@ -54,6 +54,22 @@ describe('useJ2ColumnPrefs', () => {
     expect(result.current.visibleColumns.map((c) => c.key)).toContain('actions')
   })
 
+  // which account a row is in is a question only while several accounts stand in one table (2026-12-28)
+  it('a column with nothing to say is not there, and keeps its place and its choice for when it has', () => {
+    const keys = (cols) => cols.map((c) => c.key).join(' ')
+    const { result, rerender } = renderHook(({ absent }) => useJ2ColumnPrefs(KEY, DEFAULTS, { absent }), { initialProps: { absent: 'b' } })
+    expect(keys(result.current.columns)).toBe('symbol a c actions')
+    expect(keys(result.current.visibleColumns)).toBe('symbol a c actions')
+    act(() => result.current.reorderColumns(['symbol', 'c', 'a', 'actions']))
+    rerender({ absent: null })
+    expect(keys(result.current.columns)).toBe('symbol c b a actions')
+    act(() => result.current.toggleColumn('b'))
+    rerender({ absent: 'b' })
+    act(() => result.current.toggleColumn('a'))
+    rerender({ absent: null })
+    expect(keys(result.current.visibleColumns)).toBe('symbol c actions')
+  })
+
   it('reorderColumns updates order', () => {
     const { result } = renderHook(() => useJ2ColumnPrefs(KEY, DEFAULTS))
     act(() =>

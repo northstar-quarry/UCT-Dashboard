@@ -383,6 +383,7 @@ def columns_on(row: Mapping[str, Any], outputs: Sequence[str], sym: str, bars: L
         _STATS["misses"] += 1
     more = {"data_reads": True, "other_reads": True} if data_reads else {}
     more["name_blanks"] = True               # (2026-12-28) a blank column says why, in a table of any size
+    more["own_frames"] = True                # (2026-12-29) and a program's own weeks and months are computed in one of any size
     if params:
         got = dr.compute_columns(row, bars, sym, tf, params=params, outputs=list(outputs), **more)
     else:

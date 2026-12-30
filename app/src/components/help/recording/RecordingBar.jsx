@@ -14,8 +14,9 @@
 //    bar itself a keyboard could never reach Stop. The page behind such a dialog takes no keys, so no Space is meant
 //    for it. Known limit there: Escape closes that dialog first; Stop, the Help shortcut, the browser's own
 //    "Stop sharing" and the 30 seconds all still end the recording.
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useContext, useEffect, useRef, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
+import { SheetSkin } from '../../mobile/sheetSkin'
 import { BAR_CANCEL, BAR_NAME, BAR_RECORDING, BAR_SAVING, BAR_STOP, barStarts, clipLength } from '../reportCopy'
 import { MAX_SECONDS } from './recordingKeeper'
 import css from './RecordingBar.module.css'
@@ -25,6 +26,7 @@ export const BAR_Z = 9000
 
 export default function RecordingBar({ keeper }) {
   const { phase, left, seconds } = useSyncExternalStore(keeper.subscribe, keeper.get, keeper.get)
+  const skin = useContext(SheetSkin)   // the theme of the panel it stands in for (ReportFrame.jsx)
   const barRef = useRef(null)
   const stopRef = useRef(null)
   useEffect(() => {
@@ -61,7 +63,7 @@ export default function RecordingBar({ keeper }) {
   return createPortal(
     <div ref={barRef} className={`uct-sig ${css.bar}`} role="group" aria-label={BAR_NAME} tabIndex={-1}
       data-recording-bar="" data-phase={stage} data-report-skip=""
-      data-sheet-keep-live={BAR_Z} style={{ zIndex: BAR_Z }} onKeyDown={onKeyDown}>
+      data-sheet-keep-live={BAR_Z} style={{ zIndex: BAR_Z }} onKeyDown={onKeyDown} {...skin}>
       <span className={css.dot} aria-hidden="true" />
       <span className={css.words} aria-hidden="true">{words}</span>
       {/* said once per change, never once a second: the countdown's three numbers, that it records, that it saves */}

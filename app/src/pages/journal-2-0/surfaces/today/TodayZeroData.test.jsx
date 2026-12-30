@@ -1,74 +1,64 @@
 /**
- * TodayZeroData — the fresh-account funnel front door.
- *
- * P0 First-Insight evolution: with the `firstInsight` flag ON (default), the
- * three onboarding paths render as prominent cards under a "find your edge"
- * headline, and the Import CSV path names the competitor presets explicitly.
- * With the flag OFF, the ORIGINAL guided checklist renders unchanged (the legacy
- * kill-switch path).
+ * Today for a member with no trades: three ways to bring them in, each with its button, and the short form of the same that can
+ * be closed.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { setFeatureFlag } from '../../featureFlags'
-import TodayZeroData from './TodayZeroData'
+import TodayZeroData, { TodayZeroCompact } from './TodayZeroData'
 
-function renderZero(props = {}) {
-  return render(
-    <MemoryRouter>
-      <TodayZeroData onImport={vi.fn()} onLogTrade={vi.fn()} {...props} />
-    </MemoryRouter>,
-  )
-}
+const draw = (el) => render(<MemoryRouter>{el}</MemoryRouter>)
+const CONNECTIONS = '/settings?section=connections'
 
-beforeEach(() => {
-  localStorage.clear() // reset the firstInsight flag override → default ON
-})
-
-describe('TodayZeroData — flag ON (First-Insight funnel)', () => {
-  it('renders the three prominent paths under the "find your edge" headline', () => {
-    renderZero()
-    expect(screen.getByTestId('today-zero-data')).toBeInTheDocument()
-    expect(screen.getByText(/find your edge/i)).toBeInTheDocument()
-    // the three paths, named
-    expect(screen.getByText(/connect your broker/i)).toBeInTheDocument()
-    expect(screen.getByText(/import a csv/i)).toBeInTheDocument()
-    expect(screen.getByText(/log your first trade/i)).toBeInTheDocument()
+describe('TodayZeroData', () => {
+  it('is three ways, one row each, in plain words', () => {
+    draw(<TodayZeroData onImport={vi.fn()} onLogTrade={vi.fn()} />)
+    const card = screen.getByRole('region', { name: 'Get started' })
+    expect(card).toBe(screen.getByTestId('today-zero-data'))
+    expect(within(card).getByRole('heading').textContent).toBe('Bring your trades in')
+    expect(within(card).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Connect your brokerEvery trade, position and balance comes in by itself.Connect broker',
+      'Import a fileA CSV from TradeZella, Tradervue, TraderSync or any broker.Import CSV',
+      'Log a trade yourselfOne is enough to start.Log a trade',
+    ])
+    expect(card.textContent).not.toMatch(/edge|minutes|—/)
   })
 
-  it('names the competitor CSV presets explicitly under Import CSV', () => {
-    renderZero()
-    // "Import from TradeZella, Tradervue, TraderSync, or any broker CSV"
-    const preset = screen.getByText(/TradeZella, Tradervue, TraderSync/i)
-    expect(preset).toBeInTheDocument()
-    expect(preset).toHaveTextContent(/any broker csv/i)
+  it('each button does what its row says', () => {
+    const onImport = vi.fn(), onLogTrade = vi.fn()
+    draw(<TodayZeroData onImport={onImport} onLogTrade={onLogTrade} />)
+    expect(screen.getByRole('link', { name: 'Connect broker' })).toHaveAttribute('href', CONNECTIONS)
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }))
+    expect([onImport.mock.calls.length, onLogTrade.mock.calls.length]).toEqual([1, 0])
+    fireEvent.click(screen.getByRole('button', { name: 'Log a trade' }))
+    expect([onImport.mock.calls.length, onLogTrade.mock.calls.length]).toEqual([1, 1])
   })
 
-  it('fires onImport / onLogTrade from the path buttons', async () => {
-    const onImport = vi.fn()
-    const onLogTrade = vi.fn()
-    renderZero({ onImport, onLogTrade })
-    screen.getByRole('button', { name: /import csv/i }).click()
-    screen.getByRole('button', { name: /log a trade/i }).click()
-    expect(onImport).toHaveBeenCalledTimes(1)
-    expect(onLogTrade).toHaveBeenCalledTimes(1)
+  it('is the same whether the first insight is switched on or off', () => {
+    const words = [true, false].map((on) => {
+      setFeatureFlag('firstInsight', on)
+      const { container, unmount } = draw(<TodayZeroData onImport={vi.fn()} onLogTrade={vi.fn()} />)
+      const html = container.innerHTML
+      unmount()
+      return html
+    })
+    localStorage.clear()
+    expect(words[0]).toBe(words[1])
   })
 })
 
-describe('TodayZeroData — flag OFF (legacy checklist)', () => {
-  beforeEach(() => {
-    setFeatureFlag('firstInsight', false)
-  })
-
-  it('renders the original guided checklist, not the path cards', () => {
-    renderZero()
-    expect(screen.getByTestId('today-zero-data')).toBeInTheDocument()
-    expect(screen.getByText(/set up your journal/i)).toBeInTheDocument()
-    // the First-Insight headline + card heads are absent
-    expect(screen.queryByText(/find your edge/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/connect your broker/i)).not.toBeInTheDocument()
-    // the legacy checklist still lists the competitor exports + a broker connect
-    expect(screen.getByText(/connect a broker/i)).toBeInTheDocument()
-    expect(screen.getByText(/TradeZella, Tradervue, TraderSync/i)).toBeInTheDocument()
+describe('TodayZeroCompact', () => {
+  it('has the same three ways and can be closed', () => {
+    const onImport = vi.fn(), onLogTrade = vi.fn(), onDismiss = vi.fn()
+    draw(<TodayZeroCompact onImport={onImport} onLogTrade={onLogTrade} onDismiss={onDismiss} />)
+    const card = screen.getByRole('region', { name: 'Get started' })
+    expect(within(card).getByRole('heading').textContent).toBe('Bring your trades in')
+    expect(within(card).getByRole('link', { name: 'Connect broker' })).toHaveAttribute('href', CONNECTIONS)
+    fireEvent.click(within(card).getByRole('button', { name: 'Import CSV' }))
+    fireEvent.click(within(card).getByRole('button', { name: 'Log a trade' }))
+    expect(onDismiss).not.toHaveBeenCalled()
+    fireEvent.click(within(card).getByRole('button', { name: 'Close getting started' }))
+    expect([onImport, onLogTrade, onDismiss].map((f) => f.mock.calls.length)).toEqual([1, 1, 1])
   })
 })

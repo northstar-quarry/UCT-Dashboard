@@ -69,6 +69,8 @@ remove.
 """
 from __future__ import annotations
 
+import math
+
 #: The absolute floor of the placeholder window, in price units. Below ~$100 the
 #: relative term is smaller than a hundredth of a cent, which is finer than any
 #: price this app stores.
@@ -78,6 +80,13 @@ PLACEHOLDER_STOP_ABS_TOL = 0.001
 #: instrument rather than pinning a $10,000 share to the same tolerance as a $1
 #: one.
 PLACEHOLDER_STOP_REL_TOL = 1e-5
+
+#: For the R of a FINISHED trade the window is never wider than this share of the
+#: price, which changes nothing from $5 up. A tenth of a cent is 8% of a share at
+#: 1.2 cents, and an ordinary stop on a coin at 8 cents. An alert asks the wider
+#: question: there a false "stop hit" is the worse mistake, here it is a member's
+#: own result that disappears (2026-12-28).
+NO_STOP_SHARE_OF_PRICE = 2e-4
 
 
 def is_placeholder_stop(stop, entry) -> bool:
@@ -114,3 +123,16 @@ def is_placeholder_stop(stop, entry) -> bool:
         return True
     return (abs(stop_v - entry_v)
             <= max(PLACEHOLDER_STOP_ABS_TOL, abs(entry_v) * PLACEHOLDER_STOP_REL_TOL))
+
+
+def had_no_stop(stop, entry) -> bool:
+    """True when a FINISHED trade was opened without a stop, so that it has no R.
+    The rule above, with a window that closes as the price gets small."""
+    if not is_placeholder_stop(stop, entry):
+        return False
+    try:
+        stop_v, entry_v = float(stop), float(entry)
+    except (TypeError, ValueError):
+        return True
+    usable = 0 < stop_v < math.inf and 0 < entry_v < math.inf      # NaN is not
+    return not (usable and abs(stop_v - entry_v) > entry_v * NO_STOP_SHARE_OF_PRICE)

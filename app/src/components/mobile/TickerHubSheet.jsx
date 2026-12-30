@@ -11,6 +11,7 @@ import { alertRefusal } from '../../lib/priceAlert'
 import { takeHubAlert } from '../../lib/hubLink'
 import useFilingWatch from '../../hooks/useFilingWatch'
 import useTickerTweets from '../../hooks/useTickerTweets'
+import { showXPosts } from '../../lib/xPosts'
 import CompassAssistButton from '../voice/CompassAssistButton'
 import UIcon from '../ui/UIcon'
 import haptics from './haptics'
@@ -190,7 +191,8 @@ function TickerHubBody({ sym, onClose }) {
     setAlertOpen(false)
   }
 
-  const topTweets = Array.isArray(tweets) ? tweets.slice(0, 2) : []
+  // inside the phone apps the block is not drawn and nothing is asked for (lib/xPosts.js)
+  const topTweets = showXPosts() && Array.isArray(tweets) ? tweets.slice(0, 2) : []
 
   return (
     // `labelledByTitle`: the dialog is NAMED by its visible ticker heading (axe
@@ -365,7 +367,7 @@ function TickerHubBody({ sym, onClose }) {
         <div className={styles.compassRow}>
           {/* ariaLabel = the visible words (WCAG 2.5.3 label in name); the
               default "Talk to Compass about chart of X" did not contain them. */}
-          <CompassAssistButton pageHint={`chart of ${sym}`} label={<><UIcon name="compass" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask Compass about {sym}</>} ariaLabel={`Ask Compass about ${sym}`} />
+          <CompassAssistButton className={styles.askCompass} pageHint={`chart of ${sym}`} label={<><UIcon name="compass" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask Compass about {sym}</>} ariaLabel={`Ask Compass about ${sym}`} />
         </div>
 
         {/* Why it's moving — recent tweets */}

@@ -4,7 +4,8 @@ import { createContext, useContext } from 'react'
 // "Match the chart" boxes. WidgetHost provides it for the widget it wraps; null off the
 // Charts workspace (no boxes there).
 //
-// Shape: { type, ownLook: boolean, setOwnLook(bool) }
+// Shape: { type, ownLook: boolean, setOwnLook(bool), alone } — `alone`: a window opened on one chart (FloatingListWindow),
+// which matches THAT chart whatever the board's own switch says.
 export const WidgetLookContext = createContext(null)
 
 export function useWidgetLook() {

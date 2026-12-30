@@ -368,6 +368,15 @@ describe('NotesTableView — wave 5 selection', () => {
     expect(onOpenNote).not.toHaveBeenCalled()
   })
 
+  it('while "Select" is on, a press on a row ticks it, as in the list and on the cards', () => {
+    const selection = selectionWith({ picking: true })
+    const { onOpenNote } = setup({ selection })
+    expect(screen.queryByRole('row', { name: 'Open AMD Watch' })).toBeNull()
+    fireEvent.click(screen.getByRole('row', { name: 'Select AMD Watch' }))
+    expect(selection.onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: 'n2' }), { shift: false })
+    expect(onOpenNote).not.toHaveBeenCalled()
+  })
+
   it('the header box selects all in view', () => {
     const selection = selectionWith()
     setup({ selection })

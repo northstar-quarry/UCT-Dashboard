@@ -51,14 +51,15 @@ describe('CaptureInboxTray', () => {
     const editor = makeEditor()
     const onPlaced = vi.fn()
     renderTray(editor, onPlaced)
-    const chip = await screen.findByText(/\[chart: AMD 5m\]/)
+    const chip = await screen.findByText('Chart: AMD 5m')
+    expect(chip.closest('[data-export-exclude]')).toHaveTextContent('Notebook inbox (1)')
     await userEvent.setup().click(chip)
     expect(editor._chain.insertWidgetEmbed).toHaveBeenCalledWith(
       'chart', { symbol: 'AMD', tf: '5' }, expect.objectContaining({ capturedAt: OLD_ISO }),
     )
     expect(onPlaced).toHaveBeenCalledWith('c1')
     // The chip hides locally, but NO DELETE reached the wire.
-    await waitFor(() => expect(screen.queryByText(/\[chart: AMD 5m\]/)).toBeNull())
+    await waitFor(() => expect(screen.queryByText(/chart: AMD 5m/i)).toBeNull())
     const deletes = global.fetch.mock.calls.filter(([, o]) => o?.method === 'DELETE')
     expect(deletes).toHaveLength(0)
   })
@@ -83,6 +84,6 @@ describe('CaptureInboxTray', () => {
   it('a stale capture chip names its age', async () => {
     mockInbox([{ id: 'c3', widgetId: 'chart', params: {}, searchText: '[chart: MSFT D]', capturedAt: OLD_ISO }])
     renderTray(makeEditor(), vi.fn())
-    await screen.findByText(/· 8d ago/)
+    expect((await screen.findByText('8d ago')).closest('button')).toHaveTextContent(/^Chart: MSFT D\s*8d ago$/)
   })
 })

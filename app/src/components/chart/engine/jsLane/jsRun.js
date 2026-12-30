@@ -191,7 +191,8 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
       } catch { return null } finally { reading = false }
     }
     step(PRELUDE, 'uct-prelude.js')
-    step(source, 'indicator.js')
+    // (2026-12-29) each helper call's place marked, where the program hands one a value (`prelude.js` __sited; lines kept)
+    step(step(`__sited(${JSON.stringify(source)})`, 'uct-sites.js'), 'indicator.js')
     const payload = {
       // ⛔⛔ (2026-12-22) `ms` is a time ALREADY read (`packBars`, the worker's rows): it is never read a second time. ⚰️ It was,
       // and a date of 1970 to March 1973, small as milliseconds, was taken for seconds: those bars said the year 3399 on

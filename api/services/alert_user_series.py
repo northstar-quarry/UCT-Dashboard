@@ -595,12 +595,31 @@ _SYMBOL_CACHE: "dict" = {}
 _SYMBOL_LOCK = threading.Lock()
 
 
+#: (2026-12-29) where a run over PAST sessions gets another symbol's bars (`symbol_supply`); None: the store's newest
+_SYMBOL_SUPPLY: contextvars.ContextVar = contextvars.ContextVar("alert_symbol_supply", default=None)
+
+
+@contextlib.contextmanager
+def symbol_supply(bars_of: Callable[[str], list]):
+    """Every ``_symbol_bars`` asked inside is ``bars_of(store ticker)``: a backtest's own window of the benchmark, keyed
+    as the store keys it, never the store's newest bars (which on a past window line up with nothing). This thread's
+    calls only, and never through the cache an alert reads."""
+    held = _SYMBOL_SUPPLY.set(bars_of)
+    try:
+        yield
+    finally:
+        _SYMBOL_SUPPLY.reset(held)
+
+
 def _symbol_bars(ticker: str, tf: str, want: int) -> list:
     """Another symbol's latest ``want`` bars at ``tf`` -- THE SCAN'S OWN LOCAL LOADER
     (``local_bars.read_bars``, which ``scan_evaluator._read_bars`` also reads:
     ``bars_sqlite``, no network), so ``t`` is the
     same store key the alert's own bars carry and ``sym``'s exact-``t`` alignment
     holds. A bar the benchmark lacks is NaN there (UNKNOWN), never forward-filled."""
+    supplied = _SYMBOL_SUPPLY.get()
+    if supplied is not None:
+        return list(supplied(store_ticker(ticker)) or [])
     import time as _time
     key = (ticker, str(tf), int(want))
     now = _time.monotonic()

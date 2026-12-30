@@ -73,16 +73,14 @@ describe('CompareSymbolSearch', () => {
     expect(offenders).toEqual([])
   })
 
-  test('NON-VACUITY: the seven known compare doors all render the wrapper', () => {
+  test('NON-VACUITY: the known compare doors all render the wrapper', () => {
     const users = FILES.filter(([, src]) => /import CompareSymbolSearch(,\s*\{[^}]*\})? from '[^']*CompareSymbolSearch(Lazy)?'/.test(src)
       && /<CompareSymbolSearch\b/.test(src)).map(([rel]) => rel).sort()
     expect(users).toEqual([
       'components/TickerActions.jsx',
       'components/TickerPopup.jsx',
       'components/mobile/TickerHubSheet.jsx',
-      'pages/journal-2-0/components/TradeDrawer.jsx',
-      'pages/journal-2-0/components/position/PositionDetailPage.jsx',
-      'pages/journal-2-0/components/trade/TradeDetailPage.jsx',
+      'pages/journal-2-0/components/ResearchMenu.jsx',      // the Journal's one: a trade's, a position's, an option trade's
       'pages/research/ResearchHeader.jsx',
     ])
     // and the scan actually saw SymbolSearch tags (the wrapper's own, at least)

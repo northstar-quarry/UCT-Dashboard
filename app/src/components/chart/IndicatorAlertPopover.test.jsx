@@ -427,9 +427,9 @@ describe('a setting is named as the settings panel names it', () => {
     expect(screen.getByText('Length')).toBeTruthy()
     expect(screen.queryByText('length')).toBeNull()
     expect(screen.queryByLabelText('length input')).toBeNull()
-    // a setting the catalog serves no name for says its key, as before
+    // a setting the catalog serves no name for says its key, written as a word (alertFormWords.inputWord)
     expect(screen.getByLabelText('bare input').value).toBe('2')
-    expect(screen.getByText('bare')).toBeTruthy()
+    expect(screen.getByText('Bare')).toBeTruthy()
 
     fireEvent.change(length, { target: { value: '50' } })
     fireEvent.change(screen.getByLabelText('Threshold'), { target: { value: '100' } })
@@ -951,16 +951,32 @@ const alertRow = (over = {}) => ({
 const SWEEP_DETAIL =
   'ZoneInfoNotFoundError: No time zone found with key America/New_York'
 
+/** A sentence the sweep writes in plain words (`indicator_alert_service._diagnose_user`): shown as it is, to everyone.
+ *  SWEEP_DETAIL above is engine text (an exception by its class name): since the 2026-12-27 UX audit a member reads
+ *  one fixed line in its place and only an admin reads it (./alertState.jsx, its own tests in alertState.test.jsx). */
+const PLAIN_DETAIL =
+  'no bars are stored for this symbol and timeframe yet, so nothing can be computed'
+
 describe('Phase C Task 11 — a mute alert says what is wrong with it', () => {
   it('⭐ `state=needs_attention` renders the server\'s own `state_detail` on the row', () => {
     mockCatalog(RSI_ONLY)
-    H.alerts = [alertRow({ id: 11, state: 'needs_attention', state_detail: SWEEP_DETAIL })]
+    H.alerts = [alertRow({ id: 11, state: 'needs_attention', state_detail: PLAIN_DETAIL })]
     render(<IndicatorAlertPopover sym="AAPL" onClose={() => {}} />)
     const line = screen.getByTestId('alert-state-detail')
     // ⛔ EQUALITY. The sweep's sentence names the cause; a client-side summary
     // of it ("this alert is broken") would be a second, rotting description of
     // a diagnosis the server already wrote for this exact row.
-    expect(line.textContent).toBe(SWEEP_DETAIL)
+    expect(line.textContent).toBe(PLAIN_DETAIL)
+    expect(line.getAttribute('data-state')).toBe('needs_attention')
+  })
+
+  it('a member never reads the sweep\'s ENGINE text on the row (UX audit 2026-12-27, finding 2)', () => {
+    mockCatalog(RSI_ONLY)
+    H.alerts = [alertRow({ id: 16, state: 'needs_attention', state_detail: SWEEP_DETAIL })]
+    render(<IndicatorAlertPopover sym="AAPL" onClose={() => {}} />)
+    const line = screen.getByTestId('alert-state-detail')
+    expect(line.textContent).toMatch(/not firing/i)
+    expect(document.body.textContent).not.toContain('ZoneInfoNotFoundError')
     expect(line.getAttribute('data-state')).toBe('needs_attention')
   })
 

@@ -19,6 +19,7 @@ vi.mock('../../../hooks/useJournalRules', () => ({
 }))
 
 import PreEntryChecklistBlock from './PreEntryChecklistBlock'
+import { CARD_MENU, CardHost, choose, pressRow } from '../../../lib/testing/card.testkit'
 
 const base = { setup: 'VCP', includeRules: 'yes', requireAll: 'no', checked: [] }
 
@@ -47,10 +48,10 @@ describe('PreEntryChecklistBlock', () => {
     render(<PreEntryChecklistBlock params={{ ...base, requireAll: 'yes', checked: ['s1'] }} setParams={vi.fn()} editable />)
     expect(screen.getByRole('status').textContent).toBe('1 checklist item not ticked.')
   })
-  it('no setup picked: a named select of the member setups (R-T7-2: the pick never touches the ticks)', () => {
+  it('no setup picked: a named choice of the member setups (R-T7-2: the pick never touches the ticks)', () => {
     const setParams = vi.fn(() => true)
     render(<PreEntryChecklistBlock params={{ ...base, setup: '' }} setParams={setParams} editable />)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Setup for this trade' }), { target: { value: 'VCP' } })
+    choose('Setup for this trade', 'VCP')
     expect(setParams).toHaveBeenCalledWith({ setup: 'VCP' })
   })
   it('no setups yet: says what to do, never an empty box', () => {
@@ -61,15 +62,15 @@ describe('PreEntryChecklistBlock', () => {
   it('a reader sees the ticks, disabled', () => {
     render(<PreEntryChecklistBlock params={{ ...base, checked: ['s1'] }} setParams={vi.fn()} editable={false} />)
     const box = screen.getByRole('checkbox', { name: 'Volume dry-up' })
-    expect(box.checked).toBe(true)
+    expect(box).toHaveAttribute('aria-checked', 'true')
     expect(box.disabled).toBe(true)
   })
   // R-T7-2 (carried to P2b Task 8, N17): the pointer lands in the SAME commit as the control it names,
-  // the My rules block's "Before entry" switch.
-  it('includeRules yes with no before-entry rules says so, and points at the My rules block\'s switch', () => {
+  // the My rules block's "Check before entry" tick.
+  it('includeRules yes with no before-entry rules says so, and points at the My rules block\'s tick', () => {
     RULES = [{ id: 'r1', label: 'x', beforeEntry: false }]
     render(<PreEntryChecklistBlock params={base} setParams={vi.fn()} editable />)
-    expect(screen.getByText('No rules are marked "before entry" yet, so none are listed here. Turn on "Before entry" for a rule in a My rules block.')).toBeTruthy()
+    expect(screen.getByText('No rules are marked "before entry" yet, so none are listed here. Tick "Check before entry" for a rule in a My rules block.')).toBeTruthy()
   })
   it('keyboard: Space on a focused checkbox ticks it through setParams', () => {
     const setParams = vi.fn(() => true)
@@ -127,7 +128,7 @@ describe('PreEntryChecklistBlock', () => {
     }
     // and with no setup picked, the legacy row's setups are never offered as the member's own
     render(<PreEntryChecklistBlock params={{ ...base, setup: '' }} setParams={setParams} editable />)
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByText(/You have no setups yet/)).toBeNull()
     expect(screen.getByText(ALL_ACCOUNTS_LINE)).toBeTruthy()
     expect(setParams).not.toHaveBeenCalled()
@@ -159,7 +160,7 @@ describe('PreEntryChecklistBlock', () => {
     RULES = [{ id: 'r1', label: 'No trades in the first 5 minutes', beforeEntry: true }]
     const setParams = vi.fn(() => true)
     render(<PreEntryChecklistBlock params={{ ...base, checked: ['s1'] }} setParams={setParams} editable />)
-    const names = screen.getAllByRole('checkbox').map((b) => b.closest('label').textContent)
+    const names = screen.getAllByRole('checkbox').map((b) => b.textContent)
     expect(names).toEqual(['Volume dry-up', 'Tight closes', 'No trades in the first 5 minutes'])
     fireEvent.click(screen.getByRole('checkbox', { name: 'No trades in the first 5 minutes' }))
     expect(setParams).toHaveBeenCalledWith({ checked: ['s1', 'rule:r1'] })
@@ -182,9 +183,10 @@ describe('PreEntryChecklistBlock', () => {
   })
   it('a stale ticked id (a removed rule) never ticks a box or counts', () => {
     render(<PreEntryChecklistBlock params={{ ...base, requireAll: 'yes', checked: ['s1', 'rule:gone'] }} setParams={vi.fn()} editable />)
-    expect(screen.getByText('1 of 2 ticked')).toBeTruthy()
+    // One line says how it stands: what is still missing, or the count, never both.
+    expect(screen.queryByText(/ticked$/)).toBeNull()
     expect(screen.getByRole('status').textContent).toBe('1 checklist item not ticked.')
-    expect(screen.getAllByRole('checkbox').filter((b) => b.checked)).toHaveLength(1)
+    expect(screen.getAllByRole('checkbox').filter((b) => b.getAttribute('aria-checked') === 'true')).toHaveLength(1)
   })
   it('every item ticked with requireAll yes: no warning line at all', () => {
     render(<PreEntryChecklistBlock params={{ ...base, requireAll: 'yes', checked: ['s1', 's2'] }} setParams={vi.fn()} editable />)
@@ -194,7 +196,7 @@ describe('PreEntryChecklistBlock', () => {
   it('a picked setup with no checklist says so by name, and names the settings section exactly (M-2)', () => {
     SETTINGS = { setups: ['Flag'], setupRules: {} }
     render(<PreEntryChecklistBlock params={{ ...base, setup: 'Flag', includeRules: 'no' }} setParams={vi.fn()} editable />)
-    expect(screen.getByText('No checklist for Flag yet. Add its rules in Journal settings, under Trade setups.')).toBeTruthy()
+    expect(screen.getByText('No checklist for Flag yet. Add its rules in Account settings, under Setups and tags.')).toBeTruthy()
     expect(screen.queryByText(/ticked$/)).toBeNull()
   })
   it('M-2: a setup the member has since deleted or renamed says it is gone, never "add its rules"', () => {
@@ -208,20 +210,20 @@ describe('PreEntryChecklistBlock', () => {
     render(<PreEntryChecklistBlock params={{ ...base, setup: 'VCP', includeRules: 'no' }} setParams={vi.fn()} editable={false} />)
     expect(screen.getByText('VCP is no longer one of your setups.')).toBeTruthy()
   })
-  it('Change setup writes { setup: "" } only and never touches the ticks; a reader has no such button', () => {
+  it('Change setup, in the card\'s "…", writes { setup: "" } only and never touches the ticks; a reader has no such row', () => {
     const setParams = vi.fn(() => true)
-    const { unmount } = render(<PreEntryChecklistBlock params={{ ...base, checked: ['s1'] }} setParams={setParams} editable />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change setup' }))
+    const { unmount } = render(<PreEntryChecklistBlock params={{ ...base, checked: ['s1'] }} setParams={setParams} editable />, { wrapper: CardHost })
+    pressRow('Change setup')
     expect(setParams).toHaveBeenCalledTimes(1)
     expect(setParams).toHaveBeenCalledWith({ setup: '' })
     unmount()
-    render(<PreEntryChecklistBlock params={{ ...base, checked: ['s1'] }} setParams={vi.fn()} editable={false} />)
-    expect(screen.queryByRole('button', { name: 'Change setup' })).toBeNull()
+    render(<PreEntryChecklistBlock params={{ ...base, checked: ['s1'] }} setParams={vi.fn()} editable={false} />, { wrapper: CardHost })
+    expect(screen.queryByRole('button', { name: CARD_MENU })).toBeNull()                  // nothing to do: no "…" at all
   })
   it('a reader with no setup picked reads a sentence, not a disabled picker', () => {
     render(<PreEntryChecklistBlock params={{ ...base, setup: '' }} setParams={vi.fn()} editable={false} />)
     expect(screen.getByText('No setup picked for this trade.')).toBeTruthy()
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
   })
   it('the checklist is a named group: "Pre-entry checklist for VCP"', () => {
     render(<PreEntryChecklistBlock params={base} setParams={vi.fn()} editable />)
@@ -254,7 +256,7 @@ describe('I-2: ticks the block cannot resolve right now are kept, never erased',
   it('an unresolvable id is never shown or counted while it is kept', () => {
     RULES_EXTRA = { error: new Error('500') }
     render(<PreEntryChecklistBlock params={{ ...start, requireAll: 'yes' }} setParams={vi.fn()} editable />)
-    expect(screen.getByText('1 of 2 ticked')).toBeTruthy()
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2)
     expect(screen.getByRole('status').textContent).toBe('1 checklist item not ticked.')
   })
   it('includeRules no then yes: a setup tick made while rules were off keeps the rule tick, which shows again', () => {
@@ -263,7 +265,7 @@ describe('I-2: ticks the block cannot resolve right now are kept, never erased',
     expect([...written].sort()).toEqual(['rule:r1', 's1', 's2'])
     cleanup()
     render(<PreEntryChecklistBlock params={{ ...base, includeRules: 'yes', checked: written }} setParams={vi.fn()} editable />)
-    expect(screen.getByRole('checkbox', { name: 'Rule one' }).checked).toBe(true)
+    expect(screen.getByRole('checkbox', { name: 'Rule one' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByText('3 of 3 ticked')).toBeTruthy()
   })
   it('an account switch (other setup ids) keeps the first account\'s ticks, and switching back shows them', () => {
@@ -275,8 +277,8 @@ describe('I-2: ticks the block cannot resolve right now are kept, never erased',
     SETTINGS = SETUPS_FIXTURE
     RULES = [{ id: 'r1', label: 'Rule one', beforeEntry: true }]
     render(<PreEntryChecklistBlock params={{ ...base, checked: written }} setParams={vi.fn()} editable />)
-    expect(screen.getByRole('checkbox', { name: 'Volume dry-up' }).checked).toBe(true)
-    expect(screen.getByRole('checkbox', { name: 'Rule one' }).checked).toBe(true)
+    expect(screen.getByRole('checkbox', { name: 'Volume dry-up' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('checkbox', { name: 'Rule one' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByText('2 of 3 ticked')).toBeTruthy()
   })
 })
@@ -295,23 +297,23 @@ describe('concern 4: each setup keeps its own ticks', () => {
     RULES = [{ id: 'r1', label: 'Rule one', beforeEntry: true }]
     let params = { ...base, checked: ['s1', 'rule:r1'] }
     const setParams = vi.fn((patch) => { params = { ...params, ...patch }; return true })
-    const { rerender } = render(<PreEntryChecklistBlock params={params} setParams={setParams} editable />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change setup' }))
+    const { rerender } = render(<PreEntryChecklistBlock params={params} setParams={setParams} editable />, { wrapper: CardHost })
+    pressRow('Change setup')
     rerender(<PreEntryChecklistBlock params={params} setParams={setParams} editable />)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Setup for this trade' }), { target: { value: 'Flag' } })
+    choose('Setup for this trade', 'Flag')
     rerender(<PreEntryChecklistBlock params={params} setParams={setParams} editable />)
     expect(params.checked).toEqual(['s1', 'rule:r1'])                      // neither write touched the ticks
-    expect(screen.getByRole('checkbox', { name: 'Rule one' }).checked).toBe(true)
+    expect(screen.getByRole('checkbox', { name: 'Rule one' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByText('1 of 2 ticked')).toBeTruthy()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Pole first' }))
     rerender(<PreEntryChecklistBlock params={params} setParams={setParams} editable />)
     expect([...params.checked].sort()).toEqual(['f1', 'rule:r1', 's1'])
-    fireEvent.click(screen.getByRole('button', { name: 'Change setup' }))
+    pressRow('Change setup')
     rerender(<PreEntryChecklistBlock params={params} setParams={setParams} editable />)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Setup for this trade' }), { target: { value: 'VCP' } })
+    choose('Setup for this trade', 'VCP')
     rerender(<PreEntryChecklistBlock params={params} setParams={setParams} editable />)
-    expect(screen.getByRole('checkbox', { name: 'Volume dry-up' }).checked).toBe(true)
-    expect(screen.getByRole('checkbox', { name: 'Tight closes' }).checked).toBe(false)
+    expect(screen.getByRole('checkbox', { name: 'Volume dry-up' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('checkbox', { name: 'Tight closes' })).toHaveAttribute('aria-checked', 'false')
     expect(screen.getByText('2 of 3 ticked')).toBeTruthy()
   })
 })

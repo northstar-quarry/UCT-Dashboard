@@ -1,5 +1,5 @@
 /**
- * Month grid — 7 cols × 5/6 rows. Sunday-start.
+ * Month grid — 7 cols × 4 to 6 rows. Sunday-start.
  */
 
 import { useMemo, useRef } from 'react'
@@ -8,7 +8,7 @@ import DayCell from './DayCell'
 import useNarrowDays from './useNarrowDays'
 import styles from './MonthView.module.css'
 
-export default function MonthView({ year, month, days = [], mode = 'pct', basis = 'closed' }) {
+export default function MonthView({ year, month, days = [], mode = 'pct', basis = 'closed', noted = null }) {
   const grid = useMemo(() => buildMonthGrid(year, month), [year, month])
   const summaryByDate = useMemo(() => {
     const map = {}
@@ -17,13 +17,13 @@ export default function MonthView({ year, month, days = [], mode = 'pct', basis 
   }, [days])
   const today = todayET()
   const gridRef = useRef(null)
-  const narrow = useNarrowDays(gridRef, 2)   // Sunday first: a Tuesday
-  // The market is shut at the weekend: on a board those two columns are narrow, unless something was traded in one.
+  // The market is shut at the weekend: those two columns are narrow, unless something was traded in one.
   const wide = days.some((d) => d.tradeCount > 0 && isWeekend(d.date))
+  const narrow = useNarrowDays(gridRef, 2, wide)   // Sunday first: a Tuesday
 
   return (
     <div className={styles.wrap} data-weekends={wide ? 'wide' : undefined}>
-      <div className={styles.dowRow}>
+      <div className={styles.dowRow} aria-hidden="true">
         {dowLabels().map((d) => (
           <div key={d} className={styles.dowLabel}>{d.charAt(0) + d.slice(1).toLowerCase()}</div>
         ))}
@@ -38,6 +38,7 @@ export default function MonthView({ year, month, days = [], mode = 'pct', basis 
             basis={basis}
             narrow={narrow}
             isToday={cell?.date === today}
+            noted={!!cell && !!noted?.has(cell.date)}
           />
         ))}
       </div>

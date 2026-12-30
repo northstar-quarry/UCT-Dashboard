@@ -19,8 +19,12 @@
     height: var(--m-tabbar-h);
     padding: 0 max(4px, env(safe-area-inset-left, 0px)) env(safe-area-inset-bottom, 0px) max(4px, env(safe-area-inset-right, 0px));
     box-sizing: border-box;
-    /* In flow, nothing scrolls under it, so it is an opaque graphite plate (no backdrop blur to pay for). */
-    background: var(--signature-panel, var(--bg-surface));
+    /* In flow, nothing scrolls under it, so it is an opaque plate (no backdrop blur to pay for): the theme's own surface and
+       inks, like the bar at the top of the page (MobileNav.module.css). A graphite one with fixed inks stood under every tinted
+       dark theme, and in a light one the tab you are on was that theme's dark gold on near-black (2.9:1). */
+    --m-ink: var(--text-bright);
+    --m-ink-2: var(--text-muted);
+    background: var(--bg-surface);
     border-top: 0.5px solid color-mix(in srgb, var(--text-bright) 12%, transparent);
   }
   /* The full-screen chart owns the viewport (owner decision): no bar, and the token is 0 there too. */

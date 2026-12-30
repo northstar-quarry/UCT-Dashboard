@@ -1,14 +1,14 @@
 // What a click on a row hands the board's chart, and that a row keeps its own click where no chart follows.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BoardChartContext, LINE, createPickStore, pickOfPosition, pickOfTrade, positionLines, useBoardPick, useBoardPickedId } from './boardChart'
+import { BoardChartContext, createPickStore, inked, pickOfPosition, pickOfTrade, positionLines, useBoardPick, useBoardPickedId } from './boardChart'
 
 afterEach(cleanup)
 const POS = { id: 7, symbol: 'nvda', entryPrice: 172.9, stopPrice: 164.25, shares: 60, entryDate: '2026-12-13' }
 
 describe('what a row hands the chart', () => {
   it('a position is its symbol, where it was bought and its stop', () => {
-    expect(pickOfPosition(POS)).toEqual({ sym: 'nvda', id: '7', day: '2026-12-13', lines: [{ price: 172.9, color: LINE.entry, title: 'Entry' }, { price: 164.25, color: LINE.stop, title: 'Stop' }] })
+    expect(pickOfPosition(POS)).toEqual({ sym: 'nvda', id: '7', day: '2026-12-13', lines: [{ price: 172.9, role: 'entry', title: 'Entry' }, { price: 164.25, role: 'stop', title: 'Stop' }] })
   })
   it('a stop that is only the broker\'s placeholder is never drawn as one', () => {
     expect(positionLines({ ...POS, stopPrice: 0 }).map(l => l.title)).toEqual(['Entry'])
@@ -16,8 +16,15 @@ describe('what a row hands the chart', () => {
     expect(positionLines(null)).toEqual([])
   })
   it('a closed trade is in and out; an option is its underlying with no lines of its own', () => {
-    expect(pickOfTrade({ id: 3, symbol: 'AMD', entryPrice: 100, exitPrice: 111, entryDate: '2026-12-01T14:30:00Z' })).toEqual({ sym: 'AMD', id: '3', day: '2026-12-01', lines: [{ price: 100, color: LINE.entry, title: 'In' }, { price: 111, color: LINE.exit, title: 'Out' }] })
+    expect(pickOfTrade({ id: 3, symbol: 'AMD', entryPrice: 100, exitPrice: 111, entryDate: '2026-12-01T14:30:00Z' })).toEqual({ sym: 'AMD', id: '3', day: '2026-12-01', lines: [{ price: 100, role: 'entry', title: 'In' }, { price: 111, role: 'exit', title: 'Out' }] })
     expect(pickOfPosition({ id: 'o1', isOption: true, underlying: 'TSLA', symbol: 'TSLA 300C', entryPrice: 4 })).toMatchObject({ sym: 'TSLA', lines: [] })
+  })
+})
+
+describe('the chart colours the lines it is handed', () => {
+  it('each by what it is, and hands the chart nothing else', () => {
+    expect(inked(positionLines(POS), { entry: '#111111', stop: '#222222' })).toEqual([{ price: 172.9, color: '#111111', title: 'Entry' }, { price: 164.25, color: '#222222', title: 'Stop' }])
+    expect(inked(null, {})).toEqual([])
   })
 })
 

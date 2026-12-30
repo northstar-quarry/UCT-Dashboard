@@ -81,6 +81,28 @@ describe('DayCell tilt glyph', () => {
   })
 })
 
+describe('DayCell marks', () => {
+  const marks = () => screen.queryAllByRole('img').map((m) => m.getAttribute('aria-label'))
+  it('a day with a note and no trade has its note mark, and says so', () => {
+    renderCell({ noted: true })
+    expect(marks()).toEqual(['Has a note'])
+    expect(screen.getByRole('button').getAttribute('aria-label')).toBe('Tuesday, June 9, no trades, Has a note')
+  })
+  it('shows two at most, the most urgent first, and says all of them', () => {
+    renderCell({ summary: { pnlDollar: -150, pnlPercent: -0.01, rSum: -2, tradeCount: 3, tilt: true, hasNotes: true, expiringCount: 2 }, mode: 'pct' })
+    expect(marks()).toEqual(['Tilt day: quick losses or a revenge trade', 'Has a note'])
+    expect(screen.getByRole('button').getAttribute('aria-label')).toBe('Tuesday, June 9, P&L -$150.00, 3 trades, Tilt day: quick losses or a revenge trade, Has a note, 2 option trades expire')
+  })
+})
+
+describe('DayCell: the second figure is the one the day is coloured by', () => {
+  const day = { pnlDollar: 500, pnlPercent: 0.03, rSum: 1.2, tradeCount: 1 }
+  it.each([['pct', '+3.00%'], ['r', '+1.2R'], ['dollar', '']])('%s', (mode, figure) => {
+    const { container } = renderCell({ summary: day, mode, basis: 'closed' })
+    expect(container.querySelector('[class*=_small_]').textContent).toBe(`1 trade${figure}`)
+  })
+})
+
 describe('DayCell opens the day page', () => {
   it('and says where it was opened from, so the day page can go back to a board', async () => {
     const { Routes, Route, useLocation } = await import('react-router-dom')
@@ -102,18 +124,20 @@ describe('DayCell opens the day page', () => {
   })
 })
 
-describe('DayCell on a phone', () => {
-  const real = window.matchMedia
-  afterEach(() => { window.matchMedia = real })
-  const at = (phone) => { window.matchMedia = q => ({ matches: phone && /max-width:\s*640px/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) }
+describe('DayCell without much room', () => {
   const day = { pnlDollar: -1536.3, pnlPercent: -0.0154, rSum: -1, tradeCount: 2 }
   it('writes a figure its narrow day has room for, and the whole one with room', () => {
-    at(true)
-    const { unmount } = renderCell({ summary: day, mode: 'pct', basis: 'closed' })
+    const { unmount } = renderCell({ summary: day, mode: 'pct', basis: 'closed', narrow: 'tight' })
     expect(screen.getByText('\u2212$1.5K')).toBeInTheDocument()
     unmount()
-    at(false)
     renderCell({ summary: day, mode: 'pct', basis: 'closed' })
     expect(screen.getByText(/1,536\.30/)).toBeInTheDocument()
+  })
+  it('five digits go without their decimal, six and more as anywhere else', () => {
+    const words = [9949, 10449, -55555, 99400, 123456].map((pnlDollar) => {
+      const { container, unmount } = renderCell({ summary: { ...day, pnlDollar }, mode: 'pct', basis: 'closed', narrow: 'tight' })
+      const said = container.querySelector('[class*=_pnl_]').textContent; unmount(); return said
+    })
+    expect(words).toEqual(['+$9.9K', '+$10K', '\u2212$56K', '+$99K', '+$123K'])
   })
 })

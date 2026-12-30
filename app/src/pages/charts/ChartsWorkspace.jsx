@@ -1946,6 +1946,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const [periodSortMode, setPeriodSortMode] = useState(false)
   const [periodSortSel, setPeriodSortSel] = useState(null)     // { sym, start, end, pct } | null
   const [periodSortPanel, setPeriodSortPanel] = useState(null) // { start, end, group } | null
+  const [periodSortChart, setPeriodSortChart] = useState(null) // the chart the period was picked on (chartLink.js)
   // Tools → Compare Symbols: the floating panel that overlays other tickers' % on
   // the active chart (auto-opens a chart widget if none exists).
   const [compareOpen, setCompareOpen] = useState(false)
@@ -1980,8 +1981,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // gold start-date candle) — linked charts mark the sort's start date.
   const [startMarker, setStartMarker] = useState(null)
   const [startMarkerStyle, setStartMarkerStyle] = useState('line')
-  const handlePeriodSelected = useCallback((sym, start, end, pct) => {
+  const handlePeriodSelected = useCallback((sym, start, end, pct, chartId = null) => {
     setPeriodSortMode(false)
+    setPeriodSortChart(chartId)
     setPeriodSortSel({ sym, start, end, pct })
   }, [])
   const handlePeriodCancel = useCallback(() => setPeriodSortMode(false), [])
@@ -2950,7 +2952,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // Custom-Period Sort → dock the floating results as a real grid widget (carrying the
   // highlighted range), or fold it into an existing widget as a Period-Sort tab.
   // Returns the new widget's id (UCT Agent's periodSort.dock reads it back and its Undo removes exactly it).
-  const handleDockPeriodSort = useCallback((start, end, group = null) => {
+  const handleDockPeriodSort = useCallback((start, end, group = null, linkColor = null, look = null) => {
     setPeriodSortPanel(null)
     const id = `w-periodsort-${Date.now()}`
     setLayout(prev => {
@@ -2971,12 +2973,12 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           || splitToFit(prev.widgets, defaults, tallestOf(prev.widgets))
         if (split) { widgets = split.widgets; place = split.place }
       }
-      const color = pickWidgetColor(widgets, groupSymsStore.get(), extraGroupsOnRef.current)
+      const color = linkColor || pickWidgetColor(widgets, groupSymsStore.get(), extraGroupsOnRef.current)
       const newWidget = {
         id,
         type: 'periodsort', color,
         x: place.x, y: place.y, w: place.w, h: place.h,
-        opts: { start, end, group: group || null },
+        opts: { start, end, group: group || null, ...look },
       }
       const next = { ...prev, widgets: clampWidgetsToRows([...widgets, newWidget]) }
       scheduleSave(next)
@@ -2984,12 +2986,12 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     })
     return id
   }, [scheduleSave, groupSymsStore])
-  const handlePeriodSortToTab = useCallback((widgetId, start, end, group = null) => {
+  const handlePeriodSortToTab = useCallback((widgetId, start, end, group = null, look = null) => {
     setPeriodSortPanel(null)
     setLayout(prev => {
       const target = prev.widgets.find(w => w.id === widgetId)
       if (!target) return prev
-      const nextWidget = addWidgetTab(target, { type: 'periodsort', color: 'N', opts: { start, end, group: group || null } })
+      const nextWidget = addWidgetTab(target, { type: 'periodsort', color: 'N', opts: { start, end, group: group || null, ...look } })
       const next = { ...prev, widgets: prev.widgets.map(w => w.id === widgetId ? { ...nextWidget, x: w.x, y: w.y, w: w.w, h: w.h } : w) }
       scheduleSave(next)
       return next
@@ -5147,7 +5149,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         if (!r) return null
         return { panel: r.panel ? { ...r.panel } : null, cutoff: r.cutoff ?? null, marker: r.marker ?? null, markerStyle: r.markerStyle || 'line' }
       },
-      run: (a) => { const r = agentPeriodSortRef.current; if (!r) return false; r.run(a.start, a.end, !!a.replay, a.group || null, null, a.markStart || 'off'); return true },
+      run: (a) => { const r = agentPeriodSortRef.current; if (!r) return false; setPeriodSortChart(activeChartRef.current); r.run(a.start, a.end, !!a.replay, a.group || null, null, a.markStart || 'off'); return true },
       restore: (was) => { const r = agentPeriodSortRef.current; if (!r) return false; r.restore(was); return true },
       // the panel's own Dock, on the panel that is open now; the new widget's id (null when no panel is open)
       dock: () => { const r = agentPeriodSortRef.current; const p = r?.panel; return p ? r.dock(p.start, p.end, p.group) : null },
@@ -6155,9 +6157,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
             end={periodSortPanel.end}
             group={periodSortPanel.group}
             onClose={() => setPeriodSortPanel(null)}
-            onDock={() => handleDockPeriodSort(periodSortPanel.start, periodSortPanel.end, periodSortPanel.group)}
+            chartId={periodSortChart}
+            onDock={(color, look) => handleDockPeriodSort(periodSortPanel.start, periodSortPanel.end, periodSortPanel.group, color, look)}
             tabTargets={visibleWidgets.map(w => ({ id: w.id, label: WIDGET_LABELS[w.type] || w.type }))}
-            onAddAsTab={(widgetId) => handlePeriodSortToTab(widgetId, periodSortPanel.start, periodSortPanel.end, periodSortPanel.group)}
+            onAddAsTab={(widgetId, look) => handlePeriodSortToTab(widgetId, periodSortPanel.start, periodSortPanel.end, periodSortPanel.group, look)}
           />
         )}
         {/* In-canvas floating widgets — popped off the grid to sit on top of another

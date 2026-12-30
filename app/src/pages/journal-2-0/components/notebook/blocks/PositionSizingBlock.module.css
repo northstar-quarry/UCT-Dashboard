@@ -1,14 +1,20 @@
-.fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.field { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-.input { width: 7.5em; min-height: 32px; }
-.select { min-height: 32px; }
-.result { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 2px; font-size: 13px; }
-.notice { display: grid; gap: 4px; }
-.tap { min-height: 32px; justify-self: start; }
-@media (max-width: 1024px) {
-  .input, .select, .tap { min-height: var(--tap-min); }
+/* The house sizing block (P2a, Task 11): the fields and the lines are Blocks.module.css'; here, the answer: how many
+   shares, then its figures on one line, then what set the size. */
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  margin: 2px 0 0;
+  padding: 0;
+  font-size: var(--text-md);
+  font-variant-numeric: lining-nums tabular-nums;
+  list-style: none;
 }
-@media (max-width: 640px) {
-  .fields { flex-direction: column; align-items: stretch; }
-  .field { justify-content: space-between; }
+.result > li:first-child {
+  flex-basis: 100%;
+  color: var(--set-bright);
+  font-size: var(--text-lg);
+  font-weight: 600;
 }
+.result > li:not(:first-child, .why) + li:not(.why)::before { content: '\00b7'; margin: 0 4px; color: var(--set-faint); }
+.why { flex-basis: 100%; color: var(--set-dim); font-size: var(--text-base); }

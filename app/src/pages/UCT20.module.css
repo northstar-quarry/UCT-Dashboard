@@ -269,6 +269,19 @@
   .expandedSide { flex-direction: row; flex-wrap: wrap; }
   .tradePlan { flex: 1 1 280px; }
   .statGrid { flex: 1 1 240px; align-content: start; }
+
+  /* A 12 px text floor on the touch tier (phone and iPad UX audit 2026-12-27, #14). An iPad keeps the desktop's type
+     tokens (--text-xs 10 px, --text-sm 11 px), so the column headers, the trend tags, the RS / NEW / INSIDER / earnings
+     badges, the context line, the footnote and the expanded card's labels were 10 and 11 px text under a finger
+     (55 text nodes under 12 px at 820 px). Each still follows its OWN token above the floor, so the phone's text-size
+     setting grows it exactly as before.
+     The two labels that live in fixed-width columns (the header row and the trend tag) give back in letter-spacing
+     what they gain in size, so no column gets wider and nothing new can collide: a capital of this face advances
+     about 0.6 px more per 1 px of size, so 12 px at 0.4 px tracking sets as wide as 11 px at 1 px did. */
+  .headerRow { font-size: max(12px, var(--text-sm)); letter-spacing: 0.4px; }
+  .tag { font-size: max(12px, var(--text-xs)); letter-spacing: 0.4px; }
+  .rsBadge, .contextStrip, .tableFootnote, .methodBtn, .tradePlanTitle, .methodDisclaimer { font-size: max(12px, var(--text-sm)); }
+  .newBadge, .insiderBadge, .erBadge, .sectionLabel, .tradeLabel, .statLabel { font-size: max(12px, var(--text-xs)); }
 }
 
 /* ── Phone: essentials only ────────────────────────────────────────────────── */
@@ -282,7 +295,7 @@
   .heading { font-size: var(--text-2xl); letter-spacing: 2px; }
   .table { gap: 6px; }
   .row { padding: 13px 2px; min-height: var(--tap-min); box-sizing: border-box; }
-  .headerRow { padding: 4px 2px 8px; font-size: var(--text-xs); }
+  .headerRow { padding: 4px 2px 8px; font-size: max(12px, var(--text-xs)); }
   .sym { font-size: var(--text-xl); }
   .price { font-size: var(--text-base); }
   .since, .rating { font-size: var(--text-base); }
@@ -399,6 +412,14 @@
   /* a one-letter ticker ("S") was a 22 px wide trigger: its hit area (never its box) reaches 44 px from its left edge.
      Scoped to this table: the ticker column has room after the name, a dense tile elsewhere may not. */
   .tickerInner > :first-child::after { content: ''; position: absolute; left: 0; top: 50%; width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translateY(-50%); }
+  /* That hit area is placed against its own ticker. On /uct-20 the ticker chip is already positioned; inside a UCT
+     Terminal panel the ticker is a plain button that is not, so all 20 hit areas left their rows and stacked as one
+     unseen 44 px band across the list (placed against the nearest box that does position its children), where a tap
+     loaded the last name instead of opening the row under the finger. */
+  .tickerInner > :first-child { position: relative; }
+  /* Retry, in the sentence shown when the list could not be read: the same hit area, the sentence does not move. */
+  .retryBtn { position: relative; }
+  .retryBtn::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translate(-50%, -50%); }
   .sortHead::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translate(-50%, -50%); }
 }
 

@@ -25,7 +25,7 @@ async function jsonPost(url, body) {
       const data = await r.json()
       if (data?.detail) msg = data.detail
     } catch { /* ignore */ }
-    throw new Error(msg)
+    throw Object.assign(new Error(msg), { status: r.status })
   }
   return r.json()
 }

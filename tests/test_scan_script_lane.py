@@ -95,7 +95,8 @@ def test_a_script_document_is_scannable_under_its_own_handle():
     (_doc(plots=[{"key": "a", "style": "line"}, {"key": "b", "style": "line"}]), "tree"),
     (_doc(data=["EV-FSI-D0"]), "cadence"),                    # a UCT read no scan has (a symbol's daily document)
     (_doc(data=["BREADTH:NH"]), "symbol"),                    # not a UCT read at all: no chart draws it either
-    (_doc(symbols=["SPY"]), "symbol"),
+    (_doc(symbols=["TSLA"]), "symbol"),                           # not one of the sweep's benchmarks
+    (_doc(symbols=["SPY", "TSLA"]), "symbol"),
     (_doc(timeframes=["D"]), "cadence"),                      # a formula scan refuses `tf(…, 'D')` and '60' the same way
     (_doc(timeframes=["W", "60"]), "cadence"),
     (_doc(timeframes=["Q"]), "symbol"),
@@ -138,6 +139,72 @@ def test_each_symbols_answer_is_the_alert_lanes_on_the_same_bars(world):
     assert {d["ticker"]: d["reason"] for d in env["dropped_symbols"]} == {"EEE": "no-bars", "FFF": "stale-bars"}
     assert env["persisted"] and written["hits"][0][0][3] == want_hits
     assert written["coverage"][0][1]["answered"] == 4
+
+
+#: (2026-12-29) stronger than the market: the stock's close over SPY's, against the same ratio five bars back
+BENCH_SRC = ("indicator({ symbols: ['SPY'], outputs: { hit: {} }, compute(bar) { "
+             "var s = bar.symbol('SPY', 'close'); if (s === null || !(s > 0)) return { hit: false }; "
+             "bar.state.r = bar.state.r || []; bar.state.r.push(bar.close / s); var r = bar.state.r; "
+             "return { hit: r.length > 5 && r[r.length - 1] > r[r.length - 6] } } })")
+
+
+def _alert_answer_on(doc, rows, sym):
+    return aus._make_script_value_fn("u_jsscan00001", "hit", doc).column(rows, None, "D", sym)[-1]
+
+
+def test_a_program_that_reads_a_benchmark_is_scannable_and_any_other_symbol_is_refused_by_name():
+    doc = _doc(BENCH_SRC, symbols=["SPY"])
+    spec = scan_definition.assert_scannable(doc)
+    assert spec["def_hash"].startswith(scan_script.HANDLE_PREFIX) and spec["plot"] == "hit"
+    with pytest.raises(scan_definition.ScanRefused) as exc:
+        scan_definition.assert_scannable(_doc(BENCH_SRC.replace("SPY", "TSLA"), symbols=["TSLA", "QQQ"]))
+    said = str(exc.value)
+    assert exc.value.gate == "symbol" and "reads TSLA." in said and "reads TSLA, QQQ" not in said
+    # the list it names is the sweep's own, read and not typed
+    from api.services import ast_table
+    assert ", ".join(sorted(ast_table.benchmarks())) in said and "SPY" in ast_table.benchmarks()
+
+
+def test_a_program_that_reads_a_benchmark_is_swept_and_each_answer_is_the_alert_lanes(world, monkeypatch):
+    bars, written = world
+    spy = _bars(9)
+    asked = []
+    monkeypatch.setattr(aus, "_symbol_bars", lambda t, tf, want: asked.append((t, tf)) or (list(spy) if t == "SPY" else []))
+    doc = _doc(BENCH_SRC, symbols=["SPY"])
+    env = ev.evaluate_one(doc, "D", universe=UNIVERSE, as_of=SESSION, tick=0)
+    want_hits = [s for s in ("AAA", "BBB", "CCC", "DDD") if _alert_answer_on(doc, bars[s], s) == 1.0]
+    assert env["hits"] == want_hits and 0 < len(want_hits) < 4      # the fixture tells hits from non-hits
+    assert (env["evaluated"], env["answered"], env["dropped"], env["not_computable"], env["withheld"]) == (6, 4, 2, 0, 0)
+    assert env["persisted"] and written["hits"][0][0][3] == want_hits
+    assert asked and {t for t, _tf in asked} == {"SPY"} and {tf for _t, tf in asked} == {"D"}
+    # CONTROL: it is the benchmark that decides. Against another benchmark the same stocks answer differently, and the
+    # scan's answer is again the alert lane's.
+    falling = [{**b, "o": 500.0 - 9 * i, "h": 501.0 - 9 * i, "l": 499.0 - 9 * i, "c": 500.0 - 9 * i} for i, b in enumerate(spy)]
+    monkeypatch.setattr(aus, "_symbol_bars", lambda t, tf, want: list(falling) if t == "SPY" else [])
+    env = ev.evaluate_one(doc, "D", universe=UNIVERSE, as_of=SESSION, tick=0, mode="on-demand")
+    other_hits = [s for s in ("AAA", "BBB", "CCC", "DDD") if _alert_answer_on(doc, bars[s], s) == 1.0]
+    assert env["hits"] == other_hits and other_hits != want_hits
+
+
+def test_a_benchmark_without_the_sessions_bar_makes_no_symbol_computable_by_name_and_runs_nothing(world, monkeypatch):
+    # ⚰️ handed no value, the program answers "no" for every stock: an empty list that reads as a quiet market
+    ran = []
+    real = aus._make_script_value_fn
+    monkeypatch.setattr(aus, "_make_script_value_fn", lambda *a, **k: _counting(real(*a, **k), ran))
+    doc = _doc(BENCH_SRC, symbols=["SPY"])
+    for held in ([], _bars(9, end=20261120)):                      # not in the store; and stale: its newest bar is older
+        monkeypatch.setattr(aus, "_symbol_bars", lambda t, tf, want, held=held: list(held))
+        env = ev.evaluate_one(doc, "D", universe=UNIVERSE, as_of=SESSION, tick=0, mode="on-demand")
+        assert env["hits"] == [] and (env["answered"], env["not_computable"], env["dropped"]) == (0, 4, 2)
+        named = [d for d in env["dropped_symbols"] if d["reason"] == ev.NOT_COMPUTABLE_REASON]
+        assert len(named) == 4 and all(d["detail"] == "a benchmark it reads has no bar of this session: SPY" for d in named)
+    assert ran == []
+
+
+def _counting(fn, ran):
+    column = fn.column
+    fn.column = lambda *a, **k: (ran.append(1), column(*a, **k))[1]
+    return fn
 
 
 def test_the_as_of_bar_is_the_runs_session_not_the_newest_stored(world):

@@ -1,8 +1,8 @@
-// P0.2 -- the chart toolbar leads with Plan and Replay; the rest lives under "More".
+// P0.2 -- the chart toolbar leads with Draw, Plan and Replay; the rest lives in the card's one "…".
 //
 // The chart embed in a note had 14 controls in one row and the flagship Plan action was lost
-// among them. The row now holds the timeframe, Plan, Replay and Draw/Done; every other action
-// is one menu away, with its guard, its name and its effect unchanged.
+// among them. The row now holds Draw/Done, Plan and Replay; every other action is one menu away, with
+// its guard and its effect unchanged, in words that say what it does.
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
@@ -18,7 +18,8 @@ vi.mock('./ChartEmbed', () => ({ default: () => <div data-testid="chart-embed-st
 vi.mock('./ChartPlanPanel', () => ({ default: () => <div data-testid="plan-panel-stub" /> }))
 
 import WidgetEmbedView from './WidgetEmbedView'
-import { buildWidgetEmbedAttrs } from '../../lib/widgetEmbedCore'
+import { LIVE_EMBEDS_PER_ENTRY, buildWidgetEmbedAttrs } from '../../lib/widgetEmbedCore'
+import { menuButton, menuRow, menuRows, pressRow, queryRow, rowNames } from '../../lib/testing/card.testkit'
 
 const nowSec = Math.floor(Date.now() / 1000)
 const chartAttrs = () => buildWidgetEmbedAttrs('chart', { symbol: 'NVDA', tf: 'D', to: nowSec })
@@ -51,129 +52,134 @@ async function renderChartEmbed({ planOn = true, deleteNode } = {}) {
   return { updateAttributes }
 }
 
-const MOVED = ['Aftermath', 'Re-capture', 'Sync drawings', 'Freeze', 'Chart settings', 'Remove embed']
+const MOVED = ['Live prices', 'Show up to today', 'Open in Charts', 'Copy my drawings from Charts', 'Half width', 'Show Draw, Plan and Replay',
+  'Freeze', 'Refresh the saved picture', 'Remove']
 
-describe('the chart toolbar folds the rarely-used actions under More', () => {
-  it('the row holds Plan and Replay with words, and folds the rest into More', async () => {
+describe('the chart toolbar folds the rarely-used actions under the card\'s "…"', () => {
+  it('the row holds Draw, Plan and Replay with words, and folds the rest into the menu', async () => {
     await renderChartEmbed()
     const bar = screen.getByRole('toolbar', { name: 'Chart tools' })
     const names = within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent.trim())
-    expect(names).toEqual(expect.arrayContaining(['Plan', 'Replay', 'More chart actions']))
-    for (const moved of MOVED) expect(names).not.toContain(moved)
-    // The row's other controls are not in the row either: no Half/Charts link.
-    // (Audit 2026-11-05, S3: Live / Snapshot DID move into the header, as a labelled segment.)
-    expect(within(bar).getByRole('group', { name: 'Live or snapshot' })).toBeTruthy()
-    expect(within(bar).queryByText('Half')).toBeNull()
+    expect(names).toEqual(['Draw', 'Plan', 'Replay', 'Options for this card'])
     expect(within(bar).queryByRole('link')).toBeNull()
-    fireEvent.click(within(bar).getByRole('button', { name: 'More chart actions' }))
-    for (const moved of MOVED) expect(await screen.findByRole('menuitem', { name: moved })).toBeTruthy()
+    expect(rowNames()).toEqual(MOVED)
   })
 
-  it('More says it opens a menu, carries the tour anchor, and the row keeps Draw (the timeframes are in the chart\'s own header)', async () => {
+  it('the "…" says it opens a menu, carries the tour anchor, and is the card\'s only one', async () => {
     await renderChartEmbed()
-    const more = screen.getByRole('button', { name: 'More chart actions' })
+    const more = menuButton()
     expect(more.getAttribute('aria-haspopup')).toBe('menu')
     expect(more.getAttribute('aria-expanded')).toBe('false')
     expect(more.getAttribute('data-tour')).toBe('chart-embed-more')
-    expect(more.textContent).toContain('More')
-    expect(screen.getByRole('button', { name: 'Draw' })).toBeTruthy()
-    expect(screen.queryByLabelText('Embed timeframe')).toBeNull()
+    expect(document.querySelectorAll('[aria-haspopup="menu"]')).toHaveLength(1)
     fireEvent.click(more)
     expect(more.getAttribute('aria-expanded')).toBe('true')
   })
 
-  it('the menu also holds the width toggle, the live toggle and the Charts link', async () => {
+  it('what is on or off is a tick that says which: live prices, today\'s view, half width, the tools, freeze', async () => {
     await renderChartEmbed()
-    fireEvent.click(screen.getByRole('button', { name: 'More chart actions' }))
     // chart is liveCapable and starts as a snapshot, at full width
-    expect(await screen.findByRole('menuitem', { name: 'Live' })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Half width' })).toBeTruthy()
-    const link = screen.getByRole('menuitem', { name: 'Open in Charts' })
-    expect(link.getAttribute('href')).toContain('NVDA')
+    const ticks = Object.fromEntries(['Live prices', 'Show up to today', 'Half width', 'Show Draw, Plan and Replay', 'Freeze']
+      .map((name) => [name, menuRow(name).getAttribute('aria-checked')]))
+    expect(ticks).toEqual({ 'Live prices': 'false', 'Show up to today': 'false', 'Half width': 'false', 'Show Draw, Plan and Replay': 'true', Freeze: 'false' })
   })
 
-  it('a moved action still runs from More (Freeze)', async () => {
+  it('Open in Charts goes to this ticker and timeframe', async () => {
+    const assign = vi.fn()
+    const real = window.location
+    Object.defineProperty(window, 'location', { configurable: true, writable: true, value: { ...real, assign } })
+    try {
+      await renderChartEmbed()
+      pressRow('Open in Charts')
+      expect(assign).toHaveBeenCalledWith('/charts?sym=NVDA&tf=D')
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, writable: true, value: real })
+    }
+  })
+
+  it('a moved action still runs from the menu (Freeze), and choosing closes it', async () => {
     const { updateAttributes } = await renderChartEmbed()
-    fireEvent.click(screen.getByRole('button', { name: 'More chart actions' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Freeze' }))
+    pressRow('Freeze')
     expect(updateAttributes).toHaveBeenCalledWith({ frozen: true })
-    // and picking an item closes the menu
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('Remove embed runs the block\'s own delete from More', async () => {
+  it('a chart whose Draw, Plan and Replay were put away brings them back with the same tick', async () => {
+    await renderChartEmbed()
+    pressRow('Show Draw, Plan and Replay')
+    for (const name of ['Draw', 'Plan', 'Replay']) expect(screen.queryByRole('button', { name })).toBeNull()
+    pressRow('Show Draw, Plan and Replay')
+    for (const name of ['Draw', 'Plan', 'Replay']) expect(screen.getByRole('button', { name })).toBeTruthy()
+  })
+
+  it('Remove runs the block\'s own delete', async () => {
     const deleteNode = vi.fn()
     await renderChartEmbed({ deleteNode })
-    fireEvent.click(screen.getByRole('button', { name: 'More chart actions' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove embed' }))
+    pressRow('Remove')
     expect(deleteNode).toHaveBeenCalledTimes(1)
   })
 
   it('Plan and Replay stay in the row (and the menu does not duplicate them)', async () => {
     await renderChartEmbed()
-    fireEvent.click(screen.getByRole('button', { name: 'More chart actions' }))
-    await screen.findByRole('menu')
-    expect(screen.queryByRole('menuitem', { name: 'Plan' })).toBeNull()
-    expect(screen.queryByRole('menuitem', { name: 'Replay' })).toBeNull()
+    for (const name of ['Draw', 'Plan', 'Replay']) expect(queryRow(name)).toBeUndefined()
   })
 
-  it('every moved control keeps its guard: Aftermath needs an anchored snapshot', async () => {
+  it('every moved control keeps its guard: "Show up to today" needs an anchored snapshot', async () => {
     // `to: null` is the explicit rolling-window opt-out: a chart with no frozen window has
     // nothing to peek past. (Omitting `to` would not do: the builder stamps today's date.)
     latchNotebookFlags({ notebook_chart_plan_enabled: true })
     const attrs = buildWidgetEmbedAttrs('chart', { symbol: 'NVDA', tf: 'D', to: null })
     render(<WidgetEmbedView node={{ attrs }} selected={false} editor={editor()} updateAttributes={vi.fn()} />)
     await screen.findByTestId('chart-embed-stub')
-    fireEvent.click(screen.getByRole('button', { name: 'More chart actions' }))
-    await screen.findByRole('menu')
-    expect(screen.queryByRole('menuitem', { name: 'Aftermath' })).toBeNull()
-    expect(screen.getByRole('menuitem', { name: 'Freeze' })).toBeTruthy()
+    expect(queryRow('Show up to today')).toBeUndefined()
+    expect(menuRow('Freeze')).toBeTruthy()
   })
 })
 
-describe('the More menu reads as a menu (E1, E3) and answers the keyboard (E2)', () => {
-  it('a separator sits directly before the danger Remove embed row', async () => {
+describe('the menu reads as a menu (E1, E3) and answers the keyboard (E2)', () => {
+  it('a line stands directly above the danger row', async () => {
     await renderChartEmbed()
-    fireEvent.click(screen.getByRole('button', { name: 'More chart actions' }))
-    const menu = await screen.findByRole('menu')
-    const remove = within(menu).getByRole('menuitem', { name: 'Remove embed' })
-    expect(remove.previousElementSibling?.getAttribute('role')).toBe('separator')
-    // and only the one separator: the safe rows are not split up
-    expect(within(menu).getAllByRole('separator')).toHaveLength(1)
+    const rows = menuRows()
+    expect(rows.at(-1)).toHaveTextContent('Remove')
+    expect(rows.at(-1)).toHaveAttribute('data-line')
+    expect(rows.at(-1)).toHaveAttribute('data-danger')
+    expect(rows.filter((r) => r.hasAttribute('data-danger'))).toHaveLength(1)
   })
 
-  it('the rows whose name does not say what they do carry their old explanation', async () => {
-    await renderChartEmbed()
-    fireEvent.click(screen.getByRole('button', { name: 'More chart actions' }))
-    const sync = await screen.findByRole('menuitem', { name: 'Sync drawings' })
-    expect(sync.getAttribute('title')).toMatch(/your drawings on this ticker from the Charts page/)
-    expect(sync.getAttribute('aria-description')).toBe(sync.getAttribute('title'))
-    expect(screen.getByRole('menuitem', { name: 'Aftermath' }).getAttribute('title')).toMatch(/view-only, nothing saved/)
-    // the live cap is stated where the member turns a chart live
-    expect(screen.getByRole('menuitem', { name: 'Live' }).getAttribute('title')).toMatch(/per note/)
+  it('a chart that cannot go live says how many can, instead of doing nothing', async () => {
+    latchNotebookFlags({ notebook_chart_plan_enabled: true })
+    const full = { ...editor(), state: { doc: { descendants: (each) => { for (let i = 0; i < 50; i += 1) each({ type: { name: 'widgetEmbed' }, attrs: { mode: 'live' } }) } } } }
+    const updateAttributes = vi.fn()
+    render(<WidgetEmbedView node={{ attrs: chartAttrs() }} selected={false} editor={full} updateAttributes={updateAttributes} />)
+    await screen.findByTestId('chart-embed-stub')
+    pressRow('Live prices')
+    expect(updateAttributes).not.toHaveBeenCalled()
+    expect(screen.getByText(`A note can hold ${LIVE_EMBEDS_PER_ENTRY} charts with live prices.`)).toHaveAttribute('role', 'status')
   })
 
-  it('a press on the open More dragged off before release does not swallow the next keyboard activation', async () => {
+  it('a press on the open "…" dragged off before release does not swallow the next keyboard activation', async () => {
     await renderChartEmbed()
-    const more = screen.getByRole('button', { name: 'More chart actions' })
+    const more = menuButton()
     fireEvent.click(more)
     await screen.findByRole('menu')
-    // press on the open button: the popover closes on that press (its outside-press rule)
+    // press on the open button, then the pointer leaves and is released elsewhere: no click follows the press
+    fireEvent.pointerDown(more)
     fireEvent.mouseDown(more)
-    expect(screen.queryByRole('menu')).toBeNull()
-    // ...the pointer leaves and is released elsewhere, so no click follows the press
     fireEvent.pointerUp(document.body)
     fireEvent.mouseUp(document.body)
-    // a keyboard Enter/Space on a button arrives as a click with no press before it
+    // a keyboard Enter/Space on a button arrives as a click with no press before it: it closes what is open, then opens
+    fireEvent.click(more)
+    expect(screen.queryByRole('menu')).toBeNull()
     fireEvent.click(more)
     expect(await screen.findByRole('menu')).toBeTruthy()
   })
 
-  it('control: a whole press and release on the open More still closes it and keeps it closed', async () => {
+  it('control: a whole press and release on the open "…" closes it and keeps it closed', async () => {
     await renderChartEmbed()
-    const more = screen.getByRole('button', { name: 'More chart actions' })
+    const more = menuButton()
     fireEvent.click(more)
     await screen.findByRole('menu')
+    fireEvent.pointerDown(more)
     fireEvent.mouseDown(more)
     fireEvent.pointerUp(more)
     fireEvent.mouseUp(more)
@@ -181,14 +187,18 @@ describe('the More menu reads as a menu (E1, E3) and answers the keyboard (E2)',
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('leaving the button (blur) also drops the stale press', async () => {
+  it('a press anywhere else closes it; Escape closes it and gives the focus back', async () => {
     await renderChartEmbed()
-    const more = screen.getByRole('button', { name: 'More chart actions' })
+    const more = menuButton()
     fireEvent.click(more)
     await screen.findByRole('menu')
-    fireEvent.mouseDown(more)
-    fireEvent.blur(more)
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('menu')).toBeNull()
     fireEvent.click(more)
-    expect(await screen.findByRole('menu')).toBeTruthy()
+    const rows = menuRows()
+    expect(document.activeElement).toBe(rows[0])
+    fireEvent.keyDown(rows[0], { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(more)
   })
 })

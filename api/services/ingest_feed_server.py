@@ -59,6 +59,7 @@ HELLO_TIMEOUT_S = 5.0
 BATCH_INTERVAL_S = float(os.environ.get("INGEST_BATCH_INTERVAL_S", "0.05"))
 #: How often the status block is refreshed into every buffer (also the heartbeat).
 STATUS_INTERVAL_S = 1.0
+
 EXPIRE_INTERVAL_S = 1.0
 #: A websockets send that takes longer than this means the client is not draining.
 SEND_TIMEOUT_S = 10.0
@@ -70,6 +71,16 @@ CLOSE_INTERNAL = 1011    # unexpected server error
 #: SIGTERM budget: every client's final batch + close, concurrently (Railway drains 15 s).
 SHUTDOWN_DEADLINE_S = 5.0
 FINAL_SEND_TIMEOUT_S = 2.0
+
+
+def snapshot_at_once_enabled() -> bool:
+    """⚡ (2026-12-29, the owner: "need everything under 60 ms") A NEW KEY'S FIRST BARS DO NOT WAIT FOR THE BATCH TICK. A member
+    switches to a ticker nobody was watching at that timeframe: the edge asks for the key, `client_updated` puts its
+    recent candles and the running one in the client's buffer at once, and they then waited up to BATCH_INTERVAL_S for
+    the tick. Now they leave as soon as they are there (`_send_loop`); the quotes and the side feeds keep the tick, and a
+    client still gets at most one extra batch per `desired` / patch it sends that adds something.
+    Kill switch (default on): INGEST_SNAPSHOT_AT_ONCE_ENABLED=0 on stream-ingest leaves them to the tick, as before."""
+    return (os.environ.get("INGEST_SNAPSHOT_AT_ONCE_ENABLED", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
 
 
 def bearer_ok(header_value: Optional[str], secret: str) -> bool:
@@ -89,6 +100,8 @@ class _Client:
     last_send_s: Optional[float] = None
     #: desired/patch messages applied on THIS connection (the no-trade watermark's `n`: ingest_runtime.watermark_ext)
     desired_n: int = 0
+    #: a snapshot was put in the buffer between two batch ticks (snapshot_at_once_enabled)
+    fresh: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 def stamp_batch(batch: fp.Batch) -> fp.Batch:
@@ -113,6 +126,7 @@ class FeedCounters:
     deltas_applied: int = 0
     leases_expired: int = 0
     send_errors: int = 0
+    snapshots_at_once: int = 0
     last_close_reason: Optional[str] = None
     extra: dict = field(default_factory=dict)
 
@@ -319,17 +333,38 @@ class IngestFeedServer:
                     self._apply(self.union.apply_patch(client.client_id, msg, now))
                 else:
                     raise fp.MalformedMessage(f"unexpected {type(msg).__name__} from a client")
+                held = client.buffer.pending_size()
                 self._data_call("client_updated", client)
                 client.desired_n += 1
+                if client.buffer.pending_size() > held and snapshot_at_once_enabled():
+                    client.fresh.set()
             except fp.ProtocolError as e:
                 self.counters.protocol_closes += 1
                 await self._close(conn, CLOSE_POLICY, f"{type(e).__name__}: {e}")
                 return
 
+    @staticmethod
+    async def _snapshot_before(client: _Client, left_s: float) -> bool:
+        """Wait for the batch tick, `left_s` away. True: a snapshot is in the buffer before it (`_Client.fresh`)."""
+        if left_s <= 0:
+            return False
+        try:
+            await asyncio.wait_for(client.fresh.wait(), timeout=left_s)
+        except asyncio.TimeoutError:
+            return False
+        client.fresh.clear()
+        return True
+
     async def _send_loop(self, client: _Client) -> None:
         last_status = self._mono()
+        loop = asyncio.get_running_loop()
         while True:
-            await asyncio.sleep(BATCH_INTERVAL_S)
+            tick = loop.time() + BATCH_INTERVAL_S
+            while await self._snapshot_before(client, tick - loop.time()):
+                # only what is pending: no `before_flush`, so the quotes and the side feeds go out on the tick as ever
+                self.counters.snapshots_at_once += 1
+                if not await self.flush_client(client):
+                    return
             now = self._mono()
             if now - last_status >= STATUS_INTERVAL_S:
                 last_status = now

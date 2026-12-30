@@ -35,5 +35,8 @@ def test_the_days_ahead_are_the_same_field_and_nothing_else():
     assert ssl.read_ahead() == CROSS["scriptReadAhead"]
     assert ssl.with_reads_ahead(["|D|low|3"]) == ["|D|low|3"] + [f"|D|low|{4 + j}" for j in range(ssl.read_ahead())]
     assert ssl.with_reads_ahead(["|D|close|199"]) == ["|D|close|199", "|D|close|200"]
+    # (2026-12-29) the newest finished period alone brings nothing with it; CONTROL: one asked beside it still does
+    assert ssl.with_reads_ahead(["|D|close", "SPY|W|high"]) == ["|D|close", "SPY|W|high"]
+    assert len(ssl.with_reads_ahead(["|D|close", "|D|close|1"])) == 2 + ssl.read_ahead()
     odd = ["|D|sma(close,20)", "|5|close[]", "|D|close|now", "|D|close|raw"]
     assert ssl.with_reads_ahead(odd) == odd

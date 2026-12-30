@@ -101,7 +101,7 @@ describe('the public share page asks for the payload and nothing else', () => {
     expect(screen.getByText(/linked note/)).toBeInTheDocument()
     expect(screen.getByText(NEUTRAL)).toBeInTheDocument()
     expect(screen.getByText(/Analyst Price Target \(Consensus\): \$212\.50/)).toBeInTheDocument()
-    expect(await screen.findByText('Compass · Rewrite · claude-sonnet-5 · 09:41')).toBeInTheDocument()
+    expect(await screen.findByText(/^AI · Rewrite · Sep \d+, 2026$/)).toBeInTheDocument()
     await settle()
     expect(calls).toEqual([`${SHARED_NOTE_ENDPOINT}/${TOKEN}`])
   })
@@ -171,6 +171,6 @@ describe('a keyboard user can see where focus is on the public page', () => {
   it('links and the document show a visible ring on keyboard focus', () => {
     expect(rules).toMatch(/\.ProseMirror a:focus-visible\)/)
     expect(rules).toMatch(/\.ProseMirror:focus-visible\)/)
-    expect(rules).toMatch(/outline:\s*2px solid var\(--accent\)/)
+    expect(rules).toMatch(/outline:\s*2px solid var\(--set-ring\)/)
   })
 })

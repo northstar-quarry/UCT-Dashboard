@@ -2980,7 +2980,7 @@ in the same state (the clusters route reads only what is held itself, so it has 
 
 `market.analogs`:
 - `NOTE_RECORD`: `A record of what followed similar days, not a forecast.`
-- `NOTE_WHAT`: `the past sessions whose breadth looked most like {day} in UCT's breadth history (16 weighted breadth measures over the last 500 sessions), as UCT holds them for the ANLG panel, each with what the S&P 500 did 5, 10, 20 and 60 trading days later. Not advice`
+- `NOTE_WHAT`: `the past sessions whose breadth looked most like {day} in UCT's breadth history (weighted breadth measures, every session since 2008), as UCT holds them for the ANLG panel, each with what the S&P 500 did 5, 10, 20 and 60 trading days later. Not advice`
 - `NOTE_AS_OF`: ``as_of` is the close of the reference session ({day}); it is never the time of the read, and this read never searches. UCT worked it out at {at} (UCT's own time)`
 - `NOTE_NOT_YET`: `{n} of the returned forward returns are not yet: fewer trading days have passed since that session (never 0)`
 - `NOTE_SAMPLE`: `{n} sessions is a small sample; every count here is counted from this list`
@@ -3028,9 +3028,9 @@ for purpose `answer` only. The seven capabilities (`stock.straddleHistory`, `sto
 `stock.congressTrades`, `stock.dealsMarket`, `stock.setupStudy`, `stock.periodChange`) are local-only
 (`turn.LOCAL_ONLY_ACTIONS`) and registered only while the server serves their kinds. Isolation is the builder's default for
 every kind here; `filings.feed` reads SEC EDGAR, which the licensing register's row T-83 lists as public domain for all
-uses, so lifting its isolation is a decision someone else may take; it is not taken here. `congress.trades` is to stay
-kept dark when the others are armed: no register row names congressional disclosures, and 5 U.S.C. 13107 limits the
-commercial use of congressional financial disclosure reports. This section describes what the code does when a kind is
+uses, so lifting its isolation is a decision someone else may take; it is not taken here. `congress.trades` was kept
+dark when the others were armed; it is served since 2026-12-29 by the owner's own decision, asked by name and told that no register row names congressional disclosures and that 5 U.S.C. 13107 limits the commercial use of the reports. It stays
+model-isolated: the member sees it, the model provider never does. This section describes what the code does when a kind is
 switched on. It does not switch anything on. As written (2026-11-28), none of the seven is in production's list.
 
 | Kind | Canonical service (member route) | Params | Declared freshness | `as_of` | `provider_calls` | Model-isolated |

@@ -179,7 +179,7 @@ function passThrough(chart) {
   const inert = {
     setWindow() {}, windowStart: () => 0, windowStartTime: () => null, windowEnd: () => null, windowEndTime: () => null,
     ensureFrom() {}, placeFor: () => false, raw: () => chart,
-    onChange: () => () => {}, setPrimary() {},
+    onChange: () => () => {}, onTarget: () => () => {}, setPrimary() {},
   }
   try { Object.defineProperty(chart, 'window', { value: inert, configurable: true }) } catch { /* frozen double */ }
   return chart
@@ -320,7 +320,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       // ...and so is the end's: bars appended (live) or prepended (history) never move what the library holds
       if (st.weTime != null) {
         const k = firstAtOrAfter(full, st.weTime)
-        if (k == null || k >= full.length || k <= st.ws) { st.we = null; st.weTime = null } else st.we = k
+        if (k == null || k >= full.length || k <= st.ws) { st.we = null; st.weTime = null; st.tailWanted = 0 } else st.we = k
       }
       return
     }
@@ -368,6 +368,29 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
   /** Listeners of a window change (its start moved): window-aware markers re-hand their list. */
   const changeSubs = new Set()
   function fireChange() { for (const cb of [...changeSubs]) { try { cb() } catch { /* a listener */ } } }
+  // control.onTarget: the LAST view the app asked for in a task, told once in a microtask (still before the library's frame).
+  // A task may ask for a range and then correct it (setCandleFrame / restoreView / updateChart's frame: set in candle space,
+  // then `scrollToPosition`): the first range is never drawn, so judging it would make a paint of its own. Any other view
+  // move in the same task (a scroll, a time range, a fit, a reset, an animated return to the present, a right offset) takes
+  // the asked range back: nothing is told, and the library's own range report decides, as before.
+  const targetSubs = new Set()
+  let targetPending = null, targetQueued = false
+  // `landed` (the in-call apply only): reads the library's own range at the microtask, which then is the view it draws
+  function askTarget(r, landed) {
+    if (!targetSubs.size || !r) return
+    targetPending = { from: r.from, to: r.to, landed }
+    if (targetQueued) return
+    targetQueued = true
+    queueMicrotask(() => {
+      targetQueued = false
+      const p = targetPending; targetPending = null
+      if (!p) return
+      let t = { from: p.from, to: p.to }
+      if (p.landed) { try { const v = p.landed(); if (v && Number.isFinite(v.to)) t = { from: v.from, to: v.to } } catch { /* the asked one */ } }
+      for (const cb of [...targetSubs]) { try { cb(t) } catch { /* a listener */ } }
+    })
+  }
+  function dropTarget() { targetPending = null }
   /** Move the window start left to `newWs` (full index): every series re-set, primary first. */
   function extendTo(newWs) {
     if (st.extending || !(newWs < st.ws)) return false
@@ -386,10 +409,11 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
    * for that view (its rows, and the right cut of a dated view), one re-set of every series with a few screens of rows.
    * An extension keeps the window's other end, so a jump years back handed the library every bar from there to the
    * present (or to the old cut). Only a view with NO bar inside the window (its right edge left of the start, or its left
-   * edge at or past the end). Asked by the date box's anchor frame only (control.placeFor, StockChart applyAnchorFrame),
-   * right before it sets the range: a pan, a zoom and the range buttons keep extending, as their rails pin (realLwc,
-   * netChangePaint.window: the rows an extension adds, the press that brings the first bar in). Returns whether it
-   * re-placed.
+   * edge at or past the end). Asked right before a range is set (control.placeFor) by the date box's anchor frame and,
+   * since 2026-12-28, by Origin and by the ways back from it (StockChart placeWindowFor): Origin's extension handed every
+   * series every row from the first bar to the window's end inside the click (21,795 to 48,361 rows, 22-100 ms). A pan, a
+   * zoom and 3M to 5Y from the present keep extending, as their rails pin (realLwc, netChangePaint.window: the rows an
+   * extension adds, a range set with no ask that brings the first bar in). Returns whether it re-placed.
    */
   function replaceFor(from, to) {
     if (st.extending || !on() || !Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) return false
@@ -407,6 +431,12 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       st.tailWanted = Math.max(0, n - 1 - Math.floor(to))
       st.placePending = true
       placeWindow()
+      // ⛔ (2026-12-28, review of build 2) THE FIRST BAR IS AN ANCHOR HERE TOO, as in an extension that reached it (placeWindow). A
+      // window moved to the first bars (Origin) started at bar 0 and named no start: only its cut said that it was placed.
+      // Once the way back took the cut away, the next setData of the candles read "no window yet" and cut the library back to
+      // the first bars, with the view at the present. (Dropping the tail with the cut, extendEndTo, keeps the newest bar there
+      // too; named, the window is also the same one, so older rows that join are not a new load that hands every row again.)
+      if (st.wsTime == null) st.wsTime = full[st.ws]?.time ?? null
       if (primary) applyOne(primary)
       for (const w of series.keys()) if (w !== primary) applyOne(w)
     } finally { st.extending = false }
@@ -439,7 +469,9 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       if (shift) { try { tsr.applyOptions({ shiftVisibleRangeOnNewBar: false }) } catch { shift = null } }
     }
     try {
-      if (newWe == null || newWe >= full.length) { st.we = null; st.weTime = null } else { st.we = newWe; st.weTime = full[newWe].time }
+      // (2026-12-28) the cut is gone, and with it the dated view it was made for (`tailWanted`): a later placement that names no
+      // view of its own is never cut for that one. (A LOAD opened at a date in the first bars names no start either: it needs this.)
+      if (newWe == null || newWe >= full.length) { st.we = null; st.weTime = null; st.tailWanted = 0 } else { st.we = newWe; st.weTime = full[newWe].time }
       if (primary) applyOne(primary)
       for (const w of series.keys()) if (w !== primary) applyOne(w)
     } finally {
@@ -508,16 +540,27 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       switch (prop) {
         case RAW: return raw
         case 'getVisibleLogicalRange': return () => plus(raw.getVisibleLogicalRange())
-        case 'setVisibleLogicalRange': return (r) => {
+        // (`setVisibleLogicalRangeNow`: a build that patches the library to apply the range in the call as well as queue it
+        // (#6581, scripts/chartLibraryPatch.mjs); a library without it answers undefined above. Applied in the call, the
+        // library's own resulting range (clamped as it will be drawn) is what `onTarget` is told; queued only, the asked one.)
+        case 'setVisibleLogicalRange':
+        case 'setVisibleLogicalRangeNow': return (r) => {
           if (r && Number.isFinite(r.from)) ensureFrom(r.from, Number.isFinite(r.to) ? r.to - r.from : st.span)
           if (r && Number.isFinite(r.to)) ensureTo(r.to, Number.isFinite(r.from) ? r.to - r.from : st.span)
-          return raw.setVisibleLogicalRange(r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
+          // (both names call the library's own; a listener told of the asked view goes after this call, for BOTH names:
+          // `const out = raw[prop](...); <tell>(r); return out`. Rail: chartLibraryPrepareConflation N3, on the patched build)
+          const out = raw[prop](r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
+          askTarget(r, prop === 'setVisibleLogicalRangeNow' ? () => { const v = raw.getVisibleLogicalRange(); return v ? plus(v) : null } : null)
+          return out
         }
         // a position counts from the NEWEST bar, and the library's newest is the cut's: the cut goes first
-        case 'scrollToPosition': return (...a) => { dropEnd(); return raw.scrollToPosition(...a) }
-        case 'scrollToRealTime': return (...a) => { dropEnd(); return raw.scrollToRealTime(...a) }
+        case 'scrollToPosition': return (...a) => { dropTarget(); dropEnd(); return raw.scrollToPosition(...a) }
+        // (animated over the library's 400 ms: the newest bar comes in mid-way, so no target is told for it)
+        case 'scrollToRealTime': return (...a) => { dropTarget(); dropEnd(); return raw.scrollToRealTime(...a) }
+        case 'fitContent': return (...a) => { dropTarget(); return raw.fitContent(...a) }
+        case 'resetTimeScale': return (...a) => { dropTarget(); return raw.resetTimeScale(...a) }
         // (2026-12-02) handed only what the time scale does not already hold (see gatedScale below)
-        case 'applyOptions': return (o) => { if (o && o.rightOffset !== undefined) dropEnd(); applyChangedOptions(raw, o, { timeScale: true }) }
+        case 'applyOptions': return (o) => { if (o && o.rightOffset !== undefined) { dropTarget(); dropEnd() } applyChangedOptions(raw, o, { timeScale: true }) }
         case 'scrollPosition': return () => {
           const v = raw.scrollPosition()
           const full = primary ? series.get(primary)?.full : null
@@ -536,6 +579,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
         case 'logicalToCoordinate': return (i) => raw.logicalToCoordinate(i - st.ws)
         case 'coordinateToLogical': return (x) => { const l = raw.coordinateToLogical(x); return l == null ? l : l + st.ws }
         case 'setVisibleRange': return (r) => {
+          dropTarget()
           if (r && st.wsTime != null && cmpTime(r.from, st.wsTime) === -1) {
             const k = primaryIndexOfTime(r.from) ?? firstAtOrAfter(series.get(primary)?.full || [], r.from)
             if (k != null) ensureFrom(k, st.span)
@@ -843,13 +887,20 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     windowEndTime: () => st.weTime,
     /** Extend the window so full index `from` (and a screen before it) is inside it. */
     ensureFrom,
-    /** (the date box's anchor frame) Re-place the window for the view `from`..`to` (full indices) when no bar of that view
+    /** (the date box's anchor frame, Origin and the ways back from it) Re-place the window for the view `from`..`to` (full indices) when no bar of that view
      *  is inside it: a new load's cut, right cut included. Returns whether it re-placed. */
     placeFor: (from, to) => replaceFor(from, to),
     /** The library chart. */
     raw: chart,
     /** Call `cb` whenever the window start moves; returns the unsubscribe. */
     onChange(cb) { changeSubs.add(cb); return () => changeSubs.delete(cb) },
+    /**
+     * ⭐ (2026-12-26, first paint is final) Call `cb(range)` (full indices) with the view the app ASKED for, once, in a
+     * microtask of the asking task (its last `setVisibleLogicalRange`; none when another view move followed it): the library applies a `setVisibleLogicalRange` in its next frame and reports the range change from inside
+     * that frame, so anything keyed on the range change alone (the axis tags: StockChart's `lastBarOff`) lands a frame
+     * after the moved view is drawn. Returns the unsubscribe.
+     */
+    onTarget(cb) { targetSubs.add(cb); return () => targetSubs.delete(cb) },
   }
 
   const chartOwn = Object.create(null)

@@ -49,6 +49,7 @@ export default function WidgetHeader({
   onDock,               // (floating) => dock back into the grid as its own widget
   floatTabTargets = [], // (floating) [{id,label}] widgets it can be moved into as a tab
   onFloatToTab,         // (floating) (targetId) => move this widget into that widget's tabs
+  linkedToChart = false, // (floating) a grey dot that still follows ONE chart, itself not linked (FloatingListWindow)
   onHeaderDragStart,    // (floating) pointerdown on the grip → the panel begins dragging
 }) {
   const extraGroupsOn = useExtraGroupsEnabled()
@@ -58,9 +59,25 @@ export default function WidgetHeader({
   // fifth group (colorGroups.effectiveGroup).
   const suspended = isSuspendedGroup(color, extraGroupsOn)
   const isNone = color === 'N'
+  const noneSaid = linkedToChart ? 'Linked to the chart it was opened on. Click to link to a color group instead.' : null
   const [addOpen, setAddOpen] = useState(false)
   const [addPos, setAddPos] = useState(null)         // fixed-position anchor for the portaled menu
   const addBtnRef = useRef(null)
+  // The UCT bar drags by a NATIVE listener while floating: a widget portals its own title and controls into the bar, and
+  // React sends a portal's events up the widget's tree, never to the bar around them, so most of it did not drag.
+  const uctBarRef = useRef(null)
+  const dragStartRef = useRef(onHeaderDragStart)
+  useLayoutEffect(() => { dragStartRef.current = onHeaderDragStart })
+  useEffect(() => {
+    const bar = uctBarRef.current
+    if (!floating || look !== 'uct' || !bar) return undefined
+    const down = (e) => {
+      if (e.button || e.target.closest?.('button, input, textarea, a, select, [role="tab"], [role="button"]')) return
+      dragStartRef.current?.(e)
+    }
+    bar.addEventListener('pointerdown', down)
+    return () => bar.removeEventListener('pointerdown', down)
+  }, [floating, look])
   // Move-into-another-widget's-tabs menu (floating mode) — portaled + fixed like addControl.
   const [floatTabOpen, setFloatTabOpen] = useState(false)
   const [floatTabPos, setFloatTabPos] = useState(null)
@@ -509,7 +526,7 @@ export default function WidgetHeader({
           onClick={onDock}
           aria-label="Dock widget into the grid"
           title="Dock back into the grid as its own widget"
-        >⊞</button>
+        >{iconic ? ico('board') : '⊞'}</button>
       )}
       {/* Floating: move this widget into another widget's tab group. */}
       {floating && onFloatToTab && floatTabTargets.length > 0 && (
@@ -521,11 +538,11 @@ export default function WidgetHeader({
             onClick={() => setFloatTabOpen(o => !o)}
             aria-label="Move into another widget's tabs"
             title="Move into another widget's tabs"
-          >⧉</button>
+          >{iconic ? ico('columns') : '⧉'}</button>
           {floatTabOpen && floatTabPos && createPortal(
             <div
               data-float-tab-menu
-              className={styles.wtabAddMenu}
+              className={`${styles.wtabAddMenu} ${styles.tbMenu}`}
               style={{ top: floatTabPos.top, left: floatTabPos.left, minWidth: 180 }}
             >
               {floatTabTargets.map(t => (
@@ -569,11 +586,11 @@ export default function WidgetHeader({
       data-guide="widget.link"
       aria-label={suspended
         ? `Group ${color} is switched off: not linked — click to pick a color group`
-        : isNone ? 'Not linked (grey) — click to link to a color group' : `Color group ${color} (click to cycle)`}
+        : isNone ? noneSaid || 'Not linked (grey) — click to link to a color group' : `Color group ${color} (click to cycle)`}
       title={suspended
         ? `Group ${color} is switched off: not linked. This widget keeps group ${color} in the saved layout and links again when extra groups are on. Click to pick a color group.`
         : isNone
-        ? 'Not linked — this widget’s ticker syncs with nothing. Click to cycle to a color group.'
+        ? noneSaid || 'Not linked — this widget’s ticker syncs with nothing. Click to cycle to a color group.'
         : `Color group ${color} — click to cycle (grey = not linked)`}
     />
   )
@@ -584,14 +601,11 @@ export default function WidgetHeader({
   if (look === 'uct') {
     return (
       <div
+        ref={uctBarRef}
         className={`${styles.widgetHeader} ${styles.uctHeader}${atBottom ? ' ' + styles.widgetHeaderBottom : ''}${!floating ? ' charts-widget-drag-handle' : ''}`}
         style={{ ...(style || {}), cursor: 'grab' }}
         data-guide="widget.headerBar"
         data-uct-header=""
-        onPointerDown={floating ? (e) => {
-          if (e.target.closest('button, input, textarea, a, select, [role="tab"]')) return
-          onHeaderDragStart?.(e)
-        } : undefined}
       >
         <span className={styles.uctIdent}>
           {icon && <span className={styles.uctIconWrap} data-uct-icon=""><UIcon name={icon} size={17} strokeWidth={1.8} gold={false} /></span>}

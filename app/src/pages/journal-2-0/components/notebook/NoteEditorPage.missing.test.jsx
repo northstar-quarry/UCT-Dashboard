@@ -32,7 +32,7 @@ describe('a missing note (404)', () => {
   it('says the note does not exist, and never blames the connection', async () => {
     await renderEditor()
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent("This note doesn't exist or was deleted")
+    expect(alert).toHaveTextContent("This note doesn't exist or was deleted.")
     expect(alert.textContent).not.toMatch(/connection/i)
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })

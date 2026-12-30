@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// P0.8: "Capture from anywhere" -- the three ways in that live in Settings, pointed at from
+// P0.8: "Save to Notebook from anywhere" -- the three ways in that live in Settings, pointed at from
 // inside the Notebook. A door shows exactly when its Settings card would render, because it asks
 // the same endpoint through the same fetcher (one authority); an unknown gate hides the door.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -43,7 +43,7 @@ describe('CaptureDoors', () => {
     stubFetch({ [MAIL]: [200, { address: 'x@in.example' }], [API]: [404, {}] })
     renderDoors()
     expect(await screen.findByRole('link', { name: /Email to Notebook/ })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Capture from anywhere' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Save to Notebook from anywhere' })).toBeTruthy()
     expect(screen.getByRole('link', { name: /Browser extension/ })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /iPhone Shortcut/ })).toBeNull()
   })
@@ -111,9 +111,9 @@ describe('CaptureDoors', () => {
   it('two copies on one screen do not share a heading id (the Import sheet over Research Home)', async () => {
     stubFetch({ [MAIL]: [404, {}], [API]: [404, {}] })
     renderDoors(<><CaptureDoors /><CaptureDoors compact /></>)
-    const regions = await screen.findAllByRole('region', { name: 'Capture from anywhere' })
+    const regions = await screen.findAllByRole('region', { name: 'Save to Notebook from anywhere' })
     expect(regions).toHaveLength(2)
-    const ids = screen.getAllByRole('heading', { name: 'Capture from anywhere' }).map((h) => h.id)
+    const ids = screen.getAllByRole('heading', { name: 'Save to Notebook from anywhere' }).map((h) => h.id)
     expect(new Set(ids).size).toBe(2)
   })
 

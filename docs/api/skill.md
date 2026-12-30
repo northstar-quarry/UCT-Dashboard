@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (874)
+## Member session reads (875)
 
 ### Limits
 
@@ -176,6 +176,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/alerts/taxonomy/document-arrival` | member | member-workspace | active_only=True |
 | GET | `/api/alerts/taxonomy/fires` | member | member-workspace | limit=50 |
 | GET | `/api/alerts/taxonomy/fires/{fire_id}/read-state` | member | member-workspace | {fire_id} |
+| GET | `/api/alerts/taxonomy/news-match` | member | member-workspace | active_only=True |
 | GET | `/api/alerts/taxonomy/rating-change` | member | member-workspace | active_only=True |
 | GET | `/api/alerts/webhooks` | paid | member-workspace |  |
 | GET | `/api/alerts/webhooks/{webhook_id}/deliveries` | paid | member-workspace | {webhook_id} |
@@ -441,7 +442,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/accounts/{account_id}/coach/overview` | member | member-workspace | {account_id} |
 | GET | `/api/j2/accounts/{account_id}/coach/profile` | member | member-workspace | {account_id} |
 | GET | `/api/j2/accounts/{account_id}/coach/profile-suggestions` | member | member-workspace | {account_id} |
-| GET | `/api/j2/accounts/{account_id}/coach/trade-reviews` | member | member-workspace | {account_id} |
+| GET | `/api/j2/accounts/{account_id}/coach/trade-reviews` | member | member-workspace | {account_id}, trade_id |
 | GET | `/api/j2/accounts/{account_id}/coach/trade-reviews/{review_id}` | member | member-workspace | {account_id}, {review_id} |
 | GET | `/api/j2/accounts/{account_id}/coach/weekly-reviews` | member | member-workspace | {account_id} |
 | GET | `/api/j2/accounts/{account_id}/coach/weekly-reviews/{review_id}` | member | member-workspace | {account_id}, {review_id} |
@@ -470,7 +471,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/chart-plan/benchmarks` | paid | member-workspace | symbol |
 | GET | `/api/j2/community/positions` | member | member-workspace |  |
 | GET | `/api/j2/community/traders` | member | member-workspace |  |
-| GET | `/api/j2/community/trades` | member | member-workspace | limit=500 |
+| GET | `/api/j2/community/trades` | member | member-workspace | limit=500, trader |
 | GET | `/api/j2/data-version` | member | member-workspace |  |
 | GET | `/api/j2/earnings-prep/soon` | paid | member-workspace |  |
 | GET | `/api/j2/entry-context` | paid | member-workspace | symbol (required), entryDay (required) |
@@ -604,7 +605,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/trader-blocks/rules/{rule_id}/versions` | paid | member-workspace | {rule_id} |
 | GET | `/api/j2/trades` | member | member-workspace | account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/trades/attachments/{user_id_param}/{ref_dir}/{filename}` | member | member-workspace | {user_id_param}, {ref_dir}, {filename} |
-| GET | `/api/j2/trades/export` | member | member-workspace | format=csv, account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
+| GET | `/api/j2/trades/export` | member | member-workspace | format=csv, account_id, kind=all, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/trades/{trade_id}` | member | member-workspace | {trade_id} |
 | GET | `/api/j2/trades/{trade_id}/adherence` | member | member-workspace | {trade_id} |
 | GET | `/api/j2/trades/{trade_id}/attachments` | member | member-workspace | {trade_id} |

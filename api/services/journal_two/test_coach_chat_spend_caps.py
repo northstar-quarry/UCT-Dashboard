@@ -257,7 +257,8 @@ def test_the_claim_is_a_compare_and_set_so_a_stale_read_cannot_win(db_conn):
                 other.row_factory = sqlite3.Row
                 try:   # the competitor claims first, after our read
                     won = coach_chat._claim_pending_tool_call(
-                        other, message_id=mid, tool_call_id="tu_m", to_status="confirmed")
+                        other, user_id="u_cap", account_id=acc["id"], message_id=mid, tool_call_id="tu_m",
+                        to_status="confirmed")
                 finally:
                     other.close()
                 assert won is not None
@@ -268,7 +269,8 @@ def test_the_claim_is_a_compare_and_set_so_a_stale_read_cannot_win(db_conn):
             db_conn.commit()
 
     ours = coach_chat._claim_pending_tool_call(
-        RacingConn(), message_id=mid, tool_call_id="tu_m", to_status="cancelled")
+        RacingConn(), user_id="u_cap", account_id=acc["id"], message_id=mid, tool_call_id="tu_m",
+        to_status="cancelled")
     assert ours is None                                   # the stale write lost
     assert _status(db_conn, mid, "tu_m") == "confirmed"   # the winner's state stands
 

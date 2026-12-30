@@ -10,9 +10,8 @@ import styles from './AskInsertView.module.css'
  *
  * Wave 7 lane H (H2, ruling D-H1): the SAME node holds an accepted writing-help
  * result, told apart by its optional `action` attr. Its label reads
- * "Compass · Rewrite · claude-sonnet-5 · 09:41". ⛔ A node WITHOUT `action` (every
- * Ask insert, every wave-5 insert) takes the untouched Ask branch below, so it
- * renders exactly as before — AskInsertView.writingHelp.test.jsx pins that.
+ * "AI · Rewrite · Sep 22, 2026"; the model and the time are its tooltip. ⛔ A node
+ * WITHOUT `action` (every Ask insert, every wave-5 insert) takes the Ask branch below.
  */
 export function insertedDateLabel(iso) {
   if (!iso) return ''
@@ -35,7 +34,7 @@ export const WRITING_HELP_ACTION_LABELS = Object.freeze({
 /**
  * Wave 11 lane 11A — AI-written blocks that are NOT writing help but carry the
  * same provenance shape (`action` + `model` on this node). A voice note's summary
- * reads "Compass · Voice note summary · claude-sonnet-5 · 09:41". Kept apart from
+ * reads "AI · Voice note summary · Sep 22, 2026". Kept apart from
  * WRITING_HELP_ACTION_LABELS on purpose: that map is pinned to writing help's own
  * four actions (tests/test_notebook_writing_help.py), and this one to the export's
  * `_AI_SUMMARY_ACTION_LABELS` (tests/test_notebook_voice_notes_export.py).
@@ -44,32 +43,19 @@ export const AI_SUMMARY_ACTION_LABELS = Object.freeze({
   voice_summary: 'Voice note summary',
 })
 
-/** '09:41' — the member's local clock, 24h (the label's own format). */
-export function insertedTimeLabel(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
-}
-
-/** "Compass · Rewrite · claude-sonnet-5 · 09:41" — only the parts that are known. */
-export function writingHelpLabel({ action, model, insertedAt }) {
-  const parts = ['Compass']
+/** "AI · Rewrite · Sep 22, 2026" — only the parts that are known, and "AI" once. */
+export function writingHelpLabel({ action, insertedAt }) {
   const act = WRITING_HELP_ACTION_LABELS[action] || AI_SUMMARY_ACTION_LABELS[action] || ''
-  if (act) parts.push(act)
-  if (model) parts.push(String(model))
-  const time = insertedTimeLabel(insertedAt)
-  if (time) parts.push(time)
-  return parts.join(' · ')
+  return [!act.startsWith('AI ') && 'AI', act, insertedDateLabel(insertedAt)].filter(Boolean).join(' · ')
 }
 
 export default function AskInsertView({ node }) {
   const { insertedAt, question, action, model } = node.attrs
   if (action) {
-    const label = writingHelpLabel({ action, model, insertedAt })
+    const label = writingHelpLabel({ action, insertedAt })
     const summary = Boolean(AI_SUMMARY_ACTION_LABELS[action])
     const when = insertedAt && !Number.isNaN(new Date(insertedAt).getTime())
-      ? new Date(insertedAt).toLocaleString('en-US') : ''
+      ? new Date(insertedAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : ''
     return (
       <NodeViewWrapper
         className={styles.block}
@@ -84,10 +70,10 @@ export default function AskInsertView({ node }) {
         <div
           className={styles.header}
           contentEditable={false}
-          title={[question && `${summary ? 'Source' : 'Asked'}: ${question}`, when].filter(Boolean).join(' · ') || undefined}
+          title={[question && `${summary ? 'Source' : 'Asked'}: ${question}`, ['Compass', model].filter(Boolean).join(', '), when].filter(Boolean).join(' · ')}
         >
-          <UIcon name="sparkle" size={13} data-gold="" style={{ verticalAlign: '-2px', marginRight: 5 }} />
-          <span className={styles.label}>{label}</span>
+          <UIcon name="sparkle" size={16} data-gold="" />
+          <span>{label}</span>
         </div>
         <NodeViewContent className={styles.body} />
       </NodeViewWrapper>
@@ -102,9 +88,8 @@ export default function AskInsertView({ node }) {
       aria-label={question ? `Answer from Ask Notebook to: ${question}` : 'Answer from Ask Notebook'}
     >
       <div className={styles.header} contentEditable={false} title={question ? `Question: ${question}` : undefined}>
-        <UIcon name="sparkle" size={13} data-gold="" style={{ verticalAlign: '-2px', marginRight: 5 }} />
-        <span className={styles.label}>From Ask Notebook</span>
-        {date && <span className={styles.date}>{` · ${date}`}</span>}
+        <UIcon name="sparkle" size={16} data-gold="" />
+        <span>{['AI answer', date].filter(Boolean).join(' · ')}</span>
       </div>
       <NodeViewContent className={styles.body} />
     </NodeViewWrapper>

@@ -8,11 +8,12 @@
 // twin of the auth-gated /api/tweets/*). ?token= is checked by the server on that read.
 
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import uctLogo from '../components/intro/assets/compass-mark.webp'
 
 
 import { renderReadError } from '../lib/renderToken'
+import { showXPosts } from '../lib/xPosts'
 function timeAgo(ts) {
   if (!ts) return ''
   const s = Math.max(0, Math.floor(Date.now() / 1000 - Number(ts)))
@@ -56,7 +57,7 @@ function TweetCard({ t }) {
   )
 }
 
-export default function TweetsRender() {
+function TweetsBoard() {
   const [sp] = useSearchParams()
   const token = sp.get('token') || ''
   const n = Math.min(8, Math.max(1, parseInt(sp.get('n') || '5', 10)))
@@ -103,4 +104,10 @@ export default function TweetsRender() {
       </div>
     </div>
   )
+}
+
+// A picture page for our own renderer (the newsletter). It is never a page of the phone apps: there the address
+// goes home and no post is asked for (lib/xPosts.js).
+export default function TweetsRender() {
+  return showXPosts() ? <TweetsBoard /> : <Navigate to="/" replace />
 }

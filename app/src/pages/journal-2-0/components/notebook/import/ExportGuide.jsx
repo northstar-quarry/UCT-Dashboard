@@ -46,7 +46,8 @@
 //    skips `.obsidian`/`.trash` (`obsidian.js`'s `SKIP_DIR_RE`) — there is no
 //    export format to pick because there is no export step.
 import { useState } from 'react'
-import UIcon from '../../../../../components/ui/UIcon'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
+import p from '../library/parts.module.css'
 import styles from './ExportGuide.module.css'
 import { IMPORT_CENSUS } from '../../../lib/importer/census'
 
@@ -55,43 +56,20 @@ import { IMPORT_CENSUS } from '../../../lib/importer/census'
 // fixture through the real pipeline. The copy for the seven wave-10 tools and
 // its sources live beside the list in `census.js`.
 const PLATFORMS = IMPORT_CENSUS
+const OPTIONS = PLATFORMS.map((app) => ({ value: app.id, label: app.label }))
 
 export default function ExportGuide() {
-  const [openId, setOpenId] = useState(null)
-
+  const [id, setId] = useState(PLATFORMS[0].id)
+  const app = PLATFORMS.find((x) => x.id === id)
   return (
-    <div className={styles.wrap}>
-      <div className={styles.tabs}>
-        {PLATFORMS.map((p) => {
-          const active = openId === p.id
-          return (
-            <button
-              key={p.id}
-              type="button"
-              className={`${styles.tab} ${active ? styles.tabActive : ''}`}
-              aria-expanded={active}
-              onClick={() => setOpenId(active ? null : p.id)}
-            >
-              <UIcon name={p.icon} size={14} gold={false} />
-              {p.label}
-            </button>
-          )
-        })}
+    <div className={styles.wrap} data-export-guide={id}>
+      <div className={p.bar}>
+        <span className={p.settingName}>From</span>
+        <ChoiceMenu ariaLabel="The app your notes are in" value={id} onChange={setId} options={OPTIONS} />
       </div>
-      {PLATFORMS.filter((p) => p.id === openId).map((p) => (
-        <div key={p.id} className={styles.detail}>
-          {p.where.map((line) => (
-            <p key={line} className={styles.line}>{line}</p>
-          ))}
-          <p className={styles.line}>
-            <strong>Format:</strong> {p.format}
-          </p>
-          <p className={styles.lineWarn}>
-            <UIcon name="warning" size={13} gold={false} />
-            <span>{p.watch}</span>
-          </p>
-        </div>
-      ))}
+      {app.where.map((line) => <p key={line}>{line}</p>)}
+      <p><b>Format:</b> {app.format}</p>
+      <p><b>Good to know:</b> {app.watch}</p>
     </div>
   )
 }

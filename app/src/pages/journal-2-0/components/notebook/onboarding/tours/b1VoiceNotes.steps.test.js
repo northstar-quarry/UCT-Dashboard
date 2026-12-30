@@ -1,33 +1,38 @@
-// P0.10: the voice-notes tour. Go-live wave 1: its door is the notes list's New menu (Research Home's New note menu
-// went with Research Home). On a wide screen step 1 asks the member to open the New menu's arrow (`waitFor` the voice
-// row) and the later wide steps point at that row; on a phone, where the "+ New" group is not drawn, ⋯ carries the row
-// and the phone steps do the same there. The anchors are railed generically by ../tourAnchors.test.js; the tiers by
-// ../tourRegistry.test.js; this pins the tour's shape.
+// P0.10: the voice-notes tour. "Voice note" is a row of the New note window. On a wide screen step 1 asks the member to
+// open that window with the arrow beside "+ New" (`waitFor` the voice row); on a phone, where "+ New" is not drawn, the
+// "…" of the Notebook carries "More ways to start a note", which opens the same window. The last steps point at the row,
+// at every width. The anchors are railed generically by ../tourAnchors.test.js; the tiers by ../tourRegistry.test.js;
+// this pins the tour's shape.
 import { describe, it, expect } from 'vitest'
 import { STEPS, COPY } from './b1VoiceNotes.steps'
+import { stepsForScreen } from '../tourTiers'
+import { MQ } from '../../../../../../styles/breakpoints'
 
-const wide = STEPS.filter((s) => s.tier === 'wide')
-const phone = STEPS.filter((s) => s.tier === 'phone')
+const TAB = 'tabs/NotebookTab.jsx'
+const PICKER = 'components/notebook/TemplatePicker.jsx'
+const wide = stepsForScreen(STEPS, () => false)
+const phone = stepsForScreen(STEPS, (q) => q === MQ.phone || q === MQ.tabletDown)
+const inWindow = [{ anchor: 'new-note-voice', file: PICKER }, { anchor: 'new-note-voice', file: PICKER }]
+const shape = (steps) => steps.map(({ anchor, file }) => ({ anchor, file }))
 
-describe('voice-notes walks into the menu it describes', () => {
-  it('every step belongs to a tier, wide or phone (the door is in a different menu on each)', () => {
-    expect(STEPS.every((s) => s.tier === 'wide' || s.tier === 'phone')).toBe(true)
-    expect(wide.length).toBeGreaterThan(0)
-    expect(phone.length).toBeGreaterThan(0)
+describe('voice-notes walks into the window it describes', () => {
+  it('wide: step 1 points at the arrow beside "+ New" and waits for the voice row; later steps point at that row', () => {
+    expect(wide[0]).toMatchObject({ anchor: 'templates', file: TAB, waitFor: 'new-note-voice' })
+    expect(shape(wide.slice(1))).toEqual(inWindow)
   })
 
-  it('wide: step 1 points at the New menu arrow and waits for the voice row; later steps point at that row', () => {
-    expect(wide[0]).toMatchObject({ anchor: 'templates', waitFor: 'new-note-voice' })
-    expect(wide.slice(1).map((s) => s.anchor)).toEqual(Array(wide.length - 1).fill('new-note-voice'))
+  it('phone: the "…", its "More ways to start a note" row, then the same voice row', () => {
+    expect(phone[0]).toMatchObject({ anchor: 'styles-button', file: TAB, waitFor: 'new-from-template-phone' })
+    expect(phone[1]).toMatchObject({ anchor: 'new-from-template-phone', file: TAB, waitFor: 'new-note-voice' })
+    expect(shape(phone.slice(2))).toEqual(inWindow)
+    expect(phone.map((s) => s.anchor)).not.toContain('templates')
+    expect(wide.map((s) => s.anchor)).not.toContain('new-from-template-phone')   // CONTROL: the filter can say no
   })
 
-  it('phone: step 1 points at ⋯ and waits for its voice row; later steps point at that row', () => {
-    expect(phone[0]).toMatchObject({ anchor: 'styles-button', waitFor: 'new-note-voice-phone' })
-    expect(phone.slice(1).map((s) => s.anchor)).toEqual(Array(phone.length - 1).fill('new-note-voice-phone'))
-  })
-
-  it('every step names the notes list file, where every anchor lives', () => {
-    expect(new Set(STEPS.map((s) => s.file))).toEqual(new Set(['tabs/NotebookTab.jsx']))
+  it('the words name the doors that are drawn on that screen', () => {
+    expect(COPY.open.body).toMatch(/arrow next to \+ New/)
+    expect(COPY['phone-open'].body).toMatch(/Options for the Notebook/)
+    expect(COPY['phone-more'].body).toMatch(/More ways to start a note/)
   })
 
   it('stays inside the 3 to 6 step budget of a replayable tour', () => {

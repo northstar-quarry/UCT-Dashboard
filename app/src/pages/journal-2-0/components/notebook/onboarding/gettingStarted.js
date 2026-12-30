@@ -69,6 +69,9 @@ export const CHECKLIST_COPY = Object.freeze({
   sampleAdding: 'Adding the sample…',
   // Final fix (A4): beside the one step the "n of N done" line does not count (the optional sample).
   optional: 'Optional',
+  // Under the steps: the other way to begin.
+  importLead: 'Your notes are in another app?',
+  import: 'Import notes',
   tour: (title) => `Take the ${title} tour`,
 })
 

@@ -120,6 +120,18 @@ export function showUnfinished() {
   return !isMobileApp()
 }
 
+/** False inside the iOS / Android app: posts from X (Twitter) are not shown there and nothing asks the server for them
+ *  (App Store 5.2.2: they reach us through an independent service, not X's own API). True in a browser and the desktop
+ *  app, where nothing changes.
+ *  ⛔ A plain rule in code, on purpose. Never make it a server setting, a feature flag or any other switch: an app must
+ *  not turn on after review what was hidden from review (App Store 2.3.1), and a website deploy reaches the app with no
+ *  review. Showing posts in the app takes a new app version that goes through review. Surfaces import it from
+ *  lib/xPosts.js (the why in full, and the census that holds every surface to it); it lives here for the same byte
+ *  reason as showUnfinished. */
+export function showXPosts() {
+  return !isMobileApp()
+}
+
 /** { platform, bridgeVersion, capabilities } of the shell this page runs in, or null in a browser. */
 export function nativeBridgeInfo() {
   const platform = nativePlatform()

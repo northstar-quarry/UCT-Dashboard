@@ -19,6 +19,7 @@ import TradeCanvasBoard from '../components/notebook/TradeCanvasBoard'
 import {
   ArrowDialog, ChartDialog, KeysDialog, LevelDialog, LinkThesisDialog,
 } from '../components/notebook/TradeCanvasDialogs'
+import { choose } from '../lib/testing/card.testkit'
 
 vi.mock('../components/notebook/ChartEmbed', () => ({
   default: ({ attrs }) => <div role="img" aria-label={`${attrs.params.symbol} chart`} />,
@@ -90,8 +91,8 @@ describe('lane 11D surfaces', () => {
   axeSurface('trade-canvas-dialogs', async () => {
     render(<Providers><ChartDialog open defaultSymbol="NVDA" onSubmit={() => {}} onClose={() => {}} /></Providers>)
     const dlg = await screen.findByRole('dialog', { name: 'Add a chart' })
-    fireEvent.click(within(dlg).getByLabelText(/Frozen/))
-    within(dlg).getByLabelText('Frozen as of')
+    choose('Shows', 'One day, frozen', within(dlg))
+    within(dlg).getByLabelText('Day')
     await settle()
   })
 

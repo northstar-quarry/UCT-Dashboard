@@ -58,7 +58,7 @@ describe('K7: the Ask panel’s citation chip is 44 px wide as well as tall on t
   })
 
   it('run-together chips keep a gap: the chip’s side margin is still there', () => {
-    expect(rules(read('AskPanel.module.css'), /^\s*\.citationChip\s*$/)).toMatch(/margin:\s*0 1px/)
+    expect(rules(read('AskPanel.module.css'), /^\s*\.citationChip\s*$/)).toMatch(/margin:\s*0 2px/)
   })
 })
 
@@ -80,14 +80,14 @@ describe('K7: the chip inside a note hands both floors back and keeps its own hi
 })
 
 describe('K7: a toggle’s title line (the voice note’s "Full transcript") is 44 px tall on touch', () => {
-  const editor = media(read('NoteEditorPage.module.css'), TOUCH)
+  const editor = media(read('../../lib/noteContent.css'), TOUCH)
 
   it('the summary declares the height floor at 1024 px and below', () => {
-    expect(rules(editor, /\.uctToggleDetails\)\s*>\s*summary\s*$/)).toMatch(floor('min-height'))
+    expect(rules(editor, /\.uctToggleDetails\s*>\s*summary\s*$/)).toMatch(floor('min-height'))
   })
 
   it('the fold button beside it keeps both floors', () => {
-    const chevron = rules(editor, /\.uctToggleChevron\)/)
+    const chevron = rules(editor, /\.uctToggleChevron\s*$/)
     expect(chevron).toMatch(/width:\s*var\(--tap-min(, 44px)?\)/)
     expect(chevron).toMatch(/height:\s*var\(--tap-min(, 44px)?\)/)
   })

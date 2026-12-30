@@ -60,7 +60,7 @@ async function renderEditor() {
 const stampCalls = () => global.fetch.mock.calls.filter(([u]) => String(u) === '/api/j2/trader-blocks/price-stamp')
 /** The stamps block's lazy body has painted and holds the plugin; then Enter at the end of line 1. */
 async function enterAtEndOfLine(ed) {
-  await screen.findByRole('switch', { name: 'Stamp prices as I write' })
+  await screen.findByRole('checkbox', { name: 'Stamp prices as I write' })
   await waitFor(() => expect(PRICE_STAMPS_KEY.get(ed.state)).toBeTruthy())
   let end = 0
   ed.state.doc.forEach((n, off, i) => { if (i === 1) end = off + n.nodeSize - 1 })

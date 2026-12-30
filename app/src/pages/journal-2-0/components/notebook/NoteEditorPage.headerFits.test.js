@@ -1,22 +1,15 @@
-// The open note's header row (Favorite, Ask, Find, History, Share, the folder
-// select, Ticker, tags, Duplicate, Delete, ...) must never be wider than the
+// The open note's header row (back, the title's place, how the note is saved, AI, Share, "…") must never be wider than the
 // page -- wave 10 follow-up F1.
 //
-// ⛔ A STRUCTURAL RAIL, NOT THE VERDICT. jsdom lays nothing out; it cannot see a
-// <select> grow to its longest option. The verdict is the real-browser walk row
-// B9d (tools/notebook_wave10b_walk.py), which makes a folder named the way an
-// import names one ("Imported from Files (Markdown, Text, HTML, Word) ...") and
-// then measures the Notebook note at 390 px. Measured there before this fix: the
-// folder select ran x 56-526, Share / Duplicate / Save as template sat off the
-// right edge, and the app's <main> scroller grew to 526 px -- with or without the
-// voice hint. A full walk hit the same thing through B5's real import folder
-// (463 px), which is how it was first seen and first mis-named.
+// ⛔ A STRUCTURAL RAIL, NOT THE VERDICT. jsdom lays nothing out. The verdict is the real-browser walk row B9d
+// (tools/notebook_wave10b_walk.py), which makes a folder named the way an import names one ("Imported from Files
+// (Markdown, Text, HTML, Word) ...") and then measures the Notebook note at 390 px. Measured there once: the folder's
+// list ran x 56-526, Share sat off the right edge, and the app's <main> scroller grew to 526 px.
 //
-// The cause: a flex row can never be narrower than its widest item (min-width:
-// auto), and a <select>'s widest is its longest option. The fix lets the row
-// shrink to the header (and wrap its own controls) and lets the select be
-// narrower than its longest option. Both are width GUARDS: they never bind when
-// the row has room, so they sit in the base rules, not a breakpoint.
+// The cause: a flex row can never be narrower than its widest item (min-width: auto). Two things here have no natural
+// limit: the title, which is in this row once the big one has scrolled away, and a folder's name, on the line under the
+// title. Each gives way with an ellipsis; the three controls are short and never shrink. These are width GUARDS: they never
+// bind when there is room, so they sit in the base rules, not a breakpoint.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -67,31 +60,38 @@ function declaresProp(text, selector, prop, pattern) {
 describe('the note header row fits the page at every width (structural rail; B9d is the verdict)', () => {
   const base = baseRules(CSS)
 
-  it('⛔ NON-VACUITY -- the base rules were found and carry both selectors', () => {
+  it('⛔ NON-VACUITY -- the base rules were found and carry the selectors', () => {
     expect(base.length).toBeGreaterThan(1000)
-    expect(base).toMatch(/\.headerControls\s*\{/)
-    expect(base).toMatch(/\.headerSelect\s*\{/)
+    for (const s of ['.header', '.headerTitle', '.headerControls', '.folderPick']) expect(base, s).toContain(`\n${s}`)
   })
 
-  it('lets the controls row shrink to the header and never outgrow it', () => {
-    expect(declaresProp(base, '.headerControls', 'min-width', /^0(px)?$/)).toBe(true)
-    expect(declaresProp(base, '.headerControls', 'max-width', /^100%$/)).toBe(true)
-    // ...and the row still WRAPS its controls (shrinking alone would squeeze them)
-    expect(declaresProp(base, '.headerControls', 'flex-wrap', /^wrap$/)).toBe(true)
+  it('the title in the row gives way, with an ellipsis, however long it is', () => {
+    expect(declaresProp(base, '.headerTitle', 'flex', /^1$/)).toBe(true)
+    expect(declaresProp(base, '.headerTitle', 'min-width', /^0(px)?$/)).toBe(true)
+    expect(declaresProp(base, '.headerTitle', 'overflow', /^hidden$/)).toBe(true)
+    expect(declaresProp(base, '.headerTitle', 'text-overflow', /^ellipsis$/)).toBe(true)
   })
 
-  it('lets the folder select be narrower than its longest folder name', () => {
-    expect(declaresProp(base, '.headerSelect', 'min-width', /^0(px)?$/)).toBe(true)
-    expect(declaresProp(base, '.headerSelect', 'max-width', /^100%$/)).toBe(true)
+  it('the controls keep their size and stay on one line', () => {
+    expect(declaresProp(base, '.headerControls', 'flex', /^none$/)).toBe(true)
+    expect(declaresProp(base, '.headerControls', 'flex-wrap', /wrap/)).toBe(false)
+    expect(declaresProp(base, '.header', 'flex-wrap', /wrap/)).toBe(false)
+  })
+
+  it('the folder is never wider than its longest folder name allows: it has a limit, and its button cuts the words', () => {
+    expect(declaresProp(base, '.folderPick', 'max-width', /^\d+em$/)).toBe(true)
+    const menu = readFileSync(join(process.cwd(), 'src/components/chart/ChoiceMenu.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(declaresProp(baseRules(menu), '.value', 'text-overflow', /^ellipsis$/)).toBe(true)
+    expect(declaresProp(baseRules(menu), '.value', 'overflow', /^hidden$/)).toBe(true)
   })
 
   it('⭐ CONTROL -- a rule inside a media block is NOT a base rule', () => {
-    const scoped = '@media (max-width: 640px) { .headerSelect { min-width: 0; max-width: 100%; } }'
-    expect(declaresProp(baseRules(scoped), '.headerSelect', 'min-width', /^0(px)?$/)).toBe(false)
+    const scoped = '@media (max-width: 640px) { .headerTitle { min-width: 0; } }'
+    expect(declaresProp(baseRules(scoped), '.headerTitle', 'min-width', /^0(px)?$/)).toBe(false)
   })
 
   it('⭐ CONTROL -- the row without the guard does NOT satisfy this', () => {
-    const without = '.headerControls { margin-left: auto; display: flex; flex-wrap: wrap; }'
-    expect(declaresProp(without, '.headerControls', 'min-width', /^0(px)?$/)).toBe(false)
+    const without = '.headerTitle { flex: 1; overflow: hidden; }'
+    expect(declaresProp(without, '.headerTitle', 'min-width', /^0(px)?$/)).toBe(false)
   })
 })

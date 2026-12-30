@@ -117,9 +117,9 @@
 .t3 .surge, .t4 .surge { color: #1c1400; }
 .lit:hover { filter: brightness(1.08); }
 
-/* Unlit rows: dark, with a dimmed RVOL so the full ranking is still readable. */
+/* Unlit rows: no fill, the RVOL in the quiet ink so the full ranking is still readable. */
 .unlit .sym { color: var(--nh-sym, var(--wl-sym, var(--widget-text-strong, var(--text-bright)))); }
-.unlit .surge { color: var(--nh-text, var(--wl-text, var(--text-muted))); font-weight: 600; opacity: 0.62; }
+.unlit .surge { color: var(--nh-text, var(--wl-text, var(--text-muted))); font-weight: 500; }
 .unlit:hover { background: var(--nh-hover, var(--widget-row-hover, var(--wl-row-hover, var(--bg-hover)))); }
 
 /* New-surge alert: a stronger white triple-pulse when a name first crosses into a
@@ -211,7 +211,7 @@ button.scopeItem:hover, .scopeItem:hover { background: var(--menu-hover, var(--n
   border: 0; border-radius: 5px; background: transparent; color: var(--nh-text, var(--text-muted)); cursor: pointer;
 }
 .scopeIconBtn:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text-bright); }
-.scopeIconDanger:hover { background: color-mix(in srgb, var(--loss) 18%, transparent); color: var(--ut-red-bright, #f24b42); }
+.scopeIconDanger:hover { background: var(--set-bad-soft); color: var(--set-bad); }
 .scopeDivider {
   font-family: var(--font-sans); font-size: 9px; letter-spacing: 0.09em; font-weight: 700;
   color: var(--nh-text, var(--text-muted)); opacity: 0.7;

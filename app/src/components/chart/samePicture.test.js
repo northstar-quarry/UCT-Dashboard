@@ -20,7 +20,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { flipDecision, noteDecision, doubleBufferStats, barsCurrentFor, barsCurrentButTail, __resetDoubleBufferStatsForTests } from './doubleBuffer'
 import { samePictureRefusal, samePictureWalk, samePictureStats, samePictureWhy, SAME_PICTURE_MAX, DRAWING_ROWS } from './samePicture'
-import { __setPressSamePictureForTests } from './pressSwitch'
+import { __setPressSamePictureForTests, __setPressSamePictureWideForTests } from './pressSwitch'
 import { sessionBarsOf } from './chartDerived'
 import { isRthBar } from './barTime'
 import { etUnix } from '../../data/barStore/__fixtures__/seededSeries'
@@ -52,12 +52,12 @@ const NOW = wholeDays(16)                 // 16 days of 5-minute rows, the half 
 const DRAWN = drawnOf(NOW)                // what a device's copy of the same days holds
 const settings = { a: 1 }
 const want = { sym: 'BBB', tf: '5', ext: false, settings, need: 600 }
-const rep = (bars, x = {}) => ({ sym: 'BBB', tf: '5', ext: false, bars, settings, rowsBack: 200, drawingsFrom: () => Infinity, ...x })
+const rep = (bars, x = {}) => ({ sym: 'BBB', tf: '5', ext: false, bars, settings, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, ...x })
 const ok = () => 'ok'
 const at = (rows, i, x) => { const r = [...rows]; const k = i < 0 ? r.length + i : i; r[k] = Object.freeze({ ...r[k], ...x }); return Object.freeze(r) }
 
-beforeEach(() => { __setPressSamePictureForTests(true); __resetDoubleBufferStatsForTests() })
-afterEach(() => { __setPressSamePictureForTests(null) })
+beforeEach(() => { __setPressSamePictureForTests(true); __setPressSamePictureWideForTests(false); __resetDoubleBufferStatsForTests() })
+afterEach(() => { __setPressSamePictureForTests(null); __setPressSamePictureWideForTests(null) })
 
 describe('the same picture from other rows', () => {
   it('SP1 the whole day joined a copy of its regular hours: the flip, caught up after the paint', () => {
@@ -280,6 +280,46 @@ describe('the same picture from other rows', () => {
     // counted under its name
     noteDecision(flipDecision(want, rep(drawn, { drawingsFrom: () => first - 1 }), () => NOW, ok), 'BBB')
     expect(samePictureWhy()).toEqual({ drawing: 1 })
+  })
+
+  it('SP14 the time labels: picked from the left end of the series, so older rows can change which days are named', () => {
+    // 15 minutes, 26 bars a day, under labels wider than a day (a small widget, zoomed out below about 3 px a bar)
+    const now = wholeDays(60, 15), all = drawnOf(now)
+    const november = all.findIndex((b) => new Date(b.t * 1000).getUTCMonth() === 10), back = all.length - 1 - november
+    expect([new Date(all[november - 1].t * 1000).getUTCMonth(), back > 550], 'NON-VACUITY: a month starts there').toEqual([9, true])
+    const drawn = copy(all.slice(-(back + 400)))   // ...and October's own start is not among them
+    const r = (x, bars = drawn) => rep(bars, { tf: '15', ...x })
+    const wide = { labelRows: () => 28 }
+    // the start of the month names what follows it, if it stands left of the view, to the row
+    expect(samePictureRefusal(r(wide), now, back + 396)).toBe(null)
+    expect(samePictureRefusal(r(wide), now, back + 397)).toBe('labels')
+    expect(samePictureRefusal(r({ labelRows: () => 12 }), now, back + 397), 'days stand clear of each other').toBe(null)
+    // ...and if nothing nearer than a label can stand before it, to the row
+    expect(samePictureRefusal(r({ labelRows: () => 399 }), now, 600)).toBe(null)
+    expect(samePictureRefusal(r({ labelRows: () => 400 }), now, 600)).toBe('labels')
+    for (const labelRows of [undefined, () => null, () => 0]) expect(samePictureRefusal(r({ labelRows }), now, 600), String(labelRows)).toBe('labels')
+    // every drawn row equal: nothing to follow from
+    expect(samePictureRefusal(r({ labelRows: () => 5000 }, all), now, 600)).toBe(null)
+    // ...and only a start the library holds counts: it is handed the newest rows of a long series, to the row
+    const holds = (n) => samePictureRefusal(r({ ...wide, heldRows: () => n }), now, 600)
+    expect([holds(back + 29), holds(back + 28), holds(0), holds(null)]).toEqual([null, 'labels', 'labels', 'labels'])
+    expect(samePictureRefusal(r({ ...wide, heldRows: undefined }), now, 600)).toBe('labels')
+    const asked = []
+    samePictureRefusal(r({ ...wide, heldRows: (span) => { asked.push(span); return 600 } }), now, 1000)
+    expect(asked, 'the view, and as much narrower as it may be').toEqual([604, 599])
+    // the two days a 1-minute picture needs hold an hour's start, and one day's, 389 bars back
+    const m1 = wholeDays(4, 1), d1 = drawnOf(m1)
+    expect(samePictureRefusal(rep(Object.freeze(d1.slice(-780)), { tf: '1', labelRows: () => 17 }), m1, 600)).toBe(null)
+    expect(samePictureRefusal(rep(Object.freeze(d1.slice(-780)), { tf: '1', labelRows: () => 391 }), m1, 600)).toBe('labels')
+  })
+
+  it('SP15 the panes: a chart whose next drawing sizes them anew, or that does not say', () => {
+    for (const panesStand of [undefined, () => false, () => null]) {
+      expect(samePictureRefusal(rep(DRAWN, { panesStand }), NOW, 600), 'every drawn row equal').toBe('panes')
+      expect(samePictureRefusal(rep(Object.freeze(DRAWN.slice(-700)), { panesStand }), NOW, 600)).toBe('panes')
+    }
+    expect(flipDecision(want, rep(DRAWN, { panesStand: () => false }), () => NOW, ok)).toMatchObject({ flip: false, why: 'stale', same: 'panes' })
+    expect(samePictureRefusal(rep(at(DRAWN, -5, { c: 1 }), { panesStand: () => false }), NOW, 600), 'asked last').toBe('price')
   })
 
   it('SP11 the cost of one walk, printed (never a gate: a shared runner)', () => {

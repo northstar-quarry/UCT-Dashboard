@@ -1,18 +1,13 @@
 import useSWR from 'swr'
-import CollapsibleSection from '../CollapsibleSection'
-import UIcon from '../../../../components/ui/UIcon'
-import { useNoteNavigation } from '../../lib/splitView'
-import LoadFailed from '../LoadFailed'
-import styles from './UnlinkedMentions.module.css'
+import styles from './NoteBacklinksSection.module.css'
 
 /**
  * Unlinked mentions (wave 6, Phase 2) — the member's other notes that NAME
- * this note in their text without linking to it. Sits beside "Linked from",
- * and follows its conventions: nothing while loading, nothing on a fetch
- * error (a secondary pane must never block the note), nothing when there is
- * nothing to show.
+ * this note in their text without linking to it: the read, and its rows in the
+ * note's "Links" fold (NoteBacklinksSection.jsx, which owns the conventions:
+ * nothing while loading, one sentence on a failed read, nothing at zero).
  *
- * ⛔ DECISION, v1: THERE IS NO "LINK IT" BUTTON — ONLY "OPEN".
+ * ⛔ DECISION, v1: THERE IS NO "LINK IT" BUTTON — A ROW ONLY OPENS ITS NOTE.
  * Linking from here would write into ANOTHER note from outside that note's
  * editor. That is a second writer: the other note may be open in another tab,
  * or have unsent words queued in its outbox, and the offline layer resolves a
@@ -33,63 +28,45 @@ const fetcher = (url) =>
     return r.json()
   })
 
-export default function UnlinkedMentions({ noteId }) {
+export function useUnlinkedMentions(noteId) {
   const key = noteId ? `/api/j2/notes/${encodeURIComponent(noteId)}/unlinked-mentions` : null
   const { data, isLoading, error, mutate } = useSWR(key, fetcher, {
     revalidateOnFocus: false,
     shouldRetryOnError: false,
   })
-  // Wave 7 (M-3): the one way a note link inside the Notebook opens a note --
-  // this pane when the page is split, beside on Ctrl/Cmd+click, else the route.
-  // A bare navigate() replaced the whole split and closed the side pane.
-  const go = useNoteNavigation()
-  const notes = data?.notes ?? []
-  const count = data?.count ?? 0
-  // Wave 10 F7 (Part A, 5d): a failed read is said, not taken for "nothing mentions it".
-  if (key && error && !notes.length) {
-    return <LoadFailed compact what="the notes that mention this one" error={error} onRetry={() => mutate()} />
+  return {
+    title: data?.title ?? '',
+    count: data?.count ?? 0,
+    notes: data?.notes ?? [],
+    isLoading: !!key && isLoading,
+    error,
+    refresh: () => mutate(),
   }
-  if (!key || isLoading || error || count === 0 || notes.length === 0) return null
+}
 
+export function MentionRows({ title, notes, onOpen }) {
   return (
-    <div className={styles.wrap} data-export-exclude>
-      <CollapsibleSection
-        id={`unlinked-mentions-${noteId}`}
-        title={`Unlinked mentions (${count})`}
-        defaultOpen={false}
-      >
-        <p className={styles.hint}>
-          These notes mention “{data.title}” without linking to it. Open one to add the link there.
-        </p>
-        <ul className={styles.list} aria-label="Notes that mention this one">
-          {notes.map((n) => (
-            <li key={n.id} className={styles.row}>
-              <div className={styles.rowMain}>
-                <span className={styles.rowTitle}>
-                  {n.title}
-                  {n.occurrences > 1 && <span className={styles.rowMeta}> · {n.occurrences} mentions</span>}
-                </span>
+    <>
+      <p className={styles.hint}>They name “{title}” without a link. Open one to add it there.</p>
+      <ul className={styles.list} aria-label="Notes that mention this one">
+        {notes.map((n) => (
+          <li key={n.id}>
+            <button type="button" className={styles.row} aria-label={`Open ${n.title}`} onClick={(e) => onOpen(n.id, e)}>
+              <span className={styles.rowMain}>
+                <span className={styles.rowTitle}>{n.title}</span>
                 {n.snippet && (
-                  <span className={styles.snippet}>
+                  <span className={styles.rowContext}>
                     {n.snippet.before}
                     <mark className={styles.match}>{n.snippet.match}</mark>
                     {n.snippet.after}
                   </span>
                 )}
-              </div>
-              <button
-                type="button"
-                className={styles.open}
-                onClick={(e) => go(n.id, e)}
-                aria-label={`Open ${n.title}`}
-              >
-                <UIcon name="chevronRight" size={12} gold={false} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                Open
-              </button>
-            </li>
-          ))}
-        </ul>
-      </CollapsibleSection>
-    </div>
+              </span>
+              {n.occurrences > 1 && <span className={styles.rowMeta}>{n.occurrences} mentions</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }

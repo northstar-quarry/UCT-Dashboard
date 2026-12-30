@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import useMobileSWR from '../../../../hooks/useMobileSWR'
-import UIcon from '../../../../components/ui/UIcon'
-import LoadFailed from '../LoadFailed'
+import LoadFailed, { SaveFailed } from '../LoadFailed'
 import EmptyNamesAsk from './EmptyNamesAsk'
 import { useFirstLiveWidget } from '../../lib/firstLiveWidget'
 import {
@@ -10,7 +9,8 @@ import {
   sourceLabel, timingLabel,
 } from '../../lib/earningsPrep'
 import { NOTEBOOK_PREP_HASH } from '../../lib/notebookDoors'
-import styles from './ReportingSoon.module.css'
+import p from './library/parts.module.css'
+import s from './page.module.css'
 
 /** Ruling R68 (F1b review I-1): on a cold cache the server answers `items: []` with `partial: true` while its walk
  *  of the calendar finishes in the background. That is "not checked yet", never "none": the box says so and asks
@@ -29,7 +29,7 @@ function whenText(item) {
 }
 
 /**
- * Wave 13 lane 13C, phase 1 -- "Reporting soon" on Research Home.
+ * Wave 13 lane 13C, phase 1 -- "Reporting soon" (Research Home's box, on the Daily brief).
  *
  * The member's OWN names (watchlists, flagged, open positions) that report in the next seven
  * days, each with one click to draft a prep note. ⛔ Nothing is drafted or created until that
@@ -68,7 +68,7 @@ export default function ReportingSoon({ onOpenNote, retryMs = UNREAD_RETRY_MS })
 
   // Lane KEYS3 (Q15): the command palette's "Earnings prep" arrives with `#prep`. Once the
   // list has loaded, focus goes to the first name's prep button (it sat behind "Ask Notebook"
-  // and the name's research link); in a week with no names, to this box's heading, where the
+  // and the name's research link); in a week with no names, to this box's first line, where the
   // reason is read. Once per arrival (`location.key`), a frame after the palette has closed.
   const location = useLocation()
   const sectionRef = useRef(null)
@@ -80,7 +80,7 @@ export default function ReportingSoon({ onOpenNote, retryMs = UNREAD_RETRY_MS })
     answeredRef.current = location.key
     const raf = requestAnimationFrame(() => {
       const root = sectionRef.current
-      const target = root?.querySelector('ul button') || root?.querySelector('h3')
+      const target = root?.querySelector('ul button') || root?.querySelector('[data-prep-scope]') || root?.querySelector('input')
       target?.focus()
     })
     return () => cancelAnimationFrame(raf)
@@ -112,78 +112,70 @@ export default function ReportingSoon({ onOpenNote, retryMs = UNREAD_RETRY_MS })
 
   const items = Array.isArray(data?.items) ? data.items : []
   const days = data?.windowDays ?? 7
+  const asking = !error && Boolean(data) && items.length === 0 && !data.partial && data.watched === 0
 
   return (
     // W14-Q2: the earnings-prep walkthrough's first anchor is the box itself, not the list.
     // On the list, the tour never opened for a member with no name reporting this week (the
     // common case, and every new member's): it waited on Home and closed with nothing shown.
-    <section className={styles.section} aria-labelledby="reporting-soon-title" data-reporting-soon=""
-      data-tour="reporting-soon-list" ref={sectionRef}>
-      <div className={styles.header}>
-        <h3 id="reporting-soon-title" className={styles.title} tabIndex={-1}>Reporting soon</h3>
-        <span className={styles.scope}>Your watchlist, flagged and open-position names, next {days} days</span>
-      </div>
+    // The fold it stands in carries the box's visible name.
+    <section aria-label="Reporting soon" data-reporting-soon="" data-tour="reporting-soon-list" ref={sectionRef}>
+      {!asking && <p className={s.sectionNote} tabIndex={-1} data-prep-scope="">Your watchlist, flagged and open-position names, next {days} days.</p>}
       {error && (
         <LoadFailed compact what="the earnings calendar for your names" error={error} onRetry={() => mutate()} />
       )}
-      {!error && isLoading && <p className={styles.quiet} role="status">Checking the calendar…</p>}
+      {!error && isLoading && <p className={p.note} role="status">Checking the calendar…</p>}
       {/* S17 (M7): with no names at all it ASKS for them (the server counts them in `watched`); with names and no
           report this week it says so, as before. */}
-      {!error && data && items.length === 0 && !data.partial && data.watched === 0 && (
+      {asking && (
         <EmptyNamesAsk sentence={REPORTING_ASK} onAdded={() => mutate()} testId="reporting-soon-ask" />
       )}
       {!error && data && items.length === 0 && !data.partial && data.watched !== 0 && (
-        <p className={styles.quiet}>
-          None of your watchlist, flagged or open-position names report in the next {days} days.
-          A prep note is one click here once one does.
-        </p>
+        <p className={s.empty}>None of them report in the next {days} days. One that does shows here, with its prep note one press away.</p>
       )}
       {!error && unreadEmpty(data) && (tries <= UNREAD_RETRIES ? (
-        <p className={styles.quiet} role="status">Couldn&apos;t check report dates just now. Trying again shortly.</p>
+        <p className={p.note} role="status">Couldn&apos;t check report dates just now. Trying again shortly.</p>
       ) : (
-        <p className={styles.quiet} role="status">
+        <p className={p.note} role="status">
           Couldn&apos;t check report dates just now.{' '}
-          <button type="button" className={styles.action} onClick={() => { triesRef.current = 0; setTries(0); mutate() }}>Try again</button>
+          <button type="button" className={p.btn} onClick={() => { triesRef.current = 0; setTries(0); mutate() }}>Try again</button>
         </p>
       ))}
       {!error && data?.partial && items.length > 0 && (
-        <p className={styles.note} role="note">
+        <p className={p.note} role="note">
           Some calendar days could not be read just now, so a name may be missing from this list.
         </p>
       )}
       {items.length > 0 && (
-        <ul className={styles.list} aria-label="Names reporting soon">
+        <ul className={s.rows} aria-label="Names reporting soon">
           {items.map((item) => (
-            <li key={item.symbol} className={styles.row}>
-              <span className={styles.main}>
-                <Link className={styles.symbol} to={`/journal/notebook/research/${encodeURIComponent(item.symbol)}`}
-                  aria-label={`${item.symbol} research`}>
-                  ${item.symbol}
-                </Link>
-                <span className={styles.when} data-tour="reporting-soon-when">{whenText(item)}</span>
-                <span className={styles.chips} data-tour="reporting-soon-sources">
-                  {(item.sources || []).map((s) => <span key={s} className={styles.chip}>{sourceLabel(s)}</span>)}
-                </span>
+            <li key={item.symbol} className={s.row}>
+              <Link className={s.symbol} to={`/journal/notebook/research/${encodeURIComponent(item.symbol)}`}
+                aria-label={`${item.symbol} research`}>
+                {item.symbol}
+              </Link>
+              <span className={s.rowMain}>
+                <span data-tour="reporting-soon-when">{whenText(item)}</span>
+                <span className={s.sectionNote} data-tour="reporting-soon-sources">{(item.sources || []).map(sourceLabel).join(', ')}</span>
               </span>
               {item.prepNote ? (
-                <button type="button" className={styles.action}
+                <button type="button" className={`${p.btn} ${p.ghost}`}
                   onClick={() => onOpenNote?.({ id: item.prepNote.id })}
                   aria-label={`Open the ${item.symbol} prep note`}>
-                  <UIcon name="book" size={13} gold={false} /> Open prep note
+                  Open prep note
                 </button>
               ) : (
-                <button type="button" className={`${styles.action} ${styles.primary}`}
+                <button type="button" className={p.btn}
                   onClick={() => create(item.symbol)} disabled={!!busy} data-tour="reporting-soon-prep"
                   aria-label={`Create prep note for ${item.symbol}`}>
-                  <UIcon name="plus" size={13} gold={false} />
-                  {busy === item.symbol ? ' Drafting…' : ' Create prep note'}
+                  {busy === item.symbol ? 'Drafting…' : 'Create prep note'}
                 </button>
               )}
             </li>
           ))}
         </ul>
       )}
-      {message && <p className={styles.error} role="alert">{message}</p>}
+      {message && <SaveFailed message={message} onDismiss={() => setMessage('')} />}
     </section>
   )
 }
