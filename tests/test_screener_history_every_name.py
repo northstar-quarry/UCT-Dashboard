@@ -251,6 +251,11 @@ def test_some_names_are_built_anew_and_the_others_rows_stay(market, monkeypatch)
         assert rows["OLDB"]["price"] == pytest.approx(2 * was["OLDB"]["price"], rel=1e-5) and rows["OLDB"]["rsi14"] != 12.5
         assert {t: _own(rows[t]) for t in ALL - {"OLDB"}} == {t: _own(was[t]) for t in ALL - {"OLDB"}}, s
         assert rows["OLDA"]["rs_rating_ibd"] > 0 and rows["OLDB"]["rs_rating_ibd"] > 0
+    # whatever its row holds: the price may be the chart's still, and another number put right since
+    for s in before:
+        market.change(s, lambda rows: rows["OLDB"].update(rsi14=12.5), version=AC.ROW_VERSION)
+    assert market.run(only={"OLDB"})["written"] == 3
+    assert all(B.rows_of(market.day(s))["OLDB"]["rsi14"] != 12.5 for s in before)
 
 
 def test_some_names_only_on_the_days_that_are_rebuilt(market, monkeypatch):
@@ -286,6 +291,11 @@ def test_a_day_finished_before_it_was_indexed_is_not_built_again(market, monkeyp
         e = market.index()[str(s)]
         assert (e["v"], e["n"], e["cols"]) == (AC.ROW_VERSION, 5, len(market.day(s).columns)) and e["at"] > time.time() - 60
     assert market.run()["todo"] == 0
+    # and beside a day of the same block that is still to be built
+    market.change(S3, lambda rows: None, version=AC.ROW_VERSION - 1)
+    for s in (S2, S3):
+        market.set_index("backfill", s, v=AC.ROW_VERSION - 1)
+    assert market.run()["written"] == 2 and {market.index()[str(s)]["v"] for s in (S1, S2, S3)} == {AC.ROW_VERSION}
     # asked for, every day is built anew
     assert market.run(force=True)["written"] == 3 and B.rows_of(market.day(S2))["OLDA"]["rsi14"] != 12.5
 
@@ -636,6 +646,16 @@ def test_a_day_no_number_of_shares_is_known_for_goes_by_the_nearest(market, monk
         assert "shares_outstanding" not in rows["OLDA"]                                       # nobody counted them that day
     # the receipt was listed after that day: its own number of today is a day or two away
     assert rows["LATE"]["market_cap"] == pytest.approx(rows["LATE"]["price"] * 1e8, rel=1e-5)
+
+
+def test_a_day_whose_size_is_known_goes_by_no_nearest_number():
+    """The dataset's value in force that day, or a filing's number of shares; an old value says nothing."""
+    def told(caps=None, metrics=None):
+        return B._uncounted("X", [20240614], {20240614: 10.0}, lambda t: [{"t": d, "c": 10.0} for d in (20230103, 20240603, 20240614)], caps, metrics,
+                            {"size": 3e10, "count": 3e9, "counted": NIGHT, "security_type": "Stock"})
+    filed = datetime.datetime(2024, 5, 10, tzinfo=datetime.timezone.utc).timestamp()
+    assert told()[20240614]["market_cap"] == pytest.approx(3e10) and told(((20230103,), (9e9,)))[20240614]["market_cap"] > 9e9
+    assert told(((20240612,), (9e9,))) == {} == told(None, {"shares_outstanding": [[filed, 1e9, "2024-03-31", "instant"]]})
 
 
 @pytest.mark.parametrize("paid", [2.0, 2.6])
