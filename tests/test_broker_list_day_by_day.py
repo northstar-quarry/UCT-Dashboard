@@ -394,3 +394,58 @@ def test_bought_and_written_in_two_lines_of_one_list(desk):
 def test_what_was_received_for_a_written_one_as_a_negative_number(desk):
     night(desk, 3, holds=[_holding(CALL, -2, -3.0)])
     assert trades(desk, "strategy_type", "net_entry") == [(3.0, 2, "open", "short_call", -600.0)]
+
+
+# ── a row that no purchase was like ───────────────────────────────────────────
+
+def _waits(desk):
+    return [a["id"] for a in desk.aside()]
+
+
+@DATED
+def test_the_words_find_a_purchase_that_is_not_like_the_row(desk, dated):
+    """The list named two that nobody had told of and no longer one that was sold, so the row was for one contract, at a price nobody had
+    paid. The next list has as many as are known here, by chance. The words waited for one contract at that price, and were lost."""
+    night(desk, 7, record("a", "OPEN", 1, 3.04, at(9)), record("b", "OPEN", 1, 3.10, at(7)), holds=[_holding(CALL, 2, 3.07)])
+    night(desk, 6, holds=[_holding(CALL, 3, (3.10 + 2 * 3.12) / 3)])
+    write_on(row(desk), **PLAN)
+    night(desk, 5, holds=[_holding(CALL, 2, 3.12)])
+    assert [t for t in trades(desk, "notes") if t[-1]] == [] and len(_waits(desk)) == 1
+    night(desk, 4, record("c", "OPEN", 2, 3.12, dated(6, "13:10")), record("s", "CLOSE", 2, 3.13, dated(6, "13:44")), holds=[_holding(CALL, 2, 3.12)])
+    assert trades(desk, "notes") == [(3.04, 1, "closed", None), (3.10, 1, "closed", None), (3.12, 2, "open", "the plan")]
+    assert _waits(desk) == []
+
+
+def test_the_words_do_not_stay_nowhere(desk):
+    """The list still named two that were sold, and the row stood for those as well. All that it stood for is told of by the next one, but
+    nothing new comes that could take its words. After some days what is there does."""
+    now(10, "16:10")
+    desk.looks(order("b", "OPEN", 3, 3.04, at(10, "15:34")))
+    now(9, "12:00")
+    desk.looks(order("b", "OPEN", 3, 3.04, at(10, "15:34")), order("s", "CLOSE", 2, 3.05, at(9, "11:00")))
+    night(desk, 9, holds=[_holding(CALL, 5, 3.032)])
+    write_on(row(desk), **PLAN)
+    records = [record("a", "OPEN", 2, 3.02, at(10, "11:22")), record("b1", "OPEN", 3, 3.04, at(10, "15:34")), record("s1", "CLOSE", 2, 3.05, at(9, "11:00"))]
+    night(desk, 8, *records, holds=[_holding(CALL, 3, 3.04)])
+    there = [(3.02, 2, "closed"), (3.04, 3, "open")]
+    assert trades(desk) == there and len(_waits(desk)) == 1
+    night(desk, 6, holds=[_holding(CALL, 3, 3.04)])
+    assert len(_waits(desk)) == 1      # a record may still come
+    night(desk, 3, holds=[_holding(CALL, 3, 3.04)])
+    assert trades(desk, "notes") == [(3.02, 2, "closed", None), (3.04, 3, "open", "the plan")]
+    assert trades(desk) == there and _waits(desk) == []
+
+
+@DATED
+def test_nor_do_they_go_to_a_later_purchase(desk, dated):
+    """A list that is explained by what is known says that no other purchase will be told of for the row. That was said of that list: what is
+    bought afterwards is another trade, also when the record has the day alone and it may have been the day before."""
+    night(desk, 8, record("a", "OPEN", 2, 3.05, at(9)), record("b", "OPEN", 3, 3.16, at(8)), holds=[_holding(CALL, 5, 3.116)])
+    night(desk, 7, record("s1", "CLOSE", 2, 3.11, at(7, "11:00")), holds=[_holding(CALL, 4, (2 * 3.05 + 3 * 3.16) / 4 - 0.66)])
+    write_on(row(desk), **PLAN)
+    night(desk, 6, holds=[_holding(CALL, 3, 3.16)])
+    assert len(_waits(desk)) == 1
+    night(desk, 5, record("c", "OPEN", 1, 3.25, dated(6, "10:00")), holds=[_holding(CALL, 4, 3.1825)])
+    assert (3.25, 1, "open", None) in trades(desk, "notes") and len(_waits(desk)) == 1
+    night(desk, 1, holds=[_holding(CALL, 4, 3.1825)])
+    assert _waits(desk) == [] and (3.25, 1, "open", None) in trades(desk, "notes")
