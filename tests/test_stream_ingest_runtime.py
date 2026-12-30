@@ -41,6 +41,8 @@ def _env_and_state(monkeypatch):
         monkeypatch.delenv(v, raising=False)
     names = ("_active", "_active_channels", "_sub_owners", "_pending_subscribe", "_pending_unsubscribe")
     saved = {n: copy.deepcopy(getattr(bs, n)) for n in names}
+    for n in names:
+        getattr(bs, n).clear()             # (2026-12-30) whatever another test file left subscribed is not on this tape
     saved_running = bs._running
     yield
     for n in names:
