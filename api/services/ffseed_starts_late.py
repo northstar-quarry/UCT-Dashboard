@@ -12,7 +12,8 @@ names without a daily copy.
   ASKED  Yahoo answered and has no traded day older than the one named here.
 
 A ticker in neither (listed or renamed since, or Yahoo did not know it) is whole only where its first day is the listing day
-by every source that knows one (`ffseed.served_start_proven`).
+of the company's data, and the history lake does not say otherwise. The lake's word alone is not enough: its day is the one
+the company took the ticker (DFNS 2026-02-09, trading since 2020).
 """
 from __future__ import annotations
 
@@ -37,7 +38,8 @@ def mark(sym: str, first: str) -> Optional[bool]:
     from api.services import bars_series_start, ffseed
     if sym in LATE or sym in bars_series_start._stitched():
         return False if sym in LATE else None
-    return True if first <= ASKED.get(sym, "") or ffseed.served_start_proven(sym, first) else None
+    listed = ffseed.served_start_proven(sym, first) and "ipo" in dict(ffseed.known_series_starts(sym))
+    return True if first <= ASKED.get(sym, "") or listed else None
 
 
 #: {ticker: a day before which nobody has a trade of it}

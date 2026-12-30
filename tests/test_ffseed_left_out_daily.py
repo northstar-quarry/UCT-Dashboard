@@ -240,19 +240,22 @@ def test_W1_whole_only_where_nothing_older_can_be_had(monkeypatch):
     monkeypatch.setattr(ffseed_starts_late, "LATE", {"PTN": "1997-10-15"})
     from api.services import bars_series_start
     monkeypatch.setattr(bars_series_start, "_stitched", lambda: {"MS": ("1993-02-23", 0)})
-    series = {s: _daily(700, end=_back(9)) for s in ("ACVA", "SAME", "OLDER", "PTN", "MS", "NOBODY", "LISTED", "AGAIN")}
+    series = {s: _daily(700, end=_back(9)) for s in ("ACVA", "SAME", "OLDER", "PTN", "MS", "NOBODY", "LISTED", "AGAIN", "DFNS")}
     day = series["ACVA"][0]["t"]
     first = int(day.replace("-", ""))
     OWN.update({("SAME", "D"): first, ("OLDER", "D"): first - 1, ("ACVA", "W"): 1})
-    # NOBODY has looked at, LISTED began to trade on its first day here, AGAIN is another company under a ticker looked at
+    # NOBODY has looked at, LISTED began to trade on its first day here, AGAIN is another company under a ticker looked at,
+    # DFNS took this ticker on its first day here
     monkeypatch.setattr(ffseed_starts_late, "ASKED", {**dict.fromkeys(("ACVA", "SAME", "OLDER", "PTN", "MS"), day),
                                                       "AGAIN": (date.fromisoformat(day) - timedelta(days=1)).isoformat()})
-    monkeypatch.setattr(bars_sanitize, "_meta_cached", lambda s: {"ipo": day if s == "LISTED" else "2001-05-04"})
+    monkeypatch.setattr(bars_sanitize, "_meta_cached",
+                        lambda s: None if s == "DFNS" else {"ipo": day if s == "LISTED" else "2001-05-04"})
+    monkeypatch.setattr(bars_series_start, "start_of", lambda s: (day, 0) if s in ("DFNS", "LISTED") else None)
     new, st, names = _run(Server(series), series).fill("D", *_pack({"AAA": _daily(30), "CUT": _daily(20)}, ["CUT"]))
     tr = fmt.read_trailer(new)
     assert names == set(series) and tr["whole"] is True
-    assert tr["partial"] == ["AGAIN", "CUT", "MS", "NOBODY", "OLDER", "PTN"]
-    assert st["partial"] == 6 and st["left_out"]["whole"] == 3 and "ended" not in tr and "series_from" not in tr
+    assert tr["partial"] == ["AGAIN", "CUT", "DFNS", "MS", "NOBODY", "OLDER", "PTN"]
+    assert st["partial"] == 7 and st["left_out"]["whole"] == 3 and "ended" not in tr and "series_from" not in tr
     assert [ffseed_starts_late.mark(s, day) for s in ("PTN", "MS", "NOBODY", "SAME")] == [False, None, None, True]
     # an answer as deep as the pack may have been cut
     monkeypatch.setattr(ffseed_starts_late, "ASKED", _Asked())
