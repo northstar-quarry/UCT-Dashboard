@@ -1553,9 +1553,14 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     if series_whole is None and complete is None and tf in GATED_TFS and _int_env("FFSEED_RTH_WHOLE", 1):
         from api.services import ffseed_intraday
         series_whole = ffseed_intraday.whole_series(asof)
+    untraded = None
     if tf in GATED_TFS:
         stats["rth_whole"] = 0
         stats["known_wrong"] = 0
+        # (2026-12-30, FFSEED_NO_TRADE, off by default) the candles nobody traded and bars-api does not draw, by a fixed
+        # list: left out of the read, so the record fills its depth with older rows (ffseed_no_trade)
+        from api.services import ffseed_no_trade
+        untraded = ffseed_no_trade.begin(tf, stats)
     if tf not in fmt.DATE_TFS:
         stats["basis"] = 0
         stats["basis_names"] = []                   # (2026-12-15) WHO, for the worker's re-read (ffseed_basis_reread)
@@ -1639,7 +1644,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                                     "known to reach the series' start: packed PARTIAL (the device joins its history)",
                                     sym, len(bars))
             else:
-                bars, every_row = seed_window_all(sym, tf, n, asof_ymd, read=read)
+                bars, every_row = seed_window_all(sym, tf, n, asof_ymd,
+                                                  read=read if untraded is None else untraded.read(read))
         except OldGridSeries:
             stats["old_grid"] += 1
             continue
@@ -1736,6 +1742,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             stats["grained"] += 1
             stats["grained_names"].append((str(sym).upper(), *pb.grained[sym]))
         stats["bars"] += facts["bars"]
+        if untraded is not None:
+            untraded.packed(sym, bars)
         if tal is not None and sym in tally:
             tal["symbols"] += 1
             tal["bars"] += facts["bars"]
@@ -1830,6 +1838,9 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
     }
     if stats.get("known_wrong"):
         entry["skipped"]["known_wrong"] = stats["known_wrong"]
+    from api.services import ffseed_no_trade
+    if ffseed_no_trade.entry(stats) is not None:
+        entry["no_trade"] = ffseed_no_trade.entry(stats)       # (FFSEED_NO_TRADE) the listed candles left out of it
     if stats.get("basis"):
         entry["skipped"]["basis"] = stats["basis"]
     if stats.get("off_grain"):
@@ -2178,6 +2189,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         if run is not None:
             run.close()
     _say_grained(bid, grained)
+    from api.services import ffseed_no_trade
+    ffseed_no_trade.say(bid, manifest)
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
                 dead, no_rows)
     # `basis`: never in the manifest (devices need no names); the worker's re-read takes it (`build_and_publish`)
