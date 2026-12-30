@@ -191,7 +191,8 @@ def test_after_a_break_of_the_feed_what_is_held_without_a_chart_starts_over_what
     did not exist then, and nothing else starts them over."""
     monkeypatch.setenv("INGEST_FIRST_CANDLE_AT_ONCE_ENABLED", at_once)
     monkeypatch.setattr(ir, "CHART_KEEP_S", 1e9)
-    rig = _rig(Days(d2026_11_11={"ZZA": _row(9e6)}))
+    vendor = threading.Event()                                # its answer to a chart's start does not come in this test
+    rig = _rig(Days(d2026_11_11={"ZZA": _row(9e6)}), seeding=True, trades=lambda s, a, b: vendor.wait(3) and [])
 
     async def go():
         c, t = await _start(rig, {"bars": {"ZZB": FULL}, "massive_price_feed": {"ZZC": FULL}}, frozenset({("ZZB", "1")}))
@@ -202,12 +203,14 @@ def test_after_a_break_of_the_feed_what_is_held_without_a_chart_starts_over_what
         assert _tape() == {"ZZA", "ZZB", "ZZC"}                # the list's, a chart's of a while ago, a member's list
         for s in _tape():
             rig.trade(s, rig.now[0], 10.0, 10)
-        before = {s: rig.rt.bc.gap_window(s) for s in _tape()}
+        assert {s for s in _tape() if rig.rt.bc.trades_flowing(s)} == _tape()
         rig.now[0] += 8_000
         rig.rt._on_vendor_connected(2)
-        over = {s for s in _tape() if rig.rt.bc.gap_window(s) != before[s]}
+        over = {s for s in _tape() if not rig.rt.bc.trades_flowing(s)}      # until its next trade nothing is known of its minute
         assert over == ({"ZZA", "ZZB", "ZZC"} if at_once == "1" else {"ZZA", "ZZB"})
+        vendor.set()
         await _end(c, t)
+        await rig.rt.stop_reader()
     asyncio.run(go())
 
 
