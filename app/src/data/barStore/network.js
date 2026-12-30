@@ -56,6 +56,8 @@ import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix, isBreadthSymbol } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
+import { pauseOrLeft } from '../../lib/leftWork'
+import { pressLeftWorkOn } from '../../components/chart/pressSwitch'
 import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS, besideDeltaFits } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
@@ -2895,6 +2897,19 @@ export function createNetwork({
     r.quietDepth = () => { if (h != null) clearTimer(h); h = null; if (cancelIdle) cancelIdle(); cancelIdle = null }
   }
 
+  /** (lib/leftWork.js) `signal` is one of the callers `load` (lakeSeed's `typedLoad`) runs for: it is given up when the last of them has
+   *  left, never while a caller that must not lose it has joined (`strong`). Before, the first caller to leave ended it for all. */
+  function _alsoAsks(load, signal) {
+    if (load.askers.has(signal)) return
+    load.askers.add(signal)
+    signal.addEventListener?.('abort', () => {
+      load.askers.delete(signal)
+      if (load.strong || load.askers.size) return
+      load.ctl.abort()
+      try { load.wake?.() } catch { /* the gate's own timer still runs */ }
+    }, { once: true })
+  }
+
   const api = {
     /** (review of #2938, T1) the slow history answers of this page (diagnostics; the rig reads it). */
     slowHistory: () => slowHistory.slice(),
@@ -3131,6 +3146,7 @@ export function createNetwork({
         // (review of #3254, F1) a joiner that waits on it, or carries no signal of its own, keeps the typed load alive
         const t = lakeTyped.get(key)
         if (t && (awaited || !signal)) t.strong = true
+        else if (t && t.askers) _alsoAsks(t, signal)
         if (t && awaited) { try { t.wake?.() } catch { /* the gate's own timer still runs */ } }   // no quiet wait for a press
         else if (awaited) { try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ } }
         return running
@@ -3138,10 +3154,14 @@ export function createNetwork({
       // the typed warm's load: its own controller, aborted by the typed signal only while no strong caller joined
       let typedLoad = null
       lakeWake.delete(key)   // (review of #3710) a new load: the wake of one it replaces (an aborted typed load) is not this one's
+      // (`leaves`, 2026-12-30: pressSwitch `leftWork`) a load with a signal ends when EVERY caller that gave one has left, and then
+      // out of whatever pause it stands in
+      const leaves = !!signal && pressLeftWorkOn()
       if (signal) {
-        typedLoad = { strong: false, ctl: new AbortController(), wake: null }
+        typedLoad = { strong: false, ctl: new AbortController(), wake: null, askers: leaves ? new Set() : null }
         lakeTyped.set(key, typedLoad)
-        signal.addEventListener?.('abort', () => { if (!typedLoad.strong) { typedLoad.ctl.abort(); try { typedLoad.wake?.() } catch { /* */ } } }, { once: true })
+        if (leaves) _alsoAsks(typedLoad, signal)
+        else signal.addEventListener?.('abort', () => { if (!typedLoad.strong) { typedLoad.ctl.abort(); try { typedLoad.wake?.() } catch { /* */ } } }, { once: true })
       }
       const loadSignal = typedLoad ? typedLoad.ctl.signal : null
       const aborted = () => !!loadSignal?.aborted
@@ -3172,7 +3192,8 @@ export function createNetwork({
         check()
       })
       const pressOrInput = () => Math.max(lastPress(), lastInput())
-      const yieldTask = () => (lakeAwaited.has(key) ? null : nextTask())
+      const freeMoment = () => pauseOrLeft(nextTask(), leaves ? loadSignal : null)
+      const yieldTask = () => (lakeAwaited.has(key) ? null : freeMoment())
       // (a piece already waiting in the lake decoder's queue when the load becomes awaited goes to the worker first)
       yieldTask.urgentNow = () => lakeAwaited.has(key)
       let failed = false
@@ -3191,6 +3212,7 @@ export function createNetwork({
           // (a turn is the next task, by `nextTask` or by a timer on the network's own clock, whichever comes first: the
           // quiet gate that follows runs on that clock too. None once a caller waits on the load)
           const turn = () => (lakeAwaited.has(key) ? null
+            : leaves && aborted() ? Promise.reject(new Error('left'))
             : Promise.race([nextTask(), new Promise((resolve) => { setTimer(resolve, 0) })]))
           try { await turn(); await preIngestLocal(got.bars, cur, turn, null, 'lake') } catch { /* built in the dispatch instead */ }
           return got
@@ -3202,7 +3224,7 @@ export function createNetwork({
         // Enter. No chart redraws for it, and the merge is 1 ms (5m, 12,000 rows; 3 at most), not the whole depth's 21 - 29.
         .then((got) => (bounded && !(keys.get(key)?.refs > 0) ? got
           : typedLoad && !own ? quiet().then(() => got)
-            : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
+            : lakeAwaited.has(key) ? got : freeMoment().then(() => quiet(pressOrInput)).then(() => got)))
         .then((got) => { if (aborted()) throw new Error('aborted'); return got })
         .then((got) => {
           complete = got?.complete === true

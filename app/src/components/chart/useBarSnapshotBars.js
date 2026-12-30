@@ -40,7 +40,8 @@ import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf, newestBarUnconfir
 import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints, vouchedBy } from '../../data/barStore/prefetch'
 import { QUIET_GAPS } from '../../data/barStore/quietDaily'
 import { fullBarsFor } from '../../utils/barsBackfill'
-import { pressQuietDaily } from './pressSwitch'
+import { pressLeftWorkOn, pressQuietDaily } from './pressSwitch'
+import { stayOn } from '../../lib/leftWork'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix, PERIOD_SEC } from '../../data/barStore/types'
@@ -1512,6 +1513,7 @@ export function useBarSnapshotBars({
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
     let left = false
     let lakeId = null
+    let stay = null   // (lib/leftWork.js) these loads end 5 s after the last chart has left the ticker
     const id = setTimeout(() => {
       const keys = []
       for (const tf of ORDER) {
@@ -1531,14 +1533,16 @@ export function useBarSnapshotBars({
       })
       if (!lakeKeys.length) return
       lakeId = setTimeout(async () => {
+        if (pressLeftWorkOn()) stay = stayOn(sym)
         for (const k of lakeKeys) {
           if (left) return
-          try { await store.lakeSeed?.(k) } catch { /* a warm only */ }
+          try { await (stay?.signal ? store.lakeSeed?.(k, { signal: stay.signal, own: true }) : store.lakeSeed?.(k)) } catch { /* a warm only */ }
         }
       }, LAKE_WARM_DWELL_MS)
     }, _intradaySmoothSwitchEnabled() ? 1600 : 600)
     return () => {
       left = true; clearTimeout(id); if (lakeId != null) clearTimeout(lakeId)
+      stay?.leave()
       try { ac?.abort() } catch { /* ignore */ }
     }
   }, [sym, backgroundWarm])  // eslint-disable-line react-hooks/exhaustive-deps
