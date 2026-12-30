@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A UCT house column is computed for its own symbol and never reads 'no' for 'not known'; an indicator stored as a shared graph can be used by another (2026-12-30).",
+  "mutants": [
+    {
+      "id": "HCS-1",
+      "mutant": "the column is not told its symbol (as it was)",
+      "file": "api/services/indicator_columns.py",
+      "from": "aus.call_series(fn, closed, inputs, tf=TF, sym=sym)",
+      "to": "aus.call_series(fn, closed, inputs, tf=TF, sym=None)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_house.py",
+      "expectRed": "test_an_rs_new_high_is_yes"
+    },
+    {
+      "id": "HCS-2",
+      "mutant": "a column with no number on any bar is judged anyway",
+      "file": "api/services/indicator_columns.py",
+      "from": "    if not any(_finite(v) for v in col):",
+      "to": "    if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_house.py",
+      "expectRed": "test_a_benchmark_that_is_the_symbol"
+    },
+    {
+      "id": "HCS-3",
+      "mutant": "each cell reads the benchmark itself",
+      "file": "api/services/indicator_columns.py",
+      "from": "    with alert_rs_series.rs_pass(None if reader is _read_bars else reader):",
+      "to": "    with alert_rs_series.rs_pass(None):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_house.py",
+      "expectRed": "test_a_table_reads_the_benchmark_once"
+    },
+    {
+      "id": "HCS-4",
+      "mutant": "an output that never holds a newest daily value is offered",
+      "file": "api/services/indicator_columns.py",
+      "from": "        if address in NEVER_ON_THE_NEWEST_DAY:\n            continue",
+      "to": "        if False:\n            continue",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_house.py",
+      "expectRed": "test_they_are_not_offered"
+    },
+    {
+      "id": "HGC-1",
+      "mutant": "the compact form is not expanded",
+      "file": "api/services/definition_uses.py",
+      "from": "        definition = svc.materialize(definition)",
+      "to": "        pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_uses_of_a_shared_graph.py",
+      "expectRed": "test_the_copy_is_its_inlined_twins"
+    },
+    {
+      "id": "HGC-2",
+      "mutant": "a copy may be any size",
+      "file": "api/services/definition_uses.py",
+      "from": "    if size > MAX_COPY_BYTES:",
+      "to": "    if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_uses_of_a_shared_graph.py",
+      "expectRed": "test_an_output_larger"
+    }
+  ]
+}
