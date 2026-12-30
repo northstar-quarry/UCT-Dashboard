@@ -4,8 +4,9 @@ FFSEED_DAILY_START): the worker's dailies held against the first day bars-api st
   J1 a daily that starts later than bars-api's: every missing day is added as bars-api has it, no stored row changes, the
      history moves once, and the copy packed WHOLE starts on bars-api's first day; nothing is asked the next night
   J2 the weeks and months of the same build reach as far: daily + W / M pack = what bars-api serves, every finished period
-  S1 a short copy that starts where bars-api's answer does is WHOLE only with the switch at 1; a ticker of LATE stays
-     PARTIAL; one the lake stitches keeps the older rules' mark: a short copy PARTIAL, a long one WHOLE, its days added
+  S1 a short copy that starts where bars-api's answer does, or before, is WHOLE only with the switch at 1, and only where
+     somebody has looked for older days or it is the listing day; a ticker of LATE stays PARTIAL; one the lake stitches keeps
+     the older rules' mark: a short copy PARTIAL, a long one WHOLE, its days added
   S2 a copy once found not to be the whole series stays PARTIAL when it grows past 600 rows, also while bars-api is silent
   R1 every refusal: no row written, today's mark kept, the ticker named, asked again the next night after the new ones
   R2 one lone print off at the seam joins; a stretch on another scale joins the night after it was mended
@@ -15,7 +16,7 @@ FFSEED_DAILY_START): the worker's dailies held against the first day bars-api st
   C1 a write cut between two slices leaves no hole, and the next night finishes it
   C2 days that fill a gap INSIDE the stored series move the history number, once a write, also when it was cut; days before
      the first stored one do not (J1)
-  K1 what was found is remembered until a start moves; a ticker put into LATE later loses its mark at once
+  K1 what was found is remembered until a start moves; a ticker put into LATE, or taken out of ASKED, loses its mark at once
   O1 "dry" and "0" write nothing and change no mark; the hours; never an error out of the pass
   O2 "undo" takes out the added rows that are as they were logged, and only those
   X1 bars-api's evening statement: every stored daily's first day; a failed write of it costs no pack
@@ -58,6 +59,13 @@ def _rows(sym):
     return {int(r[0]): tuple(r[1:6]) for r in bs.get_bars(sym, "D", 60000)}
 
 
+class Asked(dict):
+    """Somebody has looked at every ticker, and has nothing older than what is served here."""
+
+    def get(self, sym, other=None):
+        return "9999-12-31"
+
+
 class Api(dict):
     """bars-api: {ticker: its whole daily}, None when it does not answer. `first`: what it states beside that."""
 
@@ -77,7 +85,8 @@ class Api(dict):
 
 @pytest.fixture
 def api(store, monkeypatch, tmp_path):  # noqa: F811
-    """The worker's store is the temp bars.db (no start proven in it), its switch is at 1, and `api` is bars-api."""
+    """The worker's store is the temp bars.db (no start proven in it), its switch is at 1, and `api` is bars-api. No ticker
+    is known to start too late."""
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("FFSEED_DAILY_START", "1")
     monkeypatch.setenv("FFSEED_D_WHOLE_PROOF", "1")
@@ -85,6 +94,7 @@ def api(store, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(router, "_history_known_complete", lambda s, tf: False)
     monkeypatch.setattr(bars_sanitize, "_meta_cached", lambda s: None)
     monkeypatch.setattr(bars_series_start, "_stitched", lambda: {})
+    monkeypatch.setattr(ds.late, "ASKED", Asked())
     return Api()
 
 
@@ -165,21 +175,27 @@ def test_J2_the_weeks_and_months_of_the_same_build_reach_as_far(api, monkeypatch
 def test_S1_a_short_copy_that_starts_where_bars_apis_does_is_whole_only_at_1(api, monkeypatch):
     monkeypatch.setattr(bars_series_start, "_stitched", lambda: {"RBC": ("2005-08-10", 0), "MS": ("2003-09-10", 0)})
     monkeypatch.setattr(ds.late, "LATE", {"PTN": "1997-10-15"})
-    for s in ("NBIS", "PTN", "RBC"):
+    day = ds._iso(DAYS[-300])
+    monkeypatch.setattr(ds.late, "ASKED", dict.fromkeys(("NBIS", "OURS", "PTN", "RBC"), day))
+    monkeypatch.setattr(bars_sanitize, "_meta_cached", lambda s: {"ipo": day} if s == "LISTED" else None)
+    names = ("LISTED", "NBIS", "NOBODY", "OURS", "PTN", "RBC")
+    for s in names:
         _put(s, _daily(DAYS[-300:]))
-        api[s] = _daily(DAYS[-300:])
-    names = ("NBIS", "PTN", "RBC")
+        api[s] = _daily(DAYS[-290 if s == "OURS" else -300:])                    # (BCSS-U: our copy starts before its answer)
     assert _pack(*names)[0] == {s: (False, DAYS[-300]) for s in names}, "CONTROL: nothing found yet"
-    assert _night(api, "dry")["found"] == {"same": 3}
+    res = _night(api, "dry")
+    assert res["found"] == {"same": 6}
+    assert res["names"]["nobody has looked for older days, the older rules decide"] == ["NOBODY", "RBC"]
     for how in ("dry", "0", "undo", "yes"):
         monkeypatch.setenv("FFSEED_DAILY_START", how)
         assert _pack(*names)[0] == {s: (False, DAYS[-300]) for s in names}, how
     monkeypatch.setenv("FFSEED_DAILY_START", "1")
     assert _night(api)["asked"] == 0, "(two equal starts are two equal starts, found dry or not)"
     got, st = _pack(*names)
-    assert got == {"NBIS": (True, DAYS[-300]), "PTN": (False, DAYS[-300]), "RBC": (False, DAYS[-300])}
-    assert st["served_same_names"] == ["NBIS"] and st["starts_late_names"] == ["PTN"]
-    assert sorted(st["unproven_names"]) == ["PTN", "RBC"], "their older days go on being asked for"
+    whole = ["LISTED", "NBIS", "OURS"]
+    assert got == {s: (s in whole, DAYS[-300]) for s in names}
+    assert st["served_same_names"] == whole and st["starts_late_names"] == ["PTN"]
+    assert sorted(st["unproven_names"]) == ["NOBODY", "PTN", "RBC"], "their older days go on being asked for"
     _put("MS", _daily(DAYS[200:]))
     api["MS"] = _daily(DAYS)
     assert _night(api)["found"] == {"joined": 1} and _pack("MS")[0] == {"MS": (True, DAYS[0])}
@@ -353,6 +369,9 @@ def test_K1_what_was_found_is_remembered_until_a_start_moves(api, monkeypatch):
     monkeypatch.setattr(ds.late, "LATE", {"NBIS": "2011-05-24"})
     assert _night(api)["asked"] == 0 and _marks() == {"NBIS": False, "QQQ": True}
     assert _pack("NBIS")[0]["NBIS"][0] is False
+    for asked, mark in ((ds._iso(DAYS[0]), True), (ds._iso(DAYS[0] - 1), None)):     # (then: another company's days)
+        monkeypatch.setattr(ds.late, "ASKED", {"QQQ": asked})
+        assert _night(api)["asked"] == 0 and _marks() == {"NBIS": False, "QQQ": mark}
 
 
 def test_O1_dry_and_off_write_nothing_and_the_pass_never_raises(api, monkeypatch, caplog):

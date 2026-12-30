@@ -19,7 +19,8 @@ WHICH NAMES (`run`). bars-api states the first day of every daily it stores (`wm
   * its daily starts before ours: its whole answer is read, once;
   * our copy is short and nothing here proves its start (`short`: the copies packed PARTIAL, which have no weekly and no
     monthly copy either): read once too. 494 of the 523 of 12-29 start on the very day bars-api's answer starts (SNDK,
-    NBIS, the commons of SPACs): there is nothing older to ask for, so the copy is the whole series.
+    NBIS, the commons of SPACs): there is nothing older to ask for. Where somebody has looked for older days elsewhere too
+    (`ffseed_starts_late.mark`), the copy is the whole series.
 Asked again only when either start moved, or while it is refused. No statement, or one older than STATED_DAYS: nothing is
 read and every mark stays.
 
@@ -36,9 +37,10 @@ A name bars-api does not answer (`unread`) gets no new mark and is asked again t
 the whole series stays PARTIAL until an answer says otherwise, also when it grows past the 600 rows the older rule asks of.
 ⛔ A jump that is in bars-api's OWN series is not seen: members are served it already.
 ⛔ BARS-API CAN START TOO LATE ITSELF, after a change of ticker (SPYM, PTN, SPWR: another vendor has years more):
-`ffseed_starts_late` names the ones found; their copy stays PARTIAL, so their history goes on being asked for. A ticker the
-lake stitches a predecessor into (MS, RBC: `bars_series_start`, the server never states such a series' first row as its
-start) gets its missing days, and its mark from the older rules alone.
+`ffseed_starts_late` names the ones found, whose copy stays PARTIAL, so their history goes on being asked for; and the ones
+looked at in vain. A ticker in neither, listed or renamed since, is whole here only where it starts on its listing day. For
+every other, and for a ticker the lake stitches a predecessor into (MS, RBC: `bars_series_start`, the server never states
+such a series' first row as its start), the older rules decide; it gets its missing days all the same.
 
 THE WRITE. INSERT OR IGNORE through the store's own door (`bars_sqlite.put_bars`), the newest of the missing days first, so
 a pass cut short leaves no hole. `history_rev` stays: a day before the first stored one changes nothing anybody holds, so no
@@ -305,7 +307,7 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
         own, theirs, r = bs.get_first_ts(s, "D"), first.get(s), held.get(s) or {}
         known = r.get("why") in FOUND and r.get("at") == [theirs, own]
         if known:
-            names[s] = {**r, "whole": late.mark(s)}
+            names[s] = {**r, "whole": late.mark(s, r["first"])}
         elif r.get("whole") is False:
             names[s] = r                                 # (until an answer says otherwise)
         if not known and None not in (own, theirs) and (theirs < own or s in begun or short(s)):
@@ -329,11 +331,12 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
                 names[s] = {"at": None, "first": _iso(first[s]), "why": why, "whole": False}
         by.setdefault(why, []).append(s)
         if server and why != "failed":
-            # whole: our copy starts where bars-api's answer does. Not whole: the copy is short, and that answer (or another
-            # vendor) has more. Neither: a refused name keeps today's mark
+            # whole: our copy starts where bars-api's answer does, or before, and nobody has more. Not whole: the copy is
+            # short, and that answer (or another vendor) has more. Neither: today's mark stands
             no = short(s) or (names.get(s) or {}).get("whole") is False
-            names[s] = {"at": [first[s], bs.get_first_ts(s, "D")], "first": _iso(min(server)), "why": why,
-                        "whole": late.mark(s) if why in FOUND else (False if no else None)}
+            start = _iso(day if why == "same" else min(server))
+            names[s] = {"at": [first[s], bs.get_first_ts(s, "D")], "first": start, "why": why,
+                        "whole": late.mark(s, start) if why in FOUND else (False if no else None)}
         fails = 0 if server else fails + 1
         if fails >= FAILS_IN_A_ROW:
             ended = f"{fails} names unread in a row"
@@ -345,6 +348,8 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
            "found": {k: len(v) for k, v in sorted(by.items())}}
     _log.warning("[%s] %s", TAG, json.dumps(res, sort_keys=True))
     by["not whole, the series starts before bars-api's"] = [s for s in late.LATE if s in names]
+    by["nobody has looked for older days, the older rules decide"] = [s for s, r in names.items()
+                                                                      if r["why"] in FOUND and r["whole"] is None]
     for why, who in sorted(by.items()):
         if who and why != "same":
             _log.warning("[%s] (%s) %s %d: %s", TAG, how, why, len(who), ",".join(sorted(who)))
