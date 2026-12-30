@@ -51,8 +51,8 @@ const SWITCHES = [
   ['leftWork', PRESS_LEFT_WORK_KEY, 'uct.press.leftWork', pressLeftWorkOn, __setPressLeftWorkForTests, true],
   ['samePictureWide', PRESS_SAME_PICTURE_WIDE_KEY, 'uct.press.samePictureWide', pressSamePictureWideOn, __setPressSamePictureWideForTests, false],
   ['ownDraw', PRESS_OWN_DRAW_KEY, 'uct.press.ownDraw', pressOwnDrawOn, __setPressOwnDrawForTests, false],
-  ['gridAxisKeep', GRID_AXIS_KEEP_KEY, 'uct.grid.axisKeep', gridAxisKeepOn, __setGridAxisKeepForTests, false],
-  ['gridTypedLayer', GRID_TYPED_LAYER_KEY, 'uct.grid.typedLayer', gridTypedLayerOn, __setGridTypedLayerForTests, false],
+  ['gridAxisKeep', GRID_AXIS_KEEP_KEY, 'uct.grid.axisKeep', gridAxisKeepOn, __setGridAxisKeepForTests, true],
+  ['gridTypedLayer', GRID_TYPED_LAYER_KEY, 'uct.grid.typedLayer', gridTypedLayerOn, __setGridTypedLayerForTests, true],
 ]
 const cookie = (name, value) => { document.cookie = value === null ? `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/` : `${name}=${value}; path=/` }
 /** a new page load: every latch read again */
@@ -227,6 +227,30 @@ describe('the press switches', () => {
   it('S9 the quiet daily: off, the word and a witness, the word alone', () => {
     const read = (v) => { localStorage.removeItem(PRESS_QUIET_DAILY_KEY); if (v != null) localStorage.setItem(PRESS_QUIET_DAILY_KEY, v); __setPressQuietDailyForTests(null); return pressQuietDaily() }
     expect([null, '0', '1', 'word', 'yes'].map(read)).toEqual(['off', 'off', 'two', 'word', 'off'])
+  })
+
+  it("S13 the grid's lasting axis share: the build's 0 turns it off for a browser that has stored nothing; a stored 1 wins; the build's empty value is on", async () => {
+    const read = async (build, stored) => {
+      if (stored === null) localStorage.removeItem(GRID_AXIS_KEEP_KEY); else localStorage.setItem(GRID_AXIS_KEEP_KEY, stored)
+      vi.stubEnv('VITE_GRID_AXIS_KEEP', build); vi.resetModules()
+      try { return (await import('./pressSwitch')).gridAxisKeepOn() } finally { vi.unstubAllEnvs(); localStorage.removeItem(GRID_AXIS_KEEP_KEY) }
+    }
+    expect(await read('', null), 'the empty value the Dockerfile bakes').toBe(true)
+    expect(await read('0', null), 'VITE_... = 0').toBe(false)
+    expect(await read('0', '1')).toBe(true)
+    vi.resetModules()
+  })
+
+  it("S14 the grid's typed layer: the build's 0 turns it off for a browser that has stored nothing; a stored 1 wins; the build's empty value is on", async () => {
+    const read = async (build, stored) => {
+      if (stored === null) localStorage.removeItem(GRID_TYPED_LAYER_KEY); else localStorage.setItem(GRID_TYPED_LAYER_KEY, stored)
+      vi.stubEnv('VITE_GRID_TYPED_LAYER', build); vi.resetModules()
+      try { return (await import('./pressSwitch')).gridTypedLayerOn() } finally { vi.unstubAllEnvs(); localStorage.removeItem(GRID_TYPED_LAYER_KEY) }
+    }
+    expect(await read('', null), 'the empty value the Dockerfile bakes').toBe(true)
+    expect(await read('0', null), 'VITE_... = 0').toBe(false)
+    expect(await read('0', '1')).toBe(true)
+    vi.resetModules()
   })
 
   it("S11 a typed text's first completions: off under the speed kill at the load, and under the device store's once it is seen", () => {
