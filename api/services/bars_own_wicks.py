@@ -21,13 +21,15 @@ it is then made of it.
 ⭐ THE LISTED BARS OF EVERY OLDER DAY (2026-12-30, `any_date`), on the list's word alone. WHY. The vendor's bad print of
 2026-11-06 10:00 ET (AAPL 15m low 339.105 for 340.21, PLTR 157.39 for 160.90) is on the list for 784 tickers at 15m and
 774 at 30m, because /api/bars had it right on 2026-12-10 and the packs did not. On 2026-12-29 /api/bars served the wrong
-bar itself. WHO BROUGHT IT BACK: the pack comparison (`pack_reconcile._correct_bars_api`, PACK_RECONCILE_HL). An
-extended-hours pack's 10:00 hour is made of the worker's own 15m, which no list corrects; it differed from ours, the
-vendor (whose 5m has the print too) agreed with the pack, and our 5m were made the vendor's and our 15m / 30m made of
-them again. Six series still say when: their last change of held history starts at that very bar, on 2026-12-23 04:52Z
-and 2026-12-25 07:29Z to 11:13Z (a holiday: that comparison runs all day). It leaves a bar the spike repair RECORDED
-(`spike_repaired_keys`), as the derived-bar rule, the vendor check, the reseal and the merges do; that day was repaired
-before the record existed (2026-11-29).
+bar itself: 721 of the 784 at 15m, and in 706 of those it is what our own 5m make, which hold the print too. (The 5m of
+645 tickers are on the list since then: `ffseed_known_wrong`.)
+WHO BROUGHT IT BACK: the pack comparison (`pack_reconcile._correct_bars_api`, PACK_RECONCILE_HL). An extended-hours
+pack's 10:00 hour is made of the worker's own 15m, which no list corrects; it differed from ours, the vendor (whose 5m
+has the print too) agreed with the pack, and our 5m were made the vendor's and our 15m / 30m made of them again. 157
+series still say when: their last change of held history starts at that very bar, on nights from 2026-12-14 to 12-29 and
+most (140) on 12-25 from 06:00Z to 11:18Z (a holiday: that comparison runs all day). It leaves a bar the spike repair
+RECORDED (`spike_repaired_keys`), as the derived-bar rule, the vendor check, the reseal and the merges do; that day was
+repaired before the record existed (2026-11-29).
 SO: a stored bar whose four prices are the listed WRONG ones, to 4 decimals, becomes the listed right one (its volume
 stays unless the list names one: the packs hold that one). Any other stored bar is left as it is, a bar an un-reverted
 split repair wrote too (`held`). And EACH listed 5m / 15m bar whose list entry only takes a wick off (same open, same

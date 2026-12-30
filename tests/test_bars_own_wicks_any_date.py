@@ -317,6 +317,21 @@ def test_the_shipped_list_names_the_print_of_6_november():
     assert all(ow._wick_off(o, n) for o, n in at["15"].values()) and set(at["30"]) - set(at["15"]) == {"YB"}
 
 
+def test_the_shipped_5m_of_6_november_fit_their_listed_15m():
+    """The 10:00 5m of a listed 15m (made 2026-12-30: `ffseed_known_wrong`): wicks taken off; the right one opens as the
+    right 15m does and stays inside it, the wrong one reaches past it. So the 15m made of it cannot hold the print."""
+    from api.services import ffseed_known_wrong as kw
+    fix = kw._load(kw.PATH)["fix"]
+    five, q = ({s: (ow._four(o), ow._four(n)) for s, rows in fix[tf].items() for t, o, n in rows if t == T}
+               for tf in ("5", "15"))
+    assert len(five) == 645 and set(five) <= set(q)
+    assert five["AAPL"] == ((342.97, 343.545, 339.105, 341.825), (342.97, 343.45, 341.71, 341.825))
+    for s, (old, new) in five.items():
+        (o, h, l, _), (o15, h15, l15, _) = new, q[s][1]
+        assert ow._wick_off(old, new) and o == o15 and h <= h15 and l >= l15, s
+        assert old[1] > h15 or old[2] < l15, s
+
+
 def test_a_ticker_that_fails_is_left_and_the_next_one_goes_on(sq, old, monkeypatch, tmp_path):  # noqa: F811
     seed(sq, "AAA", five(DAY))
     spoil(sq, "15", T, "AAA", l=70.5)

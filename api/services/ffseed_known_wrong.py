@@ -30,6 +30,14 @@ bar there though both reach back past it (`drop`: the stored bar is another vend
 Off: `FFSEED_KNOWN_WRONG=0`. An unreadable list is an empty one, and a ticker whose entry cannot be read has none (both
 logged): the packs are then what they were before it.
 
+(2026-12-30) THE 5m OF THAT BAR. 2026-11-06 10:00 ET was listed at 15m and 30m only: the 5m packs did not reach back to
+it. bars-api's 5m hold the print too (`bars_own_wicks`, THE LISTED BARS OF EVERY OLDER DAY), so 645 of the 784 tickers
+now have their 10:00 5m listed. The right bar is, in this order: the one our own 1m make, where the spike repair had cut
+them (the same minutes, opens and closes as the vendor's); else the listed right 15m's high or low, where no other 5m of
+that quarter hour reaches it. Only where it is the old bar with a wick taken off and the 15m made of it is the listed one.
+The others are not listed: nothing we hold says what they must read. CENN, FULC, SITM (15m, 30m) and SNDK (30m) were
+split since the list was made: their entries are at today's prices now.
+
 (2026-12-28, ONE SOURCE: ffseed_served; review H3 of #6670) THE VENDOR'S BAD PRINTS, BY MINUTE:
   "bad_print": {ticker: [[minute start, the bad high or null, the bad low or null], ...]}
 the 22 single minutes of PR #4635's list (2026-12-07 and 12-09: a print out of place inside one minute, SPY 11:29 ET
