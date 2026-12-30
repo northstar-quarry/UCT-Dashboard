@@ -49341,6 +49341,105 @@
     "ATGL",
     "MOH"
    ]
+  },
+  {
+   "id": "cloud/52862832820-1/LIVE-m5h1-typed-ext",
+   "at": "2026-12-30T23:42:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "QQQ",
+    "SPY",
+    "IWM"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "QQQ",
+    "SPY",
+    "IWM"
+   ]
+  },
+  {
+   "id": "cloud/52862832820-1/LIVE-m5h1-tf-ext",
+   "at": "2026-12-30T23:42:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "QQQ",
+    "SPY",
+    "IWM"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "QQQ",
+    "SPY",
+    "IWM"
+   ]
+  },
+  {
+   "id": "cloud/52862832820-1/LIVE-m5h1-click-ext",
+   "at": "2026-12-30T23:42:33+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "QQQ",
+    "SPY",
+    "IWM"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "QQQ",
+    "SPY",
+    "IWM"
+   ]
   }
  ]
 }
