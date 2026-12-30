@@ -369,11 +369,13 @@ def test_every_reader_of_the_end_reads_as_after_the_write(live, tf):
     exactly what they give once `put_bars` has written it (values and their types), for any number of rows and any key."""
     sq, rnd = live.sq, random.Random(7)
     base = [b for d in ((2026, 11, 9), (2026, 11, 10)) for b in _rows(*d, 15, start=(0, 0), end=(23, 59))]
-    for turn in range(16):
+    for turn in range(20):
         name = f"T{turn}"
         rows = _rebuilt(tf, base)
         cut, over = len(rows) - rnd.randint(1, 9), 3 if turn % 4 > 1 else rnd.randint(0, 3)
         stored, tail = rows[:cut], [{**b, "v": b["v"] + 7} for b in rows[cut - over:]]
+        if turn > 15:
+            tail = [{**b, "v": b["v"] + 7} for b in rows[cut - 8:cut - turn + 14]]   # it ends below the newest stored row
         if turn % 4 == 2:
             del stored[-2]                                               # the tail fills a hole
         if turn % 4 == 3:
@@ -399,6 +401,7 @@ def test_every_reader_of_the_end_reads_as_after_the_write(live, tf):
         want = reads()
         assert got == want, turn
         assert repr(got) == repr(want), "the same types too: a price is a float, a volume a whole number"
+        assert sq.tail_as_stored(name, tf, tail) == [], "what is stored already is no tail"
 
 
 def _revs(live, **at):
@@ -577,6 +580,41 @@ def test_what_only_the_write_can_say(live, monkeypatch, case):
         store.back()
 
 
+@pytest.mark.parametrize("tf,session", [v for v in VIEWS if v[0] != "15" and v != ("60", "eth")])
+def test_a_half_hour_over_no_stored_quarters_goes_the_old_way(live, tf, session):
+    """No 15m stored at all (a series fetched on its own): there is nothing to build it on."""
+    _forming(live)
+    live.sq._conn().execute("DELETE FROM ohlcv WHERE tf='15'")
+    live.sq._conn().commit()
+    _grow(live, 10, 35)
+    store = _Copy(live.sq)
+    assert _own(tf, session) == (None, False) and store.untouched() and not live.jobs and not live.sent
+    assert not _own(tf, session, role="leader")[1]
+
+
+def test_a_forming_candle_with_more_shares_than_its_quarters_stays_as_it_is(live):
+    """The vendor counted more of the forming 1h than the stream. The write leaves it; a follower need not ask for that."""
+    _forming(live)
+    live.sq._conn().execute("UPDATE ohlcv SET v=v*3 WHERE tf='60' AND ts=?", (_ts(2026, 11, 11, 10, 30),))
+    live.sq._conn().commit()
+    _grow(live, 10, 35, v=200)
+    assert _same_as_the_write(live, "60", "rth") and _bars(_own("60", "rth")[0])[-1]["t"] == _ts(2026, 11, 11, 10, 30)
+
+
+def test_a_tail_that_cannot_be_read_is_the_write_s_business(live, monkeypatch):
+    _seed(live.sq, live.proof)
+    want = _split(_after_the_write("30", "eth"))[0]
+    live.sq._conn().execute("DELETE FROM ohlcv WHERE ticker='SPY' AND tf<>'5' AND ts>=?", (_ts(2026, 11, 11, 9, 15),))
+    live.sq._conn().commit()
+
+    def broken(*a):
+        raise bars_sqlite.sqlite3.OperationalError("disk I/O error")
+    monkeypatch.setattr(bars_sqlite, "tail_as_stored", broken)
+    assert _own("30", "eth") == (None, False)
+    got, own = _own("30", "eth", role="leader")
+    assert not own and _split(got)[0] == want
+
+
 def test_a_follower_answers_a_short_series_itself_and_the_leader_fetches_its_depth(live, monkeypatch):
     """Fewer stored rows than asked: the follower answers with its own tail and asks the leader to replay the request (that
     fetches the depth). In the leader, whose own read starts that fetch from the store, it goes the old way."""
@@ -598,11 +636,13 @@ def test_a_follower_answers_a_short_series_itself_and_the_leader_fetches_its_dep
     assert _bars(got)[-1]["t"] == _ts(2026, 11, 11, 9, 30)
 
 
-@pytest.mark.parametrize("since", (False, True))
-def test_a_proof_lost_during_the_read_sends_it_the_old_way(live, monkeypatch, since):
+@pytest.mark.parametrize("since,bars", ((False, 30), (True, 30), (False, 400)))
+def test_a_proof_lost_during_the_read_sends_it_the_old_way(live, monkeypatch, since, bars):
     """Laid, and then the 5m is no longer current: a repair starts at the newest STORED candle, so nothing goes on with
-    the laid one."""
+    the laid one, nor where the stored series is shorter than the ask and its depth is fetched."""
     _seed(live.sq, live.proof)
+    if bars == 400:
+        monkeypatch.setattr(bars_fetch, "_history_complete", lambda *a: False)
     real, asked = bars_fetch._needs_fresh, []
 
     def once(last, tf, t=None):
@@ -611,9 +651,9 @@ def test_a_proof_lost_during_the_read_sends_it_the_old_way(live, monkeypatch, si
     monkeypatch.setattr(bars_fetch, "_needs_fresh", once)
     since = str(_ts(2026, 11, 10, 15, 0)) if since else ""
     store, forming = _Copy(live.sq), _ts(2026, 11, 11, 9, 30)
-    assert _own("15", "eth", 30, since) == (None, False) and asked == [forming] and store.untouched()
+    assert _own("15", "eth", bars, since) == (None, False) and asked == [forming] and store.untouched()
     del asked[:]
-    got, own = _own("15", "eth", 30, since, role="leader")
+    got, own = _own("15", "eth", bars, since, role="leader")
     assert not own and _bars(got)[-1]["t"] == forming == live.sq.get_last_ts("SPY", "15"), "written first, then read"
 
 
@@ -674,8 +714,9 @@ def test_the_leader_writes_what_a_follower_answered_with(live, tf):
     assert bars_fetch._stored_verified_through("SPY", tf) == live.proof["proof"], "and its proof with it"
 
 
-def test_a_kick_for_what_the_leader_cannot_derive_does_nothing(live):
+def test_a_kick_for_what_the_leader_cannot_derive_does_nothing(live, monkeypatch):
     _seed(live.sq, live.proof)
+    monkeypatch.setattr(bars_fetch, "_live_base_proof", lambda t: live.proof["proof"])       # (NOPE's 5m is live, nothing stored)
     for t, tf in (("SPY", "5"), ("SPY", "D"), ("SPY", "x"), ("NOPE", "15")):
         bars_fetch.write_live_tail(t, tf)
     live.proof["proof"] = None
@@ -707,17 +748,28 @@ def test_no_more_than_so_many_tails_are_written_at_once(env, monkeypatch):
     assert running[-1] == "T9"
 
 
+def test_the_header_is_only_on_an_answer_with_a_tail_of_its_own(live):
+    _seed(live.sq, live.proof)
+    assert _route("30", "rth", "leader").headers["X-Bars-Tail"] == "own"
+    for _, write in live.jobs:
+        write()
+    for tf in ("30", "5"):
+        assert "X-Bars-Tail" not in _route(tf, "rth", "leader").headers, tf
+
+
 def test_the_switch_is_the_way_back(live, monkeypatch):
     """BARS_READ_OWN_TAIL=0: a follower hands the read over as before, and says for what."""
     import api.bars_api_main as bam
     _seed(live.sq, live.proof)
     monkeypatch.setattr(roles, "proxy_to_leader", lambda path, spent: (200, [("X-Bars-Serve", "sqlite")], b"{}"))
-    assert _route("60", "eth", "follower").headers.get("X-Bars-Tail") == "own"
+    monkeypatch.setattr(roles, "_own_tally", {})
+    assert _route("60", "eth", "follower").headers.get("X-Bars-Tail") == "own" and roles._own_tally == {"answers": 1}
     monkeypatch.setattr(bam, "_READ_OWN_TAIL", False)
     for role, by in (("follower", "leader"), ("leader", None)):
         r = _route("60", "eth", role)
         assert "X-Bars-Tail" not in r.headers and r.headers.get("X-Bars-Served-By") == by
         assert r.headers.get("X-Bars-Leader-For") == ("single-flight fetch: lderive" if by else None)
+    assert roles._own_tally == {"answers": 1, "to the leader: single-flight fetch: lderive": 1}
 
 
 @pytest.mark.parametrize("value,on", (("", True), ("1", True), ("0", False), (" 0 ", False)))
@@ -843,6 +895,20 @@ def test_so_many_looks_a_second_and_the_rest_is_counted(live, looks, monkeypatch
     for k in range(3):
         roles.note_own_tail({(f"W{k}", "15"): [row], (f"W{k}", "60"): [row]})
     assert len(roles._own_looks) == 2 and looks(0) == {"answers": 3, "not looked at": 4}
+
+
+def test_a_candle_that_closed_a_moment_ago_may_still_change(live, looks):
+    """Its last trades arrive for a while after the bell: a store that holds more of it by the time of the look is no
+    difference. One that closed longer ago is looked at again."""
+    _forming(live)
+    row = live.sq.get_bars("SPY", "15", 3)[0]                             # 10:00, over at 10:15
+    fewer = (*row[:5], row[5] - 1)
+    live.at(10, 16, 29)                                                   # 89 seconds later
+    roles.note_own_tail({("SPY", "15"): [fewer]})
+    assert looks(6) == {"answers": 1, "newest moved on": 1} and looks(600) is None
+    live.at(10, 16, 31)
+    roles.note_own_tail({("SPY", "15"): [fewer]})
+    assert looks(6) == {"answers": 1} and looks(51)["closed differ"] == 1
 
 
 def test_a_store_being_replaced_is_not_looked_at(live, looks, monkeypatch):
