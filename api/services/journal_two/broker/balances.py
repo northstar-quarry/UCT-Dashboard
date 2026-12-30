@@ -31,6 +31,7 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import timeutil
+from api.services.journal_two.broker import open_positions
 from api.services.journal_two.broker.snaptrade_adapter import normalize_symbol
 from api.services.placeholder_stop import is_placeholder_stop
 
@@ -339,15 +340,69 @@ def _roll_broker_marks(conn: sqlite3.Connection, j2_account_id: str,
     )
 
 
+def held_by_symbol(raw_positions: list[dict]) -> dict[str, dict[str, Any]]:
+    """{symbol: {units, average, price}} of the broker's list. A stock may stand there twice, six held in cash and four on margin: that is one
+    holding of ten (until 2026-12-30 the second line took the place of the first, and four were shown)."""
+    held: dict[str, dict[str, Any]] = {}
+    for p in raw_positions or []:
+        symbol, units = _pos_symbol(p), _num(p.get("units"))
+        if not symbol or units is None or abs(units) < 1e-9:
+            continue
+        average, price = _num(p.get("average_purchase_price")), _num(p.get("price"))
+        h = held.setdefault(symbol, {"units": 0.0, "price": None, "cost": 0.0, "costed": 0.0})
+        h["units"] += units
+        h["price"] = h["price"] if price is None else price
+        if average and average > 0:
+            h["cost"] += abs(units) * average
+            h["costed"] += abs(units)
+    return {s: {"units": h["units"], "price": h["price"], "average": h["cost"] / h["costed"] if h["costed"] else None}
+            for s, h in held.items() if abs(h["units"]) >= 1e-9}
+
+
+def held_by_now(listed: float, ours: float, since: list[float]) -> float:
+    """How many are held by now. The broker's list was made at some time, and these purchases and sales (`since`, in their order) came later:
+    without the last of them, or the last two, ... ours is the list's number, so it is ours that holds. When neither fits, the list does."""
+    left = ours
+    if abs(listed - ours) <= 1e-6:
+        return listed
+    for units in reversed(since):
+        left -= units
+        if abs(listed - left) <= 1e-6:
+            return ours
+    return listed
+
+
+def _since(movements: list[tuple[str, str, float]], made: str | None) -> dict[str, list[float]]:
+    """What was bought (above 0) and sold of each stock since the broker's list was made, in its order. A record of the day alone that is of
+    that day or later may be older than the list all the same: `held_by_now` finds out."""
+    out: dict[str, list[float]] = {}
+    when, day = timeutil.instant(made), timeutil.compute_trading_day_et(made)
+    if day is None:
+        return out
+    for symbol, stamp, units in sorted((m for m in movements if str(m[1])[:10] >= day), key=lambda m: timeutil.place_in_day(m[1], 1)):
+        if timeutil.instant(stamp) > when if timeutil.compute_hour_et(stamp) is not None else (timeutil.compute_trading_day_et(stamp) or "") >= day:
+            out.setdefault(symbol, []).append(units)
+    return out
+
+
 def reconcile_positions(
     user_id: str,
     broker_account: dict,
     raw_positions: list[dict],
     fifo_open_positions: list[dict],
     conn: sqlite3.Connection | None = None,
+    *,
+    movements: list[tuple[str, str, float]] = (),
+    made: str | None = None,
 ) -> dict[str, Any]:
     """Make j2_positions match the broker's current holdings. Returns
-    {upserted, closed, discrepancies}."""
+    {upserted, closed, discrepancies, behind}.
+
+    `made`: when the broker made that list, `movements`: what our records say was
+    bought and sold, (symbol, when, how many, below 0 for a sale). A stock sold
+    this morning stood open again until the next day, whenever the list was
+    made before the sale (until 2026-12-30). `behind`: {symbol: how many are
+    held by now} for those of which the list does not know the last trade."""
     j2_account_id = broker_account["j2AccountId"]
     broker_account_id = broker_account["id"]
     # ONE session for the whole reconcile: read once so a sync straddling the
@@ -363,20 +418,24 @@ def reconcile_positions(
     upserted = 0
     discrepancies: list[dict] = []
     seen_ext: set[str] = set()
+    listed = held_by_symbol(raw_positions)
+    since = _since(movements, made)
+    ours = {p["symbol"]: p["shares"] * (1 if p["side"] == "Long" else -1) for p in fifo_open_positions}
+    now_held = {s: held_by_now(listed[s]["units"] if s in listed else 0.0, ours.get(s, 0.0), since.get(s, [])) for s in {*listed, *since}}
+    behind = {s: units for s, units in now_held.items() if abs(units - (listed[s]["units"] if s in listed else 0.0)) > 1e-6}
     try:
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
+        open_positions.hand_on(conn, user_id, j2_account_id)      # what was sold out of a position, before its row changes or goes
         _roll_broker_marks(conn, j2_account_id, mark_session)
-        for p in raw_positions:
-            symbol = _pos_symbol(p)
-            units = _num(p.get("units"))
-            if not symbol or units is None or abs(units) < 1e-9:
+        for symbol, units in sorted(now_held.items()):
+            if abs(units) < 1e-9:
                 continue
             side = "Long" if units > 0 else "Short"
             shares = round(abs(units) * 10000) / 10000
-            avg_cost = _num(p.get("average_purchase_price"))
+            avg_cost = listed[symbol]["average"] if symbol in listed else None
             # Broker's current per-share mark (snapshot at sync time). Lets the UI
             # show a real price + P&L after hours when the live tick feed is empty.
-            cur_price = _num(p.get("price"))
+            cur_price = listed[symbol]["price"] if symbol in listed else None
 
             fifo_match = fifo_by_key.get((symbol, side))
             if fifo_match is not None and abs(fifo_match["shares"] - shares) <= 1e-6:
@@ -389,7 +448,7 @@ def reconcile_positions(
                 # do NOT freeze the stale FIFO basis as authoritative. Seed from
                 # the broker's cost basis and flag estimated so a later clean
                 # reconstruction can correct it.
-                entry_price = avg_cost if avg_cost and avg_cost > 0 else (_num(p.get("price")) or 0.0)
+                entry_price = avg_cost if avg_cost and avg_cost > 0 else (cur_price or 0.0)
                 # True entry date is unknown until activities reconstruct it. entry_date
                 # is NOT NULL, so store a placeholder; entry_estimated=1 tells the UI to
                 # render the date as "—/est." rather than this placeholder.
@@ -402,20 +461,20 @@ def reconcile_positions(
             else:
                 # Carried-in: no activity history for this holding. Seed entry
                 # from the broker's cost basis and flag it as estimated.
-                entry_price = avg_cost if avg_cost and avg_cost > 0 else (_num(p.get("price")) or 0.0)
+                entry_price = avg_cost if avg_cost and avg_cost > 0 else (cur_price or 0.0)
                 # Carried-in: true entry date predates our history. NOT NULL column →
                 # placeholder; entry_estimated=1 drives the UI to show "—/est." not this.
                 entry_date = _now_iso()
                 entry_estimated = 1
 
-            ext = f"bkpos:{broker_account_id}:{symbol}:{side}"
+            # one that the list does not name yet is called as the look for new fills calls it: the mirror check leaves it out
+            ext = open_positions.name(broker_account_id, symbol, side, listed=symbol in listed)
             seen_ext.add(ext)
-            existing = conn.execute(
-                "SELECT id, entry_estimated, shares, entry_price, stop_price "
-                "FROM j2_positions "
-                "WHERE user_id = ? AND external_id = ?",
-                (user_id, ext),
-            ).fetchone()
+            existing, by_hand = open_positions.row_of(
+                conn, user_id, broker_account, symbol, side, called=ext,
+                bought=fifo_match["entryDate"] if fifo_match else None, average=avg_cost)
+            if by_hand:      # the member closed it, and the broker's list does not know the sale yet
+                continue
 
             now = _now_iso()
             if existing is None:
@@ -518,7 +577,7 @@ def reconcile_positions(
 
         # Remove broker-sourced open positions no longer held at the broker.
         stale = conn.execute(
-            "SELECT id, external_id FROM j2_positions "
+            "SELECT * FROM j2_positions "
             "WHERE user_id = ? AND account_id = ? AND source = 'broker' "
             "AND closed_at IS NULL AND external_id LIKE 'bkpos:%'",
             (user_id, j2_account_id),
@@ -526,19 +585,18 @@ def reconcile_positions(
         closed = 0
         for row in stale:
             if row["external_id"] not in seen_ext:
-                conn.execute("DELETE FROM j2_positions WHERE id = ?", (row["id"],))
+                open_positions.goes(conn, dict(row))
                 closed += 1
 
         # Provisional intraday rows (apply_intraday_growth, 'bkprov:'):
-        # holdings-as-truth supersedes them the moment the broker confirms
-        # the position (a real bkpos row for the same symbol/side was just
-        # upserted above). When the payload DOESN'T carry the symbol yet —
+        # the moment the broker confirms the position, the row above goes on
+        # as a real bkpos row. When the payload DOESN'T carry the symbol yet —
         # SnapTrade's holdings cache can lag a fill by hours — a FRESH
         # provisional row survives (deleting it would make a real position
         # vanish again); one the broker never confirms expires after 2 days.
         prov_prefix = f"bkprov:{broker_account_id}:"
         prov_rows = conn.execute(
-            "SELECT id, external_id, updated_at FROM j2_positions "
+            "SELECT * FROM j2_positions "
             "WHERE user_id = ? AND account_id = ? AND source = 'broker' "
             "AND closed_at IS NULL AND external_id LIKE 'bkprov:%'",
             (user_id, j2_account_id),
@@ -547,9 +605,9 @@ def reconcile_positions(
             ext = row["external_id"] or ""
             if not ext.startswith(prov_prefix):
                 continue
-            superseded = (
-                f"bkpos:{broker_account_id}:{ext[len(prov_prefix):]}" in seen_ext
-            )
+            if ext in seen_ext:
+                continue
+            superseded = ext[len(prov_prefix):].rpartition(":")[0] in now_held      # sold since, or held the other way round
             expired = False
             if not superseded:
                 try:
@@ -561,8 +619,10 @@ def reconcile_positions(
                 except (TypeError, ValueError):
                     expired = True
             if superseded or expired:
-                conn.execute("DELETE FROM j2_positions WHERE id = ?", (row["id"],))
+                open_positions.goes(conn, dict(row))
                 closed += 1
+        open_positions.let_names_go(conn, user_id, broker_account, {
+            (s, "Long" if units > 0 else "Short") for s, units in now_held.items() if abs(units) >= 1e-9})
         conn.commit()
     except Exception:
         conn.rollback()
@@ -570,7 +630,7 @@ def reconcile_positions(
     finally:
         if owned:
             conn.close()
-    return {"upserted": upserted, "closed": closed, "discrepancies": discrepancies}
+    return {"upserted": upserted, "closed": closed, "discrepancies": discrepancies, "behind": behind}
 
 
 def apply_intraday_growth(
@@ -666,6 +726,8 @@ def apply_intraday_growth(
                 from datetime import timedelta as _td
                 if origin < fill_ts - _td(minutes=1):
                     continue  # carried history involved — the sync owns it
+                called = open_positions.name(broker_account_id, sym, side, listed=False)
+                open_positions.free_name(conn, user_id, called)      # it begins now: one that the member closed by hand is another
                 conn.execute(
                     """
                     INSERT INTO j2_positions (
@@ -679,8 +741,7 @@ def apply_intraday_growth(
                     """,
                     (str(uuid.uuid4()), user_id, sym, side,
                      str(p.get("entryDate")), shares, shares, entry, entry,
-                     now, now, j2_account_id,
-                     f"bkprov:{broker_account_id}:{sym}:{side}", entry),
+                     now, now, j2_account_id, called, entry),
                 )
                 created += 1
                 continue
@@ -753,8 +814,9 @@ def apply_intraday_fifo_to_open_positions(
 
     Direction is strictly one-way:
       • FIFO shares  < row shares            → UPDATE shares down (partial trim/exit)
-      • (symbol, side) absent from FIFO      → DELETE the row (full exit; the
-        closing round-trip is already written to j2_trades by reconstruct_account)
+      • (symbol, side) absent from FIFO      → the row goes (full exit; the
+        closing round-trip is already written to j2_trades by reconstruct_account,
+        and gets what the member wrote on the position: open_positions)
       • FIFO shares >= row shares            → no-op (an add — the next full sync
         refreshes entry/basis; the fast path never grows a position or rewrites
         the average entry)
@@ -793,8 +855,9 @@ def apply_intraday_fifo_to_open_positions(
     closed = 0
     try:
         conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
+        open_positions.hand_on(conn, user_id, j2_account_id)
         rows = conn.execute(
-            "SELECT id, external_id, shares FROM j2_positions "
+            "SELECT * FROM j2_positions "
             "WHERE user_id = ? AND account_id = ? AND source = 'broker' "
             "AND closed_at IS NULL AND entry_estimated = 0 "
             "AND (external_id LIKE 'bkpos:%' OR external_id LIKE 'bkprov:%')",
@@ -827,7 +890,7 @@ def apply_intraday_fifo_to_open_positions(
                 # fs >= row_shares → add/unchanged: leave for the full sync.
             else:
                 # Position went flat in the ledger-complete FIFO → close it now.
-                conn.execute("DELETE FROM j2_positions WHERE id = ?", (row["id"],))
+                open_positions.goes(conn, dict(row))
                 closed += 1
         conn.commit()
     except Exception:

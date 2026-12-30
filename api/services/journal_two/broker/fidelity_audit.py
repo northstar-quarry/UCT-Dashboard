@@ -204,7 +204,7 @@ async def audit_account(user_id: str, broker_account_id: str,
     try:
         rows = conn.execute(
             "SELECT symbol, shares FROM j2_positions "
-            "WHERE user_id = ? AND account_id = ? AND source = 'broker'",
+            "WHERE user_id = ? AND account_id = ? AND source = 'broker' AND closed_at IS NULL",
             (user_id, ba["j2AccountId"]),
         ).fetchall()
         for r in rows:

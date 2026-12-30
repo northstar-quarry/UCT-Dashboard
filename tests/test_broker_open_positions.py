@@ -1,0 +1,242 @@
+"""The open share positions of a broker's account, day by day: what stands there, and what becomes of what the member wrote on it.
+
+Each of these showed a wrong position until 2026-12-30, or lost the member's setup, note and stop. `night` is one sync: the records that came,
+and the broker's list of what is held. `day` is spent with the look for new fills, every five minutes."""
+from __future__ import annotations
+
+import pytest
+
+from api.services import auth_db
+from api.services.journal_two import note_trade_links, timeutil, trader_blocks
+from api.services.journal_two import positions as positions_service
+from api.services.journal_two import trades as trades_service
+from api.services.journal_two.broker import (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct, recent_orders,
+                                             sync)
+from api.services.journal_two.broker import snaptrade_client as snap
+from tests.test_broker_hand_over import at, broker, empty_file, order, record, run  # noqa: F401
+from tests.test_broker_sync_against_its_books import Clock, _moment
+
+PLAN = {"setup": "Flag", "notes": "breakout over 198, out below the 10 day line", "stopPrice": 190.0}
+WRITTEN = ("Flag", "breakout over 198, out below the 10 day line", 190.0)
+SETTINGS = {"breakevenRange": {"enabled": False, "unit": "$", "value": 0}, "positionClosing": "fifo"}
+
+
+@pytest.fixture
+def desk(broker, monkeypatch):  # noqa: F811
+    for module in (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct, positions_service, recent_orders, sync,
+                   timeutil, trades_service):
+        if hasattr(module, "datetime"):
+            monkeypatch.setattr(module, "datetime", Clock)
+    monkeypatch.setattr(activities_store, "_LETS_OTHERS_IN", 0)
+    broker.holds, broker.made = [], None
+
+    async def positions(*_a, **_kw):
+        return [{"symbol": {"symbol": {"symbol": s, "raw_symbol": s}}, "units": n, "price": p, "average_purchase_price": p} for s, n, p in broker.holds]
+
+    async def accounts(*_a, **_kw):
+        return [{"id": broker.snap_id, "sync_status": {"holdings": {"last_successful_sync": broker.made}}}]
+    monkeypatch.setattr(snap, "get_positions", positions)
+    monkeypatch.setattr(snap, "list_accounts", accounts)
+    run("UPDATE j2_broker_accounts SET created_at = ?", at(60))
+    return broker
+
+
+def now(days_ago, clock):
+    hours, minutes = map(int, clock.split(":"))
+    Clock.stands = _moment(days_ago, 60 * hours + minutes)
+
+
+def night(desk, days_ago, *records, holds=(), made="02:00"):
+    """The sync of 2:30 in the morning. `made`: when the broker made its list, that day or (days ago, clock)."""
+    now(days_ago, "02:30")
+    desk.holds, desk.made = list(holds), at(*made) if isinstance(made, tuple) else at(days_ago, made)
+    desk.syncs(*records)
+    run("UPDATE j2_accounts SET broker_balance_synced_at = ? WHERE id = ?", at(days_ago, "02:30"), desk.account)
+
+
+def looks(desk, days_ago, clock, *orders):
+    now(days_ago, clock)
+    desk.looks(*orders)
+
+
+def held(desk, *words):
+    return [(p["symbol"], p["shares"] if p["side"] == "Long" else -p["shares"], p["entryPrice"], *(p[w] for w in words))
+            for p in sorted(positions_service.list_open_positions("u1", account_id=desk.account), key=lambda p: p["symbol"])]
+
+
+def position(desk):
+    found, = positions_service.list_open_positions("u1", account_id=desk.account)
+    return found
+
+
+def write(desk, **words):
+    p = position(desk)
+    positions_service.update_position("u1", p["id"], words or PLAN)
+    return p["id"]
+
+
+def sold(desk):
+    return [(t["shares"], t["exit_price"], t["setup"], t["notes"], t["original_stop"]) for t in desk.shares()]
+
+
+def close_by_hand(desk, days_ago, price, clock="15:00", shares=None):
+    p = position(desk)
+    trades_service.close_position("u1", p["id"], {"exitPrice": price, "exitDate": at(days_ago, clock), "shares": shares or p["shares"]}, SETTINGS)
+
+
+# ── what the member wrote on it ───────────────────────────────────────────────
+
+@pytest.mark.parametrize("seen", (True, False), ids=("the sale is seen that day", "the sale comes at night"))
+def test_what_was_written_on_a_position_goes_to_the_trade(desk, seen):
+    """It did only when the member closed the position by hand. One that is sold at the broker lost all of it."""
+    night(desk, 4, record("b", "BUY", 10, 200.0, at(5)), holds=[("NVDA", 10, 200.0)])
+    write(desk)
+    night(desk, 3, holds=[("NVDA", 10, 200.0)])
+    assert held(desk, "setup", "notes", "stopPrice") == [("NVDA", 10, 200.0, *WRITTEN)]
+    if seen:
+        looks(desk, 2, "10:35", order("s", "SELL", 10, 220.0, at(2)))
+        assert (held(desk), sold(desk)) == ([], [(10, 220.0, *WRITTEN)])
+    night(desk, 1, record("r-s", "SELL", 10, 220.0, at(2)))
+    assert (held(desk), sold(desk)) == ([], [(10, 220.0, *WRITTEN)])
+    assert [t["r_multiple"] for t in desk.shares()] == [2.0]      # 20 made, 10 risked
+
+
+def test_each_part_that_is_sold_gets_it(desk):
+    night(desk, 6, record("b", "BUY", 10, 200.0, at(7)), holds=[("NVDA", 10, 200.0)])
+    write(desk)
+    looks(desk, 5, "10:35", order("s1", "SELL", 4, 220.0, at(5)))
+    night(desk, 4, record("r-s1", "SELL", 4, 220.0, at(5)), holds=[("NVDA", 6, 200.0)])
+    assert (held(desk, "setup", "notes", "stopPrice"), sold(desk)) == ([("NVDA", 6, 200.0, *WRITTEN)], [(4, 220.0, *WRITTEN)])
+    night(desk, 2, record("r-s2", "SELL", 6, 230.0, at(3)))
+    assert (held(desk), sold(desk)) == ([], [(4, 220.0, *WRITTEN), (6, 230.0, *WRITTEN)])
+
+
+def test_what_the_member_takes_off_the_trade_stays_off(desk):
+    night(desk, 6, record("b", "BUY", 10, 200.0, at(7)), holds=[("NVDA", 10, 200.0)])
+    write(desk)
+    night(desk, 4, record("r-s1", "SELL", 4, 220.0, at(5)), holds=[("NVDA", 6, 200.0)])
+    first, = desk.shares()
+    trades_service.update_trade("u1", first["id"], {"setup": None, "notes": "sold too early"}, SETTINGS)
+    looks(desk, 4, "10:35", order("s2", "SELL", 1, 225.0, at(4)))
+    night(desk, 3, record("r-s2", "SELL", 1, 225.0, at(4)), holds=[("NVDA", 5, 200.0)])
+    assert [s[:4] for s in sold(desk)] == [(4, 220.0, None, "sold too early"), (1, 225.0, *WRITTEN[:2])]
+
+
+def test_written_on_the_day_of_the_purchase(desk):
+    """The look shows it within minutes, and the member writes at once. The night's list made a row of its own of it, without a word."""
+    night(desk, 3)
+    looks(desk, 3, "10:35", order("b", "BUY", 10, 200.0, at(3)))
+    ident = write(desk)
+    night(desk, 2, record("r-b", "BUY", 10, 200.0, at(3)), holds=[("NVDA", 10, 200.0)])
+    assert held(desk, "setup", "notes", "stopPrice") == [("NVDA", 10, 200.0, *WRITTEN)] and position(desk)["id"] == ident
+    night(desk, 1, record("r-s", "SELL", 10, 220.0, at(2)))
+    assert (held(desk), sold(desk)) == ([], [(10, 220.0, *WRITTEN)])
+
+
+def test_a_list_that_leaves_it_out_once(desk):
+    """Nothing was sold. The broker's list comes back empty, and is right again the next night."""
+    night(desk, 4, record("b", "BUY", 10, 200.0, at(5)), holds=[("NVDA", 10, 200.0)])
+    ident = write(desk)
+    night(desk, 3)
+    night(desk, 2, holds=[("NVDA", 10, 200.0)])
+    assert held(desk, "setup", "notes", "stopPrice") == [("NVDA", 10, 200.0, *WRITTEN)] and position(desk)["id"] == ident
+
+
+def test_the_list_knows_of_the_sale_before_the_records_do(desk):
+    night(desk, 5, record("b", "BUY", 10, 200.0, at(6)), holds=[("NVDA", 10, 200.0)])
+    write(desk)
+    night(desk, 4)
+    assert (held(desk), sold(desk)) == ([], [])
+    night(desk, 2, record("r-s", "SELL", 10, 220.0, at(5)))
+    assert (held(desk), sold(desk)) == ([], [(10, 220.0, *WRITTEN)])
+
+
+def test_the_next_purchase_is_another_position(desk):
+    """Sold, and bought again an hour later: what was written on the first one is about the first one."""
+    night(desk, 4, record("b", "BUY", 10, 200.0, at(5)), holds=[("NVDA", 10, 200.0)])
+    write(desk)
+    looks(desk, 3, "10:35", order("s", "SELL", 10, 220.0, at(3)))
+    looks(desk, 3, "11:35", order("s", "SELL", 10, 220.0, at(3)), order("b2", "BUY", 5, 221.0, at(3, "11:30")))
+    assert (held(desk, "setup"), sold(desk)) == ([("NVDA", 5, 221.0, None)], [(10, 220.0, *WRITTEN)])
+    night(desk, 2, record("r-s", "SELL", 10, 220.0, at(3)), record("r-b2", "BUY", 5, 221.0, at(3, "11:30")), holds=[("NVDA", 5, 221.0)])
+    assert (held(desk, "setup"), sold(desk)) == ([("NVDA", 5, 221.0, None)], [(10, 220.0, *WRITTEN)])
+    night(desk, 1, record("r-s2", "SELL", 5, 230.0, at(2)))
+    assert sold(desk) == [(10, 220.0, *WRITTEN), (5, 230.0, None, None, 221.0)]
+
+
+def test_linked_again_while_it_is_held(desk):
+    """Disconnected with the trades kept, and connected again."""
+    night(desk, 4, record("b", "BUY", 10, 200.0, at(5)), holds=[("NVDA", 10, 200.0)])
+    ident = write(desk)
+    history = desk.links_again()
+    night(desk, 3, *history, holds=[("NVDA", 10, 200.0)])
+    assert held(desk, "setup", "notes", "stopPrice") == [("NVDA", 10, 200.0, *WRITTEN)] and position(desk)["id"] == ident
+
+
+def test_a_note_and_the_ticked_rules_lead_to_the_trade(desk):
+    """Both name the position. When it was sold at the broker they named nothing any more."""
+    night(desk, 4, record("b", "BUY", 10, 200.0, at(5)), holds=[("NVDA", 10, 200.0)])
+    ident = position(desk)["id"]
+    run("INSERT INTO j2_note_embeds (note_id, user_id, position, widget_id, symbol, trade_ref, trade_ref_type) VALUES ('n1', 'u1', 0, 'w1', 'NVDA', ?, 'position')", ident)
+    run("INSERT INTO j2_trade_adherence (user_id, trade_ref, setup, checked_rule_ids, total_rules, adherence_pct, updated_at) VALUES ('u1', ?, 'Flag', '[\"r1\"]', 2, 50, ?)",
+        trader_blocks.pre_entry_ref(ident), at(4))
+    night(desk, 2, record("r-s", "SELL", 10, 220.0, at(3)))
+    trade, = desk.shares()
+    conn = auth_db.get_connection()
+    try:
+        found = note_trade_links.resolve_trade_ref(conn, "u1", ident, "position")
+        assert (found["kind"], trade["position_id"]) == ("equity_trade", ident)
+    finally:
+        conn.close()
+
+
+# ── how many ──────────────────────────────────────────────────────────────────
+
+def test_a_stock_in_two_lines_of_the_list(desk):
+    """Six held in cash, four on margin: ten. The second line took the place of the first."""
+    night(desk, 4, record("b", "BUY", 10, 200.0, at(5)), holds=[("NVDA", 6, 200.0), ("NVDA", 4, 200.0)])
+    assert held(desk) == [("NVDA", 10, 200.0)]
+    night(desk, 3, holds=[("NVDA", 6, 200.0), ("AMD", 2, 90.0), ("NVDA", 4, 200.0), ("AMD", 2, 100.0)])
+    assert held(desk) == [("AMD", 4, 95.0), ("NVDA", 10, 200.0)]
+
+
+# ── closed by hand ────────────────────────────────────────────────────────────
+
+def test_closed_by_hand_and_bought_again(desk):
+    """Its name was taken for good, and that stock never showed as open again."""
+    night(desk, 9, record("b", "BUY", 10, 200.0, at(10)), holds=[("NVDA", 10, 200.0)])
+    looks(desk, 8, "15:05")
+    close_by_hand(desk, 8, 220.0)
+    night(desk, 7, record("r-s", "SELL", 10, 220.0, at(8, "15:00")))
+    assert held(desk) == []
+    night(desk, 2, record("b2", "BUY", 4, 210.0, at(3)), holds=[("NVDA", 4, 210.0)])
+    assert held(desk) == [("NVDA", 4, 210.0)]
+
+
+def test_closed_by_hand_and_the_broker_goes_on_holding_it(desk):
+    """The broker's list may not know the sale for some days. After that the member has closed it by mistake, or never sold it."""
+    night(desk, 9, record("b", "BUY", 10, 200.0, at(10)), holds=[("NVDA", 10, 200.0)])
+    looks(desk, 8, "15:05")
+    close_by_hand(desk, 8, 220.0)
+    stands = []
+    for days_ago in (7, 6, 5, 4, 3, 2):
+        night(desk, days_ago, holds=[("NVDA", 10, 200.0)])
+        stands.append(held(desk))
+    assert stands == [[]] * 4 + [[("NVDA", 10, 200.0)]] * 2
+
+
+@pytest.mark.parametrize("by_hand", (False, True), ids=("only at the broker", "also by hand in the Journal"))
+def test_closed_by_hand_on_the_day_it_was_bought(desk, by_hand):
+    """The look could not write the next purchase of the stock down, and gave up: the other stocks bought that day were missing too."""
+    night(desk, 2)
+    b1, s1 = order("b1", "BUY", 5, 200.0, at(2, "09:31")), order("s1", "SELL", 5, 203.0, at(2, "09:40"))
+    b2, amd = order("b2", "BUY", 6, 201.0, at(2, "09:50")), order("a1", "BUY", 7, 100.0, at(2, "09:55"), stock="AMD")
+    looks(desk, 2, "09:35", b1)
+    assert held(desk) == [("NVDA", 5, 200.0)]
+    if by_hand:
+        close_by_hand(desk, 2, 203.0, "09:40")
+    looks(desk, 2, "09:45", b1, s1)
+    assert held(desk) == []
+    looks(desk, 2, "09:55", b1, s1, b2)
+    looks(desk, 2, "10:00", b1, s1, b2, amd)
+    assert held(desk) == [("AMD", 7, 100.0), ("NVDA", 6, 201.0)]
