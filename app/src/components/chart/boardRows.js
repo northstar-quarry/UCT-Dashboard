@@ -12,7 +12,7 @@
 // ⛔ A ROW UNDER THE MOUSE IS NEVER PICKED (the store's `pick`): a pick lights the row and takes the chart.
 // ⛔ A ROW THE MOUSE ONLY CROSSES DRAWS NOTHING. In a list sorted by symbol the next rows are often the stock a hidden chart is on, each with other lines:
 // told of every one, that chart was drawn once a row crossed, in the pointer's own task. It is told once the mouse has stayed, as a row of another stock is
-// named (ROW_HOVER_REST_MS). A click that comes sooner tells it itself.
+// named (ROW_HOVER_REST_MS). A click that comes sooner needs no telling: the pick draws the chart it goes to.
 import { ROW_HOVER_REST_MS } from './useRowPress'
 
 /** How many tickers' marks are kept: a board's layers read theirs, and the rows a mouse crosses pass through. */
@@ -33,7 +33,6 @@ export function createBoardRows() {
     drawn.delete(sym); n += 1
     for (const fn of [...subs]) fn()
   }
-  const keep = (sym, pick) => { put(sym, pick); tell(sym) }
   let over = null, waits = '', due = 0   // the pick under the mouse; the one whose stay is counted, in words; its timer
   const on = (sym) => (sym ? [...lanes].filter((l) => l.asked() === sym) : [])
   return {
@@ -53,7 +52,7 @@ export function createBoardRows() {
       if (sym) due = setTimeout(() => tell(sym), ROW_HOVER_REST_MS)
     },
     /** A ticker was typed into a chart: it is not the trade the mouse was on, and is drawn without that trade's lines. */
-    typed: (sym) => { if (sym) keep(sym, null) },
+    typed: (sym) => { if (sym) { put(sym, null); tell(sym) } },
     /** What a hidden layer on `sym` draws over its candles, or null. Asked while the chart renders. */
     marksOf: (sym) => {
       const pick = marks.get(sym) || null
@@ -72,9 +71,9 @@ export function createBoardRows() {
         for (const l of lanes) l.path.clickCame()
         // the chart that goes keeps what it drew, whatever row of its stock the mouse was on since
         const from = shown()
-        if (from && from !== pick.sym) keep(from, last?.sym === from ? last : null)
+        if (from && from !== pick.sym) put(from, last?.sym === from ? last : null)
         last = pick
-        keep(pick.sym, pick)
+        put(pick.sym, pick)
         show(pick.sym)
       })
     },
