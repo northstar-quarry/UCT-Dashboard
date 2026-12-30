@@ -82,14 +82,17 @@ def look(trade: Trade, snap: dict, opened: float, closed: float) -> tuple[float 
     def reached(price) -> bool:
         price = _number(price)
         return price is not None and (price <= trade.stop if below else price >= trade.stop)
-    far = "l" if below else "h"
-    market = standing(snap, max(opened, trade.stop_at or trade.opened_at), closed)
+    far, since = "l" if below else "h", trade.stop_at or trade.opened_at
+    market = standing(snap, max(opened, since), closed)
     if market and reached(market[1] if below else market[0]):
         return round(sum(market) / 2, 4), False
     began = float(minute.get("t") or 0) / 1e3
     last = _number(minute.get("c")) if opened <= began < closed else None
-    hit = last is not None and (reached(last) or began >= (trade.stop_at or trade.opened_at) and reached(minute.get(far)))
-    clear = _number(day.get(far)) is not None and not reached(day.get(far))
+    # A stock's newest minute is a finished one, up to two minutes old: what it says, and the day's range with it, can be
+    # from before the stop was set. The bid and the ask watch the time until the first minute after that.
+    fresh = float(snap.get("as_of") or began) >= since
+    hit = last is not None and (fresh and reached(last) or began >= since and reached(minute.get(far)))
+    clear = fresh and _number(day.get(far)) is not None and not reached(day.get(far))
     if not hit and not clear and (trade.stop_clear_at or 0) >= opened:
         hit = reached(day.get(far))
     return (last or trade.stop) if hit else None, clear
@@ -104,7 +107,8 @@ def _snapshots(symbols: list[str]) -> dict[str, dict]:
     for s in set(symbols) - set(stocks):
         from api.routers.discord_interactions import fetch_bars
         newest = (fetch_bars(s, "5", 2) or [{}])[-1]
-        out[s] = {"min": {**newest, "t": float(newest.get("t") or 0) * 1000}}
+        began = float(newest.get("t") or 0)
+        out[s] = {"min": {**newest, "t": began * 1000}, "as_of": min(time.time(), began + 300)}     # still being drawn
     return out
 
 

@@ -52,7 +52,7 @@ def live(desk, monkeypatch):                                                    
     def look(now=None, **kw):
         desk.now = now or desk.now + 10
         if kw:
-            desk.snaps["NVDA"] = snap(**{"began": desk.now - 20, **kw})
+            desk.snaps["NVDA"] = snap(**{"began": desk.now - 5, **kw})
         seen = len(desk.discord.calls)
         watch.tick(desk.now)
         return desk.discord.calls[seen:]
@@ -85,6 +85,7 @@ OPEN, CLOSE = at(9, 30), at(16)
     (dict(price=98), False), (dict(price=95), True), (dict(price=94.5), True),
     (dict(price=97, low=94.9), True),                                       # touched and bounced
     (dict(price=97, low=94.9, began=NOW - 60 * 60), False),                 # that minute began before the stop was set
+    (dict(price=94.5, began=NOW - 31 * 60), False),                         # and so was its last price
     (dict(price=94.5, began=at(8)), False),                                 # a price from before the open
     (dict(price=94.5, began=at(16, 1)), False)])                            # and one from after the close
 def test_a_long_stop(kw, hit):
@@ -100,6 +101,15 @@ def test_a_long_stop(kw, hit):
 def test_which_way_a_stop_is_reached(contract, sign, price, hit):
     t = SimpleNamespace(contract=contract, sign=sign, stop=100.0, stop_at=0, opened_at=0, stop_clear_at=None)
     assert (watch.look(t, snap(price=price), OPEN, CLOSE)[0] is not None) is hit
+
+
+def test_a_low_from_just_before_the_stop_is_not_a_hit():
+    """The vendor's minute and day run behind: a stop at the low of the day must not be told of that low."""
+    t = SimpleNamespace(contract="", sign=1, stop=95.0, stop_at=NOW, opened_at=NOW, stop_clear_at=None)
+    late = snap(price=95.4, day_low=95.2, began=NOW - 70)
+    assert watch.look(t, late, OPEN, CLOSE) == (None, False), "the day's low has not caught up with the stop yet"
+    assert watch.look(t, snap(price=95, day_low=95, began=NOW - 10), OPEN, CLOSE) == (None, False)
+    assert watch.look(t, snap(price=95, day_low=95, began=NOW), OPEN, CLOSE)[0] == 95
 
 
 def test_the_days_range_counts_only_once_it_was_seen_clear():
@@ -246,6 +256,19 @@ def test_an_index_is_watched_on_its_candles(live, vendor, monkeypatch):         
     card(live.entry("SPX", contract="7400c 1/15", stop="7350"))
     monkeypatch.setattr(router, "fetch_bars", lambda s, tf, n: [{"t": NOW, "o": 7360, "h": 7361, "l": 7349, "c": 7349.5}])
     assert messages(live.look(NOW + 60)) and not live.asked
+
+
+@pytest.mark.parametrize("began,close,low,hit", [
+    (NOW - 120, 7349.5, 7349, True),                        # drawn since before the entry, and there now
+    (NOW - 120, 7360, 7349, False),                         # its low can be from before the entry
+    (NOW - 400, 7349.5, 7349, False)])                      # over before the entry, and nothing since
+def test_an_index_candle_from_before_the_entry(live, vendor, monkeypatch, began, close, low, hit):  # noqa: F811
+    from api.routers import discord_interactions as router
+    live.prices["SPX"] = 7400.0
+    live.v.rows = [row("O:SPXW270115C07400000", 95, 97)]
+    card(live.entry("SPX", contract="7400c 1/15", stop="7350"))
+    monkeypatch.setattr(router, "fetch_bars", lambda s, tf, n: [{"t": began, "o": 7360, "h": 7361, "l": low, "c": close}])
+    assert bool(messages(live.look(NOW + 60))) is hit
 
 
 # ── answering it ─────────────────────────────────────────────────────────────
