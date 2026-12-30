@@ -1,19 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 
-// VerdictScorecard reads its slice from useVerdictScorecard (SWR over the P6-2
-// endpoint). Stub the hook so the presentational component can be exercised with
-// canned data — its fetch/Scope shape is covered by the hook's own path.
-let mockResult = { data: null, isLoading: false, error: null, allAccounts: false }
-vi.mock('../../hooks/useVerdictScorecard', () => ({
-  default: () => mockResult,
-}))
-
+let answer
+vi.mock('../../hooks/useVerdictScorecard', () => ({ default: () => answer }))
 import VerdictScorecard from './VerdictScorecard'
 
-// Full scorecard: GO/HOLD taken buckets, a SKIP overridden bucket, an override
-// headline, and coverage. GO is confident (n>=10); SKIP is a thin sample (n<10).
-const fullData = {
+// Go and Hold carry the trades taken, Skip the ones taken against it.
+const FULL = {
   byVerdict: [
     { label: 'GO', taken: { n: 24, winRate: 0.62, avgR: 0.8, netPnl: 1240.5 } },
     { label: 'HOLD', taken: { n: 12, winRate: 0.5, avgR: 0.1, netPnl: 60 } },
@@ -22,87 +15,96 @@ const fullData = {
   coverage: { tradesWithVerdict: 44, tradesTotal: 60 },
   skipOverrideHeadline: { n: 8, lossRate: 0.75, losses: 6, decisive: 8, netPnl: -820 },
 }
-
-function renderCard(data) {
-  mockResult = { data, isLoading: false, error: null, allAccounts: false }
+const NONE = {
+  byVerdict: [
+    { label: 'GO', taken: { n: 0, winRate: null, avgR: null, netPnl: 0 } },
+    { label: 'HOLD', taken: { n: 0, winRate: null, avgR: null, netPnl: 0 } },
+    { label: 'SKIP', overridden: { n: 0, winRate: null, avgR: null, netPnl: 0 }, obeyed: 0 },
+  ],
+  coverage: { tradesWithVerdict: 0, tradesTotal: 30 }, skipOverrideHeadline: null,
+}
+const open = (data, rest = {}) => {
+  answer = { data, isLoading: false, error: null, allAccounts: false, refresh: vi.fn(), ...rest }
   return render(<VerdictScorecard accountId="acc1" apiParams={{}} />)
 }
+const rowOf = (name) => screen.getByRole('rowheader', { name: new RegExp(`^${name}`) }).closest('tr')
+const cell = (row, label) => [...row.querySelectorAll('td')].find((td) => td.dataset.label === label)
 
-beforeEach(() => {
-  mockResult = { data: null, isLoading: false, error: null, allAccounts: false }
-})
+beforeEach(() => { answer = null })
 
 describe('VerdictScorecard', () => {
-  it('renders the three verdict rows and the override headline from the mock', () => {
-    renderCard(fullData)
-    expect(screen.getByText('GO')).toBeInTheDocument()
-    expect(screen.getByText('HOLD')).toBeInTheDocument()
-    expect(screen.getByText('SKIP')).toBeInTheDocument()
-    // Each row exposes the confidence-shaded win-rate stat.
-    expect(screen.getAllByText('Win rate').length).toBe(3)
-    // Win-rate values render.
-    expect(screen.getByText('62%')).toBeInTheDocument()
-    expect(screen.getByText('25%')).toBeInTheDocument()
-    // The red-toned override headline: total overrides (n=8, breakevens incl.)
-    // but the honest decisive count — "lost {losses} of {decisive}" — plus money.
-    // the dollar figure is its own privacy-masked span (privacy mode), so read the sentence's whole text
-    const HEADLINE = /overrode Compass.s SKIP 8 times .* lost 6 of the 8 you took to a decision \(-\$820\.00\)/i
-    expect(
-      screen.getByText((_, el) => el?.tagName === 'SPAN' && el.children.length > 0 && HEADLINE.test(el.textContent)),
-    ).toBeInTheDocument()
-    // The obeyed-SKIP aside.
-    expect(screen.getByText(/obeyed 15/i)).toBeInTheDocument()
+  it('has a row to a verdict, in words, with what those trades came to', () => {
+    open(FULL)
+    expect(screen.getAllByRole('rowheader').map((h) => h.firstChild.textContent)).toEqual(['Go', 'Hold', 'Skip'])
+    expect(document.body.textContent).not.toMatch(/\bGO\b|\bHOLD\b|\bSKIP\b/)
+    const go = rowOf('Go')
+    expect(cell(go, 'P&L').textContent).toBe('+$1,240.50')
+    expect(cell(go, 'P&L').querySelector('[data-private]')).not.toBeNull()
+    expect(cell(go, 'Trades').textContent).toBe('24')
+    expect(cell(go, 'Win rate').textContent).toBe('62%')
+    expect(cell(go, 'Average R').textContent).toBe('+0.80R')
+    expect(within(rowOf('Skip')).getByText('Taken against the verdict')).toBeInTheDocument()
   })
 
-  it('grays a bucket with n<10 and leaves a confident one un-dimmed', () => {
-    renderCard(fullData)
-    // GO n=24 → confident, NOT dimmed.
-    expect(screen.getByText('62%').className).not.toMatch(/dim/)
-    // SKIP overridden n=8 → the same value, but grayed as a low-confidence estimate.
-    expect(screen.getByText('25%').className).toMatch(/dim/)
+  it('says it where a verdict has too few trades to judge, and only there', () => {
+    open(FULL)
+    expect(within(rowOf('Skip')).getByText('Too few to judge')).toBeInTheDocument()
+    expect(within(rowOf('Go')).queryByText('Too few to judge')).toBeNull()
   })
 
-  it('coverage footnote reflects the with-verdict / total numbers', () => {
-    renderCard(fullData)
-    expect(screen.getByText(/Scored from 44 of 60 closed trades/i)).toBeInTheDocument()
-    expect(screen.getByText(/carry a verdict/i)).toBeInTheDocument()
+  it('leads with what going against a Skip came to, its amount masked in privacy mode', () => {
+    open(FULL)
+    const line = screen.getByRole('note')
+    expect(line.textContent.replace(/\s+/g, ' ').trim()).toBe('You took 8 trades that Compass said to skip. 6 of them lost, for a result of -$820.00.')
+    expect(line.querySelector('[data-private]').textContent).toBe('-$820.00')
   })
 
-  it('hides the override headline when skipOverrideHeadline is null', () => {
-    renderCard({ ...fullData, skipOverrideHeadline: null })
-    expect(screen.queryByText(/overrode Compass/i)).not.toBeInTheDocument()
-    // Rows still render.
-    expect(screen.getByText('GO')).toBeInTheDocument()
-    expect(screen.getByText('SKIP')).toBeInTheDocument()
+  it('all of them lost, one trade, none lost: each is a sentence', () => {
+    const said = (h) => { const v = open({ ...FULL, skipOverrideHeadline: h }); const t = screen.getByRole('note').textContent.replace(/\s+/g, ' ').trim(); v.unmount(); return t }
+    expect(said({ n: 3, losses: 3, netPnl: -90 })).toBe('You took 3 trades that Compass said to skip. All of them lost, for a result of -$90.00.')
+    expect(said({ n: 4, losses: 0, netPnl: 300 })).toBe('You took 4 trades that Compass said to skip. None of them lost, for a result of +$300.00.')
+    expect(said({ n: 1, losses: 1, netPnl: -40 })).toBe('You took 1 trade that Compass said to skip. It lost, for a result of -$40.00.')
+    expect(said({ n: 1, losses: 0, netPnl: 40 })).toBe('You took 1 trade that Compass said to skip. It did not lose, for a result of +$40.00.')
   })
 
-  it('tradesWithVerdict:0 → the pitch card, never a fake 0% scorecard', () => {
-    renderCard({
-      byVerdict: [
-        { label: 'GO', taken: { n: 0, winRate: null, avgR: null, netPnl: 0 } },
-        { label: 'HOLD', taken: { n: 0, winRate: null, avgR: null, netPnl: 0 } },
-        { label: 'SKIP', overridden: { n: 0, winRate: null, avgR: null, netPnl: 0 }, obeyed: 0 },
-      ],
-      coverage: { tradesWithVerdict: 0, tradesTotal: 30 },
-      skipOverrideHeadline: null,
-    })
-    // The pitch, not the scorecard.
-    expect(screen.getByText(/this scorecard comes alive/i)).toBeInTheDocument()
-    // No fake 0% and no verdict rows / footnote.
-    expect(screen.queryByText('0%')).not.toBeInTheDocument()
-    expect(screen.queryByText('Win rate')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Scored from/i)).not.toBeInTheDocument()
+  it('no such trades: no such line, the rows stand', () => {
+    open({ ...FULL, skipOverrideHeadline: null })
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(screen.getAllByRole('rowheader')).toHaveLength(3)
   })
 
-  it('shows an all-accounts note instead of the scorecard', () => {
-    mockResult = { data: null, isLoading: false, error: null, allAccounts: true }
-    render(<VerdictScorecard accountId={null} apiParams={{}} />)
-    expect(screen.getByText(/Select a single account/i)).toBeInTheDocument()
-    expect(screen.queryByText('Win rate')).not.toBeInTheDocument()
+  it('says how many trades it stands on and how many were left alone', () => {
+    open(FULL)
+    expect(screen.getByText(/^You left 15 trades alone that Compass said to skip\. From the 44 of 60 closed trades you checked with Compass first\.$/)).toBeInTheDocument()
+  })
+
+  it('no trade with a verdict: how one gets there, never a row of zeros', () => {
+    open(NONE)
+    expect(screen.getByText(/^None of your trades has a verdict yet\. Ask Compass in the trade form/)).toBeInTheDocument()
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/0%|\$0/)
+  })
+
+  it('all accounts: asks for one account', () => {
+    open(null, { allAccounts: true })
+    expect(screen.getByText('Verdicts are kept for each account. Choose one account to see them.')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  it('while it loads and when it did not load it does not say that there are none', () => {
+    const view = open(null, { isLoading: true })
+    expect(screen.getByRole('status')).toHaveTextContent('Loading')
+    expect(document.body.textContent).not.toMatch(/No verdicts|None of your trades/)
+    view.unmount()
+    open(null, { error: new Error('500') })
+    expect(screen.getByText("Couldn't load the verdicts.")).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/No verdicts|None of your trades/)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(answer.refresh).toHaveBeenCalledTimes(1)
   })
 
   it('renders no emoji (all iconography via UIcon)', () => {
-    const { container } = renderCard(fullData)
+    const { container } = open(FULL)
     expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
   })
 })

@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import CollapsibleSection from '../CollapsibleSection'
-import UIcon from '../../../../components/ui/UIcon'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import { dateWord } from '../../../../lib/journal-2-0/format'
+import plainReason from '../../lib/plainReason'
+import LoadFailed from '../LoadFailed'
+import RowFold from './RowFold'
 import useThesisReviews from '../../hooks/useThesisReviews'
 import { REVIEW_OUTCOMES } from '../../lib/reviewOutcomes'
+import rows from './PropertiesSection.module.css'
 import styles from './ThesisReviewSection.module.css'
 import { settleNoteWrite } from '../../lib/offline/settleNoteWrite'
 
@@ -36,11 +40,7 @@ import { settleNoteWrite } from '../../lib/offline/settleNoteWrite'
  *  read as two different decisions. */
 const OUTCOMES = REVIEW_OUTCOMES
 
-function fmtDate(iso) {
-  if (!iso) return null
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString()
-}
+const fmtDate = (iso) => (iso && !Number.isNaN(new Date(iso).getTime()) ? dateWord(iso) : null)
 
 /** ⛔ §12/§35 — the empty state is a DIFFERENT SENTENCE, not a zero. A thesis
  *  that has never been reviewed has not had "no changes since last review"; it
@@ -49,40 +49,24 @@ function SinceLastReview({ attention }) {
   const ch = attention?.changes
   if (!ch) return null
   if (!ch.hasPriorReview) {
-    return (
-      <div className={styles.sinceBlock}>
-        <div className={styles.sinceTitle}>No completed review yet</div>
-        <p className={styles.sinceEmpty}>
-          Once you complete one, this will show what changed since then.
-        </p>
-      </div>
-    )
+    return <p className={styles.since}>No completed review yet. Once you complete one, this will show what changed since then.</p>
   }
   const facts = []
   if (ch.addedOpposing) facts.push({ k: 'opp', t: `${ch.addedOpposing} opposing evidence item${ch.addedOpposing === 1 ? '' : 's'} added` })
   if (ch.addedSupporting) facts.push({ k: 'sup', t: `${ch.addedSupporting} supporting evidence item${ch.addedSupporting === 1 ? '' : 's'} added` })
   // ⛔ §40 — two different facts. "I changed my mind" and "the world moved
   // under me" must not both read as "evidence removed".
-  if (ch.removedByMember) facts.push({ k: 'rm', t: `${ch.removedByMember} evidence relationship${ch.removedByMember === 1 ? '' : 's'} you removed` })
+  if (ch.removedByMember) facts.push({ k: 'rm', t: `${ch.removedByMember} evidence item${ch.removedByMember === 1 ? '' : 's'} you removed` })
   if (ch.sourcesNoLongerAvailable) facts.push({ k: 'gone', t: `${ch.sourcesNoLongerAvailable} evidence source${ch.sourcesNoLongerAvailable === 1 ? '' : 's'} no longer available` })
   if (ch.thesisEdits) facts.push({ k: 'edit', t: `the thesis was edited ${ch.thesisEdits} time${ch.thesisEdits === 1 ? '' : 's'}` })
+  // ⛔ §13: new opposing evidence means THIS MAY DESERVE ATTENTION. It does
+  // not mean the thesis is invalid, and nothing here says or implies it.
   return (
-    <div className={styles.sinceBlock}>
-      <div className={styles.sinceTitle}>
-        Since your last review{fmtDate(ch.since) ? ` (${fmtDate(ch.since)})` : ''}
-      </div>
-      {facts.length === 0 ? (
-        <p className={styles.sinceEmpty}>Nothing has changed.</p>
-      ) : (
-        <ul className={styles.sinceList}>
-          {facts.map((f) => <li key={f.k}>{f.t}</li>)}
-        </ul>
+    <div className={styles.since}>
+      Since your last review{fmtDate(ch.since) ? ` (${fmtDate(ch.since)})` : ''}
+      {facts.length === 0 ? <span>: nothing has changed.</span> : (
+        <>: <ul>{facts.map((f) => <li key={f.k}>{f.t}</li>)}</ul></>
       )}
-      {/* ⛔ §13: new opposing evidence means THIS MAY DESERVE ATTENTION. It does
-          not mean the thesis is invalid, and nothing here says or implies it. */}
-      <p className={styles.sinceFooter}>
-        What that means is your call.
-      </p>
     </div>
   )
 }
@@ -94,7 +78,7 @@ export default function ThesisReviewSection({
    *  so the section opens itself, scrolls to it and marks it. */
   anchorReviewId = null, onAnchorConsumed = null,
 }) {
-  const { draft, completed, attention, isLoading, refresh } = useThesisReviews(noteId)
+  const { draft, completed, attention, isLoading, error: unread, refresh } = useThesisReviews(noteId)
   const [open, setOpen] = useState(false)
   const [memberNote, setMemberNote] = useState('')
   const [outcome, setOutcome] = useState(null)
@@ -157,11 +141,11 @@ export default function ThesisReviewSection({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason: 'manual' }),
       })
-      if (!r.ok) throw new Error('Could not open a review')
+      if (!r.ok) throw new Error('')
       reviewIdRef.current = (await r.json()).review.id
       await refresh()
     } catch (e) {
-      setError(e.message)
+      setError(plainReason(e, 'The review did not open, so nothing you write here would be kept. Close it and try again.'))
     }
   }
 
@@ -196,7 +180,7 @@ export default function ThesisReviewSection({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ memberNote, outcome, nextReviewAt: nextReviewAt || null }),
       })
-      if (!r.ok) throw new Error((await r.json()).detail || 'Could not complete the review')
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || '')
       // ⛔⛔ ONE LIVE AUTHORITY FOR "WHEN IS THIS DUE" (§14/§36). The review row
       // records what the member chose AT THAT REVIEW — a historical fact that
       // must never be edited afterwards. The SCHEDULE the queue reads is the
@@ -227,7 +211,7 @@ export default function ThesisReviewSection({
       await refresh()
       close()
     } catch (e) {
-      setError(e.message)
+      setError(plainReason(e, 'That did not save. Your words are still here: try again.'))
     } finally {
       setSaving(false)
     }
@@ -253,42 +237,59 @@ export default function ThesisReviewSection({
     onAnchorConsumed?.()
   }, [anchorReviewId, isLoading, completed, onAnchorConsumed])
 
+  const chosen = OUTCOMES.find((o) => o.id === outcome)
   return (
-    <div className={styles.wrap} data-export-exclude>
-      <div className={styles.srOnly} role="status" aria-live="polite"
+    <div className={rows.row} data-export-exclude>
+      <div className="sr-only" role="status" aria-live="polite"
            aria-label="Review status">{announcement}</div>
-
-      {!open ? (
-        <div className={styles.summaryRow}>
-          <span className={styles.summaryText}>
+      <span className={rows.label}>Reviews</span>
+      <div className={styles.cell}>
+        {/* "Not reviewed yet" only once the reviews have been read and there are none. */}
+        {!last && unread ? <LoadFailed compact what="your reviews of this thesis" error={unread} onRetry={refresh} /> : (
+          <span className={rows.text}>
             {last
-              ? <>Last reviewed {fmtDate(last.completedAt)} — {OUTCOMES.find((o) => o.id === last.outcome)?.label || last.outcome}</>
-              : 'This thesis has not been reviewed yet.'}
+              ? `Last reviewed ${fmtDate(last.completedAt)}: ${OUTCOMES.find((o) => o.id === last.outcome)?.label || last.outcome}`
+              : isLoading ? '' : 'Not reviewed yet'}
           </span>
-          <button type="button" ref={triggerRef} className={styles.reviewBtn}
-                  onClick={start}>
-            <UIcon name="check" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-            Review thesis
-          </button>
-        </div>
-      ) : (
-        <div className={styles.panel} role="group" aria-label="Thesis review">
+        )}
+        {!open && (
+          <button type="button" ref={triggerRef} className={rows.ghostBtn} onClick={start}>Review thesis</button>
+        )}
+        {completed.length > 0 && (
+          <RowFold label="Review history" openSignal={markedId}>
+            <ul className={styles.history}>
+              {completed.map((r) => (
+                /* ⛔ aria-current IS the mark, not a test hook: this row is
+                   literally the one the member was navigated to, and a colour
+                   cue alone says nothing to a screen reader — the reader most
+                   likely to have lost their place after a jump. */
+                <li key={r.id}
+                    ref={r.id === markedId ? anchorRowRef : null}
+                    aria-current={r.id === markedId ? 'true' : undefined}
+                    className={r.id === markedId ? styles.marked : undefined}>
+                  <span className={styles.when}>{fmtDate(r.completedAt)}</span>
+                  <span>{OUTCOMES.find((o) => o.id === r.outcome)?.label || r.outcome}</span>
+                  {/* ⛔ §26 — labelled as the member's own writing, never shown
+                      as though it were a source. */}
+                  {r.memberNote && <span className={styles.words}>“{r.memberNote}”</span>}
+                </li>
+              ))}
+            </ul>
+          </RowFold>
+        )}
+      </div>
+
+      {open && (
+        <div className={rows.form} role="group" aria-label="Thesis review">
           {/* WHAT AM I REVIEWING — evidence state first, because it is the
               thing the member is being asked to weigh. */}
-          <div className={styles.contextRow}>
-            <span className={`${styles.countPill} ${styles.supports}`}>
-              {counts.supports} supporting
-            </span>
-            <span className={`${styles.countPill} ${styles.opposes}`}>
-              {counts.opposes} opposing
-            </span>
-          </div>
-
+          <p className={styles.counts}>
+            <span>{counts.supports} supporting</span>
+            <span>{counts.opposes} opposing</span>
+          </p>
           <SinceLastReview attention={attention} />
 
-          <label className={styles.label} htmlFor={`review-note-${noteId}`}>
-            Your assessment
-          </label>
+          <label className={styles.question} htmlFor={`review-note-${noteId}`}>Your assessment</label>
           <textarea
             id={`review-note-${noteId}`}
             className={styles.textarea}
@@ -297,91 +298,47 @@ export default function ThesisReviewSection({
             onChange={(e) => setMemberNote(e.target.value)}
             placeholder="What do you make of it now?"
           />
-          <p className={styles.hint}>Your own words — kept separate from the sources.</p>
 
-          <div className={styles.label} id={`review-outcome-${noteId}`}>Your decision</div>
-          <div className={styles.outcomes} role="radiogroup"
-               aria-labelledby={`review-outcome-${noteId}`}>
-            {OUTCOMES.map((o) => (
-              <button
-                key={o.id}
-                type="button"
-                role="radio"
-                aria-checked={outcome === o.id}
-                title={o.hint}
-                className={`${styles.outcomeBtn} ${outcome === o.id ? styles.outcomeBtnActive : ''}`}
-                onClick={() => setOutcome(o.id)}
-              >
-                {o.label}
-              </button>
-            ))}
+          <div className={rows.row}>
+            <span className={rows.label}>Your decision</span>
+            <span className={rows.control}>
+              <ChoiceMenu ariaLabel="Your decision" value={outcome || ''} onChange={setOutcome}
+                options={[...(outcome ? [] : [{ value: '', label: 'Choose…', disabled: true }]), ...OUTCOMES.map((o) => ({ value: o.id, label: o.label }))]} />
+              {chosen && <span className={styles.hint}>{chosen.hint}</span>}
+            </span>
           </div>
-          {outcome && (
-            <p className={styles.hint}>{OUTCOMES.find((o) => o.id === outcome)?.hint}</p>
-          )}
-
-          <label className={styles.label} htmlFor={`review-next-${noteId}`}>
-            Next review
-          </label>
-          <input
-            id={`review-next-${noteId}`}
-            type="date"
-            className={styles.dateInput}
-            value={nextReviewAt}
-            onChange={(e) => setNextReviewAt(e.target.value)}
-          />
+          <div className={rows.row}>
+            <label className={rows.label} htmlFor={`review-next-${noteId}`}>Next review</label>
+            <span className={rows.control}>
+              <input
+                id={`review-next-${noteId}`}
+                type="date"
+                className={`${rows.field} ${styles.date}`}
+                value={nextReviewAt}
+                onChange={(e) => setNextReviewAt(e.target.value)}
+              />
+            </span>
+          </div>
 
           {/* ⛔ §33 — say what completing does, and what it does NOT do. A
               member should never discover afterwards that the thesis was or
               was not touched. */}
-          <p className={styles.sideEffects}>
-            Completing records your decision and this note in your review history.
-            It does not change the thesis itself — edit the thesis above if you
-            want it to change.
+          <p className={styles.hint}>
+            Completing records your decision and your words in the review history. It does not change the thesis itself.
             {nextReviewAt && ' It also sets this thesis’s Review date, so it appears on your Daily brief when it comes due.'}
           </p>
 
-          {error && <div className={styles.error} role="alert">{error}</div>}
+          {error && <div className={rows.error} role="alert">{error}</div>}
 
-          <div className={styles.actions}>
-            <button type="button" className={styles.cancelBtn} onClick={close}>
-              Cancel
-            </button>
-            <button type="button" className={styles.completeBtn}
+          <div className={rows.formActions}>
+            <button type="button" className={rows.mainBtn}
                     onClick={complete} disabled={!outcome || saving}>
               {saving ? 'Completing…' : 'Complete review'}
             </button>
+            {/* The words are kept in the draft: opening the review again brings them back. */}
+            <button type="button" className={rows.ghostBtn} onClick={close}>Finish later</button>
           </div>
         </div>
-      )}
-
-      {completed.length > 0 && (
-        <CollapsibleSection id={`thesis-reviews-${noteId}`} title="Review history"
-                            defaultOpen={false} openSignal={markedId}>
-          <ul className={styles.historyList}>
-            {completed.map((r) => (
-              /* ⛔ aria-current IS the mark, not a test hook: this row is
-                 literally the one the member was navigated to, and a colour
-                 cue alone says nothing to a screen reader — the reader most
-                 likely to have lost their place after a jump. */
-              <li key={r.id}
-                  ref={r.id === markedId ? anchorRowRef : null}
-                  aria-current={r.id === markedId ? 'true' : undefined}
-                  className={`${styles.historyRow}`
-                    + (r.id === markedId ? ` ${styles.historyRowAnchored}` : '')}>
-                <span className={styles.historyDate}>{fmtDate(r.completedAt)}</span>
-                <span className={styles.historyOutcome}>
-                  {OUTCOMES.find((o) => o.id === r.outcome)?.label || r.outcome}
-                </span>
-                {/* ⛔ §26 — labelled as the member's own writing, never shown
-                    as though it were a source. */}
-                {r.memberNote && (
-                  <span className={styles.historyNote}>“{r.memberNote}”</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </CollapsibleSection>
       )}
     </div>
   )

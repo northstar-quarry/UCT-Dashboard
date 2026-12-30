@@ -72,8 +72,8 @@
   white-space: nowrap;
 }
 
-/* Task 8.14: the chart views (inline SVG), drill-down and "How this is made". Real tokens only. The diverging pair
-   is blue (--info) for a gain and orange (--ind-warn) for a loss; a loss is also hatched, never colour alone. */
+/* Task 8.14: the chart views (inline SVG), drill-down and "How this is made". Real tokens only. A gain is drawn
+   in --info and a loss in --ind-warn, which every host sets to the member's own pair; a loss is also hatched, never colour alone. */
 .metricBody {
   display: flex;
   flex-direction: column;
@@ -96,7 +96,7 @@
 .drillable:focus-visible,
 .drillRow:focus-visible,
 .listRow:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
 }
 .chartWrap {
@@ -170,7 +170,7 @@
 }
 .mark[data-built-cell]:focus-visible .band {
   fill: var(--bg-hover);
-  stroke: var(--ut-gold);
+  stroke: var(--set-ring);
   stroke-width: 2;
 }
 .legend {
@@ -204,7 +204,7 @@
   cursor: pointer;
 }
 .mark[data-built-cell]:focus-visible .hit {
-  stroke: var(--ut-gold);
+  stroke: var(--set-ring);
   stroke-width: 2;
 }
 .hit {
@@ -342,7 +342,7 @@
   stroke: var(--text-dim);
 }
 .mark[data-built-cell]:focus-visible .heatRing {
-  stroke: var(--ut-gold);
+  stroke: var(--set-ring);
 }
 .list {
   list-style: none;
@@ -422,7 +422,7 @@
   max-height: 320px;
   overflow: auto;
   box-sizing: border-box;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--set-shadow-card);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -547,7 +547,7 @@
 }
 :global([data-jboard]) .metric + .metric {
   padding-left: var(--jb-s-14);
-  border-left: 1px solid #26282c;
+  border-left: 1px solid var(--set-line);
 }
 :global([data-jboard]) .metricLabel {
   color: var(--text-dim);
@@ -640,7 +640,7 @@
   padding: var(--jb-s-1) var(--jb-s-6);
   border: 0;
   border-radius: var(--jb-r-5);
-  background: rgba(248, 247, 243, 0.06);
+  background: var(--set-soft);
   color: var(--text-muted);
   letter-spacing: 0;
 }
@@ -656,9 +656,12 @@
   border-radius: var(--jb-r-7);
   transition: background var(--duration-fast) ease;
 }
-:global([data-jboard]) .drillable:hover,
+:global([data-jboard]) .drillable:hover {
+  background: var(--set-soft);
+}
+/* a table's row is lit by its cells (board/Board.module.css): lit twice, its figures fell under 4.5:1 */
 :global([data-jboard]) .drillRow:hover {
-  background: rgba(248, 247, 243, 0.05);
+  background: none;
 }
 :global([data-jboard]) .drillable:focus-visible,
 :global([data-jboard]) .drillRow:focus-visible,
@@ -668,14 +671,14 @@
 /* charts */
 :global([data-jboard]) .axis,
 :global([data-jboard]) .grid {
-  stroke: #26282c;
+  stroke: var(--set-line);
 }
 :global([data-jboard]) .label {
-  fill: #c9c6be;
+  fill: var(--set-rest);
   font-weight: 500;
 }
 :global([data-jboard]) .value {
-  fill: #ededed;
+  fill: var(--set-text);
   font-weight: 600;
 }
 :global([data-jboard]) .tick,
@@ -683,7 +686,7 @@
 :global([data-jboard]) .flagText,
 :global([data-jboard]) .badgeText,
 :global([data-jboard]) .quadrantText {
-  fill: #93939a;
+  fill: var(--set-faint);
 }
 :global([data-jboard]) .barPos,
 :global([data-jboard]) .barNeg {
@@ -701,12 +704,12 @@
   transition: fill var(--duration-fast) ease;
 }
 :global([data-jboard]) .mark[data-built-cell]:hover .hit {
-  fill: rgba(248, 247, 243, 0.05);
+  fill: color-mix(in srgb, var(--set-tint) 5%, transparent);
 }
 :global([data-jboard]) .mark[data-built-cell]:focus-visible .hit,
 :global([data-jboard]) .mark[data-built-cell]:focus-visible .band,
 :global([data-jboard]) .mark[data-built-cell]:focus-visible .heatRing {
-  stroke: rgba(248, 247, 243, 0.5);
+  stroke: color-mix(in srgb, var(--set-tint) 50%, transparent);
 }
 :global([data-jboard]) .line {
   stroke-width: 1.75;
@@ -743,10 +746,10 @@
 }
 /* the scale: a hairline at each round value, a brighter one at zero, and the tag where the line stands now */
 .rule {
-  stroke: rgba(248, 247, 243, 0.055);
+  stroke: color-mix(in srgb, var(--set-tint) 5.5%, transparent);
 }
 .zeroRule {
-  stroke: rgba(248, 247, 243, 0.2);
+  stroke: color-mix(in srgb, var(--set-tint) 20%, transparent);
 }
 .nowUp {
   fill: var(--info);
@@ -777,19 +780,19 @@
 }
 :global([data-jboard]) .dot,
 :global([data-jboard]) .dotNeg {
-  stroke: #1a1b1f;
+  stroke: var(--set-card);
   stroke-width: 1.5;
 }
 :global([data-jboard]) .guide {
-  stroke: #93939a;
+  stroke: var(--set-faint);
 }
 :global([data-jboard]) .readout {
   padding: var(--jb-s-6) var(--jb-s-10);
-  border: 1px solid #383b41;
+  border: 1px solid var(--set-outline);
   border-radius: var(--jb-r-7);
   /* its background is the view's own token (--bg-elevated): a board gives that token the menu's graphite */
   color: var(--text);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--set-shadow);
 }
 :global([data-jboard]) .legend,
 :global([data-jboard]) .caption {
@@ -799,7 +802,7 @@
 :global([data-jboard]) .track,
 :global([data-jboard]) .heatZero,
 :global([data-jboard]) .heatNone {
-  fill: rgba(248, 247, 243, 0.06);
+  fill: color-mix(in srgb, var(--set-tint) 6%, transparent);
 }
 /* lists and notes */
 :global([data-jboard]) .list {
@@ -818,7 +821,7 @@
   min-height: var(--jb-row, 30px);
   margin: 0 calc(var(--jb-s-6) * -1);
   padding: 0 var(--jb-s-6);
-  border-bottom: 1px solid #26282c;
+  border-bottom: 1px solid var(--set-line);
   border-radius: 0;
   font-size: 13px;
 }
@@ -916,8 +919,10 @@ rect[data-small] {
 .smallKey {
   margin: 0;
 }
-/* the trades behind a number, a line each: name, day, setup, result, R, its chart */
+/* what is behind a number, a line each: name, day, setup, result, R, its chart */
 .drillTrade {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
@@ -942,9 +947,23 @@ rect[data-small] {
   text-decoration: none !important;
   white-space: nowrap;
 }
-.drillName:hover b {
-  text-decoration: underline;
-  text-underline-offset: 2px;
+/* the whole line opens what it is; its chart stands above that */
+a.drillName::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+/* a note's title takes the room of the day and the setup */
+.drillTrade[data-wide] > .drillName {
+  grid-column: 1 / 4;
+  min-width: 0;
+}
+.drillTrade[data-wide] > .drillName b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drillTrade[data-wide] > :is(.drillPart, .drillWhy) {
+  display: none;
 }
 .drillWhy {
   overflow: hidden;
@@ -961,6 +980,16 @@ rect[data-small] {
   color: var(--text-dim);
   font-weight: 500;
 }
+/* each in its own column, also in a row that has no setup to say */
+.drillNet {
+  grid-column: 4;
+}
+.drillR {
+  grid-column: 5;
+}
+.drillR + * {
+  grid-column: 6;
+}
 .drillIcon,
 .drillX {
   display: inline-flex;
@@ -975,10 +1004,28 @@ rect[data-small] {
   color: var(--text-dim);
   cursor: pointer;
 }
+.drillIcon {
+  position: relative;
+  z-index: 1;
+}
 .drillIcon:hover,
 .drillX:hover {
-  background: var(--bg-hover);
+  background: var(--set-soft-hi);
   color: var(--text);
+}
+/* a row's way to its chart shows with the row under the pointer; a finger has it always */
+@media (hover: hover) {
+  .drillTrade:not(:hover, :focus-within) .drillIcon {
+    opacity: 0;
+  }
+  .drillTrade[data-open]:hover::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0 -6px;
+    border-radius: 6px;
+    background: var(--set-soft);
+  }
 }
 @media (max-width: 1024px) {
   .drillTrade {
@@ -1015,25 +1062,33 @@ rect[data-small] {
 :global([data-jboard]) .drillTitle {
   font-size: 13px;
 }
+/* how many are behind it, beside what was pressed */
+.drillCount {
+  margin-left: 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
 /* the trades behind a number: a floating menu */
 :global([data-jboard]) .drillPanel {
   padding: var(--jb-s-10) 12px;
-  border: 1px solid #383b41;
+  border: 1px solid var(--set-outline);
   border-radius: var(--jb-r-10);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--set-shadow);
 }
 
 /* It floats over the board, never inside its card (DrillPanel.jsx): a short card would cut the list off. */
 :global([data-jboard]) .drillPanel[data-float] {
   position: fixed;
   z-index: 58;
-  background: #111214;
+  background: var(--set-panel);
   overscroll-behavior: contain;
 }
 :global([data-jboard]) .drillPanel[data-float] a:not(.drillName) {
   color: var(--text-muted);
   text-decoration: underline;
-  text-decoration-color: rgba(248, 247, 243, 0.3);
+  text-decoration-color: color-mix(in srgb, var(--set-tint) 30%, transparent);
   text-underline-offset: 2px;
 }
 :global([data-jboard]) .drillPanel[data-float] a:hover {
@@ -1073,7 +1128,7 @@ rect[data-small] {
 
 /* ── A board widget's own look (board/widgetLook.js): the fine settings in its settings window. ── */
 .barPlain {
-  fill: #c9c6be;
+  fill: var(--set-rest);
   opacity: 0.42;
   rx: 3px;
 }

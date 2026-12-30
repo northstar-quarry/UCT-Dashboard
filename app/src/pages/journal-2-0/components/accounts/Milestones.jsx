@@ -1,54 +1,25 @@
 /**
- * Milestones — return-percentage badges. Derived from current vs
- * starting balance; no storage. The badge for the next-unhit milestone
- * shows progress; hit milestones are filled; future milestones are dim.
+ * How the account's return stands against its milestones: a row under the goals. Worked out from the balance and the start
+ * balance; nothing is stored.
  */
-
-import UIcon from '../../../../components/ui/UIcon'
-import styles from './Milestones.module.css'
+import GoalRow from './GoalRow'
+import s from './GoalRow.module.css'
 
 const TIERS = [1, 5, 10, 25, 50, 100]
+const list = (tiers) => tiers.map((t) => `${t}%`).join(', ').replace(/, ([^,]*)$/, ' and $1')
 
-export default function Milestones({ totalReturn = 0 }) {
-  const pct = totalReturn * 100  // totalReturn is decimal (0.0824 = 8.24%)
+export default function Milestones({ totalReturn = null }) {
+  if (!Number.isFinite(totalReturn)) return <GoalRow name="Return" amount="—" />
+  const pct = totalReturn * 100   // 0.0824 is 8.24%
+  const reached = TIERS.filter((t) => pct >= t)
+  const next = TIERS.find((t) => pct < t)
+  const from = reached.at(-1) ?? 0
   return (
-    <section className={styles.section}>
-      <div className={styles.header}>
-        <span className={styles.dot}><UIcon name="star-fill" size={14} gold={false} /></span>
-        <h3 className={styles.title}>Milestones</h3>
-        <span className={styles.current}>
-          Current: <strong>{pct >= 0 ? '+' : ''}{pct.toFixed(1)}%</strong>
-        </span>
-      </div>
-      <ul className={styles.list}>
-        {TIERS.map((tier, i) => {
-          const hit = pct >= tier
-          const nextUnhit = !hit && (i === 0 || pct >= TIERS[i - 1])
-          let progress = null
-          if (nextUnhit) {
-            const prevTier = i === 0 ? 0 : TIERS[i - 1]
-            progress = Math.max(0, Math.min(1, (pct - prevTier) / (tier - prevTier)))
-          }
-          return (
-            <li
-              key={tier}
-              className={`${styles.tier} ${hit ? styles.tierHit : ''} ${nextUnhit ? styles.tierActive : ''}`}
-            >
-              <span className={styles.badge}>
-                {hit ? <UIcon name="check" size={13} gold={false} /> : `${tier}%`}
-              </span>
-              <span className={styles.tierLabel}>
-                {tier}% return
-              </span>
-              {nextUnhit && progress != null && (
-                <div className={styles.tierBar}>
-                  <div className={styles.tierBarFill} style={{ width: `${progress * 100}%` }} />
-                </div>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-    </section>
+    <GoalRow
+      name="Return"
+      note={!next ? 'Every milestone reached' : reached.length ? `Milestones reached: ${list(reached)}` : `Milestones at ${list(TIERS)}`}
+      done={next ? (pct - from) / (next - from) : 1}
+      amount={<><b className={pct > 0 ? s.pos : pct < 0 ? s.neg : ''}>{pct > 0 ? '+' : ''}{pct.toFixed(1)}%</b>{next ? `, next ${next}%` : ''}</>}
+    />
   )
 }

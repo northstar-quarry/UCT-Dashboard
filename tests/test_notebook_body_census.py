@@ -51,6 +51,15 @@ DECLARED_UNRESOLVED = {
     # slowapi's key function: it reads the client address from the request's
     # headers and scope. It never touches the body.
     "client_key passes the request to limiter._key_func",
+    # which UCT app sent the request (x_posts.py, client_platform.py): one read of
+    # the `user-agent` header, matched against a pattern. They never touch the body.
+    "exec_tool passes the request to x_posts_allowed",
+    "oneshot passes the request to x_posts_allowed",
+    "session_token passes the request to x_posts_allowed",
+    "x_posts_allowed passes the request to isinstance",
+    "_parse passes the request to isinstance",
+    "_parse passes the request to len",
+    "_parse passes the request to _UA_RE.search",
 }
 
 # Routes that read a body and have no session dependency, with what stands in

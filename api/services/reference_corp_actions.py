@@ -225,7 +225,7 @@ def fetch_ticker_dividends(ticker: str, *, gte: str | None = None,
 _MARKET_READ_MAX_PAGES = 10
 
 
-def fetch_market_dividends_strict(from_iso: str, to_iso: str) -> list[dict[str, Any]]:
+def fetch_market_dividends_strict(from_iso: str, to_iso: str, *, kind: str | None = None) -> list[dict[str, Any]]:
     """Every cash dividend across the market with an ex-date in [from_iso, to_iso], oldest ex-date
     first: `{ticker, ex_dividend_date, cash_amount, currency, frequency, dividend_type, pay_date,
     declaration_date, record_date}`. The market-wide sibling of `fetch_ticker_dividends` (the same
@@ -235,6 +235,8 @@ def fetch_market_dividends_strict(from_iso: str, to_iso: str) -> list[dict[str, 
     The range filter (`ex_dividend_date.gte` / `.lte`), `order`, `sort` and the 1,000-row page are
     Massive's own parameters for `/v3/reference/dividends` (its public docs page "Dividends
     (Deprecated)", read 2026-11-21; the per-ticker read above already sends the same range keys).
+    `kind` asks for the payments of one `dividend_type` alone ("SC": what a company called special), so a
+    whole year of them fits the cap (1,146 rows to 2026-12-28, of some 90,000 of every kind).
     A row without a ticker or an ex-date is not returned. RAISES `CorpActionsUnavailable` when
     Massive could not give the whole window, so `[]` means Massive answered and lists none."""
     from api.services import massive_adapter
@@ -243,7 +245,8 @@ def fetch_market_dividends_strict(from_iso: str, to_iso: str) -> list[dict[str, 
         rows = massive_adapter.get_pages(
             "/v3/reference/dividends",
             params={"ex_dividend_date.gte": from_iso, "ex_dividend_date.lte": to_iso,
-                    "order": "asc", "sort": "ex_dividend_date", "limit": 1000},
+                    "order": "asc", "sort": "ex_dividend_date", "limit": 1000,
+                    **({"dividend_type": kind} if kind else {})},
             data_class="reference", activity="reference_corp_actions.fetch_market_dividends",
             max_pages=_MARKET_READ_MAX_PAGES,
         ).value

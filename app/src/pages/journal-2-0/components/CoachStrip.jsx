@@ -1,21 +1,17 @@
 /**
- * CoachStrip — the ONE consolidated coach strip on Today (P4 B2).
+ * CoachStrip: "What stands out" (P4 B2). One severity-ordered list of rows, each an icon, a sentence, and where there is one a
+ * way to it and a way to put it off or close it.
  *
- * Folds the five per-component "banner pile" that used to mount inconsistently
- * across the journal (NudgesBanner + InterventionBanner + BrokerReviewNudge +
- * EODRecapBanner + DisciplineLockBanner) into a SINGLE calm, severity-ordered
- * strip of consistent rows. Each row: a kind-icon + message + optional
- * deep-link + optional dismiss/snooze (preserving each source's own semantics).
- *
- * Union of advisory signals (severity order, most urgent first):
- *   1. discipline lock          (useJ2DisciplineState)      — deep-link Compass
- *   2. active interventions     (overview.interventions)    — dismiss + Compass
+ * What it holds (severity order, most urgent first):
+ *   1. active interventions     (overview.interventions)    — dismiss + Compass
  *      (ordered danger → warning → info within the group)
- *   3. broker-review needed     (overview.broker_unreviewed_count) — Trade Journal
- *   4. nudges (loss/win/stale)  (overview.nudges)           — snooze (localStorage)
- *   5. unviewed EOD recap       (useJ2UnviewedEOD)          — read + markViewed
+ *   2. broker-review needed     (overview.broker_unreviewed_count) — closed trades
+ *   3. nudges (loss/win/stale)  (overview.nudges)           — snooze (nudges.js)
+ *   4. unviewed EOD recap       (useJ2UnviewedEOD)          — read + markViewed
  *
- * P0 poller collapse: signals 2–4 used to run THREE separate 60s pollers
+ * A trading lock is not one of the rows: DisciplineLockStrip says it, above the board, or above this list where there is none.
+ *
+ * P0 poller collapse: signals 1–3 used to run THREE separate 60s pollers
  * (useInterventions + useJ2Nudges + /api/j2/broker/unreviewed). They now ride
  * the single Compass-overview payload (the ONE 60s poll TodaySurface already
  * mounts) — get_overview carries `interventions` / `nudges` /
@@ -25,36 +21,28 @@
  *
  * Calm surface: renders `null` when there is nothing to show — Today must never
  * show an empty coach strip.
- *
- * No emoji — every glyph is a gold <UIcon/>.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2UnviewedEOD from '../hooks/useJ2UnviewedEOD'
 import useJ2EODRecaps from '../hooks/useJ2EODRecaps'
-import useJ2DisciplineState from '../hooks/useJ2DisciplineState'
 import useCompassOverview from '../hooks/useCompassOverview'
 import { compassScope } from '../hooks/compassScope'
 import { useFeatureFlag } from '../featureFlags'
-// The lock rows and the row markup are shared with DisciplineLockStrip, which Today shows when this strip is
-// hidden (ruling P4a-T9-R2): one builder, one renderer, so the two can never read differently.
 import CoachRows from './CoachRows'
-import { lockItems, COMPASS_ROUTE } from './coachLock'
+import { COMPASS_ROUTE } from './coachLock'
+import DisciplineLockStrip from './DisciplineLockStrip'
+import { nudgeItems, readSnoozed, reviewWords, snooze } from './nudges'
+import { BoardPartContext } from '../lib/tabHotkey'
 import { dateWord } from '../../../lib/journal-2-0'
 import styles from './CoachStrip.module.css'
 
-// Nudge snooze — SHARE the exact localStorage key family NudgesBanner uses so a
-// snooze on Today also silences the Open positions strip (and vice-versa).
-const SNOOZE_MS = 60 * 60 * 1000 // 1 hour
-const NUDGE_SNOOZE_PREFIX = 'uct.j2.nudges.dismissed.'
-
-// Deep-link routes (new 5-surface shell — A2).
 const TRADES_CLOSED = '/journal/trades?seg=closed'
 const TRADES_OPEN = '/journal/trades?seg=open'
 const COMPASS = COMPASS_ROUTE
-const ACCOUNTS = '/journal/accounts'
+const CONNECTIONS = '/settings?section=connections'
 
 const INTERVENTION_ICON = { danger: 'noEntry', warning: 'warning', info: 'sparkle' }
 const SEV_RANK = { danger: 0, warning: 1, info: 2 }
@@ -62,29 +50,15 @@ const SEV_RANK = { danger: 0, warning: 1, info: 2 }
 const brokerTrustFetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : { accounts: [] }))
 
-function readSnoozed(accountId) {
-  if (!accountId) return {}
-  try {
-    const raw = localStorage.getItem(NUDGE_SNOOZE_PREFIX + accountId)
-    return raw ? JSON.parse(raw) : {}
-  } catch {
-    return {}
-  }
-}
-
-function writeSnoozed(accountId, map) {
-  if (!accountId) return
-  try {
-    localStorage.setItem(NUDGE_SNOOZE_PREFIX + accountId, JSON.stringify(map))
-  } catch {
-    /* ignore quota errors */
-  }
-}
-
+/** What was put aside is one account's: another account starts anew (the key). */
 export default function CoachStrip({ accountId: accountIdProp }) {
   const selected = useJ2SelectedAccount()
   const accountId = accountIdProp !== undefined ? accountIdProp : selected.accountId
+  return <Strip key={accountId ?? 'all'} accountId={accountId} />
+}
 
+function Strip({ accountId }) {
+  const onBoard = useContext(BoardPartContext)
   const navigate = useNavigate()
 
   // ── the union of advisory sources ──────────────────────────────────────────
@@ -101,12 +75,11 @@ export default function CoachStrip({ accountId: accountIdProp }) {
 
   const { unviewed } = useJ2UnviewedEOD(accountId)
   const { markViewed } = useJ2EODRecaps(accountId)
-  const { state: disciplineState } = useJ2DisciplineState(accountId)
 
   // Broker connection health (tokenState). A broken/expiring authorization means
   // the live numbers may be stale — surface a re-auth nudge. Trust is NOT already
   // polled on Today, so fetch it ONCE on mount (NO refreshInterval — this must
-  // never become a recurring poller). Same read the Sync Trust Center uses; SWR
+  // never become a recurring poller). Same read as useSyncTrust.js; SWR
   // dedups the key across the tab.
   const { data: trustData } = useSWR('/api/j2/broker/trust', brokerTrustFetcher, {
     revalidateOnFocus: false,
@@ -135,19 +108,7 @@ export default function CoachStrip({ accountId: accountIdProp }) {
   const [reviewDismissed, setReviewDismissed] = useState(false)
   const [eodDismissed, setEodDismissed] = useState(false)
 
-  useEffect(() => {
-    setSnoozed(readSnoozed(accountId))
-    setReviewDismissed(false)
-    setEodDismissed(false)
-  }, [accountId])
-
-  const snoozeNudge = useCallback((key) => {
-    setSnoozed((prev) => {
-      const next = { ...prev, [key]: Date.now() + SNOOZE_MS }
-      writeSnoozed(accountId, next)
-      return next
-    })
-  }, [accountId])
+  const snoozeNudge = useCallback((key) => setSnoozed((prev) => snooze(accountId, key, prev)), [accountId])
 
   const openTo = useCallback((to, onOpen) => {
     if (onOpen) { try { onOpen() } catch { /* swallow */ } }
@@ -161,18 +122,14 @@ export default function CoachStrip({ accountId: accountIdProp }) {
     const bad = accts.find(
       (a) => a?.tokenState === 'broken' || a?.tokenState === 'expiring' || a?.status === 'broken',
     )
-    return bad ? (bad.brokerageName || 'Brokerage') : null
+    return bad ? (bad.brokerageName || 'Your broker') : null
   }, [trustData])
 
   // ── build the severity-ordered row list ─────────────────────────────────────
   const items = useMemo(() => {
-    const now = Date.now()
     const out = []
 
-    // 1. discipline lock (most urgent) — one row per active reason.
-    out.push(...lockItems(disciplineState))
-
-    // 2. active interventions — danger → warning → info.
+    // 1. active interventions — danger → warning → info.
     if (Array.isArray(interventions)) {
       const sorted = [...interventions].sort(
         (a, b) => (SEV_RANK[a.severity] ?? 1) - (SEV_RANK[b.severity] ?? 1),
@@ -184,7 +141,6 @@ export default function CoachStrip({ accountId: accountIdProp }) {
           kind: 'intervention',
           sev,
           icon: INTERVENTION_ICON[sev] || 'warning',
-          label: 'Compass heads-up',
           message: iv.message,
           to: COMPASS,
           openLabel: 'Open Compass',
@@ -197,7 +153,7 @@ export default function CoachStrip({ accountId: accountIdProp }) {
       })
     }
 
-    // 2b. broker connection re-auth (trust). A broken/expiring authorization
+    // 1b. broker connection re-auth (trust). A broken/expiring authorization
     // undermines the live numbers, so it sits high — just under interventions.
     if (brokenBroker) {
       out.push({
@@ -205,24 +161,22 @@ export default function CoachStrip({ accountId: accountIdProp }) {
         kind: 'reauth',
         sev: 'warning',
         icon: 'warning',
-        label: 'Broker connection',
-        message: `Your ${brokenBroker} connection needs re-auth. Trades may be out of date.`,
-        to: ACCOUNTS,
-        openLabel: 'Reconnect',
+        message: `${brokenBroker} has to be connected again. Until then new trades may be missing.`,
+        to: CONNECTIONS,
+        openLabel: 'Connect again',
       })
     }
 
-    // 3. broker-review needed (count folded into the overview payload).
+    // 2. broker-review needed (count folded into the overview payload).
     if (reviewTotal > 0 && !reviewDismissed) {
       out.push({
         key: 'broker-review',
         kind: 'review',
         sev: 'warning',
         icon: 'edit',
-        label: 'Needs a setup tag',
-        message: `${reviewTotal} broker-imported ${reviewTotal === 1 ? 'item needs' : 'items need'} a setup tag. Add one to start journaling ${reviewTotal === 1 ? 'it' : 'them'}.`,
+        message: reviewWords(reviewTotal),
         to: TRADES_CLOSED,
-        openLabel: 'Tag in Trade Journal',
+        openLabel: 'Add setups',
         action: {
           label: 'Dismiss',
           ariaLabel: 'Dismiss broker-review nudge',
@@ -231,46 +185,18 @@ export default function CoachStrip({ accountId: accountIdProp }) {
       })
     }
 
-    // 4. nudges (loss / win / stale) — snooze-gated.
-    if (nudgesState) {
-      const { lossStreakCount = 0, winStreakCount = 0, staleCount = 0, thresholds } = nudgesState
-      const T = thresholds || { loss: 3, win: 5, staleDays: 30 }
-      const notSnoozed = (k) => !(typeof snoozed[k] === 'number' && snoozed[k] > now)
-      if (lossStreakCount >= T.loss && notSnoozed('loss')) {
-        out.push({
-          key: 'nudge-loss',
-          kind: 'nudge',
-          sev: 'danger',
-          icon: 'noEntry',
-          message: `${lossStreakCount} down today. Take 15?`,
-          action: { label: 'Snooze 1h', ariaLabel: 'Snooze loss-streak nudge', onClick: () => snoozeNudge('loss') },
-        })
-      }
-      if (winStreakCount >= T.win && notSnoozed('win')) {
-        out.push({
-          key: 'nudge-win',
-          kind: 'nudge',
-          sev: 'success',
-          icon: 'star-fill',
-          message: `${winStreakCount} in a row. Don't size up out of euphoria.`,
-          action: { label: 'Snooze 1h', ariaLabel: 'Snooze win-streak nudge', onClick: () => snoozeNudge('win') },
-        })
-      }
-      if (staleCount > 0 && notSnoozed('stale')) {
-        out.push({
-          key: 'nudge-stale',
-          kind: 'nudge',
-          sev: 'warning',
-          icon: 'clock',
-          message: `${staleCount} position${staleCount === 1 ? '' : 's'} held ${T.staleDays}+ days with no notes. Review these.`,
-          to: TRADES_OPEN,
-          openLabel: 'Review positions',
-          action: { label: 'Snooze 1h', ariaLabel: 'Snooze stale-positions nudge', onClick: () => snoozeNudge('stale') },
-        })
-      }
-    }
+    // 3. nudges (loss / win / stale) — snooze-gated.
+    nudgeItems(nudgesState, snoozed).forEach((n) => out.push({
+      key: `nudge-${n.key}`,
+      kind: 'nudge',
+      sev: n.sev,
+      icon: n.icon,
+      message: n.message,
+      ...(n.key === 'stale' ? { to: TRADES_OPEN, openLabel: 'Show positions' } : {}),
+      action: { label: 'Snooze 1 hour', ariaLabel: n.snoozeName, onClick: () => snoozeNudge(n.key) },
+    }))
 
-    // 5. unviewed EOD recap (least urgent).
+    // 4. unviewed EOD recap (least urgent).
     if (unviewed && !eodDismissed) {
       const day = unviewed.day || unviewed.metadata?.day
       const markThisViewed = () => { Promise.resolve(markViewed(unviewed.id)).catch(() => {}) }
@@ -279,9 +205,8 @@ export default function CoachStrip({ accountId: accountIdProp }) {
         kind: 'eod',
         sev: 'info',
         icon: 'compass',
-        label: 'Compass recap',
         message: day ? `Compass wrote up ${dateWord(day)}.` : 'Compass wrote up your last session.',
-        to: COMPASS,
+        to: `${COMPASS}?part=day`,
         openLabel: 'Read recap',
         onOpen: markThisViewed,
         action: {
@@ -292,7 +217,7 @@ export default function CoachStrip({ accountId: accountIdProp }) {
       })
     }
 
-    // 6. celebrations (P6-7) — positive success rows, appended last (least
+    // 5. celebrations (P6-7) — positive success rows, appended last (least
     // urgent, purely affirmative). Each is a once-per achievement from the
     // overview payload: goal hit, win streak, clean discipline day, 100%-
     // adherence trade. Flag-gated. The existing win-streak caution row (euphoria
@@ -305,7 +230,6 @@ export default function CoachStrip({ accountId: accountIdProp }) {
           kind: 'celebration',
           sev: 'success',
           icon: 'star-fill',
-          label: 'Milestone',
           message: c.message,
         })
       })
@@ -313,17 +237,20 @@ export default function CoachStrip({ accountId: accountIdProp }) {
 
     return out
   }, [
-    disciplineState, interventions, brokenBroker, reviewTotal, reviewDismissed, nudgesState,
+    interventions, brokenBroker, reviewTotal, reviewDismissed, nudgesState,
     snoozed, unviewed, eodDismissed, dismissIntervention, snoozeNudge, markViewed,
     celebrateOn, overview,
   ])
 
-  // Calm surface: nothing to show → render nothing.
-  if (items.length === 0) return null
-
   return (
-    <div className={styles.strip} data-testid="coach-strip" role="region" aria-label="Coach">
-      <CoachRows items={items} onOpen={openTo} />
-    </div>
+    <>
+      {!onBoard && <DisciplineLockStrip accountId={accountId} />}
+      {/* Calm surface: nothing to show → render nothing. */}
+      {items.length > 0 && (
+        <div className={`${styles.strip} ${onBoard ? '' : styles.card}`} data-testid="coach-strip" role="region" aria-label="What stands out">
+          <CoachRows items={items} onOpen={openTo} />
+        </div>
+      )}
+    </>
   )
 }

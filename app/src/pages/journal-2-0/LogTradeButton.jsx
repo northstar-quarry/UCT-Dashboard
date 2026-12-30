@@ -1,194 +1,80 @@
 /**
- * "+ Log trade" — persistent header action (Task A5).
+ * "Log trade": the one place a trade is added, in the Journal's bar on every page. Its menu is every way in, for what the member said
+ * they trade (lib/logChoices.js): an open position, a closed trade, an option strategy, a file from a broker. The cards of a board
+ * have no add buttons of their own.
  *
- * A single prominent header button that opens a small split menu with the two
- * kinds of manual entry J2 supports:
- *   - "Log open position"  → <AddPositionModal>  (POST /api/j2/positions)
- *   - "Log closed trade"   → <AddTradeModal>     (POST /api/j2/trades)
- *
- * Reuses the existing modals + `useJ2SelectedAccount` (the account the new
- * row is attached to) + `useJ2Settings` (sizing/setup/stop defaults) — mirrors
- * the GlobalAddPositionProvider recipe. After a successful log it revalidates
- * the relevant SWR key so the Trades surface reflects the write immediately,
- * toasts, and navigates to the surface that now shows the row.
- *
- * The menu is a lightweight self-contained popover (backdrop + absolute panel)
- * — deliberately NOT ContextPopover, to keep it inline (no portal / no
- * visibility-hidden measurement / no first-paint-stale useIsTouch coupling) so
- * the two-choice split is deterministic across desktop + phone.
- *
- * No emoji — the "+" is a `UIcon` glyph (feedback_no_generic_emoji).
+ * What is saved goes to the account the member is looking at; with All accounts, to the first that shows this kind of trade
+ * (lib/tradingMode.js), and the form names it. Every number on the page is read again.
  */
-
 import { Suspense, useCallback, useImperativeHandle, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
-import UIcon from '../../components/ui/UIcon'
 import useJ2Settings from './hooks/useJ2Settings'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
+import useTradingMode from './hooks/useTradingMode'
 import lazyChunk from './lib/lazyChunk'
+import MenuButton from './board/MenuButton'
+import { logChoices } from './lib/logChoices'
 import { invalidateJournal } from './lib/invalidateJournal'
+import { accountForNew } from './lib/tradingMode'
+import { sendJson } from './lib/sendJson'
 import Toast from './components/Toast'
+import { WindowGuard } from './components/Guard'
 import styles from './JournalLayout.module.css'
 
-// Landing 12-15, fourth master merge: the two log dialogs load on demand, the way
-// JournalLayout's three header dialogs do. Each is mounted only while `modal` names it, so
-// nothing about when it shows changes -- its code is fetched on the first open instead of
-// before the Journal (and so the Notebook) can render. This file and JournalLogFab.jsx were
-// the only static path from the Journal shell to both dialogs: ~36 kB of minified JS off
-// `bytes.notebook_first_open`. `lazyChunk`, not `lazyLeaf`: neither dialog has a boundary of
-// its own, so a second fetch failure takes the app's ordinary stale-chunk recovery.
+// The forms load when one is first opened, not with the Journal (and so the Notebook): ~36 kB off `bytes.notebook_first_open`.
+// `lazyChunk`, not `lazyLeaf`: a second fetch failure takes the app's ordinary stale-chunk recovery (one reload).
 const AddPositionModal = lazyChunk(() => import('./components/AddPositionModal'))
 const AddTradeModal = lazyChunk(() => import('./components/AddTradeModal'))
+const LogExtraDialog = lazyChunk(() => import('./components/LogExtraDialog'))
 
-async function jsonPost(url, payload) {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify(payload),
-  })
-  if (!res.ok) {
-    let msg = `${res.status}`
-    try {
-      const data = await res.json()
-      if (data?.detail) msg = data.detail
-    } catch { /* non-JSON body */ }
-    throw new Error(msg)
-  }
-  return res.json()
-}
-
-// `buttonClass`: the look of the bar it sits in (the Journal's boards); its own pill otherwise. `stay`: the board the
-// member is on already shows the trade, so logging one does not take them to another. `openRef`: given the function that opens the closed-trade form.
+/**
+ * buttonClass  the look of the bar it sits in
+ * stay         the board the member is on already shows the trade, so logging one does not take them to another
+ * openRef      given the function that opens the closed-trade form
+ */
 export default function LogTradeButton({ buttonClass = null, stay = false, openRef = null }) {
   const navigate = useNavigate()
   const { mutate } = useSWRConfig()
   const { settings } = useJ2Settings()
+  const { mode } = useTradingMode(settings)
   const { accountId, account, accounts } = useJ2SelectedAccount()
-
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [modal, setModal] = useState(null) // 'position' | 'trade' | null
+  const [form, setForm] = useState(null)      // 'position' | 'trade' | 'strategy' | 'import'
   const [toast, setToast] = useState(null)
+  const into = account || accountForNew(form === 'strategy' ? 'option' : 'share', accounts)
+  const accountName = into?.name
+  const close = useCallback(() => setForm(null), [])
+  const said = (message) => setToast({ message, tone: 'success' })
+  useImperativeHandle(openRef, () => () => setForm('trade'), [])
 
-  const acctName = account?.name || accounts?.[0]?.name
-
-  const openPosition = useCallback(() => { setMenuOpen(false); setModal('position') }, [])
-  const openTrade = useCallback(() => { setMenuOpen(false); setModal('trade') }, [])
-  const closeModal = useCallback(() => setModal(null), [])
-  useImperativeHandle(openRef, () => openTrade, [openTrade])
-
-  // No global `a`/`t` keyboard aliases here: the Trades surface's own tabs
-  // (OpenPositionsTab binds `a`, TradeJournalTab binds `t`) already own those
-  // add-flow shortcuts, and react-hotkeys-hook fires ALL handlers for a combo —
-  // a global binding on this header (mounted on every surface) would double-fire
-  // and open two stacked add modals on the Trades surface (duplicate-write risk).
-  // The persistent "+ Log trade" header button covers every surface via click.
-
-  const resolveAccountId = useCallback(
-    (payload) => payload.accountId || accountId || accounts?.[0]?.id || null,
-    [accountId, accounts],
-  )
-
-  // AddPositionModal calls onClose itself after onSave resolves — so these
-  // handlers only do the write + revalidate + confirm; they must NOT close.
-  const handleCreatePosition = useCallback(async (payload) => {
-    const acctId = resolveAccountId(payload)
-    const created = await jsonPost('/api/j2/positions', { ...payload, accountId: acctId })
+  // The forms close themselves once this resolves, so it only saves. It hands back what was saved: the form writes the thesis note
+  // and the checklist under the new row's id (P0-18; Notebook P2a).
+  const saveTo = (url, where, words) => async (payload) => {
+    const saved = await sendJson(url, 'POST', { ...payload, accountId: payload.accountId || accountId || into?.id || null })
     await invalidateJournal(mutate)
-    setToast({ message: `Logged ${payload.symbol} ${payload.side.toLowerCase()} position`, tone: 'success' })
-    if (!stay) navigate('/journal/trades?seg=open')
-    // Wave 3 (Thesis-Trade Link) / P0-18 fix: AddPositionModal's post-create
-    // linking step needs the real persisted position id, which only exists
-    // after this resolves — see AddPositionModal.jsx's handleSave. This
-    // handler used to discard the response, so a thesis note selected here
-    // never got linked and the member saw a clean success toast anyway.
-    return created
-  }, [resolveAccountId, mutate, navigate, stay])
-
-  const handleCreateTrade = useCallback(async (payload) => {
-    const acctId = resolveAccountId(payload)
-    const res = await jsonPost('/api/j2/trades', { ...payload, accountId: acctId })
-    await invalidateJournal(mutate)
-    setToast({ message: `Logged ${res.symbol} closed trade`, tone: 'success' })
-    if (!stay) navigate('/journal/trades?seg=closed')
-    // Notebook P2a (IR-S7): AddTradeModal saves the pre-entry checklist under this row's id.
-    return res
-  }, [resolveAccountId, mutate, navigate, stay])
+    said(words(saved, payload))
+    if (!stay) navigate(where)
+    return saved
+  }
 
   return (
     <div className={styles.logTradeWrap}>
-      <button
-        type="button"
-        className={buttonClass || styles.logTradeBtn}
-        onClick={() => setMenuOpen((x) => !x)}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        title="Log a trade"
-      >
-        <UIcon name="plus" size={15} gold={!buttonClass} aria-hidden="true" />
-        <span>Log trade</span>
-      </button>
+      <MenuButton label="Log trade" menuLabel="Log a trade" title="Log a trade" testId="log-menu" className={buttonClass || styles.logTradeBtn} icon="plus" size={14} items={logChoices(mode, setForm)}>Log trade</MenuButton>
 
-      {menuOpen && (
-        <>
-          <div
-            className={styles.menuBackdrop}
-            onClick={() => setMenuOpen(false)}
-            aria-hidden="true"
-          />
-          <div className={styles.menu} role="menu" aria-label="Log a trade">
-            <button
-              type="button"
-              role="menuitem"
-              className={styles.menuItem}
-              onClick={openPosition}
-            >
-              <UIcon name="equity" size={14} gold={!buttonClass} aria-hidden="true" />
-              Log open position
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className={styles.menuItem}
-              onClick={openTrade}
-            >
-              <UIcon name="journal" size={14} gold={!buttonClass} aria-hidden="true" />
-              Log closed trade
-            </button>
-          </div>
-        </>
-      )}
-
-      {modal === 'position' && settings && (
+      <WindowGuard open={form} onClose={close}>{form && settings && (
         <Suspense fallback={null}>
-          <AddPositionModal
-            settings={settings}
-            preEntryChecklist
-            onSave={handleCreatePosition}
-            onClose={closeModal}
-            accountName={acctName}
-          />
+          {form === 'position' ? (
+            <AddPositionModal settings={settings} preEntryChecklist accountName={accountName} onClose={close}
+              onSave={saveTo('/api/j2/positions', '/journal/trades?seg=open', (_, p) => `Logged ${p.symbol} ${p.side.toLowerCase()} position`)} />
+          ) : form === 'trade' ? (
+            <AddTradeModal settings={settings} preEntryChecklist accountName={accountName} accountId={accountId} onClose={close}
+              onSave={saveTo('/api/j2/trades', '/journal/trades?seg=closed', (saved) => `Logged ${saved.symbol} closed trade`)} />
+          ) : (
+            <LogExtraDialog kind={form} settings={settings} accountId={accountId || into?.id || null} accountName={accountName} onClose={close} say={said} />
+          )}
         </Suspense>
-      )}
-      {modal === 'trade' && settings && (
-        <Suspense fallback={null}>
-          <AddTradeModal
-            settings={settings}
-            preEntryChecklist
-            onSave={handleCreateTrade}
-            onClose={closeModal}
-            accountName={acctName}
-            accountId={accountId}
-          />
-        </Suspense>
-      )}
-
-      <Toast
-        message={toast?.message}
-        tone={toast?.tone}
-        onDismiss={() => setToast(null)}
-      />
+      )}</WindowGuard>
+      <Toast message={toast?.message} tone={toast?.tone} onDismiss={() => setToast(null)} />
     </div>
   )
 }

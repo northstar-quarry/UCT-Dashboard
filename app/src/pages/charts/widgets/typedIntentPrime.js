@@ -31,8 +31,9 @@ export function primeTypedIntent(scope, color, sym) {
 
 /** ⭐ (2026-12-14) ...and, for a typed text that IS a ticker (ChartPane's exact lane), the linked group's switch tails
  *  (handoffGroups.tailGroup: each chart's key, a copy behind the clock only, in a running session; prefetch.tailAhead).
- *  Decides nothing, shows nothing. No board, colour or symbol: nothing. Never throws. */
-export function tailTypedIntent(scope, color, sym) {
+ *  Decides nothing, shows nothing. No board, colour or symbol: nothing. Never throws.
+ *  `guess`: the ticker the text is most likely on its way to, on a lane of its own. */
+export function tailTypedIntent(scope, color, sym, guess = false) {
   if (!scope || !color || !sym) return
-  try { tailGroup(scope, chartGroupKey(color), String(sym)) } catch { /* a warm only */ }
+  try { tailGroup(scope, chartGroupKey(color), String(sym), guess) } catch { /* a warm only */ }
 }

@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) An indicator's settings on the board (`indicatorsWidgetSettings.js`): a My Indicators widget's values and tables at the member's own settings, kept with the board, said on the row.",
+  "mutants": [
+    {
+      "id": "BPS-1",
+      "mutant": "the values are asked at the defaults",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "useMemo(() => columnsExtra(keys, params), [keys, params])",
+      "to": "null",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.settings.test.jsx --maxWorkers=2",
+      "expectRed": "a changed setting goes with the request"
+    },
+    {
+      "id": "BPS-2",
+      "mutant": "the table is asked at the defaults",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "useIndicatorTables(tableIds, sym, params)",
+      "to": "useIndicatorTables(tableIds, sym)",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.settings.test.jsx --maxWorkers=2",
+      "expectRed": "a table takes them too"
+    },
+    {
+      "id": "BPS-3",
+      "mutant": "a value equal to the default is kept as a change",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetSettings.js",
+      "from": "plain(v) && v !== own[k]",
+      "to": "plain(v)",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.settings.test.jsx --maxWorkers=2",
+      "expectRed": "goes back to the indicator"
+    },
+    {
+      "id": "BPS-4",
+      "mutant": "settings outlive the indicator's last row",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "const next = withoutKey(opts, key); if (canWrite && next !== opts) onOptsChange(pruned(next)) }",
+      "to": "const next = withoutKey(opts, key); if (canWrite && next !== opts) onOptsChange(next) }",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.settings.test.jsx --maxWorkers=2",
+      "expectRed": "last row forgets"
+    },
+    {
+      "id": "BPS-5",
+      "mutant": "the settings of an indicator not shown are read",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetSettings.js",
+      "from": "  for (const id of shownIds(opts)) {",
+      "to": "  for (const id of Object.keys(raw)) {",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.settings.test.jsx --maxWorkers=2",
+      "expectRed": "a hand-edited board"
+    },
+    {
+      "id": "BPS-6",
+      "mutant": "a value of any shape is sent",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetSettings.js",
+      "from": ".filter(([, v]) => plain(v)))",
+      "to": ")",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.settings.test.jsx --maxWorkers=2",
+      "expectRed": "a hand-edited board"
+    },
+    {
+      "id": "BPS-7",
+      "mutant": "a value at other settings does not say so",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetSettings.js",
+      "from": "  if (!def || !params) return ''",
+      "to": "  return ''",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.settings.test.jsx --maxWorkers=2",
+      "expectRed": "is said on the row"
+    },
+    {
+      "id": "BPS-8",
+      "mutant": "a gear on a board that cannot be changed",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "const gear = (at, id, what) => (canWrite && defs[id]",
+      "to": "const gear = (at, id, what) => (defs[id]",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.settings.test.jsx --maxWorkers=2",
+      "expectRed": "no gear on a UCT indicator"
+    },
+    {
+      "id": "BPS-9",
+      "mutant": "a gear with nothing to set",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetSettings.js",
+      "from": "    if (settingsModel(def, {}).fields.length) out",
+      "to": "    out",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.settings.test.jsx --maxWorkers=2",
+      "expectRed": "no gear on a UCT indicator"
+    },
+    {
+      "id": "BPS-10",
+      "mutant": "every table is asked at the first one's settings",
+      "file": "app/src/hooks/useIndicatorTables.js",
+      "from": "one(url, id, sym, at[id])",
+      "to": "one(url, id, sym, Object.values(at)[0])",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.settings.test.jsx --maxWorkers=2",
+      "expectRed": "carries each indicator"
+    },
+    {
+      "id": "BPS-11",
+      "mutant": "the route drops the settings",
+      "file": "api/routers/user_definitions.py",
+      "from": "params=body.params or None)\n",
+      "to": "params=None)\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_tables.py",
+      "expectRed": "test_the_route_runs_it_at_the_members_settings"
+    }
+  ]
+}

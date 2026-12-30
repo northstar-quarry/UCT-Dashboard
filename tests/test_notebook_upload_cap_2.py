@@ -399,10 +399,10 @@ def _client_mapping_shape() -> tuple[str, str]:
     source, so a client change reds here instead of drifting."""
     import re
     src = CLIENT.read_text(encoding="utf-8")
-    block = src[src.index("postPreviewMapped"):]
-    block = block[:block.index("}, [file])")]
-    url = re.search(r"fetch\('([^']+)'", block).group(1)
-    field = re.search(r"form\.append\('(\w+)', JSON\.stringify\(mapping\)\)", block).group(1)
+    at = src.index("/api/j2/trades/import/preview-mapped")
+    block = src[src.rindex("new FormData()", 0, at):src.index("\n", at)]      # the form it fills, up to the line that sends it
+    url = re.search(r"ask\('([^']+)', form\)", block).group(1)
+    field = re.search(r"form\.append\('(\w+)', JSON\.stringify\(", block).group(1)
     return url, field
 
 

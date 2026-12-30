@@ -54,7 +54,7 @@ export const NAV_ITEMS = [
   { to: '/formulas/reference', label: 'Formula Reference', icon: 'chart' },
   // JOURNAL
   { to: '/desk',         label: 'The Desk',      icon: 'desk' },
-  { to: '/journal',      label: 'Journal',       icon: 'journal' },
+  { to: '/journal',      label: 'Journal',       icon: 'journal', pagesUnder: '/journal-2-0' },      // a trade's, a stock's and a day's own page: lit there, but no address by itself
   { to: '/portfolio-heat', label: 'Portfolio Risk', icon: 'shield' },
   { to: '/community',    label: 'Community',     icon: 'community' },
   { to: '/support',      label: 'Support',       icon: 'chat' },
@@ -84,9 +84,10 @@ export const ALERTS_RAIL_ITEM = Object.freeze({ to: '/alerts', label: 'My alerts
 // `item.to` is checked here too: a member who keeps the classic calendar has the entry
 // pointed at `/calendar` (V19, `useTerminalNavPath`), and must still see it lit on `/terminal`.
 function alsoActive(item) {
-  if (!item.alsoActive || typeof window === 'undefined') return false
+  if (typeof window === 'undefined') return false
   const p = window.location.pathname || ''
-  return [item.to, ...item.alsoActive].some((r) => p === r || p.startsWith(`${r}/`))
+  if (item.pagesUnder && p.startsWith(`${item.pagesUnder}/`)) return true
+  return Boolean(item.alsoActive) && [item.to, ...item.alsoActive].some((r) => p === r || p.startsWith(`${r}/`))
 }
 
 // Bucket NAV_ITEMS under the shared taxonomy's groups (./navGroups.js) —
@@ -261,16 +262,18 @@ export default function NavBar({ onOpenPalette }) {
         </span>
       </Link>
 
-      <button
-        type="button"
-        className={`${styles.item} ${styles.searchTrigger}`}
-        onClick={() => onOpenPalette?.()}
-        aria-label="Search — Ctrl+K"
-      >
-        <span className={styles.icon} aria-hidden="true"><UIcon name="search" gold={false} /></span>
-        <span className={styles.label}>Search</span>
-        <kbd className={styles.shortcutHint} aria-hidden="true">⌘K</kbd>
-      </button>
+      <div className={styles.searchRow}>
+        <button
+          type="button"
+          className={`${styles.item} ${styles.searchTrigger}`}
+          onClick={() => onOpenPalette?.()}
+          aria-label="Search — Ctrl+K"
+        >
+          <span className={styles.icon} aria-hidden="true"><UIcon name="search" gold={false} /></span>
+          <span className={styles.label}>Search</span>
+          <kbd className={styles.shortcutHint} aria-hidden="true">⌘K</kbd>
+        </button>
+      </div>
 
       <div className={styles.mainItems}>
         {GROUPED_NAV_ITEMS.filter((group) => group.items.some((i) => i.to !== '/support' && shown(i))).map((group) => (

@@ -74,7 +74,7 @@ describe('what it says', () => {
     render(<DocumentTextStatus documents={[{
       ...complete, pagesWithText: 0, textComplete: false }]} />)
     expect(screen.getByText(/looks like a scan/i)).toBeTruthy()
-    expect(screen.getByText(/Search and Ask cannot use it/i)).toBeTruthy()
+    expect(screen.getByText(/search and AI cannot use it/)).toBeTruthy()
   })
 
   it('while reading, it reports what is ALREADY usable', () => {
@@ -123,6 +123,10 @@ describe('the pure notice function', () => {
   it('pluralises the shortfall correctly', () => {
     const two = documentTextNotice({ ...complete, pagesWithText: 1, textComplete: false })
     expect(two.text).toMatch(/2 pages could not be read/)
+  })
+
+  it('is null when every page has text, whatever the flag says: never "0 pages could not be read"', () => {
+    expect(documentTextNotice({ ...complete, pagesWithText: complete.pagesTotal, textComplete: false })).toBeNull()
   })
 })
 
@@ -239,7 +243,7 @@ describe('S5 (B4): images are spoken of only when the note holds them', () => {
     render(<DocumentTextStatus documents={[noText, pending]}
       imageUrls={['/api/j2/notes/attachments/u1/n1/inline/shot.png', '/api/j2/notes/attachments/u1/n1/inline/new.png']} />)
     const region = screen.getByRole('status', { name: 'Attachment text status' })
-    expect(region).toHaveTextContent('Image has no readable text, so Search and Ask cannot use it.')
+    expect(region).toHaveTextContent('Image has no readable text, so search and AI cannot use it.')
     expect(region).toHaveTextContent('Image is still being read…')
     expect(region.textContent).not.toMatch(/scan/i)
   })

@@ -39,16 +39,16 @@ vi.mock('../components/scope/ScopeBar', () => ({
 
 // Navigation chrome + views stubbed — this test is about the tab's own wiring.
 vi.mock('../components/calendar/CalendarHeader', () => ({
-  default: ({ tools, view, year, month, week, onViewChange }) => (
-    <div data-testid="calendar-header" data-at={[view, year, view === 'month' ? month : view === 'week' ? week : ''].join(' ').trim()}>
+  default: ({ tools, view, year, month, week, showBasis, onViewChange }) => (
+    <div data-testid="calendar-header" data-basis-shown={String(!!showBasis)} data-at={[view, year, view === 'month' ? month : view === 'week' ? week : ''].join(' ').trim()}>
       {tools}{['year', 'month', 'week'].map(v => <button key={v} type="button" onClick={() => onViewChange(v)}>{`to ${v}`}</button>)}
     </div>
   ),
 }))
 vi.mock('../components/calendar/MonthView', () => ({
-  default: () => <div data-testid="month-view" />,
+  default: ({ mode, noted }) => <div data-testid="month-view" data-mode={mode} data-noted={[...(noted || [])].join(' ')} />,
 }))
-vi.mock('../components/calendar/YearView', () => ({ default: () => null }))
+vi.mock('../components/calendar/YearView', () => ({ default: ({ onMonth }) => <button type="button" onClick={() => onMonth(3)}>open March</button> }))
 vi.mock('../components/calendar/WeekView', () => ({ default: () => null }))
 
 // The month's picture is behind the picture-export switch: on here, off in the one test that says so.
@@ -60,6 +60,7 @@ vi.mock('../featureFlags', async (actual) => {
 
 import CalendarTab from './CalendarTab'
 import { BoardPartContext } from '../lib/tabHotkey'
+import { CardMenuContext } from '../lib/cardMenu'
 
 // Capture the SWR fetch URL + drive the calendar response.
 let capturedUrl = null
@@ -71,11 +72,12 @@ beforeEach(() => {
   mockAccounts = [{ id: 'acc1', name: 'Robinhood' }]
   mockPrefs = {}
   capturedUrl = null
+  localStorage.removeItem('uct.j2.calendar.mode')
   global.fetch = vi.fn((url) => {
     capturedUrl = String(url)
     return Promise.resolve({
       ok: true,
-      json: () => Promise.resolve({ days: [], totals: null, basis: 'closed' }),
+      json: () => Promise.resolve({ days: [], totals: null, basis: 'closed', notedDays: ['2026-06-03'] }),
     })
   })
 })
@@ -98,6 +100,11 @@ describe('CalendarTab — ScopeBar (date facet muted)', () => {
     expect(bar).toHaveAttribute('data-dateapplies', 'false')
     // The navigation chrome (CalendarHeader) is preserved.
     expect(screen.getByTestId('calendar-header')).toBeInTheDocument()
+  })
+  it('the menus in it wear the member\'s colours, on a board and on the older page alike', async () => {
+    renderTab()
+    await screen.findByTestId('scope-bar')
+    expect(screen.getByTestId('calendar-header').closest('[data-menus="theme"]')).not.toBeNull()
   })
 })
 
@@ -134,6 +141,12 @@ describe('CalendarTab — first-run zero-trades prompt', () => {
     expect(await screen.findByTestId('calendar-first-run')).toBeInTheDocument()
     // The grid is NOT replaced — the month view still renders beneath the note.
     expect(screen.getByTestId('month-view')).toBeInTheDocument()
+  })
+
+  it('does not say it in another month: a month without a trade is not a new account', async () => {
+    renderTab({ route: '/journal?view=month&y=2020&m=2' })
+    await waitFor(() => expect(screen.queryByText(/Loading calendar/i)).toBeNull())
+    expect(screen.queryByTestId('calendar-first-run')).toBeNull()
   })
 
   it('does NOT show the first-run prompt when closed trades exist (no false prompt)', async () => {
@@ -192,34 +205,72 @@ describe('CalendarTab — the basis it asks for is effectiveDayBasis', () => {
   })
 })
 
-describe('CalendarTab on a board', () => {
-  const board = () => render(
-    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <MemoryRouter initialEntries={['/journal']}><BoardPartContext.Provider value><CalendarTab /></BoardPartContext.Provider></MemoryRouter>
-    </SWRConfig>,
-  )
+describe('CalendarTab: what is chosen now and then is in one menu', () => {
   afterEach(() => { delete document.documentElement.dataset.privacy; mockPng = true })
+  const words = (items) => items.map((i) => `${i.label}${i.on ? ' *' : ''}${i.off ? ' (off)' : ''}`)
+  /** On a board the card's own menu takes the items: what it was handed last. */
+  const board = (route = '/journal') => {
+    let got = null
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <MemoryRouter initialEntries={[route]}><BoardPartContext.Provider value><CardMenuContext.Provider value={(items) => { if (items) got = items }}><CalendarTab /></CardMenuContext.Provider></BoardPartContext.Provider></MemoryRouter>
+      </SWRConfig>,
+    )
+    return () => got
+  }
 
-  it('CONTROL: with picture export off there is no menu', () => {
+  it('on a board: the card\'s menu, with no second one in the calendar', () => {
+    const items = board()
+    expect(words(items())).toEqual(['Color by percent *', 'Color by dollars', 'Color by R', 'Save image (off)', 'Copy image (off)'])
+    expect(screen.queryByRole('button', { name: 'Options for the calendar' })).toBeNull()
+  })
+
+  it('on its own page: a menu of its own', async () => {
+    renderTab()
+    fireEvent.click(screen.getByRole('button', { name: 'Options for the calendar' }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Color by R' }))
+    expect(screen.getByTestId('month-view')).toHaveAttribute('data-mode', 'r')
+    expect(localStorage.getItem('uct.j2.calendar.mode')).toBe('r')
+  })
+
+  it('a broker account also picks what its P&L is read from, and the header says it only when it is not the usual', () => {
+    mockAccountId = 'acc1'
+    mockAccount = { id: 'acc1', balanceSource: 'snaptrade' }
+    const items = board()
+    expect(words(items())).toContain('P&L from the account balance *')
+    expect(screen.getByTestId('calendar-header')).toHaveAttribute('data-basis-shown', 'false')
+  })
+
+  it('and with closed trades picked the header shows it', () => {
+    mockAccountId = 'acc1'
+    mockAccount = { id: 'acc1', balanceSource: 'snaptrade' }
+    mockPrefs = { j2_calendar_pnl_basis: 'closed' }
+    const items = board()
+    expect(words(items())).toContain('P&L from closed trades *')
+    expect(screen.getByTestId('calendar-header')).toHaveAttribute('data-basis-shown', 'true')
+  })
+
+  it('CONTROL: with picture export off there is no picture in it, and none for a week or a year', () => {
     mockPng = false
-    board()
-    expect(screen.queryByRole('button', { name: /^Picture of / })).toBeNull()
+    const off = board()
+    expect(words(off()).join()).not.toMatch(/image/)
+    mockPng = true
+    const week = board('/journal?view=week&y=2026&w=20')
+    expect(words(week()).join()).not.toMatch(/image/)
   })
 
-  it('keeps the month\'s picture in one menu in the calendar\'s own controls, there before the figures are', async () => {
-    board()
-    const opener = screen.getByRole('button', { name: /^Picture of / })
-    expect(screen.getByTestId('calendar-header').contains(opener)).toBe(true)
-    fireEvent.click(opener)
-    expect(await screen.findByText('Save image')).toBeInTheDocument()
-    expect(screen.getByText('Copy image')).toBeInTheDocument()
-  })
-
-  it('in privacy mode the menu says why a picture is not offered', async () => {
+  it('in privacy mode it says why a picture is not offered', () => {
     document.documentElement.dataset.privacy = 'on'
-    board()
-    fireEvent.click(screen.getByRole('button', { name: /^Picture of / }))
-    expect(await screen.findByText('Save image (off in privacy mode)')).toBeInTheDocument()
+    const items = board()
+    expect(words(items()).slice(-2)).toEqual(['Save image (off in privacy mode) (off)', 'Copy image (off in privacy mode) (off)'])
+  })
+})
+
+describe('CalendarTab: a day with a note and no trade', () => {
+  it('is handed to the view, though the feed has no line for it, and takes no read of its own', async () => {
+    renderTab({ route: '/journal?view=month&y=2026&m=6' })
+    await waitFor(() => expect(screen.getByTestId('month-view')).toHaveAttribute('data-noted', '2026-06-03'))
+    expect(global.fetch).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -231,7 +282,8 @@ describe('CalendarTab: changing the view stays where you were looking', () => {
   it('a week with no number in the address is this week, never "Week undefined"', async () => {
     renderTab({ route: '/journal/calendar?view=week' })
     expect(at()).toBe('week 2026 52')
-    await waitFor(() => expect(capturedUrl).toContain('week=52'))
+    // A Sunday week is read from the months it is in: the feed's own weeks start on Monday.
+    await waitFor(() => expect(capturedUrl).toContain('view=month&year=2026&month=12'))
   })
   it('Week from this month is this week; from another month, its first week', () => {
     const { unmount } = renderTab({ route: '/journal/calendar' })
@@ -239,9 +291,14 @@ describe('CalendarTab: changing the view stays where you were looking', () => {
     renderTab({ route: '/journal/calendar?view=month&y=2027&m=1' })
     to('week'); expect(at()).toBe('week 2026 53')          // January 1, 2027 is a Friday in 2026's last week
   })
+  it('a month\'s name in the year opens that month', () => {
+    renderTab({ route: '/journal/calendar?view=year&y=2025' })
+    fireEvent.click(screen.getByRole('button', { name: 'open March' }))
+    expect(at()).toBe('month 2025 3')
+  })
   it('Month from a week is that week\'s month', () => {
     renderTab({ route: '/journal/calendar?view=week&y=2026&w=40' })
-    to('month'); expect(at()).toBe('month 2026 10')        // Sep 28 to Oct 4: most of it is October
+    to('month'); expect(at()).toBe('month 2026 9')         // Sep 27 to Oct 3: most of it is September
     to('year'); expect(at()).toBe('year 2026')
   })
 })

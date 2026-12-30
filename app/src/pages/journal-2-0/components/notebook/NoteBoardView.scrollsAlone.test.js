@@ -8,7 +8,8 @@
 // that is `position: absolute` -- and with nothing positioned between it and the Notebook
 // panel, the panel was its containing block. An absolutely positioned box escapes every
 // scroller that is not its containing block, so the labels of cards scrolled out of view
-// stayed out there: the panel (and at 390 px the page) grew to hold them.
+// stayed out there: the panel (and at 390 px the page) grew to hold them. The cards' "…" needs
+// no such label any more; the computed values on a card still carry one (ComputedValue.jsx).
 //
 // ⛔ STRUCTURAL, NOT THE VERDICT: jsdom lays nothing out. The measured widths are the proof
 // walk's before/after (docs/notebook/proof/f5-*/f5probe.json). The scrollbar is NOT in that
@@ -24,6 +25,8 @@ import { contrast } from '../../../../styles/__tests__/contrastMath'
 const DIR = join(process.cwd(), 'src', 'pages', 'journal-2-0', 'components', 'notebook')
 const css = readFileSync(join(DIR, 'NoteBoardView.module.css'), 'utf8')
 const jsx = readFileSync(join(DIR, 'NoteBoardView.jsx'), 'utf8')
+const valueCss = readFileSync(join(DIR, 'ComputedValue.module.css'), 'utf8')
+const valueJsx = readFileSync(join(DIR, 'ComputedValue.jsx'), 'utf8')
 
 const rule = (text, selector) => {
   const r = parseRules(text).find((x) => x.selector === selector)
@@ -35,12 +38,13 @@ describe('the board row (NoteBoardView.module.css `.columns`)', () => {
   const columns = rule(css, '.columns')
 
   it('non-vacuity: the cards carry an absolutely positioned label INSIDE the row', () => {
-    expect(rule(css, '.srOnly').position).toBe('absolute')
+    expect(rule(valueCss, '.srOnly').position).toBe('absolute')
+    expect(stripComments(valueJsx)).toContain('className={styles.srOnly}')
     const code = stripComments(jsx)
     const rowAt = code.indexOf('className={styles.columns}')
-    const labelAt = code.indexOf('className={styles.srOnly}')
+    const labelAt = code.indexOf('<ComputedChips ')
     expect(rowAt, 'the row is rendered').toBeGreaterThan(-1)
-    expect(labelAt, 'the hidden label is rendered after the row opens (inside it)').toBeGreaterThan(rowAt)
+    expect(labelAt, 'the values with their hidden label are rendered after the row opens (inside it)').toBeGreaterThan(rowAt)
   })
 
   it('scrolls its own overflow sideways', () => {

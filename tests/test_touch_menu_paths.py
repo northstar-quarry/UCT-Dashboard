@@ -120,7 +120,6 @@ MORE_DOOR_EXEMPT = {
     "pages/LiveFlow.jsx": "OPEN: Options Flow / Live Flow files are Ravi's (partner-owned); the chart hold has no visible door yet",
     "pages/LiveFlowMassive.jsx": "OPEN: Options Flow / Live Flow files are Ravi's (partner-owned); the chart hold has no visible door yet",
     "pages/OptionsFlow.jsx": "OPEN: Options Flow redesign files are Ravi's (partner-owned); the chart hold has no visible door yet",
-    "pages/journal-2-0/components/notebook/widgetBuilder/sections/MeasureSection.jsx": "not a menu: the hold only reveals the measure's own description, which is also its accessible description",
     "components/chart/ChartMarginHandles.jsx": "the hold on an arrow opens its colour picker; the visible door is the chart menu's \"Margin arrow color…\" item (StockChart, reached by the chart's ⋯), which opens the same picker through registerDoor",
 }
 

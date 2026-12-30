@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { tableModelOf, measuresOf, cellSpeech, periodText, spansYears } from '../components/notebook/widgets/builtViews/builtModel'
 import { useCellGroup, drillFor } from '../components/notebook/widgets/builtViews/cellGroup'
-import { useChartWidth, niceTicks, axisText, axisPicks, textW, clamp } from '../components/notebook/widgets/builtViews/svg'
+import { useChartWidth, niceTicks, axisText, axisNames, textW, clamp } from '../components/notebook/widgets/builtViews/svg'
 import { columnsOf, weeksOf, valueOf, stepOf, WEEKDAYS } from './dayMath'
 import s from './Board.module.css'
 
@@ -39,9 +39,10 @@ export function ColumnsView({ params, onDrill }) {
         {marks.map(v => <span key={v} className={v === 0 ? s.colsZero : s.colsRule} style={{ top: `${yOf(v)}%` }} aria-hidden="true"><i>{axisText(v, m.fmt, step)}</i></span>)}
         {!marks.includes(0) && <span className={s.colsZero} style={{ top: `${zero * 100}%` }} aria-hidden="true" />}
         {columns.map(({ row, value, share }, i) => {
-          const speech = `${row.label}: ${cellSpeech(row.values[0], m)}`
+          const name = shown(row.label)
+          const speech = `${name}: ${cellSpeech(row.values[0], m)}`
           const up = value != null && value >= 0
-          const item = group.itemProps(i, drillFor(onDrill, row, row.label), speech)
+          const item = group.itemProps(i, drillFor(onDrill, row, name), speech)
           return (
             <div key={row.key} className={s.col} data-at={at === i ? '' : undefined} {...item}
               onPointerEnter={() => setAt(i)} onPointerLeave={() => setAt(a => (a === i ? null : a))}
@@ -63,9 +64,8 @@ export function ColumnsView({ params, onDrill }) {
         )}
       </div>
       <div className={s.colsDays} aria-hidden="true">
-        {axisPicks(columns.length, width - gutter, 70).map((i, n, all) => (
-          <span key={i} data-side={columns.length <= 14 ? undefined : n === all.length - 1 ? 'end' : i === 0 ? 'start' : undefined}
-            style={{ left: columns.length <= 14 ? `${mid(i)}%` : n === all.length - 1 ? '100%' : i === 0 ? 0 : `${mid(i)}%` }}>{shown(columns[i].row.label)}</span>
+        {axisNames(columns.map(c => shown(c.row.label)), columns.map((_, i) => (i + 0.5) * slot), 0, width - gutter, 70).map(({ i, x, side }) => (
+          <span key={i} data-side={side || undefined} style={{ left: Math.round(x) }}>{shown(columns[i].row.label)}</span>
         ))}
       </div>
     </div>
@@ -96,9 +96,10 @@ export function MonthHeatView({ params, onDrill }) {
             const { day, row } = w[d]
             if (!row) return <span key={day} className={s.heatCell} data-step="0" />
             const value = valueOf(row)
-            const speech = `${day}: ${cellSpeech(row.values[0], m)}`
-            const item = group.itemProps(order.get(day), drillFor(onDrill, row, day), speech)
-            const here = { day, weekday: wd, text: row.values[0]?.text ?? '', dir: value == null ? undefined : value >= 0 ? 'up' : 'down' }
+            const name = `${wd}, ${periodText(day, years)}`
+            const speech = `${name}: ${cellSpeech(row.values[0], m)}`
+            const item = group.itemProps(order.get(day), drillFor(onDrill, row, name), speech)
+            const here = { day, name, text: row.values[0]?.text ?? '', dir: value == null ? undefined : value >= 0 ? 'up' : 'down' }
             const leave = () => setAt(a => (a?.day === day ? null : a))
             return (
               <span key={day} className={s.heatCell} data-step={stepOf(value, max)} data-dir={here.dir} data-at={at?.day === day ? '' : undefined}
@@ -110,7 +111,7 @@ export function MonthHeatView({ params, onDrill }) {
       </div>
       <div className={s.heatFoot} aria-hidden="true">
         {at ? (
-          <span className={s.colsAt} data-testid="heat-readout">{`${at.weekday}, ${periodText(at.day, years)}`}{' '}<b data-dir={at.dir}>{at.text}</b></span>
+          <span className={s.colsAt} data-testid="heat-readout">{at.name}{' '}<b data-dir={at.dir}>{at.text}</b></span>
         ) : (
           <span className={s.heatKey} data-testid="heat-key">
             Loss{[4, 3, 2, 1].map(k => <i key={`d${k}`} className={s.heatCell} data-step={k} data-dir="down" />)}

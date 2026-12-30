@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A shared JavaScript indicator hands over its code (its document is its source), and every share answer says so (`user_definitions.shares_source`, `pinned_shares_source`): before it only a pasted Pine indicator's did, so a program's author was never told. The two sentences name no language.",
+  "mutants": [
+    {
+      "id": "SPS-1",
+      "mutant": "a program's share says it carries no code",
+      "file": "api/services/user_definitions.py",
+      "from": " or script_definitions.is_script(definition))",
+      "to": ")",
+      "rail": "tests/test_share_program_source.py",
+      "expectRed": "before_a_link_exists"
+    },
+    {
+      "id": "SPS-2",
+      "mutant": "a live link to a program says it carries no code",
+      "file": "api/services/user_definitions.py",
+      "from": "h.startswith((runtime_definitions.HASH_PREFIX, script_definitions.HASH_PREFIX))",
+      "to": "h.startswith(runtime_definitions.HASH_PREFIX)",
+      "rail": "tests/test_share_program_source.py",
+      "expectRed": "version_the_link_pins"
+    },
+    {
+      "id": "SPS-3",
+      "mutant": "the sentence calls a JavaScript program Pine",
+      "file": "app/src/components/chart/builder/SharePanel.jsx",
+      "from": "  'Sharing this script shares its source code with anyone who has the link.'",
+      "to": "  'Sharing this script shares its Pine source code with anyone who has the link.'",
+      "rail": "cd app && npx vitest run src/components/chart/builder/SharePanel.test.jsx --maxWorkers=2",
+      "expectRed": "SAYS SO before a link"
+    }
+  ]
+}

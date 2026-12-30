@@ -1,118 +1,115 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 
-// Flush pending SWR promises (the on-mount rules GET) inside act so their state
-// updates don't warn after a synchronous assertion.
-const flush = () => act(async () => {})
-
-// MakeRuleButton uses the REAL useJournalRules hook so we exercise the actual
-// POST body. Mock global.fetch: the on-mount GET (rules list) returns [], the
-// create POST returns the saved rule record.
+// MakeRuleButton uses the real useJournalRules hook, so the POST body is the one the server gets. fetch answers the list of
+// rules and the new rule.
 import MakeRuleButton from './MakeRuleButton'
 import { setFeatureFlag } from '../../featureFlags'
 
-const SAVED_RULE = {
-  id: 'r1',
-  accountId: 'acc1',
-  label: 'Always log a stop before entry',
-  evidence: 'no_stop tagged 8× · -$145.00 lifetime',
-  sourceType: 'psychology',
-  sourceId: 'no_stop',
-  status: 'active',
-  createdAt: '2026-07-11T00:00:00Z',
-  updatedAt: '2026-07-11T00:00:00Z',
-}
+const flush = () => act(async () => {})
+const SAVED = { id: 'r1', accountId: 'acc1', label: 'Always log a stop before entry', evidence: 'No stop: 8 trades, -$145.00 in all', sourceType: 'psychology', sourceId: 'no_stop', status: 'active' }
 
-// Fresh SWR cache per render so no cross-test cache bleed.
-function renderButton(props = {}) {
-  return render(
-    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <MakeRuleButton
-        mistake="no_stop"
-        count={8}
-        total={-145}
-        accountId="acc1"
-        {...props}
-      />
-    </SWRConfig>,
-  )
-}
-
+let list
+let saveOk
 beforeEach(() => {
   localStorage.clear() // makeRule flag → default ON
-  global.fetch = vi.fn((url, opts) => {
-    if (opts?.method === 'POST') {
-      return Promise.resolve({ ok: true, json: () => Promise.resolve(SAVED_RULE) })
-    }
-    // GET rules list
-    return Promise.resolve({ ok: true, json: () => Promise.resolve([]) })
+  list = []
+  saveOk = true
+  globalThis.fetch = vi.fn(async (_, opts) => {
+    if (opts?.method !== 'POST') return { ok: true, json: async () => list }
+    return saveOk ? { ok: true, json: async () => SAVED } : { ok: false, status: 500, json: async () => ({ detail: 'boom' }) }
   })
 })
 
+const draw = (props = {}) => render(
+  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <MakeRuleButton mistake="no_stop" count={8} total={-145} accountId="acc1" {...props} />
+  </SWRConfig>,
+)
+const make = (words = 'No stop') => screen.queryByRole('button', { name: `Make a rule from ${words}` })
+const field = () => screen.getByRole('textbox', { name: 'Your rule' })
+const post = () => globalThis.fetch.mock.calls.find(([, o]) => o?.method === 'POST')
+
 describe('MakeRuleButton', () => {
-  it('opens a confirm prefilled with the mapped default label + evidence text', async () => {
-    renderButton()
-    fireEvent.click(screen.getByRole('button', { name: /make a rule from no_stop/i }))
-    // no_stop → the mapped default label, prefilled + editable.
-    expect(screen.getByDisplayValue('Always log a stop before entry')).toBeInTheDocument()
-    // Evidence line: "{mistake} tagged {count}× · {money} lifetime".
-    expect(screen.getByText(/no_stop tagged 8× · -\$145\.00 lifetime/)).toBeInTheDocument()
+  it('opens a window with the rule already worded and what it comes from', async () => {
+    draw()
+    fireEvent.click(make())
+    expect(screen.getByRole('dialog', { name: 'Make a rule' })).toBeInTheDocument()
+    expect(field()).toHaveValue('Always log a stop before entry')
+    const from = screen.getByText(/^No stop: 8 trades, /)
+    expect(from.textContent).toBe('No stop: 8 trades, -$145.00 in all')
+    expect(within(from).getByText(/\$145\.00/)).toHaveAttribute('data-private')
     await flush()
   })
 
-  it('editing the label + confirm POSTs create with the psychology source fields', async () => {
+  it('saves the member’s own words with what they come from, closes and says so', async () => {
     const onCreated = vi.fn()
-    renderButton({ onCreated })
-    fireEvent.click(screen.getByRole('button', { name: /make a rule from no_stop/i }))
-
-    const input = screen.getByDisplayValue('Always log a stop before entry')
-    fireEvent.change(input, { target: { value: 'No entry without a written stop' } })
-
-    fireEvent.click(screen.getByRole('button', { name: /save rule/i }))
-
-    // Subtle inline confirmation.
-    await screen.findByText(/rule saved/i)
+    draw({ onCreated })
+    fireEvent.click(make())
+    fireEvent.change(field(), { target: { value: '  No entry without a written stop ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save rule' }))
+    expect(await screen.findByText('Rule saved.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(onCreated).toHaveBeenCalledTimes(1)
-
-    // The create POST — assert method, URL, and body shape.
-    const postCall = global.fetch.mock.calls.find(([, opts]) => opts?.method === 'POST')
-    expect(postCall).toBeTruthy()
-    expect(postCall[0]).toBe('/api/j2/accounts/acc1/rules')
-    const body = JSON.parse(postCall[1].body)
-    expect(body).toMatchObject({
-      label: 'No entry without a written stop',
-      sourceType: 'psychology',
-      sourceId: 'no_stop',
-    })
-    expect(body.evidence).toMatch(/no_stop tagged 8×/)
+    const [url, opts] = post()
+    expect(url).toBe('/api/j2/accounts/acc1/rules')
+    expect(JSON.parse(opts.body)).toMatchObject({ label: 'No entry without a written stop', evidence: 'No stop: 8 trades, -$145.00 in all', sourceType: 'psychology', sourceId: 'no_stop' })
   })
 
-  it('falls back to "Avoid {mistake}" for an unmapped mistake tag', async () => {
-    renderButton({ mistake: 'some_new_tag', count: 3, total: -10 })
-    fireEvent.click(screen.getByRole('button', { name: /make a rule from some_new_tag/i }))
-    expect(screen.getByDisplayValue('Avoid some_new_tag')).toBeInTheDocument()
+  it('a rule that did not save stays in the window with its words, and says so', async () => {
+    saveOk = false
+    const onCreated = vi.fn()
+    draw({ onCreated })
+    fireEvent.click(make())
+    fireEvent.change(field(), { target: { value: 'My own words' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save rule' }))
+    expect(await screen.findByText('The rule could not be saved. Your words are still here: try again.')).toBeInTheDocument()
+    expect(field()).toHaveValue('My own words')
+    expect(onCreated).not.toHaveBeenCalled()
+    expect(screen.queryByText('Rule saved.')).toBeNull()
+    fireEvent.input(field(), { target: { value: 'Other words' } })
+    await waitFor(() => expect(screen.queryByText(/could not be saved/)).toBeNull())
+  })
+
+  it('a rule needs words', async () => {
+    draw()
+    fireEvent.click(make())
+    fireEvent.change(field(), { target: { value: '   ' } })
+    expect(screen.getByRole('button', { name: 'Save rule' })).toBeDisabled()
+    fireEvent.submit(field().closest('form'))
+    await flush()
+    expect(post()).toBeUndefined()
+  })
+
+  it('a mistake of the member’s own is worded from its name, in words', async () => {
+    draw({ mistake: 'some_new_tag', count: 1, total: -10 })
+    fireEvent.click(make('Some new tag'))
+    expect(field()).toHaveValue('Avoid: some new tag')
+    expect(screen.getByText(/^Some new tag: 1 trade, /)).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('some_new_tag')
     await flush()
   })
 
-  it('renders nothing AND fires no rules GET when the makeRule flag is off', () => {
-    setFeatureFlag('makeRule', false) // beforeEach's localStorage.clear() resets it
-    renderButton()
-    expect(screen.queryByText(/make this a rule/i)).not.toBeInTheDocument()
-    // Flag read FIRST → useJournalRules gets null → no GET /rules ever fires.
-    expect(global.fetch).not.toHaveBeenCalled()
+  it('a mistake that is a rule already says so, and cannot become one a second time', async () => {
+    list = [SAVED]
+    draw()
+    expect(await screen.findByText('In my rules')).toBeInTheDocument()
+    expect(make()).toBeNull()
   })
 
-  it('renders nothing AND fires no rules GET when there is no single account (accountId null)', () => {
-    renderButton({ accountId: null })
-    expect(screen.queryByText(/make this a rule/i)).not.toBeInTheDocument()
-    expect(global.fetch).not.toHaveBeenCalled()
+  it.each([['the makeRule switch is off', () => setFeatureFlag('makeRule', false), {}], ['no single account is chosen', () => {}, { accountId: null }]])('draws nothing and asks nothing of the server while %s', (_, before, props) => {
+    before()
+    const { container } = draw(props)
+    expect(container.textContent).toBe('')
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 
   it('renders no emoji (all iconography via UIcon)', async () => {
-    const { container } = renderButton()
-    fireEvent.click(screen.getByRole('button', { name: /make a rule from no_stop/i }))
-    expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
+    draw()
+    fireEvent.click(make())
+    expect(document.body.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
     await flush()
   })
 })

@@ -1,214 +1,199 @@
-/* Audit 2026-11-05, S16 (M2): the 60-second first run. Breakpoints: 1024 only. Every control reaches var(--tap-min)
-   on the touch tier. The step-2 rows fade in one by one (300 ms each, 1.2 s in all); not under reduced motion. */
+/* The 60-second first run: two questions, then what was made of them. Its buttons, fields and words are library/parts'.
+   The step-2 rows fade in one by one (1.2 s in all); not under reduced motion. */
 .flow {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  font-family: var(--font-sans);
-  color: var(--text);
-}
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--text-dim);
-}
-.textBtn {
-  font: inherit;
-  color: var(--accent);
-  background: transparent;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  gap: var(--space-lg);
+  color: var(--set-text);
 }
 .question {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-xs);
+}
+.ask {
   margin: 0;
-  padding: 0;
-  border: 0;
-}
-.legend {
-  margin: 0 0 4px;
-  padding: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
+  color: var(--set-bright);
 }
-.packs {
+.names,
+.picked,
+.chips {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.pack {
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 5px 12px;
-  cursor: pointer;
-}
-.pack[aria-pressed="true"] {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-  font-weight: 600;
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
-}
-.previewLine,
-.promise {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-dim);
+  gap: var(--space-xs);
 }
 .names {
-  display: flex;
+  flex-direction: column;
+}
+.picked,
+.chips {
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
 }
 .chips {
-  display: contents;
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 .nameChip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 13px;
+  gap: 2px;
+  padding-left: 8px;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  font-size: var(--text-md);
   font-weight: 600;
-  padding: 3px 4px 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-}
-.remove {
-  font: inherit;
-  color: var(--text-dim);
-  background: transparent;
-  border: 0;
-  padding: 0 6px;
-  cursor: pointer;
-}
-.combo {
-  position: relative;
+  color: var(--set-bright);
 }
 .input {
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid var(--field-edge, var(--border));
-  border-radius: var(--radius-md);
-  padding: 5px 8px;
-  width: 10em;
+  width: 200px;
   text-transform: uppercase;
 }
-.input::placeholder { text-transform: none; }
+.input::placeholder {
+  text-transform: none;
+}
+/* The line under the field: what the tickers are for, or the ones that match what is typed. Always one line high. */
+.under,
 .listbox {
-  position: absolute;
-  z-index: 2;
-  top: calc(100% + 4px);
-  left: 0;
-  min-width: 16em;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
-  background: var(--surface, var(--bg));
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  min-height: 28px;
 }
-.option {
+.under:not([hidden]) {
   display: flex;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
+  align-items: center;
 }
-.optionActive { background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 0 -2px 0 var(--ut-gold); }
-.optionSym { font-weight: 600; color: var(--text-bright); }
-.optionName { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.actions {
+.listbox {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.status {
-  margin: 0;
-  min-height: 1.2em;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-.built {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  gap: var(--space-xs);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.builtRow {
-  font-size: 13.5px;
-  line-height: 1.45;
-  padding-left: 22px;
-  position: relative;
-  animation: rowIn 300ms ease-out both;
+.listbox[hidden] {
+  display: none;
 }
-.builtRow::before {
-  content: '✓';
-  position: absolute;
-  left: 0;
-  color: var(--accent);
-}
-.rowActions { color: var(--text-dim); }
-.tryIt {
-  color: var(--accent);
+.option {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  font-size: var(--text-base);
   font-weight: 600;
+  color: var(--set-text);
+  cursor: pointer;
+}
+.optionActive {
+  background: var(--set-soft-top);
+  color: var(--set-bright);
+}
+.end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-xs) var(--space-sm);
+}
+.end > span {
+  margin-right: auto;
+}
+
+/* ── What was made ── */
+.built {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.built:focus-visible {
+  outline: 2px solid var(--set-ring);
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
+}
+.builtRow,
+.next {
+  animation: rowIn var(--duration-base) var(--ease-out) both;
+}
+.builtRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-xs);
+  min-height: 36px;
+  font-size: var(--text-md);
+}
+.built > li + li {
+  border-top: 1px solid var(--set-line);
+}
+.mark {
+  flex: none;
+  margin-right: var(--space-xs);
+  color: var(--set-faint);
+}
+.builtRow[data-failed] .mark {
+  color: var(--set-warn);
+}
+.builtText {
+  flex: 1 1 200px;
+  padding: 8px 0;
+  line-height: 1.5;
+}
+.builtNote {
+  color: var(--set-faint);
+}
+/* The row's words stand in line with the ones above; the press reaches a little past them. */
+.next > a {
+  gap: var(--space-xs);
+  margin-inline: -8px;
   text-decoration: none;
 }
-.tryIt:hover { text-decoration: underline; }
+.next > a:hover {
+  background: var(--set-soft);
+}
 @keyframes rowIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .builtRow { animation: none; }
+  .builtRow,
+  .next {
+    animation: none;
+  }
 }
+
+/* ── In the Daily brief: a card of the page ── */
 .inline {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-lg) var(--space-lg);
+  border: 1px solid var(--set-edge);
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
 }
 .inlineTitle {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 600;
-}
-.textBtn:focus-visible,
-.pack:focus-visible,
-.remove:focus-visible,
-.input:focus-visible,
-.tryIt:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  color: var(--set-bright);
 }
 
 @media (max-width: 1024px) {
-  /* go-live wave 2 (c2 walk, Daily brief at 820 and 390): "Skip" measured 25 x 44; a finger target is 44 both ways */
-  .textBtn { min-height: var(--tap-min); min-width: var(--tap-min); }
-  .pack { min-height: var(--tap-min); }
-  .remove { min-height: var(--tap-min); min-width: var(--tap-min); }
-  .input { min-height: var(--tap-min); }
-  .option { min-height: var(--tap-min); }
-  .tryIt { min-height: var(--tap-min); display: inline-flex; align-items: center; }
+  .option {
+    min-height: var(--tap-min);
+    min-width: var(--tap-min);
+    justify-content: center;
+  }
+  .under,
+  .listbox {
+    min-height: var(--tap-min);
+  }
+  .input {
+    width: 100%;
+  }
+  .picked:has(.chips) .input {
+    flex: 1 1 140px;
+    width: auto;
+  }
 }

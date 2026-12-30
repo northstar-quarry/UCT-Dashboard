@@ -184,8 +184,10 @@ COLUMNS = [
     "vol_down_run", "new_high_lookback", "new_low_lookback", "breakout_20d_age", "high_52w_age",
     "low_52w_age", "min_volume_3d_prior",
     # live-tier bases (`technicals.scan_primitives`): not filters, the levels `live_tier` restates the
-    # 5-day/1-month/1-year change and MINV3.1 from during the next session. NULL until the next build.
-    "live_base_close_1w", "live_base_close_1m", "live_base_close_1y", "live_base_min_volume_3d",
+    # changes since a week, a month, 3 months, 6 months and a year ago and MINV3.1 from during the next session. NULL
+    # until the next build.
+    "live_base_close_1w", "live_base_close_1m", "live_base_close_3m", "live_base_close_6m", "live_base_close_1y",
+    "live_base_min_volume_3d",
     "live_base_prev_open", "live_base_prev_high", "live_base_prev_low",
     # ⭐ UCT RELATIVE STRENGTH, bar-derived (Phase 2a, unit 2a-05). ONE writer,
     # `rs_columns.collect_one` (the builder's `_step("bars_rs")`), from the same
@@ -1159,6 +1161,18 @@ def count_rows_on_session(session_ymd) -> tuple[int, int] | None:
                 "SELECT SUM(CASE WHEN CAST(bars_asof AS INTEGER) = ? THEN 1 ELSE 0 END), "
                 "COUNT(*) FROM screener_rows", (int(session_ymd),)).fetchone()
             return int(on or 0), int(total or 0)
+    except Exception:                                       # noqa: BLE001
+        return None
+
+
+def session_of_the_table() -> tuple[int, int, int] | None:
+    """``(the session most rows end on, how many do, all rows)``, or ``None`` when there is none or the table cannot be read."""
+    try:
+        with connect() as conn:
+            top = conn.execute("SELECT CAST(bars_asof AS INTEGER) AS s, COUNT(*) AS n FROM screener_rows "
+                               "WHERE bars_asof IS NOT NULL GROUP BY s ORDER BY n DESC, s DESC LIMIT 1").fetchone()
+            total = conn.execute("SELECT COUNT(*) FROM screener_rows").fetchone()[0]
+            return (int(top[0]), int(top[1]), int(total)) if top and top[0] else None
     except Exception:                                       # noqa: BLE001
         return None
 

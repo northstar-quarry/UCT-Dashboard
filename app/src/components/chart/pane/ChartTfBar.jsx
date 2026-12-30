@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import TimeframeMenu from '../../../pages/charts/widgets/TimeframeMenu'
+import useFollowButton from '../../../hooks/useFollowButton'
 import { afterPaint } from '../../../utils/afterPaint'
 
 // Timeframe buttons + the more-timeframes chevron. Owns only the menu's
@@ -40,6 +41,8 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, me
   const cancelRest = () => { if (restRef.current) { clearTimeout(restRef.current); restRef.current = 0 } }
   const armRest = (code) => { cancelRest(); restRef.current = setTimeout(() => { restRef.current = 0; onTfIntent?.(code) }, TF_HOVER_REST_MS) }
   useEffect(() => cancelRest, [])
+  const moreRef = useRef(null)
+  useFollowButton(open, moreRef, () => setAnchor(moreRef.current.getBoundingClientRect()), () => setOpen(false))
   return (
     // data-guide: stable targets for UCT Agent's product guide (agent/guide/registry.js) — no behaviour
     <div ref={rootRef} className={styles.tfBar}>
@@ -60,6 +63,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, me
         ))}
         {showMenu && (
           <button
+            ref={moreRef}
             type="button"
             className={`${styles.tfBtn} ${pending && !visibleTfs.some(([c]) => c === tf) ? (styles.tfBtnPending || '') : ''}`}
             // (review of #3074) a pending CUSTOM timeframe (not on the bar) marks the menu trigger it was picked from

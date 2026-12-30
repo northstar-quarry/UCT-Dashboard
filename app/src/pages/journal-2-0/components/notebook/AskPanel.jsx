@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { choosePanelAnchor, clipBoundaryOf } from './askPanelAnchor'
+import { createPortal } from 'react-dom'
+import { choosePanelAnchor, clipBoundaryOf, closeOnEscape } from './askPanelAnchor'
+import { PRECISE_CITATION } from './askPrecise'
 import Sheet from '../../../../components/mobile/Sheet'
-import { NOTEBOOK_DOORS, onNotebookDoor } from '../../lib/notebookDoors'
 import useFocusTrap from '../../../../components/mobile/useFocusTrap'
 import UIcon from '../../../../components/ui/UIcon'
 import { useIsTouch } from '../../../../hooks/useBreakpoint'
@@ -25,6 +26,7 @@ import AskInsertPicker from './AskInsertPicker'
 import HelpAnswerLink from './HelpAnswerLink'
 import styles from './AskPanel.module.css'
 import { failureDetail } from '../../../../lib/responseBody'
+import plainReason from '../../lib/plainReason'
 
 // Wave K Slice 6 — THE Ask surface. One panel, four scopes.
 //
@@ -50,9 +52,10 @@ export const SCOPES = {
   notebook: { label: 'My Notebook', placeholder: 'What have I written about…' },
 }
 
-const RATE_LIMIT_MSG = "You've hit today's Ask limit — it resets at midnight ET."
-const PAID_MSG = 'Ask requires a paid plan.'
-const OPEN_FAILED_MSG = "Couldn't open that source — try again."
+const RATE_LIMIT_MSG = "You have used today's questions. They start again at midnight ET."
+const PAID_MSG = 'Ask is part of a paid plan.'
+const FAILED_MSG = 'The answer did not come. Try again.'
+const OPEN_FAILED_MSG = "Couldn't open that source. Try again."
 
 /** Read one SSE frame set out of a buffer. */
 function drainEvents(buf) {
@@ -87,8 +90,13 @@ export default function AskPanel({
   // none is. A host passes whichever it can honour.
   onInsert = null,
   onOpenNote = null,
+  // Inside another window (the note's AI window, NoteAiPanel.jsx): the element to draw the question and its answer into,
+  // or null while that window is closed or shows another part. The button, the frame and the scope line are the host's
+  // then, and the answer stays here meanwhile. Left out, this panel has its own button and its own window.
+  slot,
 }) {
   const spec = SCOPES[scope] || SCOPES.notebook
+  const embedded = slot !== undefined
   // ⛔ THE ONE SANCTIONED USE OF useIsTouch: a CLICK-TRIGGERED choice between
   // a Sheet and an anchored popover (and, from a tap, whether that Sheet
   // scrolls its notice into view -- see `noticeRef`). It is stale at first
@@ -171,26 +179,15 @@ export default function AskPanel({
   // the trap work). Focusing on the same frame loses the race and the member
   // has to tap the field before typing -- caught by the browser audit, which
   // is the only place a lost focus race is visible.
+  // (Inside another window the host places focus: moving between its parts must not pull it out of the tabs.)
   useEffect(() => {
-    if (!open) return undefined
+    if (!open || embedded) return undefined
     let inner = 0
     const outer = requestAnimationFrame(() => {
       inner = requestAnimationFrame(() => inputRef.current?.focus())
     })
     return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner) }
-  }, [open])
-
-  // Lane KEYS3 (Q9): the command palette's "Ask about this note". Only a NOTE's panel answers
-  // (the Notebook-wide Ask on Research Home is another question). It opens exactly as its own
-  // toggle opens it; the effect above then puts the cursor in the field.
-  useEffect(() => {
-    if (scope !== 'note' || autoOpen) return undefined
-    return onNotebookDoor(NOTEBOOK_DOORS.ASK, () => {
-      setOpen(true)
-      inputRef.current?.focus()             // already open: straight to the field
-      return true
-    })
-  }, [scope, autoOpen])
+  }, [open, embedded])
 
   // Lane KEYS3 (Q9): the question field is disabled while the answer streams, and a browser
   // drops focus from a disabled field to the page. When the answer ENDS and focus is still
@@ -201,11 +198,11 @@ export default function AskPanel({
   useEffect(() => {
     const was = wasAskingRef.current
     wasAskingRef.current = status === 'asking'
-    if (!was || status !== 'done' || !open) return
+    if (!was || status !== 'done' || !(embedded ? slot : open)) return
     const at = document.activeElement
     const lost = !at || at === document.body || (at.matches && at.matches('[role="dialog"]'))
     if (lost) answerRef.current?.focus({ preventScroll: true })
-  }, [status, open])
+  }, [status, open, embedded, slot])
 
   const ask = useCallback(async () => {
     const q = query.trim()
@@ -230,14 +227,14 @@ export default function AskPanel({
       })
       if (r.status === 429) {
         // TERM-033: the 429's own reason, read explicitly; none readable → the stock sentence.
-        setStatus('limit'); setErrorMsg((await failureDetail(r)) || RATE_LIMIT_MSG); return
+        setStatus('limit'); setErrorMsg(plainReason(await failureDetail(r), RATE_LIMIT_MSG)); return
       }
       if (r.status === 402) { setStatus('limit'); setErrorMsg(PAID_MSG); return }
       if (r.status === 404) {
-        setStatus('error'); setErrorMsg('That research is no longer available.'); return
+        setStatus('error'); setErrorMsg('That is not there any more.'); return
       }
       if (!r.ok || !r.body?.getReader) {
-        setStatus('error'); setErrorMsg('Something went wrong.'); return
+        setStatus('error'); setErrorMsg(FAILED_MSG); return
       }
       const reader = r.body.getReader()
       const dec = new TextDecoder()
@@ -262,7 +259,7 @@ export default function AskPanel({
             text = ev.answer || text; setAnswer(text)
           } else if (ev.type === 'error') {
             failed = true
-            setStatus('error'); setErrorMsg(ev.detail || 'Something went wrong.')
+            setStatus('error'); setErrorMsg(plainReason(ev.detail, FAILED_MSG))
           }
         }
       }
@@ -275,11 +272,11 @@ export default function AskPanel({
         answeredAtRef.current = Date.now()
         trackNotebookEvent(NOTEBOOK_EVENTS.ASK_USED, { scope, inserted: false, ms: Date.now() - askStartedAt })
       } else {
-        setStatus('error'); setErrorMsg('No answer came back.')
+        setStatus('error'); setErrorMsg('No answer came back. Try again.')
       }
     } catch (e) {
       if (e?.name !== 'AbortError') {
-        setStatus('error'); setErrorMsg('Something went wrong.')
+        setStatus('error'); setErrorMsg(FAILED_MSG)
       }
     }
   }, [query, status, scope, target, spec.label, supersedeNavigation])
@@ -344,40 +341,8 @@ export default function AskPanel({
     setPickNode(node)
   }
 
-  return (
-    <div className={styles.wrap}>
-      {!autoOpen && (
-        <button
-          ref={toggleRef}
-          type="button"
-          className={styles.askToggle}
-          onClick={() => setOpen((o) => !o)}
-          aria-expanded={open}
-          aria-label={spec.toggle || `Ask a question about ${spec.label.toLowerCase()}`}
-          data-ask-toggle
-        >
-          <UIcon name="sparkle" size={13} data-gold="" style={{ verticalAlign: '-2px', marginRight: 4 }} />
-          {spec.toggle || 'Ask'}
-        </button>
-      )}
-      {open && (
-        <PanelShell isTouch={isTouch} label={spec.toggle || `Ask ${scopeLabel}`} onClose={closePanel}>
-          <div className={styles.panelHeader}>
-            {/* ⛔ SCOPE IS TEXT, NOT AN ICON TOOLTIP. A wrong-scope answer is
-                a trust defect, so what was searched is legible without
-                hovering anything (§9). */}
-            <span className={styles.scopeChip} data-testid="ask-scope">
-              <UIcon name="search" size={11} gold={false}
-                     style={{ verticalAlign: '-1px', marginRight: 4 }} />
-              Asking: {scopeLabel}
-            </span>
-            {/* S14: this feature's "?" opens its own Quick Answer. */}
-            <HelpAnswerLink faqId="notebook-ask" topic="What can Ask answer?" className={styles.helpLink} />
-            <button type="button" className={styles.closeBtn}
-                    onClick={closePanel}
-                    aria-label="Close Ask"><UIcon name="x" size={11} gold={false} /></button>
-          </div>
-
+  const content = (
+    <>
           <div className={styles.inputRow}>
             <label className={styles.srOnly} htmlFor={`ask-input-${scope}`}>
               Your question about {scopeLabel}
@@ -391,6 +356,7 @@ export default function AskPanel({
               onKeyDown={(e) => { if (e.key === 'Enter') ask() }}
               placeholder={spec.placeholder}
               disabled={status === 'asking'}
+              data-ai-first=""
             />
             <button type="button" className={styles.askBtn} onClick={ask}
                     disabled={status === 'asking' || !query.trim()}>
@@ -404,7 +370,7 @@ export default function AskPanel({
 
           {coverageNotice && (
             <div className={styles.coverage} data-testid="ask-coverage">
-              <UIcon name="info" size={12} gold={false}
+              <UIcon name="info" size={16} gold={false}
                      style={{ verticalAlign: '-2px', marginRight: 5 }} />
               {coverageNotice}
             </div>
@@ -478,7 +444,7 @@ export default function AskPanel({
                className={navNotice ? undefined : styles.navNoticeIdle}>
             {navNotice && (
               <div className={styles.coverage}>
-                <UIcon name="info" size={12} gold={false}
+                <UIcon name="info" size={16} gold={false}
                        style={{ verticalAlign: '-2px', marginRight: 5 }} />
                 {navNotice}
               </div>
@@ -493,7 +459,7 @@ export default function AskPanel({
                 onClick={handleInsert}
                 disabled={insertedAnswer === answer}
               >
-                <UIcon name="plus" size={12} gold={false} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                <UIcon name={insertedAnswer === answer ? 'check' : 'plus'} size={16} gold={false} style={{ verticalAlign: '-2px', marginRight: 4 }} />
                 {insertedAnswer === answer ? 'Inserted' : onInsert ? 'Insert into this note' : 'Insert into a note…'}
               </button>
             </div>
@@ -506,6 +472,41 @@ export default function AskPanel({
               onCancel={() => setPickNode(null)}
             />
           )}
+    </>
+  )
+  if (embedded) return slot ? createPortal(<div className={styles.embedded}>{content}</div>, slot) : null
+
+  return (
+    <div className={styles.wrap}>
+      {!autoOpen && (
+        <button
+          ref={toggleRef}
+          type="button"
+          className={styles.askToggle}
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-label={spec.toggle || `Ask a question about ${spec.label.toLowerCase()}`}
+          data-ask-toggle
+        >
+          <UIcon name="sparkle" size={16} data-gold="" />
+          {spec.toggle || 'Ask'}
+        </button>
+      )}
+      {open && (
+        <PanelShell isTouch={isTouch} label={spec.toggle || `Ask ${scopeLabel}`} onClose={closePanel}>
+          <div className={styles.panelHeader}>
+            {/* ⛔ SCOPE IS TEXT, NOT AN ICON TOOLTIP. A wrong-scope answer is
+                a trust defect, so what was searched is legible without
+                hovering anything (§9). */}
+            <span className={styles.scopeLine} data-testid="ask-scope">Asking: {scopeLabel}</span>
+            {/* S14: this feature's "?" opens its own Quick Answer. */}
+            <HelpAnswerLink faqId="notebook-ask" topic="What can Ask answer?" className={styles.helpLink} />
+            <button type="button" className={styles.closeBtn}
+                    onClick={closePanel}
+                    aria-label="Close Ask"><UIcon name="x" size={16} gold={false} /></button>
+          </div>
+
+          {content}
         </PanelShell>
       )}
     </div>
@@ -536,7 +537,7 @@ function EmphasisText({ part }) {
   return <span>{node}</span>
 }
 
-function PanelShell({ isTouch, label, onClose, children }) {
+export function PanelShell({ isTouch, label, onClose, children }) {
   // ⛔⛔ F4 / A2R-06 (WCAG 2.4.3, 2.1.1): THE DESKTOP PANEL CONTAINS TAB AND CLOSES ON ESCAPE,
   // like every other sheet. Lane 10E-2's keyboard walk tabbed straight out of it into the
   // editor's toolbar, and Escape then left it open with focus on a "Remove tag" button.
@@ -575,20 +576,11 @@ function PanelShell({ isTouch, label, onClose, children }) {
       data-anchor={anchor}
       role="dialog"
       aria-label={label}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.isDefaultPrevented()) return
-        e.preventDefault()
-        e.stopPropagation()
-        onClose()
-      }}
+      onKeyDown={closeOnEscape(onClose)}
     >
       {children}
     </div>
   )
 }
-
-// Which server-side citation validities can promise the exact passage.
-// Mirrors ask_evidence.PRECISE_CITATIONS.
-const PRECISE_CITATION = new Set(['exact'])
 
 export { PRECISE_STATES, PRECISE_CITATION }

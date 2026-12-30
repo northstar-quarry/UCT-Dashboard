@@ -5,13 +5,7 @@
   min-height: 320px;
 }
 
-/* (2026-12-13) A stock's double buffer (components/chart/useDoubleBuffer): the two layers fill the panel's box, stacked. */
-.layers {
-  position: absolute;
-  inset: 0;
-  display: flex;
-}
-
+/* (2026-12-13) one layer of a stock's double buffer (components/chart/useSoloLayers.jsx) */
 .layerBody {
   flex: 1;
   min-width: 0;

@@ -1,0 +1,30 @@
+/* A label over its value, hairlines between: the calendar's figures, a day's and a week's. */
+.box { container-type: inline-size; }
+.strip { display: flex; }
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-right: 16px;
+  padding-right: 16px;
+  border-right: 1px solid var(--set-line);
+}
+.figure:last-child { margin-right: 0; padding-right: 0; border-right: 0; }
+
+.label { font-size: 11.5px; color: var(--set-dim); white-space: nowrap; }
+.line { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.value { font-size: 16px; font-weight: 700; color: var(--set-bright); font-variant-numeric: tabular-nums; }
+.note { font-size: 11.5px; color: var(--set-dim); font-variant-numeric: tabular-nums; }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
+
+/* A narrow card: from side to side, the small words under their figure where they do not fit beside it. Five or more stand
+   three to a row. */
+@container (max-width: 480px) {
+  .strip { justify-content: space-between; gap: 8px; }
+  .strip:has(> :nth-child(5)) { display: grid; grid-template-columns: repeat(3, auto); gap: 12px 8px; }
+  .figure { min-width: 0; margin: 0; padding: 0; border: 0; }
+  .line { flex-wrap: wrap; }
+  .value { font-size: 15px; }
+}

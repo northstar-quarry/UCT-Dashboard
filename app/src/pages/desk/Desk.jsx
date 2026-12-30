@@ -13,6 +13,7 @@ import { useSearchParams } from 'react-router-dom'
 import { GraduationIcon, CourseIcon, ArticleIcon, PostIcon, TeamIcon } from '../education/icons'
 import UIcon from '../../components/ui/UIcon'
 import { useAuth } from '../../context/AuthContext'
+import { showXPosts } from '../../lib/xPosts'
 import styles from './Desk.module.css'
 
 const VideosSection = lazy(() => import('./VideosSection'))
@@ -28,7 +29,7 @@ const SECTIONS = [
   { key: 'videos', label: 'Videos', Icon: GraduationIcon, Comp: VideosSection },
   { key: 'courses', label: 'Courses', Icon: CourseIcon, Comp: CoursesSection },
   { key: 'articles', label: 'Articles', Icon: ArticleIcon, Comp: ArticlesSection },
-  { key: 'posts', label: 'Posts', Icon: PostIcon, Comp: PostsSection },
+  { key: 'posts', label: 'Posts', Icon: PostIcon, Comp: PostsSection, xPosts: true },
   { key: 'team', label: 'Team', Icon: TeamIcon, Comp: TeamSection },
   { key: 'archive', label: 'Archive', Icon: ArchiveIcon, Comp: TraderArchive, archive: true },
 ]
@@ -58,7 +59,9 @@ export default function Desk() {
   const [params, setParams] = useSearchParams()
   // Owner-only (2026-12-05): `desk_archive_tab` = archive switched on AND the viewer is the owner.
   const { deskArchiveTab } = useAuth()
-  const sections = SECTIONS.filter((s) => !s.archive || deskArchiveTab === true)
+  // Posts is the team's X accounts, so the phone apps have no Posts tab (lib/xPosts.js). A saved or linked
+  // `section=posts` opens Videos there, like any section this account does not have.
+  const sections = SECTIONS.filter((s) => (!s.archive || deskArchiveTab === true) && (!s.xPosts || showXPosts()))
   const initial =
     params.get('section') ||
     (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY)) ||

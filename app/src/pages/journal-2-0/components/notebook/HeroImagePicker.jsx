@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { settleNoteWrite } from '../../lib/offline/settleNoteWrite'
-import UIcon from '../../../../components/ui/UIcon'
+import MenuButton from '../../board/MenuButton'
+import ConfirmModal from '../ConfirmModal'
 import styles from './HeroImagePicker.module.css'
 import Input from '../../../../components/ui/Input'
 
@@ -9,15 +10,16 @@ export default function HeroImagePicker({ noteId, value, onChange }) {
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState(null)
   const [dragOver, setDragOver] = useState(false)
+  const [asking, setAsking] = useState(false)
 
   const upload = async (file) => {
     if (!file) return
     if (!file.type?.startsWith('image/')) {
-      setError('Only images can be set as hero.')
+      setError('Only a picture can be the cover.')
       return
     }
     if (file.size > 5 * 1024 * 1024) {
-      setError('Image must be < 5 MB.')
+      setError('The picture must be smaller than 5 MB.')
       return
     }
     setError(null)
@@ -39,7 +41,7 @@ export default function HeroImagePicker({ noteId, value, onChange }) {
       onChange(body.heroImageUrl)
     } catch (e) {
       console.error('[notebook] hero upload failed', e)
-      setError("Couldn't upload that image. Your note is unchanged.")
+      setError("Couldn't upload that picture. Your note is unchanged.")
     } finally {
       setUploading(false)
     }
@@ -58,7 +60,7 @@ export default function HeroImagePicker({ noteId, value, onChange }) {
       onChange(null)
     } catch (e) {
       console.error('[notebook] hero remove failed', e)
-      setError("Couldn't remove that image. Your note is unchanged.")
+      setError("Couldn't remove the cover. Your note is unchanged.")
     } finally {
       setUploading(false)
     }
@@ -119,22 +121,18 @@ export default function HeroImagePicker({ noteId, value, onChange }) {
         <div
           className={`${styles.filled} ${dragOverCls}`}
           tabIndex={0}
-          title="Click image, then paste (Ctrl+V) to replace · or drag a file here"
-          aria-label="Current hero image. Press Ctrl+V to replace it, or use the buttons below."
+          title="To replace it, paste a picture (Ctrl+V) or drop one here"
+          aria-label="Cover image. Press Ctrl+V to replace it, or use its options."
         >
           <img src={value} alt="" />
-          <div className={styles.overlay}>
-            <button
-              type="button" className={styles.iconBtn}
-              onClick={() => inputRef.current?.click()}
-              title="Replace"
-            >↻</button>
-            <button
-              type="button" className={styles.iconBtn}
-              onClick={remove} title="Remove"
-            ><UIcon name="x" size={12} gold={false} /></button>
+          <div className={styles.overlay} data-export-exclude="">
+            <MenuButton label="Options for the cover image" title="Options for the cover image" className={styles.menuBtn} testId="cover-menu" items={[
+              { label: 'Replace the cover…', icon: 'refresh', off: uploading, run: () => inputRef.current?.click() },
+              { label: 'Remove the cover', icon: 'trash', danger: true, line: true, off: uploading, run: () => setAsking(true) },
+            ]} />
           </div>
-          {dragOver && <div className={styles.dropHint}>Drop to replace hero</div>}
+          {uploading && <div className={styles.dropHint} role="status">Uploading…</div>}
+          {dragOver && <div className={styles.dropHint}>Drop it here to make it the cover</div>}
         </div>
       ) : (
         <button
@@ -146,8 +144,8 @@ export default function HeroImagePicker({ noteId, value, onChange }) {
           {uploading
             ? 'Uploading…'
             : dragOver
-              ? 'Drop image to set as hero'
-              : 'Click, drag an image here, or focus + paste'}
+              ? 'Drop it here to make it the cover'
+              : 'Add a cover: choose a picture, drop one here, or paste it'}
         </button>
       )}
       {/* ⛔⛔ THE CANARY CANNOT FIND THIS INPUT WITHOUT A STABLE HOOK, and for
@@ -160,7 +158,7 @@ export default function HeroImagePicker({ noteId, value, onChange }) {
           ⭐ `hero` is the door that shipped unsettled BECAUSE no canary could
           reach it. `data-uct-hero-input` is what makes it reachable, and
           `HeroImagePicker.settle.test.jsx` asserts it is still here. */}
-      <Input aria-label="Choose a hero image"
+      <Input aria-label="Choose a cover image"
         ref={inputRef}
         type="file"
         accept="image/png,image/jpeg,image/gif,image/webp"
@@ -168,7 +166,11 @@ export default function HeroImagePicker({ noteId, value, onChange }) {
         style={{ display: 'none' }}
         onChange={(e) => upload(e.target.files?.[0])}
       />
-      {error && <div className={styles.error}>{error}</div>}
+      {error && <div className={styles.error} role="alert">{error}</div>}
+      {asking && (
+        <ConfirmModal title="Remove the cover?" body="The picture comes off this note. The note and its text stay." confirmLabel="Remove" cancelLabel="Keep it"
+          tone="danger" onConfirm={remove} onClose={() => setAsking(false)} />
+      )}
     </div>
   )
 }

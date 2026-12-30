@@ -325,6 +325,11 @@ export function lastTypedInput() { _ensureTypedClock(); return _lastTypedInput }
 
 /** A background deepening's window lands within this long even when the page is never idle. */
 export const DEEPEN_IDLE_TIMEOUT_MS = 1000
+/** (2026-12-28) How long a dated window just read answers the chart that opens it (`_windowJustRead`): the date box reads it as
+ *  the date is typed, Go follows a moment later. `localStorage['uct.barStore.windowOnce'] = '0'`: read again, as before. */
+export const WINDOW_JUST_READ_MS = 30_000
+export const WINDOW_ONCE_KEY = 'uct.barStore.windowOnce'
+const windowOnceOn = () => { try { return globalThis.localStorage?.getItem(WINDOW_ONCE_KEY) !== '0' } catch { return true } }
 /** ⭐ (2026-12-01, a 1W press downloaded MRVL's whole 60m lake at +211 ms: the double buffer's hidden pane on the habitual
  *  60m subscribed, and every subscribed chart got the lake's depth) A key whose subscribers are ALL hidden (a double-buffer
  *  shadow, a kept board) gets its first answer as any other, but its DEPTH (the lake's prime, its whole-depth join, the
@@ -419,6 +424,10 @@ export function createNetwork({
   // (key) => true when the entry already starts at its symbol's first served bar (index.js: persist.deviceWhole, the
   // full-depth daily device copy, zero-network PR 3.2): its deep history join is never due
   wholeHistory = null,
+  // (sym) => the symbol's listing as this browser holds it (index.js: the kept FINAL /api/ticker-ipo answer,
+  // hooks/useTickerIpo `keptTickerIpo`), or null: a date window short of its rows that starts on the first trade day is the
+  // whole series before the date (`_listingWhole`)
+  listingOf = null,
   // the most rows one staged window asks (STAGE_DEEP_MAX_BARS; tests pass a smaller one to rail the pager on a small entry)
   stageDeepMaxBars = STAGE_DEEP_MAX_BARS,
 } = {}) {
@@ -487,6 +496,8 @@ export function createNetwork({
   /** (review of #3038) key -> the depth at which the deep D/W/M history joined from a SEALED, NON-PARTIAL answer */
   const deepComplete = new Map()
   const LAKE_SETTLED_MAX = 2000
+  /** (2026-12-30, review of #6845) key -> the rows its entry held once the lake's had joined it before any answer (lakeSeeded) */
+  const lakeSeededAt = new Map()
   // ⭐ DEEP D/W/M HISTORY, ONE PAINT (2026-11-19, owner: "about 200 bars instantly and then the rest
   // shortly after, definitely in 2 phases"). A daily chart painted the copy it held (the pack's ~300
   // rows, or one 600-bar answer) and its deep history (/api/bars-history, edge-cached) was asked only
@@ -923,6 +934,11 @@ export function createNetwork({
       // full read); after the backoff (reducer RISE_RETRY_POLLS: deltas merge meanwhile) a poll's delta asks the full read,
       // which stages the re-read again, until it covers or the rise ENDS
       _noteEnd(r.key, refused ? `refused:${refused}` : after?.needsFull ? `needs-full:${after.invalidatedFor ?? '-'}` : 'answered')
+      if (p?.window && isIntradayTf(p.tf)) {
+        if (!delta && !refused && !after?.needsFull && json.filling !== true && json.partial !== true && after?.bars?.length) {
+          _noteWindowRead(r.key, { rows: after.bars, depth: bars, session: p.session ?? session, at: steady(), drawn: trimmedFrom && windowStood.has(r.key) ? windowStood.get(r.key).drawn : Infinity })
+        } else windowReads.delete(r.key)
+      }
       // (FIX E) a full answer that leaves the copy short is all the server holds now: the key's next record asks a delta
       if (!delta && !refused && !after?.needsFull) _noteShortAnswer(r, p, after, json, session)
       const riseHeld = finite(after?.historyRev) && finite(Number(json.history_rev)) && after.historyRev < Number(json.history_rev)
@@ -1118,11 +1134,53 @@ export function createNetwork({
     if (!w || !(drawn > 0) || !(drawn <= w.drawn)) return 0
     return w.depth
   }
+  // ⚡ (2026-12-28, the design-7 cloud A/A rows: 601 of 756 intraday date jumps read their window twice; 480 had its rows in hand
+  // at Enter, and 193 of them were painted only after the second read had landed) A WINDOW JUST READ IS NOT READ AGAIN WHEN THE
+  // CHART OPENS IT. A dated window is read once and never polled (`_nextDelay`), but its first subscriber always asked it
+  // (`start`), whatever the date box's read-ahead had landed a moment before: one more 8,000-row lake read, decoded and
+  // merged on the page, in front of the paint. Window key -> the read that landed the rows held: they answer the chart's own
+  // ask (`_windowJustRead`) while they are those very rows, read in the chart's session, for at least the rows it asks, at most
+  // WINDOW_JUST_READ_MS ago. ⛔ Never an answer the server called unfinished, or one the entry refused or doubts (`_tail`).
+  const windowReads = new Map()
+  function _noteWindowRead(key, read) {
+    windowReads.delete(key)
+    windowReads.set(key, read)
+    if (windowReads.size > 500) windowReads.delete(windowReads.keys().next().value)
+  }
+  function _windowJustRead(r, session, drawn) {
+    if (!windowOnceOn()) return null
+    const w = windowReads.get(r.key)
+    if (!w) return null
+    const s = registry.peek(r.key)
+    if (s?.bars !== w.rows || !s.restSeen || s.needsFull || s.error || fillRounds.has(r.key) || steady() - w.at > WINDOW_JUST_READ_MS) { windowReads.delete(r.key); return null }
+    if ((parseKey(r.key)?.session ?? session) !== w.session || !(drawn <= w.drawn)) return null
+    return w.depth >= barsCountFor(r.key, { depth: r.depth, session, cover: r.cover }) ? w : null
+  }
   const windowSources = new Map()   // window key -> 'lake' | 'origin' | 'held': where its last read was answered (bounded)
   function _noteWindowSource(key, src) {
     windowSources.delete(key)
     windowSources.set(key, src)
     if (windowSources.size > 500) windowSources.delete(windowSources.keys().next().value)
+  }
+  /**
+   * ⭐ (2026-12-26, THE DATES SWEEPS' #1 MISS, 7 nights running: "date-window(lake/rows-back-short)", 131 of the 208 late
+   * lake-answered jumps of 12-20..12-26 came back SHORT of the rows asked, p50 662 ms against 37 ms for a whole one) A
+   * WINDOW OF A YOUNG LISTING IS SHORT BY RIGHT. Asked 4,000 60m rows back from 2024-08-26, FTBD (first trade 2023-01-26)
+   * has 1,164: every one of them was on the page in tens of ms, and the read then waited 1.4 s on the origin's cold `to=`
+   * for the same 1,164 (`lakeWhole` asked >= `bars`). Rows that begin ON the symbol's first trade day are every row an
+   * intraday series of it can hold before the date, whoever answers: nothing older exists. The day is the server's own
+   * statement (`/api/ticker-ipo`: `first_trade_date`, FINAL, and `history_from_first_trade`: the deep daily history itself
+   * starts that day; useBarSnapshotBars `wholeFromListing`'s proof for D / W / M), never the vendor's raw `list_date`.
+   * ⛔ A first row on any OTHER day proves nothing (a lake that starts later than the listing, a floor, a prior holder):
+   * false, and the read waits for the origin as before. Pure on `listingOf`; never throws.
+   */
+  function _listingWhole(sym, firstT) {
+    if (!listingOf || !finite(firstT)) return false
+    let ipo = null
+    try { ipo = listingOf(sym) } catch { ipo = null }
+    if (!ipo || ipo.first_trade_final !== true || ipo.history_from_first_trade !== true) return false
+    const day = typeof ipo.first_trade_date === 'string' ? ipo.first_trade_date.trim() : ''
+    return !!day && etDateOf(firstT) === day
   }
   function _windowFromLake(r, p) {
     return !!history?.windowBars && !!p?.window && isIntradayTf(p.tf) && !r.windowLakeOff
@@ -1167,7 +1225,8 @@ export function createNetwork({
     // of a young listing answers every row from that start to the date, fewer than asked, and so would the origin. Such a
     // copy is not refused for being short of `need` (the 12-14/12-15 sweeps: SPYQ 60m at 2025-01-19 waited 2.1 s on the
     // origin for rows the page held); every other rule stands.
-    const whole = finite(s.wholeFrom) && s.bars.length > 0 && s.bars[0].t <= s.wholeFrom
+    // (2026-12-26) ...or the held rows begin on the symbol's first trade day (`_listingWhole`): no row older exists
+    const whole = s.bars.length > 0 && ((finite(s.wholeFrom) && s.bars[0].t <= s.wholeFrom) || _listingWhole(p.sym, s.bars[0].t))
     if (s.bars.length < need && !whole) return { gate: 'plain-short' }
     const t1 = now()
     const answeredAt = plainAnsweredAt.get(plain)
@@ -1270,11 +1329,21 @@ export function createNetwork({
     // background places beside the primes of the rows around it, each a first read at the edge (100-640 ms): ECC 1m at
     // 2016-06-11 sent 8 of its pieces 75-180 ms before Enter and the rest one by one as a place came free, 1.8 s in all,
     // and Go waited on every one of them. They are the pieces the chart waits on ~200 ms later: asked at once.
+    // the lake windows short of `bars` that are the WHOLE series before the date (`_listingWhole`): whole as any full one
+    const shortWhole = new WeakSet()
     const lake = Promise.resolve().then(() => history.windowBars(r.key, { bars, signal, newest: plainHeld, wanted: () => !warm || !!rec?.wantPlain || !!r.wantedWarm || _onScreen(r.key), rank: () => _lakeRank(r.key) })).then(
       (got) => {
         if (got && got.newestUnknown && plainHeld) transient = true
-        return got && Array.isArray(got.bars) && got.bars.length && _windowSeamOk(r.key, got)
-          ? { ticker: p.sym, tf: p.tf, bars: got.bars, source: 'lake', ..._lakeMark(got) } : null
+        if (!(got && Array.isArray(got.bars) && got.bars.length && _windowSeamOk(r.key, got))) return null
+        const out = { ticker: p.sym, tf: p.tf, bars: got.bars, source: 'lake', ..._lakeMark(got) }
+        // ⭐ (2026-12-26) every piece before the date read (`complete`), no calendar period between them skipped
+        // (`contiguous`, review of #6552 item 4: no interior hole the index could hide), and its first row on the first
+        // trade day
+        if (got.bars.length < bars && got.complete === true && got.contiguous === true && _listingWhole(p.sym, got.bars[0].t)) {
+          shortWhole.add(out)
+          if (dg) dg.whole = 'listing'
+        }
+        return out
       },
     ).catch((e) => { if (signal?.aborted) throw e; return null })   // the caller's abort; any other failure falls back
     lake.catch(() => {})
@@ -1304,7 +1373,7 @@ export function createNetwork({
     // UNFLAGGED (a read >= 0.9 x asked counts as covered and is cached an hour; a cold fetch with no slot, or a failed
     // fetch thread, re-reads what is stored; nothing stored serves recent bars, an EMPTY window after the cutoff), and the
     // lake can be short too (its 2003-09 floor, the deficit passes' cap). Only a whole answer wins outright.
-    const lakeWhole = (x) => !!x && x.bars.length >= bars
+    const lakeWhole = (x) => !!x && (x.bars.length >= bars || shortWhole.has(x))
     const originWhole = (o) => !!o && o.filling !== true && Array.isArray(o.bars) && o.bars.length >= bars
     // ⭐ (measured 2026-11-28, 12 cold tickers at random dates, production) A COLD LAKE IS SLOWER THAN THE ORIGIN: the
     // index and a piece from R2 took 380-650 ms, the origin's `to=` 138-214 ms. A WARM lake (the date warm, a neighbour's
@@ -1875,7 +1944,7 @@ export function createNetwork({
    * bytes stay in the HTTP / lake cache, so coming back is cheap. A key no chart held (a neighbour row) is never dropped.
    */
   function _landBackground(r, priority, apply) {
-    if (priority === 'urgent') return apply()
+    if (priority === 'urgent' || (r.scrollers > 0 && r.refs > 0)) return apply()   // (a member waits on it now: `raiseOlder`, or a scroll behind it)
     const heldAtAsk = r.refs > 0
     return new Promise((resolve) => {
       const pending = { run: null, cancel: null }
@@ -2602,6 +2671,7 @@ export function createNetwork({
   // ── the loop ──────────────────────────────────────────────────────────────
   function _schedule(r, ms) {
     if (r.timer != null) clearTimer(r.timer)
+    r.dueAt = steady() + Math.max(0, ms)
     r.timer = setTimer(() => { r.timer = null; _tick(r) }, Math.max(0, ms))
   }
 
@@ -2615,7 +2685,11 @@ export function createNetwork({
     if (res?.aborted && res.timedOut) { _schedule(r, 0); return }
     if (res?.aborted) return
     const ms = _nextDelay(r, res)
-    if (Number.isFinite(ms)) _schedule(r, ms)   // a windowed (replay) key is read once
+    // ⛔ (2026-12-30) AN ASK PLANNED WHILE THIS ANSWER WAS ON ITS WAY STANDS. A chart asks a second time ~1 s after the first because
+    // its stream opened (`kick`); since the stream opens within ~0.1 s of the press (#6811) that is often before the first answer,
+    // which planned the next poll over it: a candle read before its last minute was stored then stayed short for 30 s.
+    const planned = r.timer != null && !res?.error && !res?.noData ? Math.max(0, r.dueAt - steady()) : Infinity
+    if (Number.isFinite(ms)) _schedule(r, Math.min(ms, planned))   // a windowed (replay) key is read once
   }
 
   // ── (2026-12-28) A COIN IS READ THE MOMENT ITS PRICE CHANGES (lib/coinPush). Only a key a shown chart reads at the live
@@ -2827,7 +2901,14 @@ export function createNetwork({
         const coin = parseKey(key).window ? null : pairCandidate(parseKey(key).sym)
         if (coin) r.offPush = push.on(coin, () => _pushed(r))
         _onHold(key)
-        _schedule(r, 0)
+        // ⚡ (2026-12-28, `_windowJustRead`) the date box read this very window a moment ago: that answer is this chart's
+        const read = parseKey(key).window ? _windowJustRead(r, session, drawn) : null
+        if (read) {
+          r.answeredAt = read.at
+          if (!r.answeredIn) r.answeredIn = new Set()
+          r.answeredIn.add(session)
+          Promise.resolve().then(() => { if (r.refs > 0) _noteAnswered(r) })   // (its watchers subscribe in this same task)
+        } else _schedule(r, 0)
         // the lake's first window, fetched IN PARALLEL with this first request (historyFeed `prime`); a hidden-only key owes it
         // ⭐ (2026-12-04) ...ONLY FOR A KEY WITH NO ROWS, whose first paint may come from the lake (index._start asks that
         // load `awaited` beside this). A shown key that already paints rows downloads the lake's whole depth for
@@ -3091,8 +3172,14 @@ export function createNetwork({
           try { await turn(); await preIngestLocal(got.bars, cur, turn, null, 'lake') } catch { /* built in the dispatch instead */ }
           return got
         })
-        .then((got) => (typedLoad && !own ? quiet().then(() => got)
-          : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
+        // ⭐⭐ (2026-12-30, the regular-hours view, 24 liquid tickers typed: rows and pieces landed 200 - 450 ms before Enter and the
+        // picture came 110 - 350 ms after it) A FIRST FRAME'S PIECES OF A NAME NO CHART HOLDS JOIN AS SOON AS THEIR ROWS ARE
+        // BUILT (above, in tasks of their own). A regular-hours view is short without them (468 of a 5m answer's 1,152 rows),
+        // so the name was told, and its hidden charts drawn, only once this join landed: a typist never pauses 220 ms before
+        // Enter. No chart redraws for it, and the merge is 1 ms (5m, 12,000 rows; 3 at most), not the whole depth's 21 - 29.
+        .then((got) => (bounded && !(keys.get(key)?.refs > 0) ? got
+          : typedLoad && !own ? quiet().then(() => got)
+            : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
         .then((got) => { if (aborted()) throw new Error('aborted'); return got })
         .then((got) => {
           complete = got?.complete === true
@@ -3116,7 +3203,11 @@ export function createNetwork({
           // oldest bar: a hole) proves nothing about the whole history
           if (!after || after.bars.length <= before) return false
           joined = true
-          return after.restSeen ? 'join' : 'seed'
+          if (after.restSeen) return 'join'
+          lakeSeededAt.delete(key)
+          lakeSeededAt.set(key, after.bars.length)
+          if (lakeSeededAt.size > LAKE_SETTLED_MAX) lakeSeededAt.delete(lakeSeededAt.keys().next().value)
+          return 'seed'
         })
         .catch(() => { failed = true; return false })
         .finally(() => {
@@ -3137,8 +3228,11 @@ export function createNetwork({
           }
           lakeFailed.delete(key)
           // (`bars`) a first frame's pieces are not the depth: still due, unless the lake holds nothing older than them
-          if (bounded && !complete) return
+          // ⛔ (2026-12-30) ...which only a load beside the server's ANSWER can say. One that ended before it settled the depth
+          // and proved nothing (`lakeComplete`, below: `restSeen`), and a settled key is not loaded again (above): a young
+          // name's whole series stayed unproven, and Enter read it all once more (0.2 - 0.5 s)
           const cur = registry.peek(key)
+          if (bounded && !(complete && cur?.restSeen)) return
           const held = cur?.bars.length
           if (held == null) return          // nothing to join into: still due when the key is built
           // Before a server answer a settle never LOWERS the depth an earlier load reached (review of
@@ -3184,6 +3278,13 @@ export function createNetwork({
     },
     /** The lake load of `key` in flight (lakeSeed's shared promise), or null. Starts nothing. */
     lakeLoading(key) { return lakeSeeds.get(key) || null },
+    /** (2026-12-30, review of #6845) Does `key` hold rows the lake's joined before any answer, and no answer since, WHICHEVER load
+     *  joined them? A typed name's first frame joins while it is typed (`lakeSeed`): Enter's own load then adds nothing and
+     *  resolves false, where it used to say 'seed'. An entry rebuilt with fewer rows does not. */
+    lakeSeeded(key) {
+      const s = registry.peek(key)
+      return !!s && !s.restSeen && s.bars.length >= (lakeSeededAt.get(key) ?? Infinity)
+    },
     /** Is the lake's whole depth still DUE for `key`: the lake carries it, it holds less than that
      *  depth, and its lake load has not finished on this page (in flight, or never asked)? The
      *  handoff's fast path then waits for the join instead of painting a shallow copy (prefetch). */
@@ -3549,6 +3650,9 @@ export function createNetwork({
       out.finally(() => { signal?.removeEventListener?.('abort', onAbort); leave(); _raisedLate(r); _gc(r) })
       return out
     },
+    /** (2026-12-30) A 429 met by a read made for a guess (prefetch `_guessAsk`) is not the name's: its round is given back, so the
+     *  read a member waits for has every one of them. */
+    forgetRound(key) { limitRounds.delete(key) },
     /** Prepend one older window. Serialized behind the key's tail request. */
     // `session` ('rth' | 'eth'): the session the asking chart shows (`_pageSession`: 'eth' asks the extended window)
     scrollBack(key, { bars = HISTORY_WINDOW_BARS, priority = 'urgent', session = null } = {}) {
@@ -3562,6 +3666,21 @@ export function createNetwork({
       const out = r.inflight || r.back ? new Promise((resolve) => { r.queue.push({ run, resolve }) }) : run()
       out.finally(() => { if (waits) r.scrollers--; _gc(r) })
       return out
+    },
+    /**
+     * ⚡ (2026-12-28) A MEMBER WAITS ON `key`'s OLDER ROWS (a range button pressed, or the pointer resting on it): the window
+     * already on its way for the resting chart ('grid': historyLake's own turn, joined in idle time, up to
+     * DEEPEN_IDLE_TIMEOUT_MS after its bytes came) is read at a waiting chart's rank and joins as it arrives; one whose bytes
+     * wait for idle joins now. Nothing is asked. Returns the release (once), after which windows join in idle time again.
+     */
+    raiseOlder(key) {
+      const r = keys.get(key)
+      if (!r) return () => {}
+      r.scrollers = (r.scrollers || 0) + 1
+      _lakeRaise()
+      _flushIdle(r)
+      let held = true
+      return () => { if (held) { held = false; r.scrollers = Math.max(0, (r.scrollers || 0) - 1) } }
     },
     /**
      * ⭐ THE DELAYED SIGNAL. True while `key`'s fast catch-up budget (intradayTailPoll

@@ -6,13 +6,18 @@ import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
 import { money, moneySigned, rMultiple } from '../../../../../../lib/journal-2-0/format'
 import usePrivacyOn from '../../../../../../components/a11y/usePrivacyOn'
 import { drillBuilt, failureText } from '../../../../lib/builtWidgets'
-import { tradeHref, periodText } from './builtModel'
+import { countNoun, dayLabel, tradeHref } from './builtModel'
+import { drillLines, onlySymbol, optionHref } from './drillLine'
+import DrillLines, { ToChart } from './DrillLines'
+import InAppLink from '../../../../../../components/InAppLink'
+import LoadFailed from '../../../LoadFailed'
 import { floatPosition } from './drillFloat'
 import UIcon from '../../../../../../components/ui/UIcon'
 import { noteHref, openNoteInPlace } from '../../../../lib/noteHref'
 import styles from './builtViews.module.css'
-import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
+import { snapshotStyles as s } from '../SnapshotFrame'
 import { hideIfPrivate } from '../../../../../../lib/privacyMode'
+import { watchSize } from '../../../../lib/watchers'
 
 /**
  * Built widgets (wave 8, Task 8.14): the rows behind one number, bar, point, cell or row of a placed widget.
@@ -36,14 +41,15 @@ import { hideIfPrivate } from '../../../../../../lib/privacyMode'
  * restore (to whatever held focus when it opened, the editor perhaps) can never win.
  */
 export const DRILL_MORE = (n) => `and ${n} more`
-/** Wave 10 (Task 10.17): a drilled options strategy opens in the existing options drawer (ruling R-30: the Journal's
- *  trades tab opens the strategy its `openTrade` parameter names, `TradeJournalTab`), the door a note's linked
- *  strategy already uses (`NoteEditorPage`). */
-export const optionHref = (id) => `/journal?j2tab=journal&openTrade=${encodeURIComponent(String(id))}`
+/** A drilled options strategy's door (drillLine.js), and a note's. */
+export { optionHref }
 /** A drilled note opens in the note editor's own navigation (`lib/noteHref.js`, the one owner of the note link). */
 export const drillNoteHref = noteHref
-const NOT_TRADES = new Set(['options_strategies', 'notes', 'trading_days', 'routine_history', 'tracker_history', 'open_positions'])
 const TITLE = (what) => (what ? `Behind ${what}` : 'The rows behind this')
+/** What a source's rows are counted in. On a board the panel is headed by what was pressed and how many are behind it
+ *  ("Breakout  12 trades"); that they are what is behind it, it is read out as. */
+const COUNTED = { closed_trades: 'trades', trading_days: 'days', open_positions: 'positions', options_strategies: 'strategies', notes: 'notes' }
+const unitOf = (sourceKey) => (Object.hasOwn(COUNTED, sourceKey ?? '') ? COUNTED[sourceKey] : 'entries')
 const PANEL_W = 360
 
 function rowText(sourceKey, r) {
@@ -98,55 +104,32 @@ const symbolOf = (sourceKey, r) => (
   (sourceKey === 'open_positions' || !['options_strategies', 'notes', 'trading_days', 'routine_history', 'tracker_history'].includes(sourceKey))
   && typeof r.symbol === 'string' && TICKER.test(r.symbol) ? r.symbol : null)
 
-const plainClick = (e) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
-
-// A closed trade on a board: symbol and side, the day as every board writes it, the result in its colour, the R. The
-// setup is said only when the rows differ in it (behind "Breakout" every row would repeat it).
-function TradeLine({ r, link, onOpen, chart, showSetup }) {
-  const name = <><b>{r.symbol}</b>{r.side && <span className={styles.drillPart}>{r.side}</span>}</>
-  const why = r.flagged === true ? 'Flagged' : (showSetup && r.setup) || ''
-  return (
-    <li className={styles.drillTrade} data-why={why ? '' : undefined}>
-      {link ? <a className={styles.drillName} href={link.href} onClick={onOpen}>{name}</a> : <span className={styles.drillName}>{name}</span>}
-      <span className={styles.drillPart}>{periodText(r.day)}</span>
-      <span className={styles.drillWhy}>{why}</span>
-      <span className={`${styles.drillNet} ${hideIfPrivate('x') === 'x' && typeof r.net === 'number' ? toneOf(r.net) : ''}`}>{typeof r.net === 'number' ? hideIfPrivate(moneySigned(r.net)) : 'no data'}</span>
-      <span className={styles.drillR}>{typeof r.r === 'number' ? rMultiple(r.r) : ''}</span>
-      {chart || <span />}
-    </li>
-  )
+/** What a second try can mend; anything else is only said ("Try a shorter range"). */
+const PASSING = new Set(['failed', 'busy', 'rate', 'offline'])
+/** Why there are no rows, and a way to ask again where that can help. */
+function NotRead({ state, unit, onRetry }) {
+  if (!PASSING.has(state.code)) return <p className={s.message} role="status">{state.text}</p>
+  return <LoadFailed what={`these ${countNoun(unit, 2)}`} error={state} onRetry={onRetry} sentence={state.text} compact />
 }
 
-function DrillBody({ params, state, onLink, board = false }) {
+function DrillBody({ params, state, unit, onLink, onRetry }) {
   usePrivacyOn()      // its rows are written as text (hideIfPrivate), so they are written again when the mode changes
   const sourceKey = params?.sourceKey
-  // The app router's history, when the widget is drawn inside it (null outside any router): a note or a strategy
-  // opens through it on a plain click, as the note editor's own links do; a modified click is the browser's.
-  const routerNav = useContext(UNSAFE_NavigationContext)?.navigator || null
+  // Every row opens inside the app (InAppLink); a note drawn outside a router opens in place.
+  const inApp = !!useContext(UNSAFE_NavigationContext)?.navigator
   if (state.status === 'loading') return <p className={styles.caption} role="status">Loading the rows…</p>
-  if (state.status === 'error') return <p className={s.message} role="status">{state.text}</p>
+  if (state.status === 'error') return <NotRead state={state} unit={unit} onRetry={onRetry} />
   const d = state.data
   const rows = Array.isArray(d.rows) ? d.rows.filter((r) => r && typeof r === 'object') : []
-  const follow = (e, link) => {
-    if (sourceKey === 'notes' || sourceKey === 'options_strategies') {
-      if (routerNav && plainClick(e)) {
-        e.preventDefault()
-        routerNav.push(link.href)
-      } else if (link.note) openNoteInPlace(e, link.note)
-    }
-    onLink()
-  }
+  const follow = (e, link) => { if (!inApp && link.note) openNoteInPlace(e, link.note); onLink() }
   // Every row one symbol (a table row split by symbol, drilled): one link at the top says where it goes; rows of
   // several symbols each carry their own.
   const syms = [...new Set(rows.map(r => symbolOf(sourceKey, r)).filter(Boolean))]
   const onlySym = syms.length === 1 && rows.every(r => symbolOf(sourceKey, r) === syms[0]) ? syms[0] : null
-  const toChart = sym => (e) => { if (routerNav && plainClick(e)) { e.preventDefault(); routerNav.push(chartHref(sym)) } onLink() }
-  const lines = board && !NOT_TRADES.has(sourceKey)
-  const showSetup = lines && new Set(rows.map(r => r.setup || '')).size > 1
   return (
     <div className={styles.drillBody}>
       {onlySym && (
-        <a className={`${s.link} ${styles.drillChartTop}`} href={chartHref(onlySym)} onClick={toChart(onlySym)} data-testid="drill-chart-link">{`Open ${onlySym} on Charts`}</a>
+        <InAppLink className={`${s.link} ${styles.drillChartTop}`} href={chartHref(onlySym)} onClick={onLink} data-testid="drill-chart-link">{`Open ${onlySym} on Charts`}</InAppLink>
       )}
       {typeof d.notice === 'string' && d.notice && <p className={styles.caption}>{d.notice}</p>}
       {typeof d.note === 'string' && d.note && <p className={styles.caption} data-testid="built-drill-note">{d.note}</p>}
@@ -158,18 +141,14 @@ function DrillBody({ params, state, onLink, board = false }) {
             const parts = rowText(sourceKey, r).filter((x) => typeof x === 'string' && x)
             const head = parts[0] || 'A row'
             const link = rowLink(sourceKey, r)
-            if (lines) {
-              return <TradeLine key={`d${i}`} r={r} link={link} onOpen={e => follow(e, link)} showSetup={showSetup}
-                chart={!onlySym && symbolOf(sourceKey, r) ? <a className={styles.drillIcon} href={chartHref(r.symbol)} aria-label={`Open ${r.symbol} on Charts`} title="Open on Charts" onClick={toChart(r.symbol)}><UIcon name="equity" size={16} gold={false} /></a> : null} />
-            }
             return (
               <li key={`d${i}`} className={styles.drillRowItem}>
                 {link ? (
-                  <a className={s.link} href={link.href} onClick={(e) => follow(e, link)}>{head}</a>
+                  <InAppLink className={s.link} href={link.href} onClick={(e) => follow(e, link)}>{head}</InAppLink>
                 ) : <span className={styles.drillHead}>{head}</span>}
                 {parts.slice(1).map((t, k) => <span key={`p${k}`} className={styles.drillPart}>{t}</span>)}
                 {!onlySym && symbolOf(sourceKey, r) && (
-                  <a className={`${s.link} ${styles.drillChart}`} href={chartHref(r.symbol)} aria-label={`Open ${r.symbol} on Charts`} onClick={toChart(r.symbol)}>Chart</a>
+                  <InAppLink className={`${s.link} ${styles.drillChart}`} href={chartHref(r.symbol)} aria-label={`Open ${r.symbol} on Charts`} onClick={onLink}>Chart</InAppLink>
                 )}
                 {r.flagged === true && <span className={styles.flagged}>Flagged</span>}
               </li>
@@ -180,6 +159,13 @@ function DrillBody({ params, state, onLink, board = false }) {
       {Number(d.more) > 0 && <p className={styles.caption}>{DRILL_MORE(Number(d.more))}</p>}
     </div>
   )
+}
+
+/** The same on a Journal board: the lines, or why there are none. */
+function BoardBody({ state, unit, lines, onLink, onRetry }) {
+  if (state.status === 'loading') return <p className={styles.caption} role="status">Loading</p>
+  if (state.status === 'error') return <NotRead state={state} unit={unit} onRetry={onRetry} />
+  return <DrillLines lines={lines} more={Number(state.data.more) || 0} notes={[state.data.notice, state.data.note].filter((x) => typeof x === 'string' && x)} onGone={onLink} />
 }
 
 /** Below this much room under the mark the panel opens ABOVE it (if there is this much room there); and the most
@@ -216,7 +202,8 @@ export function anchorPosition(box, mark, panelW, frame = null) {
   return { left, top, width: Math.round(pw), maxHeight: Math.max(0, Math.min(PANEL_MAX_H, Math.max(below, floor))) }
 }
 
-export default function DrillPanel({ params, cell, what, opener, onClose, detached = false, container = null, board = false }) {
+export default function DrillPanel({ params, cell, what: pressed, opener, onClose, detached = false, container = null, board = false }) {
+  const what = dayLabel(pressed, params?.asOf)          // a day or a month in words
   const isTouch = useIsTouch()
   const [state, setState] = useState({ status: 'loading' })
   const [pos, setPos] = useState(null)
@@ -227,16 +214,20 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
   const sheet = isTouch || detached
   // The board's page, to float in; null in a note (and wherever a board view is drawn outside a board).
   const [page] = useState(() => (board && !sheet ? container?.current?.closest?.('[data-jboard]') || null : null))
-  // Asked once per opening: the panel is keyed on the cell, so another cell is another panel.
+  const doc = page?.ownerDocument || document, win = doc.defaultView || window      // a widget can stand in a window of its own
+  // Asked once per opening (the panel is keyed on the cell, so another cell is another panel), and again by Try again.
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     let live = true
+    const failed = (code, message) => setState({ status: 'error', code, text: failureText(code, message, { failed: '', offline: '' }) })
     drillBuilt(params, cell).then((got) => {
       if (!live) return
-      setState(got?.ok ? { status: 'ok', data: got.data } : { status: 'error', text: failureText(got?.code, got?.message) })
-    }, () => { if (live) setState({ status: 'error', text: failureText('failed') }) })
+      if (got?.ok) setState({ status: 'ok', data: got.data })
+      else failed(got?.code || 'failed', got?.message)
+    }, () => { if (live) failed('failed') })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [tries])
 
   // Anchor beside the mark, inside the widget, before the first paint, and again whenever the widget or the
   // window resizes; then bring it into view. Its height is capped to the widget's visible area (the snapshot
@@ -248,14 +239,14 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
     if (page) {
       const float = () => {
         const mark = opener?.isConnected && opener.getBoundingClientRect ? opener.getBoundingClientRect() : box.getBoundingClientRect()
-        const next = floatPosition(mark, window.innerWidth, window.innerHeight)
+        const next = floatPosition(mark, win.innerWidth, win.innerHeight)
         setPos((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
       }
       float()
       const moved = (e) => { if (!panelRef.current?.contains(e.target)) float() }       // its own list scrolling moves nothing
-      window.addEventListener('resize', float)
-      window.addEventListener('scroll', moved, { capture: true, passive: true })
-      return () => { window.removeEventListener('resize', float); window.removeEventListener('scroll', moved, { capture: true }) }
+      win.addEventListener('resize', float)
+      win.addEventListener('scroll', moved, { capture: true, passive: true })
+      return () => { win.removeEventListener('resize', float); win.removeEventListener('scroll', moved, { capture: true }) }
     }
     const place = () => {
       const b = box.getBoundingClientRect()
@@ -268,10 +259,9 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
     }
     place()
     window.addEventListener('resize', place)
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
-    ro?.observe(box)
-    return () => { window.removeEventListener('resize', place); ro?.disconnect() }
-  }, [sheet, container, opener, page])
+    const stop = watchSize(box, place)
+    return () => { window.removeEventListener('resize', place); stop() }
+  }, [sheet, container, opener, page, win])
   useEffect(() => {
     if (sheet) return undefined
     closeRef.current?.focus({ preventScroll: Boolean(page) })
@@ -287,16 +277,25 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
       if (surface && container?.current?.contains(surface)) return
       closeCb.current?.(false)
     }
-    document.addEventListener('mousedown', away)
-    return () => document.removeEventListener('mousedown', away)
-  }, [sheet, opener, container, page])
+    doc.addEventListener('mousedown', away)
+    return () => doc.removeEventListener('mousedown', away)
+  }, [sheet, opener, container, page, doc])
 
-  const title = TITLE(what)
-  const body = <DrillBody params={params} state={state} board={board} onLink={() => closeCb.current?.(false)} />
+  const n = state.status === 'ok' && Array.isArray(state.data?.rows) ? state.data.rows.length + (Number(state.data.more) || 0) : 0
+  const unit = unitOf(params?.sourceKey)
+  const name = board && what ? `${what}: the ${countNoun(unit, 2)} behind it` : TITLE(what)
+  const gone = () => closeCb.current?.(false)
+  const lines = board && state.status === 'ok' ? drillLines(params?.sourceKey, state.data.rows, params?.asOf) : []
+  const sym = onlySymbol(lines)
+  const title = board && what ? <>{what}{n > 0 && <span className={styles.drillCount}>{`${n} ${countNoun(unit, n)}`}</span>}{sym && <ToChart sym={sym} onGone={gone} />}</> : name
+  const again = () => { setState({ status: 'loading' }); setTries((k) => k + 1) }
+  const body = board
+    ? <BoardBody state={state} unit={unit} lines={lines} onLink={gone} onRetry={again} />
+    : <DrillBody params={params} state={state} unit={unit} onLink={gone} onRetry={again} />
   if (sheet) {
     return (
       <Sheet open onClose={() => closeCb.current?.(true)} title={title} variant={isTouch ? 'bottom-sheet' : 'modal'}
-        labelledByTitle>
+        ariaLabel={title === name ? undefined : name} labelledByTitle>
         {body}
       </Sheet>
     )
@@ -307,7 +306,7 @@ export default function DrillPanel({ params, cell, what, opener, onClose, detach
       className={styles.drillPanel}
       data-float={page ? '' : undefined}
       role="dialog"
-      aria-label={title}
+      aria-label={name}
       data-testid="built-drill-panel"
       data-above={pos?.above ? '' : undefined}
       style={pos ? { left: pos.left, width: pos.width, maxHeight: pos.maxHeight,

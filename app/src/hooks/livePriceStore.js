@@ -385,6 +385,35 @@ export function registerTickers(list) {
   }
 }
 
+/**
+ * ⭐ (2026-12-30) THE QUOTE OF THE TICKER A MEMBER IS TYPING, BEFORE ENTER (data/barStore/prefetch `tailAhead`, its 'guess' lane).
+ * The chart header's day change asked for its ticker only once the switch had drawn, with every list of the page in one request
+ * and behind a poll already on its way: on production it came 249 ms after Enter at p75, 415 at p90 (rig 52598632953). This row is
+ * asked for alone and at once, so the header finds it here. It joins no list: the poll, its cadence and the pushed set are as
+ * they were, and the header's own registration polls at once as before. Nothing for a ticker the poll already carries.
+ * ⛔ A row that came meanwhile (the poll's, a push's) is newer than this answer and is kept.
+ */
+export const QUOTE_AHEAD_MS = 5000 // one ticker is asked again this long after at the earliest
+let _aheadSym = null
+let _aheadAt = -Infinity
+export function quoteAhead(sym) {
+  const legs = expandRatioTickers([sym]).filter((t) => t && !_refcounts.has(t))
+  const id = legs.join(',')
+  if (!id || !_refcounts.size || (id === _aheadSym && monoNow() - _aheadAt < QUOTE_AHEAD_MS)) return
+  _aheadSym = id
+  _aheadAt = monoNow()
+  const held = legs.map((t) => _prices[t])
+  fetch(`/api/live-prices?tickers=${id}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((body) => {
+      if (!body || typeof body !== 'object' || !_refcounts.size) return
+      const next = {}
+      legs.forEach((t, i) => { if (_prices[t] === held[i]) next[t] = body[t] })
+      _applyRows(next)
+    })
+    .catch(() => { /* the header's own poll asks */ })
+}
+
 // ── pushed list prices (lib/quotePush.js) ──────────────────────────────────
 // A batch arrives on an animation frame (quotePush batches per frame): each row that already has its REST
 // entry (prev close, session) takes the pushed price, and one emit repaints every changed row.
@@ -471,6 +500,8 @@ export function __resetForTest() {
   _stopTimer()
   _inflight = false
   _pollAgain = false
+  _aheadSym = null
+  _aheadAt = -Infinity
   _coinAsking = false
   _coinLandedAt = -1
   _pollFailed = false

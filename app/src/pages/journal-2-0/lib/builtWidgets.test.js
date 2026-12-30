@@ -60,6 +60,10 @@ describe('failureText', () => {
     // R60: a code that names an Object.prototype member reads only the table's own entries.
     expect(failureText('__proto__')).toBe(FAILED_SENTENCE)
     expect(failureText('toString')).toBe(FAILED_SENTENCE)
+    // a place with no saved snapshot says its own words, for these two alone
+    const own = { failed: 'It could not be put back.', offline: '' }
+    expect(['failed', 'invalid', undefined, 'offline', 'busy', 'superseded'].map((code) => failureText(code, '', own)))
+      .toEqual([own.failed, own.failed, own.failed, '', FAILURE_COPY.busy, ''])
     // superseded is not in the visible copy set
     expect(Object.keys(FAILURE_COPY)).not.toContain('superseded')
   })

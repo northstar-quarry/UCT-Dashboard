@@ -87,7 +87,7 @@ describe('R-50: "Save as a new widget" from the restore question', () => {
 
 describe('R-50: Duplicate', () => {
   async function duplicate() {
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Net P&L by setup' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Net P&L by setup' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }))
   }
   const posts = () => net.calls.filter((c) => c.method === 'POST' && c.path === '')
@@ -104,7 +104,7 @@ describe('R-50: Duplicate', () => {
     await screen.findByRole('heading', { name: /widgets?$/ })
     await duplicate()
     await waitFor(() => expect(posts()).toHaveLength(1))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Net P&L by setup' })).not.toHaveAttribute('aria-busy', 'true'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Options for Net P&L by setup' })).not.toHaveAttribute('aria-busy', 'true'))
     await duplicate()
     await waitFor(() => expect(posts()).toHaveLength(2))
     expect(keyOf(posts()[0])).toMatch(UUID4)
@@ -119,7 +119,7 @@ describe('R-50: Duplicate', () => {
     await screen.findByRole('heading', { name: /widgets?$/ })
     await duplicate()
     await waitFor(() => expect(posts()).toHaveLength(1))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Net P&L by setup' })).not.toHaveAttribute('aria-busy', 'true'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Options for Net P&L by setup' })).not.toHaveAttribute('aria-busy', 'true'))
     await duplicate()
     await waitFor(() => expect(posts()).toHaveLength(2))
     expect(keyOf(posts()[1])).toMatch(UUID4)

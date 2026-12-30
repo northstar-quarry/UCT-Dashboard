@@ -35,8 +35,8 @@ const NOTICE_STYLE = Object.freeze({
   position: 'fixed', left: '50%', bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))',
   transform: 'translateX(-50%)', zIndex: 1200, maxWidth: 'min(92vw, 520px)', margin: 0,
   padding: '10px 14px', borderRadius: 8, fontSize: 13, lineHeight: 1.45,
-  background: 'var(--bg-elevated, #1c1f26)', color: 'var(--text-primary, #f1f3f5)',
-  border: '1px solid var(--border, rgba(255,255,255,0.14))', boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
+  background: 'var(--bg-elevated)', color: 'var(--text-primary)',
+  border: '1px solid var(--border)', boxShadow: 'var(--set-shadow)',
 })
 
 /** This gate's own boundary: a failed chunk (or a throw while it renders) renders

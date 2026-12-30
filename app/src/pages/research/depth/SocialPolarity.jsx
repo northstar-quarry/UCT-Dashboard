@@ -4,6 +4,7 @@ import { depthFetcher } from './depthFetch'
 import styles from './Depth.module.css'
 import Select from '../../../components/ui/Select'
 import { memberSentence } from '../../../lib/presentation/memberCopy'
+import { showXPosts } from '../../../lib/xPosts'
 
 // FT-080 polarity — owner ruling 2026-10-11 ("store text but allow sorting, one week, one month
 // etc."). A bull/bear split of the posts the room-attention series counts (#main-chat, plus the
@@ -39,7 +40,10 @@ export default function SocialPolarity({ sym, polarity }) {
   const [label, setLabel] = useState('all')
   const s = (sym || '').toUpperCase().trim()
   const route = polarity?.route || (s ? `/api/research/mention-series/${encodeURIComponent(s)}/polarity` : null)
-  const url = route ? `${route}?window=${win}&sort=${sort}&label=${label}&limit=50` : null
+  // Inside the phone apps the split and the list are #main-chat only: the route's own `source=room` leaves the X
+  // posts out of the totals, the days and the rows, so none is sent at all (lib/xPosts.js).
+  const roomOnly = showXPosts() ? '' : '&source=room'
+  const url = route ? `${route}?window=${win}&sort=${sort}&label=${label}&limit=50${roomOnly}` : null
   const { data, error, mutate } = useSWR(url, depthFetcher, { revalidateOnFocus: false, keepPreviousData: true })
   // keepPreviousData holds the last window on screen while the new one loads, so say so.
   const stale = Boolean(data && data.state === 'ok' && data.window_key && data.window_key !== win)

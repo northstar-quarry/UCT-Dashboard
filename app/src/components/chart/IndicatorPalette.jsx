@@ -131,6 +131,8 @@ export default function IndicatorPalette({
     else if (e.key === 'Home' && (e.ctrlKey || !query)) { e.preventDefault(); setActive(0) }
     else if (e.key === 'End' && (e.ctrlKey || !query)) { e.preventDefault(); setActive(Math.max(0, flat.length - 1)) }
     else if (e.key === 'Enter') { e.preventDefault(); take(activeRow) }
+    // Its list is always open, and a window leaves Escape to an open list (Sheet.jsx): so the window is closed from here.
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose?.() }
     else if (e.key === 'Delete' && activeRow && activeRow.kind === 'instance') { e.preventDefault(); remove(activeRow) }
     else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && (e.ctrlKey || !query)) { e.preventDefault(); moveTab(e.key === 'ArrowRight' ? 1 : -1) }
   }

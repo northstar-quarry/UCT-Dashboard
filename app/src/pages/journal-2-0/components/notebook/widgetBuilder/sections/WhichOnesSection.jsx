@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import UIcon from '../../../../../../components/ui/UIcon'
-import Section, { PickerHead } from './Section'
+import ChoiceMenu from '../../../../../../components/chart/ChoiceMenu'
+import Section, { AddBtn, OpenBtn, PickerHead, PickRow, PickerSearch, RemoveBtn, SEARCH_FROM, matches } from './Section'
 import {
   filterSentence, filterProblem, opLabel, valueArity, valueLabel, rangeText, rangeIsUnbounded, reasonOf,
   isRightNow, sourceOf, VOCAB_FIELDS, refKindOf, refName, refusedRangesOf, REF_KINDS, ID_NAMED_FIELDS,
@@ -8,64 +8,59 @@ import {
 } from '../builderCatalog'
 import { loadVocabulary } from '../../../../lib/builtWidgets'
 import { loadPropertyDefs } from '../propertyDefs'
+import p from '../../library/parts.module.css'
 import styles from '../WidgetBuilderSheet.module.css'
 
+/** "last 90 days" as the setting shows it: "Last 90 days". */
+const asTitle = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s)
+
 /**
- * "Which ones": the date range chip first, then the filter chips (spec 5.2). Each chip is a button NAMED BY ITS
+ * "Which ones": the date range first, then the filters as rows (spec 5.2). Each row is a button NAMED BY ITS
  * SENTENCE ("Setup is Flag or VCP") that opens it for editing, beside its own "Remove filter: <sentence>" button
  * (spec 5.11). Open positions have no range: they are what is open right now (ruling R-17). A filter may be on one of
  * the member's own row fields (wave 10, Task 10.16: `formula:<id>`): the sheet hands this section a catalog whose
- * fields include them (`formulaFields.withFormulaFields`), so its chip, its editor and "+ Filter" treat it as a field.
+ * fields include them (`formulaFields.withFormulaFields`), so its row, its editor and "Add a filter" treat it as a field.
  */
 export default function WhichOnesSection({ cat, plan, accounts, toolNames, onOpenRange, onAddFilter, onEditFilter, onRemoveFilter }) {
   const src = sourceOf(cat, plan)
   const full = plan.filters.length >= cat.maxFilters
-  const fullId = useId()
+  const id = useId()
+  const range = asTitle(rangeText(cat, plan.range))
   return (
-    <Section id="which" title="Which ones">
-      <div className={styles.chipRow}>
-        {isRightNow(cat, plan) ? (
-          <p className={styles.staticChip}>Right now</p>
-        ) : (
-          <button type="button" className={styles.chip} onClick={(e) => onOpenRange(e.currentTarget)}
-            aria-label={`Date range: ${rangeText(cat, plan.range)}. Change`}>
-            <UIcon name="calendar" size={14} gold={false} aria-hidden="true" />
-            <span>{rangeText(cat, plan.range)}</span>
-          </button>
+    <Section id="which" title="Which ones" end={(
+      <AddBtn disabled={full} aria-describedby={full ? id : undefined} onClick={(e) => onAddFilter(e.currentTarget)}>
+        Add a filter
+      </AddBtn>
+    )}>
+      <div className={p.setting}>
+        <span className={p.settingName}>Date range</span>
+        {isRightNow(cat, plan) ? <span className={p.note}>Right now</span> : (
+          <OpenBtn aria-label={`Date range: ${range}. Change`} onClick={(e) => onOpenRange(e.currentTarget)}>{range}</OpenBtn>
         )}
       </div>
       {plan.filters.length > 0 && (
-        <ul className={styles.filterList}>
+        <ul className={p.list}>
           {plan.filters.map((f, i) => {
-            const field = src?.fields.get(f.field)
-            const sentence = filterSentence(field, f, { accounts, toolNames })
-            const badgeId = `${fullId}-b${i}`
+            const sentence = filterSentence(src?.fields.get(f.field), f, { accounts, toolNames })
+            const badgeId = `${id}-b${i}`
             return (
               // Index keys: two filters can read the same; a filter's place in the plan is its identity here.
               // eslint-disable-next-line react/no-array-index-key
-              <li key={i} className={styles.filterItem}>
+              <li key={i} className={p.row}>
                 {/* Named by its sentence alone (spec 5.11); the badge is its description. */}
-                <button type="button" className={styles.chip} aria-label={sentence}
+                <button type="button" className={p.rowMain} aria-label={sentence}
                   aria-describedby={f.overridable ? badgeId : undefined}
                   onClick={(e) => onEditFilter(i, e.currentTarget)}>
-                  <span>{sentence}</span>
-                  {f.overridable && <span className={styles.chipBadge} id={badgeId}>Changeable in the note</span>}
+                  <span className={styles.sentence}>{sentence}</span>
+                  {f.overridable && <span className={p.rowEnd} id={badgeId}>Changeable in the note</span>}
                 </button>
-                <button type="button" className={styles.chipRemove} aria-label={`Remove filter: ${sentence}`}
-                  onClick={() => onRemoveFilter(i)}>
-                  <UIcon name="x" size={14} gold={false} aria-hidden="true" />
-                </button>
+                <RemoveBtn aria-label={`Remove filter: ${sentence}`} onClick={() => onRemoveFilter(i)} />
               </li>
             )
           })}
         </ul>
       )}
-      <button type="button" className={styles.addBtn} disabled={full} aria-describedby={full ? fullId : undefined}
-        onClick={(e) => onAddFilter(e.currentTarget)}>
-        <UIcon name="plus" size={14} gold={false} aria-hidden="true" />
-        <span>Filter</span>
-      </button>
-      {full && <p className={styles.reason} id={fullId}>{reasonOf(cat, 'too_many_filters')}</p>}
+      {full && <p className={p.note} id={id}>{reasonOf(cat, 'too_many_filters')}</p>}
     </Section>
   )
 }
@@ -84,70 +79,69 @@ export function RangePicker({ cat, plan, onPick, onBack }) {
   const refusedTokens = refusedRangesOf(cat, plan.source)
   const tool = refusedTokens.length > 0
   const previous = plan.view?.type === 'compare' && (plan.compare?.mode || 'previous') === 'previous'
-  const noEarlier = reasonOf(cat, 'no_earlier')
   const badSpan = from && to && from > to
   return (
-    <div>
+    <div className={styles.page}>
       <PickerHead title="Date range" onBack={onBack} />
-      <ul className={styles.pickerList} aria-label="Date ranges">
+      {previous && <p className={p.note} id={reasonId}>{reasonOf(cat, 'no_earlier')}</p>}
+      {tool && <p className={p.note} id={toolReasonId}>{reasonOf(cat, 'unknown_range')}</p>}
+      <ul className={p.list} aria-label="Date ranges">
         {cat.ranges.map((r) => {
-          const on = plan.range?.token === r.token
-          const disabled = previous && rangeIsUnbounded(cat, { token: r.token })
-          // ⛔ aria-disabled, never `disabled`, for the tool sources' refusal: it keeps focus, so its reason reads.
+          const unbounded = previous && rangeIsUnbounded(cat, { token: r.token })
           const refused = refusedTokens.includes(r.token)
-          const why = [disabled ? reasonId : null, refused ? toolReasonId : null].filter(Boolean).join(' ')
+          const off = unbounded || refused
           return (
             <li key={r.token}>
-              <button type="button" className={`${styles.option} ${on ? styles.optionOn : ''}`} aria-pressed={on}
-                disabled={disabled} aria-disabled={refused || undefined} aria-describedby={why || undefined}
-                onClick={() => { if (!refused) onPick({ token: r.token }) }}>
-                <span className={styles.optionLabel}>{rangeText(cat, { token: r.token })}</span>
-              </button>
+              <PickRow on={plan.range?.token === r.token} off={off} label={asTitle(rangeText(cat, { token: r.token }))}
+                why={[unbounded ? reasonId : null, refused ? toolReasonId : null].filter(Boolean).join(' ') || undefined}
+                onClick={() => { if (!off) onPick({ token: r.token }) }} />
             </li>
           )
         })}
       </ul>
-      {previous && <p className={styles.reason} id={reasonId}>{noEarlier}</p>}
-      {tool && <p className={styles.reason} id={toolReasonId}>{reasonOf(cat, 'unknown_range')}</p>}
       <fieldset className={styles.fieldset}>
-        <legend className={styles.fieldLabel}>Fixed dates</legend>
+        <legend className={p.label}>Fixed dates</legend>
         <div className={styles.pair}>
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>From</span>
-            <input type="date" className={styles.input} value={from} onChange={(e) => setFrom(e.target.value)} />
+          <label className={p.field}>
+            From
+            <input type="date" className={p.input} value={from} onChange={(e) => setFrom(e.target.value)} />
           </label>
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>To</span>
-            <input type="date" className={styles.input} value={to} onChange={(e) => setTo(e.target.value)} />
+          <label className={p.field}>
+            To
+            <input type="date" className={p.input} value={to} onChange={(e) => setTo(e.target.value)} />
           </label>
         </div>
-        <button type="button" className={styles.btn} disabled={!from || !to || badSpan}
-          aria-describedby={badSpan ? fixedReasonId : undefined} onClick={() => onPick({ from, to })}>
-          Use these dates
-        </button>
-        {badSpan && <p className={styles.reason} id={fixedReasonId}>{reasonOf(cat, 'start_after_end')}</p>}
+        {badSpan && <p className={p.error} id={fixedReasonId}>{reasonOf(cat, 'start_after_end')}</p>}
+        <div className={p.actions}>
+          <button type="button" className={p.btn} disabled={!from || !to || badSpan}
+            aria-describedby={badSpan ? fixedReasonId : undefined} onClick={() => onPick({ from, to })}>
+            Use these dates
+          </button>
+        </div>
       </fieldset>
     </div>
   )
 }
 
-/** "+ Filter", step one: which field. */
+/** "Add a filter", step one: which field. */
 export function FieldPicker({ cat, plan, onPick, onBack }) {
+  const [query, setQuery] = useState('')
   // A split-only field (be `filter: false`, routine history's Item) is never offered here.
-  const fields = [...(sourceOf(cat, plan)?.fields.values() || [])].filter((f) => f.filter !== false)
+  const all = [...(sourceOf(cat, plan)?.fields.values() || [])].filter((f) => f.filter !== false)
+  const fields = all.filter((f) => matches(query, f.label))
   return (
-    <div>
+    <div className={styles.page}>
       <PickerHead title="Filter by" onBack={onBack} />
-      <ul className={styles.pickerList} aria-label="Fields">
+      {all.length > SEARCH_FROM && <PickerSearch label="Search fields" value={query} onChange={setQuery} />}
+      <ul className={p.list} aria-label="Fields">
         {fields.map((f) => (
           <li key={f.key}>
-            <button type="button" className={styles.option} onClick={() => onPick(f.key)}>
-              <span className={styles.optionLabel}>{f.label}</span>
-              {f.needsTimes && <span className={styles.optionMeta}>Only trades with entry and exit times</span>}
-            </button>
+            <PickRow label={f.label} hint={f.needsTimes ? 'Only trades with entry and exit times' : ''}
+              onClick={() => onPick(f.key)} />
           </li>
         ))}
       </ul>
+      {!fields.length && <p className={p.note}>Nothing by that name.</p>}
     </div>
   )
 }
@@ -267,26 +261,30 @@ export function PropertyFilterEditor(props) {
     lastProp.current = prop || lastProp.current
   }, [stepKey])
 
-  const retry = <button type="button" className={styles.btn} onClick={() => setTick((n) => n + 1)}>Try again</button>
-  const change = <button type="button" className={styles.btn} onClick={() => { lastProp.current = prop; setProp(null) }}>Change property</button>
+  const retry = <button type="button" className={p.btn} onClick={() => setTick((n) => n + 1)}>Try again</button>
+  const change = <button type="button" className={p.btn} onClick={() => { lastProp.current = prop; setProp(null) }}>Change property</button>
+  const failed = (text) => (
+    <div className={p.actions}>
+      <p className={p.error} role="alert">{text}</p>
+      {retry}
+    </div>
+  )
   let body
   if (step === 'pick' || step === 'pick-loading') {
     body = (
       <>
         <PickerHead title="Which property" onBack={onBack} />
-        {state === null && <p className={styles.sectionHint} role="status">Loading your properties…</p>}
-        {state?.failed && <div><p className={styles.reason} role="alert">{"Couldn't load your properties."}</p>{retry}</div>}
+        {state === null && <p className={p.note} role="status">Loading your properties…</p>}
+        {state?.failed && failed("Couldn't load your properties.")}
         {state && !state.failed && state.list.length === 0 && (
-          <p className={styles.sectionHint}>{"You don't have a note property to filter by yet."}</p>
+          <p className={p.note}>{"You don't have a note property to filter by yet."}</p>
         )}
         {state && state.list.length > 0 && (
-          <ul className={styles.pickerList} aria-label="Properties">
+          <ul className={p.list} aria-label="Properties">
             {state.list.map((x) => (
               <li key={x.id}>
-                <button type="button" className={styles.option} data-prop-id={x.id} onClick={() => setProp(x.id)}>
-                  <span className={styles.optionLabel}>{x.name}</span>
-                  <span className={styles.optionMeta}>{propertyTypeOf(field, x.type)?.label || ''}</span>
-                </button>
+                <PickRow data-prop-id={x.id} label={x.name} hint={propertyTypeOf(field, x.type)?.label || ''}
+                  onClick={() => setProp(x.id)} />
               </li>
             ))}
           </ul>
@@ -298,11 +296,11 @@ export function PropertyFilterEditor(props) {
     body = (
       <>
         <PickerHead title={title} onBack={onBack} />
-        {step === 'loading' && <p className={styles.sectionHint} role="status">Loading your properties…</p>}
-        {step === 'removed' && <p className={styles.reason}>This property was removed. Pick another one.</p>}
-        {step === 'failed' && <div><p className={styles.reason} role="alert">{"Couldn't load this property."}</p>{retry}</div>}
-        {step === 'unusable' && <p className={styles.reason}>{"This property can't be used to filter a widget."}</p>}
-        {change}
+        {step === 'loading' && <p className={p.note} role="status">Loading your properties…</p>}
+        {step === 'removed' && <p className={p.note}>This property was removed. Pick another one.</p>}
+        {step === 'failed' && failed("Couldn't load this property.")}
+        {step === 'unusable' && <p className={p.note}>{"This property can't be used to filter a widget."}</p>}
+        <div className={p.actions}>{change}</div>
       </>
     )
   } else {
@@ -314,7 +312,7 @@ export function PropertyFilterEditor(props) {
         prop={prop} onChangeProp={() => { lastProp.current = prop; setProp(null) }} />
     )
   }
-  return <div ref={rootRef}>{body}</div>
+  return <div ref={rootRef} className={step === 'edit' ? undefined : styles.page}>{body}</div>
 }
 
 /**
@@ -344,7 +342,7 @@ function FieldFilterEditor({
   const [overridable, setOverridable] = useState(start?.overridable === true)
   const [query, setQuery] = useState('')
   const [typed, setTyped] = useState('')
-  const opId = useId()
+  const nameId = useId()
   const problemId = useId()
   const overId = useId()
   const listState = useValueList(field, onToolNames)
@@ -386,12 +384,11 @@ function FieldFilterEditor({
   if (type === 'bool') {
     const opts = Array.isArray(field.values) ? field.values : [{ value: true, label: 'Yes' }, { value: false, label: 'No' }]
     body = (
-      <div role="radiogroup" aria-label={field.label} className={styles.optionGrid}>
+      <div role="radiogroup" aria-label={field.label}>
         {opts.map((o) => (
-          <label key={String(o.value)} className={`${styles.option} ${values[0] === o.value ? styles.optionOn : ''}`}>
-            <input type="radio" className={styles.srOnlyInput} name={opId} checked={values[0] === o.value}
-              onChange={() => setValues([o.value])} />
-            <span className={styles.optionLabel}>{o.label}</span>
+          <label key={String(o.value)} className={`${p.tick} ${styles.lineTick}`}>
+            <input type="radio" name={nameId} checked={values[0] === o.value} onChange={() => setValues([o.value])} />
+            <span>{o.label}</span>
           </label>
         ))}
       </div>
@@ -403,48 +400,35 @@ function FieldFilterEditor({
       next[i] = raw
       return next.slice(0, arity === 2 ? 2 : 1)
     })
+    const box = (i, label) => (
+      <label className={p.field}>
+        {label}
+        <input type={kind} inputMode={kind === 'number' ? 'decimal' : undefined} className={p.input}
+          value={values[i] ?? ''} onChange={(e) => set(i, e.target.value)} />
+      </label>
+    )
     body = (
       <div className={styles.pair}>
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>{arity === 2 ? (kind === 'date' ? 'From' : 'Low') : 'Value'}</span>
-          <input type={kind} inputMode={kind === 'number' ? 'decimal' : undefined} className={styles.input}
-            value={values[0] ?? ''} onChange={(e) => set(0, e.target.value)} />
-        </label>
-        {arity === 2 && (
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>{kind === 'date' ? 'To' : 'High'}</span>
-            <input type={kind} inputMode={kind === 'number' ? 'decimal' : undefined} className={styles.input}
-              value={values[1] ?? ''} onChange={(e) => set(1, e.target.value)} />
-          </label>
-        )}
+        {box(0, arity === 2 ? (kind === 'date' ? 'From' : 'Low') : 'Value')}
+        {arity === 2 && box(1, kind === 'date' ? 'To' : 'High')}
       </div>
     )
   } else if (listState.list && op !== 'contains') {
     body = (
       <div>
-        {listState.list.length > 8 && (
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>Search</span>
-            <input type="search" className={styles.input} value={query} onChange={(e) => setQuery(e.target.value)} />
-          </label>
-        )}
-        {listState.loading && <p className={styles.sectionHint}>Loading your values…</p>}
-        {listState.failed && <p className={styles.reason}>{"Couldn't load your values. Type one instead."}</p>}
+        {listState.list.length > SEARCH_FROM && <PickerSearch label="Search" value={query} onChange={setQuery} />}
+        {listState.loading && <p className={p.note} role="status">Loading your values…</p>}
+        {listState.failed && <p className={p.error}>{"Couldn't load your values. Type one instead."}</p>}
         {!listState.loading && !listState.failed && listState.list.length === 0 && (
-          <p className={styles.sectionHint}>Nothing to pick from yet.</p>
+          <p className={p.note}>Nothing to pick from yet.</p>
         )}
-        <ul className={styles.pickerList} aria-label={`${field.label} values`}>
-          {shown.map((o) => {
-            const on = values.includes(o.value)
-            return (
-              <li key={String(o.value)}>
-                <button type="button" className={`${styles.option} ${on ? styles.optionOn : ''}`} aria-pressed={on}
-                  onClick={() => (arity === 'many' ? toggle(o.value) : setValues([o.value]))}>
-                  <span className={styles.optionLabel}>{o.label}</span>
-                </button>
-              </li>
-            )
-          })}
+        <ul className={p.list} aria-label={`${field.label} values`}>
+          {shown.map((o) => (
+            <li key={String(o.value)}>
+              <PickRow on={values.includes(o.value)} label={o.label}
+                onClick={() => (arity === 'many' ? toggle(o.value) : setValues([o.value]))} />
+            </li>
+          ))}
         </ul>
         {listState.failed && (
           <TypedValue typed={typed} setTyped={setTyped} onAdd={addTyped} label={field.label} />
@@ -461,61 +445,64 @@ function FieldFilterEditor({
             title={`Pick a ${field.label.toLowerCase()}`} />
           : <TypedValue typed={typed} setTyped={setTyped} onAdd={addTyped} label={field.label} />}
         {values.length > 0 && (
-          <ul className={styles.filterList} aria-label="Values">
-            {values.map((v) => (
-              <li key={String(v)} className={styles.filterItem}>
-                <span className={styles.staticChip}>{valueLabel(field, v, { accounts, toolNames })}</span>
-                <button type="button" className={styles.chipRemove}
-                  aria-label={`Remove ${valueLabel(field, v, { accounts, toolNames })}`}
-                  onClick={() => setValues((vs) => vs.filter((x) => x !== v))}>
-                  <UIcon name="x" size={14} gold={false} aria-hidden="true" />
-                </button>
-              </li>
-            ))}
+          <ul className={p.list} aria-label="Values">
+            {values.map((v) => {
+              const label = valueLabel(field, v, { accounts, toolNames })
+              return (
+                <li key={String(v)} className={p.row}>
+                  <span className={p.rowMain}>{label}</span>
+                  <RemoveBtn aria-label={`Remove ${label}`} onClick={() => setValues((vs) => vs.filter((x) => x !== v))} />
+                </li>
+              )
+            })}
           </ul>
         )}
       </div>
     )
   }
+  const locked = otherOver && !overridable
 
   return (
-    <div>
+    <div className={styles.page}>
       <PickerHead title={subject} onBack={onBack} />
       {ref && onChangeRef && (
-        <button type="button" className={styles.btn} onClick={() => onChangeRef({ op, values, overridable })}>
-          {refKind === 'tracker' ? 'Change tracker' : 'Change routine'}
-        </button>
+        <div className={p.actions}>
+          <button type="button" className={p.btn} onClick={() => onChangeRef({ op, values, overridable })}>
+            {refKind === 'tracker' ? 'Change tracker' : 'Change routine'}
+          </button>
+        </div>
       )}
       {prop && onChangeProp && (
-        <button type="button" className={styles.btn} onClick={onChangeProp}>Change property</button>
+        <div className={p.actions}>
+          <button type="button" className={p.btn} onClick={onChangeProp}>Change property</button>
+        </div>
       )}
       {ops.length > 1 && (
-        <div className={styles.field}>
-          <label className={styles.fieldLabel} htmlFor={opId}>Comparison</label>
-          <select id={opId} className={styles.select} value={op} onChange={(e) => setOpTo(e.target.value)}>
-            {ops.map((o) => <option key={o} value={o}>{`${subject} ${opLabel(o, type)}`}</option>)}
-          </select>
+        <div className={p.setting}>
+          <span className={p.settingName}>Comparison</span>
+          <ChoiceMenu ariaLabel="Comparison" value={op} onChange={setOpTo}
+            options={ops.map((o) => ({ value: o, label: `${subject} ${opLabel(o, type)}` }))} />
         </div>
       )}
       {body}
-      <label className={styles.check}>
-        <input type="checkbox" checked={overridable} disabled={otherOver && !overridable}
-          aria-describedby={otherOver && !overridable ? overId : undefined}
-          onChange={(e) => setOverridable(e.target.checked)} />
-        <span>Let each note change this filter</span>
-      </label>
-      {otherOver && !overridable && <p className={styles.reason} id={overId}>{reasonOf(cat, 'one_overridable')}</p>}
-      <p className={styles.filterPreview}>{problem ? '' : sentence}</p>
-      <div className={styles.pickerActions}>
-        <button type="button" className={styles.btnPrimary} disabled={!!problem}
-          aria-describedby={problem ? problemId : undefined} onClick={() => onApply(filter)}>
+      <div>
+        <label className={p.tick}>
+          <input type="checkbox" checked={overridable} disabled={locked} aria-describedby={locked ? overId : undefined}
+            onChange={(e) => setOverridable(e.target.checked)} />
+          <span>Let each note change this filter</span>
+        </label>
+        {locked && <p className={p.note} id={overId}>{reasonOf(cat, 'one_overridable')}</p>}
+      </div>
+      <p className={problem ? p.note : p.factsLead} id={problemId}>{problem || sentence}</p>
+      <div className={p.actions}>
+        <button type="button" className={`${p.btn} ${p.main}`} disabled={!!problem} aria-describedby={problemId}
+          onClick={() => onApply(filter)}>
           {initial?.index === undefined ? 'Add filter' : 'Update filter'}
         </button>
         {initial?.index !== undefined && (
-          <button type="button" className={styles.btn} onClick={onRemove}>Remove filter</button>
+          <button type="button" className={`${p.btn} ${p.ghost}`} onClick={onRemove}>Remove filter</button>
         )}
       </div>
-      {problem && <p className={styles.reason} id={problemId}>{problem}</p>}
     </div>
   )
 }
@@ -541,13 +528,13 @@ export const typePrompt = (label) => `Type ${article(lowerFirst(label))} ${lower
 function TypedValue({ typed, setTyped, onAdd, label, type = 'text', title }) {
   const id = useId()
   return (
-    <div className={styles.typed}>
-      <label className={styles.fieldLabel} htmlFor={id}>{title || typePrompt(label)}</label>
+    <div className={p.field}>
+      <label htmlFor={id}>{title || typePrompt(label)}</label>
       <div className={styles.typedRow}>
-        <input id={id} type={type} className={styles.input} value={typed}
+        <input id={id} type={type} className={p.input} value={typed}
           onChange={(e) => setTyped(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onAdd() } }} />
-        <button type="button" className={styles.btn} onClick={onAdd} disabled={!typed.trim()}>Add</button>
+        <button type="button" className={p.btn} onClick={onAdd} disabled={!typed.trim()}>Add</button>
       </div>
     </div>
   )

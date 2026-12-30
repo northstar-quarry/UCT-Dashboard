@@ -111,9 +111,11 @@ function chartSupply(Q, source, run, maxBars, ticker, copies = []) {
     const ctx = run.ctx() || {}
     // (a look at the newest bars of a longer chart no longer starts at the symbol's first bar: `scriptColumnsFor`)
     const at = { ...ctx, hostPane: undefined, ...(bars.length < run.bars.length ? { historyFromListing: false } : {}) }
-    const got = scriptSupplyFor(def, bars, inputs, at, (d, b, i, c) => (isCopyOfProgram(d)
-      ? copyColumns(Q, d, b, i, ticker, c, (d2, b2, i2, c2) => run.registry.computeFor(d2, b2, i2, c2))
-      : run.registry.computeFor(d, b, i, c)))
+    // (2026-12-29) a copy INSIDE a copy is a program's copy too: every layer is run here, never left to the worker
+    const compute = (d, b, i, c) => (isCopyOfProgram(d)
+      ? copyColumns(Q, d, b, i, ticker, c, compute)
+      : run.registry.computeFor(d, b, i, c))
+    const got = scriptSupplyFor(def, bars, inputs, at, compute)
     if (got.pending) return { bars, inputs, data: {}, reads: null, notes: [WAITING] }
     if (got.refused) return { bars, inputs, data: {}, reads: null, notes: [`The chart cannot hand this program one of its reads, so it reads empty here: ${got.refused.message}`] }
     const notes = []

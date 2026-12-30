@@ -1,9 +1,9 @@
 /**
- * Accounts tab — list + Comparison view.
- * Spec §7.3.
+ * Accounts: the member's trading accounts in one list (choose, rename, delete), how their brokers are doing, the goals of the
+ * chosen account and, from two accounts on, the accounts side by side. The Accounts page, and the Accounts card of a board
+ * (whose title row carries the name).
  */
-
-import { useContext, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import useJ2Accounts from '../hooks/useJ2Accounts'
 import useJ2AccountComparison from '../hooks/useJ2AccountComparison'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
@@ -15,213 +15,91 @@ import DeleteAccountModal from '../components/accounts/DeleteAccountModalDoor'
 import OutOfCard from '../components/OutOfCard'
 import GoalProgress from '../components/accounts/GoalProgress'
 import Milestones from '../components/accounts/Milestones'
-import BrokerConnectionsCard from '../components/BrokerConnectionsCard'
+import SyncTrustCenter from '../components/trust/SyncTrustCenter'
+import { Help } from '../components/analytics/parts'
+import MenuButton from '../board/MenuButton'
 import { colorHex } from '../lib/accountColors'
 import { BoardPartContext } from '../lib/tabHotkey'
-import { money } from '../../../lib/journal-2-0'
+import { money, percent } from '../../../lib/journal-2-0'
 import UIcon from '../../../components/ui/UIcon'
 import LoadFailed from '../components/LoadFailed'
-import styles from './AccountsTab.module.css'
+import p from '../components/pageParts.module.css'
+import s from './AccountsTab.module.css'
+
+const HOW = (
+  <>
+    <p>Make an account for each broker, strategy or book you want to follow on its own. Its name and color follow it everywhere.</p>
+    <p>Switch accounts here or with the account button at the top of the Journal. Every board follows the one you choose; All accounts adds them together.</p>
+    <p>New trades and positions go to the account you have chosen. Switch first, then log.</p>
+    <p>Each account has its own size, stop, risk rules and setups: choose one, then open Account settings in the “…” menu at the top.</p>
+  </>
+)
 
 export default function AccountsTab({ onNewAccount }) {
   const onBoard = useContext(BoardPartContext)
   const { accounts, isLoading, error, failed, refresh } = useJ2Accounts()
   const { accounts: comparison, isLoading: cmpLoading, error: cmpError, failed: cmpFailed, refresh: refreshComparison } = useJ2AccountComparison()
   const { accountId, account, setAccount } = useJ2SelectedAccount()
-  const currentComparison = comparison.find((c) => c.id === accountId) || comparison[0]
-
   const [deleteTarget, setDeleteTarget] = useState(null)
-  const [renameId, setRenameId] = useState(null)
-  const [renameValue, setRenameValue] = useState('')
-  const [renameError, setRenameError] = useState(null)
 
-  const saveRename = async (account) => {
-    const name = renameValue.trim()
-    setRenameId(null)
-    if (!name || name === account.name) return
-    setRenameError(null)
-    const res = await fetch(`/api/j2/accounts/${account.id}`, {
-      method: 'PUT',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
-    })
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}))
-      setRenameError(typeof body.detail === 'string' ? body.detail : 'Could not rename the account.')
-    }
-    refresh()
-  }
-
-  const tradeCountByAccount = {}
-  const balanceByAccount = {}
-  for (const a of comparison) {
-    tradeCountByAccount[a.id] = a.tradeCount
-    // currentBalance is the resolver's truth: real broker net-liq for broker
-    // accounts, startingBalance + realized P&L for manual ones. Mirrors
-    // AccountSelector — the static startingBalance seed is NOT the balance.
-    balanceByAccount[a.id] = a.currentBalance
-  }
-
-  // ⛔ Lane M2: "Del" only ASKS. It opens the Delete Account confirmation (the same dialog the account selector's
-  // "Delete account…" opens), which names the account and what goes with it; the dialog sends the DELETE only when
-  // the member confirms, and an account that still holds trades turns it into the move-or-purge choice in place.
-  // It used to send the DELETE on the click, so an empty account vanished with no question asked.
-  // Rails: AccountsTab.delete.test.jsx, ../memberDeleteConfirmCensus.test.js.
+  const figures = new Map(comparison.map((c) => [c.id, c]))
+  const chosen = figures.get(accountId)
 
   return (
-    <div className={styles.wrap}>
-      <div className={styles.header}>
-        <div>
-          <h2 className={styles.title}>Trading accounts</h2>
-          <p className={styles.subtitle}>
-            Manage your trading accounts and compare performance.
-          </p>
-        </div>
-        <button
-          type="button"
-          className={styles.primary}
-          onClick={onNewAccount}
-        >
-          + New account
-        </button>
-      </div>
-
-      <LoadFailed failures={[
-        { what: 'your accounts', error, retry: refresh, stale: !failed },
-        { what: 'your account comparison', error: cmpError, retry: refreshComparison, stale: !cmpFailed },
-      ]} />
-      {renameError && (
-        <div className={styles.errorBanner} role="alert">
-          {renameError}
-        </div>
-      )}
-
-      {/* A list that did not load is not an empty list: its section waits for a good read. */}
-      {!failed && <section className={styles.section}>
-        <h3 className={styles.sectionHeader}><UIcon name="user" size={13} gold={false} /> Your accounts</h3>
-        {isLoading && accounts.length === 0 ? (
-          <p className={styles.hint}>Loading…</p>
-        ) : (
-          <div className={styles.list}>
-            {accounts.map((a) => (
-              <div key={a.id} className={styles.row}>
-                <span
-                  className={styles.dot}
-                  style={{ background: colorHex(a.color) }}
-                />
-                <div className={styles.identity}>
-                  {renameId === a.id ? (
-                    <input
-                      className={styles.renameInput}
-                      value={renameValue}
-                      autoFocus
-                      maxLength={60}
-                      aria-label={`Rename ${a.name}`}
-                      onChange={(e) => setRenameValue(e.target.value)}
-                      onBlur={() => saveRename(a)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') saveRename(a)
-                        if (e.key === 'Escape') setRenameId(null)
-                      }}
-                    />
-                  ) : (
-                    <span className={styles.name}>
-                      {a.name}
-                      <button
-                        type="button"
-                        className={styles.renameBtn}
-                        title="Rename account"
-                        aria-label={`Rename ${a.name}`}
-                        onClick={() => { setRenameId(a.id); setRenameValue(a.name) }}
-                      >
-                        <UIcon name="edit" size={12} gold={false} />
-                      </button>
-                    </span>
-                  )}
-                  {a.broker && (
-                    <span className={styles.broker}>{a.broker}</span>
-                  )}
-                </div>
-                <span data-private className={styles.balance}>
-                  {/* Presence, not null: a synced-but-pending broker account
-                      (INV-1 null balance) renders "—", not the $1 seed. */}
-                  {money(a.id in balanceByAccount ? balanceByAccount[a.id] : a.startingBalance)}
-                </span>
-                <span className={styles.tradeCount}>
-                  {tradeCountByAccount[a.id] ?? 0} trades
-                </span>
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    className={styles.smallBtn}
-                    aria-pressed={a.id === accountId}
-                    onClick={() => setAccount(a.id)}
-                  >
-                    {a.id === accountId ? 'Selected' : 'Select'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.smallBtn} ${styles.danger}`}
-                    onClick={() => setDeleteTarget(a)}
-                    aria-label={`Delete ${a.name}`}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            ))}
+    <>
+      <div className={s.wrap} data-board={onBoard || undefined}>
+        {!onBoard && (
+          <div className={s.head}>
+            <h2 className={s.title}>Accounts</h2>
+            <Help about="accounts">{HOW}</Help>
+            <button type="button" className={s.main} onClick={onNewAccount}><UIcon name="plus" size={14} gold={false} />New account</button>
           </div>
         )}
-      </section>}
 
-      {/* Brokerage Connection — the canonical broker connect/disconnect + dup
-          review home (B6). Self-titled via its own TileCard (UIcon "link" +
-          "Brokerage connections"), so it stands as its own section without a
-          redundant stacked header. Self-contained SWR; also rendered in global
-          Settings (safe to appear in both). */}
-      {/* It wears the Journal's own card (JournalLayout's TileCardSkin): no gold icon, no coloured edge, no small caps. */}
-      <BrokerConnectionsCard />
+        <LoadFailed what="your accounts" error={error} onRetry={refresh} stale={!failed} />
+        {/* A list that did not load is not an empty list: its card waits for a good read. */}
+        {!failed && (
+          <section className={s.card} aria-label="Your accounts">
+            {isLoading && accounts.length === 0 ? <p className={p.quiet}>Loading…</p> : (
+              <ul className={s.rows}>
+                {accounts.map((a) => (
+                  <AccountRow key={a.id} account={a} others={accounts} figures={figures.get(a.id)} chosen={a.id === accountId}
+                    onChoose={() => setAccount(a.id)} onDelete={() => setDeleteTarget(a)} onRenamed={() => { refresh(); refreshComparison?.() }} />
+                ))}
+              </ul>
+            )}
+            <LoadFailed compact what="the balances and results of your accounts" error={cmpError} onRetry={refreshComparison} stale={!cmpFailed} />
+            {onBoard && (
+              <div className={s.foot}>
+                <button type="button" className={p.btn} onClick={onNewAccount}><UIcon name="plus" size={13} gold={false} />New account</button>
+                <Help about="accounts">{HOW}</Help>
+              </div>
+            )}
+          </section>
+        )}
 
-      {(accountId != null && account) && (
-        <>
-          <GoalProgress account={account} />
-          {currentComparison && (
-            <Milestones totalReturn={currentComparison.totalReturn} />
-          )}
-        </>
-      )}
+        <div className={s.card}><SyncTrustCenter everywhere onSynced={() => { refresh(); refreshComparison?.() }} /></div>
 
-      {!cmpFailed && <section className={styles.section}>
-        <h3 className={styles.sectionHeader}><UIcon name="chart" size={13} gold={false} /> Account comparison</h3>
-        <ComparisonGrid accounts={comparison} isLoading={cmpLoading} />
-      </section>}
+        {accounts.length > 0 && (
+          <section className={s.card} aria-label="Goals and milestones">
+            <h3 className={s.name}>Goals{account && accounts.length > 1 ? <span>{account.name}</span> : null}</h3>
+            <GoalProgress bare account={accountId != null ? account : null}>
+              {chosen && <Milestones totalReturn={chosen.totalReturn} />}
+            </GoalProgress>
+          </section>
+        )}
 
-      <section className={`${styles.section} ${styles.helpSection}`}>
-        <h3 className={styles.sectionHeader}><UIcon name="book" size={13} gold={false} /> How accounts work</h3>
-        <ol className={styles.helpList}>
-          <li>
-            <strong>Create an account</strong> for each broker, strategy or book
-            you want to track on its own. Its name and color follow it
-            everywhere in the app.
-          </li>
-          <li>
-            <strong>Switch accounts</strong> with the account button at the top
-            of the Journal. Every board follows the one you choose.
-            All accounts adds them together.
-          </li>
-          <li>
-            <strong>New trades and positions</strong> go to the account you have
-            chosen. Switch first, then add.
-          </li>
-          <li>
-            <strong>Each account has its own settings</strong>: size, stop style,
-            breakeven range and setups. Choose one account, then open
-            Account settings in the "..." menu.
-          </li>
-        </ol>
-      </section>
+        {/* One account has nothing to be compared with. */}
+        {!cmpFailed && comparison.length > 1 && (
+          <section className={s.card} aria-label="Accounts side by side">
+            <h3 className={s.name}>Side by side</h3>
+            <ComparisonGrid accounts={comparison} isLoading={cmpLoading} />
+          </section>
+        )}
+      </div>
 
+      {/* ⛔ "Delete account" in a row's menu only ASKS: it opens the same window as the account button's menu, which names the account
+          and sends the DELETE when the member confirms. Rails: AccountsTab.delete.test.jsx, ../memberDeleteConfirmCensus.test.js. */}
       <OutOfCard>
       {deleteTarget && (
         <DeleteAccountModal
@@ -231,6 +109,78 @@ export default function AccountsTab({ onNewAccount }) {
         />
       )}
       </OutOfCard>
-    </div>
+    </>
+  )
+}
+
+/** One account: what it is worth, its return and its trades (one "—" until they are read), whether it is the chosen one (an only
+ *  account that is chosen says nothing about it), and its menu. */
+function AccountRow({ account, others, figures, chosen, onChoose, onDelete, onRenamed }) {
+  const [draft, setDraft] = useState(null)      // the new name while it is typed
+  const [wrong, setWrong] = useState('')
+  const saving = useRef(false)
+
+  const cancel = () => { setDraft(null); setWrong('') }
+  const save = async () => {
+    const name = draft.trim()
+    if (!name || name === account.name) { cancel(); return }
+    if (others.some((a) => a.id !== account.id && a.name === name)) { setWrong('You already have an account with this name.'); return }
+    if (saving.current) return
+    saving.current = true
+    try {
+      const res = await fetch(`/api/j2/accounts/${account.id}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      })
+      if (!res.ok) throw new Error(`${res.status}`)
+      cancel()
+      onRenamed()
+    } catch (e) {
+      console.error('Failed to rename account:', e)
+      setWrong("Couldn't rename this account. Try again.")
+    } finally {
+      saving.current = false
+    }
+  }
+
+  const back = figures?.totalReturn
+  return (
+    <li className={s.row}>
+      <span className={s.dot} style={{ background: colorHex(account.color) }} aria-hidden="true" />
+      <div className={s.who}>
+        {draft == null ? <span className={s.accountName}>{account.name}</span> : (
+          <input
+            className={s.rename} value={draft} autoFocus maxLength={60} aria-label={`Rename ${account.name}`} aria-invalid={wrong ? true : undefined}
+            onChange={(e) => { setDraft(e.target.value); setWrong('') }}
+            onBlur={save}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') save()
+              if (e.key === 'Escape') { e.stopPropagation(); cancel() }
+            }}
+          />
+        )}
+        {account.broker && draft == null && <span className={s.broker}>{account.broker}</span>}
+      </div>
+      <div className={s.figures}>
+        <span data-private className={s.balance}>{figures ? money(figures.currentBalance) : '—'}</span>
+        <span className={s.figure} data-tone={back > 0 ? 'up' : back < 0 ? 'down' : undefined}>{figures && percent(back, { dp: 1, signed: true })}</span>
+        <span className={s.figure}>{figures && `${figures.tradeCount} ${figures.tradeCount === 1 ? 'trade' : 'trades'}`}</span>
+      </div>
+      {(!chosen || others.length > 1) && (
+        <button type="button" className={s.choose} aria-pressed={chosen} aria-label={chosen ? `${account.name} is chosen` : `Choose ${account.name}`} onClick={onChoose}>
+          {chosen && <UIcon name="check" size={13} gold={false} />}{chosen ? 'Chosen' : 'Choose'}
+        </button>
+      )}
+      <MenuButton
+        label={`Options for ${account.name}`} title="Options" className={s.more} testId="account-menu"
+        items={[
+          { label: 'Rename', icon: 'edit', run: () => { setWrong(''); setDraft(account.name) } },
+          { label: 'Delete account', icon: 'trash', danger: true, line: true, run: onDelete },
+        ]}
+      />
+      {wrong && <p className={`${p.wrong} ${s.wrong}`} role="alert">{wrong}</p>}
+    </li>
   )
 }

@@ -1,5 +1,5 @@
 import { WidgetDockContext } from '../density/widgetDock'
-import { useCallback, useContext, useEffect, useId, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useId, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoardVisibilityContext, boardHiddenNow, useLayerBoard, whileBoardShown } from '../../../components/chart/boardVisibility'
 import { useNavigate } from 'react-router-dom'
 import { isHiddenDeskKey } from '../deskKeyGate'
@@ -18,6 +18,8 @@ import UIcon from '../../../components/ui/UIcon'
 import { useWidgetLook } from '../density/WidgetSettingsSection'
 import LeverageInverseControl from './LeverageInverseControl'
 import ViewHoldingsControl from './ViewHoldingsControl'
+import { chartLookTheme } from '../matchChartLook'
+import { publishChartLink } from '../chartLink'
 import ChartDateNav from './ChartDateNav'
 import { WidgetChromeContext } from '../widgetChromeContext'
 import { useChartSingleStockEtfs as useSingleStockEtfs } from '../../../components/chart/restedReaders'
@@ -34,6 +36,10 @@ import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
 import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
 import { usePressedTf } from './usePressedTf'
 import { useLatestCallback } from '../../../components/chart/latestCallback'
+import { menusOfPage } from '../../../components/chart/menusOf'
+import { isTopmostLayer } from '../../../lib/topLayer'
+import { registerShortcuts } from '../../command/shortcutRegistry'
+import { chartCanvasColor } from '../../../components/chart/pane/headerChrome'
 import { useGroupTfSet } from '../groupTfStore'
 import { TF_ORDER } from '../../../components/chart/keyboardShortcuts'
 import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
@@ -45,6 +51,8 @@ import { isAppVisible, onDeskHiddenChange } from '../../../lib/deskVisibility'
 /** (P2) the native intraday keys a habitual timeframe's keep may hold (D / W / M are not lake-joined here) */
 const KEEP_INTRADAY = new Set(['1', '5', '15', '30', '60'])
 import useSymbolHandoff from '../../../hooks/useSymbolHandoff'
+// lazy: the window is a WidgetHost, which imports this file
+const EtfHoldingsPanel = lazy(() => import('./EtfHoldingsPanel'))
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 import { chartGroupKey } from '../../../hooks/handoffGroups'
 import { PaintMemberContext, rowsLeftOfDate } from '../../../components/chart/paintLog'
@@ -63,6 +71,7 @@ import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
+import { LayerChoicesContext, createWidgetChoices } from '../../../components/chart/widgetChoices'
 import { SWRConfig } from 'swr'
 import { primeTypedIntent, tailTypedIntent } from './typedIntentPrime'
 import { memHas } from '../../../utils/barsMemCache'
@@ -863,7 +872,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const handleTypedIntent = useCallback((s) => primeTypedIntent(groupScope, activeColor, s), [groupScope, activeColor])
   // ⭐ (2026-12-14) ...and a typed text that IS a ticker asks the linked group's switch tails now (typedIntentPrime.js
   // tailTypedIntent: a copy behind the clock only, in a running session), so Enter does not race them
-  const handleTypedTail = useCallback((s) => { tailTypedIntent(groupScope, activeColor, s) }, [groupScope, activeColor])
+  const handleTypedTail = useCallback((s, guess) => { tailTypedIntent(groupScope, activeColor, s, guess) }, [groupScope, activeColor])
 
   // ── Detail Dock (Profile / News / Fundamentals as inline chart panels) ──────
   // The three stock-specific widgets, docked into THIS chart instead of floating
@@ -922,13 +931,22 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // Providing onBarContextMenu makes StockChart route the right-click HERE instead
   // of the app-wide GlobalAddPositionProvider menu, so the workspace gets its own
   // clean menu: Set alert · Reset view · Chart settings · AI search (on a bar).
-  const [ctxMenu, setCtxMenu] = useState(null)   // {x,y,price,bar,currentPrice,resetView,openSettings}
+  const [ctxMenu, setCtxMenu] = useState(null)   // {sym,at,x,y,price,bar,currentPrice,resetView,openSettings}
   const [ctxToast, setCtxToast] = useState(null)
   const [ctxSub, setCtxSub] = useState(null)     // 'add' when the Add-widget submenu is open
   const [tplFlyout, setTplFlyout] = useState(false)  // "Chart template" side flyout open
   const [presetFlyout, setPresetFlyout] = useState(false)  // pane indicator's "Preset" side flyout open
   const [wmAdjusting, setWmAdjusting] = useState(false)  // watermark "adjust position" mode active
   const closeCtx = useCallback(() => { setCtxMenu(null); setCtxSub(null); setTplFlyout(false); setPresetFlyout(false) }, [])
+  // ⛔⛔ (2026-12-29) THE MENU IS ABOUT ONE TICKER: its price, its bar, its drawings. It stayed open when an arrow key moved the
+  // chart, and "Set alert @ 187.42" then set the last ticker's price on the new one. It closes with the ticker it was opened
+  // on, in the render that brings the next one (no frame shows the old price under the new name).
+  // `sym` = whose chart the price was read from; `at` = what this widget was on then. They differ only in the moment after a
+  // swap (useDoubleBuffer), when the chart shows the next ticker before this widget has rendered it: the menu is the next one's.
+  if (ctxMenu && sym !== ctxMenu.at) {
+    if (sym === ctxMenu.sym) setCtxMenu({ ...ctxMenu, at: sym })
+    else closeCtx()
+  }
   const ctxMenuRef = useRef(null)
   // Location-aware in Y too: after the menu renders, measure it and nudge it fully
   // on-screen so a right-click near the bottom (or right) never clips off. Runs in a
@@ -938,12 +956,24 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const el = ctxMenuRef.current
     if (!ctxMenu || !el) return
     const r = el.getBoundingClientRect()
+    const { innerWidth, innerHeight } = el.ownerDocument.defaultView || window   // a chart can stand in a window of its own
     const M = 8
     let nx = ctxMenu.x, ny = ctxMenu.y
-    if (r.height && ctxMenu.y + r.height > window.innerHeight - M) ny = Math.max(M, window.innerHeight - M - r.height)
-    if (r.width && ctxMenu.x + r.width > window.innerWidth - M) nx = Math.max(M, window.innerWidth - M - r.width)
+    if (r.height && ctxMenu.y + r.height > innerHeight - M) ny = Math.max(M, innerHeight - M - r.height)
+    if (r.width && ctxMenu.x + r.width > innerWidth - M) nx = Math.max(M, innerWidth - M - r.width)
     if (nx !== ctxMenu.x || ny !== ctxMenu.y) setCtxMenu(m => (m ? { ...m, x: nx, y: ny } : m))
   }, [ctxMenu, ctxSub])
+  // Escape closes it, as it does every menu. The keyboard stays on the chart while it is open, so the key is heard on the page.
+  const ctxOpen = ctxMenu !== null
+  useEffect(() => {
+    if (!ctxOpen) return undefined
+    const onEscape = (e) => {
+      if (!isTopmostLayer(ctxMenuRef.current)) return
+      e.stopPropagation()
+      closeCtx()
+    }
+    try { return registerShortcuts({ 'chartWidget.menuEscape': onEscape }) } catch { return undefined }   // one is open in another window
+  }, [ctxOpen, closeCtx])
 
   // Saved chart-settings templates (the same `chart_templates` pref the settings
   // modal writes) — listed in the right-click "Chart template" flyout so a saved
@@ -1016,7 +1046,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     try { p.event?.preventDefault?.() } catch { /* noop */ }
     // Open at the click; the layout effect measures the real menu and nudges it fully
     // on-screen (so a fixed height estimate can't leave it clipped at the bottom).
-    setCtxMenu({ x: Math.max(6, p.clientX), y: Math.max(6, p.clientY), rawX: p.clientX, rawY: p.clientY,
+    setCtxMenu({ sym: p.sym || symRef.current, at: symRef.current,
+      x: Math.max(6, p.clientX), y: Math.max(6, p.clientY), rawX: p.clientX, rawY: p.clientY,
       price: p.clickPrice, bar: p.bar, currentPrice: p.currentPrice,
       resetView: p.resetView, openSettings: p.openSettings,
       clearDrawings: p.clearDrawings, hasDrawings: p.hasDrawings,
@@ -1037,12 +1068,13 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const price = ctxMenu?.price
     if (!Number.isFinite(price)) { closeCtx(); return }
     const dir = (Number.isFinite(ctxMenu?.currentPrice) && price < ctxMenu.currentPrice) ? 'below' : 'above'
+    const of = ctxMenu.sym   // the ticker the price was read from, never whatever the widget is on by now
     closeCtx()
     // "Set" is the server's answer, never ours: it refuses a symbol it cannot check, and says why.
-    Promise.resolve(createAlert(sym, price, dir))
-      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} ${alertPriceText(sym, price)}`))
+    Promise.resolve(createAlert(of, price, dir))
+      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${of} ${dir} ${alertPriceText(of, price)}`))
       .catch(() => setCtxToast('Could not set alert'))
-  }, [ctxMenu, sym, createAlert, closeCtx])
+  }, [ctxMenu, createAlert, closeCtx])
 
   // ── Send to Journal (Journal Widgets P5) ──────────────────────────────────
   // One action, no modal: freeze exactly what this chart shows (resolved
@@ -1053,14 +1085,34 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     pane: paneRef.current, symbol: symRef.current, tf: tfRef.current, settings: chartCsRef.current,
   }), [])
 
-  // the View Holdings button (an ETF or a UCT index): its toggle, read back from whether its panel is open. Each layer has
-  // its own control (and door): the Agent's is the FRONT layer's (`holdingsAtRef`, set below the double buffer)
-  const [layerHoldingsRefs] = useState(() => DB_SLOTS.map(() => ({ current: null })))
-  const holdingsAtRef = useRef(0)
+  // ── View holdings ──────────────────────────────────────────────────────────
+  // The WIDGET owns the window (never a layer's menu, which unmounts when the chart moves to a stock): it stays up while
+  // the member walks the chart through the holdings, follows the chart to another fund or index, and only its × (or the
+  // button) closes it. `holdings`: the fund it lists, or null.
+  const [holdings, setHoldings] = useState(null)
+  const isFund = (s) => typeof s === 'string' && (s.startsWith('$IDX:') || isEtf(s))
+  const symIsFund = isFund(sym)
+  const [holdingsSym, setHoldingsSym] = useState(sym)
+  if (holdingsSym !== sym) {   // state adjusted in render: the list and the chart change together
+    setHoldingsSym(sym)
+    if (holdings && symIsFund) setHoldings(sym)
+  }
+  const [toggleHoldings] = useState(() => (s) => setHoldings((h) => (h ? null : s)))
+  const [closeHoldings] = useState(() => () => setHoldings(null))
+  // a board that goes behind another board closes its window (the whole workspace behind another page keeps it)
+  const holdingsUp = !!holdings   // subscribed only while a window is open: a board switch renders nothing here otherwise
+  useEffect(() => (holdingsUp ? layerBoard?.subscribe?.(() => { if (layerBoard.state !== 'visible' && !layerBoard.away) setHoldings(null) }) : undefined), [layerBoard, holdingsUp])
+  // what a list window opened on this chart follows (chartLink.js): its group, its look, its place
+  const boxRef = useRef(null)
+  const lookKey = useMemo(() => JSON.stringify(chartLookTheme(chartCs)), [chartCs])
+  const chartLink = useMemo(() => ({
+    group: activeColor, look: JSON.parse(lookKey), rect: () => boxRef.current?.parentElement?.getBoundingClientRect() || null,
+  }), [activeColor, lookKey])
+  useEffect(() => publishChartLink(widgetIdRef.current, chartLink), [chartLink])
   useWidgetDoor(() => ({
     capture: () => ({ kind: 'chart', capture: buildJournalCapture() }),
-    read: () => { const h = layerHoldingsRefs[holdingsAtRef.current]?.current; return h && (h.holdable || h.open) ? { holdingsOpen: !!h.open } : {} },
-    write: (key, v) => { if (key === 'holdingsOpen') layerHoldingsRefs[holdingsAtRef.current]?.current?.set?.(v) },
+    read: () => (symIsFund || holdings ? { holdingsOpen: !!holdings } : {}),
+    write: (key, v) => { if (key === 'holdingsOpen') { if (!v) setHoldings(null); else if (symIsFund) setHoldings(sym) } },
   }))
 
   const handleSendToJournal = useCallback(async () => {
@@ -1076,10 +1128,10 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // stays byte-identical. Captures ONCE, at the moment this menu opens, so a
   // range dragged while the member is still typing a comment can never
   // freeze a different window than what they saw when they opened it.
-  const [captureMenu, setCaptureMenu] = useState(null) // {anchor, capture}
+  const [captureMenu, setCaptureMenu] = useState(null) // {anchor, capture, label}: the label is the captured ticker's too
   const handleSendToJournalChoose = useCallback(() => {
     const anchor = { x: ctxMenu?.rawX ?? ctxMenu?.x ?? 0, y: ctxMenu?.rawY ?? ctxMenu?.y ?? 0 }
-    setCaptureMenu({ anchor, capture: buildJournalCapture() })
+    setCaptureMenu({ anchor, capture: buildJournalCapture(), label: symRef.current })
     closeCtx()
   }, [buildJournalCapture, ctxMenu, closeCtx])
 
@@ -1162,7 +1214,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
         the fund/index constituents (a thematic index lists the theme's merged
         basket, which tracks the Theme Tracker). ViewHoldingsControl decides
         whether to render based on the symbol. */}
-    <ViewHoldingsControl sym={layerActions[ai].sym} doorRef={layerHoldingsRefs[ai]} candleColors={{ up: chartCs.candles?.upColor, down: chartCs.candles?.downColor }} />
+    <ViewHoldingsControl sym={layerActions[ai].sym} open={!!holdings} onToggle={toggleHoldings} />
     </>
   )
 
@@ -1176,17 +1228,20 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const layerInstRef = useRef(DB_SLOTS.map(() => null))
   const layerElRef = useRef(DB_SLOTS.map(() => null))
   // ⚡⚡ (2026-12-19, useDoubleBuffer's imperative swap) what this widget shows OUTSIDE its layers for its symbol, which a swap
-  // would leave on the old symbol until React's catch-up: the company dock or earnings strip (`sym`), an open holdings panel
-  // (portaled to <body>), the chart menu; and a replay (its controls are the front layer's alone). With any of them the
+  // would leave on the old symbol until React's catch-up: the company dock or earnings strip (`sym`), the chart
+  // menu; and a replay (its controls are the front layer's alone). With any of them the
   // widget is never swapped (its group takes the React flip).
   const swapOkRef = useRef(null)
-  swapOkRef.current = () => !replayCutoff && !dock.company && !dock.strip && !ctxMenu && !layerHoldingsRefs.some((r) => r.current?.open)
+  swapOkRef.current = () => !replayCutoff && !dock.company && !dock.strip && !ctxMenu
+  // what the member set on this chart is the widget's: both layers read it here (components/chart/widgetChoices.js)
+  const [choices] = useState(() => createWidgetChoices(DB_SLOTS.length))
   const db = useDoubleBuffer({
     eligible: dbEligible, sym, tf, tfBar: tfBarCodes, settings: activeStoredSettings, cutoff: replayLoad || null, anchor: anchorKey,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
     boardCharts,
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
     swapOk: () => swapOkRef.current(),
+    choices,
   })
   // each layer's pane instance; `paneRef` (the agent's, the symbol menu's door) is the FRONT one, and each layer's own
   // Time Navigator is bound to ITS pane (review of #2922, F7b)
@@ -1195,7 +1250,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // the slot's layers carry no `inert` (boardLayer.js): focus in the layer a flip hid moves to the one shown
   const [layerElsNow] = useState(() => () => layerElRef.current)
   useLayerFocusFixup(db.on ? db.front : -1, layerElsNow, db.focusFront)
-  // ...and a hidden layer is only CLIPPED in a flip; it takes `visibility: hidden` (out of find-in-page) once the member rests
+  // ...and a hidden layer is only CLIPPED; it takes `visibility: hidden` for the find key, select-all and Tab alone
   useLayerRest(db.on ? db.front : -1, layerElsNow)
   // each layer's time range: the front's moves the shadow's zoom (useDoubleBuffer, F1)
   // (owner, 2026-11-27) ...and, while a date is set, the member's own move of the FRONT chart moves the date (dateNav
@@ -1234,7 +1289,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // v2p-20261214T0333Z: ChartPane 5.0 ms of the arrow flip's key task at ~4x CPU, four of its five switches funds).
   // A layer's actions now follow its own symbol: made when the layer takes its row (in idle time, for the hidden one) and
   // untouched by a flip, whose layers keep their symbols. What stays the FRONT's: the leverage pick (paneRef), the Agent's
-  // holdings door (`holdingsAtRef`), and an open holdings panel (closed on the layer a flip hides, as its unmount did).
+  // holdings door and the holdings window, which are the widget's.
   const actionSyms = db.on ? DB_SLOTS.map((i) => db.syms[i] || null) : [sym, null]
   const famKey = (s) => (widgetChrome && s && !String(s).startsWith('$IDX:') ? s : null)
   const actionLev = [useSingleStockEtfs(famKey(actionSyms[0])).hasFamily, useSingleStockEtfs(famKey(actionSyms[1])).hasFamily]
@@ -1243,15 +1298,6 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const idx = typeof s === 'string' && s.startsWith('$IDX:')
     return { sym: s, idx, lev: !!actionLev[i] && !idx, fund: !!s && (idx || isEtf(s)) }
   })
-  holdingsAtRef.current = db.on ? db.front : 0
-  useLayoutEffect(() => {
-    if (!db.on) return
-    for (const i of DB_SLOTS) {
-      if (i === db.front) continue
-      const h = layerHoldingsRefs[i].current
-      if (h?.open) { try { h.set(false) } catch { /* a control mid-unmount */ } }
-    }
-  }, [db.on, db.front, layerHoldingsRefs])
   // each layer's crosshair: the board's rule (skip our own, nothing while hidden, clear at a hide) on the LAYER's handle,
   // re-made only when that layer's symbol changes (a flip changes neither layer's symbol: no chart re-subscribes)
   const layerSubscribeCrosshair = [
@@ -1370,7 +1416,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // tagged with THIS chart's symbol for the config popover's % readout.
             periodSelect: !!periodSortMode,
             onPeriodSelected: periodSortMode
-              ? (start, end, pct) => wsOnPeriodSelected?.(sym, start, end, pct)
+              ? (start, end, pct) => wsOnPeriodSelected?.(sym, start, end, pct, widgetIdRef.current)
               : undefined,
             onPeriodCancel: periodSortMode ? wsOnPeriodCancel : undefined,
             // Replay Mode "Pick on chart": click/drag to choose the cutoff. Only the active
@@ -1436,7 +1482,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 {acts.fund && (
                   <div className={styles.symActRow}>
                     <span className={styles.symActLabel}>Top holdings</span>
-                    <ViewHoldingsControl sym={acts.sym} doorRef={layerHoldingsRefs[ai]} candleColors={{ up: chartCs.candles?.upColor, down: chartCs.candles?.downColor }} />
+                    <ViewHoldingsControl row sym={acts.sym} open={!!holdings} onToggle={toggleHoldings} />
                   </div>
                 )}
               </>
@@ -1535,7 +1581,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
 
   return (
     <PaintMemberContext.Provider value={switchMember}>
-      <ChartDetailDock sym={sym} dock={dock} setDock={setDock} onPickSymbol={handleSymbolChange} chartSettings={activeStoredSettings} onGoToDate={goToDateRef.current}>
+      <ChartDetailDock sym={sym} dock={dock} setDock={setDock} onPickSymbol={handleSymbolChange} chartSettings={activeStoredSettings} canvas={chartCanvasColor(chartCs, chartsTheme)} onGoToDate={goToDateRef.current}>
       {db.on ? (
         <div className={dbStyles.slot} data-double-buffer="">
           {/* (review of #2932) a pane's refocus after a typed Enter that flipped lands in the pane shown now (ChartPane) */}
@@ -1545,7 +1591,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
               <BoardVisibilityContext.Provider value={db.handles[i]}>
                 <LayerSwrConfig vis={db.handles[i]}>
                   <LayerPaintContext.Provider value={db.reporters[i]}>
-                    {renderPane(db.syms[i], layerRefFns[i], layerSubscribeCrosshair[i], i)}
+                    <LayerChoicesContext.Provider value={choices.layers[i]}>
+                      {renderPane(db.syms[i], layerRefFns[i], layerSubscribeCrosshair[i], i)}
+                    </LayerChoicesContext.Provider>
                   </LayerPaintContext.Provider>
                 </LayerSwrConfig>
               </BoardVisibilityContext.Provider>
@@ -1555,6 +1603,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
         </div>
       ) : renderPane(sym, paneRef, subscribeCrosshair)}
       </ChartDetailDock>
+      <span ref={boxRef} hidden />
+      {holdings && (
+        <Suspense fallback={null}>
+          <EtfHoldingsPanel sym={holdings} link={chartLink} host={boxRef.current?.closest('[data-charts-theme]') || null} onClose={closeHoldings} />
+        </Suspense>
+      )}
       {/* ── Chart right-click menu ── */}
       {ctxMenu && (
         <>
@@ -1564,7 +1618,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // touch-menu: the backdrop only CLOSES the chart menu
             onContextMenu={(e) => { e.preventDefault(); closeCtx() }}
           />
-          <div ref={ctxMenuRef} className={styles.chartCtxMenu} style={{ left: ctxMenu.x, top: ctxMenu.y, ...menuVars }} role="menu" data-guide="chart.contextMenu">
+          <div ref={ctxMenuRef} className={styles.chartCtxMenu} data-escape-layer="" data-menus={menusOfPage()} style={{ left: ctxMenu.x, top: ctxMenu.y, ...(menusOfPage() ? null : menuVars) }} role="menu" data-guide="chart.contextMenu">
             {ctxSub === 'add' ? (
               /* Add-widget picker — same roster the workspace Widgets menu shows.
                  Selecting one drops it onto the canvas as a floating widget. */
@@ -1672,7 +1726,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                     <div className={styles.chartCtxLabel} aria-hidden="true">At this price</div>
                     <button type="button" className={styles.chartCtxItem} data-menu-id="set-alert" onClick={handleSetAlert}>
                       <UIcon name="bell" size={14} className={styles.chartCtxIcon} />
-                      Set alert @ {alertPriceText(sym, ctxMenu.price)}
+                      Set alert @ {alertPriceText(ctxMenu.sym, ctxMenu.price)}
                     </button>
                   </>
                 )}
@@ -1795,7 +1849,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           anchor={captureMenu.anchor}
           widgetId="chart"
           capture={captureMenu.capture}
-          label={symRef.current}
+          label={captureMenu.label}
           onSent={(msg) => setCtxToast(msg)}
         />
       )}

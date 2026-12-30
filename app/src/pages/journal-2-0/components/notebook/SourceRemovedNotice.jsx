@@ -45,7 +45,7 @@ export function sourceRemovedText(importSource) {
 export default function SourceRemovedNotice({ importSource }) {
   return (
     <div className={styles.notice} role="note" data-testid="source-removed-notice" data-export-exclude>
-      <UIcon name="info" size={14} gold={false} className={styles.icon} />
+      <UIcon name="info" size={16} gold={false} className={styles.icon} />
       <span className={styles.text}>{sourceRemovedText(importSource)}</span>
     </div>
   )

@@ -238,6 +238,15 @@ such scale can hold. Division of an exact integer by a power of ten is correctly
 Python and JavaScript, so `o / pscale` IS the double the JSON answer parses to. Every decoded value
 is below 2^53, so plain Numbers hold them.
 
+**A price past the store's grain (2026-12-29, `FFSEED_ROUND_TO_GRAIN`, on unless `0`).** The store keeps 4 decimals; a few
+old rows a split repair wrote hold 6, and until then one of them kept the whole ticker out of that timeframe's packs (GE, DHR,
+IP and KMB had no daily copy). The builder now packs such a price at the grain (`ffseed_format.at_grain`, the store's own
+rounding), so the pack holds what the store will hold once it is re-grained; nothing in the format changes. Only where no
+candle can move: from a dollar up, where the page keeps the drawn price when the server's is the same at the grain, or in a
+bar older than the 600 rows of the server's first D / W / M answer; never a price the rounding moves by over half a percent, never
+a volume that is not whole. Any other such row leaves the ticker out as before (`skipped.off_grain`). One line a build names them:
+`[ffseed] build=...: N series hold prices past the store's grain and are packed at the grain (...)`.
+
 ## 5. Decoding, step by step (the browser)
 
 1. **Trailer** (once per file, keep it in the Worker): `n = file.length`; check bytes
@@ -750,7 +759,8 @@ tf=W v2: N of M main tickers have a device copy (P%), K without: {reason: [EVERY
 0 = no ERROR line). The reasons are the build's own (`seam`, `server-lacks`, `split`, `ended-moved`, `before-floor`,
 `too-many`), `d-partial` (the ticker's D copy is not its whole series) and, for a ticker bars-api published no rows of,
 `not-served:<its reason>` from `wm-served/left-out.json` (`api/services/wm_served.py` `LEFT_KEY`, written before its
-packs: `overlay-daily-hole`, `error-OffGrainError`, `ended:ended-unsettled`, `no-completed` ...). From outside:
+packs: `overlay-daily-hole`, `error-OffGrainError` (since 2026-12-29 only a price under a dollar, "A price past the store's
+grain" above), `ended:ended-unsettled`, `no-completed` ...). From outside:
 `python tools/ffseed_wm_parity.py --packs --symbols KO,XOM` prints the same count and compares the device's answer
 (this build's D pack record with the pack's bars laid over, through the shipped `resample.js`) with what a chart holds.
 
@@ -797,6 +807,13 @@ manifest says `"session": "eth"`, and its 60 is the extended clock grid, the cha
   `y1` .. `y60` beside an `e` pack of the same build, reads one through the page's `e` slot for a ticker the `e` pack does
   not hold (its rule reads `ext:<rule>`), and gives up their room first. Measured on build 20261212T2131Z: the RTH ext
   packs hold 8,199 (1m) to 9,437 (15m) tickers, 17.6 to 47.3 MB a timeframe.
+- (2026-12-29) MOST TRADED FIRST, AND A CUT SAYS SO. Both lists are read by 20-session dollar volume, so a build its
+  deadline stops leaves out the least traded (before, `FFSEED_ETH_SYMBOLS=0` read the main list by letter: build
+  20261229T0409Z ended at "PCB", without SPY, QQQ or TSLA). Over 2% of the list not read (the deadline, or a read that
+  failed): one log line that starts with `ETH-PACKS-CUT` (its counts, the most traded tickers in no pack of the build), and
+  `cut` in the manifest (the main packs'; the wider list's is in its log line only). A cut rebuild that holds over 2% fewer
+  tickers at any timeframe than the held build of the same session is held back, once per main build. No file shows the
+  order: a pack writes its symbols sorted.
 - (2026-12-26) THE JUNK FLOOR, `FFSEED_ETH_FLOOR` (worker; default `2026-12-11`, read per build): every `e` and `y` pack
   holds only rows whose ET session is on or after it. The worker's store still holds the fallback vendor's extended-hours
   bars from before #4511 (volume 0 / 1, prices the vendor never printed; ~June to 2026-12-09, `api/services/bars_junk_remove.py`),
@@ -807,3 +824,10 @@ manifest says `"session": "eth"`, and its 60 is the extended clock grid, the cha
   holds fewer than `depth` rows (a liquid name: e15 ~16 sessions, e30 ~31, e60 ~62 at full depth); no format, manifest
   or device change goes with it. The manifest names it (`junk_floor`) and counts the symbol-timeframes it made shallower
   (`counts.floored`). `0` / `off` = no floor, once the worker's junk remover has cleaned the packs' universe.
+- (2026-12-29) THE EXTENDED 1m, AS FAR BACK AS IT IS PROVEN (`e1`, `y1`; `ffseed_eth.py` THE 1m): a symbol the post-close
+  pass proved quiet on the as-of session now has its 1m too (its 5m to 60m were packed already), and a 5m bucket the 1m is
+  short of cuts the copy after that bucket, where it dropped the symbol. A cut copy holds fewer rows than `depth` and never
+  carries `series_from`. One that would begin in the as-of session itself is still dropped: until the history lake's
+  morning run (about 07:49 ET) its rows end the session before, so the copy shares no bar with them and the page would
+  draw it alone. No format, manifest entry or device rule changes; the manifest's `counts` name `1m_quiet`, `1m_cut` and
+  `1m_short`. `FFSEED_ETH_1M_PARTS=0` on the worker = as before.

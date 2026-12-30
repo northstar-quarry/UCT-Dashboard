@@ -46,6 +46,24 @@ describe('Today "My alerts"', () => {
     await waitFor(() => expect(card()?.textContent).toMatch(/No alerts yet/))
   })
 
+  test('a fired alert about a post on X is listed in a browser, and left out inside the phone app (lib/xPosts)', async () => {
+    const at = new Date().toISOString()
+    fired = [
+      { id: 'a', type: 'news_match', title: 'Tweet: ZZQA', message: '@acct: words', read: false, timestamp: at, data: { tweet_url: 'https://x.com/acct/status/1' } },
+      { id: 'b', type: 'news_match', title: 'News: ZZQB', message: 'words', read: false, timestamp: at, data: {} },
+    ]
+    const browser = renderWithProviders(<Today />)
+    await waitFor(() => expect(card()?.textContent).toMatch(/ZZQB/))
+    expect(card().textContent).toMatch(/Tweet: ZZQA/)
+    browser.unmount()
+    window.uctNative = { platform: 'ios', bridgeVersion: 13, capabilities: [], billingMode: 'none' }
+    try {
+      renderWithProviders(<Today />)
+      await waitFor(() => expect(card()?.textContent).toMatch(/ZZQB/))
+      expect(card().textContent).not.toMatch(/ZZQA|@acct/)
+    } finally { delete window.uctNative }
+  })
+
   // Lane Y4: `safeInternalPath` was called without the origin, so it answered null for every row and every fired
   // alert was a disabled button. A catalyst alert's hub link and a price alert's chart link are both live now.
   test('a fired alert row opens its link (it was always disabled)', async () => {

@@ -8,8 +8,8 @@
 // Final fix (C4): not drawn while the get-started card is up with its "Open the sample notebook" step not yet done:
 // that step is the door then (the same action), and the empty list showed the same control twice. Drawn again when
 // the card is hidden, closed, finished or absent, or once its sample step is done.
-import UIcon from '../../../../../components/ui/UIcon'
 import usePreferences from '../../../../../hooks/usePreferences'
+import { SaveFailed } from '../../LoadFailed'
 import { useGettingStartedCardUp } from '../GettingStartedChecklist'
 import { CHECKLIST_PREF, recordedDone } from './gettingStartedPref'
 import { SAMPLE_COPY } from './sampleNotebook'
@@ -23,11 +23,11 @@ export default function SampleNotebookDoor({ add, adding = false, error = '' }) 
   return (
     <>
       {canAdd && !cardOffersSample && (
-        <button type="button" className="btn btn-outline" onClick={add} disabled={adding}>
-          <UIcon name="book" size={16} gold={false} /> {adding ? SAMPLE_COPY.adding : SAMPLE_COPY.add}
+        <button type="button" className="btn btn-ghost btn-sm" onClick={add} disabled={adding}>
+          {adding ? SAMPLE_COPY.adding : SAMPLE_COPY.add}
         </button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <SaveFailed message={error} />}
     </>
   )
 }

@@ -5,16 +5,17 @@ import TileCard from '../../../components/TileCard'
 import { journalStylesEnabled } from '../lib/journalStylesFlag'
 import { starterPacksEnabled } from '../lib/starterPacksFlag'
 import { FIRST_RUN_STATE } from '../lib/firstRun'
+import c from './connectors/connections.module.css'
 
 export default function JournalStylesCard() {
   if (!journalStylesEnabled()) return null
   return (
     <TileCard icon="sliders" title="Templates">
-      <p>Set up how each note type starts: its outline, its blocks and the properties it fills.</p>
-      <Link to="/journal/notebook?styles=1" className="btn btn-ghost">Manage templates</Link>
-      {starterPacksEnabled() && (
-        <Link to="/journal/notebook" state={{ [FIRST_RUN_STATE]: true }} className="btn btn-ghost">Set up my Notebook</Link>
-      )}
+      <p className={c.lead}>Set up how each note type starts: its outline, its blocks and the properties it fills.</p>
+      <div className={c.foot}>
+        <Link to="/journal/notebook?styles=1" className={c.btn}>Manage templates</Link>
+        {starterPacksEnabled() && <Link to="/journal/notebook" state={{ [FIRST_RUN_STATE]: true }} className={c.btn}>Set up my Notebook</Link>}
+      </div>
     </TileCard>
   )
 }

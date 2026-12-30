@@ -2,12 +2,14 @@
 // settled, never by state: a sentence a member cannot read is not a sentence.
 import { Profiler, useState } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within, cleanup, act } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import RoutineBlock, { NOT_DONE_TIP, SUGGESTED } from './RoutineBlock'
+import { NOT_SAVED } from './blockStates'
 import { CAVEAT, PNL_FIRST, ROUTINE_FLIP } from './VsPnlPanel'
 import { TOOL_COPY } from '../../../lib/blocks/toolsApi'
+import { CardHost, closeMenu, menuButton, menuRow, pressRow, rowNames } from '../../../lib/testing/card.testkit'
 
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 const setOnline = (v) => Object.defineProperty(globalThis.navigator, 'onLine', { value: v, configurable: true })
@@ -106,12 +108,11 @@ const PARAMS = { routineId: 'r1', day: '2026-10-27', bind: 'note-day', display: 
 const editorWith = (noteDay) => ({ storage: { uctJournalWidgets: noteDay ? { noteDay } : {} } })
 function mount(props = {}) {
   const setParams = props.setParams || vi.fn(() => true)
-  const utils = render(<RoutineBlock params={PARAMS} setParams={setParams} editable editor={editorWith('2026-10-27')} {...props} />)
+  const utils = render(<RoutineBlock params={PARAMS} setParams={setParams} editable editor={editorWith('2026-10-27')} {...props} />, { wrapper: CardHost })
   return { ...utils, setParams }
 }
 const boxes = () => screen.queryAllByRole('checkbox')
 const checked = (name) => screen.getByRole('checkbox', { name }).getAttribute('aria-checked')
-const menuRow = (label) => screen.getByText(label).closest('button')
 const NO_ZERO = [/\b0 (of|sessions)\b/, /0%/]
 
 /** Every text node, SPACE-separated: textContent runs "dates" and "0 of 6" together as "dates0 of 6", where \b
@@ -131,7 +132,7 @@ describe('RoutineBlock', () => {
     serve({ ticked: { i1: true, i2: true, i3: true, i4: true }, consistency: '18 of the last 20 trading days (2 skipped)', runLine: '5 sessions in a row' })
     mount()
     await waitFor(() => expect(boxes()).toHaveLength(6))
-    expect(screen.getByText('For Tue Oct 27')).toBeTruthy()
+    expect(await screen.findByText('For Tue Oct 27')).toBeTruthy()
     expect(screen.getByText('Not yet')).toBeTruthy()
     expect(boxes().filter((b) => b.getAttribute('aria-checked') === 'true')).toHaveLength(4)
     expect(checked('Read the morning wire')).toBe('true')
@@ -139,7 +140,7 @@ describe('RoutineBlock', () => {
     expect(screen.getByText('4 of 6')).toBeTruthy()
     expect(screen.getByText('18 of the last 20 trading days (2 skipped)')).toBeTruthy()
     expect(screen.getByText('5 sessions in a row')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Skip this day' })).toBeTruthy()
+    expect(menuRow('Skip this day')).toHaveAttribute('aria-checked', 'false')
   })
 
   it('a re-render storm fails: one read and one tick commit a bounded number of renders (H14)', async () => {
@@ -237,10 +238,9 @@ describe('RoutineBlock', () => {
     await waitFor(() => expect(screen.getByText(TOOL_COPY.archivedRoutine)).toBeTruthy())
     expect(boxes()).toHaveLength(0)                                  // history only: the items as text
     expect(screen.getByText('Read the morning wire')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Skip this day' })).toBeNull()
+    expect(rowNames()).not.toContain('Skip this day')
     expect(screen.queryByText(TOOL_COPY.window)).toBeNull()          // archived says archived, not "the window"
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow('Restore'))
+    pressRow('Restore this routine')
     await waitFor(() => expect(boxes()).toHaveLength(6))             // restored, re-read, tickable again
     expect(calls.some((c) => c.method === 'POST' && c.url === '/api/j2/routines/r1/unarchive')).toBe(true)
     expect(screen.queryByText(TOOL_COPY.archivedRoutine)).toBeNull()
@@ -253,7 +253,7 @@ describe('RoutineBlock', () => {
     act(() => { setOnline(false); window.dispatchEvent(new Event('offline')) })
     await waitFor(() => expect(screen.getByText(TOOL_COPY.offline)).toBeTruthy())
     expect(boxes().every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true)
-    expect(screen.getByRole('button', { name: 'Skip this day' }).getAttribute('aria-disabled')).toBe('true')
+    expect(menuRow('Skip this day')).toBeDisabled()
     const before = globalThis.fetch.mock.calls.length
     fireEvent.click(boxes()[0])                                      // the handler guard: nothing is sent
     expect(globalThis.fetch.mock.calls.length).toBe(before)
@@ -280,7 +280,7 @@ describe('RoutineBlock', () => {
     for (const re of NO_ZERO) expect(textOf(container)).not.toMatch(re)
     expect(container.textContent).not.toMatch(/\b0\b/)
     st.readStatus = 200
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(boxes()).toHaveLength(6))
     expect(screen.queryByText(TOOL_COPY.readFailedRoutine)).toBeNull()
   })
@@ -290,12 +290,12 @@ describe('RoutineBlock', () => {
     mount()
     await waitFor(() => expect(boxes()).toHaveLength(6))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Mark key levels' }))
-    await waitFor(() => expect(screen.getByText(TOOL_COPY.tickFailed)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(NOT_SAVED)).toBeTruthy())
     expect(checked('Mark key levels')).toBe('false')                // rolled back, on screen
     expect(screen.queryByText('1 of 6')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(checked('Mark key levels')).toBe('true'))
-    await waitFor(() => expect(screen.queryByText(TOOL_COPY.tickFailed)).toBeNull())
+    await waitFor(() => expect(screen.queryByText(NOT_SAVED)).toBeNull())
     expect(screen.getByText('1 of 6')).toBeTruthy()
     const puts = calls.filter((c) => c.method === 'PUT')
     expect(puts.map((c) => [c.url, c.body])).toEqual([
@@ -310,16 +310,17 @@ describe('RoutineBlock', () => {
     await waitFor(() => expect(screen.getByText(TOOL_COPY.window)).toBeTruthy())
     expect(boxes()).toHaveLength(0)
     expect(screen.getByText('Mark key levels')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Skip this day' })).toBeNull()
+    expect(rowNames()).not.toContain('Skip this day')
   })
 
-  it('a reader (editable false): the items and lines, no controls and no menu', async () => {
+  it('a reader (editable false): the items and lines, no controls, and a menu with the one view it can change', async () => {
     serve({ ticked: { i1: true }, consistency: '3 of the last 4 trading days' })
     const setParams = vi.fn()
     mount({ editable: false, setParams })
     await waitFor(() => expect(screen.getByText('Read the morning wire')).toBeTruthy())
     expect(boxes()).toHaveLength(0)
-    expect(screen.queryAllByRole('button').map((b) => b.getAttribute('data-pnl-flip'))).toEqual([''])   // only the view flip (9.15 I-1)
+    expect(await screen.findAllByRole('button')).toHaveLength(1)    // the card's "…", and in it
+    expect(rowNames()).toEqual([ROUTINE_FLIP])                      // only the row that writes nothing (9.15 I-1)
     expect(screen.getByText('3 of the last 4 trading days')).toBeTruthy()
     expect(setParams).not.toHaveBeenCalled()
   })
@@ -375,13 +376,14 @@ describe('RoutineBlock', () => {
     expect(screen.queryByText("Didn't happen")).toBeNull()
   })
 
-  it('skip: "Skip this day" becomes "Skipped" once the server answers, and never calls setParams', async () => {
+  it('skip: "Skip this day" is ticked and the day reads "Skipped" once the server answers, and it never calls setParams', async () => {
     const setParams = vi.fn()
     serve()
     mount({ setParams })
     await waitFor(() => expect(boxes()).toHaveLength(6))
-    fireEvent.click(screen.getByRole('button', { name: 'Skip this day' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Skipped' }).getAttribute('aria-pressed')).toBe('true'))
+    pressRow('Skip this day')
+    await waitFor(() => expect(screen.getByTestId('card-facts').textContent).toContain('Skipped'))
+    expect(menuRow('Skip this day')).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(screen.getByRole('checkbox', { name: 'Write the plan' }))
     await waitFor(() => expect(checked('Write the plan')).toBe('true'))
     expect(setParams).not.toHaveBeenCalled()                         // ⛔ a read, a skip and a tick never write the note
@@ -391,8 +393,7 @@ describe('RoutineBlock', () => {
     serve()
     mount()
     await waitFor(() => expect(boxes()).toHaveLength(6))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow('Edit routine'))
+    pressRow('Edit routine')
     await waitFor(() => expect(screen.getByText(TOOL_COPY.flagOff)).toBeTruthy())
     expect(screen.queryByText('Edit routine')).toBeNull()            // the menu is gone; the sentence is not
     expect(boxes()).toHaveLength(6)
@@ -404,8 +405,7 @@ describe('RoutineBlock', () => {
     const { st } = serve({ editorReadable: true })
     mount()
     await waitFor(() => expect(boxes()).toHaveLength(6))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow('Edit routine'))
+    pressRow('Edit routine')
     expect(await screen.findByRole('heading', { name: 'Edit routine' })).toBeTruthy()
     const name = await screen.findByRole('textbox', { name: 'Name' })
     expect(name.value).toBe('Pre-market routine')                   // the editor read THIS routine (r1)
@@ -426,24 +426,21 @@ describe('RoutineBlock', () => {
     serve({ today: '2026-10-28' })
     const { setParams, unmount } = mount({ params: { ...PARAMS, day: '2026-10-26' } })
     await waitFor(() => expect(boxes()).toHaveLength(6))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow('Follow today'))
+    pressRow('Follow today')
     await waitFor(() => expect(setParams).toHaveBeenCalledTimes(1))
     expect(setParams.mock.calls[0]).toEqual([{ bind: 'today', day: '' }, { searchText: '[routine: Pre-market routine · For Wed Oct 28]' }])
     unmount()
     const set2 = vi.fn()
     mount({ params: { routineId: 'r1', day: '', bind: 'today' }, setParams: set2, editor: editorWith('2026-10-26') })
     await waitFor(() => expect(boxes()).toHaveLength(6))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow("Use this note's day"))
+    expect(menuRow('Follow today')).toHaveAttribute('aria-checked', 'true')
+    pressRow('Follow today')                                          // off: back to the note's own day
     expect(set2).toHaveBeenCalledTimes(1)
     expect(set2.mock.calls[0]).toEqual([{ bind: 'note-day', day: '2026-10-26' }, { searchText: '[routine: Pre-market routine · For Mon Oct 26]' }])
   })
 })
 
 describe('RoutineBlock, fix round 1', () => {
-  const inert = (el) => el.getAttribute('aria-disabled') === 'true'
-
   it("I-1: a follow-today block hears a tick written for the server's day by another block (W9-R27)", async () => {
     serve({ today: '2026-10-27' })
     render(
@@ -478,8 +475,7 @@ describe('RoutineBlock, fix round 1', () => {
     mount()
     await waitFor(() => expect(screen.getByText(TOOL_COPY.archivedRoutine)).toBeTruthy())
     setOnline(false)
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow('Restore'))
+    pressRow('Restore this routine')
     await waitFor(() => expect(screen.getByText(TOOL_COPY.offline)).toBeTruthy())
     expect(screen.getAllByText(TOOL_COPY.offline)).toHaveLength(1)
     expect(calls.some((c) => c.url.endsWith('/unarchive'))).toBe(false)
@@ -489,23 +485,21 @@ describe('RoutineBlock, fix round 1', () => {
     serve({ archived: true, writable: false, unarchiveRefusal: { code: 'count_cap', message: 'You can have 30 routines at a time.' } })
     mount()
     await waitFor(() => expect(screen.getByText(TOOL_COPY.archivedRoutine)).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow('Restore'))
+    pressRow('Restore this routine')
     await waitFor(() => expect(screen.getByText('You can have 30 routines at a time.')).toBeTruthy())
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
   it('I-2: a Restore re-reads EVERY placed block of that routine', async () => {
     serve({ archived: true, writable: false })
     render(
       <>
-        <div data-testid="a"><RoutineBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></div>
-        <div data-testid="b"><RoutineBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></div>
+        <div data-testid="a"><CardHost><RoutineBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></CardHost></div>
+        <div data-testid="b"><CardHost><RoutineBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></CardHost></div>
       </>,
     )
     await waitFor(() => expect(screen.getAllByText(TOOL_COPY.archivedRoutine)).toHaveLength(2))
-    fireEvent.click(screen.getByTestId('a').querySelector('[aria-label="Routine options"]'))
-    fireEvent.click(menuRow('Restore'))
+    pressRow('Restore this routine', { scope: within(screen.getByTestId('a')) })
     await waitFor(() => expect(boxes()).toHaveLength(12))
     expect(screen.queryByText(TOOL_COPY.archivedRoutine)).toBeNull()
   })
@@ -532,29 +526,27 @@ describe('RoutineBlock, fix round 1', () => {
     const box = screen.getByRole('checkbox', { name: 'Write the plan' })
     box.focus()
     fireEvent.click(box)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy())
     expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Write the plan' }))   // aria-disabled kept it
-    screen.getByRole('button', { name: 'Retry' }).focus()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    screen.getByRole('button', { name: 'Try again' }).focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(checked('Write the plan')).toBe('true'))
     expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Write the plan' }))
   })
 
-  it('I-4: Skip keeps focus while busy and after, and a Skip Retry returns to the toggle', async () => {
+  it('I-4: Skip gives the focus back to the "…" and is off while busy, and a Skip Retry returns there', async () => {
     const { st } = serve({ skipStatus: [500] })
     mount()
     await waitFor(() => expect(boxes()).toHaveLength(6))
-    const skip = screen.getByRole('button', { name: 'Skip this day' })
-    skip.focus()
-    fireEvent.click(skip)
-    expect(inert(skip)).toBe(true)                                  // busy: aria-disabled, never `disabled`
-    expect(skip.disabled).toBe(false)
-    await waitFor(() => expect(screen.getByText(TOOL_COPY.tickFailed)).toBeTruthy())
-    expect(document.activeElement).toBe(skip)
-    screen.getByRole('button', { name: 'Retry' }).focus()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Skipped' })).toBeTruthy())
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Skipped' }))
+    pressRow('Skip this day')
+    expect(document.activeElement).toBe(menuButton())
+    expect(menuRow('Skip this day')).toBeDisabled()                 // on its way: not sent twice
+    closeMenu()
+    await waitFor(() => expect(screen.getByText(NOT_SAVED)).toBeTruthy())
+    screen.getByRole('button', { name: 'Try again' }).focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(document.activeElement).toBe(menuButton())
+    await waitFor(() => expect(screen.getByTestId('card-facts').textContent).toContain('Skipped'))
     expect(st.skipped).toBe(true)
   })
 
@@ -563,8 +555,8 @@ describe('RoutineBlock, fix round 1', () => {
     mount()
     await waitFor(() => expect(screen.getByText(TOOL_COPY.readFailedRoutine)).toBeTruthy())
     st.readStatus = 200
-    screen.getByRole('button', { name: 'Retry' }).focus()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    screen.getByRole('button', { name: 'Try again' }).focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(boxes()).toHaveLength(6))
     await waitFor(() => expect(document.activeElement).toBe(boxes()[0]))
   })
@@ -574,7 +566,7 @@ describe('RoutineBlock, fix round 1', () => {
     const { container } = mount()
     await waitFor(() => expect(boxes()).toHaveLength(6))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Write the plan' }))
-    await waitFor(() => expect(screen.getByText(TOOL_COPY.tickFailed)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(NOT_SAVED)).toBeTruthy())
     act(() => { setOnline(false); window.dispatchEvent(new Event('offline')) })
     await waitFor(() => expect(screen.getAllByText(TOOL_COPY.offline)).toHaveLength(1))
     const live = container.querySelector('[data-routine-live]')
@@ -618,53 +610,36 @@ describe('RoutineBlock, fix round 1', () => {
     await waitFor(() => expect(boxes()).toHaveLength(6))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Write the plan' }))
     await waitFor(() => expect(screen.getByText('This routine is archived.')).toBeTruthy())
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(checked('Write the plan')).toBe('false')
   })
 
   it('M-8: a long item wraps instead of widening the block (overflow-wrap: anywhere on the item text)', () => {
-    const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/blocks/RoutineBlock.module.css'), 'utf8')
-    const rule = /\.text\s*\{([^}]*)\}/.exec(css)
-    expect(rule, '.text rule').toBeTruthy()
+    const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/blocks/Blocks.module.css'), 'utf8')
+    const rule = /\.words\s*\{([^}]*)\}/.exec(css)
+    expect(rule, '.words rule').toBeTruthy()
     expect(rule[1]).toMatch(/overflow-wrap:\s*anywhere/)
     expect(rule[1]).toMatch(/min-width:\s*0/)
   })
 
-  // 11.20 walk D3: at 390 Night-before prep's block overflowed its frame (right edge 401) and clipped a long item. M-8's
-  // `.text` rule was right and could not act: the item is a `.btn` (styles/buttons.css), whose `white-space: nowrap`
-  // made the whole label one unbreakable line, so the item's min-content widened the block's grid column past the note.
-  // The item un-sets it, and the block's single column may shrink below its content (`minmax(0, 1fr)`).
-  it('D3: a long item wraps inside the block at 390 and 820 (the .btn nowrap is undone; the column can shrink)', async () => {
-    const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/blocks/RoutineBlock.module.css'), 'utf8')
+  // 11.20 walk D3: at 390 Night-before prep's block overflowed its frame (right edge 401) and clipped a long item: the
+  // item was a `.btn` (styles/buttons.css), whose `white-space: nowrap` made the whole label one unbreakable line, so it
+  // widened the block's grid column past the note. An item is a row of its own now, and the block's single column may
+  // shrink below its content (`minmax(0, 1fr)`).
+  it('D3: a long item wraps inside the block at 390 and 820 (nothing forbids it; the column can shrink)', async () => {
+    const read = (f) => readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/blocks', f), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
-    const btn = readFileSync(join(process.cwd(), 'src/styles/buttons.css'), 'utf8')
-    expect(/\.btn\s*\{[^}]*white-space:\s*nowrap/.test(btn), 'precondition: .btn forbids wrapping').toBe(true)
     serve()
     mount()
     await waitFor(() => expect(boxes()).toHaveLength(6))
     const item = screen.getByRole('checkbox', { name: 'Write the plan' })
-    expect(item.classList.contains('btn'), 'precondition: an item is a .btn').toBe(true)
-    const rule = (sel) => new RegExp(`(?:^|[}\\n])\\s*\\.${sel}\\s*\\{([^}]*)\\}`).exec(css)?.[1] || ''
-    expect(rule('item')).toMatch(/white-space:\s*normal/)
-    expect(rule('wrap')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/)
-    expect(rule('wrap')).toMatch(/min-width:\s*0/)
-  })
-
-  it('N-4: on touch the ⋯ button says a dialog opens (the Sheet), and a dialog opens', async () => {
-    const mm = window.matchMedia
-    window.matchMedia = (q) => ({ matches: true, media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent() { return false } })
-    try {
-      serve()
-      mount()
-      await waitFor(() => expect(boxes()).toHaveLength(6))
-      const b = screen.getByRole('button', { name: 'Routine options' })
-      expect(b.getAttribute('aria-haspopup')).toBe('dialog')
-      fireEvent.click(b)
-      await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy())
-      expect(screen.queryByRole('menu')).toBeNull()
-    } finally {
-      window.matchMedia = mm
-    }
+    expect(item.classList.contains('btn')).toBe(false)
+    expect(item.className).toMatch(/tick/)
+    const rule = (css, sel) => new RegExp(`(?:^|[}\\n])\\s*\\.${sel}\\s*\\{([^}]*)\\}`).exec(css)?.[1] || ''
+    expect(rule(read('Blocks.module.css'), 'tick')).toMatch(/padding/)                  // the rule is really read
+    for (const sel of ['tick', 'words']) expect(rule(read('Blocks.module.css'), sel), sel).not.toMatch(/white-space:\s*nowrap/)
+    expect(rule(read('RoutineBlock.module.css'), 'wrap')).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/)
+    expect(rule(read('RoutineBlock.module.css'), 'wrap')).toMatch(/min-width:\s*0/)
   })
 
   it('N-2: a Restore whose re-read reached the block sends ONE read and never shows the loading line', async () => {
@@ -675,8 +650,7 @@ describe('RoutineBlock, fix round 1', () => {
     let sawLoading = false
     const mo = new MutationObserver(() => { if (container.textContent.includes('Loading…')) sawLoading = true })
     mo.observe(container, { childList: true, subtree: true, characterData: true })
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow('Restore'))
+    pressRow('Restore this routine')
     await waitFor(() => expect(boxes()).toHaveLength(6))
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     mo.disconnect()
@@ -684,33 +658,32 @@ describe('RoutineBlock, fix round 1', () => {
     expect(sawLoading).toBe(false)
   })
 
-  it('M-9: the ⋯ button says a menu opens on a fine pointer, and a menu opens', async () => {
+  it('M-9: one "…" on the card holds everything besides ticking, and the block draws no other button', async () => {
     serve()
-    mount()
+    const { container } = mount()
     await waitFor(() => expect(boxes()).toHaveLength(6))
-    const b = screen.getByRole('button', { name: 'Routine options' })
-    expect(b.getAttribute('aria-haspopup')).toBe('menu')
-    fireEvent.click(b)
-    expect(screen.getByRole('menu')).toBeTruthy()
+    expect(menuButton()).toHaveAttribute('aria-haspopup', 'menu')
+    expect(rowNames()).toEqual(['Skip this day', ROUTINE_FLIP, 'Follow today', 'Edit routine', 'Manage routines'])
+    for (const tick of ['Skip this day', ROUTINE_FLIP, 'Follow today']) expect(menuRow(tick), tick).toHaveAttribute('role', 'menuitemcheckbox')
+    expect(container.querySelectorAll('[data-routine-block] button:not([role="checkbox"])')).toHaveLength(0)
   })
 })
 
 describe('RoutineBlock, Task 9.14 fix round 1 (I-3: a stale Retry after a bind switch)', () => {
-  it('a tick fails while following today, the member picks "Use this note\'s day": the Retry is gone and nothing is written there', async () => {
+  it('a tick fails while following today, the member stops following it: the Retry is gone and nothing is written there', async () => {
     const { calls } = serve({ today: '2026-10-28', tickStatus: [500] })
     function Host() {
       const [params, setP] = useState({ routineId: 'r1', day: '', bind: 'today', display: 'items' })
       return <RoutineBlock params={params} setParams={(patch) => { setP((x) => ({ ...x, ...patch })); return true }} editable editor={editorWith('2026-10-26')} />
     }
-    render(<Host />)
+    render(<Host />, { wrapper: CardHost })
     await waitFor(() => expect(screen.getByText('For Wed Oct 28')).toBeTruthy())
     fireEvent.click(screen.getByRole('checkbox', { name: 'Mark key levels' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow("Use this note's day"))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy())
+    pressRow('Follow today')
     await waitFor(() => expect(screen.getByText('For Mon Oct 26')).toBeTruthy())
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
-    expect(screen.queryByText(TOOL_COPY.tickFailed)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.queryByText(NOT_SAVED)).toBeNull()
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.url)).toEqual(['/api/j2/routines/r1/days/2026-10-28/items/i2'])
   })
@@ -720,10 +693,10 @@ describe('RoutineBlock, Task 9.14 fix round 1 (I-3: a stale Retry after a bind s
     const { rerender } = mount()
     await waitFor(() => expect(boxes()).toHaveLength(6))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Mark key levels' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy())
     rerender(<RoutineBlock params={{ ...PARAMS, day: '2026-10-26' }} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} />)
     await waitFor(() => expect(screen.getByText('For Mon Oct 26')).toBeTruthy())
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.url)).toEqual(['/api/j2/routines/r1/days/2026-10-27/items/i2'])
   })
 
@@ -759,8 +732,8 @@ describe('RoutineBlock, Task 9.14 fix round 2 (IMP-1: an answer that lands after
     rerender(<RoutineBlock params={{ ...PARAMS, day: '2026-10-26' }} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} />)
     await waitFor(() => expect(screen.getByText('For Mon Oct 26')).toBeTruthy())
     await act(async () => { gates[0](); await new Promise((r) => setTimeout(r, 20)) })
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
-    expect(screen.queryByText(TOOL_COPY.tickFailed)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.queryByText(NOT_SAVED)).toBeNull()
     expect(globalThis.fetch.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)   // no second PUT
   })
 
@@ -769,38 +742,40 @@ describe('RoutineBlock, Task 9.14 fix round 2 (IMP-1: an answer that lands after
     const { rerender } = mount()
     await waitFor(() => expect(boxes()).toHaveLength(6))
     const gates = gatePuts()
-    fireEvent.click(screen.getByRole('button', { name: 'Skip this day' }))
+    pressRow('Skip this day')
     await waitFor(() => expect(gates).toHaveLength(1))
     rerender(<RoutineBlock params={{ ...PARAMS, day: '2026-10-26' }} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} />)
     await waitFor(() => expect(screen.getByText('For Mon Oct 26')).toBeTruthy())
     await act(async () => { gates[0](); await new Promise((r) => setTimeout(r, 20)) })
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
-    expect(screen.queryByText(TOOL_COPY.tickFailed)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.queryByText(NOT_SAVED)).toBeNull()
     expect(globalThis.fetch.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
   })
 })
 
 describe('RoutineBlock, Task 9.15 (vs P&L and the from-your-trades hint)', () => {
   const pnlGets = () => globalThis.fetch.mock.calls.filter(([u]) => /\/vs-pnl$/.test(u)).length
-  const flip = () => screen.getByRole('button', { name: ROUTINE_FLIP })
-  const LEAD = 'On days you finished it: +$95 average (22 days). Other days: −$40 (9 days).'
+  const flip = () => pressRow(ROUTINE_FLIP)
+  const flipped = () => menuRow(ROUTINE_FLIP).getAttribute('aria-checked')
+  const LEAD = 'On days you finished it: +$95 average (22 days)'
 
   it('flip_fetches_once_and_writes_no_note', async () => {
     const { calls } = serve()
     const { setParams, container } = mount()
     await waitFor(() => expect(boxes()).toHaveLength(6))
     expect(pnlGets()).toBe(0)                                                // lazy: nothing until the first flip
-    expect(flip().getAttribute('aria-pressed')).toBe('false')
-    fireEvent.click(flip())
+    expect(flipped()).toBe('false')
+    flip()
     await waitFor(() => expect(screen.getByText(LEAD)).toBeTruthy())
+    expect(screen.getByText('Other days: −$40 average (9 days)')).toBeTruthy()
     expect(screen.getByText('Win rate on days you finished it: 58% (22 days). Other days: 41% (9 days).')).toBeTruthy()
     expect(boxes()).toHaveLength(0)                                          // the body is the panel now
-    expect(flip().getAttribute('aria-pressed')).toBe('true')
+    expect(flipped()).toBe('true')
     // Back, and over again: the comparison is read ONCE.
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(boxes()).toHaveLength(6))
     expect(container.querySelector('[data-vs-pnl]').hasAttribute('hidden')).toBe(true)  // kept, hidden: never re-read
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(container.querySelector('[data-vs-pnl]').hasAttribute('hidden')).toBe(false))
     expect(screen.getByText(LEAD)).toBeTruthy()
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
@@ -818,30 +793,34 @@ describe('RoutineBlock, Task 9.15 (vs P&L and the from-your-trades hint)', () =>
     await waitFor(() => expect(screen.getByText(LEAD)).toBeTruthy())
     expect(boxes()).toHaveLength(0)
     expect(screen.getByText('For Tue Oct 27')).toBeTruthy()                 // the day line stays above the panel
-    expect(flip().getAttribute('aria-pressed')).toBe('true')
+    expect(flipped()).toBe('true')
     expect(pnlGets()).toBe(1)
     expect([...container.querySelector('[data-vs-pnl]').children].at(-1).textContent).toBe(CAVEAT)
-    // The ⋯ menu's opposite row puts the routine first, in ONE setParams call carrying the search text.
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow('Show the routine first'))
+    // The menu's row for it is ticked; taking the tick off puts the routine first, in ONE setParams call carrying the
+    // search text.
+    expect(menuRow(PNL_FIRST)).toHaveAttribute('aria-checked', 'true')
+    pressRow(PNL_FIRST)
     expect(setParams.mock.calls).toEqual([[{ display: 'items' }, { searchText: '[routine: Pre-market routine · For Tue Oct 27]' }]])
     // The note's own params moving to 'items' (the save landing, an undo) brings the items back.
     rerender(<RoutineBlock params={{ ...PARAMS, display: 'items' }} setParams={setParams} editable editor={editorWith('2026-10-27')} />)
     await waitFor(() => expect(boxes()).toHaveLength(6))
     unmount()
-    // From the items: "Show the P&L comparison first" is ONE call, and the block it describes opens on the panel.
+    // From the items: the row is offered once the comparison is on screen; it is ONE call, and the block it describes
+    // opens on the panel.
     const set2 = vi.fn()
     const r = mount({ setParams: set2 })
     await waitFor(() => expect(boxes()).toHaveLength(6))
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(menuRow(PNL_FIRST))
+    expect(rowNames()).not.toContain(PNL_FIRST)
+    flip()
+    await waitFor(() => expect(boxes()).toHaveLength(0))
+    pressRow(PNL_FIRST)
     expect(set2.mock.calls).toEqual([[{ display: 'pnl' }, { searchText: '[routine: Pre-market routine · For Tue Oct 27]' }]])
     r.rerender(<RoutineBlock params={{ ...PARAMS, display: 'pnl' }} setParams={set2} editable editor={editorWith('2026-10-27')} />)
     await waitFor(() => expect(screen.getByText(LEAD)).toBeTruthy())
     expect(boxes()).toHaveLength(0)
     // A flip made against one display does not outlive a change of display: flipped back to the items, then the note
     // goes to 'items' and back to 'pnl', and the block opens on the panel again.
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(boxes()).toHaveLength(6))
     r.rerender(<RoutineBlock params={{ ...PARAMS, display: 'items' }} setParams={set2} editable editor={editorWith('2026-10-27')} />)
     r.rerender(<RoutineBlock params={{ ...PARAMS, display: 'pnl' }} setParams={set2} editable editor={editorWith('2026-10-27')} />)
@@ -876,8 +855,8 @@ describe('RoutineBlock, Task 9.15 (vs P&L and the from-your-trades hint)', () =>
     mount({ editable: false, setParams })
     await waitFor(() => expect(screen.getByText('Mark key levels')).toBeTruthy())
     expect(screen.getByText('Mark key levels').closest('li').textContent).toMatch(SUGGESTED)
-    expect(screen.queryAllByRole('button').map((b) => b.getAttribute('data-pnl-flip'))).toEqual([''])   // only the view flip (9.15 I-1)
-    fireEvent.click(flip())
+    expect(rowNames()).toEqual([ROUTINE_FLIP])                              // only the view flip (9.15 I-1)
+    flip()
     await waitFor(() => expect(screen.getByText(LEAD)).toBeTruthy())
     expect(setParams).not.toHaveBeenCalled()
     expect(calls.filter((c) => c.method !== 'GET' && c.url !== '/api/j2/routines/days')).toEqual([])
@@ -889,10 +868,10 @@ describe('RoutineBlock, Task 9.15 (vs P&L and the from-your-trades hint)', () =>
     mount({ editable: false, setParams, params: { ...PARAMS, display: 'pnl' } })
     await waitFor(() => expect(screen.getByText(LEAD)).toBeTruthy())
     expect(screen.queryByText('Read the morning wire')).toBeNull()
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(screen.getByText('Read the morning wire')).toBeTruthy())
     expect(boxes()).toHaveLength(0)                                          // the items as text, never checkboxes
-    expect(flip().getAttribute('aria-pressed')).toBe('false')
+    expect(flipped()).toBe('false')
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
     expect(setParams).not.toHaveBeenCalled()
     expect(calls.filter((c) => c.method !== 'GET' && c.url !== '/api/j2/routines/days')).toEqual([])
@@ -903,22 +882,22 @@ describe('RoutineBlock, Task 9.15 (vs P&L and the from-your-trades hint)', () =>
     serve({ ticked: { i1: true, i2: true, i3: true, i4: true } })
     mount({ params: { ...PARAMS, day: '2026-10-20' } })
     await waitFor(() => expect(boxes()).toHaveLength(6))
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(screen.getByText(LEAD)).toBeTruthy())
     expect(pnlGets()).toBe(1)
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(boxes()).toHaveLength(6))
     fireEvent.click(screen.getByRole('checkbox', { name: 'No revenge trades' }))     // 5 of 6: still not done
     await waitFor(() => expect(screen.getByText('5 of 6')).toBeTruthy())
-    fireEvent.click(flip())
+    flip()
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
     expect(pnlGets()).toBe(1)
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(boxes()).toHaveLength(6))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Check earnings dates' }))  // 6 of 6: the day is Done
     await waitFor(() => expect(screen.getByText('Done')).toBeTruthy())
     expect(pnlGets()).toBe(1)                                                // hidden: it waits to be shown
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(pnlGets()).toBe(2))
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
     expect(pnlGets()).toBe(2)
@@ -928,25 +907,14 @@ describe('RoutineBlock, Task 9.15 (vs P&L and the from-your-trades hint)', () =>
     serve({ ticked: { i1: true, i2: true, i3: true, i4: true, i5: true } })
     mount({ params: { ...PARAMS, day: '2099-01-05' } })
     await waitFor(() => expect(boxes()).toHaveLength(6))
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(screen.getByText(LEAD)).toBeTruthy())
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(boxes()).toHaveLength(6))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Check earnings dates' }))
     await waitFor(() => expect(screen.getByText('Done')).toBeTruthy())
-    fireEvent.click(flip())
+    flip()
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
     expect(pnlGets()).toBe(1)
-  })
-
-  it('M-3: the flip has its own toggle class (never the Skip control\'s)', async () => {
-    serve()
-    mount()
-    await waitFor(() => expect(boxes()).toHaveLength(6))
-    const skipCls = screen.getByRole('button', { name: 'Skip this day' }).className.split(/\s+/)
-    const flipCls = flip().className.split(/\s+/)
-    expect(flipCls.filter((c) => /skip/i.test(c))).toEqual([])
-    expect(flipCls.some((c) => /toggle/i.test(c))).toBe(true)
-    expect(skipCls.some((c) => /toggle/i.test(c))).toBe(false)
   })
 })

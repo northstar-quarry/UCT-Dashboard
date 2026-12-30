@@ -116,8 +116,6 @@ export const IMPORT_ALLOW = {
   '@tiptap/pm/history': 'closeHistory, so a stamp is its own undo step; no network',
   'app/src/pages/journal-2-0/lib/journalStylesFlag': 'journalStylesEnabled, the latched S24 switch the stamp and its body obey; reads no network',
   'app/src/lib/tickerResolver': "resolveCashtags, the line's $TICKER (a parser over a bundled JSON); no network",
-  // T14 gate fix (formControls.census): the price stamps toggle is the app's ONE on/off control.
-  'app/src/components/ui/Switch': 'the shared switch primitive: a button and its knob, no imports, no network, no writes',
   // P2b Task 11 (post-trade review): two GET reads through useSWR, each with a fetcher written in the block
   // file itself (so rule ① scans every request it can make), the trade page link, and the plan grade's words.
   swr: 'useSWR: cache and revalidation around a fetcher the block file writes itself, which rule ① scans; it sends nothing of its own',
@@ -126,6 +124,7 @@ export const IMPORT_ALLOW = {
   // existing watchlist API (lib/myNames.js), never the note: the block's own capture after it is still `setParams`,
   // the one door this rail protects.
   'app/src/pages/journal-2-0/components/notebook/EmptyNamesAsk': "S17's empty-widget ask: writes the member's watchlist (the watchlist API), never a note; the block captures again through setParams",
+  'app/src/pages/journal-2-0/lib/tagWords': "a tag's code as words (no_stop is No stop), the one wording the trade's page has too: a pure function, no imports, no network, no writes",
   'app/src/pages/journal-2-0/lib/planGradeText': "the plan grade's words (verdict, detail, price format): pure functions shared with the trade page's card, no imports, no network",
   // P2b Task 8 (ruling R-PF-B8): the My rules block's ONE read seam. Its write is rulesApi.js (a block
   // file, WRITE_EXCEPTIONS above); the seam hands back the rules, their state and a re-read only.
@@ -133,10 +132,17 @@ export const IMPORT_ALLOW = {
   // P2 Tier 3 Task 3 (ruling R-T3-V2): the check-in's day is todayET, the Journal's ONE Intl-based ET
   // date (never local time, and never lib/tradeCanvas's second copy). calendar.js has no imports.
   'app/src/pages/journal-2-0/lib/calendar': "todayET: the ET date of the check-in's first pick; pure date math over Intl, no imports, no network, no writes",
-  // Wave 9 Task 9.13 (the routine block): its ⋯ menu and icons, and the two doors that menu opens. Each door is a
-  // DYNAMIC import, its own lazy chunk, reached only when the member picks it (never on the Notebook's first open).
-  'app/src/components/mobile/ContextPopover': "the app's ONE action menu (an anchored menu, a bottom sheet on touch); UI only, no network, no writes",
+  // A card's one "…": the frame draws it (CardMenu), and a block body hands its own rows to it (cardMenu). The two doors
+  // the routine and tracker rows open are DYNAMIC imports, each its own lazy chunk, reached only when the member picks
+  // it (never on the Notebook's first open).
+  'app/src/pages/journal-2-0/lib/cardMenu': "useCardMenu: hands a body's own rows to the card's one menu through a context; imports React only, no network, no writes",
+  'app/src/pages/journal-2-0/components/notebook/CardMenu': "the card's one menu: the rows a body gave it, then Move and Remove as editor transactions; no network, no write to the server",
+  'app/src/components/chart/ChoiceMenu': "the app's ONE list of choices (a button and its list box); UI only, no network, no writes",
+  // The words of a card's date ("as of Oct 24, 2026, 11:30 AM ET"), one way of saying a time for every card in a note.
+  'app/src/pages/journal-2-0/components/notebook/captureStamp': 'a stored time in words (Intl over the ISO string); pure, no network, no writes',
   'app/src/components/ui/UIcon': "the app's icon set (inline SVG); no imports beyond React, no network, no writes",
+  // The checklist in Log trade says a failed read as the rest of the Journal does, "Couldn't load … Try again" (2026-12-29).
+  'app/src/pages/journal-2-0/components/LoadFailed': "the Journal's one line for a read that failed; its Try again calls the reader's own re-read. UI only, no network, no writes",
   'app/src/pages/journal-2-0/components/notebook/routines/openRoutineEditor': "the routine editor's door (Task 9.16), a lazy import from the ⋯ menu; the editor writes the routine's own row through lib/toolsCrud, never a note",
   // Task 9.16 fix round 1 (ruling W9-R47): the tracker block's "Edit tracker", the same lazy door for a tracker.
   'app/src/pages/journal-2-0/components/notebook/routines/openTrackerEditor': "the tracker editor's door (Task 9.16), a lazy import from the ⋯ menu, editors only; the editor writes the tracker's own row through lib/toolsCrud, never a note",

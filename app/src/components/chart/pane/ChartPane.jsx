@@ -2,6 +2,7 @@ import {
   forwardRef, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
 import { LayerFrontFocusContext } from '../layerPaint'
+import { useLayerOpen } from '../widgetChoices'
 import { samePaneProps } from './samePaneProps'
 import { HIDDEN_LAYER_SELECTOR } from '../boardLayer'
 import { useLayerBoard, boardHiddenNow } from '../boardVisibility'
@@ -39,7 +40,7 @@ import { trimTimeframes } from './headerFit'
 import useChartSurfaceSettings from './useChartSurfaceSettings'
 import { paneLookProps } from './paneLook'
 import { headerColors } from './headerDefaultColors'
-import { chartTypeCanvasEntry, chartHeaderStyleVars } from './headerChrome'
+import { chartTypeCanvasEntry, chartHeaderStyleVars, isDarkCanvas } from './headerChrome'
 import ChartSettingsModal from '../ChartSettingsModal'
 import AttachedPineDisclosures from './AttachedPineDisclosures'
 // W9-T13b: the strategy report panel, DARK behind VITE_PINE_STRATEGY_BROKER_ENABLED (read inside)
@@ -85,7 +86,7 @@ import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
 import { prepareRatioLegs } from '../ratioSource'
 import { publishTypedNext, typedNextFor, typedNextDecided } from '../neighborFrames'
-import { createTypedLocal, publishTypedLocal, typedNameable, TYPED_LOCAL_SETTLE_MS, TYPED_LINKED_WAIT_MS } from '../typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLikely, typedNameable, TYPED_LOCAL_SETTLE_MS, TYPED_LINKED_WAIT_MS } from '../typedLocal'
 import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
 import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
@@ -284,8 +285,9 @@ export const SHOWN_FALLBACK_MS = 1500
 // ⭐⭐ (owner 2026-12-19) A chart pane off /charts draws its header in the board chart's own header scope: the
 // `.widgetIntegrated` rules (ChartsWorkspace.module.css) for the inks, sizes and zoom, without the board widget's frame
 // (`.paneHeadScope`). On the board the widget's frame is that scope already, so no wrapper.
-function OwnHeadScope({ on, className, style, children }) {
-  return on ? <div className={className} style={style} data-chart-head-scope="">{children}</div> : children
+// `onLight`: the canvas it is painted with is a light one (the inks of that row on a dark page: `[data-light-canvas]` there).
+function OwnHeadScope({ on, onLight, className, style, children }) {
+  return on ? <div className={className} style={style} data-chart-head-scope="" data-light-canvas={onLight ? '' : undefined}>{children}</div> : children
 }
 
 function ChartPane({
@@ -670,6 +672,7 @@ function ChartPane({
   const [paneOuterWidth, setPaneOuterWidth] = useState(null)
   const [studioDockHost, setStudioDockHost] = useState(null)
   const [studioOpen, setStudioOpen] = useState(false)
+  useLayerOpen(studioOpen)   // (../widgetChoices) the conversation stays: a swap would clip it away and bring it back a ticker later
   // ⭐ (2026-12-01, ruling C) the room the studio asks for besides its column: the rule row above the chart
   // (`strip`) and, where the pane is too narrow for a column, the conversation sheet below the chart (`sheet`)
   const [studioRoom, setStudioRoom] = useState(null)
@@ -773,11 +776,10 @@ function ChartPane({
     : oneRowMode ? Math.round(paneWidth / uctHeaderZoom(headScale)) : paneWidth
   // The header scope's paint off /charts: the chart canvas's chrome (WidgetHost sets these on a board widget's frame) and
   // the header scale, so the row is drawn exactly as the board's chart header is.
-  const ownHeadStyle = useMemo(() => (ownHeadScope ? {
-    // (the canvas the chart DRAWS: canvasCs, the blob over the seed)
-    ...(chartHeaderStyleVars(chartTypeCanvasEntry(canvasCs, resolvedTheme)) || {}),
-    '--uhd-s': String(headScale),
-  } : null), [ownHeadScope, canvasCs, resolvedTheme, headScale])
+  // (the canvas the chart DRAWS: canvasCs, the blob over the seed)
+  const ownHeadCanvas = useMemo(() => (ownHeadScope ? chartTypeCanvasEntry(canvasCs, resolvedTheme) : null), [ownHeadScope, canvasCs, resolvedTheme])
+  const ownHeadStyle = useMemo(() => (ownHeadScope ? { ...(chartHeaderStyleVars(ownHeadCanvas) || {}), '--uhd-s': String(headScale) } : null),
+    [ownHeadScope, ownHeadCanvas, headScale])
   const visibleTfs = (() => {
     if (Array.isArray(effTfCodes)) return effTfCodes.map(c => [c, tfLabel(c)])
     const fav = Array.isArray(hdr.timeframes) ? hdr.timeframes : []
@@ -978,6 +980,11 @@ function ChartPane({
       const last = ladderFitRef.current
       return (!!last && last.sig === sig) || ladderClipAt(chartId, sig) !== undefined
     },
+    // ⛔ (2026-12-29) ...and whether the row is still the row the last read was taken on. The row holds leaves that render
+    // by themselves and never commit this pane (ChartDayGain and its extended-hours box, ChartMarketClock): a quote
+    // landing after a hidden pane's EARLY fit changed the row and owed no fit. The signature is the row's markup, no
+    // layout; asked at the show of a pane fitted early (useRowLadder `rowMoved`), which then fits it again.
+    rowMoved: () => { const last = ladderFitRef.current; return !!last && last.sig !== ladderSigNow() },
     isClipped: () => {
       // ⭐ (2026-11-21, the switch-task trace) the layout read only when the row's text, the timeframe strip's,
       // the width or the level moved since the last read; otherwise the last answer stands (it was taken on this
@@ -1405,6 +1412,7 @@ function ChartPane({
     })
   }
   const tellHostRef = useRef(null)     // (tellHost, below) the decided device-lane name's linked reads
+  const tailExactRef = useRef(null)    // (tailExact, below) ...and the likeliest name's switch tails and live stream
   // ⛔ THE NEWEST TYPED TEXT'S TOP NAME, WHICHEVER LANE TOLD IT (review of #3723, F3): the device lane and the settled-text
   // lane both stamp it, and both drop a publish whose name is not the newest. Without it an OLDER settled-text warm
   // resolving after the device lane named the newer text published the older name again (a wasted urgent draw).
@@ -1454,6 +1462,19 @@ function ChartPane({
       live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),
       standing: typedNextFor,
     })
+    // ⭐⭐ (2026-12-29) ...and the name the text is most likely on its way to asks its switch tails and goes on the live stream with
+    // the key, a letter or two before Enter (../typedLocal typedLikely)
+    const likely = typedLikely(list, opts, center)
+    if (likely) tailExactRef.current?.(likely, true)
+  }, [effectiveTf])
+  // ⭐ (2026-12-30, live, a browser without the device store: a touch screen, a narrow window) THERE THE GUESS IS ALL THIS LANE CARRIES.
+  // Without it A, AA and AAP each took one of the three connections two seconds give (lib/streamRebuildDelay), and AAPL's own
+  // left 60 ms before Enter. ⛔ No copy of the device is read, no linked read asked, no name given.
+  const handleTypedGuess = useCallback((list, opts) => {
+    let dated = null
+    try { dated = viewWindowOfMemberDate(memberViewDate(paintMemberRef.current), effectiveTf) } catch { dated = null }
+    const likely = dated ? null : typedLikely(list, opts, symRef.current)
+    if (likely) tailExactRef.current?.(likely, true)
   }, [effectiveTf])
   useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
   useEffect(() => () => { typedLocalRef.current?.end({ withdraw: true, standing: typedNextFor }) }, [])
@@ -1477,20 +1498,25 @@ function ChartPane({
   // `since=` tail) THE SWITCH TAILS LEAVE WHEN THE TEXT IS A TICKER: this chart's key and, through the host (ChartWidget
   // onTypedTail), every linked chart's, without waiting for the origin gate (prefetch.tailAhead: a copy behind the clock
   // only, in a running session; the prepare at Enter joins the request or finds its answer held). Told by the exact lanes
-  // only (SymbolSearch `meta.exact`, onTypedExact), never for a completion of a half-typed text; a newer text abandons
+  // only (SymbolSearch `meta.exact`, onTypedExact); a newer text abandons
   // the older one's tails. Nothing at a member date (a window key), nothing for the legacy source.
+  // ⭐⭐ (2026-12-29, live: a typed ticker's current candle came 67-500 ms after Enter) `guess`: the ticker the text is most likely on
+  // its way to (handleTypedLocal), on a lane of its own, so the tickers typed through on the way (AA, AAP) leave it be.
   const hostTypedTailRef = useRef(onTypedTail)
   hostTypedTailRef.current = onTypedTail
   const tailTfRef = useRef(effectiveTf)
   tailTfRef.current = effectiveTf
-  const tailExact = useCallback((s) => {
+  const tailExact = useCallback((s, guess = false) => {
     if (!BARSTORE || !s) return
     const tf = tailTfRef.current
     try {
-      if (!_typedViewWindow(paintMemberRef.current, tf)) Promise.resolve(storeTailAhead(s, tf, { showExtended: extOnRef.current, lane: 'typed' })).catch(() => {})
+      if (!_typedViewWindow(paintMemberRef.current, tf)) {
+        Promise.resolve(storeTailAhead(s, tf, { showExtended: extOnRef.current, lane: guess ? 'guess' : 'typed' })).catch(() => {})
+      }
     } catch { /* a warm never breaks search */ }
-    try { hostTypedTailRef.current?.(s) } catch { /* a warm never breaks search */ }
+    try { hostTypedTailRef.current?.(s, guess) } catch { /* a warm never breaks search */ }
   }, [])
+  tailExactRef.current = tailExact
   const handleTypedExact = useCallback((s) => { tellHost(s); tailExact(s) }, [tellHost, tailExact])
   // `meta.originGate` (2026-12-11, SymbolSearch): the text having held; the warm's origin asks wait for it (prefetch warmTypedSymbol)
   // `meta.exact` (2026-12-14, SymbolSearch): the text IS this ticker (not a completion): its switch tails leave now (tailExact)
@@ -1953,7 +1979,7 @@ function ChartPane({
           toggle + clock onto a second line. mini omits it entirely — there is
           no room for it in a ~320px-tall pane. */}
       {!mini && (
-        <OwnHeadScope on={ownHeadScope} className={`${styles.widgetIntegrated} ${styles.paneHeadScope}`} style={ownHeadStyle}>
+        <OwnHeadScope on={ownHeadScope} onLight={!isDarkCanvas(ownHeadCanvas?.canvas)} className={`${styles.widgetIntegrated} ${styles.paneHeadScope}`} style={ownHeadStyle}>
         <ChartIdentityRow
           rootRef={identityRef}
           searchRef={searchRef}
@@ -1969,7 +1995,7 @@ function ChartPane({
           onSymbolChange={onSymbolChange ? handleSearchedSymbol : null}
           onTypedIntent={onSymbolChange ? handleTypedIntent : null}
           onTypedCandidates={onSymbolChange && BARSTORE ? handleTypedCandidates : null}
-          onTypedLocal={onSymbolChange && BARSTORE && deviceStoreEnabled() ? handleTypedLocal : null}
+          onTypedLocal={onSymbolChange && BARSTORE ? (deviceStoreEnabled() ? handleTypedLocal : handleTypedGuess) : null}
           onTypedExact={onSymbolChange && onTypedIntent && BARSTORE && deviceStoreEnabled() ? handleTypedExact : null}
           onTypedLegs={onSymbolChange ? handleTypedLegs : null}
           economic={allowEconomic}

@@ -26,12 +26,12 @@ describe('MySetupEdgeEmbed', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('labels a thin sample in words and keeps it; an unknown win rate is n/a with a reason', () => {
+  it('labels a thin sample in words and keeps it; an unknown win rate is a dash with a reason', () => {
     render(<MySetupEdgeEmbed attrs={attrsOf()} />)
     const wedge = screen.getByText('Wedge Pop').closest('tr')
     expect(within(wedge).getByText('Thin sample')).toBeInTheDocument()
     expect(within(wedge).getByText('-0.4R')).toBeInTheDocument()
-    expect(within(wedge).getByText('n/a').getAttribute('title')).toMatch(/\w/)
+    expect(within(wedge).getByText('—').getAttribute('title')).toMatch(/\w/)
   })
 
   it('an empty payload shows the empty sentence', () => {

@@ -60,6 +60,11 @@ nothing measured it outside a test rig. The page now counts it
                 counters `scr:<screen>:b<i>` (no new table, no new key on a
                 cell; a rig's as `scrrig:`). A page from before sends none: its
                 samples are the day's `unknown` screen, worked out when read.
+  * `rest`      OPTIONAL (2026-12-29): the same samples split by how the chart
+                the press showed had been waiting, `[state, n0 .. n10]` rows,
+                `state` an index of SWITCH_REST (none, awake, resting). Day
+                counters `rest:<state>:b<i>`, members only. A page from before
+                sends none: `unknown`, worked out when read.
   * `eth`       OPTIONAL (2026-12-29): one number for the whole report, 1 or 0:
                 are the extended-hours copies switched ON for this device (the
                 page's ethSwitchOn(), asked as the report is built)? The report's own
@@ -262,6 +267,13 @@ SWITCH_SCREEN = ("unknown", "charts", "screener", "themes", "terminal", "popup",
                  "breadth", "other")
 SWITCH_SCREEN_PREFIX = "scr:"
 SWITCH_SCREEN_RIG_PREFIX = "scrrig:"
+#: (2026-12-29) how the chart a press showed had been waiting (`rest`, app lib/switchSpeed.js SWITCH_REST, pinned equal by
+#: tests/test_perf_beacon_rest.py; APPEND ONLY: sent by index): `none` (every chart was drawn for the press), `awake` (one
+#: drawn ahead was shown) or `resting` (one shown had gone to rest, app boardLayer.js useLayerRest: its whole subtree is
+#: restyled in the press's frame). `unknown` is the reader's name for the samples no report named, as a screen's. Kept as
+#: day counters `rest:<state>:b<i>`; members only: a rig's report adds to none of them.
+SWITCH_REST = ("unknown", "none", "awake", "resting")
+SWITCH_REST_PREFIX = "rest:"
 #: (2026-12-29) "the extended-hours copies are switched on for this device" (`eth`, one number per report: the page's
 #: ethSwitchOn(), app/src/data/deviceStore/ethSwitch.js, asked as the report is built). It says SWITCHED ON, not downloading:
 #: the copies are kept only where the device store is on too and the account's chart shows extended hours. So a report's
@@ -324,7 +336,7 @@ RUM_DPR = ("unknown", "1x", "1.5x", "2x", "3x+")
 RUM_VW = ("unknown", "<=640", "<=1024", "<=1440", "<=1920", "<=2560", ">2560")
 RUM_COHORT = ("device-store", "board-keepalive", "board-premount", "rum-detail", "rig")
 RUM_COUNTERS = ("overflow", "fast-inferred", "loaf-overflow", "unclocked", "unmatched-mark")
-RUM_BUFFER = ("flip", "stale", "no-front", "no-slot", "no-shadow", "shadow-other-row", "shadow-other-tf", "shadow-other-session", "shadow-unreported", "shadow-short", "sym", "tf", "session", "settings", "cutoff", "anchor", "tf-replay", "ext-dated", "sym-and-tf", "view-short", "view-frame", "view-lock", "view-zoom", "view-anchor", "view-price", "view-reserve", "view-dwm", "view-offset", "view-locked-past", "view-unknown", "other", "shadow-abandoned", "device-hold", "date-replay", "saved-hold")
+RUM_BUFFER = ("flip", "stale", "no-front", "no-slot", "no-shadow", "shadow-other-row", "shadow-other-tf", "shadow-other-session", "shadow-unreported", "shadow-short", "sym", "tf", "session", "settings", "cutoff", "anchor", "tf-replay", "ext-dated", "sym-and-tf", "view-short", "view-frame", "view-lock", "view-zoom", "view-anchor", "view-price", "view-reserve", "view-dwm", "view-offset", "view-locked-past", "view-unknown", "other", "shadow-abandoned", "device-hold", "date-replay", "saved-hold", "view-choice", "open-panel")
 BUFFER_PREFIX = "buf:"
 BUFFER_RIG_PREFIX = "bufrig:"         # the same decisions from an automated browser (cohort `rig`), kept apart
 _RIG_BIT = 1 << RUM_COHORT.index("rig")
@@ -625,9 +637,9 @@ def _whole(v: Any, cap: int) -> int:
 
 
 #: The keys a switches report and its `switches` field MUST hold. ⭐ (2026-12-09) A key beyond them and the known optional
-#: ones (`rig`, `ds`, `dsx`, `holds`, `scr`, `eth`) is IGNORED, never refused: it is a field a newer page sends (the deploy
-#: overlap, when a new page reaches the old server for a few seconds), and refusing the report for it lost that window's
-#: member switches whole.
+#: ones (`rig`, `ds`, `dsx`, `holds`, `scr`, `rest`, `eth`) is IGNORED, never refused: it is a field a newer page sends (the
+#: deploy overlap, when a new page reaches the old server for a few seconds), and refusing the report for it lost that
+#: window's member switches whole.
 #: An ignored key is never read, stored or echoed. Every REQUIRED and every known optional field stays strict: a
 #: malformed one refuses the report whole, and a report of nothing but unknown keys lacks the required ones (invalid).
 _SWITCHES_REQUIRED = frozenset({"v", "cells", "counters"})
@@ -642,6 +654,7 @@ def validate_switches(sw: Any) -> dict[str, Any]:
     # `ds` (2026-12-08, optional likewise): [[tf, ds, n0 .. n10], ...], the same samples split by SWITCH_DS
     # `holds` (2026-12-09, optional: older pages send none): the daily hold's rules (SWITCH_HOLD_WHY)
     # `scr` (2026-12-29, optional likewise): [[screen, n0 .. n10], ...], the same samples split by SWITCH_SCREEN
+    # `rest` (2026-12-29, optional likewise): [[state, n0 .. n10], ...], the same samples split by SWITCH_REST
     # `eth` (2026-12-29, optional likewise): 1 or 0, the extended-hours copies switched on for this device
     if not isinstance(sw, dict) or not _SWITCHES_REQUIRED <= set(sw):
         raise ValueError("switches keys")
@@ -669,7 +682,8 @@ def validate_switches(sw: Any) -> dict[str, Any]:
     if not out and not any(totals):
         raise ValueError("switches empty")
     return {"cells": out, "counters": totals, "rig": bool(rig), "ds": _validate_ds(sw.get("ds"), out, sw.get("dsx")),
-            "holds": _hold_names(sw.get("holds"), out), "scr": _validate_scr(sw.get("scr"), out),
+            "holds": _hold_names(sw.get("holds"), out), "scr": _validate_split(sw.get("scr"), out, SWITCH_SCREEN, "scr"),
+            "rest": _validate_split(sw.get("rest"), out, SWITCH_REST, "rest"),
             "eth": _whole(sw["eth"], 1) if "eth" in sw else None}
 
 
@@ -711,33 +725,34 @@ def _ds_names(rows: list, prefix: str) -> list[tuple[str, int]]:
     return [(f"{prefix}{SWITCH_TF[tf]}:{SWITCH_DS[d]}:b{i}", n) for (tf, d), counts in rows for i, n in enumerate(counts) if n]
 
 
-def _validate_scr(rows: Any, cells: list) -> list:
-    """A report's `scr` rows as [(screen, counts)], or ValueError. Absent: []. Each screen once, never empty, at most one
-    row per name of SWITCH_SCREEN, and IN EVERY BUCKET never more samples than the report's cells hold there (they are
-    the same samples, split another way): so the screens can never outweigh the cells, in the whole or under GOAL_MS."""
+def _validate_split(rows: Any, cells: list, names: tuple[str, ...], what: str) -> list:
+    """A report's rows of one split (`scr` by SWITCH_SCREEN, `rest` by SWITCH_REST) as [(index in `names`, counts)], or
+    ValueError. Absent: []. Each name once, never empty, at most one row per name, and IN EVERY BUCKET never more samples
+    than the report's cells hold there (they are the same samples, split another way): so a split can never outweigh the
+    cells, in the whole or under GOAL_MS."""
     if rows is None:
         return []
-    if not isinstance(rows, list) or len(rows) > len(SWITCH_SCREEN):
-        raise ValueError("switches scr")
+    if not isinstance(rows, list) or len(rows) > len(names):
+        raise ValueError(f"switches {what}")
     out, seen = [], set()
     for r in rows:
         if not isinstance(r, list) or len(r) != 1 + _SWITCH_NB:
-            raise ValueError("switch scr row")
-        screen = _whole(r[0], len(SWITCH_SCREEN) - 1)
+            raise ValueError(f"switch {what} row")
+        at = _whole(r[0], len(names) - 1)
         counts = [_whole(v, MAX_SWITCH_COUNT) for v in r[1:]]
-        if screen in seen or not any(counts):
-            raise ValueError("switch scr row twice or empty")
-        seen.add(screen)
-        out.append((screen, counts))
+        if at in seen or not any(counts):
+            raise ValueError(f"switch {what} row twice or empty")
+        seen.add(at)
+        out.append((at, counts))
     for i in range(_SWITCH_NB):
         if sum(c[i] for _, c in out) > sum(c[i] for _, c in cells):
-            raise ValueError("switches scr total")
+            raise ValueError(f"switches {what} total")
     return out
 
 
-def _scr_names(rows: list, prefix: str) -> list[tuple[str, int]]:
-    """The day counters of a report's `scr` rows: `<prefix><screen>:b<i>` per non-zero bucket."""
-    return [(f"{prefix}{SWITCH_SCREEN[s]}:b{i}", n) for s, counts in rows for i, n in enumerate(counts) if n]
+def _split_names(rows: list, prefix: str, names: tuple[str, ...]) -> list[tuple[str, int]]:
+    """The day counters of one split's rows: `<prefix><name>:b<i>` per non-zero bucket."""
+    return [(f"{prefix}{names[s]}:b{i}", n) for s, counts in rows for i, n in enumerate(counts) if n]
 
 
 def _eth_names(row: dict[str, Any]) -> list[tuple[str, int]]:
@@ -1419,7 +1434,7 @@ def _record_switches(row: dict[str, Any], ip: str | None, now: float, region: st
                     names.append((f"{SWITCH_RIG_PREFIX}reports", 1))
                     names.extend((f"{SWITCH_RIG_PREFIX}{name}", n) for name, n in zip(SWITCH_COUNTERS, row["counters"]) if n)
                     names.extend(_ds_names(row.get("ds") or [], SWITCH_DS_RIG_PREFIX))
-                    names.extend(_scr_names(row.get("scr") or [], SWITCH_SCREEN_RIG_PREFIX))
+                    names.extend(_split_names(row.get("scr") or [], SWITCH_SCREEN_RIG_PREFIX, SWITCH_SCREEN))
                     names.extend((f"{SWITCH_RIG_PREFIX}{name}", n) for name, n in row.get("holds", []))
                     conn.executemany(
                         "INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
@@ -1449,7 +1464,8 @@ def _record_switches(row: dict[str, Any], ip: str | None, now: float, region: st
                     " ON CONFLICT(day, client, name) DO UPDATE SET n = n + excluded.n",
                     [(day, client, name, n) for name, n in [*zip(SWITCH_COUNTERS, row["counters"]), *row.get("holds", [])] if n]
                     + [(day, client, name, n) for name, n in _ds_names(row.get("ds") or [], SWITCH_DS_PREFIX)]
-                    + [(day, client, name, n) for name, n in _scr_names(row.get("scr") or [], SWITCH_SCREEN_PREFIX)]
+                    + [(day, client, name, n) for name, n in _split_names(row.get("scr") or [], SWITCH_SCREEN_PREFIX, SWITCH_SCREEN)]
+                    + [(day, client, name, n) for name, n in _split_names(row.get("rest") or [], SWITCH_REST_PREFIX, SWITCH_REST)]
                     + [(day, client, name, n) for name, n in _eth_names(row)])
                 if now - _last_prune > PRUNE_EVERY_S:
                     _prune(conn, now)

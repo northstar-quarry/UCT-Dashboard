@@ -31,3 +31,11 @@ export function clipBoundaryOf(el) {
   }
   return { left: 0, right: window.innerWidth || document.documentElement.clientWidth || 0 }
 }
+
+/** The keys of an AI window: Escape closes it, unless what it was pressed in (an open list) has taken it for itself. */
+export const closeOnEscape = (onClose) => (e) => {
+  if (e.key !== 'Escape' || e.isDefaultPrevented()) return
+  e.preventDefault()
+  e.stopPropagation()
+  onClose()
+}

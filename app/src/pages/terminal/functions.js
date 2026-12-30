@@ -28,6 +28,8 @@
 // ⛔ ABSENT is not UNKNOWN. A code a member will reasonably type for a surface that does not
 // exist on this build answers with WHY, never with "unknown command".
 
+import { showXPosts } from '../../lib/xPosts'
+
 export const FUNCTION_GROUPS = ['Calendar', 'Security', 'Research depth', 'Options', 'Market', 'Shell']
 
 const DEPTH = 'researchDepth'   // AuthContext's object of Research › Depth flags (researchDepthFlags.js)
@@ -132,8 +134,12 @@ export const FUNCTIONS = [
   { code: 'ETF', label: 'ETF exposure (leveraged ETFs, holdings)', group: 'Security',
     ticker: { panel: 'Etf' } },
   // TWT: the curated X feed's posts on a ticker, 7 days. Honours VITE_TWITTER_UI_ENABLED in the panel.
-  { code: 'TWT', label: 'Social posts (curated X feed, 7 days)', group: 'Security',
-    ticker: { panel: 'Twt' } },
+  // ⛔ Inside the phone apps the code is NOT REGISTERED (lib/xPosts.js: posts from X are not shown there). Everything
+  // that lists or resolves a code reads this array, so there it is in no rail, HELP, TOOLS, suggestion or plain-word
+  // search, and typing it answers like any code that does not exist. The shell sets its bridge before this module
+  // runs (document start), so the answer is settled by the time the array is built.
+  ...(showXPosts() ? [{ code: 'TWT', label: 'Social posts (curated X feed, 7 days)', group: 'Security',
+    ticker: { panel: 'Twt' } }] : []),
   // WHO: what the UCT trading team posted and called on a ticker (the TSDR trader archive), with
   // each call's measured outcome. The research modal's own block, embedded; `section` is the
   // Catalysts tab, where that block lives on the full page. No shell flag: the archive's switch

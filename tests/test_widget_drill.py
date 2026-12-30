@@ -77,6 +77,16 @@ def test_two_way_split_uses_label2(conn):
     assert len(_drill(plan, {"label": "Flag"})["rows"]) == 2
 
 
+def test_a_row_of_a_list_is_its_own_trade_and_not_every_trade_in_the_symbol(conn):
+    add_trade(conn, UID, day="2026-10-20", symbol="META", pnl=10)
+    wanted = add_trade(conn, UID, day="2026-10-21", symbol="META", pnl=20)
+    add_trade(conn, UID, day="2026-10-21", symbol="NVDA", pnl=30)
+    plan = raw_plan(view={"type": "list"})
+    assert [r["id"] for r in _drill(plan, {"label": "META", "label2": "2026-10-21"})["rows"]] == [wanted]
+    assert len(_drill(plan, {"label": "META"})["rows"]) == 2           # a cell with no day still means the symbol
+    assert _drill(plan, {"label": "META", "label2": "2026-10-19"})["rows"] == []
+
+
 def test_scatter_point(conn):
     add_trade(conn, UID, day="2026-10-20", pnl=100, r=2.0, symbol="P1")
     add_trade(conn, UID, day="2026-10-20", pnl=-50, r=-1.0, symbol="P2")
@@ -137,6 +147,24 @@ def test_live_note_when_count_differs(conn):
     assert _drill(raw_plan())["live"] is False                 # no snapshot count: nothing to compare
 
 
+def test_a_figure_of_closed_trades_says_that_option_trades_are_not_in_it(conn):
+    from tests.test_widget_options_source import add_opt
+    add_user(conn, OTHER)
+    add_trade(conn, UID, day="2026-10-20")
+    add_opt(conn, OTHER, closed_at="2026-10-20T19:00:00Z", pnl=7.0)
+    add_opt(conn, UID, status="open", entry="2026-10-21T14:00:00Z")
+    in_october = {"range": {"from": "2026-10-01", "to": "2026-10-31"}}
+    assert _drill(raw_plan(**in_october))["note"] is None        # another member's, and one still open: nothing to say
+    add_opt(conn, UID, closed_at="2026-09-02T19:00:00Z", pnl=50.0)
+    assert _drill(raw_plan(**in_october))["note"] is None        # finished on another day
+    add_opt(conn, UID, closed_at="2026-10-20T19:00:00Z", pnl=120.0, stamp=False)
+    got = _drill(raw_plan(**in_october), snapshot_count=9, snapshot_at="2026-10-20")
+    assert got["note"] == "Live data; the snapshot was taken on Oct 20 Option trades are not counted here."
+    assert got["count"] == 1
+    # The other sources count them, or have nothing to do with them.
+    assert _drill(raw_plan(source="trading_days", measures=("avg_day_pnl",), **in_october))["note"] is None
+
+
 def test_not_cached(conn):
     add_trade(conn, UID, day="2026-10-20")
     assert len(_drill(raw_plan())["rows"]) == 1
@@ -159,10 +187,23 @@ def test_days_and_positions_row_shapes(conn):
     assert out["rows"] == [{"day": "2026-10-20", "net": 40.0, "trades": 1}]
     days = _drill(raw_plan(source="trading_days", measures=("avg_day_pnl",),
                            range={"token": "last_7d"}))["rows"]
-    assert {"day": "2026-10-20", "net": 40.0, "trades": 1} in days
+    assert days == [{"day": "2026-10-20", "net": 40.0, "trades": 1}]
     add_position(conn, UID, symbol="AAPL")
     pos = _drill(raw_plan(source="open_positions", measures=("open_positions",)))["rows"]
     assert pos and pos[0]["symbol"] == "AAPL" and "id" in pos[0] and pos[0]["flagged"] is False
+
+
+def test_the_days_behind_a_figure_are_the_days_it_counts(conn):
+    """Average day P&L counts days with a trade; the panel used to list every session, "0 trades" and all."""
+    for day, pnl in (("2026-10-20", 40), ("2026-10-20", -10), ("2026-10-22", -5)):
+        add_trade(conn, UID, day=day, pnl=pnl)
+    plan = raw_plan(source="trading_days", measures=("avg_day_pnl",), range={"token": "last_30d"})
+    out = _drill(plan)
+    assert [(r["day"], r["trades"]) for r in out["rows"]] == [("2026-10-22", 1), ("2026-10-20", 2)]
+    assert out["more"] == 0
+    # the sessions it read are still what the widget's own count says, so nothing looks changed since the snapshot
+    assert out["count"] > 2
+    assert _drill(plan, snapshot_count=out["count"])["live"] is False
 
 
 @pytest.mark.parametrize("cell", [
@@ -197,16 +238,20 @@ def test_options_drill_rows_and_owned_ids(conn, monkeypatch):
     out = _drill(plan)
     assert out["count"] == 2 and out["more"] == 0
     assert out["rows"] == [
-        {"day": "2026-10-21", "label": "SPY", "label2": "Long Call", "net": None, "r": None,
+        {"day": "2026-10-21", "label": "SPY", "label2": "Long call", "net": None, "r": None,
          "result": None, "open": True, "strategyId": s2},
-        {"day": "2026-10-20", "label": "QQQ", "label2": "Iron Condor", "net": 120.0, "r": 1.5,
+        {"day": "2026-10-20", "label": "QQQ", "label2": "Iron condor", "net": 120.0, "r": 1.5,
          "result": "Win", "open": False, "strategyId": s1},
     ]
     # W10-R65: the open flag is the scan's own (status "open"), each way on its own row.
     by_id = {r["strategyId"]: r for r in out["rows"]}
     assert by_id[s2]["open"] is True and by_id[s1]["open"] is False
     split = dict(plan, split={"by": "strategy"}, view={"type": "bar"})
+    assert [r["strategyId"] for r in _drill(split, {"label": "Iron condor"})["rows"]] == [s1]
+    # A widget kept in a note before 2026-12-28 has the names in capitals; it asks for the same trades.
     assert [r["strategyId"] for r in _drill(split, {"label": "Iron Condor"})["rows"]] == [s1]
+    assert [r["strategyId"] for r in _drill(plan, {"label": "SPY", "label2": "Long Call"})["rows"]] == [s2]
+    assert _drill(split, {"label": "Iron"})["rows"] == []
 
     # Defence in depth: a scan that somehow handed back another member's strategy drops it.
     real = wsources.scan

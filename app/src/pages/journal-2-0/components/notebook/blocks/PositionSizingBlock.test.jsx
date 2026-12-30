@@ -15,6 +15,7 @@ vi.mock('../../../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accoun
   accountsError: S.accounts?.error, accounts: S.accounts?.accounts ?? [], setAccount: S.save }) }))
 vi.mock('../../../hooks/useJ2CurrentRegime', () => ({ default: () => ({ regime: S.regime }) }))
 import PositionSizingBlock from './PositionSizingBlock'
+import { choiceButton, choose } from '../../../lib/testing/card.testkit'
 
 beforeEach(() => {
   S.settings = { accountSize: 50000 }
@@ -53,7 +54,7 @@ describe('PositionSizingBlock', () => {
     S.settings = { accountSize: 100000 }
     const setParams = vi.fn(() => true)
     render(<PositionSizingBlock params={{ entry: 100, stop: 95, grade: 'A', regimeId: 'green' }} setParams={setParams} editable />)
-    expect(screen.getByText('Set your account size in Settings.')).toBeTruthy()
+    expect(screen.getByText('Set it in Account settings.')).toBeTruthy()
     expect(screen.getByText('Your account size is still the $100,000 default, so this block does not size against it.')).toBeTruthy()
     expect(screen.queryByText(/shares$/)).toBeNull()
     expect(screen.queryByText(/of the account$/)).toBeNull()
@@ -64,14 +65,14 @@ describe('PositionSizingBlock', () => {
     S.settings = {}
     render(<PositionSizingBlock params={{ entry: 100, stop: 95, grade: 'A', regimeId: 'green' }} setParams={vi.fn()} editable />)
     expect(screen.getByText('Your account size is not set yet.')).toBeTruthy()
-    expect(screen.getByText('Set your account size in Settings.')).toBeTruthy()
+    expect(screen.getByText('Set it in Account settings.')).toBeTruthy()
     expect(screen.queryByText(/shares$/)).toBeNull()
   })
   it('while settings are still loading it neither sizes nor claims the account is unset', () => {
     S.settings = undefined
     S.isLoading = true
     render(<PositionSizingBlock params={{ entry: 100, stop: 95, grade: 'A', regimeId: 'green' }} setParams={vi.fn()} editable />)
-    expect(screen.queryByText('Set your account size in Settings.')).toBeNull()
+    expect(screen.queryByText('Set it in Account settings.')).toBeNull()
     expect(screen.queryByText(/shares$/)).toBeNull()
   })
   it('a size typed into the note sizes the trade, and its input stays put while typing', () => {
@@ -87,7 +88,7 @@ describe('PositionSizingBlock', () => {
   it("sized in an older regime: says so and offers today's", () => {
     const setParams = vi.fn(() => true)
     render(<PositionSizingBlock params={{ entry: 100, stop: 95, grade: 'A', regimeId: 'orange', regimeAsOf: '2026-10-01' }} setParams={setParams} editable />)
-    expect(screen.getByText('Sized for an Orange market (as of 2026-10-01).')).toBeTruthy()
+    expect(screen.getByText('Sized for an Orange market (as of Oct 1, 2026).')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: "Use today's regime (Green)" }))
     expect(setParams).toHaveBeenCalledWith({ regimeId: 'green', regimeAsOf: '2026-10-13' })
   })
@@ -111,7 +112,7 @@ describe('PositionSizingBlock', () => {
   it('read-only: every input is disabled and no regime button is offered', () => {
     render(<PositionSizingBlock params={{ entry: 100, stop: 95, grade: 'A', regimeId: 'orange' }} setParams={vi.fn()} editable={false} />)
     for (const name of ['Entry', 'Stop']) expect(screen.getByRole('spinbutton', { name }).disabled).toBe(true)
-    expect(screen.getByRole('combobox', { name: 'Setup grade' }).disabled).toBe(true)
+    expect(choiceButton('Setup grade').disabled).toBe(true)
     expect(screen.queryByRole('button', { name: /today's regime/ })).toBeNull()
   })
   it('the block never writes settings: its only door is setParams', () => {
@@ -119,7 +120,7 @@ describe('PositionSizingBlock', () => {
     const setParams = vi.fn(() => true)
     render(<PositionSizingBlock params={{ entry: 100, stop: 95, grade: 'A', regimeId: 'orange' }} setParams={setParams} editable />)
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Stop' }), { target: { value: '94' } })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Setup grade' }), { target: { value: 'A+' } })
+    choose('Setup grade', 'A+')
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Account size for this note' }), { target: { value: '5000' } })
     fireEvent.click(screen.getByRole('button', { name: "Use today's regime (Green)" }))
     expect(setParams).toHaveBeenCalledTimes(4)

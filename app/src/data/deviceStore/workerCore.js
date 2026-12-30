@@ -6,6 +6,9 @@
 // Page → worker, correlated by `id`:
 //   {id, op:'read', sym, tf}            → {id, ok, res: {t,o,h,l,c,v, build} | null}   (columns TRANSFERRED)
 //   {id, op:'readMany', syms, tf}       → {id, ok, res: [cols | null, ...]}
+//   {id, op:'tails', syms, tf}          → {id, ok, res: [word | null, ...] | null}   the newest candle of each copy a
+//                                         readMany would answer, in a few numbers (tailWord.js); null: a leader (another
+//                                         tab's, before 2026-12-29) that does not know the op
 //   {id, op:'why', sym, tf}             → {id, ok, res: 'ok' | 'seed-only:<rule>' | <rule> | null}  diagnostics
 //                                         (engine.why: the rule behind what 'read' answers; null: no engine yet)
 //   {id, op:'info'}                     → {id, ok, res: {tfs: {...}} | null}
@@ -60,6 +63,7 @@ import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/ap
 import { OFFSET_MAX_MS } from '../../lib/serverClock'
 import { SUCCESSOR_RECHECK_MS, successorDue } from './successor'
 import { createPieceFetcher } from './piece'
+import { tailWordOf } from './tailWord'
 
 /**
  * ⭐ A LONG-LIVED PAGE RE-CHECKS THE SEED (review of #2537, M2). Each page asks for an ingest when it loads, and while
@@ -306,7 +310,10 @@ export const KEEP_ROOM_BYTES = 320 * 1024 * 1024
 /** A tab whose pages have not posted a skew for this long no longer counts in the median (a closed tab). */
 export const SKEW_TAB_MAX_AGE_MS = 10 * 60_000
 export const FEED_QUIET_MAX_MS = 90_000
-/** A feed keeping extended-hours bars for the packs held, which no page has asked for by now, stops (_live). */
+/** A feed keeping extended-hours bars for the packs held, which no page has asked for by now, stops (_live). (2026-12-29)
+ *  Counted from the last page that said it does not know yet (`ethWait`): the account's word comes only after a chart has
+ *  painted on that page, and once stopped the day cannot be had back before its next replay (live.js setEth), so a page
+ *  open for longer than this before its first chart showed no extended copy as current for the rest of the day. */
 export const ETH_UNASKED_MS = 120_000
 /**
  * ⭐ (2026-12-08) THE PAGE-OPEN FEED (client.js FEED_AT_OPEN_KEY). Measured on production in market hours (4 runs): the first
@@ -412,6 +419,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   const namedSoFar = new Set() // ...and every timeframe a page ask has named as on screen: what such an ingest orders by (MORNING FIRST)
   const ethSoFar = new Set()   // ...and every one of which a chart read the extended-hours copy
   let ethAsked = false       // ...and a page has asked (a worker that holds one keeps them before any page does)
+  let ethWaitAt = -Infinity  // ...and when a page last said it does not know yet (`ethWait`: its account's word is awaited)
   let ethOn = false          // a page asked for the extended-hours packs (extHours.js): today's extended bars are kept
   let ethManifest = false    // ...and their manifest has been asked for since
   let ethLoading = false     // ...and their packs are being taken in (the feed never waits for that: _live)
@@ -563,6 +571,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
    *  (_live); otherwise extended charts wait for the server until the day's bars next start (a page load, a regular
    *  pack's landing, a new day). */
   function _noteEth(req) {
+    if (req?.ethWait === true) ethWaitAt = now()
     if (req?.eth !== true) return
     ethAsked = true
     if (ethOn) return
@@ -615,8 +624,9 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       feed = createLiveFeed({ overlay, accept: (sym) => overlay.accept(sym), onFrame: _announce, clock, eth: () => ethOn, ethKeeps: (sym) => overlay.ethKeeps(sym), keep: _dayKeep(keepToday), ...liveOpts, consumerOpts })
     }
     feed.visible(!!visible)
-    // (an extended pack is held, and no page has wanted one: the switch or the account's extended hours went off)
-    if (ethOn && !ethAsked && gate.startedAt != null && now() - gate.startedAt > ETH_UNASKED_MS) { ethOn = false; overlay.setEth(false) }
+    // (an extended pack is held, and no page has wanted one: the switch or the account's extended hours went off; an ask made
+    // at OPEN says nothing of that: no page knows its account's word by then)
+    if (ethOn && !ethAsked && atOpen !== true && gate.startedAt != null && now() - Math.max(gate.startedAt, ethWaitAt) > ETH_UNASKED_MS) { ethOn = false; overlay.setEth(false) }
     _feedCheck()
     // ⭐ FEED_AT_OPEN: the page's ask at open starts a feed whose seed serves now (a hidden page waits: its feed would not poll)
     // (its consumer loads asynchronously: nothing below, which would queue a second, quiet start behind it)
@@ -1022,6 +1032,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true, req.expiredD !== false, _morningOf(req))
       case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt, keepToday: req.keepToday === true })
       case 'liveTiming': return _liveTiming()
+      // (2026-12-29) not a read of the member's: no name is noted for the day's shards, no download pauses, no piece is fetched
+      case 'tails': return workerServesTf(req.tf) ? ((await _serveRead({ ...req, op: 'readMany' })) || []).map(tailWordOf) : null
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
       // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
       // (2026-12-06) the symbols the build proved have no intraday bars, as the engine vouches for them now (absentAll)
@@ -1120,7 +1132,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   /** A page message's request to the leader: the ONE builder, for a message of its own and for each read of a batch
    *  (review of #6215: a field a page read gains reaches the batched read too). */
   function _reqOf(msg, op) {
-    return { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.morning === 'order' || msg.morning === 'start' ? { morning: msg.morning } : {}), ...(msg.ifExpired === true ? { ifExpired: true } : {}), ...(Array.isArray(msg.inViewEth) ? { inViewEth: msg.inViewEth } : {}), ...(msg.extView === true ? { extView: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+    return { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.ethWait === true ? { ethWait: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.morning === 'order' || msg.morning === 'start' ? { morning: msg.morning } : {}), ...(msg.ifExpired === true ? { ifExpired: true } : {}), ...(Array.isArray(msg.inViewEth) ? { inViewEth: msg.inViewEth } : {}), ...(msg.extView === true ? { extView: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
       ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) }
   }
 
@@ -1159,7 +1171,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const tm = { r: stamp() }
       if (op === 'readBatch') { _readBatch(msg, tm.r); return }
       try {
-        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
+        if (op === 'read' || op === 'readMany' || op === 'tails' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
           const req = _reqOf(msg, op)
           timeOf.set(req, tm)
           const res = await xt.request(req)

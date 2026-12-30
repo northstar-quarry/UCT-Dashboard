@@ -41,6 +41,7 @@ import {
   connectionWords, emptyWords, feedOff, heldLabel, matchingSentence, newsView, offState, reachSentence, rowPieces, rowTime,
   splitHeld, toggleType, topSeq,
 } from './uctNewsModel'
+import NewsAlerts from './NewsAlerts'
 import market from './marketPanels.module.css'
 import form from './panelForm.module.css'
 import css from './uctNewsPanel.module.css'
@@ -86,6 +87,8 @@ function Headline({ item, mode, query }) {
   )
 }
 
+// News alerts (NewsAlerts.jsx) are the server's `news-match` rules: matched there as a headline
+// arrives, whether or not a panel is open.
 export default function UctNewsPanel({ sym = null }) {
   const inPanel = useInTerminalPanel()
   const code = inPanel?.code || UCT_NEWS_CODE
@@ -220,6 +223,7 @@ export default function UctNewsPanel({ sym = null }) {
           </div>
         )}
       </div>
+      <NewsAlerts sym={view.sym} query={query} />
       <p className={css.status} role="status" data-testid="terminal-unews-status" data-tone={conn.tone}>
         <span className={css.dot} data-tone={conn.tone} aria-hidden="true" />
         <span>{conn.words}</span>

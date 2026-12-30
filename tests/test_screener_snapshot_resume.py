@@ -75,7 +75,7 @@ def _freeze(monkeypatch, when):
     monkeypatch.setattr(main, "datetime", _Clock)
 
 
-def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None, table=None, never=0):
+def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None, table=None, never=0, listed=None):
     import api.main as main
     from api.services.screener import snapshot_builder, snapshot_db
     calls = []
@@ -93,8 +93,10 @@ def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None,
                         lambda max_tickers=None, through_ymd=None:
                         calls.append((max_tickers, through_ymd)) or
                         (result or {"built": max_tickers, "skipped": 0, "errors": 0}))
-    from api.services.screener import distribution, volume_curve
+    from api.services.screener import distribution, screener_universe, volume_curve
     post = []
+    if listed is not None:
+        monkeypatch.setattr(screener_universe, "renew", lambda: post.append("list") or listed())
     monkeypatch.setattr(distribution, "distributions", lambda fresh=False: post.append("dist" if fresh else "last night's dist"))
     monkeypatch.setattr(volume_curve, "nightly_job", lambda: post.append("curve") or {})
     monkeypatch.setattr(main, "_record_screen_membership", lambda source: post.append(f"membership:{source}"))
@@ -109,6 +111,22 @@ def test_the_job_finishes_a_killed_nightly_through_the_last_completed_session(mo
     # caught up: the nightly's after-steps run once -- INCLUDING membership and the history
     # archive, which a killed nightly never reached (12-02: the archive had never written a session)
     assert post == ["dist", "curve", "membership:resume", "archive:resume"]
+
+
+def test_the_job_brings_what_was_listed_since(monkeypatch):
+    """The nightly died before it had this night's list: the job renews it first, and then makes room for the new names."""
+    from api.services.screener import snapshot_builder
+
+    def listed():
+        monkeypatch.setattr(snapshot_builder, "never_built_count", lambda: 805)
+        return {"renewed": True}
+    calls, post = _job(monkeypatch, _et(5, 0), [9230, 0], never=1, listed=listed)
+    assert calls == [(10035, 20261110)] and post[0] == "list"
+    # tonight's list is there already
+    calls, post = _job(monkeypatch, _et(5, 0), [9230, 0], never=1, listed=lambda: {"renewed": False})
+    assert calls == [(9231, 20261110)] and post[0] == "list"
+    # nothing to do: the vendor is not asked
+    assert _job(monkeypatch, _et(5, 0), [3], listed=lambda: {"renewed": True}) == ([], [])
 
 
 def test_a_partial_run_does_not_run_the_after_steps(monkeypatch):
@@ -212,6 +230,87 @@ def test_the_archive_runs_in_its_own_process_and_honours_its_switch(monkeypatch)
     monkeypatch.setenv("SCREENER_HISTORY_ARCHIVE_ENABLED", "0")
     main._archive_screener_history("resume")
     assert len(ran) == 1
+
+
+# -- a night whose build was complete and whose last steps a restart took ------------
+
+def _missed(monkeypatch, when=_et(23, 0), behind=0, table=(20261110, 10831, 11220), nights=(), in_flight=False, r2=True):
+    """A server that has just started. Answers a tick: the after-steps it ran."""
+    import api.main as main
+    from api.services.screener import asof_archive, snapshot_builder, snapshot_db
+    _freeze(monkeypatch, when)
+    monkeypatch.delenv("SCREENER_SNAPSHOT_RESUME_ENABLED", raising=False)
+    monkeypatch.setattr(main, "_NIGHTS_LOOKED_FOR", {})
+    monkeypatch.setattr(snapshot_db, "count_rows_built_before", lambda cutoff: behind)
+    monkeypatch.setattr(snapshot_db, "session_of_the_table", lambda: table)
+    monkeypatch.setattr(snapshot_builder, "build_in_flight", lambda: in_flight)
+    monkeypatch.setattr(snapshot_builder, "never_built_count", lambda: 0)
+    monkeypatch.setattr(snapshot_builder, "run_build", lambda **kw: pytest.fail("built"))
+    monkeypatch.setattr(asof_archive, "_r2_configured", lambda: r2)
+    reads = []
+
+    def index(source, strict=False, **kw):
+        assert source == "nightly" and strict
+        reads.append(source)
+        if isinstance(nights, Exception):
+            raise nights
+        return {str(n): {} for n in nights}
+    monkeypatch.setattr(asof_archive, "read_index", index)
+    post = []
+    monkeypatch.setattr(main, "_record_screen_membership", lambda source: post.append(f"membership:{source}"))
+    monkeypatch.setattr(main, "_archive_screener_history", lambda source: post.append(f"archive:{source}"))
+
+    def tick():
+        post.clear()
+        main._run_snapshot_resume()
+        return list(post)
+    return tick, reads
+
+
+def test_a_night_that_is_not_in_the_archive_is_kept_after_the_restart(monkeypatch):
+    """12-29: the build done at 08:41:44 UTC, the server replaced within the minute, and 12-28 was in no archive."""
+    for when, behind in ((_et(4, 0), 0), (_et(23, 0), 11220), (_et(2, 0), 11220)):       # before 03:00 every row counts as behind
+        tick, _reads = _missed(monkeypatch, when=when, behind=behind, nights=(20261107,))
+        assert tick() == ["membership:missed night", "archive:missed night"], when
+
+
+def test_a_night_in_the_archive_is_asked_for_once(monkeypatch):
+    tick, reads = _missed(monkeypatch, nights=(20261107, 20261110))
+    assert [tick(), tick(), tick()] == [[], [], []] and len(reads) == 1
+
+
+def test_a_night_that_cannot_be_kept_is_given_up_after_three_tries(monkeypatch):
+    tick, _reads = _missed(monkeypatch, nights=())
+    assert [len(tick()) for _ in range(5)] == [2, 2, 2, 0, 0]
+
+
+def test_CONTROL_a_table_that_is_not_a_complete_night_is_not_kept(monkeypatch):
+    for table in ((20261110, 10000, 11220), None):                                       # 89% on one session: a build cut off
+        tick, reads = _missed(monkeypatch, table=table)
+        assert tick() == [] and reads == []
+    tick, _reads = _missed(monkeypatch, in_flight=True)
+    assert tick() == []
+    tick, _reads = _missed(monkeypatch, r2=False)                                        # a local server has no archive
+    assert tick() == []
+
+
+def test_an_archive_that_cannot_be_read_is_asked_again(monkeypatch):
+    from api.services.screener.asof_archive import StoreUnavailable
+    tick, reads = _missed(monkeypatch, nights=StoreUnavailable("down"))
+    assert tick() == [] and tick() == [] and len(reads) == 2
+
+
+def test_the_session_of_the_table_is_the_one_most_rows_end_on(tmp_path, monkeypatch):
+    bars = [{"t": 20260100 + i, "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.0, "v": 1000} for i in range(60)]
+    b, db = _builder(tmp_path, monkeypatch, ["AAA", "BBB", "CCC", "DDD"], bars)
+    db.init_db()
+    assert db.session_of_the_table() is None
+    b.run_build()
+    with db.connect() as conn:
+        conn.execute("UPDATE screener_rows SET bars_asof = '20260150' WHERE ticker = 'CCC'")
+        conn.execute("UPDATE screener_rows SET bars_asof = NULL WHERE ticker = 'DDD'")
+        conn.commit()
+    assert db.session_of_the_table() == (20260159, 2, 4)
 
 
 def test_the_after_steps_never_raise(monkeypatch):

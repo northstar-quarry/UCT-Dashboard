@@ -7,6 +7,7 @@ import { COPY as TOOL_COPY } from '../routines/toolEditorLib'
 import {
   COPY, LIST_RENDER_MAX, NO_RETRY, TEMPLATE_COPY, editedText, noteHref, openNoteInPlace, readFailure, usedInHeading,
 } from './myToolsLib'
+import p from '../library/parts.module.css'
 import styles from './myTools.module.css'
 
 /**
@@ -31,7 +32,10 @@ const asNote = (n) => (isRecord(n) && !n.noteId && n.id ? { ...n, noteId: n.id }
 export default function UsedInList({ d, kind = 'widget', onBack, onNavigate, navigate = null, backLabel }) {
   const [state, setState] = useState({ status: 'loading' })
   const mounted = useRef(true)
-  useEffect(() => () => { mounted.current = false }, [])
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   const read = useCallback(async () => {
     if (kind === 'template') {
@@ -86,19 +90,19 @@ export default function UsedInList({ d, kind = 'widget', onBack, onNavigate, nav
   return (
     <div className={styles.pushPanel} data-testid="my-tools-used-in">
       <PanelHead title={usedInHeading(d.name, count)} onBack={onBack} {...(backLabel ? { backLabel } : {})} />
-      {state.status === 'loading' && <p className={styles.hint}>{COPY.usedInLoading}</p>}
+      {state.status === 'loading' && <p className={p.note}>{COPY.usedInLoading}</p>}
       {state.status === 'error' && (
-        <div className={styles.stateBox}>
-          <p className={styles.sentence} data-testid="used-in-failed">
+        <div className={p.band}>
+          <p className={p.factsLead} data-testid="used-in-failed">
             {/* A tool's: the editor's own sentence for a failed read (`network`); the server's for anything it said. */}
             {ownSentence(kind) ? (state.code === 'network' || !state.message ? TOOL_COPY.usedInFailed : state.message)
               : readFailure(state.code, COPY.usedInFailed)}
           </p>
-          {!NO_RETRY.has(state.code) && <button type="button" className={styles.btn} onClick={retry}>Try again</button>}
+          {!NO_RETRY.has(state.code) && <button type="button" className={p.btn} onClick={retry}>Try again</button>}
         </div>
       )}
       {state.status === 'ok' && notes.length === 0 && (
-        <p className={styles.sentence}>{kind === 'template' ? TEMPLATE_COPY.usedInEmpty : isTool(kind) ? TOOL_COPY.usedInEmpty : COPY.usedInEmpty}</p>
+        <p className={p.factsLead}>{kind === 'template' ? TEMPLATE_COPY.usedInEmpty : isTool(kind) ? TOOL_COPY.usedInEmpty : COPY.usedInEmpty}</p>
       )}
       {shown.length > 0 && (
         <ul className={styles.noteList}>
@@ -116,7 +120,7 @@ export default function UsedInList({ d, kind = 'widget', onBack, onNavigate, nav
         </ul>
       )}
       {notes.length > shown.length && (
-        <p className={styles.hint}>{`And ${notes.length - shown.length} more notes.`}</p>
+        <p className={p.note}>{`And ${notes.length - shown.length} more notes.`}</p>
       )}
     </div>
   )

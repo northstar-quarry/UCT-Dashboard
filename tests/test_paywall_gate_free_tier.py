@@ -796,6 +796,11 @@ REACHED_FROM_FREE_PAGE = {
         "then agent/marketdata/client.js -> openFirst.js: asked only when the agent shows its "
         "expected-move panel; paid, refused 402 to a free member, and no free member renders "
         "the shell.",
+    # 2026-12-29: red since #6859 (openFirst.js covers the dividend calendar too).
+    "/api/calendar/dividends":
+        "The same edge to openFirst.js as the expected move: asked only when a member asks the "
+        "agent about a stock's dividends and the server holds no answer; paid, refused 402 to a "
+        "free member (the agent then says it holds nothing), and no free member renders the shell.",
 }
 
 

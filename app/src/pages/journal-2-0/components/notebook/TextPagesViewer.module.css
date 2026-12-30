@@ -6,87 +6,99 @@
   flex-direction: column;
   overflow: hidden;
 }
-
 .center {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 160px;
   padding: 24px;
   text-align: center;
 }
-
-.pager {
+/* What this is and which page of it, on the text's own column. */
+.head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
+  gap: 16px;
   flex-shrink: 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(72ch + 32px);
+  margin: 0 auto;
+  padding: 16px 16px 4px;
+  font-size: var(--text-lg); /* the column is measured in this size's letters, as the text is */
 }
-
-.pageLabel {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.pageBtn,
-.retry {
-  min-height: 32px;
-  padding: 0 12px;
+.note { flex: 1; min-width: 0; margin: 0; color: var(--set-dim); font-size: var(--text-base); line-height: 1.5; }
+.pager { display: flex; align-items: center; gap: 2px; margin: -4px -8px 0 0; }
+.pageLabel { color: var(--set-dim); font-size: var(--text-base); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pageBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
   background: none;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--set-dim);
   cursor: pointer;
 }
-.pageBtn:hover:not(:disabled),
-.retry:hover { color: var(--text-bright); }
-.pageBtn:disabled {
-  opacity: 0.4;
-  cursor: default;
+.pageBtn:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
+.pageBtn:disabled { color: var(--set-faint); cursor: default; }
+.retry {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  color: var(--set-text);
+  font: 500 var(--text-base) var(--font-sans, inherit);
+  cursor: pointer;
 }
-
-.note {
-  margin: 0;
-  padding: 8px 14px 0;
-  font-size: 11px;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
+.retry:hover { background: var(--set-soft-hi); color: var(--set-bright); }
 .page {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 14px 20px;
+  padding: 12px 16px calc(24px + env(safe-area-inset-bottom, 0px));
 }
-
 .status {
   margin: 0;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+  color: var(--set-dim);
+  font-size: var(--text-md);
+  line-height: 1.5;
 }
-
+.page > .status { max-width: 72ch; margin: 0 auto; font-size: var(--text-lg); }
 /* ⛔ `pre-wrap`: tabs and line breaks are part of the document's text (a
    memo's columns line up on its tabs), so they are shown, not re-flowed. */
 .text {
   max-width: 72ch;
   margin: 0 auto;
   white-space: pre-wrap;
-  font-size: 14px;
+  color: var(--set-text);
+  font-size: var(--text-lg);
   line-height: 1.6;
-  color: var(--text-bright);
   user-select: text;
 }
+.pageBtn:focus-visible,
+.retry:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
+.text:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 6px; }
 
 @media (max-width: 1024px) {
-  .pageBtn,
+  .pageBtn {
+    min-width: var(--tap-min, 44px);
+    min-height: var(--tap-min, 44px);
+  }
   .retry {
     min-height: var(--tap-min, 44px);
   }
+  .pager { margin: -12px -12px 0 0; }
+}
+@media (max-width: 640px) {
+  .head { flex-direction: column; gap: 4px; }
+  .pager { align-self: stretch; justify-content: space-between; margin: 0 -12px; }
 }

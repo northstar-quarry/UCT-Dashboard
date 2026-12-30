@@ -14,8 +14,9 @@ NEVER A WRONG OR STALE NUMBER. A cell is a value, a yes/no, or a REFUSAL BY NAME
   * ``not-found``     the definition is not one of the member's live indicators (deleted, or never theirs);
   * ``not-computable`` the server lane refuses the definition (its own sentence: an engine withhold, an admission);
   * ``another-symbol`` the output reads another symbol, whose bars this column does not pin;
-  * ``not-computable`` also names an output that reads a higher timeframe, and, in a table of more than
-                      ``DATA_READ_SYMBOLS`` symbols, one that reads UCT data (see below);
+  * ``not-computable`` also names, in a table of more than ``DATA_READ_SYMBOLS`` symbols, an output that reads UCT data
+                      (see below) or a timeframe it cannot build from the row's own daily bars (2026-12-29: its own
+                      weeks and months are built from them, in a table of any size);
   * ``no-bars``       this server holds no closed daily bars for the symbol;
   * ``data-late``     the newest closed bar is LATE by H10's daily rule (``data_freshness.due_of('daily', ...)``):
                       the last closed session is on or past ``lateFrom`` of the newest bar, so the bar the value

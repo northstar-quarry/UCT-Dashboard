@@ -523,7 +523,7 @@ export const R_REASON_COPY = {
   },
   unset: {
     text: 'R n/a — set account size & risk %',
-    title: 'R needs your account size and max risk per trade, in Portfolio settings',
+    title: 'R needs your account size and max risk per trade, in Account settings',
   },
 }
 

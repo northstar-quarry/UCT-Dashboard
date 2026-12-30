@@ -31,6 +31,7 @@ import { useRef, useState } from 'react'
 import UIcon from '../ui/UIcon'
 import { CATALYST_TAG_DISPLAY_ORDER } from '../../lib/taxonomy/a8Taxonomy'
 import { formatNumber, formatNumberMax } from '../../lib/presentation/presentationPrimitives'
+import { showXPosts } from '../../lib/xPosts'
 import styles from './AbsenceReceipt.module.css'
 
 export const DEFAULT_LIST_LABEL = "today's catalyst list"
@@ -208,7 +209,11 @@ export function describeFailure(sym, status) {
 }
 
 function SignalList({ summary }) {
+  // "Social mentions" is a count of posts from X about the stock: inside the phone apps the row is left out
+  // (lib/xPosts.js)
+  const posts = showXPosts()
   const rows = Object.entries(summary || {})
+    .filter(([k]) => posts || k !== 'tweet_mention_count')
     .map(([k, v]) => [SIGNAL_LABELS[k] || k, fmtSignal(v)])
     .filter(([, v]) => v != null)
   if (!rows.length) return null

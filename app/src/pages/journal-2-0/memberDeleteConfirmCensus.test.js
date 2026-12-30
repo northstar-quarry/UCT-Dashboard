@@ -28,8 +28,8 @@ const ROOT = path.resolve(__dirname)
 const SKIP_DIRS = new Set(['__fixtures__', '__tests__', 'node_modules'])
 
 const LEDGER = {
-  // The Delete Account confirmation itself: its DELETE is the "Delete Account" button's (AccountSelector's menu and
-  // AccountsTab's Del only open it).
+  // The Delete account confirmation itself: its DELETE is the "Delete account" button's (AccountSelector's menu and
+  // AccountsTab's only open it).
   'components/accounts/DeleteAccountModal.jsx': { sites: 1, confirm: [/onClick=\{doDelete\}/] },
   'components/notebook/NoteEditorPage.jsx': {
     sites: 3,
@@ -38,17 +38,19 @@ const LEDGER = {
     // 1522 consumes inbox captures the member has just PLACED into the note, after the save that keeps them lands.
     alsoNotDeletion: 'placed inbox captures are consumed only after the save that persists them into the note',
   },
-  'tabs/OpenPositionsTab.jsx': { sites: 2, confirm: [/<ConfirmModal\b[\s\S]*<ConfirmModal\b/] },
+  // a position or an option strategy, from the open book or its own page: one request, asked about in one of two dialogs
+  'hooks/usePositionActions.jsx': { sites: 1, confirm: [/<ConfirmModal\b[\s\S]*<ConfirmModal\b/, /onConfirm=\{\(\) => drop\(`\/api\/j2\/positions/, /onConfirm=\{\(\) => drop\(`\/api\/j2\/options/] },
   'tabs/TradeJournalTab.jsx': { sites: 1, confirm: [/<DeleteAllModal\b/] },
   'components/trade/TradeScreenshots.jsx': { sites: 1, confirm: [/pendingDelete/] },
-  'components/PersonalApiCard.jsx': { sites: 1, confirm: [/confirmId/] },
+  'components/PersonalApiCard.jsx': { sites: 1, confirm: [/<ConfirmModal\b/, /onConfirm=\{revoke\}/] },
   // Disconnect (and its opt-in "also delete imported trades") asks in ConfirmModal; it used window.confirm until
   // 2026-12-23, which the native shells cannot show.
   'components/BrokerConnectionsCard.jsx': { sites: 1, confirm: [/<ConfirmModal\b/, /onConfirm=\{disconnect\}/] },
 
   'components/analytics/TrackRecordShareCard.jsx': { sites: 1, notDeletion: 'turns off a public track-record link; the trades stay' },
-  'components/BrowserCaptureCard.jsx': { sites: 1, notDeletion: 'disconnects a browser-capture device; captured notes stay' },
-  'components/SharingCard.jsx': { sites: 2, notDeletion: 'revokes a share link and unpublishes a page; the notes stay' },
+  // Neither deletes anything the member wrote, and both ask: an address or a browser that stopped working does not come back.
+  'components/BrowserCaptureCard.jsx': { sites: 1, confirm: [/<ConfirmModal\b/, /onConfirm=\{disconnect\}/] },
+  'components/SharingCard.jsx': { sites: 2, confirm: [/<ConfirmModal\b/, /onConfirm=\{\(\) => \(share \? revokeShare\(share\) : revokePub\(page\)\)\}/] },
   'components/notebook/NoteSharePanel.jsx': { sites: 2, notDeletion: 'revokes a share link and unpublishes a page; the note stays' },
   'components/notebook/FirstRunSheet.jsx': { sites: 1, notDeletion: 'Undo of the starter pack the member installed a moment ago' },
   'components/notebook/HeroImagePicker.jsx': { sites: 1, notDeletion: "removes a note's cover image; the note and its text stay" },
@@ -144,6 +146,7 @@ describe('member-data DELETE census (journal-2-0 components)', () => {
     const src = fs.readFileSync(path.join(ROOT, 'tabs/AccountsTab.jsx'), 'utf8')
     expect(deleteSites(src)).toEqual([])
     expect(src).toMatch(/<DeleteAccountModal\b/)
-    expect(src).toMatch(/onClick=\{\(\) => setDeleteTarget\(a\)\}/)
+    expect(src).toMatch(/onDelete=\{\(\) => setDeleteTarget\(a\)\}/)
+    expect(src).toMatch(/label: 'Delete account'[^}]*run: onDelete \}/)
   })
 })

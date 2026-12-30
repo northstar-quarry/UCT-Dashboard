@@ -39,8 +39,10 @@ const LAZY = [
   // Follow-up A (first-open bytes): the bulk actions' library, fetched on idle or on the first selection
   // (`noteBatchLoader`, importWithOneRetry). It shipped without this entry (commit 8a5550bd89); follow-up C named it.
   '../lib/noteBatch',
-  // Wave 7 Task 7.4: the template picker (and the catalog it loads), through `lazyView` with its skeleton fallback.
-  '../components/notebook/TemplatePicker',
+  // The New note window (the template picker and the catalog it loads), on its first open through `lazyDialog`.
+  '../components/notebook/TemplatePickerSheet',
+  // What puts an untouched new note away again, fetched when such a note is left (importWithOneRetry).
+  '../components/notebook/NotebookPlusLeftBlank',
   '../components/notebook/import/ImportWizard',
   '../components/notebook/export/ExportDialog',
   // Wave 9 lane 9D: the folder Publish confirmation, on demand through `lazyDialog`. It shipped

@@ -1,10 +1,10 @@
 // Wave 7 lane H (H2, ruling D-H1) — the askInsert node's label for an accepted
 // writing-help result, and the no-schema-bump argument's other half: a node
 // WITHOUT the new attrs (every Ask insert, every wave-5 insert) renders EXACTLY
-// as it did before.
+// as an Ask answer.
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import AskInsertView, { writingHelpLabel, insertedTimeLabel } from './AskInsertView'
+import AskInsertView, { writingHelpLabel, insertedDateLabel } from './AskInsertView'
 
 const ASK = { insertedAt: '2026-09-22T12:00:00.000Z', scope: 'note', question: 'What about margins?' }
 const WH = {
@@ -27,18 +27,19 @@ describe('AskInsertView — an Ask insert is untouched by the new attrs', () => 
   it('keeps the Ask label, its date and its accessible name', () => {
     const { container } = render(<AskInsertView node={{ attrs: { ...ASK, action: null, model: null } }} />)
     expect(container.querySelector('[contenteditable="false"]').textContent)
-      .toBe('From Ask Notebook · Sep 22, 2026')
+      .toBe('AI answer · Sep 22, 2026')
     expect(screen.getByRole('group', { name: 'Answer from Ask Notebook to: What about margins?' }))
       .toBeInTheDocument()
   })
 })
 
 describe('AskInsertView — a writing-help result', () => {
-  it('reads "Compass · Rewrite · claude-sonnet-5 · 09:41"', () => {
+  it('reads "AI · Rewrite · Sep 25, 2026"; what was asked, the model and the time are its tooltip', () => {
     const { container } = render(<AskInsertView node={{ attrs: WH }} />)
-    expect(container.querySelector('[contenteditable="false"]').textContent)
-      .toBe('Compass · Rewrite · claude-sonnet-5 · 09:41')
-    expect(screen.queryByText('From Ask Notebook')).toBeNull()
+    const row = container.querySelector('[contenteditable="false"]')
+    expect(row.textContent).toBe('AI · Rewrite · Sep 25, 2026')
+    expect(row.getAttribute('title')).toMatch(/^Asked: Rewrite — shorter · Compass, claude-sonnet-5 · Sep 25, 2026, 9:41\sAM$/)
+    expect(screen.queryByText(/AI answer/)).toBeNull()
   })
 
   it('is named for assistive tech by what was asked', () => {
@@ -49,14 +50,16 @@ describe('AskInsertView — a writing-help result', () => {
 
   it('the label row is chrome, never editable', () => {
     render(<AskInsertView node={{ attrs: WH }} />)
-    expect(screen.getByText('Compass · Rewrite · claude-sonnet-5 · 09:41').closest('[contenteditable="false"]'))
+    expect(screen.getByText('AI · Rewrite · Sep 25, 2026').closest('[contenteditable="false"]'))
       .not.toBeNull()
   })
 
   it('says only what it knows — never a raw attr, never "undefined"', () => {
-    expect(writingHelpLabel({ action: 'summarize' })).toBe('Compass · Summarize')
-    expect(writingHelpLabel({ action: 'hack<b>', model: 'm' })).toBe('Compass · m')
-    expect(insertedTimeLabel('not a date')).toBe('')
-    expect(writingHelpLabel({ action: 'translate', model: null, insertedAt: null })).toBe('Compass · Translate')
+    expect(writingHelpLabel({ action: 'summarize' })).toBe('AI · Summarize')
+    expect(writingHelpLabel({ action: 'hack<b>', model: 'm' })).toBe('AI')
+    expect(insertedDateLabel('not a date')).toBe('')
+    expect(writingHelpLabel({ action: 'translate', model: null, insertedAt: null })).toBe('AI · Translate')
+    const { container } = render(<AskInsertView node={{ attrs: { action: 'translate', model: null, insertedAt: 'not a date' } }} />)
+    expect(container.querySelector('[contenteditable="false"]').getAttribute('title')).toBe('Compass')
   })
 })

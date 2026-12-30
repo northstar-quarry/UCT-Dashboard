@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A value handed to a helper is that call's own history (`prelude.js` __sited, __handed). `bar.ta.sma(bar.close, 20)` took this bar's price for a constant and answered the price itself. Which history is which is the call's place in the source, marked by both hosts before the program is evaluated.",
+  "mutants": [
+    {
+      "id": "HVH-1",
+      "mutant": "the calls on one line share one history",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "\"[__site(\\\"\" + name + \"\\\",\\\"\" + line + \":\" + (nth++)",
+      "to": "\"[__site(\\\"\" + name + \"\\\",\\\"\" + line + \":\" + (nth++, 0)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
+      "expectRed": "each keep their own"
+    },
+    {
+      "id": "HVH-2",
+      "mutant": "any object's close is taken for the bar's when they are equal",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "field && site.bar && site.bar.ta === __handedTa && __S[field]",
+      "to": "field && __S[field]",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
+      "expectRed": "never taken for the bar's"
+    },
+    {
+      "id": "HVH-3",
+      "mutant": "the bar's own field is only what the call has seen",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "__at(field, __i) === __num(v)) { out[at] = field; continue; }",
+      "to": "false) { out[at] = field; continue; }",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
+      "expectRed": "wherever the call stands"
+    },
+    {
+      "id": "HVH-4",
+      "mutant": "a number of runs that changed on an earlier bar is guessed at",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (r.last && r.n !== r.last) __siteMoved(r, r.n); r.last = r.n;",
+      "to": "r.last = r.n;",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
+      "expectRed": "never guessed"
+    },
+    {
+      "id": "HVH-5",
+      "mutant": "a run less on the last bar is guessed at",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  __handedEnd();\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
+      "expectRed": "never guessed"
+    },
+    {
+      "id": "HVH-6",
+      "mutant": "a helper under another name reads a constant again",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      if (site === null) __refuse(",
+      "to": "      if (site === null) continue; if (false) __refuse(",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
+      "expectRed": "no place to go by"
+    },
+    {
+      "id": "HVH-7",
+      "mutant": "a number typed there becomes a history",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      if (field === \"#\") continue;\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
+      "expectRed": "a number typed there"
+    },
+    {
+      "id": "HVH-8",
+      "mutant": "bar.past of a value answers this bar's",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "zscore: [0], past: [0], cci: [0]",
+      "to": "zscore: [0], past: [], cci: [0]",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
+      "expectRed": "those that take an event"
+    },
+    {
+      "id": "HVH-9",
+      "mutant": "two crosses trade memories when one is inside an if",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "++crosses > 1) needed = true;",
+      "to": "++crosses > 1) needed = needed;",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
+      "expectRed": "remembers its own last pair"
+    },
+    {
+      "id": "HVH-10",
+      "mutant": "a program that hands names is rewritten too",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  if (!needed) { __handsValues = aliased; return src; }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
+      "expectRed": "evaluated exactly as written"
+    },
+    {
+      "id": "HVH-11",
+      "mutant": "the page evaluates the program unmarked",
+      "file": "app/src/components/chart/engine/jsLane/jsRun.js",
+      "from": "step(step(`__sited(${JSON.stringify(source)})`, 'uct-sites.js'), 'indicator.js')",
+      "to": "step(source, 'indicator.js')",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneHandedValues.test.js --maxWorkers=2",
+      "expectRed": "the name answer the same"
+    },
+    {
+      "id": "HVH-12",
+      "mutant": "the server evaluates the program unmarked",
+      "file": "api/services/script_server_lane.py",
+      "from": "ctx.eval(ctx.eval(f\"__sited({json.dumps(source)})\"))",
+      "to": "ctx.eval(source)",
+      "rail": "tests/test_script_handed_values.py",
+      "expectRed": "worked_out_here"
+    }
+  ]
+}

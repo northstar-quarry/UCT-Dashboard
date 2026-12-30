@@ -98,7 +98,7 @@ describe('R5-2 — a saved view reopens in the mode it was saved in, through the
     openNotebook()
     chooseView('Timeline')
     expect(pressed('timeline')).toBe('true')
-    pressSaveView()
+    await pressSaveView()
     const name = await screen.findByLabelText('Name')
     fireEvent.change(name, { target: { value: 'Walk timeline' } })
     fireEvent.keyDown(name, { key: 'Enter' })
@@ -128,10 +128,10 @@ describe('R5-2 — a saved view reopens in the mode it was saved in, through the
     if (STAND_IN[mode]) expect(await screen.findByText(`Stand-in: ${STAND_IN[mode]} view`)).toBeInTheDocument()
   })
 
-  it('the Tasks mode is never offered as a saveable view (saveable: false)', () => {
+  it('the Tasks mode is never offered as a saveable view (saveable: false)', async () => {
     expect(SAVEABLE_VIEW_MODES.has('tasks')).toBe(false)
     openNotebook()
     chooseView('Tasks')
-    expect(offersSaveView()).toBe(false)
+    expect(await offersSaveView()).toBe(false)
   })
 })

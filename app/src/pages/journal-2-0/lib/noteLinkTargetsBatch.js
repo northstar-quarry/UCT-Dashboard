@@ -31,9 +31,35 @@ let pendingIds = new Set()
 let timer = null
 const cache = new Map() // id -> {title, status} | null (null = resolved-but-unavailable)
 const listeners = new Set()
+/** How long an id whose lookup failed waits before it is asked for again: longer each time in a row. */
+export const RETRY_MS = [2_000, 8_000, 30_000, 60_000]
+const failed = new Map() // id -> how many lookups of it failed in a row
+const waits = new Set() // the timers of those waits
 
 function notify() {
   for (const fn of listeners) fn()
+}
+
+function ask(id) {
+  pendingIds.add(id)
+  if (!timer) timer = setTimeout(flush, BATCH_WINDOW_MS)
+}
+
+/** ⛔ A lookup that failed says nothing about the notes. It was kept as "no such note", so one server restart turned every
+ * link of an open note into "Note unavailable" until the page was loaded again (2026-12-28). It is asked for again by
+ * itself, and no more once nothing on screen shows a link. */
+function askLater(ids) {
+  const wait = RETRY_MS[Math.min(Math.max(...ids.map((id) => failed.get(id) || 0)), RETRY_MS.length - 1)]
+  for (const id of ids) failed.set(id, (failed.get(id) || 0) + 1)
+  const t = setTimeout(() => {
+    waits.delete(t)
+    for (const id of ids) {
+      if (cache.has(id)) continue
+      if (listeners.size) ask(id)
+      else failed.delete(id)
+    }
+  }, wait)
+  waits.add(t)
 }
 
 function flush() {
@@ -43,16 +69,13 @@ function flush() {
   if (!ids.length) return
   const qs = ids.map(encodeURIComponent).join(',')
   fetch(`/api/j2/notes/link-targets?ids=${qs}`, { credentials: 'include' })
-    .then((r) => (r.ok ? r.json() : { targets: {} }))
+    .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json() })
     .then((body) => {
       const targets = body?.targets || {}
-      for (const id of ids) cache.set(id, targets[id] || null)
-      notify()
+      for (const id of ids) { failed.delete(id); cache.set(id, targets[id] || null) }
     })
-    .catch(() => {
-      for (const id of ids) cache.set(id, null)
-      notify()
-    })
+    .catch(() => askLater(ids))
+    .finally(notify)
 }
 
 /** Returns the cached result for `id`: `undefined` (not yet resolved, still
@@ -63,10 +86,12 @@ function flush() {
 export function requestNoteLinkTarget(id) {
   if (!id) return null
   if (cache.has(id)) return cache.get(id)
-  pendingIds.add(id)
-  if (!timer) timer = setTimeout(flush, BATCH_WINDOW_MS)
+  if (!failed.has(id)) ask(id)          // one that failed is asked for again by its own timer
   return undefined
 }
+
+/** Its last lookup failed: the note may well be there, only its title is not known. */
+export const noteLinkTargetUnread = (id) => failed.has(id)
 
 /** Subscribe to "a batch resolved" — returns an unsubscribe fn. */
 export function subscribeNoteLinkTargets(fn) {
@@ -89,6 +114,9 @@ export function _resetNoteLinkTargetsBatchForTests() {
   pendingIds = new Set()
   if (timer) clearTimeout(timer)
   timer = null
+  for (const t of waits) clearTimeout(t)
+  waits.clear()
+  failed.clear()
   cache.clear()
   listeners.clear()
 }

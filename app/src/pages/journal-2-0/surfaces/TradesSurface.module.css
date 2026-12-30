@@ -1,0 +1,16 @@
+/* The card itself is components/pageParts.module.css. */
+.card { padding-top: 8px; }
+.head { display: flex; align-items: center; gap: 12px; min-height: 32px; margin: 0 -10px 6px; }
+.tabs { display: flex; min-width: 0; margin-right: auto; }
+/* The open one is said by its words alone, brighter and bolder. The bold word holds its room at rest too, so nothing moves. */
+.tab { display: inline-flex; flex-direction: column; justify-content: center; height: 32px; margin: 0; padding: 0 10px; border: 0; background: none; color: var(--set-dim); font: 500 12.5px var(--font-sans, inherit); cursor: pointer; }
+.tab::after { content: attr(data-name); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; pointer-events: none; }
+.tab:hover { color: var(--set-text); }
+.tab[aria-selected='true'] { color: var(--set-bright); font-weight: 600; }
+.tab:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; border-radius: 6px; }
+/* The line of figures is measured by the card it stands on, not by the window (FigureLine.module.css). */
+.body { container-type: inline-size; }
+
+@media (max-width: 1024px) {
+  .tab { height: 44px; }
+}

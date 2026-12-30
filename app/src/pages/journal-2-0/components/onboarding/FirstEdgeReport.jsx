@@ -1,264 +1,103 @@
 /**
- * FirstEdgeReport — "Your first edge report" (P0 First-Insight onboarding).
+ * The first edge report (P0 First-Insight onboarding): what a member's first ten or more closed trades already say, in one
+ * card. It leads Today once (hooks/useFirstReport.js) and is made of the `/api/j2/analytics` answer alone:
  *
- * The new-user funnel ends at a GENERATED INSIGHT, not an empty dashboard. Once
- * a user has ≥10 closed trades (via CSV import, broker first-sync, or manual
- * logging), Today leads with this single celebratory-but-sober screen — a
- * before/after story about how they trade, composed ENTIRELY from the EXISTING
- * `/api/j2/analytics` payload (zero new analytics):
+ *   1. Best setup, the one main figure: the setup that makes the most a trade (`attribution.bySetup`, total P&L ÷ trades).
+ *      A setup with ten trades or more goes before one with fewer, whatever that one made; where all have fewer, the best
+ *      of them is shown as too few to judge. No setups named: the win rate leads.
+ *   2. Biggest leak: the mistake that cost the most (`psychology.costOfMistakes`), else the largest drawdown (`risk`).
+ *   3. Win rate, result a trade in R, edge score. A figure that is not there is left out, never made up; what a missing
+ *      edge score needs is said in one line.
  *
- *   1. Best setup   — the highest-expectancy setup from `attribution.bySetup`
- *                     (expectancy $ = totalPnl / tradeCount), ConfidenceStat-gated.
- *   2. Edge Score   — `edgeScore.score` (honest dim "—" until trades carry an R).
- *   3. Biggest leak — the top `psychology.costOfMistakes` mistake in $ (already
- *                     sorted most-negative first); else the largest drawdown from
- *                     `risk.drawdown`. Omitted entirely when neither exists.
- *   4. Win rate & expectancy — overall win rate (`edgeScore.components`) + R
- *                     expectancy (`risk.expectancyR`), each ConfidenceStat-gated.
- *
- * Every stat is coverage-gated (n<10 grays via <ConfidenceStat>) and a stat with
- * no data is simply OMITTED — never faked. One deterministic closing sentence
- * ties the best setup to the biggest leak. A subtle honesty line names the sample
- * ("Generated from your N closed trades"). CTA → the Insights hub; a "Continue to
- * Today" dismiss.
- *
- * Presentational + one fetch: it self-fetches analytics via `useJ2Analytics`
- * (SWR — no refreshInterval, so NOT a recurring poller) scoped to the account it
- * is handed. The whole surface is gated on the `firstInsight` feature flag (the
- * instant per-browser kill-switch is window.__uctJ2Feature('firstInsight', false)).
- *
- * NO emoji — every glyph is a <UIcon>.
+ * One read (`useJ2Analytics`, no timer) for the account it is handed. Behind the `firstInsight` switch
+ * (`window.__uctJ2Feature('firstInsight', false)` turns it off in a browser).
  */
-
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import UIcon from '../../../../components/ui/UIcon'
-import ConfidenceStat from '../analytics/ConfidenceStat'
-import useJ2Analytics from '../../hooks/useJ2Analytics'
+import { money, moneySigned } from '../../../../lib/journal-2-0'
+import Waiting from '../../board/Waiting'
 import { useFeatureFlag } from '../../featureFlags'
-import { money, moneySigned, rMultiple } from '../../../../lib/journal-2-0'
+import useJ2Analytics from '../../hooks/useJ2Analytics'
+import { WORDING } from '../../lib/sampleSize'
+import tagWords from '../../lib/tagWords'
+import LoadFailed from '../LoadFailed'
+import { plural, rateText, rText, sentence, tooFew, toneOf } from '../analytics/partWords'
+import { Figure, Figures } from '../analytics/parts'
+import p from '../analytics/parts.module.css'
 import styles from './FirstEdgeReport.module.css'
 
-const CONF_MIN = 10
 const ALL_ACCOUNTS = '_all_'
+const TOO_FEW = sentence(WORDING.too_few)
 
-// ── formatters (match the Insights sections so units read the same) ──────────
-const fmtExpectancy = (v) => moneySigned(v)
-const fmtPct = (v) => `${Math.round(v * 100)}%`
-const fmtR = (v) => rMultiple(v)
-
-// ── stat composition (pure — read straight off the analytics payload) ────────
-
-/** Highest dollar-expectancy setup (expectancy = totalPnl / tradeCount). */
-function pickBestSetup(data) {
-  const setups = data?.attribution?.bySetup
-  if (!Array.isArray(setups) || setups.length === 0) return null
-  let best = null
-  for (const s of setups) {
-    const n = s?.tradeCount || 0
-    if (n <= 0) continue
-    const expectancy = s.totalPnl / n
-    if (best == null || expectancy > best.expectancy) {
-      best = { setup: s.setup, expectancy, n }
-    }
-  }
-  return best
+/** The setup that makes the most a trade, among those with enough trades to judge where there is one. */
+function bestSetupOf(data) {
+  const rows = (data?.attribution?.bySetup || []).filter((r) => r?.tradeCount > 0)
+    .map((r) => ({ setup: r.setup, each: r.totalPnl / r.tradeCount, n: r.tradeCount }))
+  const judged = rows.filter((r) => !tooFew(r.n))
+  return (judged.length ? judged : rows).reduce((best, r) => (best && best.each >= r.each ? best : r), null)
 }
 
-/**
- * The biggest leak: the top mistake in $ (byMistake is sorted most-negative
- * first) when tags exist, else the largest peak-to-trough drawdown from risk.
- * Returns null when neither is available (the stat is then omitted — never faked).
- */
-function pickLeak(data) {
-  const byMistake = data?.psychology?.costOfMistakes?.byMistake
-  if (Array.isArray(byMistake) && byMistake.length > 0) {
-    const worst = byMistake[0]
-    if (worst && (worst.total ?? 0) < 0) {
-      return {
-        kind: 'mistake',
-        label: worst.mistake,
-        amount: worst.total,
-        count: worst.count,
-      }
-    }
-  }
-  const risk = data?.risk
-  const dd = risk?.drawdown
-  if (risk?.coverageReady && dd && dd.maxDrawdownDollar > 0) {
-    return { kind: 'drawdown', amount: -dd.maxDrawdownDollar }
-  }
-  return null
+/** What cost the most: a mistake, else the largest drawdown, else nothing. */
+function leakOf(data) {
+  const worst = data?.psychology?.costOfMistakes?.byMistake?.[0]   // the server puts the most expensive first
+  if (worst && worst.total < 0) return { label: 'Biggest leak', amount: worst.total, note: `${tagWords(worst.mistake)}, ${plural(worst.count, 'trade')}` }
+  const down = data?.risk?.coverageReady ? data.risk.drawdown?.maxDrawdownDollar : 0
+  return down > 0 ? { label: 'Max drawdown', amount: -down, note: 'From peak to low' } : null
 }
 
-/** One deterministic sentence tying the edge to the leak (never an LLM call). */
-function closingSentence(bestSetup, leak) {
-  const leakClause = leak
-    ? leak.kind === 'mistake'
-      ? `your biggest leak is ${leak.label}, costing ${/* privacy: rendered in a data-private paragraph */ money(Math.abs(leak.amount))}`
-      : `your biggest leak is a ${/* privacy: rendered in a data-private paragraph */ money(Math.abs(leak.amount))} drawdown`
-    : null
-
-  if (bestSetup && leakClause) {
-    return `Your ${bestSetup.setup} trades carry your edge — ${leakClause}. Compass will watch both.`
-  }
-  if (bestSetup) {
-    return `Your ${bestSetup.setup} trades carry your edge. Compass will keep watch as your sample grows.`
-  }
-  if (leakClause) {
-    return `${leakClause.charAt(0).toUpperCase()}${leakClause.slice(1)}. Compass will watch it with you.`
-  }
-  return `You’ve logged a real sample now — Compass will watch your edge and your leaks with you.`
+/** The win rate over wins and losses, with its count: the server gives the share and how many trades it stands on. */
+function winRateOf(data) {
+  const share = data?.edgeScore?.components?.winRate
+  const n = data?.risk?.decisiveCount ?? 0
+  if (share == null || !n) return null
+  return { label: 'Win rate', value: rateText(share, n, Math.round(share * n)), few: tooFew(n), note: tooFew(n) ? TOO_FEW : null }
 }
 
 export default function FirstEdgeReport({ accountId, onDismiss }) {
   const flagOn = useFeatureFlag('firstInsight')
   const navigate = useNavigate()
-
-  // Scope the report to the handed account (All-Accounts → whole-book analytics).
-  const apiParams = useMemo(
-    () =>
-      accountId && accountId !== ALL_ACCOUNTS ? { account_id: accountId } : undefined,
-    [accountId],
-  )
-  const { data, isLoading } = useJ2Analytics(apiParams)
-
-  // Gate everything on the flag — the trigger already gates, but a direct render
-  // must respect the instant kill-switch too. Hooks run first (rules of hooks).
+  const apiParams = useMemo(() => (accountId && accountId !== ALL_ACCOUNTS ? { account_id: accountId } : undefined), [accountId])
+  const { data, error, refresh } = useJ2Analytics(apiParams)
   if (!flagOn) return null
 
-  const count = data?.tradeCount ?? 0
-  const bestSetup = pickBestSetup(data)
-  const edge = data?.edgeScore
-  const leak = pickLeak(data)
-  const winRate = edge?.components?.winRate ?? null
-  const winRateN = edge?.components?.tradeCount ?? count
-  const risk = data?.risk
-  const expectancyR = risk?.coverageReady ? (risk?.expectancyR ?? null) : null
-  const expectancyN = risk?.decisiveCount ?? 0
-
-  const onExplore = () => {
-    onDismiss?.()
-    navigate('/journal/insights')
-  }
-  const onContinue = () => {
-    onDismiss?.()
-  }
-
+  const best = bestSetupOf(data)
+  const leak = leakOf(data)
+  const winRate = winRateOf(data)
+  const expectancy = data?.risk?.coverageReady ? data.risk.expectancyR : null
+  const score = data?.edgeScore?.score
   return (
-    <section
-      className={styles.report}
-      data-testid="first-edge-report"
-      aria-label="Your first edge report"
-    >
-      <header className={styles.hero}>
-        <span className={styles.brandMark} aria-hidden="true">
-          <UIcon name="compass" size={20} />
-        </span>
-        <span className={styles.eyebrow}>UCT Intelligence</span>
-        <h2 className={styles.title}>Your first edge report</h2>
-        <p className={styles.lede}>
-          Here’s what your trades already say about how you trade.
-        </p>
+    <section className={styles.report} data-testid="first-edge-report" aria-label="Your first edge report">
+      <header className={styles.head}>
+        <h2>Your first edge report</h2>
+        {data && <span>From your {plural(data.tradeCount ?? 0, 'closed trade')}</span>}
       </header>
-
-      {isLoading && !data ? (
-        <div className={styles.loading} role="status">
-          Reading your trades…
-        </div>
-      ) : (
+      {!data && (error ? <LoadFailed what="your first edge report" error={error} onRetry={refresh} /> : <Waiting kind="part" />)}
+      {data && (
         <>
-          <div className={styles.stats}>
-            {bestSetup && (
-              <div className={styles.stat} data-testid="stat-best-setup">
-                <span className={styles.statLabel}>Your best setup</span>
-                <span className={styles.statHero}>{bestSetup.setup}</span>
-                <ConfidenceStat
-                  value={bestSetup.expectancy}
-                  n={bestSetup.n}
-                  min={CONF_MIN}
-                  format={fmtExpectancy}
-                  label="Expectancy / trade"
-                />
-              </div>
-            )}
-
-            <div className={styles.stat} data-testid="stat-edge-score">
-              <span className={styles.statLabel}>Edge Score</span>
-              {edge?.score != null ? (
-                <span className={styles.statHero}>{edge.score.toFixed(3)}</span>
-              ) : (
-                <>
-                  <span className={styles.statHeroDim} aria-label="Edge Score not yet available">
-                    —
-                  </span>
-                  <span className={styles.statNote}>
-                    Log stops so trades carry an R — the score appears once your
-                    sample is honest.
-                  </span>
-                </>
-              )}
-            </div>
-
-            {leak && (
-              <div className={styles.stat} data-testid="stat-leak">
-                <span className={styles.statLabel}>Your biggest leak</span>
-                <span className={styles.statHero}>
-                  {leak.kind === 'mistake' ? leak.label : 'Drawdown'}
-                </span>
-                <span data-private className={`${styles.statAmount} ${styles.neg}`}>
-                  {money(-Math.abs(leak.amount))}
-                </span>
-                <span className={styles.statSub}>
-                  {leak.kind === 'mistake'
-                    ? `${leak.count} trade${leak.count === 1 ? '' : 's'}`
-                    : 'peak to trough'}
+          <div className={styles.body}>
+            {best && (
+              <div className={styles.best} data-testid="stat-best-setup">
+                <span>Your best setup</span>
+                <strong>{best.setup}</strong>
+                <span>
+                  <b data-private data-tone={tooFew(best.n) ? undefined : toneOf(best.each)}>{moneySigned(best.each)}</b> a trade on average, over {plural(best.n, 'trade')}
+                  {tooFew(best.n) && `. ${TOO_FEW}`}
                 </span>
               </div>
             )}
-
-            <div className={styles.stat} data-testid="stat-winrate">
-              <span className={styles.statLabel}>Win rate &amp; expectancy</span>
-              <div className={styles.dualStat}>
-                <ConfidenceStat
-                  value={winRate}
-                  n={winRateN}
-                  min={CONF_MIN}
-                  format={fmtPct}
-                  label="Win rate"
-                />
-                <ConfidenceStat
-                  value={expectancyR}
-                  n={expectancyN}
-                  min={CONF_MIN}
-                  format={fmtR}
-                  label="Expectancy (R)"
-                />
-              </div>
-            </div>
+            <Figures>
+              {winRate && <Figure {...winRate} lead={!best} data-testid="stat-winrate" />}
+              {expectancy != null && <Figure label="Average R" value={rText(expectancy)} sign={expectancy} data-testid="stat-expectancy" />}
+              {score != null && <Figure label="Edge score" value={score.toFixed(3)} data-testid="stat-edge-score" />}
+              {leak && <Figure label={leak.label} value={money(leak.amount)} sign={leak.amount} note={leak.note} money data-testid="stat-leak" />}
+            </Figures>
           </div>
-
-          <p className={styles.closing} data-private={leak ? true : undefined}>{closingSentence(bestSetup, leak)}</p>
-
-          <p className={styles.honesty}>
-            Generated from your {count} closed trade{count === 1 ? '' : 's'}.
-          </p>
+          {score == null && <p className={p.foot}>Your edge score shows once your trades have a stop: it needs your results in R.</p>}
         </>
       )}
-
       <div className={styles.actions}>
-        <button type="button" className={styles.ctaPrimary} onClick={onExplore}>
-          Explore your Insights
-          <UIcon
-            name="chevronRight"
-            size={14}
-            gold={false}
-            style={{ verticalAlign: '-2px', marginLeft: 4 }}
-          />
-        </button>
-        <button type="button" className={styles.ctaGhost} onClick={onContinue}>
-          Continue to Today
-        </button>
+        <button type="button" className={p.btn} data-main="" onClick={() => { onDismiss?.(); navigate('/journal/insights') }}>Explore your Insights</button>
+        <button type="button" className={p.btn} onClick={() => onDismiss?.()}>Continue to Today</button>
       </div>
     </section>
   )

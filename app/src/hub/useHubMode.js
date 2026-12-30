@@ -37,8 +37,10 @@ import { useHubRegistrar } from './HubContext'
  * never leave a stale or double registration behind. Rail: `hubRegistrarLoop.test.jsx`.
  *
  * @param {import('./registry').HubMode} [modeConfig]
+ * @param {{guest?: boolean}} [how]  `guest`: this section is one card on another page's board, and that page's own section comes
+ *   first (a chart on a Journal board beside the open positions).
  */
-export default function useHubMode(modeConfig) {
+export default function useHubMode(modeConfig, { guest = false } = {}) {
   const registerHubMode = useHubRegistrar()
 
   useEffect(() => {
@@ -46,6 +48,6 @@ export default function useHubMode(modeConfig) {
     // The config is contract-checked by `registerHubMode` itself (HubContext), which is the
     // single registration authority AND is actually mounted — a check here would be a second
     // copy that a page calling `registerHubMode` directly would skip. See the note there.
-    return registerHubMode(modeConfig)
-  }, [registerHubMode, modeConfig])
+    return registerHubMode(modeConfig, { guest })
+  }, [registerHubMode, modeConfig, guest])
 }

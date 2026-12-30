@@ -930,7 +930,7 @@ def _seed_closed_long_call(db_conn, account_id, underlying, *, user_id="u1"):
 
 def test_options_honor_symbol_scope_matches_calendar_journal(db_conn):
     """Finding 1: the Analytics options path filters strategies by the Scope
-    SYMBOL facet on `underlying` ONLY — an AAPL scope drops a NVDA option
+    SYMBOL facet on `underlying` — an AAPL scope drops a NVDA option
     strategy (strategyCount 0), a NVDA scope keeps it (1), and no symbol counts
     both. This aligns Analytics options with the SHIPPED Calendar/Trade Journal
     rule (previously non-matching strategies were still counted under a scope)."""
@@ -965,8 +965,7 @@ def test_options_honor_symbol_scope_matches_calendar_journal(db_conn):
 
 def test_options_symbol_scope_prefix_case_insensitive(db_conn):
     """The strategy symbol predicate mirrors filters.py: case-insensitive PREFIX
-    on `underlying` (not exact-match), so 'nv' → NVDA and side/setups/tags never
-    touch strategies."""
+    on `underlying` (not exact-match), so 'nv' → NVDA; side, setup and tags count too."""
     from api.services.journal_two.analytics import get_analytics
     from api.services.journal_two.filters import FilterSpec
     _add_user(db_conn, "u1", "u1@x.com")
@@ -981,10 +980,9 @@ def test_options_symbol_scope_prefix_case_insensitive(db_conn):
     assert got["strategyCount"] == 1
     assert got["options"]["headline"]["count"] == 1
 
-    # a strategy-irrelevant facet (side) must NOT filter strategies → both count
-    sides = get_analytics("u1", account_id=aid,
-                          spec=FilterSpec(sides=["Short"]), conn=db_conn)
-    assert sides["strategyCount"] == 2
+    # two long calls: long, not short, and in no setup
+    for spec, left in (({"sides": ["Long"]}, 2), ({"sides": ["Short"]}, 0), ({"setups": ["VCP"]}, 0)):
+        assert get_analytics("u1", account_id=aid, spec=FilterSpec(**spec), conn=db_conn)["strategyCount"] == left
 
 
 def test_options_malformed_scope_date_does_not_500(db_conn):

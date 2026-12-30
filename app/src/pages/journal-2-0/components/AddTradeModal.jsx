@@ -1,140 +1,68 @@
 /**
- * Add trade modal — manual Add trade flow.
- * Spec §11.4.
- *
- * Derived fields (pnl, r, holdDays, result) are computed server-side
- * on insert. positionId is a server-generated `manual-{uuid}` sentinel.
+ * Log closed trade: one that is already over, typed in by hand. The server works out its result, its R and how long it was held
+ * (`positionId` is a `manual-…` it makes up); the foot shows what it comes to while it is typed.
  */
-
-import { useState, useCallback, useEffect, useId, useMemo } from 'react'
-import {
-  positionPnlDollar,
-  tradeRMultiple,
-  moneySigned,
-  rMultiple as fmtR,
-} from '../../../lib/journal-2-0'
-import { computeImpliedRiskPct } from '../lib/disciplineGuards'
-import styles from './ModalShell.module.css'
-import bannerStyles from './AlertBanner.module.css'
-import useJ2DisciplineState from '../hooks/useJ2DisciplineState'
-import DisciplineLockBanner from './DisciplineLockBanner'
-import useJ2SetupStats from '../hooks/useJ2SetupStats'
-import SetupStatsPanel from './SetupStatsPanel'
-import TagChipPicker from './TagChipPicker'
-import usePreTradeVerdict from '../hooks/usePreTradeVerdict'
-import PreTradeVerdictCard from './PreTradeVerdictCard'
-import { useIsPaid } from '../../../context/AuthContext'
-import UIcon from '../../../components/ui/UIcon'
-import SecuritySymbolInput from './SecuritySymbolInput'
-import useLogTradeChecklist from '../hooks/useLogTradeChecklist'
-import LogTradeChecklistSlot from './LogTradeChecklistSlot'
+import { useId, useState } from 'react'
 import { todayET } from '../lib/calendar'
+import { tradeResult } from '../lib/tradeResult'
+import useAccountNote from '../hooks/useAccountNote'
+import useEntryGuards from '../hooks/useEntryGuards'
+import useLogTradeChecklist from '../hooks/useLogTradeChecklist'
+import DisciplineLockBanner from './DisciplineLockBanner'
+import EntryGuards from './EntryGuards'
+import LogTradeChecklistSlot from './LogTradeChecklistSlot'
+import SecuritySymbolInput from './SecuritySymbolInput'
+import { AreaField, CancelButton, FormField, FormRow, FormWindow, MainButton, NumberField, PlainButton, Result, SetupField, SideField, TagFields, TextField } from './formParts'
+import f from './formParts.module.css'
 
 export default function AddTradeModal({ settings, onSave, onClose, accountName, accountId, preEntryChecklist = false }) {
-  const titleId = useId()
-  const setups = settings?.setups ?? []
-
-  // Core fields
+  const notesId = useId()
   const [symbol, setSymbol] = useState('')
   const [side, setSide] = useState('Long')
   const [shares, setShares] = useState('')
+  const [setup, setSetup] = useState('')
   const [entryPrice, setEntryPrice] = useState('')
   const [entryDate, setEntryDate] = useState(todayET())
   const [entryTime, setEntryTime] = useState('')
   const [exitPrice, setExitPrice] = useState('')
   const [exitDate, setExitDate] = useState(todayET())
   const [exitTime, setExitTime] = useState('')
-  const [originalStop, setOriginalStop] = useState('')
-  const [setupVal, setSetupVal] = useState('')
-  const [notes, setNotes] = useState('')
+  const [stop, setStop] = useState('')
   const [fees, setFees] = useState('')
-  const [selectedMistakes, setSelectedMistakes] = useState([])
-  const [selectedEmotions, setSelectedEmotions] = useState([])
-
-  const [errorMsg, setErrorMsg] = useState('')
+  const [notes, setNotes] = useState('')
+  const [mistakes, setMistakes] = useState([])
+  const [emotions, setEmotions] = useState([])
+  const [wrong, setWrong] = useState(null)              // { field, words }: why it was not saved
   const [saving, setSaving] = useState(false)
-  const [overrideArmed, setOverrideArmed] = useState(false)
 
-  const isPaid = useIsPaid()
-  const { run: runVerdict, verdict, isLoading: verdictLoading, error: verdictError } = usePreTradeVerdict(accountId)
-  const { state: disciplineState } = useJ2DisciplineState(accountId)
-  const [disciplineOverrideArmed, setDisciplineOverrideArmed] = useState(false)
-  const { stats: setupStats } = useJ2SetupStats(accountId, setupVal)
+  const note = useAccountNote(accountName)
+  const guards = useEntryGuards({ settings, accountId, setup, shares, entryPrice, stopPrice: stop, side })
+  // The pre-entry checklist only warns; see AddPositionModal.jsx.
+  const checklist = useLogTradeChecklist({ preEntryChecklist, kind: 'trade', setup })
 
-  // Notebook P2a (Task 8): the pre-entry checklist, a SOFT warning. Only the two Log trade doors pass
-  // `preEntryChecklist` (IR-S7: they resolve the row they create); the member's preference turns it
-  // on. The hook owns the ticks and the one save after the row exists (R-T8-1: "touched" per setup
-  // list, a 10 s ceiling on the write, Try again for no answer / a timeout / a 5xx only).
-  const checklist = useLogTradeChecklist({ preEntryChecklist, kind: 'trade', setup: setupVal })
-  const retryChecklist = useCallback(async () => {
-    if ((await checklist.retry()) && checklist.isOpen()) onClose?.()
-  }, [checklist, onClose])
-
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
-  // Reset override on any change to the inputs that drive risk —
-  // prevents arming the override and then editing risk up silently.
-  useEffect(() => {
-    setOverrideArmed(false)
-  }, [shares, entryPrice, originalStop, side])
-
-  // Reset session-discipline override when the underlying lock state changes.
-  useEffect(() => {
-    if (!disciplineState?.locked) setDisciplineOverrideArmed(false)
-  }, [disciplineState?.locked, disciplineState?.computedAt])
-
-  // Live preview of P&L + R-multiple, same pattern as ClosePositionModal.
-  const preview = useMemo(() => {
-    const s = Number(shares)
-    const ep = Number(entryPrice)
-    const xp = Number(exitPrice)
-    if (!Number.isFinite(s) || s <= 0) return null
-    if (!Number.isFinite(ep) || ep <= 0) return null
-    if (!Number.isFinite(xp) || xp <= 0) return null
-    const pseudo = { side, shares: s, entryPrice: ep }
-    const pnlD = positionPnlDollar(pseudo, xp)
-    const os = originalStop === '' ? ep : Number(originalStop)
-    const r = tradeRMultiple({
-      side,
-      entryPrice: ep,
-      exitPrice: xp,
-      originalStop: Number.isFinite(os) ? os : ep,
-    })
-    return { pnlD, r }
-  }, [shares, entryPrice, exitPrice, side, originalStop])
-
-  const validate = useCallback(() => {
-    if (!symbol.trim()) return 'Symbol is required'
-    const s = Number(shares)
-    if (!Number.isFinite(s) || s <= 0) return 'Shares must be > 0'
-    const e = Number(entryPrice)
-    if (!Number.isFinite(e) || e <= 0) return 'Entry price must be > 0'
-    const x = Number(exitPrice)
-    if (!Number.isFinite(x) || x <= 0) return 'Exit price must be > 0'
-    if (!entryDate) return 'Entry date is required'
-    if (!exitDate) return 'Exit date is required'
-    if (exitDate < entryDate) return 'Exit date cannot be before entry date'
-    if (originalStop !== '') {
-      const os = Number(originalStop)
-      if (!Number.isFinite(os) || os < 0) return 'Stop must be non-negative'
-      if (os > 0) {
-        if (side === 'Long' && os >= e) return 'Stop must be below entry for a Long trade'
-        if (side === 'Short' && os <= e) return 'Stop must be above entry for a Short trade'
-      }
-    }
+  const problemWith = () => {
+    if (!symbol.trim()) return { field: 'symbol', words: 'Enter a symbol.' }
+    if (!(Number(shares) > 0)) return { field: 'shares', words: 'Enter how many shares.' }
+    const entry = Number(entryPrice)
+    if (!(entry > 0)) return { field: 'entryPrice', words: 'Enter the entry price.' }
+    if (!entryDate) return { field: 'entryDate', words: 'Enter the entry date.' }
+    if (!(Number(exitPrice) > 0)) return { field: 'exitPrice', words: 'Enter the exit price.' }
+    if (!exitDate) return { field: 'exitDate', words: 'Enter the exit date.' }
+    if (exitDate < entryDate) return { field: 'exitDate', words: 'The exit can’t be before the entry.' }
+    if (Number(stop) < 0) return { field: 'stop', words: 'A stop can’t be below zero.' }
+    if (Number(stop) > 0 && side === 'Long' && Number(stop) >= entry) return { field: 'stop', words: 'On a long trade the stop goes below the entry.' }
+    if (Number(stop) > 0 && side === 'Short' && Number(stop) <= entry) return { field: 'stop', words: 'On a short trade the stop goes above the entry.' }
+    if (Number(fees) < 0) return { field: 'fees', words: 'Fees can’t be below zero.' }
     return null
-  }, [symbol, shares, entryPrice, exitPrice, entryDate, exitDate, originalStop, side])
+  }
 
-  const handleSave = useCallback(async () => {
-    setErrorMsg('')
-    const err = validate()
-    if (err) { setErrorMsg(err); return }
+  const save = async () => {
+    const no = problemWith()
+    setWrong(no)
+    if (no) return
     setSaving(true)
     try {
+      const setupSaved = setup.trim() || null
       const created = await onSave({
         symbol: symbol.trim().toUpperCase(),
         side,
@@ -145,356 +73,72 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
         exitPrice: Number(exitPrice),
         exitDate,
         exitTimeEt: exitTime || null,
-        originalStop: originalStop === '' ? null : Number(originalStop),
-        setup: setupVal.trim() || null,
+        originalStop: stop === '' ? null : Number(stop),
+        setup: setupSaved,
         notes: notes.trim() || null,
         fees: fees === '' ? 0 : Number(fees),
-        mistakeTags: selectedMistakes,
-        emotionTags: selectedEmotions,
-        // Verdict→trade attachment: carry the Compass verdict id + label when a
-        // pre-trade verdict was run for this trade, else an empty object.
-        contextAtEntry: verdict?.verdict_id
-          ? { compass_verdict_id: verdict.verdict_id, compass_verdict_label: verdict.label }
-          : {},
+        mistakeTags: mistakes,
+        emotionTags: emotions,
+        contextAtEntry: {},
       })
-      // The trade is logged. Its ticks go under the id the server gave it, and a failure here never
-      // undoes it: the dialog stays open to say so, with the log button gone so it cannot log twice.
-      if (!(await checklist.saveFor(created, setupVal.trim() || null))) return
-      // N-2: closed while this save was pending? Its close must not reach a dialog opened since.
-      if (checklist.isOpen()) onClose?.()
+      // The trade is logged. Its ticks go under the id the server gave it, and a failure there never undoes it: the form stays
+      // open to say so, without the button that would log it twice. One closed while this was saving closes nothing else.
+      if ((await checklist.saveFor(created, setupSaved)) && checklist.isOpen()) onClose?.()
     } catch (e) {
       console.error('Failed to save trade:', e)
-      setErrorMsg("Couldn't save this trade. Nothing was changed — try again.")
+      setWrong({ field: null, words: 'Couldn’t save this trade. Nothing was changed; try again.' })
     } finally {
       setSaving(false)
     }
-  }, [
-    validate, symbol, side, shares, entryPrice, entryDate, entryTime, exitPrice, exitDate,
-    exitTime, originalStop, setupVal, notes, fees, selectedMistakes, selectedEmotions,
-    verdict, onSave, onClose, checklist,
-  ])
-
-  // Pre-trade verdict run (paid-gated footer button). Snake_case payload — the
-  // verdict endpoint wants snake_case, unlike the camelCase trades endpoints.
-  // Fires fire-and-forget telemetry on each run.
-  const handleRunVerdict = useCallback(() => {
-    runVerdict({
-      symbol: symbol.trim().toUpperCase(),
-      side,
-      shares: Number(shares),
-      entry_price: Number(entryPrice),
-      stop_price: Number(originalStop),
-      setup: setupVal || undefined,
-    })
-    fetch('/api/j2/telemetry', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ event: 'verdict_embed_run' }),
-    }).catch(() => {})
-  }, [runVerdict, symbol, side, shares, entryPrice, originalStop, setupVal])
-
-  const impliedRiskPct = computeImpliedRiskPct({
-    accountSize: settings?.accountSize,
-    shares,
-    entryPrice,
-    stopPrice: originalStop,
-    side,
-  })
-  const baseCap = settings?.maxRiskPerTradePct
-  const isAPlus = !!setupVal && (settings?.aPlusSetups || []).includes(setupVal)
-  const multiplier = settings?.aPlusRiskMultiplier
-  const effectiveCap = (baseCap != null && isAPlus && multiplier != null && multiplier > 1)
-    ? baseCap * multiplier
-    : baseCap
-  const cap = effectiveCap
-  const overCap = cap != null && impliedRiskPct != null && impliedRiskPct > cap
+  }
+  const saveTicksAgain = async () => { if ((await checklist.retry()) && checklist.isOpen()) onClose?.() }
 
   return (
-    <div
-      className={styles.backdrop}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}
-      role="presentation"
+    <FormWindow
+      title="Log closed trade" note={note} onClose={onClose} onEdit={() => setWrong(null)}
+      problem={wrong?.words || checklist.notSaved} mild={!wrong}
+      aside={<Result of={tradeResult({ side, shares, entryPrice, exitPrice, stop, fees })} />}
+      foot={checklist.notSaved ? (
+        <>
+          {checklist.canRetry && <PlainButton onClick={saveTicksAgain} disabled={checklist.retrying}>{checklist.retrying ? 'Trying again…' : 'Try again'}</PlainButton>}
+          <MainButton onClick={onClose}>Done</MainButton>
+        </>
+      ) : (
+        <>
+          <CancelButton onClick={onClose} disabled={saving} />
+          <MainButton onClick={save} disabled={saving || guards.blocked}>{saving ? 'Saving…' : 'Save trade'}</MainButton>
+        </>
+      )}
     >
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>Add trade</h2>
-          <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
-        </div>
-        {accountName && (
-          <p className={styles.accountLine}>Adding to <strong>{accountName}</strong></p>
-        )}
-
-        <div className={styles.body}>
-          <div className={styles.grid2}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Symbol *</span>
-              <SecuritySymbolInput
-                value={symbol}
-                onChange={setSymbol}
-                placeholder="e.g. NVDA"
-                autoFocus
-              />
-            </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Side</span>
-              <div className={styles.pillToggle} role="radiogroup" aria-label="Side">
-                {['Long', 'Short'].map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className={`${styles.pill} ${side === s ? styles.pillActive : ''}`}
-                    onClick={() => setSide(s)}
-                    aria-pressed={side === s}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </label>
-          </div>
-
-          <div className={styles.grid2}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Shares *</span>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={shares}
-                onChange={(e) => setShares(e.target.value)}
-                className={styles.numberInput}
-              />
-            </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Original stop</span>
-              <div className={styles.prefixInput}>
-                <span className={styles.prefix}>$</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={originalStop}
-                  onChange={(e) => setOriginalStop(e.target.value)}
-                  className={styles.numberInputInner}
-                  placeholder="optional"
-                />
-              </div>
-            </label>
-          </div>
-
-          <div className={styles.grid2}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Entry price *</span>
-              <div className={styles.prefixInput}>
-                <span className={styles.prefix}>$</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={entryPrice}
-                  onChange={(e) => setEntryPrice(e.target.value)}
-                  className={styles.numberInputInner}
-                />
-              </div>
-            </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Entry date *</span>
-              <input
-                type="date"
-                value={entryDate}
-                onChange={(e) => setEntryDate(e.target.value)}
-                className={styles.textInput}
-                max={todayET()}
-              />
-              <input
-                type="time"
-                value={entryTime}
-                onChange={(e) => setEntryTime(e.target.value)}
-                className={styles.textInput}
-                aria-label="Entry time (ET)"
-              />
-              <span className={styles.helper}>optional — unlocks time-of-day analytics</span>
-            </label>
-          </div>
-
-          <div className={styles.grid2}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Exit price *</span>
-              <div className={styles.prefixInput}>
-                <span className={styles.prefix}>$</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={exitPrice}
-                  onChange={(e) => setExitPrice(e.target.value)}
-                  className={styles.numberInputInner}
-                />
-              </div>
-            </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Exit date *</span>
-              <input
-                type="date"
-                value={exitDate}
-                onChange={(e) => setExitDate(e.target.value)}
-                className={styles.textInput}
-                max={todayET()}
-              />
-              <input
-                type="time"
-                value={exitTime}
-                onChange={(e) => setExitTime(e.target.value)}
-                className={styles.textInput}
-                aria-label="Exit time (ET)"
-              />
-              <span className={styles.helper}>optional — unlocks time-of-day analytics</span>
-            </label>
-          </div>
-
-          <div className={styles.grid2}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Setup</span>
-              <select
-                value={setupVal}
-                onChange={(e) => setSetupVal(e.target.value)}
-                className={styles.select}
-              >
-                <option value="">— none —</option>
-                {setups.map((s) => (<option key={s} value={s}>{s}</option>))}
-              </select>
-            </label>
-            <SetupStatsPanel stats={setupStats} isAPlus={isAPlus} />
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Fees / commissions</span>
-              <div className={styles.prefixInput}>
-                <span className={styles.prefix}>$</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={fees}
-                  onChange={(e) => setFees(e.target.value)}
-                  className={styles.numberInputInner}
-                  placeholder="0.00"
-                />
-              </div>
-            </label>
-          </div>
-
-          {checklist.on && <LogTradeChecklistSlot {...checklist.slotProps} />}
-
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>Notes</span>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className={styles.textarea}
-              rows={2}
-            />
-          </label>
-
-          <div className={styles.field}>
-            <span className={styles.fieldLabel}>Mistakes (optional)</span>
-            <TagChipPicker
-              available={settings?.mistakeTags || []}
-              selected={selectedMistakes}
-              onChange={setSelectedMistakes}
-            />
-          </div>
-
-          <div className={styles.field}>
-            <span className={styles.fieldLabel}>Emotions (optional)</span>
-            <TagChipPicker
-              available={settings?.emotionTags || []}
-              selected={selectedEmotions}
-              onChange={setSelectedEmotions}
-            />
-          </div>
-
-          {preview && (
-            <div className={styles.infoBanner}>
-              <span>Preview P&amp;L: <strong data-private data-tone={preview.pnlD > 0 ? 'up' : preview.pnlD < 0 ? 'down' : undefined}>{moneySigned(preview.pnlD)}</strong></span>
-              <span>R-multiple: <strong>{fmtR(preview.r)}</strong></span>
-            </div>
-          )}
-
-          <DisciplineLockBanner
-            state={disciplineState}
-            overrideArmed={disciplineOverrideArmed}
-            onArmOverride={() => setDisciplineOverrideArmed(true)}
-          />
-          {overCap && (
-            <div role="alert" className={bannerStyles.alert}>
-              <strong>Over risk cap.</strong>{' '}
-              Implied risk <strong>{impliedRiskPct.toFixed(2)}%</strong> exceeds
-              your cap of <strong>{cap}%</strong>
-              {isAPlus && multiplier != null && (
-                <span style={{ opacity: 0.85 }}>
-                  {' '}(A+ elevated from {baseCap}% × {multiplier})
-                </span>
-              )}.{' '}
-              {overrideArmed
-                ? 'Override armed — Save will commit anyway.'
-                : (
-                  <button
-                    type="button"
-                    onClick={() => setOverrideArmed(true)}
-                    className={bannerStyles.alertOverrideBtn}
-                  >
-                    Override
-                  </button>
-                )}
-            </div>
-          )}
-          {errorMsg && <div className={styles.errorBanner} role="alert">{errorMsg}</div>}
-          {checklist.notSaved && <div className={bannerStyles.alert} role="alert">{checklist.notSaved}</div>}
-        </div>
-
-        <div className={styles.footer} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-          {checklist.notSaved ? (
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              {checklist.canRetry && (
-                <button type="button" className="btn btn-ghost" onClick={retryChecklist} disabled={checklist.retrying}>
-                  {checklist.retrying ? 'Trying again…' : 'Try again'}
-                </button>
-              )}
-              <button type="button" className="btn btn-primary" onClick={onClose}>Done</button>
-            </div>
-          ) : (
-          <>
-          {isPaid && (
-            <>
-              <PreTradeVerdictCard verdict={verdict} isLoading={verdictLoading} error={verdictError} />
-              <button
-                type="button"
-                onClick={handleRunVerdict}
-                disabled={verdictLoading || !symbol || !shares || !entryPrice || !originalStop}
-                title={!originalStop ? 'add a stop to check with Compass' : undefined}
-                className={styles.softBtn}
-                data-wide=""
-              >
-                {verdictLoading
-                  ? <><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass is thinking…</>
-                  : <><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Check with Compass</>}
-              </button>
-            </>
-          )}
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancel</button>
-            <button type="button" className="btn btn-primary" onClick={handleSave} disabled={
-                saving
-                || (overCap && !overrideArmed)
-                || (disciplineState?.locked && !disciplineOverrideArmed)
-              }>
-              {saving ? 'Saving…' : 'Add trade'}
-            </button>
-          </div>
-          </>
-          )}
-        </div>
-      </div>
-    </div>
+      <DisciplineLockBanner state={guards.lock} overrideArmed={guards.lockAllowed} onArmOverride={guards.allowLock} />
+      <FormRow>
+        <FormField label="Symbol" needed>
+          <SecuritySymbolInput value={symbol} onChange={setSymbol} placeholder="e.g. NVDA" autoFocus wrong={wrong?.field === 'symbol'} className={f.input} />
+        </FormField>
+        <SideField value={side} onChange={setSide} />
+      </FormRow>
+      <FormRow>
+        <NumberField label="Shares" needed value={shares} onChange={setShares} wrong={wrong?.field === 'shares'} />
+        <SetupField value={setup} setups={settings?.setups ?? []} onChange={setSetup} />
+      </FormRow>
+      <FormRow three>
+        <NumberField label="Entry price" needed money value={entryPrice} onChange={setEntryPrice} wrong={wrong?.field === 'entryPrice'} />
+        <TextField label="Entry date" needed type="date" value={entryDate} onChange={setEntryDate} max={todayET()} wrong={wrong?.field === 'entryDate'} />
+        <TextField label="Entry time (ET)" type="time" value={entryTime} onChange={setEntryTime} />
+      </FormRow>
+      <FormRow three>
+        <NumberField label="Exit price" needed money value={exitPrice} onChange={setExitPrice} wrong={wrong?.field === 'exitPrice'} />
+        <TextField label="Exit date" needed type="date" value={exitDate} onChange={setExitDate} max={todayET()} wrong={wrong?.field === 'exitDate'} />
+        <TextField label="Exit time (ET)" type="time" value={exitTime} onChange={setExitTime} />
+      </FormRow>
+      <FormRow>
+        <NumberField label="Original stop" money value={stop} onChange={setStop} wrong={wrong?.field === 'stop'} />
+        <NumberField label="Fees" money value={fees} onChange={setFees} wrong={wrong?.field === 'fees'} />
+      </FormRow>
+      {checklist.on && <LogTradeChecklistSlot {...checklist.slotProps} />}
+      <AreaField label="Notes" id={notesId} value={notes} onChange={setNotes} />
+      <TagFields settings={settings} mistakes={mistakes} onMistakes={setMistakes} emotions={emotions} onEmotions={setEmotions} />
+      <EntryGuards {...guards} />
+    </FormWindow>
   )
 }

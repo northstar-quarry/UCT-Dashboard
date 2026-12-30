@@ -10,6 +10,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { TEXT_COLOR_MENU_LABEL } from './TextColorMenu'
 import { MQ } from '../../../../styles/breakpoints'
+import { pressFormat } from '../../lib/testing/note.testkit'
 
 const P = (t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })
 const NOTE = {
@@ -71,7 +72,7 @@ async function mountToolbar() {
   return { toolbar, editor, div }
 }
 
-describe('G-131 touch door: select text, open Format, open Text color and highlight, pick a swatch', () => {
+describe('G-131 touch door: select text, open "Aa", open Text color and highlight, pick a swatch', () => {
   it('reproduces tools/notebook_proof_walk.py::f_text_color on the touch tier', async () => {
     const restore = mockMatchMedia(true)
     try {
@@ -83,14 +84,8 @@ describe('G-131 touch door: select text, open Format, open Text color and highli
       act(() => { editor.commands.setTextSelection({ from: 1, to: 5 }) })
       expect(editor.state.selection.empty, 'a real selection exists, matching the walk').toBe(false)
 
-      // open_format_more: click "Format" (phone-only door)
-      const formatToggle = within(toolbar).getByRole('button', { name: 'Format' })
-      fireEvent.click(formatToggle)
-      await waitFor(() => expect(formatToggle).toHaveAttribute('aria-expanded', 'true'))
-
-      // the walk's btn(pg, "Text color and highlight")
-      const colorToggle = within(toolbar).getByRole('button', { name: TEXT_COLOR_MENU_LABEL })
-      fireEvent.click(colorToggle)
+      // "Aa", then its row "Text color and highlight"
+      pressFormat(TEXT_COLOR_MENU_LABEL, within(toolbar))
 
       // the walk's grp.wait_for(state="visible") -- on touch this is the Sheet's body
       const group = await waitFor(() => {

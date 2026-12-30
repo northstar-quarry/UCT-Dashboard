@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
-  requestNoteLinkTarget, subscribeNoteLinkTargets, invalidateNoteLinkTarget,
+  requestNoteLinkTarget, subscribeNoteLinkTargets, invalidateNoteLinkTarget, noteLinkTargetUnread, RETRY_MS,
   _resetNoteLinkTargetsBatchForTests,
 } from './noteLinkTargetsBatch'
 
@@ -10,7 +10,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
-  delete global.fetch
+  delete globalThis.fetch
 })
 
 function jsonResponse(body) {
@@ -19,12 +19,12 @@ function jsonResponse(body) {
 
 describe('noteLinkTargetsBatch', () => {
   it('returns undefined (loading) on first request for an id', () => {
-    global.fetch = vi.fn(() => jsonResponse({ targets: {} }))
+    globalThis.fetch = vi.fn(() => jsonResponse({ targets: {} }))
     expect(requestNoteLinkTarget('n1')).toBeUndefined()
   })
 
   it('batches multiple ids requested within the window into ONE fetch call', async () => {
-    global.fetch = vi.fn(() => jsonResponse({ targets: {
+    globalThis.fetch = vi.fn(() => jsonResponse({ targets: {
       n1: { title: 'One', status: 'active' },
       n2: { title: 'Two', status: 'active' },
     } }))
@@ -34,14 +34,14 @@ describe('noteLinkTargetsBatch', () => {
 
     await vi.runAllTimersAsync()
 
-    expect(global.fetch).toHaveBeenCalledTimes(1)
-    const url = global.fetch.mock.calls[0][0]
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    const url = globalThis.fetch.mock.calls[0][0]
     expect(url).toContain('n1')
     expect(url).toContain('n2')
   })
 
   it('resolves to the fetched title/status after the batch completes', async () => {
-    global.fetch = vi.fn(() => jsonResponse({ targets: { n1: { title: 'Thesis', status: 'active' } } }))
+    globalThis.fetch = vi.fn(() => jsonResponse({ targets: { n1: { title: 'Thesis', status: 'active' } } }))
     const listener = vi.fn()
     subscribeNoteLinkTargets(listener)
     requestNoteLinkTarget('n1')
@@ -53,49 +53,80 @@ describe('noteLinkTargetsBatch', () => {
   })
 
   it('resolves to null (unavailable) for an id the server omits from targets', async () => {
-    global.fetch = vi.fn(() => jsonResponse({ targets: {} }))
+    globalThis.fetch = vi.fn(() => jsonResponse({ targets: {} }))
     requestNoteLinkTarget('ghost')
     await vi.runAllTimersAsync()
     expect(requestNoteLinkTarget('ghost')).toBeNull()
   })
 
-  it('resolves to null for every pending id on a network failure', async () => {
-    global.fetch = vi.fn(() => Promise.reject(new Error('network down')))
+  // It was kept as "no such note": one server restart, and every link of an open note read "Note unavailable" until a reload.
+  it.each([
+    ['the request never got an answer', () => Promise.reject(new Error('network down'))],
+    ['the server answered with a fault', () => Promise.resolve({ ok: false, status: 502 })],
+  ])('%s: the note is not called gone, and is asked for again by itself', async (_, fails) => {
+    globalThis.fetch = vi.fn(fails)
+    const told = vi.fn()
+    subscribeNoteLinkTargets(told)
     requestNoteLinkTarget('n1')
-    await vi.runAllTimersAsync()
-    expect(requestNoteLinkTarget('n1')).toBeNull()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(told).toHaveBeenCalledTimes(1)
+    expect(requestNoteLinkTarget('n1')).toBeUndefined()
+    expect(noteLinkTargetUnread('n1')).toBe(true)
+    await vi.advanceTimersByTimeAsync(RETRY_MS[0] - 100)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)           // drawing the link again asks for nothing: its own timer does
+    globalThis.fetch = vi.fn(() => jsonResponse({ targets: { n1: { title: 'One', status: 'active' } } }))
+    await vi.advanceTimersByTimeAsync(200)
+    expect(requestNoteLinkTarget('n1')).toEqual({ title: 'One', status: 'active' })
+    expect(noteLinkTargetUnread('n1')).toBe(false)
+  })
+
+  it('waits longer after each failure, and stops once no link is on screen', async () => {
+    globalThis.fetch = vi.fn(() => Promise.reject(new Error('network down')))
+    const leave = subscribeNoteLinkTargets(() => requestNoteLinkTarget('n1'))     // a link on screen draws itself again when told
+    requestNoteLinkTarget('n1')
+    await vi.advanceTimersByTimeAsync(60)
+    for (const [i, ms] of [...RETRY_MS, RETRY_MS.at(-1)].entries()) {
+      await vi.advanceTimersByTimeAsync(ms + 60)
+      expect(globalThis.fetch).toHaveBeenCalledTimes(i + 2)
+    }
+    leave()
+    await vi.advanceTimersByTimeAsync(10 * RETRY_MS.at(-1))
+    expect(globalThis.fetch).toHaveBeenCalledTimes(RETRY_MS.length + 2)
+    requestNoteLinkTarget('n1')                             // the note is opened again: asked at once
+    await vi.advanceTimersByTimeAsync(60)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(RETRY_MS.length + 3)
   })
 
   it('a cached result never re-fetches', async () => {
-    global.fetch = vi.fn(() => jsonResponse({ targets: { n1: { title: 'One', status: 'active' } } }))
+    globalThis.fetch = vi.fn(() => jsonResponse({ targets: { n1: { title: 'One', status: 'active' } } }))
     requestNoteLinkTarget('n1')
     await vi.runAllTimersAsync()
-    expect(global.fetch).toHaveBeenCalledTimes(1)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
 
     requestNoteLinkTarget('n1')
     await vi.runAllTimersAsync()
-    expect(global.fetch).toHaveBeenCalledTimes(1) // still one -- served from cache
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1) // still one -- served from cache
   })
 
   it('a second, later batch (new ids after the first flushed) fires a second fetch', async () => {
-    global.fetch = vi.fn(() => jsonResponse({ targets: { n1: { title: 'One', status: 'active' } } }))
+    globalThis.fetch = vi.fn(() => jsonResponse({ targets: { n1: { title: 'One', status: 'active' } } }))
     requestNoteLinkTarget('n1')
     await vi.runAllTimersAsync()
 
     requestNoteLinkTarget('n2')
     await vi.runAllTimersAsync()
 
-    expect(global.fetch).toHaveBeenCalledTimes(2)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
   })
 
   it('ignores a falsy id without queuing anything', () => {
-    global.fetch = vi.fn()
+    globalThis.fetch = vi.fn()
     expect(requestNoteLinkTarget(null)).toBeNull()
     expect(requestNoteLinkTarget('')).toBeNull()
   })
 
   it('invalidate evicts a cached id so the next request re-fetches fresh', async () => {
-    global.fetch = vi.fn()
+    globalThis.fetch = vi.fn()
       .mockImplementationOnce(() => jsonResponse({ targets: { n1: { title: 'Old Title', status: 'active' } } }))
       .mockImplementationOnce(() => jsonResponse({ targets: { n1: { title: 'New Title', status: 'active' } } }))
     requestNoteLinkTarget('n1')
@@ -109,7 +140,7 @@ describe('noteLinkTargetsBatch', () => {
 
     expect(requestNoteLinkTarget('n1')).toBeUndefined() // cache miss again
     await vi.runAllTimersAsync()
-    expect(global.fetch).toHaveBeenCalledTimes(2)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
     expect(requestNoteLinkTarget('n1')).toEqual({ title: 'New Title', status: 'active' })
   })
 

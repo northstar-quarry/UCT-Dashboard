@@ -1,0 +1,15 @@
+/* A voice session that could not start: just above the Compass button, on the page's own surface. Quiet like every other notice:
+   the words say what is wrong, no red frame and no gold button. */
+.box {
+  position: fixed; right: 20px; bottom: calc(96px + var(--m-float-base, 0px)); z-index: 1200; box-sizing: border-box; width: min(320px, calc(100vw - 40px)); padding: 12px 14px;
+  border: 1px solid var(--set-outline); border-radius: 12px; background: var(--set-raised); box-shadow: var(--set-shadow); color: var(--set-text); font: 13px/1.5 var(--font-sans);
+}
+.title { margin-bottom: 2px; color: var(--set-bright); font-weight: 600; }
+.words { margin-bottom: 10px; overflow-wrap: anywhere; }
+.actions { display: flex; gap: 8px; }
+.main, .other { min-height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: var(--set-soft-top); color: var(--set-bright); font: 600 12.5px var(--font-sans); cursor: pointer; }
+.main:hover { background: var(--set-soft-top-hi); }
+.other { background: none; color: var(--set-dim); }
+.other:hover { background: var(--set-soft); color: var(--set-bright); }
+.main:focus-visible, .other:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+@media (max-width: 1024px) { .main, .other { min-height: var(--tap-min); } }

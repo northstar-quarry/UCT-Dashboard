@@ -123,14 +123,18 @@ export function symbolCoverage(c) {
   }
 }
 
-export default function EvidenceTab({ defId, defHash, tf = 'D', pollMs = EVIDENCE_POLL_MS }) {
+export default function EvidenceTab({ defId, defHash, program = false, tf = 'D', pollMs = EVIDENCE_POLL_MS }) {
   const [job, setJob] = useState(null)
+  // (2026-12-29) A PROGRAM'S IDENTITY IS THE SERVER'S. A JavaScript indicator's receipt is filed under a hash of its
+  // stored document, which no browser derives, so `program` asks without one and the receipt is checked against the
+  // hash the server ACKNOWLEDGED for this request: a later poll that names another is still refused below.
+  const [ackHash, setAckHash] = useState(null)
   const [requestError, setRequestError] = useState(null)
 
   useEffect(() => {
-    if (!defId || !defHash) return undefined
+    if (!defId || !(defHash || program)) return undefined
     let alive = true
-    setJob(null); setRequestError(null)
+    setJob(null); setRequestError(null); setAckHash(null)
     fetch(`${BACKTEST_ENDPOINT}?background=1`, {
       method: 'POST',
       credentials: 'include',
@@ -145,10 +149,14 @@ export default function EvidenceTab({ defId, defHash, tf = 'D', pollMs = EVIDENC
         }
         return r.json()
       })
-      .then((body) => { if (alive) setJob(body && body.job ? String(body.job) : null) })
+      .then((body) => {
+        if (!alive) return
+        setAckHash(body && typeof body.def_hash === 'string' && body.def_hash ? body.def_hash : null)
+        setJob(body && body.job ? String(body.job) : null)
+      })
       .catch((err) => { if (alive) setRequestError({ status: err.status || null, detail: err.message }) })
     return () => { alive = false }
-  }, [defId, defHash, tf])
+  }, [defId, defHash, program, tf])
 
   const [polling, setPolling] = useState(false)
   const { data, error } = useSWR(
@@ -198,7 +206,8 @@ export default function EvidenceTab({ defId, defHash, tf = 'D', pollMs = EVIDENC
       <p className={styles.note} data-testid="evidence-default-settings">
         This study uses the indicator&apos;s default settings, not changes you made on a chart.
       </p>
-      <RetroStudy defHash={defHash} job={job} requestError={requestError} data={data} error={error} />
+      <RetroStudy defHash={defHash || (program ? ackHash : null)} known={!!(defHash || program)} job={job}
+        requestError={requestError} data={data} error={error} />
       <ForwardRecord data={record.data} error={record.error} />
     </section>
   )
@@ -213,8 +222,8 @@ function Refusal({ testid, children }) {
   )
 }
 
-function RetroStudy({ defHash, job, requestError, data, error }) {
-  if (!defHash) {
+function RetroStudy({ defHash, known, job, requestError, data, error }) {
+  if (!known) {
     return (
       <p className={styles.refusal} role="alert" data-testid="evidence-no-hash">
         <UIcon name="warning" size={14} />

@@ -745,7 +745,7 @@ def plan(asof: date, symbols: Iterable[str],
 # --------------------------------------------------------------------------------------------
 # THE EXTENDED PACKS' SYMBOLS FIRST (2026-12-12)
 # --------------------------------------------------------------------------------------------
-# The extended 1m pack holds a symbol only when its 1m holds every trade of the proven 5m (`ffseed_eth.minutes_whole`),
+# The extended 1m pack holds a symbol only when its newest minutes hold every trade of the proven 5m (`ffseed_eth`, THE 1m),
 # the post-market included, and it is refused under 1,000 symbols. It was refused both nights it was built: 378 symbols
 # (as-of 12-10, before this pass read the post-market at all) and 822 of 1,482 (as-of 12-11, build 20261212T0400Z).
 # On 12-11 the build's own post-market pass ran 20:43-21:00 ET (FFSEED_1M_BUILD_BY_MIN) and read 2,252 of 12,443 symbols
@@ -808,7 +808,8 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
     prewarm's), and one its deadline cuts is counted `reread_not_reached`, never `not_reached` (it holds no marker).
     `first` (with `eth`; default: the extended packs' symbols, `ffseed_eth.pack_symbols`): read before every other
     symbol (THE EXTENDED PACKS' SYMBOLS FIRST, above)."""
-    fetch = fetch or _fetch
+    t0 = clock()                                      # the deadline counts from the CALL: the snapshot and the universe's
+    fetch = fetch or _fetch                           # read (27 to 130 s on the worker) included
     store = store or _store
     if last_ts is None:                               # the real store: the regular-session tail and the proofs held
         rth_tail = rth_tail or (lambda sym: _day_tail(sym, "1", asof))
@@ -825,7 +826,6 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
             from api.services import ffseed_eth
             first = ffseed_eth.pack_symbols(asof)
         syms = eth_first(syms, first or ())
-    t0 = clock()
     n_quiet = [0]
 
     def counted_quiet(sym, lt):

@@ -1,475 +1,181 @@
 /**
- * MetricsDashboard — "My Metrics": the user-composable analytics dashboard.
+ * "My metrics": the cards a member chose, and figures of their own (KPIs) worked out from a formula.
  *
- * Cards come from GET /api/j2/metrics/registry (picker) and compute via ONE
- * batched GET /api/j2/metrics?keys=...&kpi=name:expr, scoped by the same
- * ScopeBar FilterSpec as every other surface — every number flows through the
- * audited pipeline, so customization can never fork the truth.
- *
- * Layout state ({cards: [key...], kpis: [{name, expr}...]}) persists via
- * usePreferences('j2_custom_dashboard'). v1 is an ordered card list
- * (add / remove / move up-down); the drag-grid is a recorded deferral in
- * docs/superpowers/plans/2026-08-21-custom-metrics-dashboard.md.
+ *   - Every card and KPI comes from ONE request, GET /api/j2/metrics?keys=…&kpi=name:formula, with the page's filters, so a
+ *     figure here is the figure of every other section. A card with dates of its own asks for `key@period`.
+ *   - The cards show results only. Their dates, their order and taking one away appear after Edit; a new KPI is made in a
+ *     window. On a board both stand in the card's own "…".
+ *   - The choice is saved in the preference `j2_custom_dashboard`: `{ cards: [key | { key, period }], kpis: [{ name, expr,
+ *     period }] }`. It cannot be edited before it is read, or when it could not be read: a save would replace it.
  */
-
 import { useMemo, useRef, useState } from 'react'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import UIcon from '../../../../components/ui/UIcon'
 import useMobileSWR from '../../../../hooks/useMobileSWR'
 import usePreferences, { parsePref } from '../../../../hooks/usePreferences'
-import styles from './MetricsDashboard.module.css'
-import Input from '../../../../components/ui/Input'
-import { dateWord } from '../../../../lib/journal-2-0'
+import MenuButton from '../../board/MenuButton'
+import Waiting from '../../board/Waiting'
+import useCardMenu from '../../lib/cardMenu'
+import ConfirmModal from '../ConfirmModal'
+import LoadFailed from '../LoadFailed'
+import { Figure, Figures, Nothing, Part } from '../analytics/parts'
+import p from '../analytics/parts.module.css'
+import KpiWindow from './KpiWindow'
+import MetricBody from './MetricBody'
+import { isDollars, METRIC_HELP, METRIC_NAMES, OWN_DATES, PERIODS, periodWords } from './metricWords'
+import s from './MetricsDashboard.module.css'
 
-const fetcher = (url) =>
-  fetch(url, { credentials: 'include' }).then((r) => {
-    if (!r.ok) throw new Error(`${r.status}`)
-    return r.json()
-  })
+const REGISTRY = '/api/j2/metrics/registry'
+const fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => {
+  if (!r.ok) throw new Error(`${r.status}`)
+  return r.json()
+})
+const ONCE = { revalidateOnFocus: false, refreshInterval: 0 }
 
 const DEFAULT_STATE = { cards: ['consistency', 'payoff_kelly', 'time_intel'], kpis: [] }
-
-// Per-card period choices — '' inherits the global Scope; others override
-// the date facet for that card only (backend `key@period` tokens).
-const PERIODS = [
-  { value: '', label: 'Scope' },
-  { value: '30d', label: '30D' },
-  { value: '90d', label: '90D' },
-  { value: 'ytd', label: 'YTD' },
-  { value: 'all', label: 'All' },
-]
-
-/** Stored card entry (legacy string OR {key, period}) → {key, period}. */
-const normCard = (c) => (typeof c === 'string' ? { key: c, period: '' } : { key: c.key, period: c.period || '' })
+/** A saved card is a key, or a key with its own dates. */
+const cardOf = (c) => (typeof c === 'string' ? { key: c, period: '' } : { key: c.key, period: c.period || '' })
 const cardToken = (c) => (c.period ? `${c.key}@${c.period}` : c.key)
-const kpiName = (k) => (k.period ? `${k.name}@${k.period}` : k.name)
+const kpiToken = (k) => (k.period ? `${k.name}@${k.period}` : k.name)
 
-const pct = (v, dp = 1) => (v == null ? '—' : `${(v * 100).toFixed(dp)}%`)
-const usd = (v) => (v == null ? '—' : `${v < 0 ? '-' : ''}$${Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 2 })}`)
-// A result carries its sign, and its colour only with it (docs/uct-signature-style.md); an amount that is not a result does not.
-const usdSigned = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${usd(v)}`)
-const toneOf = (v) => (typeof v !== 'number' || v === 0 ? undefined : v > 0 ? 'up' : 'down')
-const result = (v) => <span data-tone={toneOf(v)}>{usdSigned(v)}</span>   // privacy: every cell that holds one is data-private (Stat isPrivate, MiniTable privateCols)
-const num = (v, dp = 2) => (v == null ? '—' : Number(v).toFixed(dp))
+/** A KPI has no unit: two decimals, more where the figure is small. */
+const plain = (v) => Number(v).toLocaleString('en-US', { maximumFractionDigits: Math.abs(v) < 1 ? 4 : 2 })
+/** Why a formula does not work, in words (metrics_registry.py eval_kpi_expr). */
+function whyNot(error) {
+  const unknown = /unknown variable '([^']*)'/.exec(error)
+  if (unknown) return `“${unknown[1]}” is not a name a formula can use.`
+  return 'This formula does not work. Look at its brackets and signs.'
+}
 
 export default function MetricsDashboard({ apiParams }) {
-  const { prefs, setPref } = usePreferences()
-  const state = parsePref(prefs.j2_custom_dashboard, DEFAULT_STATE)
-  const cards = (Array.isArray(state.cards) ? state.cards : DEFAULT_STATE.cards).map(normCard)
-  const kpis = Array.isArray(state.kpis) ? state.kpis : []
+  const { prefs, setPref, loading, readFailed } = usePreferences()
+  const saved = prefs.j2_custom_dashboard
+  const { cards, kpis } = useMemo(() => {
+    const state = parsePref(saved, DEFAULT_STATE)
+    return { cards: (Array.isArray(state.cards) ? state.cards : DEFAULT_STATE.cards).map(cardOf), kpis: Array.isArray(state.kpis) ? state.kpis : [] }
+  }, [saved])
+  const [editing, setEditing] = useState(false)
+  const [kpiOpen, setKpiOpen] = useState(null)      // { kpi } while the window is open: null for a new one
+  const [removing, setRemoving] = useState(null)    // the KPI whose removal is asked about
+  const dragged = useRef(null)
 
-  const { data: registryRaw } = useMobileSWR('/api/j2/metrics/registry', fetcher, {
-    revalidateOnFocus: false, refreshInterval: 0,
-  })
-  // Defensive: a bad/unexpected response shape must degrade to an empty
-  // picker, never crash the whole Analytics tab.
-  const registry = Array.isArray(registryRaw) ? registryRaw : []
+  const { data: listed, error: listError, mutate: rereadList } = useMobileSWR(REGISTRY, fetcher, ONCE)
+  const registry = Array.isArray(listed) ? listed : []
+  const names = registry.find((r) => r.key === 'custom')?.vocabulary || []
+  const nameOf = (key) => METRIC_NAMES[key] || registry.find((r) => r.key === key)?.title || key
 
   const url = useMemo(() => {
+    if (!cards.length && !kpis.length) return null
     const params = new URLSearchParams()
-    if (apiParams != null) {
-      for (const [k, v] of Object.entries(apiParams)) {
-        if (v == null || v === '') continue
-        params.set(k, String(v))
-      }
-    }
+    for (const [k, v] of Object.entries(apiParams || {})) if (v != null && v !== '') params.set(k, String(v))
     params.set('keys', cards.map(cardToken).join(','))
-    for (const k of kpis) params.append('kpi', `${kpiName(k)}:${k.expr}`)
+    for (const k of kpis) params.append('kpi', `${kpiToken(k)}:${k.expr}`)
     return `/api/j2/metrics?${params.toString()}`
   }, [apiParams, cards, kpis])
+  const { data, error, mutate } = useMobileSWR(loading ? null : url, fetcher, { ...ONCE, keepPreviousData: true })
 
-  const { data, error, isLoading } = useMobileSWR(
-    (cards.length || kpis.length) ? url : null, fetcher,
-    { revalidateOnFocus: false, refreshInterval: 0 },
-  )
-
+  const canEdit = !loading && !readFailed
   const save = (next) => setPref('j2_custom_dashboard', { cards, kpis, ...next })
+  const menu = useMemo(() => (canEdit ? [
+    { label: 'Edit my metrics', icon: 'sliders', run: () => setEditing(true) },
+    { label: 'Add a KPI', icon: 'plus', run: () => setKpiOpen({ kpi: null }) },
+  ] : []), [canEdit])
+  const inCard = useCardMenu(menu)
 
-  const addCard = (key) => {
-    if (key && !cards.some((c) => c.key === key)) save({ cards: [...cards, { key, period: '' }] })
-  }
-  const removeCard = (key) => save({ cards: cards.filter((c) => c.key !== key) })
-  const setPeriod = (key, period) =>
-    save({ cards: cards.map((c) => (c.key === key ? { ...c, period } : c)) })
-  const moveCard = (key, dir) => {
-    const i = cards.findIndex((c) => c.key === key)
-    const j = i + dir
-    if (i < 0 || j < 0 || j >= cards.length) return
+  const place = (key, to) => {
+    const from = cards.findIndex((c) => c.key === key)
+    if (from < 0 || to < 0 || to >= cards.length || from === to) return
     const next = [...cards]
-    ;[next[i], next[j]] = [next[j], next[i]]
+    next.splice(to, 0, ...next.splice(from, 1))
     save({ cards: next })
   }
-  const dragKeyRef = useRef(null)  // survives re-renders mid-drag
-  const onDragStart = (key) => { dragKeyRef.current = key }
-  const onDropOn = (key) => {
-    const from = cards.findIndex((c) => c.key === dragKeyRef.current)
-    const to = cards.findIndex((c) => c.key === key)
-    if (from < 0 || to < 0 || from === to) return
-    const next = [...cards]
-    const [moved] = next.splice(from, 1)
-    next.splice(to, 0, moved)
-    save({ cards: next })
+  const saveKpi = (kpi) => {
+    const was = kpiOpen.kpi
+    save({ kpis: was ? kpis.map((k) => (k.name === was.name ? kpi : k)) : [...kpis, kpi] })
+    setKpiOpen(null)
   }
 
-  const available = registry.filter((r) => r.key !== 'custom' && !cards.some((c) => c.key === r.key))
-  const registryByKey = useMemo(
-    () => Object.fromEntries(registry.map((r) => [r.key, r])), [registry],
+  if (loading) return <Waiting kind="part" />
+
+  const more = registry.filter((r) => r.key !== 'custom' && !cards.some((c) => c.key === r.key))
+  const byName = Object.fromEntries((data?.custom || []).map((r) => [r.name, r]))
+  const empty = !cards.length && !kpis.length
+  const addCard = more.length > 0 && <MenuButton label="Add a card" title="Add a card" icon="plus" size={13} className={p.btn} items={more.map((r) => ({ label: nameOf(r.key), run: () => save({ cards: [...cards, { key: r.key, period: '' }] }) }))}>Add a card</MenuButton>
+  const buttons = canEdit && !editing && !inCard && (
+    <>
+      <button type="button" className={p.quiet} onClick={() => setKpiOpen({ kpi: null })}><UIcon name="plus" size={13} gold={false} />Add KPI</button>
+      <button type="button" className={p.btn} onClick={() => setEditing(true)}>Edit</button>
+    </>
   )
-  const vocabulary = registryByKey.custom?.vocabulary || []
 
   return (
-    <div className={styles.wrap}>
-      <div className={styles.toolbar}>
-        <select
-          className={styles.addSelect}
-          value=""
-          onChange={(e) => addCard(e.target.value)}
-          aria-label="Add metric card"
-        >
-          <option value="">+ Add card…</option>
-          {available.map((r) => (
-            <option key={r.key} value={r.key} title={r.description}>{r.title}</option>
-          ))}
-        </select>
-        {data?.tradeCount != null && (
-          <span className={styles.scopeNote}>
-            {data.tradeCount} trades in scope
-            {data.rSources?.trueR > 0 && ` · True R feeds ${data.rSources.trueR}`}
-          </span>
-        )}
-      </div>
+    <>
+      {editing && (
+        <div className={s.bar}>
+          {addCard}
+          <button type="button" className={p.btn} onClick={() => setKpiOpen({ kpi: null })}><UIcon name="plus" size={13} gold={false} />Add KPI</button>
+          <button type="button" className={`${p.btn} ${s.done}`} data-main="" onClick={() => setEditing(false)}>Done</button>
+        </div>
+      )}
+      {readFailed && <LoadFailed what="the cards you chose" error={new Error('preferences')} />}
+      {error && <LoadFailed what="your metrics" error={error} onRetry={mutate} stale={!!data} />}
+      {empty && !editing && <Nothing action={canEdit && <>{addCard}<button type="button" className={p.quiet} onClick={() => setKpiOpen({ kpi: null })}>Add KPI</button></>}>No cards yet.</Nothing>}
 
-      {error && <p className={styles.err} role="alert">Couldn't load metrics.</p>}
-      {isLoading && !data && <p className={styles.hint}>Loading…</p>}
-
-      <div className={styles.grid}>
-        {cards.map((c) => (
-          <MetricCard
-            key={c.key}
-            metaTitle={registryByKey[c.key]?.title || c.key}
-            metricKey={c.key}
-            period={c.period}
-            payload={data?.metrics?.[cardToken(c)]}
-            onRemove={() => removeCard(c.key)}
-            onMove={(d) => moveCard(c.key, d)}
-            onPeriod={(p) => setPeriod(c.key, p)}
-            onDragStart={() => onDragStart(c.key)}
-            onDropOn={() => onDropOn(c.key)}
-          />
-        ))}
-        <CustomKpiCard
-          kpis={kpis}
-          results={data?.custom || []}
-          vocabulary={vocabulary}
-          onChange={(next) => save({ kpis: next })}
-        />
-      </div>
-    </div>
-  )
-}
-
-function MetricCard({ metaTitle, metricKey, period, payload, onRemove, onMove, onPeriod, onDragStart, onDropOn }) {
-  return (
-    <div
-      className={styles.card}
-      draggable
-      onDragStart={onDragStart}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => { e.preventDefault(); onDropOn() }}
-    >
-      <div className={styles.cardHead}>
-        <h5 className={styles.cardTitle}>{metaTitle}</h5>
-        <span className={styles.cardBtns}>
-          <select
-            className={styles.periodSelect}
-            value={period || ''}
-            onChange={(e) => onPeriod(e.target.value)}
-            aria-label={`${metaTitle} period`}
-            title="Date window for this card (Scope = the global filter)"
+      {(!error || data || editing) && cards.map((c, i) => {
+        const name = nameOf(c.key)
+        const result = data?.metrics?.[cardToken(c)]
+        return (
+          <Part
+            key={c.key} title={name} data-card={c.key} data-editing={editing || undefined}
+            help={editing ? null : METRIC_HELP[c.key]} hint={editing ? null : periodWords(c.period)}
+            draggable={editing || undefined}
+            onDragStart={editing ? () => { dragged.current = c.key } : undefined}
+            onDragOver={editing ? (e) => e.preventDefault() : undefined}
+            onDrop={editing ? (e) => { e.preventDefault(); place(dragged.current, i) } : undefined}
+            right={editing ? (
+              <>
+                {!OWN_DATES.includes(c.key) && <ChoiceMenu ariaLabel={`Dates of ${name}`} value={c.period} options={PERIODS} onChange={(period) => save({ cards: cards.map((x) => (x.key === c.key ? { ...x, period } : x)) })} />}
+                <button type="button" className={p.icon} disabled={i === 0} aria-label={`Move ${name} up`} title="Move up" onClick={() => place(c.key, i - 1)}><UIcon name="chevronUp" size={14} gold={false} /></button>
+                <button type="button" className={p.icon} disabled={i === cards.length - 1} aria-label={`Move ${name} down`} title="Move down" onClick={() => place(c.key, i + 1)}><UIcon name="chevronDown" size={14} gold={false} /></button>
+                <button type="button" className={p.icon} aria-label={`Take ${name} away`} title="Take away" onClick={() => save({ cards: cards.filter((x) => x.key !== c.key) })}><UIcon name="x" size={14} gold={false} /></button>
+              </>
+            ) : i === 0 ? buttons || null : null}
           >
-            {PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-          </select>
-          <button type="button" className={styles.iconBtn} onClick={() => onMove(-1)} aria-label={`Move ${metaTitle} up`}>↑</button>
-          <button type="button" className={styles.iconBtn} onClick={() => onMove(1)} aria-label={`Move ${metaTitle} down`}>↓</button>
-          <button type="button" className={styles.iconBtn} onClick={onRemove} aria-label={`Remove ${metaTitle}`}>✕</button>
-        </span>
-      </div>
-      {payload == null
-        ? <p className={styles.hint}>—</p>
-        : <CardBody metricKey={metricKey} p={payload} />}
-    </div>
-  )
-}
+            {!data ? (!error && <Waiting kind="line" />) : result === undefined && !data.unknownKeys?.includes(cardToken(c)) ? <Waiting kind="line" /> : <MetricBody metric={c.key} data={result} />}
+          </Part>
+        )
+      })}
 
-function CardBody({ metricKey, p }) {
-  switch (metricKey) {
-    case 'consistency':
-      return (
-        <div className={styles.stats}>
-          <Stat label="Profitable days" value={pct(p.profitableDayPct)} />
-          <Stat isPrivate label="Day-to-day swing" value={usd(p.dailyStdev)} />
-          <Stat label="Best-day share" value={pct(p.largestDayShare)}
-                title="Share of winning-day profit from your single best day" />
-          <Stat label="Top-3-day share" value={pct(p.top3DayShare)} />
-          <Stat isPrivate label="Best day" value={p.bestDay ? <>{result(p.bestDay.pnl)}<span className={styles.statDay}>{dateWord(p.bestDay.date)}</span></> : '—'} />
-          <Stat isPrivate label="Worst day" value={p.worstDay ? <>{result(p.worstDay.pnl)}<span className={styles.statDay}>{dateWord(p.worstDay.date)}</span></> : '—'} />
-        </div>
-      )
-    case 'risk_ratios':
-      return (
-        <div className={styles.stats}>
-          {/* annualized, on daily returns: a different figure from the widgets' per-day Sharpe and Sortino */}
-          <Stat label="Sharpe (annualized)" value={num(p.sharpe)} />
-          <Stat label="Sortino (annualized)" value={num(p.sortino)} />
-          <Stat label="Calmar" value={num(p.calmar)} />
-          <Stat label="Annualized" value={pct(p.annualizedReturn)} />
-          <Stat label="Max drawdown" value={pct(p.maxDrawdownPct)} neg />
-          {p.sharpe == null && (
-            <p className={styles.gateNote}>
-              Needs {p.minTradingDays} trading days — {p.tradingDays} so far.
-            </p>
+      {kpis.length > 0 && (!error || data || editing) && (
+        <Part title="My KPIs" right={cards.length ? null : buttons || null}>
+          {editing ? (
+            <ul className={s.kpis}>
+              {kpis.map((k) => (
+                <li key={k.name}>
+                  <span className={s.kpiName}>{k.name}<code>{k.expr}</code></span>
+                  <button type="button" className={p.quiet} aria-label={`Change ${k.name}`} onClick={() => setKpiOpen({ kpi: k })}>Change</button>
+                  <button type="button" className={p.icon} aria-label={`Remove ${k.name}`} title="Remove" onClick={() => setRemoving(k)}><UIcon name="x" size={14} gold={false} /></button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Figures>
+              {kpis.map((k) => {
+                const r = byName[kpiToken(k)]
+                return <Figure key={k.name} label={k.name} value={r?.error || r?.value == null ? '—' : plain(r.value)} money={isDollars(k.expr)} note={r?.error ? whyNot(r.error) : periodWords(k.period)} />
+              })}
+            </Figures>
           )}
-        </div>
-      )
-    case 'payoff_kelly':
-      return (
-        <div className={styles.stats}>
-          <Stat label="Win rate" value={pct(p.winRate)} />
-          <Stat isPrivate label="Average win" value={result(p.avgWin)} />
-          {/* the server sends the size of a loss */}
-          <Stat isPrivate label="Average loss" value={result(p.avgLoss == null ? null : -Math.abs(p.avgLoss))} />
-          <Stat label="Payoff" value={num(p.payoff)} />
-          <Stat label="Kelly" value={pct(p.kelly)} />
-          <Stat label="Half-Kelly" value={pct(p.halfKelly)} title="The practical sizing number" />
-          {p.kelly == null && p.decisive < p.minDecisive && (
-            <p className={styles.gateNote}>
-              Kelly needs {p.minDecisive} decisive trades — {p.decisive} so far.
-            </p>
-          )}
-        </div>
-      )
-    case 'time_intel':
-      return (
-        <div className={styles.tables}>
-          <MiniTable privateCols={[1]}
-            title="By hour (ET)"
-            cols={['Hour', 'P&L', 'Trades', 'Win %']}
-            rows={(p.byHour || []).map((b) => [`${b.hour}:00`, result(b.pnl), b.trades, pct(b.winRate, 0)])}
-            note={p.hourUnknown > 0 ? `${p.hourUnknown} trades without an hour stamp` : null}
-          />
-          <MiniTable privateCols={[1]}
-            title="By weekday"
-            cols={['Day', 'P&L', 'Trades', 'Win %']}
-            rows={(p.byWeekday || []).map((b) => [b.weekday, result(b.pnl), b.trades, pct(b.winRate, 0)])}
-          />
-          <MiniTable privateCols={[1]}
-            title="By hold time"
-            cols={['Hold', 'P&L', 'Trades', 'Avg R']}
-            rows={(p.holdBuckets || []).filter((b) => b.trades > 0)
-              .map((b) => [b.bucket, result(b.pnl), b.trades, num(b.avgR)])}
-          />
-        </div>
-      )
-    case 'risk_per_trade':
-      return (
-        <div className={styles.stats}>
-          <Stat isPrivate label="Median risk" value={usd(p.median)} />
-          <Stat isPrivate label="Mean risk" value={usd(p.mean)} />
-          <Stat isPrivate label="90th pct" value={usd(p.p90)} />
-          <Stat isPrivate label="Max" value={usd(p.max)} />
-          <p className={styles.gateNote}>
-            Sources — stop: {p.sources?.stop ?? 0} · True R: {p.sources?.trueR ?? 0} · unknown: {p.sources?.unknown ?? 0}
-          </p>
-        </div>
-      )
-    case 'period_compare': {
-      const pairs = [
-        ['This month', 'thisMonth', 'lastMonth', 'Last month'],
-        ['This quarter', 'thisQuarter', 'lastQuarter', 'Last quarter'],
-        ['YTD', 'ytd', 'priorYtd', 'Prior YTD'],
-      ]
-      return (
-        <div className={styles.tables}>
-          {pairs.map(([labelA, a, b, labelB]) => (
-            <MiniTable privateCols={[1]}
-              key={a}
-              title={`${labelA} vs ${labelB}`}
-              cols={['', 'Net P&L', 'Trades', 'Win %', 'Avg R']}
-              rows={[
-                [labelA, result(p[a]?.netPnl), p[a]?.trades ?? '—', pct(p[a]?.winRate, 0), num(p[a]?.avgR)],
-                [labelB, result(p[b]?.netPnl), p[b]?.trades ?? '—', pct(p[b]?.winRate, 0), num(p[b]?.avgR)],
-              ]}
-            />
-          ))}
-        </div>
-      )
-    }
-    case 'fees_drag':
-      return (
-        <div className={styles.stats}>
-          <Stat isPrivate label="Total fees" value={usd(p.totalFees)} neg />
-          <Stat isPrivate label="Per trade" value={usd(p.feesPerTrade)} />
-          <Stat label="Of gross profit" value={pct(p.feesVsGrossProfit)}
-                title="Fees as a share of what your winners produced" />
-          <Stat isPrivate label="Net P&L" value={usd(p.netPnl)} />
-          <Stat isPrivate label="Fee-free P&L" value={usd(p.feeFreePnl)}
-                title="What the same trades would have made with zero costs" />
-        </div>
-      )
-    case 'size_buckets':
-      return p.buckets?.length ? (
-        <MiniTable privateCols={[1]}
-          title="By entry notional (quartiles)"
-          cols={['Size', 'P&L', 'Trades', 'Win %']}
-          rows={p.buckets.map((b) => [b.label, usd(b.pnl), b.trades, pct(b.winRate, 0)])}
-        />
-      ) : (
-        <p className={styles.gateNote}>Needs at least 4 sized trades.</p>
-      )
-    case 'monte_carlo':
-      return p.terminal ? (
-        <div className={styles.stats}>
-          <Stat isPrivate label="Next 100 trades (median)" value={usd(p.terminal.p50)} />
-          <Stat isPrivate label="5th–95th pct" value={`${usd(p.terminal.p5)} … ${usd(p.terminal.p95)}`} />
-          <Stat isPrivate label="Median max DD" value={usd(p.maxDrawdown?.p50)} neg />
-          <Stat isPrivate label="Worst-case DD (95th)" value={usd(p.maxDrawdown?.p95)} neg />
-          <Stat label="P(−10% acct)" value={pct(p.probDown10)} />
-          <Stat label="P(−20% acct)" value={pct(p.probDown20)} />
-          <p className={styles.gateNote}>
-            {p.paths.toLocaleString()} bootstrap paths from your own {p.trades}-trade P&L distribution.
-          </p>
-        </div>
-      ) : (
-        <p className={styles.gateNote}>
-          Needs {p.minTrades} closed trades — {p.trades} so far.
-        </p>
-      )
-    case 'dividends':
-      return (
-        <div className={styles.tables}>
-          <div className={styles.stats}>
-            <Stat isPrivate label="Dividends" value={usd(p.dividendsTotal)} />
-            <Stat isPrivate label="Interest" value={usd(p.interestTotal)} />
-          </div>
-          {p.byMonth?.length > 0 && (
-            <MiniTable privateCols={[1]}
-              title="By month (last 12)"
-              cols={['Month', 'Amount']}
-              rows={p.byMonth.map((m) => [m.month, usd(m.amount)])}
-            />
-          )}
-          {p.topSymbols?.length > 0 && (
-            <MiniTable privateCols={[1]}
-              title="Top payers"
-              cols={['Symbol', 'Amount']}
-              rows={p.topSymbols.map((t) => [t.symbol, usd(t.amount)])}
-            />
-          )}
-          {p.count === 0 && (
-            <p className={styles.gateNote}>No dividend or interest activity in the ledger yet.</p>
-          )}
-        </div>
-      )
-    default:
-      return <p className={styles.hint}>Unknown card.</p>
-  }
-}
-
-function CustomKpiCard({ kpis, results, vocabulary, onChange }) {
-  const [name, setName] = useState('')
-  const [expr, setExpr] = useState('')
-  const [period, setPeriod] = useState('')
-  const byName = Object.fromEntries(results.map((r) => [r.name, r]))
-
-  const add = () => {
-    const n = name.trim()
-    const e = expr.trim()
-    if (!n || !e || kpis.some((k) => k.name === n)) return
-    onChange([...kpis, { name: n, expr: e, period }])
-    setName('')
-    setExpr('')
-    setPeriod('')
-  }
-
-  return (
-    <div className={styles.card}>
-      <div className={styles.cardHead}>
-        <h5 className={styles.cardTitle}>Custom KPIs</h5>
-      </div>
-      {kpis.length > 0 && (
-        <div className={styles.stats}>
-          {kpis.map((k) => {
-            const r = byName[kpiName(k)]
-            return (
-              <div key={k.name} className={styles.kpiRow}>
-                <span className={styles.kpiName} title={k.expr}>
-                  {k.name}
-                  {k.period && <span className={styles.kpiPeriod}> · {k.period}</span>}
-                </span>
-                <span className={styles.kpiValue}>
-                  {r?.error
-                    ? <span className={styles.err} title={r.error}>invalid</span>
-                    : (r?.value ?? '—')}
-                </span>
-                <button
-                  type="button" className={styles.iconBtn}
-                  onClick={() => onChange(kpis.filter((x) => x.name !== k.name))}
-                  aria-label={`Remove KPI ${k.name}`}
-                >✕</button>
-              </div>
-            )
-          })}
-        </div>
+        </Part>
       )}
-      <div className={styles.kpiForm}>
-        <Input aria-label="KPI name"
-          className={styles.kpiInput} placeholder="Name" value={name}
-          maxLength={40} onChange={(e) => setName(e.target.value)}
+
+      {kpiOpen && <KpiWindow kpi={kpiOpen.kpi} taken={kpis.map((k) => k.name)} names={names} namesError={listError} onNames={rereadList} onSave={saveKpi} onClose={() => setKpiOpen(null)} />}
+      {removing && (
+        <ConfirmModal
+          title={`Remove “${removing.name}”?`} body="Its formula goes with it. Your trades stay as they are." confirmLabel="Remove the KPI"
+          onConfirm={() => { save({ kpis: kpis.filter((k) => k.name !== removing.name) }); setRemoving(null) }} onClose={() => setRemoving(null)}
         />
-        <Input aria-label="KPI formula"
-          className={`${styles.kpiInput} ${styles.kpiExpr}`} value={expr}
-          placeholder="e.g. net_pnl / days_traded" maxLength={200}
-          onChange={(e) => setExpr(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') add() }}
-        />
-        <select
-          className={styles.periodSelect} value={period}
-          onChange={(e) => setPeriod(e.target.value)}
-          aria-label="KPI period"
-        >
-          {PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-        </select>
-        <button type="button" className={styles.addBtn} onClick={add}>Add</button>
-      </div>
-      {vocabulary.length > 0 && (
-        <p className={styles.vocab}>
-          Variables: {vocabulary.join(' · ')} — plus abs() · min() · max() · round()
-        </p>
       )}
-    </div>
-  )
-}
-
-function Stat({ label, value, title, neg, isPrivate }) {
-  return (
-    <div className={styles.stat} title={title}>
-      <span className={styles.statLabel}>{label}</span>
-      <span className={`${styles.statValue} ${neg ? styles.neg : ''}`} data-private={isPrivate || undefined}>{value}</span>
-    </div>
-  )
-}
-
-function MiniTable({ title, cols, rows, note, privateCols = [] }) {
-  return (
-    <div className={styles.miniTableWrap}>
-      <h6 className={styles.miniTitle}>{title}</h6>
-      <table className={styles.miniTable}>
-        <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>{r.map((v, j) => <td key={j} data-private={privateCols.includes(j) || undefined}>{v}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
-      {note && <p className={styles.gateNote}>{note}</p>}
-    </div>
+    </>
   )
 }

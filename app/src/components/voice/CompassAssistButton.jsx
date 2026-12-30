@@ -28,6 +28,8 @@ import UIcon from '../ui/UIcon'
 
 const DEFAULT_LABEL = <><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Assist</>
 
+const END_LABEL = <><UIcon name="x" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />End the talk</>
+
 export default function CompassAssistButton({ pageHint, disabled = false, label = DEFAULT_LABEL, ariaLabel = null, className = '' }) {
   const isPaid = useIsPaid()
   const voice = useContext(VoiceContext)
@@ -35,7 +37,8 @@ export default function CompassAssistButton({ pageHint, disabled = false, label 
   if (!isPaid) return null
   if (!voice) return null
   return (
-    <CompassAssistInner pageHint={pageHint} disabled={disabled} label={label} ariaLabel={ariaLabel} className={className} />
+    <CompassAssistInner pageHint={pageHint} disabled={disabled} label={label} ariaLabel={ariaLabel} className={className}
+      live={voice.mode === 'c' && voice.status !== 'idle' && voice.status !== 'error'} />
   )
 }
 
@@ -43,22 +46,25 @@ export default function CompassAssistButton({ pageHint, disabled = false, label 
  * Inner — only mounts inside a VoiceProvider, so useRealtimeSession (which
  * calls useVoice and would throw without a provider) is safe here.
  */
-function CompassAssistInner({ pageHint, disabled, label, ariaLabel, className }) {
-  const { connect } = useRealtimeSession()
+function CompassAssistInner({ pageHint, disabled, label, ariaLabel, className, live }) {
+  const { connect, disconnect } = useRealtimeSession()
+  // While a talk runs this is the button that ends it, and says so: inside a window the Compass and the talk's own box lie under
+  // the scrim. (It ended the talk before too, under the name "Talk to Compass".)
   const onClick = useCallback(() => {
+    if (live) { disconnect(); return }
     if (pageHint) setVoicePageHint(pageHint)
     connect('compass')
-  }, [connect, pageHint])
+  }, [connect, disconnect, live, pageHint])
 
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={disabled}
-      title={pageHint
+      disabled={disabled && !live}
+      title={live ? 'End the talk' : pageHint
         ? `Talk to Compass about: ${pageHint}`
         : 'Talk to Compass'}
-      aria-label={ariaLabel || `Talk to Compass${pageHint ? ` about ${pageHint}` : ''}`}
+      aria-label={live ? 'End the talk' : ariaLabel || `Talk to Compass${pageHint ? ` about ${pageHint}` : ''}`}
       // A caller with its own look (the chart's UCT Signature chip menu) passes `className` and the
       // gold-outlined default style steps aside; every other caller keeps it unchanged.
       className={className || undefined}
@@ -72,7 +78,7 @@ function CompassAssistInner({ pageHint, disabled, label, ariaLabel, className })
         opacity: disabled ? 0.4 : 1,
       }}
     >
-      {label}
+      {live ? END_LABEL : label}
     </button>
   )
 }

@@ -359,3 +359,35 @@ def test_a_write_under_answer_still_never_runs():
         ops = [{**PROFILE_OP, "action": "stock.shortInterest"}, {**PROFILE_OP, "action": name}]
         assert turn.promote_talk_reads(env("answer", ops))["disposition"] == "answer"
         assert turn._writes_in_talk(ops, {"stock.shortInterest", name}) == [name]
+
+
+SETUP_ROUTING = {"version": 1, "selected": ["data", "agent"], "groups": [
+    *ROUTING["groups"], {"id": "indicatorSetup", "title": "An indicator's color, width, pane and timeframe"}]}
+MADE_UP = {**PROFILE_OP, "action": "indicatorSetup.setColor"}
+
+
+@pytest.mark.parametrize("ops", [[MADE_UP], [MADE_UP, MADE_UP], [PROFILE_OP, MADE_UP]])
+def test_a_closed_group_named_as_an_action_is_asked_for(pick, ops):
+    """(live 2026-12-29) "change the 9EMA to be a darker green": its group was closed, the planner made up an action from the
+    group's id, and the member was told a step could not be filled in. Now the group is opened and the request asked again."""
+    pick.answer = ["shortInterest"]                         # the pick is for look-ups: it never takes a change's place
+    m = ScriptedModel()
+    m.queue = [env("apply", ops)]
+    out = run(m, "make the 9 EMA a darker green", routing=SETUP_ROUTING)
+    assert out["envelope"]["need_groups"] == ["indicatorSetup"] and out["envelope"]["ops"] == []
+    assert out["usage"]["group_as_action"] == ["indicatorSetup"] and out["usage"]["model_calls"] == 1
+
+
+@pytest.mark.parametrize("action", ["nowhere.setColor", "data.setColor", ""])
+def test_an_action_of_no_closed_group_is_still_refused(pick, action):
+    m = ScriptedModel()
+    m.queue = [env("apply", [{**PROFILE_OP, "action": action}])] * 2
+    with pytest.raises(turn.TurnError) as e:
+        run(m, "make the 9 EMA a darker green", routing=SETUP_ROUTING)
+    assert e.value.reason == "unreadable:args_schema"
+
+
+def test_a_plan_it_was_given_the_actions_for_is_untouched():
+    plan = env("apply", [PROFILE_OP])
+    assert turn.group_named_as_action(plan, {"stock.profile"}, {"indicatorSetup", "stock"}) == (plan, [])
+    assert turn.group_named_as_action(None, set(), {"indicatorSetup"}) == (None, [])

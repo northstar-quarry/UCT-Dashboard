@@ -25,6 +25,8 @@ import { derivePopulation, J2_DIR } from './population'
 import { OTHER_LANES_OUTSIDE_POPULATION } from './notebookSurfaces'
 
 export const TOKENS_CSS = join(process.cwd(), 'src', 'styles', 'tokens.css')
+/** The shared surface colours (`--set-*`), derived from the tokens above. */
+export const SIGNATURE_CSS = join(process.cwd(), 'src', 'styles', 'signature.css')
 
 const posix = (p) => p.split(sep).join('/')
 
@@ -148,15 +150,18 @@ export const THEMES = ['dark', 'oled', 'light']
 
 /** The three custom-property maps: dark is :root; oled and light layer their
  *  block over it, exactly as the cascade does. */
-export function themeVars(css = readFileSync(TOKENS_CSS, 'utf8')) {
+export function themeVars(css = readFileSync(TOKENS_CSS, 'utf8'), sig = readFileSync(SIGNATURE_CSS, 'utf8')) {
   const text = stripComments(css)
+  const set = stripComments(sig)
+  const sigRoot = customProps(blockBody(set, '.uct-sig {'))
+  const sigLight = customProps(blockBody(set, "[data-theme='light'] .uct-sig {"))
   const root = customProps(blockBody(text, ':root {'))
   const oled = customProps(blockBody(text, '[data-theme="oled"] {'))
   const light = customProps(blockBody(text, '[data-theme="light"] {'))
   return {
-    dark: root,
-    oled: new Map([...root, ...oled]),
-    light: new Map([...root, ...light]),
+    dark: new Map([...root, ...sigRoot]),
+    oled: new Map([...root, ...oled, ...sigRoot]),
+    light: new Map([...root, ...light, ...sigRoot, ...sigLight]),
   }
 }
 

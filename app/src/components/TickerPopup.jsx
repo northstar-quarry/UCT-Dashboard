@@ -17,7 +17,8 @@ import TickerActionsMenu, { useTickerActions } from './TickerActions'
 import { useTickerHub } from './mobile/TickerHubContext'
 import MoreDoor from './mobile/MoreDoor'
 import { useIsTouch } from '../hooks/useBreakpoint'
-import { prefetchAllTimeframes, prefetchBar } from '../utils/prefetchBars'
+import { askPopupChartAhead, hoverTicker, leaveTicker, popupChartReady, popupOpened } from './popupAhead'
+import ChartPane, { loadChartPane } from './chart/pane/ReadyChartPane'
 import { prefetchBarsToIDB } from '../utils/barsWarm'
 import { packsSkipped } from '../lib/lightPacks'
 import JournalBacklinks from './JournalBacklinks'
@@ -34,11 +35,21 @@ import TerminalDoor from './TerminalDoor'
 
 // The SAME chart the /charts workspace renders — identity row, session toggle,
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
-// gear and drawing tools. Lazy, so none of it lands in the eager entry chunk.
-const ChartPane = lazy(() => import('./chart/pane/ChartPane'))
+// gear and drawing tools. Lazy (chart/pane/ReadyChartPane), so none of it lands in the eager entry chunk.
 const FundamentalSnapshot = lazy(() => import('./FundamentalSnapshot'))
 const AboutPanel = lazy(() => import('./fundamentals/AboutPanel'))
 const TheStreetPanel = lazy(() => import('./fundamentals/TheStreetPanel'))
+
+const CHART_LOADING = <div className={styles.chartLoading}>Loading chart…</div>
+// The chart's code could not be fetched: said in the popup, and the page under it is left as it is. The button asks again, and so does the next popup.
+const chartLost = (again) => (
+  <div className={styles.chartLoading} role="status">
+    <span>{typeof navigator !== 'undefined' && navigator.onLine === false
+      ? 'You are offline, so this chart could not load.'
+      : 'This chart could not load. If it still does not after another try, a newer version of the site may be out: reload the page when it suits you.'}</span>
+    <button type="button" className={styles.modalModeBtn} onClick={again}>Try again</button>
+  </div>
+)
 
 // `tab` is still this component's state (the voice page hint reads it, and it
 // seeds ChartPane's timeframe), but the visible button row is ChartPane's now.
@@ -154,6 +165,8 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
   const closeModal = () => { if (controlled) onClose?.(); else setModalOpen(false) }
   // Back (Android, the iOS edge-swipe, the browser's) closes the open chart modal before it leaves the page.
   useSheetHistory(modalOpen, closeModal)
+  // The chart's code, asked for while this ticker is on screen and nothing else is going on: the first popup draws its chart in the click
+  useEffect(() => { if (!controlled) askPopupChartAhead() }, [controlled])
   // the header's "+ Compare" door loads as the popup opens (CompareSymbolSearchLazy.jsx): its placeholder is drawn
   // identically until then
   useEffect(() => { if (modalOpen) preloadCompareSymbolSearch().catch(() => {}) }, [modalOpen])
@@ -229,7 +242,15 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
   // removed from the DOM -- this is what actually stops Tab from reaching it.
   useFocusTrap(modalOpen, modalRef)
   const [tab, setTab] = useState('Daily')
-  const [view, setView] = useState('chart') // 'chart' | 'fundamentals'
+  const [view, setView] = useState('chart') // 'chart' | 'about' | 'fundamentals' | 'street'
+  // The window keeps the height its chart gave it: it stands in the middle of the screen, so a shorter tab moved the row of tabs
+  // 80px away from under the pointer (measured 2026-12-28 at 1440x1000).
+  const [keptHeight, setKeptHeight] = useState(null)
+  const show = (next) => {
+    if (view === 'chart' && next !== 'chart') setKeptHeight(modalRef.current?.offsetHeight || null)
+    setView(next)
+  }
+  const kept = view === 'chart' ? null : keptHeight
 
   // The chart takes the height the modal has LEFT, so the whole chart (date axis and A/L/%
   // chips included) fits inside the modal's max height without scrolling on a short
@@ -492,7 +513,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           // On touch, a tap opens the universal Ticker Hub sheet; desktop keeps
           // the full chart modal.
           if (isTouch) { openTicker(sym); return }
-          setModalOpen(true); setTab('Daily'); setView('chart'); prefetchAllTimeframes(sym)
+          setModalOpen(true); setTab('Daily'); setView('chart'); popupOpened(sym)
         }}
         onKeyDown={!focusable ? undefined : (e) => {
           // Enter AND Space activate it, same as a native <button> — this
@@ -505,24 +526,19 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
             e.preventDefault()
             if (isTouch) { openTicker(sym); return }
-            setModalOpen(true); setTab('Daily'); setView('chart'); prefetchAllTimeframes(sym)
+            setModalOpen(true); setTab('Daily'); setView('chart'); popupOpened(sym)
           }
         }}
-        onMouseEnter={() => {
-          prefetchBar(sym, 'D')
-          // Warm the ChartPane CHUNK too, not just the bars. The pane pulls the
-          // symbol search, day gain, market clock and settings modal with it, so
-          // on a cold first open the module fetch — not the data — is what holds
-          // the "Loading chart…" fallback up. Hovering a ticker is the earliest
-          // reliable signal that a popup is coming.
-          import('./chart/pane/ChartPane')
-        }}
+        // The chart's CODE and this ticker's days (popupAhead.js). The pane pulls the symbol search, day gain, market clock and settings
+        // modal with it, so on a cold first open the module fetch, not the data, is what holds the "Loading chart…" fallback up.
+        onMouseEnter={() => hoverTicker(sym)}
+        onMouseLeave={leaveTicker}
         // (2026-12-10, lib/lightPacks.js) a finger RESTS on a ticker of a browser without the bar packs: its sheet's chart and the
         // newest page of its daily bars (that alone, never its history) are asked now, not when the tap ends. `own`: for what the
         // finger is on, so its device read is not a warm's, held until the input has been quiet (prefetch `_warmFromEdge`).
         {...tickerActions.longPressProps(sym, packsSkipped() ? () => {
           prefetchBarsToIDB([sym], 'D', { edge: 'tail', own: true, warmers: false })
-          import('./chart/pane/ChartPane')
+          loadChartPane().catch(() => {})
         } : null)}
         {...(focusable ? { tabIndex: 0 } : null)}
         role="button"
@@ -545,6 +561,8 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           <div
             ref={modalRef}
             className={styles.modal}
+            data-keeps-height={kept ? '' : undefined}
+            style={kept ? { '--kept-height': `${kept}px` } : undefined}
             onClick={e => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
@@ -575,8 +593,8 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                   </>
                 )}
                 {flagToast && (
-                  <span className={`${styles.flagToast} ${flagToast === 'added' ? styles.flagToastAdded : styles.flagToastRemoved}`}>
-                    <UIcon name="flag" size={12} style={{ verticalAlign: '-1px', marginRight: 3 }} />{flagToast === 'added' ? 'Flagged' : 'Removed'}
+                  <span className={styles.flagToast}>
+                    {flagToast === 'added' ? 'Flagged' : 'No longer flagged'}
                   </span>
                 )}
                 {/* RW-NEW-02 (a11y second review, 2026-10-01): this span used
@@ -602,9 +620,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                   data-testid="capture-status"
                 >
                   {captureToast && (
-                    <span className={styles.captureStatusBadge}>
-                      <UIcon name="camera" size={12} style={{ verticalAlign: '-1px', marginRight: 3 }} />{captureToast}
-                    </span>
+                    <span className={styles.captureStatusBadge}>{captureToast}</span>
                   )}
                 </span>
                 {/* The journal, visible from the app's universal ticker
@@ -614,7 +630,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                     open — this component also renders a hover preview, and
                     fetching there would fire one request per mouse-over of
                     every ticker chip on screen. */}
-                <JournalBacklinks symbol={activeSym} enabled={modalOpen} style={{ marginLeft: 6 }} />
+                <JournalBacklinks symbol={activeSym} enabled={modalOpen} style={{ marginLeft: 10 }} onLeave={closeModal} />
               </div>
               <div className={styles.modalHeaderRight}>
                 {/* Type a symbol → Enter (or click a match) pulls up that chart in
@@ -630,11 +646,11 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                   title="Open full research"
                   aria-label={`Open full research for ${activeSym}`}
                 >
-                  <UIcon name="book" size={14} />
+                  <UIcon name="book" size={16} gold={false} />
                 </button>
                 <TerminalDoor sym={activeSym} className={styles.actionBtn} onLeave={closeModal}
                   title="Open in Terminal" aria-label={`Open ${activeSym} in the Terminal`}>
-                  <UIcon name="board" size={14} />
+                  <UIcon name="board" size={16} gold={false} />
                 </TerminalDoor>
                 <button
                   className={styles.actionBtn}
@@ -642,7 +658,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                   title="Ask the UCT Agent"
                   aria-label={`Ask the UCT Agent about ${activeSym}`}
                 >
-                  <UIcon name="sparkle" size={14} />
+                  <UIcon name="sparkle" size={16} data-gold="" />
                 </button>
                 {/* Wave F: capture this ticker's CURRENT price as an immutable
                     financial fact into the member's Notebook (last-active
@@ -654,7 +670,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                   title="Save price to Notebook"
                   aria-label={`Save ${activeSym}'s current price to Notebook`}
                 >
-                  <UIcon name="camera" size={14} />
+                  <UIcon name="camera" size={16} gold={false} />
                 </button>
                 {/* G-062: capture this ticker's analyst price-target CONSENSUS
                     as an immutable financial fact into the member's Notebook --
@@ -668,7 +684,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                   title="Save analyst consensus to Notebook"
                   aria-label={`Save ${activeSym}'s analyst consensus to Notebook`}
                 >
-                  <UIcon name="dollar" size={14} />
+                  <UIcon name="dollar" size={16} gold={false} />
                 </button>
                 <span className={styles.compareEntry} data-testid="ticker-popup-compare-entry">
                   {/* The badge's default name ("QQQ — click to search a different
@@ -686,7 +702,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                   aria-label={FILING_WATCH_LABEL}
                   aria-pressed={filingWatchState === 'ACTIVE'}
                 >
-                  <UIcon name="document" size={14} gold={filingWatchState === 'ACTIVE'} />
+                  <UIcon name="document" size={16} gold={filingWatchState === 'ACTIVE'} data-gold={filingWatchState === 'ACTIVE' ? '' : undefined} />
                 </button>
                 )}
                 <button
@@ -695,7 +711,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                   title={isFlagged(activeSym) ? 'Remove from Flagged (Shift+F)' : 'Add to Flagged (Shift+F)'}
                   aria-label={isFlagged(activeSym) ? 'Remove from flagged list' : 'Add to flagged list'}
                 >
-                  <UIcon name="flag" size={14} gold={isFlagged(activeSym)} />
+                  <UIcon name="flag" size={16} gold={isFlagged(activeSym)} data-gold={isFlagged(activeSym) ? '' : undefined} />
                 </button>
                 <button
                   className={styles.closeBtn}
@@ -703,7 +719,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                   title="Close"
                   aria-label="Close chart"
                 >
-                  <UIcon name="x" size={15} gold={false} />
+                  <UIcon name="x" size={16} gold={false} />
                 </button>
               </div>
             </div>
@@ -712,7 +728,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
               <div className={styles.modalModeToggle} role="tablist" aria-label="View mode">
                 <button
                   className={`${styles.modalModeBtn} ${view === 'chart' ? styles.modalModeBtnActive : ''}`}
-                  onClick={() => setView('chart')}
+                  onClick={() => show('chart')}
                   role="tab"
                   aria-selected={view === 'chart'}
                 >
@@ -720,7 +736,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                 </button>
                 <button
                   className={`${styles.modalModeBtn} ${view === 'about' ? styles.modalModeBtnActive : ''}`}
-                  onClick={() => setView('about')}
+                  onClick={() => show('about')}
                   role="tab"
                   aria-selected={view === 'about'}
                 >
@@ -728,7 +744,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                 </button>
                 <button
                   className={`${styles.modalModeBtn} ${view === 'fundamentals' ? styles.modalModeBtnActive : ''}`}
-                  onClick={() => setView('fundamentals')}
+                  onClick={() => show('fundamentals')}
                   role="tab"
                   aria-selected={view === 'fundamentals'}
                 >
@@ -736,7 +752,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                 </button>
                 <button
                   className={`${styles.modalModeBtn} ${view === 'street' ? styles.modalModeBtnActive : ''}`}
-                  onClick={() => setView('street')}
+                  onClick={() => show('street')}
                   role="tab"
                   aria-selected={view === 'street'}
                 >
@@ -756,7 +772,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
               style={chartFitPx != null && view === 'chart' ? { minHeight: 0 } : undefined}
             >
               {view === 'chart' ? (
-                <Suspense fallback={<div className={styles.chartLoading}>Loading chart…</div>}>
+                <Suspense fallback={CHART_LOADING}>
                   {/* `stored={null}` with no `onStore` = THE user's own chart:
                       ChartPane reads and writes the global chart_settings blob, so
                       this popup renders whatever they configured on /charts.
@@ -764,6 +780,9 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                       OWN header ticker is the search box (drives `activeSym`), so
                       ChartPane's identity row stays a static company label. */}
                   <ChartPane
+                    plain={!popupChartReady()}
+                    standIn={CHART_LOADING}
+                    failed={chartLost}
                     sym={activeSym}
                     tf={TAB_TO_TF[tab]}
                     onTfChange={next => setTab(TF_TO_TAB[next] || tab)}

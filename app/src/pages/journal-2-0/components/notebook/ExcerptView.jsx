@@ -2,8 +2,9 @@ import { Component, Suspense, useEffect, useState } from 'react'
 import { NodeViewWrapper } from '@tiptap/react'
 import useNoteExcerpts from '../../hooks/useNoteExcerpts'
 import { lazyLeaf } from '../../lib/lazyChunk'
-import UIcon from '../../../../components/ui/UIcon'
+import { useIsTouch } from '../../../../hooks/useBreakpoint'
 import { SkeletonLine } from '../../../../components/Skeleton'
+import CardMenu from './CardMenu'
 import styles from './ExcerptView.module.css'
 
 // An imported post's card loads on use, so a note with no posts never pays for it. A leaf, because
@@ -20,10 +21,7 @@ class TweetCardBoundary extends Component {
   render() {
     if (!this.state.failed) return this.props.children
     return (
-      <div className={`${styles.card} ${styles.unavailable}`}>
-        <UIcon name="warning" size={16} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-        <span>This post couldn't load. Reload the page to see it.</span>
-      </div>
+      <div className={`${styles.card} ${styles.unavailable}`}>This post couldn't load. Reload the page to see it.</div>
     )
   }
 }
@@ -49,7 +47,7 @@ const LOADING_CARD = (
  * excerpt may still be referenced by a thesis in a different note, exactly
  * like removing a `financialFact` node never deletes the fact observation.
  */
-export default function ExcerptView({ node, editor, deleteNode }) {
+export default function ExcerptView({ node, editor, getPos, deleteNode }) {
   const excerptId = node.attrs.excerptId
   const [noteId, setNoteId] = useState(() => editor?.storage?.uctJournalWidgets?.noteId || null)
   useEffect(() => {
@@ -60,8 +58,12 @@ export default function ExcerptView({ node, editor, deleteNode }) {
     }, 50)
     return () => clearTimeout(t)
   }, [noteId, editor])
-  const { excerpts, isLoading } = useNoteExcerpts(noteId)
+  const { excerpts, isLoading, error } = useNoteExcerpts(noteId)
   const excerpt = excerpts.find((e) => e.id === excerptId)
+  const touch = useIsTouch()
+  const menu = editor?.isEditable !== false && deleteNode
+    ? (className) => <CardMenu editor={editor} getPos={getPos} move={touch} onRemove={() => deleteNode()} className={className} />
+    : () => null
 
   if ((isLoading || !noteId) && !excerpt) {
     // G-106 (Wave B lower-frequency sweep): mirrors FinancialFactView's own
@@ -78,9 +80,12 @@ export default function ExcerptView({ node, editor, deleteNode }) {
   if (!excerpt) {
     return (
       <NodeViewWrapper as="div" className={styles.wrap} data-document-excerpt>
-        <div className={`${styles.card} ${styles.unavailable}`}>
-          <UIcon name="warning" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-          <span>This excerpt's source is no longer available</span>
+        <div className={`${styles.card} ${styles.unavailable}`} contentEditable={false}>
+          {/* A read that failed is not a passage that is gone. */}
+          <div className={styles.header}>
+            <span className={styles.words}>{error ? "This passage didn't load." : "This passage's source is no longer available."}</span>
+            {menu(styles.menu)}
+          </div>
         </div>
       </NodeViewWrapper>
     )
@@ -93,7 +98,7 @@ export default function ExcerptView({ node, editor, deleteNode }) {
           <Suspense fallback={LOADING_CARD}>
             {/* The key: TipTap reuses this node view when only the node type matches, and the
                 card's save is bound to the excerpt it first rendered. */}
-            <TweetCard key={excerpt.id} excerpt={excerpt} deleteNode={deleteNode} noteId={noteId} />
+            <TweetCard key={excerpt.id} excerpt={excerpt} menu={menu} noteId={noteId} />
           </Suspense>
         </TweetCardBoundary>
       </NodeViewWrapper>
@@ -106,17 +111,8 @@ export default function ExcerptView({ node, editor, deleteNode }) {
     <NodeViewWrapper as="div" className={styles.wrap} data-document-excerpt contentEditable={false}>
       <div className={styles.card}>
         <div className={styles.header}>
-          <UIcon name="document" size={12} gold={false} style={{ verticalAlign: '-1px', marginRight: 5 }} />
           <span className={styles.quoteText}>&ldquo;{excerpt.capturedText}&rdquo;</span>
-          <button
-            type="button"
-            className={styles.removeBtn}
-            onClick={() => deleteNode()}
-            title="Remove from note"
-            aria-label="Remove excerpt from note"
-          >
-            <UIcon name="x" size={12} />
-          </button>
+          {menu(styles.menu)}
         </div>
         {/*
           Wave I established the pattern this reuses: a chip's "open
@@ -134,8 +130,7 @@ export default function ExcerptView({ node, editor, deleteNode }) {
           data-page={excerpt.pageNumber}
           data-excerpt-id={excerpt.id}
         >
-          <UIcon name="link" size={11} gold={false} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-          {documentName} · p.{excerpt.pageNumber}
+          {documentName}, page {excerpt.pageNumber}
         </button>
         {excerpt.annotation && <div className={styles.annotation}>{excerpt.annotation}</div>}
       </div>

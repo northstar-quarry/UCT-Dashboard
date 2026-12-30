@@ -87,8 +87,8 @@ def _encode_col(col: str, values: list):
                                             for v in values]).encode(), 6)
 
 
-def encode_session(session: int, rows: dict, source: str) -> bytes:
-    """{TICKER: {column: value}} → the session file's bytes."""
+def encode_session(session: int, rows: dict, source: str, version: int = 0) -> bytes:
+    """{TICKER: {column: value}} → the session file's bytes. `version`: the rebuild's (`asof_columns.ROW_VERSION`)."""
     tickers = sorted(str(t).upper() for t in rows)
     by_t = {str(t).upper(): r for t, r in rows.items()}
     cols = sorted({k for r in rows.values() for k, v in r.items() if v is not None and k not in SKIP_COLUMNS})
@@ -98,7 +98,7 @@ def encode_session(session: int, rows: dict, source: str) -> bytes:
         kind, blob = _encode_col(col, [by_t[t].get(col) for t in tickers])
         index[col] = [kind, len(body), len(blob)]
         body += blob
-    header = json.dumps({"session": int(session), "source": source, "built_at": time.time(),
+    header = json.dumps({"session": int(session), "source": source, "built_at": time.time(), "v": int(version),
                          "tickers": tickers, "cols": index}).encode()
     return FORMAT + struct.pack(">I", len(header)) + header + bytes(body)
 
@@ -119,11 +119,13 @@ class Session:
         self.session = int(head["session"])
         self.source = head.get("source")
         self.built_at = head.get("built_at")
+        self.version = int(head.get("v") or 0)          # 0: a night, or a rebuild from before 12-29
         self.tickers = head["tickers"]
         self.columns = set(head["cols"])
         self._index = head["cols"]
         self._cache = {}
         self._pos = None
+        self.size = len(data)
 
     def col(self, name: str):
         """np.ndarray (numbers, NaN = missing) or list (text, None = missing); None when the session lacks it."""
@@ -329,6 +331,8 @@ def _note_local_save() -> None:
 
 _LOADED: dict = {}          # session → Session (a small LRU: the sessions a scan and its forward returns read)
 _LOADED_MAX = 48
+#: ... and no more than this much of them: a day holds up to 5 MB since every past day has every name (12-29), 1.4 MB before.
+_LOADED_MAX_BYTES = 96 * 1024 * 1024
 _LOAD_LOCK = threading.Lock()
 #: A newer copy that could not be read is asked for again this much later.
 _NEWER_RETRY_S = 60.0
@@ -379,7 +383,7 @@ def load(session: int):
     sess.copy_of, sess.asked_for, sess.read_at = published if newest else 0.0, published, time.monotonic()
     with _LOAD_LOCK:
         _LOADED[s] = sess
-        while len(_LOADED) > _LOADED_MAX:
+        while len(_LOADED) > 1 and (len(_LOADED) > _LOADED_MAX or sum(x.size for x in _LOADED.values()) > _LOADED_MAX_BYTES):
             _LOADED.pop(next(iter(_LOADED)))
     return sess
 
@@ -392,13 +396,13 @@ def published_at(session: int) -> float:
 
 def view() -> dict:
     """What this process knows of the archive, for another to go by (`follow`)."""
-    return {"sessions": available_sessions(), "at_map": _AVAIL.get("at_map", {}), "at": _AVAIL["at"]}
+    return {"sessions": available_sessions(), "at_map": _AVAIL.get("at_map", {}), "at": _AVAIL["at"], "kept": sorted(kept_sessions())}
 
 
 def follow(seen: dict) -> None:
     """Go by another process's `view` of the archive instead of reading the indexes here."""
     _AVAIL.update(sessions=[int(s) for s in seen["sessions"]], at_map={int(k): float(v) for k, v in seen["at_map"].items()},
-                  at=float("inf"))
+                  at=float("inf"), kept={int(s) for s in seen.get("kept") or ()})
 
 
 def kept_sessions() -> set:
@@ -406,6 +410,19 @@ def kept_sessions() -> set:
     `available_sessions()`."""
     available_sessions()
     return _AVAIL.get("kept") or set()
+
+
+def night_for(session: int, kept=None) -> "int | None":
+    """The night that answers for a LOST one, for what no price gives: the next night kept, or the last. None for a night kept,
+    and for a day before the first of them.
+
+    A night is lost when its build was not whole, or a rebuild wrote over it: December 7, 9 and 21, 2026. Such a day stands
+    among nights of another source. Kimberly-Clark was worth $67 billion on the 4th, $36 billion on the 7th (the count of its
+    last filing, before it took over Kenvue), and $67 billion on the 8th; its EPS rating read 92, 24, 92."""
+    kept = kept_sessions() if kept is None else kept
+    if not kept or session in kept or session < min(kept):
+        return None
+    return min((s for s in kept if s > session), default=max(kept))
 
 
 def forget(session: int) -> None:
@@ -418,13 +435,13 @@ def forget(session: int) -> None:
         pass
 
 
-def publish(session: int, rows: dict, source: str, *, upload: bool = True, keep_local: bool = True) -> dict:
+def publish(session: int, rows: dict, source: str, *, upload: bool = True, keep_local: bool = True, version: int = 0) -> dict:
     """Write one session (locally, and to R2 unless `upload=False`). Returns {cols, n, bytes, uploaded}.
 
     `uploaded` is the truth a caller indexes on: with `upload=True` a session whose upload failed (after
     PUT_ATTEMPTS) must NOT be indexed (the next pass rebuilds it). `keep_local=False` (the worker's backfill)
     drops the local copy once R2 holds it, so 20 years of history never settle on the worker's disk."""
-    data = encode_session(session, rows, source)
+    data = encode_session(session, rows, source, version)
     path = os.path.join(cache_dir(), f"{int(session)}.bin")
     with _LOAD_LOCK:
         _LOADED.pop(int(session), None)
@@ -537,7 +554,8 @@ def available_sessions(force: bool = False) -> list:
             except (TypeError, ValueError):
                 continue
             if at >= at_map.get(int(k), 0.0):
-                at_map[int(k)], writer[int(k)] = at, src
+                # the rebuild also lists a night's file it found and left alone, and says so: our first one, of 2026-12-04
+                at_map[int(k)], writer[int(k)] = at, (meta or {}).get("src") or src
     _AVAIL["at_map"] = at_map
     _AVAIL["kept"] = {k for k, src in writer.items() if src == "nightly"}
     try:

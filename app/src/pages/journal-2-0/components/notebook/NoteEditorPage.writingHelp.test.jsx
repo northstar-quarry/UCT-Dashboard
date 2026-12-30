@@ -3,6 +3,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { TextSelection } from '@tiptap/pm/state'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
+import { choose } from '../../lib/testing/card.testkit'
+import { aiButton, openAi } from '../../lib/testing/note.testkit'
 
 // Wave 7 lane H (H2) — writing help in the REAL editor page.
 //
@@ -60,7 +62,7 @@ beforeEach(() => {
     : Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
   global.fetch = fetchMock
 })
-// ⛔ No `document.body.innerHTML = ''` here: the panel is a Sheet PORTALED into
+// ⛔ No `document.body.innerHTML = ''` here: the AI window is PORTALED into
 // body, and wiping body under React makes Testing Library's own unmount throw.
 afterEach(() => { __resetNotebookFlags(); vi.clearAllMocks() })
 
@@ -85,6 +87,17 @@ const selectPhrase = (editor, from, to) => act(() => {
   editor.view.dispatch(editor.state.tr.setSelection(
     TextSelection.create(editor.state.doc, at(editor, from), at(editor, to) + to.length)))
 })
+const tabs = (win) => within(win).getAllByRole('tab').map((el) => el.textContent)
+const PARTS = ['Ask this note', 'Ask all notes']
+/** The AI window, open at Writing help. */
+const openHelp = () => openAi('Writing help')
+/** What the window works on, in its one line. */
+const scopeLine = (win) => within(win).getByTestId('writing-scope').textContent
+const writeIt = async (win) => {
+  fireEvent.click(within(win).getByRole('button', { name: 'Write it' }))
+  await within(win).findByText('Fear sold my NVDA early.')
+}
+const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 const inserts = (editor) => {
   const out = []
   editor.state.doc.descendants((n) => { if (n.type.name === 'askInsert') out.push(n) })
@@ -92,9 +105,9 @@ const inserts = (editor) => {
 }
 
 describe('writing help — dark, and paid-only', () => {
-  it('flag OFF (never latched): no toolbar entry, no slash item', async () => {
+  it('flag OFF (never latched): no part of the AI window, no slash item', async () => {
     const editor = await mount()
-    expect(screen.queryByRole('button', { name: 'Writing help' })).toBeNull()
+    expect(tabs(await openAi())).toEqual(PARTS)
     const { blockItemsAvailable } = await import('./SlashMenu')
     expect(blockItemsAvailable(editor).some((i) => i.title === 'Writing help')).toBe(false)
   })
@@ -103,16 +116,16 @@ describe('writing help — dark, and paid-only', () => {
     latchNotebookFlags({ notebook_writing_help_enabled: true })
     AUTH.isPaid = false
     const editor = await mount()
-    expect(screen.queryByRole('button', { name: 'Writing help' })).toBeNull()
+    expect(tabs(await openAi())).toEqual(PARTS)
     const { blockItemsAvailable } = await import('./SlashMenu')
     expect(blockItemsAvailable(editor).some((i) => i.title === 'Writing help')).toBe(false)
   })
 
-  it('flag ON and paid: the toolbar entry and the slash item are there', async () => {
+  it('flag ON and paid: it is a part of the AI window, whose button is in the note\'s top row, and the slash item is there', async () => {
     latchNotebookFlags({ notebook_writing_help_enabled: true })
     const editor = await mount()
-    // K2 (D-3): the entry moved from the formatting row to the note's header row
-    expect(screen.getByRole('button', { name: 'Writing help' }).closest('header')).toBeTruthy()
+    expect(aiButton().closest('header')).toBeTruthy()
+    expect(tabs(await openAi())).toEqual([...PARTS, 'Writing help'])
     const { blockItemsAvailable } = await import('./SlashMenu')
     expect(blockItemsAvailable(editor).some((i) => i.title === 'Writing help')).toBe(true)
   })
@@ -125,12 +138,10 @@ describe('writing help — the preview, then Accept or Discard', () => {
     const editor = await mount()
     const before = JSON.stringify(editor.getJSON())
     selectPhrase(editor, 'I sold', 'scared.')
-    fireEvent.click(screen.getByRole('button', { name: 'Writing help' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(/Working on your selection/)).toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Rewrite shorter' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Write it' }))
-    await within(dialog).findByText('Fear sold my NVDA early.')
+    const dialog = await openHelp()
+    expect(scopeLine(dialog)).toBe('Works on what you selected (39 characters).')
+    choose('What to do', 'Rewrite shorter', within(dialog))
+    await writeIt(dialog)
     // the request carried the SELECTION and the chosen action
     const [, opts] = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/writing-help/stream'))
     expect(JSON.parse(opts.body)).toEqual({
@@ -141,7 +152,7 @@ describe('writing help — the preview, then Accept or Discard', () => {
     expect(inserts(editor)).toHaveLength(0)
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await closed()
     const [block] = inserts(editor)
     expect(inserts(editor)).toHaveLength(1)
     expect(block.attrs).toMatchObject({
@@ -163,14 +174,12 @@ describe('writing help — the preview, then Accept or Discard', () => {
     const wh = () => telemetryBodies(fetchMock).filter((b) => b.event === 'writing_help_used')
     const editor = await mount()
     selectPhrase(editor, 'I sold', 'scared.')
-    fireEvent.click(screen.getByRole('button', { name: 'Writing help' }))
-    let dialog = await screen.findByRole('dialog')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Rewrite shorter' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Write it' }))
-    await within(dialog).findByText('Fear sold my NVDA early.')
+    let dialog = await openHelp()
+    choose('What to do', 'Rewrite shorter', within(dialog))
+    await writeIt(dialog)
     expect(wh(), 'a draft in the preview is not a use').toEqual([])
     fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await closed()
     await waitFor(() => expect(wh()).toHaveLength(1))
     expect(wh()[0]).toEqual({ event: 'writing_help_used', props: { action: 'rewrite', scope: 'selection', replaced: true } })
     // ⛔ closed words only: nothing the member wrote, nothing the model wrote
@@ -178,64 +187,143 @@ describe('writing help — the preview, then Accept or Discard', () => {
     for (const w of ['NVDA', 'scared', 'Fear sold']) expect(blob, w).not.toContain(w)
     // Discard on a second draft sends nothing more
     selectPhrase(editor, 'Keep', 'this.')
-    fireEvent.click(screen.getByRole('button', { name: 'Writing help' }))
-    dialog = await screen.findByRole('dialog')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Write it' }))
-    await within(dialog).findByText('Fear sold my NVDA early.')
+    dialog = await openHelp()
+    await writeIt(dialog)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(within(dialog).queryByText('Fear sold my NVDA early.')).toBeNull())
     expect(wh()).toHaveLength(1)
   })
 
-  // Wave 10 10D fix round 1 (concern 4): the panel is a dialog with a NAME, taken from its
-  // own visible title (aria-labelledby) — never an unnamed "dialog". (Mutation: drop
-  // `labelledByTitle` from WritingHelpPanel's Sheet -> the named query finds nothing.)
-  it('the panel is a dialog named by its visible title', async () => {
+  // Wave 10 10D fix round 1 (concern 4): the window is a dialog with a NAME, and the open part says which it is.
+  it('the window is a dialog named "AI", and writing help is its chosen part', async () => {
     await mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Writing help' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Writing help' })
-    expect(document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent).toBe('Writing help')
+    const dialog = await openHelp()
+    expect(dialog).toHaveAccessibleName('AI')
+    const tab = within(dialog).getByRole('tab', { name: 'Writing help' })
+    expect(tab).toHaveAttribute('aria-selected', 'true')
+    expect(within(dialog).getAllByRole('tab', { selected: true })).toEqual([tab])
   })
 
   // ⛔ Audit 2026-11-05, spec S5 (B16): the panel said "Written by claude-sonnet-5." -- a raw model
-  // id a member has no use for. It says "Drafted by AI." now, and the one way out is "Discard"
-  // before a draft as well as after it (it said "Cancel" before).
-  it('S5: "Drafted by AI." never the model id; "Discard" before and after a draft', async () => {
+  // id a member has no use for. It says "Drafted by AI." now. "Discard" is there once there is a draft to discard; before
+  // that the way out is the window's own ×.
+  it('S5: "Drafted by AI." never the model id; "Discard" exactly while there is a draft', async () => {
     await mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Writing help' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('button', { name: 'Discard' })).toBeInTheDocument()
-    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Write it' }))
-    await within(dialog).findByText('Fear sold my NVDA early.')
-    expect(dialog).toHaveTextContent('Drafted by AI.')
+    const dialog = await openHelp()
+    const button = (name) => within(dialog).queryByRole('button', { name })
+    expect(button('Discard')).toBeNull()
+    expect(button('Close AI')).not.toBeNull()
+    await writeIt(dialog)
+    expect(dialog).toHaveTextContent('Drafted by AI. Your note changes only when you accept.')
     expect(dialog.textContent).not.toContain('claude-sonnet-5')
-    expect(within(dialog).getByRole('button', { name: 'Discard' })).toBeInTheDocument()
+    fireEvent.click(button('Discard'))
+    expect(button('Discard')).toBeNull()
+    expect(button('Write it')).not.toBeNull()
   })
 
   it('Discard removes NOTHING, because nothing was ever added', async () => {
     const editor = await mount()
     const before = JSON.stringify(editor.getJSON())
     selectPhrase(editor, 'I sold', 'scared.')
-    fireEvent.click(screen.getByRole('button', { name: 'Writing help' }))
-    const dialog = await screen.findByRole('dialog')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Write it' }))
-    await within(dialog).findByText('Fear sold my NVDA early.')
+    const dialog = await openHelp()
+    await writeIt(dialog)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(within(dialog).queryByText('Fear sold my NVDA early.')).toBeNull())
     expect(JSON.stringify(editor.getJSON())).toBe(before)
   })
 
-  // VIS-5 (audit 2026-11-05, issue 25): closing Writing help sent focus to "Share". The header button keeps
-  // the editor's selection on a press (mousedown is prevented), so the Sheet restored to the wrong opener.
-  it('Discard hands focus back to the Writing help button that opened it', async () => {
-    await mount()
-    const trigger = screen.getByRole('button', { name: 'Writing help' })
-    fireEvent.click(trigger)
-    const dialog = await screen.findByRole('dialog', { name: 'Writing help' })
+  it('a draft outlives closing the window: it is there again when the window is opened again', async () => {
+    const editor = await mount()
+    const before = JSON.stringify(editor.getJSON())
+    const dialog = await openHelp()
+    await writeIt(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close AI' }))
+    await closed()
+    expect(within(await openHelp()).getByText('Fear sold my NVDA early.')).toBeInTheDocument()
+    expect(JSON.stringify(editor.getJSON())).toBe(before)
+  })
+
+  /** The note's blocks, as text. */
+  const blocks = (editor) => { const out = []; editor.state.doc.forEach((n) => out.push(n.textContent)); return out }
+
+  // ⚰️ The window is not in the way of typing, but the passage was looked for where it stood when "Write it" was pressed:
+  // one word typed above it, and Accept split the sentence under the cursor and left the passage as it was.
+  it('words typed higher up while the draft waits: Accept still replaces the passage, where it is by now', async () => {
+    const editor = await mount()
+    selectPhrase(editor, 'I sold', 'scared.')
+    const dialog = await openHelp()
+    await writeIt(dialog)
+    act(() => { editor.chain().setTextSelection(1).insertContent('Monday. ').run() })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    await closed()
+    expect(blocks(editor).slice(0, 3)).toEqual(['Monday. Keep this. ', 'Fear sold my NVDA early.', ' Keep that.'])
+    expect(await screen.findByText(/Added from writing help/)).toBeInTheDocument()
+  })
+
+  it('a passage that was changed meanwhile is kept, and the draft stands right after it, as the message says', async () => {
+    const editor = await mount()
+    selectPhrase(editor, 'I sold', 'scared.')
+    const dialog = await openHelp()
+    await writeIt(dialog)
+    act(() => { editor.commands.insertContentAt(at(editor, 'scared'), 'very ') })
+    act(() => { editor.commands.setTextSelection(1) })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    await closed()
+    expect(blocks(editor).slice(0, 3)).toEqual([
+      'Keep this. I sold NVDA early because I was very scared.', 'Fear sold my NVDA early.', ' Keep that.'])
+    expect(await screen.findByText(/Your selection changed while Compass wrote, so the draft was added after it/)).toBeInTheDocument()
+  })
+
+  it('the line says what the draft was written from, whatever is selected by now; "Try again" takes that passage as it reads now', async () => {
+    const editor = await mount()
+    selectPhrase(editor, 'I sold', 'scared.')
+    const dialog = await openHelp()
+    await writeIt(dialog)
+    selectPhrase(editor, 'Keep', 'this.')
+    expect(scopeLine(dialog)).toBe('Written from what you selected (39 characters).')
+    act(() => { editor.commands.insertContentAt(at(editor, 'scared'), 'very ') })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }))
+    await within(dialog).findByRole('button', { name: 'Accept' })
+    const asked = fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/writing-help/stream')).map(([, o]) => JSON.parse(o.body).text)
+    expect(asked).toEqual(['I sold NVDA early because I was scared.', 'I sold NVDA early because I was very scared.'])
+    expect(scopeLine(dialog)).toBe('Written from what you selected (44 characters).')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await waitFor(() => expect(document.activeElement).toBe(trigger))
+    // Nothing is held any more: the line follows the selection again.
+    selectPhrase(editor, 'Keep', 'this.')
+    expect(scopeLine(dialog)).toBe('Works on what you selected (10 characters).')
+  })
+
+  // ⚰️ "Move the cursor outside any answer block and try again" stood there without the draft's Accept: the only way on was
+  // to have it written once more.
+  it('a draft that could not go where the cursor stood can be accepted once the cursor is elsewhere', async () => {
+    const editor = await mount()
+    const { appendAskInsert } = await import('../../lib/askInsert')
+    act(() => {
+      appendAskInsert(editor, {
+        type: 'askInsert', attrs: { insertedAt: '2026-09-24T10:00:00.000Z', scope: 'whole', question: 'Why?' },
+        content: [P('Because the stop was hit.')],
+      })
+    })
+    act(() => { editor.commands.setTextSelection(1) })
+    const dialog = await openHelp()
+    await writeIt(dialog)
+    act(() => { editor.commands.setTextSelection(at(editor, 'stop')) })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Move the cursor outside any answer block and try again.')
+    expect(inserts(editor)).toHaveLength(1)
+    act(() => { editor.commands.setTextSelection(1) })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    await closed()
+    expect(inserts(editor)).toHaveLength(2)
+  })
+
+  // VIS-5 (audit 2026-11-05, issue 25): closing Writing help sent focus to "Share".
+  it('closing the window hands focus back to the "AI" button that opened it', async () => {
+    await mount()
+    const dialog = await openHelp()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close AI' }))
+    await closed()
+    await waitFor(() => expect(document.activeElement).toBe(aiButton()))
   })
 
   it('the daily limit is SAID in the panel, in the server\'s words — never a silent no-op', async () => {
@@ -245,8 +333,7 @@ describe('writing help — the preview, then Accept or Discard', () => {
     })
     const editor = await mount()
     const before = JSON.stringify(editor.getJSON())
-    fireEvent.click(screen.getByRole('button', { name: 'Writing help' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await openHelp()
     // ⛔ the empty control first
     expect(within(dialog).queryByRole('alert')).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Write it' }))
@@ -255,10 +342,10 @@ describe('writing help — the preview, then Accept or Discard', () => {
     expect(JSON.stringify(editor.getJSON())).toBe(before)
   })
 
-  // ⛔ Ruling D-H7: with the caret in an Ask answer, writing help is refused UP FRONT, in the
-  // product's own sentence -- no panel, no request, so no generation of the member's 60 is spent
-  // on a draft that could never be placed -- and nothing is ever nested.
-  it('D-H7 — the caret inside an Ask answer: refused in the product sentence, no panel, no request', async () => {
+  // ⛔ Ruling D-H7: with the caret in an Ask answer, writing help is refused before anything is asked for, in the
+  // product's own sentence -- so no generation of the member's 60 is spent on a draft that could never be placed -- and
+  // nothing is ever nested.
+  it('D-H7 — the caret inside an Ask answer: refused in the product sentence, no request', async () => {
     const editor = await mount()
     const { appendAskInsert } = await import('../../lib/askInsert')
     act(() => {
@@ -273,10 +360,10 @@ describe('writing help — the preview, then Accept or Discard', () => {
       editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, pos)))
     })
     const before = JSON.stringify(editor.getJSON())
-    fireEvent.click(screen.getByRole('button', { name: 'Writing help' }))
-    expect(await screen.findByText("Couldn't add the draft here. Move the cursor outside any answer block and try again."))
-      .toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).toBeNull()
+    const dialog = await openHelp()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Write it' }))
+    expect(await within(dialog).findByRole('alert'))
+      .toHaveTextContent("Couldn't add the draft here. Move the cursor outside any answer block and try again.")
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/writing-help/stream'))).toBe(false)
     expect(JSON.stringify(editor.getJSON())).toBe(before)
   })
@@ -287,7 +374,7 @@ describe('writing help — the preview, then Accept or Discard', () => {
     const item = ITEMS.find((i) => i.title === 'Writing help')
     const from = editor.state.selection.from
     act(() => { item.command({ editor, range: { from, to: from } }) })
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('Working on the whole note')).toBeInTheDocument()
+    await screen.findByRole('tab', { name: 'Writing help', selected: true })
+    expect(scopeLine(screen.getByRole('dialog'))).toBe('Works on the whole note. Select some words to work on just those.')
   })
 })

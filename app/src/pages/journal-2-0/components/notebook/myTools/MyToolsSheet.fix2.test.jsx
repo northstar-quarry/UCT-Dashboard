@@ -1,10 +1,11 @@
 // Wave 8 (Task 8.17 fix round 2): the re-review's findings, each as a test that fails without its fix.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within, act, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react'
 import { useEffect, useState } from 'react'
 import MyToolsSheet from './MyToolsSheet'
 import { openMyTools } from './openMyTools'
 import { installFetch, refuse } from './__fixtures__/myToolsFixtures'
+import { chosen, choose } from '../../../tabs/__tests__/menuDoors'
 
 const bp = vi.hoisted(() => ({ phone: false, touch: false }))
 vi.mock('../../../../../hooks/useBreakpoint', () => ({
@@ -16,13 +17,13 @@ vi.mock('../widgets/SetsDialog', () => ({ openSetsDialog: vi.fn(() => () => {}) 
 
 const live = () => screen.getByTestId('my-tools-message')
 const saysLive = (text) => waitFor(() => expect(live()).toHaveTextContent(text))
-const actionsOf = (name) => screen.getByRole('button', { name: `Actions for ${name}` })
+const actionsOf = (name) => screen.getByRole('button', { name: `Options for ${name}` })
 async function menuFor(name) {
   fireEvent.click(actionsOf(name))
   return screen.findByRole('menu', { name })
 }
 const menuItem = (label) => screen.getByRole('menuitem', { name: label })
-const showList = (label) => fireEvent.click(screen.getByRole('button', { name: label, pressed: false }))
+const showList = (label) => choose('Show', label)
 function later() {
   let resolve
   const promise = new Promise((r) => { resolve = r })
@@ -158,7 +159,7 @@ describe('M-3: a failed re-read takes focus at once, never later', () => {
     showList('Archived')
     await screen.findByRole('heading', { name: '1 archived' })
     await menuFor('Old edge')
-    fireEvent.click(menuItem('Delete permanently'))
+    fireEvent.click(menuItem('Delete'))
     const field = await screen.findByLabelText('Type Old edge to confirm')
     fireEvent.change(field, { target: { value: 'Old edge' } })
     fireEvent.submit(field.closest('form'))
@@ -207,7 +208,7 @@ describe('M-5: openMyTools while open', () => {
     await screen.findByRole('heading', { name: '1 recently deleted' })
     await act(async () => { openMyTools({ defId: 'w1' }) })
     await waitFor(() => expect(actionsOf('Net P&L by setup')).toHaveFocus())
-    expect(screen.getByRole('button', { name: 'Active', pressed: true })).toBeInTheDocument()
+    expect(chosen('Show')).toBe('Active')
   })
 
   it('...and after the member moved to another tab', async () => {
@@ -224,11 +225,12 @@ describe('M-5: openMyTools while open', () => {
     const second = vi.fn()
     await act(async () => { openMyTools({ uid: 'u1', navigate: first }) })
     await screen.findByRole('heading', { name: '2 widgets' })
-    await act(async () => { openMyTools({ tab: 'templates', navigate: second }) })
-    expect(screen.getByRole('tab', { name: 'Templates' })).toHaveAttribute('aria-selected', 'true')
+    await act(async () => { openMyTools({ tab: 'trackers', navigate: second }) })
+    expect(screen.getByRole('tab', { name: 'Trackers' })).toHaveAttribute('aria-selected', 'true')
     fireEvent.click(screen.getByRole('tab', { name: 'Widgets' }))
     await screen.findByRole('heading', { name: '2 widgets' })
-    fireEvent.click(within(screen.getAllByTestId('my-tools-row')[0]).getByRole('button', { name: /^Used in 3 notes/ }))
+    await menuFor('Net P&L by setup')
+    fireEvent.click(menuItem(/^Used in 3 notes$/))
     fireEvent.click(await screen.findByRole('link', { name: /Weekly review/ }), { button: 0 })
     expect(second).toHaveBeenCalledWith('/journal/notebook?note=n1')
     expect(first).not.toHaveBeenCalled()

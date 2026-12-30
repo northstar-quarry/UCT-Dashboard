@@ -131,7 +131,7 @@ import { deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpe
 import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS, FIRST_SEED_D, FIRST_SEED_NEEDS_D, ETH_SLOTS, DEVICE_WM_STORAGE_KEY, isEthSlot, setDeviceWmNamed } from './tfs'
-import { ethPacksWanted, onEthPacksWanted } from './extHours'
+import { ethPacksWanted, onEthPacksWanted, accountHoursPending } from './extHours'
 import { ethFirstWait, noteEthHeld } from './ethFirst'
 import { morningFirst } from './morningFirst'
 import { viewShowExtended } from '../../utils/viewSession'
@@ -304,7 +304,7 @@ export function createDeviceClient({
   expiredDNow = _expiredDNow,
   morning = morningFirst, extendedView = viewShowExtended,
   extPacks = _extPacks,
-  ethPacks = ethPacksWanted, keepToday = _keepToday,
+  ethPacks = ethPacksWanted, ethPending = accountHoursPending, keepToday = _keepToday,
   onEthPacks = onEthPacksWanted,
   ethFirst = ethFirstWait,
   ethHeld = noteEthHeld,
@@ -345,6 +345,15 @@ export function createDeviceClient({
   /** `keepToday: true` on an ask while this device keeps today's frames across a reload; else nothing. */
   const _keep = () => { try { return keepToday() === true ? { keepToday: true } : null } catch { return null } }
   const _eth = () => { try { return ethPacks() === true ? { eth: true } : null } catch { return null } }
+  /** ...on a visibility report (2026-12-29): while the account's word is awaited, `ethWait: true` (extHours.accountHoursPending),
+   *  so the leader does not take the silence for "wanted by no page" and stop keeping today's extended bars (workerCore
+   *  ETH_UNASKED_MS). ⛔ Never on the ask at open: the first look at the switch fixes its answer for the page load
+   *  (ethSwitch.js), and that ask is the first thing this client says. The leader judges nothing by that one. */
+  const _ethWord = () => {
+    const e = _eth()
+    if (e) return e
+    try { return ethPending() === true ? { ethWait: true } : null } catch { return null }
+  }
   let ethOpen = false            // this page may ask for the extended-hours packs (the header: the first download's turn)
   let ethTimer = null            // ...or waits for it
   /** `_eth` on an ingest ask: nothing until this browser's first download of them may start. */
@@ -819,7 +828,7 @@ export function createDeviceClient({
   const _report = () => {
     let t0 = null
     try { t0 = openedAt() } catch { t0 = null }
-    return _call({ op: 'live', visible: _visibleNow(), sentAt: now(), ..._eth(), ..._keep(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
+    return _call({ op: 'live', visible: _visibleNow(), sentAt: now(), ..._ethWord(), ..._keep(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
   }
 
   /** Ask the leader to bring the seed up to date (`recheck`: a long-lived page's periodic ask, which the leader bounds). */
@@ -1078,6 +1087,9 @@ export function createDeviceClient({
       if (f.expired?.has(T)) return 'held:expired'
       return f.gap && /^\d+$/.test(T) ? 'gap' : 'ready'   // (gapRth refuses the intraday copies only: live.js)
     },
+    /** (2026-12-29) The newest closed candle of each name's device copy, in a few numbers and in the order asked
+     *  (tailWord.js), or null. Nothing of it is cached: the bar store keeps the words (barStore/heldVouch.js). */
+    tails(syms, tf) { return _call({ op: 'tails', syms, tf, ...NO_EXT }, readTimeoutMs) },
     /** Diagnostics: the leader's minute feed, timed (workerCore liveTiming: when it was asked and started, each catch-up
      *  in phases, the overlay's `through` now), or null. */
     liveTiming() { return _call({ op: 'liveTiming' }) },

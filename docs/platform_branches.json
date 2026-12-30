@@ -37,7 +37,7 @@
       "why": "Orb edge-tuck fix scoped to the phone app (defect D7); the same overlap exists in a mobile browser at the same width: should key on the touch tier."
     },
     "app/src/components/voice/FloatingOrb.module.css": {
-      "count": 9,
+      "count": 6,
       "class": "capability-candidate",
       "why": "html[data-native] orb tuck/dock rules (D7, P3): the mobile browser shares the layout, so the touch tier would cover both."
     },

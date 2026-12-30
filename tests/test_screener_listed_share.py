@@ -436,8 +436,99 @@ def test_the_build_settles_the_row_with_the_market_value_beside_it():
     assert ls.CARRIER not in row and ls.CARRIER not in snapshot_db.COLUMNS and ls.CARRIER not in fb.COLUMNS_WRITTEN
 
 
-def _serve(monkeypatch, client):
+# ── the count behind the market value ────────────────────────────────────────────────────────────────────────────────
+
+M = 1e6
+#: (stock, the source's shares, the listed class's, FMP's, its splits, the shares it should be), as they stood on
+#: 2026-12-29, in millions. Magic Empire's $10.7 million is what it was worth the night before its split, too.
+PUT_RIGHT = [
+    ("FLD", 55.06, 2.19, 2.29, [("2026-12-23", 0.04)], 2.2024),
+    ("IGC", 116.69, 11.44, 11.67, [("2026-12-15", 0.1)], 11.669),
+    ("MEGL", 65.06, 0.04, 0.0008, [("2026-12-17", 0.01)], 0.6506),          # sold shares since the 0.04 was filed
+    ("COOT", 999.94, 0.84, 0.88, [("2026-12-18", 0.0125)], 12.49925),
+    ("POM", 35.97, 6.34, 8.59, [("2026-06-22", 0.0556), ("2026-10-21", 0.3)], 10.791),     # took the first in already
+    ("LATE", 100.0, 5.0, 60.0, [("2026-10-21", 0.1), ("2026-12-21", 0.5)], 5.0),           # took neither
+    ("UNFOLLOWED", 55.06, 2.19, None, [("2026-12-23", 0.04)], 2.2024),
+    ("ONCE", 100.0, 10.0, None, [("2026-10-21", 0.8), ("2026-12-21", 0.1)], 10.0),         # the older one is in the count
+    ("SNDK", 18.9, 151.2, 148.0, [("2026-11-20", 8.0)], 151.2),
+    ("COLB", 559.22, 276.32, 289.49, [], 276.32),
+    ("AMRN", 42.04, 21.07, 21.08, [], 21.07),
+    ("RML", 2593.51, 11.2, 13.03, [], 11.2),
+]
+LEFT_ALONE = [
+    ("GOOGL", 12153.0, 5820.0, 12153.0, []),                            # every class, and FMP says so
+    ("SDHC", 50.81, 8.36, 8.37, []),                                    # insiders' class, which FMP leaves out as well
+    ("UHAL", 194.0, 19.21, 173.66, [("2026-12-01", 0.1)]),
+    ("BXBL", 241.99, 9.5, 9.91, []),                                    # merged into an empty company of ten million
+    ("CWH", 103.4, 63.9, 63.9, []),
+    ("AGCC", 42.8, 22.8, 22.8, []),
+    ("OIG", 99.06, 39.12, 39.12, []),
+    ("AKO-A", 157.8, 78.9, 78.9, []),
+    ("VERX", 162.3, 79.5, 162.3, []),
+    ("PAHC", 40.6, 20.3, 26.0, []),                                     # twice, and FMP does not say once
+    ("TGE", 20.47, 2.95, 2.95, [("2026-12-09", 0.0667)]),               # the split would leave less than the listed class
+    ("ABTC", 72.82, 26.42, 60.0, [("2026-07-06", 0.0667)]),
+    ("LU", 865.0, 865.0, 8650.0, [("2026-10-23", 0.1)]),                # FMP is the one behind
+    ("SES", 18.54, 311.99, 350.47, [("2026-12-29", 0.05)]),             # the other two are
+    ("RIG", 2174.9, 2175.0, 1116.9, []),                                # bought Valaris, paid in shares
+    ("JMIA", 133.63, 124.57, 62.28, []),
+    ("CMCM", 31.04, 10.36, 0.61, []),                                   # a receipt, three times
+    ("TEO", 1000.0, 100.0, 700.0, []),                                  # a receipt, and FMP is nearer to the source
+    ("ALONE", 116.69, None, 11.67, [("2026-12-15", 0.1)]),
+]
+
+
+@pytest.mark.parametrize("sym, n, listed, fmp, splits, right", PUT_RIGHT, ids=[c[0] for c in PUT_RIGHT])
+def test_a_count_that_is_none_is_put_right(sym, n, listed, fmp, splits, right):
+    """🔴 Seven stocks worth less than $45 million stood at $300 million to $1.8 billion for weeks after a reverse split: on
+    top of every list of the day's largest moves among companies above $300 million."""
+    raw = {"listed_cap": fmp and fmp * M * 7.3, "price": 7.3, "receipt": sym == "RML"}
+    assert ls.counted(sym, n * M * 7.65, 7.65, listed * M, raw, lambda: splits) == pytest.approx(right * M * 7.65)
+
+
+@pytest.mark.parametrize("sym, n, listed, fmp, splits", LEFT_ALONE, ids=[c[0] for c in LEFT_ALONE])
+def test_a_count_of_every_share_class_is_believed(sym, n, listed, fmp, splits):
+    raw = {"listed_cap": fmp * M * 7.3, "price": 7.3, "receipt": sym in ("JMIA", "AKO-A", "CMCM", "TEO")}
+    cap = n * M * 7.65
+    assert ls.counted(sym, cap, 7.65, listed and listed * M, raw, lambda: splits) == cap
+
+
+def test_only_a_receipt_has_shares_at_home():
+    raw = {"listed_cap": 13.03 * M * 3.31, "price": 3.31, "receipt": False}
+    assert ls.counted("RML", 2593.51 * M * 3.31, 3.31, 11.2 * M, raw, list) == 2593.51 * M * 3.31
+
+
+def test_the_splits_are_asked_for_only_where_a_count_is_in_doubt():
+    def refuse():
+        raise AssertionError("asked")
+
+    for n, listed, fmp in ((100.0, 100.0, 20.0), (100.0, 85.0, 20.0), (100.0, 20.0, 100.0), (100.0, None, 20.0)):
+        assert ls.counted("AAA", n * M, 1.0, listed and listed * M, {"listed_cap": fmp * M, "price": 1.0}, refuse) == n * M
+    with pytest.raises(AssertionError):
+        ls.counted("AAA", 100 * M, 1.0, 20 * M, None, refuse)
+
+
+def _payouts(monkeypatch, special=(), splits=()):
+    """What the reference data says of the year's special payouts and splits; returns what it was asked."""
+    from api.services import reference_corp_actions as rca
+    asked = []
+
+    def answer(what, rows):
+        def read(first, last, **kw):
+            asked.append((what, first, last, kw))
+            if isinstance(rows, Exception):
+                raise rows
+            return list(rows)
+        return read
+
+    monkeypatch.setattr(rca, "fetch_market_dividends_strict", answer("special", special))
+    monkeypatch.setattr(rca, "fetch_confirmed_splits_strict", answer("splits", splits))
+    return asked
+
+
+def _serve(monkeypatch, client, special=(), splits=()):
     """`fetch_bulk` over two companies' files, with `client` answering for the currencies and the exchange rates."""
+    _payouts(monkeypatch, special, splits)
     import contextlib
     from api.services import fmp_client
 
@@ -522,6 +613,7 @@ def _by_name(monkeypatch, listed, read, wanted=None):
             yield [{"symbol": s, **rows[0]} for s, (rows, filed, _) in listed.items() if filed], 200, ""
 
     asked, waited = [], []
+    _payouts(monkeypatch)
     monkeypatch.setenv("FMP_API_KEY", "x")
     monkeypatch.setattr(fb, "_open_bulk_csv", _open)
     monkeypatch.setattr(fb.time, "sleep", waited.append)
@@ -623,3 +715,78 @@ def test_the_rates_are_dollars_per_unit_whichever_way_round_they_are_quoted(monk
     from api.services import fmp_client
     monkeypatch.setattr(fmp_client, "get_forex_quotes_batch", lambda *, timeout=None: _Answer(SERVED["rates"]))
     assert fb._dollar_rates({}) == pytest.approx({"TWD": 0.03, "EUR": 1.07})
+
+
+# ── a payout that is made once ──────────────────────────────────────────────────────────────────────────────────────────
+
+def _yield(one_time, **company):
+    """The yield of a company that paid $6.88 a share in twelve months, 2.0% of its price, `one_time` of it called special."""
+    row = night({"AAPL": vendor(**{**APPLE, **company})}, {"AAPL": "USD"})["AAPL"]
+    row[ls.CARRIER] = {**row[ls.CARRIER], "one_time": one_time}
+    return ls.settle("AAPL", row)["dividend_yield"]
+
+
+@pytest.mark.parametrize("one_time, left", [
+    ((), 6.88), ((5.0,), 1.88), ((1.0, 2.0), 3.88),
+    ((6.88,), 0.0), ((6.92,), 0.0),                         # all of it, to a cent or two
+    ((7.0,), 6.88), ((1.0, 6.5), 5.88), ((5.0, 5.0), 1.88),     # one the vendor's sum does not hold yet
+])
+def test_a_payout_a_company_calls_special_is_no_part_of_its_yield(one_time, left):
+    """🔴 Costco 3.4% with a regular $5.71 a share on $1,053, Vistance 359% on top of every list of the highest yields."""
+    assert _yield(one_time) == pytest.approx(2.0 * left / 6.88)
+
+
+def test_costcos_yield_is_what_a_holder_is_paid_a_year():
+    raw = {"paid": 35.71, "one_time": (30.0,), "country": "US"}
+    assert 3.391005 * ls.regular(raw) == pytest.approx(0.54, abs=0.005)
+    assert ls.regular({"paid": 0.14, "one_time": (1.5,), "country": "US"}) == 1.0                   # Slide Insurance
+    assert ls.regular({"paid": 21.25, "one_time": (10.25, 11.0), "country": "US"}) == 0.0           # Array Digital
+    assert ls.regular({"paid": None, "one_time": (1.0,), "country": "US"}) == ls.regular({"paid": 0.0, "one_time": (1.0,), "country": "US"}) == 1.0
+
+
+def test_abroad_the_word_special_says_nothing():
+    """Petrobras, Ryanair and Autohome: every ordinary dividend of theirs is on the list of special ones."""
+    assert _yield((5.0,), country="BR") == pytest.approx(2.0) and _yield((5.0,), country="") == pytest.approx(2.0)
+
+
+def test_the_yield_moves_with_the_price_beside_it():
+    # the vendor worked the row out at $299.13: 2% of it is $5.98 a share, $0.98 of it paid regularly, on the $344 of today
+    assert _yield((5.0,), moved=1.15) == pytest.approx(100 * (0.02 * 344.0 / 1.15 - 5.0) / 344.0)
+
+
+def _calm(what):
+    return lambda *, timeout=None: _Answer(SERVED[what])
+
+
+def test_the_pass_reads_a_years_special_payouts_per_share_as_shares_are_counted_today(monkeypatch):
+    from datetime import date, timedelta
+    pay = lambda t, day, amount, currency="USD": {"ticker": t, "ex_dividend_date": day, "cash_amount": amount, "currency": currency}
+    special = [
+        pay("AAPL", "2026-11-24", 1.0), pay("AAPL", "2026-03-03", 5.0), pay("AAPL", "2026-08-01", 0.0), pay("AAPL", "2026-08-02", None),
+        pay("AAPL", "2026-09-01", 900.0, "JPY"), pay("BF.B", "2026-05-01", 1.5)]
+    splits = [{"ticker": "AAPL", "execution_date": "2026-03-24", "split_from": 1, "split_to": 4},
+              {"ticker": "ELSE", "execution_date": "2026-12-24", "split_from": 1, "split_to": 10},
+              {"ticker": "BF.B", "execution_date": "2026-05-01", "split_from": 1, "split_to": 10},      # it was paid on the new shares
+              {"ticker": "AAPL", "execution_date": "2026-10-24", "split_from": None, "split_to": 4}]
+    asked = _payouts(monkeypatch, special, splits)
+    assert fb._one_time_payouts({}) == {"AAPL": (1.25, 1.0), "BF-B": (1.5,)}
+    year = (date.today() - timedelta(days=365)).isoformat(), date.today().isoformat()
+    assert asked == [("special", *year, {"kind": "SC"}), ("splits", *year, {})]
+    rows, failures = _serve(monkeypatch, _calm, special, splits)
+    assert failures == {} and rows["AAPL"]["dividend_yield"] == pytest.approx(2.0 * (6.88 - 2.25) / 6.88)
+    assert rows["TSM"] == settled("TSM", currency="TWD", **TSMC)
+
+
+def test_without_a_special_payout_no_split_is_asked_for(monkeypatch):
+    asked = _payouts(monkeypatch)
+    assert fb._one_time_payouts({}) == {} and [a[0] for a in asked] == ["special"]
+
+
+@pytest.mark.parametrize("down", ["special", "splits"])
+def test_a_night_without_the_list_of_payouts_shows_the_vendors_yield_and_says_so(monkeypatch, down):
+    from api.services import reference_corp_actions as rca
+    paid = [{"ticker": "AAPL", "ex_dividend_date": "2026-03-03", "cash_amount": 5.0, "currency": "USD"}]
+    out = rca.CorpActionsUnavailable("down")
+    rows, failures = _serve(monkeypatch, _calm, out if down == "special" else paid, out)
+    assert failures == {"one_time_payouts": {"CorpActionsUnavailable": 1}}
+    assert rows["AAPL"] == settled("AAPL", **APPLE)

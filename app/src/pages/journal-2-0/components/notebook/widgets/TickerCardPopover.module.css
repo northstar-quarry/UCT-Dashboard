@@ -1,10 +1,18 @@
-.body { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
-.note { margin: 0; font-size: 13px; color: var(--text-muted); }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.body { display: flex; flex-direction: column; gap: 4px; outline: none; }
+.note { margin: 0; padding: 8px 12px; color: var(--set-dim); font-size: var(--text-md); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px; }
 .btn {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px;
-  border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text);
-  font: inherit; font-size: 13px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: var(--set-soft);
+  color: var(--set-text); font: inherit; font-size: var(--text-base); font-weight: 500; cursor: pointer;
 }
-.btn:disabled { opacity: 0.5; cursor: default; }
-@media (max-width: 1024px) { .btn { min-height: var(--tap-min); flex: 1; justify-content: center; } }
+.btn > svg { color: var(--set-dim); }
+.btn:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
+.btn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.btn:disabled { color: var(--set-faint); cursor: default; }
+@media (max-width: 1024px) {
+  .btn { flex: 1; justify-content: center; height: var(--tap-min); font-size: var(--text-lg); }
+  .note { padding: 0 0 8px; }
+  .actions { padding: 0 12px 12px; }
+  .body [data-snapshot-frame] { padding: 0 0 12px; }
+  .body [data-card-title] { display: none; } /* the sheet's own title says it */
+}

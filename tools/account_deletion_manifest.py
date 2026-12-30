@@ -114,6 +114,11 @@ SECOND_DATABASES = (
      None, None, "INDICATOR_DEMAND_HASHED"),
     ("ai_search_log.db", _MEMBER_STORES, None, ("member_store_erasure", "purge_user"), None, None,
      None, None, "AI_SEARCH_LOG_HASHED"),
+    # 2026-12-29: a member's own alert sounds (Alerts v2: the audio they recorded or uploaded), deleted; and the
+    # Terminal's "Test it" queue, whose shared rows stay with `asked_by` cleared. Reached by the same call.
+    ("alert_sounds.db", _MEMBER_STORES, "ALERT_SOUNDS_TABLES", ("member_store_erasure", "purge_user"), None, None),
+    ("table_tests.db", _MEMBER_STORES, None, ("member_store_erasure", "purge_user"), None,
+     "TABLE_TESTS_ANONYMISED"),
 )
 
 _JOIN = re.compile(

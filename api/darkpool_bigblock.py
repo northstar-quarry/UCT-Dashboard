@@ -398,7 +398,7 @@ def build_card(events: list[dict], records: dict) -> tuple:
     now carries only what a PNG cannot: the link, and the searchable ticker line.
     """
     from api.darkpool_alert_card import render_alert_card
-    from api.darkpool_eod import _fmt_n, ticker_search_line
+    from api.darkpool_eod import ticker_search_line
     close_floor = _close_pct_floor()
     for e in events:
         rec = records.get((e.get("ticker") or "").upper())
@@ -406,12 +406,7 @@ def build_card(events: list[dict], records: dict) -> tuple:
         e["_close"] = (e.get("close_pct") or 0) >= close_floor
 
     by_pct = lambda x: x.get("pct_adv") or 0  # noqa: E731
-    singles = sorted([e for e in events if not e.get("is_etf")], key=by_pct, reverse=True)
-    etfs = sorted([e for e in events if e.get("is_etf")], key=by_pct, reverse=True)
-    loud = [e for e in singles if by_pct(e) >= _HEAVY_PCT]
-    notable = [e for e in singles if by_pct(e) < _HEAVY_PCT]
-
-    shown = (loud[:_CARD_SINGLES] + etfs[:_CARD_ETFS])[:_CARD_MAX]
+    shown, ranked, tail = pick_for_card(events)
     entries = []
     for e in shown:
         n = e.get("prints") or 0
@@ -439,14 +434,6 @@ def build_card(events: list[dict], records: dict) -> tuple:
             note += f", {len(flat)} at one price"
         note += ". Index rebalance, not accumulation."
 
-    tail = []
-    hidden = len(loud) - len(loud[:_CARD_SINGLES]) + len(etfs) - len(etfs[:_CARD_ETFS])
-    if hidden > 0:
-        tail.append(f"+{hidden} more at or above {_HEAVY_PCT:.0f}% ADV")
-    if notable:
-        tail.append(f"+{len(notable)} below {_HEAVY_PCT:.0f}% ADV "
-                    f"\u00b7 {_fmt_n(sum((e.get('notional') or 0) for e in notable))}")
-
     png = render_alert_card(entries, _card_date(events), note=note,
                             split=(n_close, total),
                             footer_note="   \u00b7   ".join(tail), kind="BLOCKS")
@@ -454,9 +441,52 @@ def build_card(events: list[dict], records: dict) -> tuple:
     # ⛔ NO URL, owner call 2026-12-24. The caption is now ONLY the
     # searchable ticker line, which exists because Discord search
     # cannot read a PNG. Everything else was restatement.
-    line = ticker_search_line([e["ticker"] for e in (loud + etfs + notable)])
+    line = ticker_search_line([e.get("ticker") for e in ranked])
     caption = line if line else ""
     return png, caption
+
+
+def pick_for_card(events: list[dict]) -> tuple:
+    """(shown, ranked, tail_parts) — WHICH names the card draws, in what order,
+    and the honest one-line disclosure of whatever did not fit. Pure: no I/O, no
+    mutation of `events`, so the selection is unit-testable without a renderer.
+
+    ⛔ A CARD IS NEVER DRAWN EMPTY, 2026-12-29. The tiers pick what the card
+    SHOWS, but the ALERT fires at _pct_adv() (5% ADV) — so a poll whose blocks
+    were all under 25% ADV built a card with NO ROWS: header, then
+    "+1 below 25% ADV · $205M", then a blank panel. V $205M, ECHO $60.5M and
+    METAM $45.6M each posted that way on 12/29, and a $205M dark print is the
+    opposite of nothing to report. The footer is for a TAIL that did not fit,
+    never for the whole alert, so the unused slots fill from `notable` (already
+    ranked by %ADV) before anything is folded away.
+    """
+    by_pct = lambda x: x.get("pct_adv") or 0  # noqa: E731
+    singles = sorted([e for e in events if not e.get("is_etf")], key=by_pct, reverse=True)
+    etfs = sorted([e for e in events if e.get("is_etf")], key=by_pct, reverse=True)
+    loud = [e for e in singles if by_pct(e) >= _HEAVY_PCT]
+    notable = [e for e in singles if by_pct(e) < _HEAVY_PCT]
+    ranked = loud + etfs + notable
+
+    shown = (loud[:_CARD_SINGLES] + etfs[:_CARD_ETFS])[:_CARD_MAX]
+    if len(shown) < _CARD_MAX:
+        shown = shown + notable[:_CARD_MAX - len(shown)]
+
+    # ⚠️ The footer counts WHAT WAS NOT DRAWN, never what a tier holds. The old
+    # count read `len(loud) - len(loud[:4])`, which missed the `[:_CARD_MAX]`
+    # truncation (4 loud + 3 ETFs = 7 names, 6 drawn, "+0 more") and filed a
+    # sub-25% ETF under "at or above 25% ADV". Split the leftovers by %ADV.
+    from api.darkpool_eod import _fmt_n
+    drawn = {id(e) for e in shown}
+    rest = [e for e in ranked if id(e) not in drawn]
+    above = [e for e in rest if by_pct(e) >= _HEAVY_PCT]
+    below = [e for e in rest if by_pct(e) < _HEAVY_PCT]
+    tail = []
+    if above:
+        tail.append(f"+{len(above)} more at or above {_HEAVY_PCT:.0f}% ADV")
+    if below:
+        tail.append(f"+{len(below)} below {_HEAVY_PCT:.0f}% ADV "
+                    f"\u00b7 {_fmt_n(sum((e.get('notional') or 0) for e in below))}")
+    return shown, ranked, tail
 
 
 def _card_date(events: list[dict]) -> str:

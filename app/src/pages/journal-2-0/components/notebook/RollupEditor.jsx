@@ -1,21 +1,35 @@
-import { useId } from 'react'
 import {
-  ROLLUP_AGGREGATES, ROLLUP_SOURCES, TRADE_FIELDS, TRADE_RESULTS, describeRollup,
+  ROLLUP_AGGREGATES, ROLLUP_SOURCES, TRADE_FIELDS, TRADE_RESULTS, describeRollup, rollupReady,
 } from '../../lib/formula/computed'
 import { isOfferable } from '../../lib/kindOfNoteOffer'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import styles from './FormulaEditor.module.css'
+import rows from './PropertiesSection.module.css'
+
+/** One question of the rollup: its name on the left, the answer's menu beside it. "Choose…" stands there until one is chosen. */
+function Pick({ name, value, onChange, options, none = null }) {
+  return (
+    <div className={rows.row}>
+      <span className={rows.label}>{name}</span>
+      <span className={rows.control}>
+        {none || (
+          <ChoiceMenu ariaLabel={name} value={value || ''} onChange={onChange}
+            options={value ? options : [{ value: '', label: 'Choose…', disabled: true }, ...options]} />
+        )}
+      </span>
+    </div>
+  )
+}
 
 /**
  * Wave 11 (lane 11B): setting up a rollup — WHICH rows (linked notes, a saved
  * view's notes, or this note's trades), WHAT to read from each, and HOW to
- * summarise them. Native selects throughout, so every choice has a label, a
- * keyboard path and a screen-reader name for free. The sentence at the bottom
- * says, in words, what the rollup will compute.
+ * summarize them. The sentence at the bottom says, in words, what the rollup
+ * will work out.
  *
  * Controlled: `value` is the config object, `onChange` gets the next one.
  */
 export default function RollupEditor({ value, onChange, defs, savedViews = [], selfId = null }) {
-  const id = useId()
   const cfg = value || {}
   const set = (patch) => onChange({ ...cfg, ...patch })
   const isTrades = cfg.source === 'trades'
@@ -30,73 +44,37 @@ export default function RollupEditor({ value, onChange, defs, savedViews = [], s
 
   return (
     <div className={styles.wrap}>
-      <label className={styles.label} htmlFor={`${id}-source`}>Summarise</label>
-      <select id={`${id}-source`} className={styles.select} value={cfg.source || ''}
-        onChange={(e) => set({ source: e.target.value || undefined, propertyId: undefined, tradeField: undefined, optionId: undefined })}>
-        <option value="">Choose which notes or trades…</option>
-        {ROLLUP_SOURCES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-      </select>
-
-      {cfg.source === 'saved_view' && (
-        <>
-          <label className={styles.label} htmlFor={`${id}-view`}>Saved view</label>
-          <select id={`${id}-view`} className={styles.select} value={cfg.savedViewId || ''}
-            onChange={(e) => set({ savedViewId: e.target.value || undefined })}>
-            <option value="">Choose a saved view…</option>
-            {savedViews.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
-          {!savedViews.length && <p className={styles.help}>You have no saved views yet. Save a view from the notebook toolbar first.</p>}
-        </>
-      )}
-
-      <label className={styles.label} htmlFor={`${id}-agg`}>Calculate</label>
-      <select id={`${id}-agg`} className={styles.select} value={cfg.aggregate || ''}
-        onChange={(e) => set({ aggregate: e.target.value || undefined, optionId: undefined })}>
-        <option value="">Choose a calculation…</option>
-        {ROLLUP_AGGREGATES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-      </select>
-
-      {wantsValue && isTrades && (
-        <>
-          <label className={styles.label} htmlFor={`${id}-field`}>Of the trade's</label>
-          <select id={`${id}-field`} className={styles.select} value={cfg.tradeField || ''}
-            onChange={(e) => set({ tradeField: e.target.value || undefined, optionId: e.target.value === 'result' ? 'Win' : undefined })}>
-            <option value="">Choose a trade number…</option>
-            {tradeFields.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-          </select>
-        </>
-      )}
-
-      {wantsValue && !isTrades && cfg.source && (
-        <>
-          <label className={styles.label} htmlFor={`${id}-prop`}>Of the property</label>
-          <select id={`${id}-prop`} className={styles.select} value={cfg.propertyId || ''}
-            onChange={(e) => set({ propertyId: e.target.value || undefined, optionId: undefined })}>
-            <option value="">Choose a property…</option>
-            {readable.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-          {!readable.length && <p className={styles.help}>Add a number or formula property first.</p>}
-        </>
-      )}
-
-      {needsOption && (
-        <>
-          <label className={styles.label} htmlFor={`${id}-opt`}>Counts as a win</label>
-          <select id={`${id}-opt`} className={styles.select} value={cfg.optionId || ''}
-            onChange={(e) => set({ optionId: e.target.value || undefined })}>
-            <option value="">Choose…</option>
-            {isTrades
-              ? TRADE_RESULTS.map((r) => <option key={r} value={r}>{r}</option>)
-              : (prop?.options || []).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-          </select>
-        </>
-      )}
-
+      <div>
+        <Pick name="Summarize" value={cfg.source} options={ROLLUP_SOURCES}
+          onChange={(v) => set({ source: v, propertyId: undefined, tradeField: undefined, optionId: undefined })} />
+        {cfg.source === 'saved_view' && (
+          <Pick name="Saved view" value={cfg.savedViewId} options={savedViews.map((v) => ({ value: v.id, label: v.name }))}
+            onChange={(v) => set({ savedViewId: v })}
+            none={savedViews.length ? null : <span className={rows.text}>You have no saved views yet. Save one from the list of your notes first.</span>} />
+        )}
+        <Pick name="Calculate" value={cfg.aggregate} options={ROLLUP_AGGREGATES}
+          onChange={(v) => set({ aggregate: v, optionId: undefined })} />
+        {wantsValue && isTrades && (
+          <Pick name="Of the trade's" value={cfg.tradeField} options={tradeFields}
+            onChange={(v) => set({ tradeField: v, optionId: v === 'result' ? 'Win' : undefined })} />
+        )}
+        {wantsValue && !isTrades && cfg.source && (
+          <Pick name="Of the property" value={cfg.propertyId} options={readable.map((d) => ({ value: d.id, label: d.name }))}
+            onChange={(v) => set({ propertyId: v, optionId: undefined })}
+            none={readable.length ? null : <span className={rows.text}>Add a number or formula property first.</span>} />
+        )}
+        {needsOption && (
+          <Pick name="Counts as a win" value={cfg.optionId} onChange={(v) => set({ optionId: v })}
+            options={isTrades
+              ? TRADE_RESULTS.map((x) => ({ value: x, label: x === 'BE' ? 'Breakeven' : x }))
+              : (prop?.options || []).map((o) => ({ value: o.id, label: o.label }))} />
+        )}
+      </div>
       {cfg.aggregate === 'win_rate' && !needsOption && (
         <p className={styles.help}>Win rate is the share of rows whose value is above 0.</p>
       )}
       <div className={styles.status} role="status" aria-live="polite">
-        {cfg.source && cfg.aggregate ? describeRollup(cfg, defs, savedViews) : 'Choose what to summarise and how.'}
+        {rollupReady(cfg) ? describeRollup(cfg, defs, savedViews) : 'Choose what to summarize and how.'}
       </div>
     </div>
   )

@@ -43,7 +43,7 @@ export function useHelpfulToggle(item, onMessage) {
       if (err?.status === 409 && err?.code === HELPFUL_DAYS_CODE) {
         setDaysNote(libraryError(err, HELPFUL_DAYS_SENTENCE))
       } else {
-        onMessage?.({ tone: 'error', text: libraryError(err, `Couldn't record that for "${item.title}". Nothing was changed.`) })
+        onMessage?.({ tone: 'error', text: libraryError(err, `Couldn't record that for “${item.title}”. Nothing was changed.`) })
       }
     } finally {
       setVoting(false)

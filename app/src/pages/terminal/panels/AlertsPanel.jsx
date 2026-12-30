@@ -184,6 +184,7 @@ export default function AlertsPanel({ sym = null, onRun, onRows }) {
 
       <p className={styles.muted} data-testid="terminal-alerts-method">
         Your alerts from the alert bell, the charts and the command line, all in one list. Prices from the live feed.
+        News alerts are kept on the news wire: run <kbd>UNEWS</kbd>.
         Click a symbol, or type its row number, to load it into the linked panels.
         {data?.receivedAt ? ` List as of ${formatTimeEt(data.receivedAt, { zoneSuffix: 'ET', absent: '' })}.` : ''}
       </p>

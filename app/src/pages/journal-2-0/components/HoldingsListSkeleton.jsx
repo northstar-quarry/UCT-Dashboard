@@ -1,33 +1,23 @@
-/**
- * Shimmer placeholder for the holdings list while positions load —
- * 5 ghost rows mirroring the real row geometry (logo · ident · sparkline ·
- * price pill) so content lands without a layout jump. `rows`: a Journal board's card asks for fewer, because
- * there the rows must never stand taller than what replaces them (an empty book is one short message).
- */
-import { SkeletonCircle, SkeletonLine, SkeletonPill, SkeletonBlock } from '../../../components/Skeleton'
-import styles from './HoldingsListSkeleton.module.css'
+/** Holds the place of a book while it loads: a few rows with the shape of the real ones (BookTable.jsx, or BookList.jsx when `list`).
+ *  `what`: "positions", "trades". */
+import { SkeletonBlock, SkeletonLine } from '../../../components/Skeleton'
+import s from './HoldingsListSkeleton.module.css'
 
-const ROWS = 5
+const CELLS = ['44px', '34px', '48px', '40px', '56px', '56px', '64px', '44px']
 
-export default function HoldingsListSkeleton({ rows = ROWS }) {
+export default function HoldingsListSkeleton({ rows = 3, what = 'positions', list = false }) {
   return (
-    <div className={styles.wrap} role="status" aria-busy="true">
-      <span className={styles.srOnly}>Loading positions…</span>
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className={styles.row} aria-hidden="true">
-          <SkeletonCircle size={28} />
-          <div className={styles.ident}>
-            <SkeletonLine width="56px" height={13} />
-            <SkeletonLine width="72px" height={10} />
-          </div>
-          <div className={styles.spark}>
-            <SkeletonBlock width="96px" height={26} />
-          </div>
-          <div className={styles.right}>
-            <SkeletonPill width={78} height={26} />
-            <SkeletonLine width="48px" height={10} />
-          </div>
-        </div>
+    <div className={s.wrap} role="status" aria-busy="true">
+      <span className="sr-only">Loading {what}…</span>
+      {Array.from({ length: rows }, (_, i) => (list
+        ? (
+            <div key={i} className={s.row} aria-hidden="true">
+              <SkeletonBlock width="28px" height={28} />
+              <div className={s.two}><SkeletonLine width="56px" height={13} /><SkeletonLine width="72px" height={10} /></div>
+              <div className={`${s.two} ${s.right}`}><SkeletonLine width="84px" height={13} /><SkeletonLine width="96px" height={10} /></div>
+            </div>
+          )
+        : <div key={i} className={s.line} aria-hidden="true">{CELLS.map((w, c) => <SkeletonLine key={c} width={w} height={10} />)}</div>
       ))}
     </div>
   )

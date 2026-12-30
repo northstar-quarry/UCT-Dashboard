@@ -486,6 +486,30 @@ def start_of(ticker: str) -> Optional[tuple]:
     return _table().get(str(ticker or "").upper())
 
 
+#: Two daily bars this many days apart have a SILENT STRETCH between them, and a symbol can change hands in one: the
+#: least the daily's own listing cutoff judges (`bars_sanitize._GAP_MIN_DAYS`; a rail holds the two equal).
+SILENT_DAYS = 21
+
+
+def judged_by(ticker: str) -> Optional[_dt.date]:
+    """A silent stretch of `ticker`'s served daily that ENDED by this day hides no change of company. The later of: the
+    day this table was made (its plan asks the vendor who held a symbol before such a stretch, and the ones another
+    company held are in the table), and the day the saved listing answer was taken (`split_known`), while the daily's
+    cutoff reads a listing day (it has then judged the stretch itself). None: neither, and any stretch may hide one."""
+    from api.services import bars_sanitize, split_known
+    days = []
+    try:
+        days.append(_dt.date.fromisoformat(str(_doc().get("generated") or "")[:10]))
+    except ValueError:
+        pass
+    with bars_sanitize.suppress_meta_warm():
+        listed = (bars_sanitize._meta_cached(ticker) or {}).get("ipo")
+    at = split_known.known(ticker)["at"] if listed else 0
+    if at:
+        days.append(_dt.datetime.fromtimestamp(float(at), _NY).date())
+    return max(days, default=None)
+
+
 def cut_key(ticker: str, tf: str) -> Optional[int]:
     """The key an intraday read of `ticker` starts at while the rule is ON, else None."""
     if str(tf) not in INTRADAY_TFS or mode() != "1":

@@ -416,6 +416,9 @@ GATE_READ_PATHS = (
     "tests/test_sample_notebook.py",
     # W14-E (landing 12-15): a vitest source names the seeded-examples module and its test.
     "api/services/journal_two/sample_examples.py",
+    # READ BY app/src/pages/journal-2-0/components/ChatToolChip.test.jsx (2026-12-29), which readFileSync's this file for
+    # Compass's tools, so that each has a name a member can read: a change here CAN change a suite result. Exact path.
+    "api/services/journal_two/coach_chat_tools.py",
     "tests/test_sample_notebook_examples.py",
     "tests/test_typing_burst_rail.py",
     # 2026-10-09 sweep: Python sources the terminal and agent rails readFileSync to pin

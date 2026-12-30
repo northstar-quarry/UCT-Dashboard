@@ -91,6 +91,7 @@ import { installKeyRange } from '../lib/offline/__fixtures__/fakeIndexedDb'
 import { BOTTOM_OFFSET_PX, PAD_PX } from '../../../hub/constants'
 import { MQ } from '../../../styles/breakpoints'
 import { chooseView } from './__tests__/toolbarDoors'
+import { exportSelectedAs, moveSelectedTo, pressBulk } from './__tests__/menuDoors'
 import { preloadLazyChunks, NOTEBOOK_TAB_CHUNKS } from '../../../testing/lazyChunks'
 
 // ⛔ The lazily loaded code these tests wait on is loaded first, with its own allowance (src/testing/lazyChunks.js):
@@ -215,18 +216,9 @@ function renderTab(entry = '/journal?view=all') {
   )
 }
 const box = (title) => screen.getByRole('checkbox', { name: `Select ${title}` })
-/** Wave 9 (D1): "Export selected" opens the format panel; the member picks one. */
-function exportAs(label = 'Markdown') {
-  fireEvent.click(screen.getByRole('button', { name: 'Export selected' }))
-  fireEvent.click(within(screen.getByRole('group', { name: 'Export the selected notes as' })).getByRole('button', { name: label }))
-}
 const toolbar = () => screen.queryByRole('group', { name: 'Actions for the selected notes' })
-/** B1: choosing a folder is not moving — choose, then press Move. */
-async function moveTo(folderId) {
-  await screen.findByRole('option', { name: 'Research' })
-  fireEvent.change(screen.getByRole('combobox', { name: 'Folder to move the selected notes to' }), { target: { value: folderId } })
-  fireEvent.click(screen.getByRole('button', { name: 'Move' }))
-}
+const moveBtn = () => within(toolbar()).getByRole('button', { name: /^Move to/ })
+const moreBtn = () => within(toolbar()).getByRole('button', { name: 'Options for the selected notes' })
 const landed = () => recordLandedRevision.mock.calls.map(([a]) => [a.noteId, a.updatedAt])
 
 const NOTEBOOK_CSS = fs.readFileSync(
@@ -361,21 +353,21 @@ describe('NotebookTab — selecting notes', () => {
 
   // F4 / A2R-04 (WCAG 2.4.3), wired: lane 10E-2 selected two notes by keyboard, opened
   // "Export selected", pressed Escape -- and the selection went with the bar, focus to <body>.
-  it('Escape on an open "Export selected" keeps the selection and the focus in the bar; the next Escape clears and lands on the list heading', () => {
+  it('Escape on an open "…" keeps the selection and the focus in the bar; the next Escape clears and lands on the list heading', () => {
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Second note'))
-    const exp = screen.getByRole('button', { name: 'Export selected' })
-    exp.focus()
-    fireEvent.click(exp)
-    expect(screen.getByRole('group', { name: 'Export the selected notes as' })).toBeInTheDocument()
-    fireEvent.keyDown(exp, { key: 'Escape' })
-    expect(screen.queryByRole('group', { name: 'Export the selected notes as' })).toBeNull()
+    const more = moreBtn()
+    more.focus()
+    fireEvent.click(more)
+    expect(screen.getByRole('menu', { name: 'Options for the selected notes' })).toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
     expect(within(toolbar()).getByText('2 selected')).toBeInTheDocument()
-    expect(document.activeElement).toBe(exp)
-    // with no panel open, Escape is the page's again: the selection clears, the bar goes,
+    expect(document.activeElement).toBe(more)
+    // with no menu open, Escape is the page's again: the selection clears, the bar goes,
     // and focus lands on the heading of the list -- never on <body>
-    fireEvent.keyDown(exp, { key: 'Escape' })
+    fireEvent.keyDown(more, { key: 'Escape' })
     expect(toolbar()).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'All notes' }))
   })
@@ -461,7 +453,7 @@ describe('NotebookTab — selecting notes', () => {
   })
 
   // 13Q-5: the jump shortcut. Measured cost before this lane: 167-179 real Tab
-  // presses to reach "Tags"/"Move to select" from a just-ticked row
+  // presses to reach "Tags"/"Move to" from a just-ticked row
   // (docs/notebook/evidence/wave13-13q3/run-remeasure-final/clicks.json, Q11).
   it('Ctrl+Alt+B jumps focus straight into the bulk bar once a selection exists', () => {
     renderTab()
@@ -469,15 +461,15 @@ describe('NotebookTab — selecting notes', () => {
     fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true, altKey: true })
     // the bar's stable first control, not whichever action is roving-active --
     // measured (Q11 keys@1200): landing on "Tags" reaches it fine the FIRST
-    // time, but a second press after tagging can never reach "Move to select"
-    // by forward Tab (it sits BEFORE Tags), so it wraps the whole page --
-    // 145 real presses. The Move select is reachable from every other control
-    // instead of needing to reach them.
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Folder to move the selected notes to' }))
+    // time, but a second press after tagging can never reach "Move to" by
+    // forward Tab (it sits BEFORE Tags), so it wraps the whole page -- 145
+    // real presses. "Move to" is reachable from every other control instead of
+    // needing to reach them.
+    expect(document.activeElement).toBe(moveBtn())
     expect(document.activeElement.closest('[data-bulk-bar]')).not.toBeNull()
   })
 
-  it('a second Ctrl+Alt+B after tagging still reaches "Move to select" cheaply (same stable anchor)', async () => {
+  it('a second Ctrl+Alt+B after tagging still reaches "Move to" cheaply (same stable anchor)', async () => {
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true, altKey: true })
@@ -486,7 +478,7 @@ describe('NotebookTab — selecting notes', () => {
     fireEvent.change(input, { target: { value: 'swing' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add tag' }))
     fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true, altKey: true })
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Folder to move the selected notes to' }))
+    expect(document.activeElement).toBe(moveBtn())
     // ⛔ THE TAG WRITE ENDS IN THIS TEST (2026-11-20): it settles its revision (`recordLandedRevision`) when the
     // batch answers. Left in flight, that settle landed inside the NEXT async test, after its beforeEach had
     // cleared the mocks, and "move: ... every advanced revision LANDED" read a third, leaked row on a slow runner.
@@ -513,7 +505,7 @@ describe('NotebookTab — bulk actions', () => {
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Second note'))
-    await moveTo('f1')
+    await moveSelectedTo('Research')
     expect(await screen.findByText('Moved 2 notes to Research.')).toBeInTheDocument()
     expect(batchCalls).toEqual([{ ids: ['n1', 'n2'], op: 'move', args: { folderId: 'f1' } }])
     expect(landed()).toEqual([['n1', REV('n1')], ['n2', REV('n2')]])
@@ -530,7 +522,7 @@ describe('NotebookTab — bulk actions', () => {
     fireEvent.click(box('First note'))
     fireEvent.click(box('Second note'))
     expect(bulk(), 'selecting is not a bulk action').toEqual([])
-    await moveTo('f1')
+    await moveSelectedTo('Research')
     expect(await screen.findByText('Moved 2 notes to Research.')).toBeInTheDocument()
     await waitFor(() => expect(bulk()).toHaveLength(1))
     expect(bulk()[0]).toEqual({ event: 'bulk_used', props: { op: 'move', changed: 2, failed: 0 } })
@@ -572,7 +564,7 @@ describe('NotebookTab — bulk actions', () => {
   it('favorite lands nothing — it never advances a revision', async () => {
     renderTab()
     fireEvent.click(box('First note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Favorite' }))
+    pressBulk('Add to favorites')
     expect(await screen.findByText('Added 1 note to Favorites.')).toBeInTheDocument()
     expect(landed()).toEqual([])
   })
@@ -581,7 +573,7 @@ describe('NotebookTab — bulk actions', () => {
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Third note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText('Moved 2 notes to the Trash.')).toBeInTheDocument()
     expect(toolbar()).toBeNull()                      // the bar is gone…
     const undo = screen.getByRole('button', { name: 'Undo' })
@@ -604,7 +596,7 @@ describe('NotebookTab — bulk actions', () => {
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Second note'))
-    await moveTo('f1')
+    await moveSelectedTo('Research')
     expect(await screen.findByText(
       'Moved 1 note to Research. 1 note was not changed: "Second note" is in the Trash.',
     )).toBeInTheDocument()
@@ -616,7 +608,7 @@ describe('NotebookTab — bulk actions', () => {
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Second note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText(/"Second note" is waiting to sync \(edit it again first\)/)).toBeInTheDocument()
     expect(batchCalls).toEqual([{ ids: ['n1'], op: 'trash', args: {} }])
   })
@@ -625,7 +617,7 @@ describe('NotebookTab — bulk actions', () => {
     batchAnswer = () => ({ __status: 400, detail: 'folder not found' })
     renderTab()
     fireEvent.click(box('First note'))
-    await moveTo('f1')
+    await moveSelectedTo('Research')
     expect(await screen.findByRole('alert')).toHaveTextContent('folder not found')
     expect(landed()).toEqual([])
     expect(toolbar()).not.toBeNull()
@@ -642,7 +634,7 @@ describe('NotebookTab — bulk actions', () => {
       renderTab()
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select First note' }))
       fireEvent.click(screen.getByRole('button', { name: 'Select all 3 shown' }))
-      exportAs('Markdown')
+      exportSelectedAs('Markdown')
       expect(await screen.findByText(
         'Exported 2 notes as a Markdown zip. 1 note was not included: "Third note" is waiting to sync (edit it again first).',
       )).toBeInTheDocument()
@@ -666,7 +658,7 @@ describe('NotebookTab — bulk actions', () => {
       renderTab()
       fireEvent.click(box('First note'))
       fireEvent.click(box('Second note'))
-      exportAs(label)
+      exportSelectedAs(label)
       expect(await screen.findByText(`Exported 2 notes as a ${label} zip.`)).toBeInTheDocument()
       expect(screen.queryByText(/Markdown/)).toBeNull()
       expect(exportCalls).toEqual([{ format: id, ids: ['n1', 'n2'] }])
@@ -681,7 +673,8 @@ describe('NotebookTab — bulk actions', () => {
     renderTab()
     fireEvent.click(screen.getByRole('button', { name: 'go to trash' }))
     fireEvent.click(box('Second note'))
-    expect(screen.queryByRole('button', { name: 'Move to Trash' })).toBeNull()
+    expect(within(toolbar()).queryByRole('button', { name: 'Options for the selected notes' })).toBeNull()
+    expect(within(toolbar()).queryByRole('button', { name: /^Move to/ })).toBeNull()
     fireEvent.click(within(toolbar()).getByRole('button', { name: 'Restore' }))
     expect(await screen.findByText('Restored 1 note.')).toBeInTheDocument()
     expect(batchCalls).toEqual([{ ids: ['n2'], op: 'restore', args: {} }])
@@ -700,7 +693,7 @@ describe('NotebookTab — B1: a bulk move can be taken back', () => {
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Second note'))
-    await moveTo('f1')
+    await moveSelectedTo('Research')
     expect(await screen.findByText('Moved 2 notes to Research.')).toBeInTheDocument()
     const undo = screen.getByRole('button', { name: 'Undo' })
     await waitFor(() => expect(undo).toHaveFocus())
@@ -734,7 +727,7 @@ describe('NotebookTab — R1-N3: an Undo that could not put every note back', ()
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Second note'))
-    await moveTo('f1')
+    await moveSelectedTo('Research')
     expect(await screen.findByText('Moved 2 notes to Research.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(await screen.findByText(
@@ -764,10 +757,10 @@ describe('NotebookTab — S4: the Undo cannot be lost', () => {
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Third note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText('Moved 2 notes to the Trash.')).toBeInTheDocument()
     fireEvent.click(box('Second note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Favorite' }))
+    pressBulk('Add to favorites')
     await waitFor(() => expect(release).not.toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     const notice = screen.getByTestId('bulk-undo-notice')
@@ -784,10 +777,10 @@ describe('NotebookTab — S4: the Undo cannot be lost', () => {
   it('a later action\'s sentence appears BESIDE the Undo, never in place of it', async () => {
     renderTab()
     fireEvent.click(box('First note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText('Moved 1 note to the Trash.')).toBeInTheDocument()
     fireEvent.click(box('Second note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Favorite' }))
+    pressBulk('Add to favorites')
     expect(await screen.findByText('Added 1 note to Favorites.')).toBeInTheDocument()
     const notice = screen.getByTestId('bulk-undo-notice')
     expect(notice).toHaveTextContent('Moved 1 note to the Trash.')
@@ -799,10 +792,10 @@ describe('NotebookTab — S4: the Undo cannot be lost', () => {
   it('R1-S2: the Undo keeps its OWN slot — a later sentence is a sibling in the stack, never over or around it', async () => {
     renderTab()
     fireEvent.click(box('First note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText('Moved 1 note to the Trash.')).toBeInTheDocument()
     fireEvent.click(box('Second note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Favorite' }))
+    pressBulk('Add to favorites')
     expect(await screen.findByText('Added 1 note to Favorites.')).toBeInTheDocument()
 
     const stack = screen.getByTestId('bulk-notice-stack')
@@ -912,7 +905,7 @@ describe('NotebookTab — S1: a note still SENDING is neither trashed nor export
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Second note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText(
       'Moved 1 note to the Trash. 1 note was not changed: "Second note" is still syncing — try again in a moment.',
     )).toBeInTheDocument()
@@ -930,7 +923,7 @@ describe('NotebookTab — S1: a note still SENDING is neither trashed nor export
       renderTab()
       fireEvent.click(box('Second note'))
       fireEvent.click(box('Third note'))
-      exportAs('Markdown')
+      exportSelectedAs('Markdown')
       expect(await screen.findByText(
         'Exported 1 note as a Markdown zip. 1 note was not included: "Second note" is still syncing — try again in a moment.',
       )).toBeInTheDocument()
@@ -946,7 +939,7 @@ describe('NotebookTab — S1: a note still SENDING is neither trashed nor export
     withUnsentWork(['n2'])
     renderTab()
     fireEvent.click(box('Second note'))
-    await moveTo('f1')
+    await moveSelectedTo('Research')
     expect(await screen.findByText('Moved 1 note to Research.')).toBeInTheDocument()
     expect(batchCalls).toEqual([{ ids: ['n2'], op: 'move', args: { folderId: 'f1' } }])
   })
@@ -959,7 +952,7 @@ describe('NotebookTab — R1-S1: a device that cannot be CHECKED is told so, and
     withUncheckableDevice()
     renderTab()
     fireEvent.click(box('First note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText(
       'Can\'t check this device for unsent words. 1 note was not moved to the Trash: "First note".',
     )).toBeInTheDocument()
@@ -980,7 +973,7 @@ describe('NotebookTab — R1-S1: a device that cannot be CHECKED is told so, and
     withUncheckableDevice()
     renderTab()
     fireEvent.click(box('First note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText(UNCHECKED)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Trash anyway' }))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -994,7 +987,7 @@ describe('NotebookTab — R1-S1: a device that cannot be CHECKED is told so, and
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Third note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText('Moved 1 note to the Trash.')).toBeInTheDocument()
     expect(batchCalls).toEqual([{ ids: ['n3'], op: 'trash', args: {} }])
     const offer = screen.getByTestId('bulk-notice')
@@ -1017,7 +1010,7 @@ describe('NotebookTab — R1-S1: a device that cannot be CHECKED is told so, and
       renderTab()
       fireEvent.click(box('Second note'))
       // Wave 9 (D1): the member chose Word — and a confirmed "Export anyway" is still Word.
-      exportAs('Word (.docx)')
+      exportSelectedAs('Word (.docx)')
       expect(await screen.findByText(
         'Can\'t check this device for unsent words. 1 note was not included: "Second note".',
       )).toBeInTheDocument()
@@ -1039,7 +1032,7 @@ describe('NotebookTab — R1-S1: a device that cannot be CHECKED is told so, and
     withUnsentWork(['n2'])
     renderTab()
     fireEvent.click(box('Second note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText(/"Second note" is still syncing/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Trash anyway' })).toBeNull()
     expect(screen.queryByText(UNCHECKED)).toBeNull()
@@ -1056,14 +1049,14 @@ describe('NotebookTab — R1-N4: a bulk action re-asks the tag counts only when 
     await settle()
     let before = tagAsks()
     fireEvent.click(box('First note'))
-    await moveTo('f1')
+    await moveSelectedTo('Research')
     expect(await screen.findByText('Moved 1 note to Research.')).toBeInTheDocument()
     await settle()
     expect(tagAsks()).toBe(before)                                   // a move cannot change a count
 
     fireEvent.keyDown(document, { key: 'Escape' })                    // a fresh selection each time
     fireEvent.click(box('Second note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Favorite' }))
+    pressBulk('Add to favorites')
     expect(await screen.findByText('Added 1 note to Favorites.')).toBeInTheDocument()
     await settle()
     expect(tagAsks()).toBe(before)                                   // nor a favourite
@@ -1080,7 +1073,7 @@ describe('NotebookTab — R1-N4: a bulk action re-asks the tag counts only when 
 
     fireEvent.keyDown(document, { key: 'Escape' })
     fireEvent.click(box('First note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText('Moved 1 note to the Trash.')).toBeInTheDocument()
     await settle()
     expect(tagAsks()).toBeGreaterThan(before)                        // and so can a trash (live notes only)
@@ -1093,7 +1086,7 @@ describe('NotebookTab — R23-N5: "Trash anyway" finishes the SAME action, and t
     renderTab()
     fireEvent.click(box('First note'))
     fireEvent.click(box('Third note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText('Moved 1 note to the Trash.')).toBeInTheDocument()
     const offer = screen.getByTestId('bulk-notice')
     // The decision still waiting takes focus — not the Undo beside it.
@@ -1119,7 +1112,7 @@ describe('NotebookTab — R23-N5: "Trash anyway" finishes the SAME action, and t
       renderTab()
       fireEvent.click(box('First note'))
       fireEvent.click(box('Third note'))
-      fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+      pressBulk('Move to Trash')
       expect(await screen.findByText('Moved 1 note to the Trash.')).toBeInTheDocument()
       await act(async () => { vi.advanceTimersByTime(20000) })   // well past the Undo's 12 s
       expect(screen.getByTestId('bulk-undo-notice')).toHaveTextContent('Moved 1 note to the Trash.')
@@ -1136,7 +1129,7 @@ describe('NotebookTab — R23-N5: "Trash anyway" finishes the SAME action, and t
     withUncheckableDevice()
     renderTab()
     fireEvent.click(box('First note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     // The bar that had focus is gone (the selection emptied): focus is handed on.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Trash anyway' })).toHaveFocus())
     fireEvent.click(screen.getByRole('button', { name: 'Trash anyway' }))
@@ -1151,7 +1144,7 @@ describe('NotebookTab — R23-N6: the notice column clears the joystick pad', ()
   async function trashOne() {
     renderTab()
     fireEvent.click(box('First note'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    pressBulk('Move to Trash')
     expect(await screen.findByText('Moved 1 note to the Trash.')).toBeInTheDocument()
     return screen.getByTestId('bulk-notice-stack')
   }

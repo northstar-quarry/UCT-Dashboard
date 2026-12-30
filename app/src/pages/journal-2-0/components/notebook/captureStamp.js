@@ -12,12 +12,35 @@ const DATE_TIME = new Intl.DateTimeFormat('en-US', {
 const DATE_ONLY = new Intl.DateTimeFormat('en-US', {
   timeZone: ET, month: 'short', day: 'numeric', year: 'numeric',
 })
+const SHORT = new Intl.DateTimeFormat('en-US', {
+  timeZone: ET, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+})
+const YEAR = new Intl.DateTimeFormat('en-US', { timeZone: ET, year: 'numeric' })
 
 /** ISO instant → "Sep 30, 2026, 10:42 AM ET", or null when unreadable. */
 export function etDateTime(iso) {
   const t = Date.parse(String(iso ?? ''))
   if (!Number.isFinite(t)) return null
   return `${DATE_TIME.format(new Date(t))} ET`
+}
+
+/** ISO instant → "Sep 30, 10:42 AM", with the year only when it is not this one, or null when unreadable: the small
+ *  date in a card's head. The full stamp (`etDateTime`) is its tooltip. */
+export function etShort(iso, now = new Date()) {
+  const t = Date.parse(String(iso ?? ''))
+  if (!Number.isFinite(t)) return null
+  const d = new Date(t)
+  return (YEAR.format(d) === YEAR.format(now) ? SHORT : DATE_TIME).format(d)
+}
+
+/** A stamp a page wrote for itself in ET ("2026-09-30 03:00 ET (nightly build)") → "Sep 30, 3:00 AM", with the year only
+ *  when it is not this one. Any other text comes back as it is. */
+export function pageStamp(text, now = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?/.exec(String(text ?? ''))
+  if (!m) return text ? String(text) : null
+  const day = isoDayText(`${m[1]}-${m[2]}-${m[3]}`)
+  const clock = m[4] ? `, ${(Number(m[4]) + 11) % 12 + 1}:${m[5]} ${Number(m[4]) < 12 ? 'AM' : 'PM'}` : ''
+  return `${m[1] === YEAR.format(now) ? day.replace(/, \d{4}$/, '') : day}${clock}`
 }
 
 /** ISO instant → "Sep 30, 2026" (the ET day), or null when unreadable. */

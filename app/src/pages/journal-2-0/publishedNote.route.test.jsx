@@ -69,7 +69,7 @@ describe('🔴 a published page renders what the server published, to a signed-o
     const page = await screen.findByTestId('published-page', {}, { timeout: 15000 })
     expect(page).toHaveTextContent('A published note')
     expect(page).toHaveTextContent('Weekly thesis body.')
-    expect(page).toHaveTextContent('Published with UCT Intelligence — Navigate the market, effectively.')
+    expect(page).toHaveTextContent('Published with UCT Intelligence. Navigate the market, effectively.')
     expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex, nofollow')
     expect(document.head.querySelector('meta[name="referrer"]')?.getAttribute('content')).toBe('no-referrer')
     // F4 / A2R-09 (WCAG 2.4.2): the tab names the note, not the marketing site
@@ -92,7 +92,8 @@ describe('🔴 a published page renders what the server published, to a signed-o
     stubPublished()
     open(`${PUBLISHED_PATH}/folderpage/n/pidOne`)
     const page = await screen.findByTestId('published-page', {}, { timeout: 15000 })
-    expect(screen.getByRole('link', { name: '← Weekly plans' })).toHaveAttribute('href', '/p/folderpage')
+    const crumbs = screen.getByRole('navigation', { name: 'Published folder' })
+    expect(within(crumbs).getByRole('link', { name: 'Weekly plans' })).toHaveAttribute('href', '/p/folderpage')
     expect(page).toHaveTextContent('Week 38 plan')
     expect(page.querySelector('img[src*="youtu"]')).toBeNull()
     expect(document.title).toBe(`Week 38 plan — ${APP_BRAND}`)

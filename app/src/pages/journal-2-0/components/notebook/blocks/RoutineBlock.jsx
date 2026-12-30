@@ -9,7 +9,7 @@
 //
 // ⛔⛔ LIVE STATE IS NEVER NOTE STATE. A tick, a skip, a restore and an adopted entry go through lib/blocks/toolsApi
 // (the routine tables, never a note); this file makes no request of its own. The body calls `setParams` ONLY from
-// the ⋯ menu's two day settings ("Follow today", "Use this note's day"), each ONE call carrying its search text:
+// the card's "…" ("Follow today" on or off, and which view comes first), each ONE call carrying its search text:
 // never on mount, a read, a tick, a skip or an adoption.
 // ⛔ Every sentence a member reads is TOOL_COPY's, the server's own line (consistency, run, best run, a refusal), or
 //    a word below (ruling W9-R26). No surface shows a 0: the server sends no line for one, and the partial is shown
@@ -18,20 +18,23 @@
 //    as it acts) is still on screen after that control is gone, and the offline sentence is said there once.
 // ⛔ A busy or offline control is `aria-disabled` with a guard in its handler, never `disabled`, so focus stays on it.
 //
-// Task 9.15: "P&L on days you finished it" flips the items (and their lines) to the shared VsPnlPanel, the day line
-// staying above it. The flip is COMPONENT STATE, never the note: `display: 'pnl'` (the ⋯ menu's "Show the P&L
-// comparison first", ONE setParams call) only decides which view the block opens on. The panel is mounted at the first
+// The card's title row is the routine's name with the day and how it stands (blockHead.js); everything besides ticking
+// is in the card's one "…" (lib/cardMenu.js). A reader (a locked note, a version preview) has the one row that writes
+// nothing.
+// Task 9.15: "P&L on days you finished it" flips the items (and their lines) to the shared VsPnlPanel. The flip is
+// COMPONENT STATE, never the note: `display: 'pnl'` ("Show the P&L comparison first", offered once the comparison is
+// on screen, ONE setParams call) only decides which view the block opens on. The panel is mounted at the first
 // flip and kept, hidden, after it, so flipping back and forth reads the comparison once.
 // An item whose id is in the day's `suggested` (the server's read-time hint, Task 9.7) shows "From your trades: looks
 // done" beside it while it is unticked. ⛔ The hint never ticks the item: nothing counts as done without a tick.
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import ContextPopover from '../../../../../components/mobile/ContextPopover'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import UIcon from '../../../../../components/ui/UIcon'
-import { useIsTouch } from '../../../../../hooks/useBreakpoint'
 import { todayET } from '../../../lib/calendar'
+import useCardMenu from '../../../lib/cardMenu'
 import { TOOL_COPY, isOffline, readDay, resolvedTodayIfCurrent, setSkipped, subscribe, tick, unarchive } from '../../../lib/blocks/toolsApi'
 import { editorNoteDay, forDayLabel, readKeyOf, sessionAfter, toolSearchText, weekLastSession } from '../../../lib/blocks/toolDays'
-import { BlockLoading } from './blockStates'
+import useBlockHead, { cardMenuButton } from './blockHead'
+import { BlockLoading, NOT_SAVED } from './blockStates'
 import VsPnlPanel, { PNL_FIRST, ROUTINE_FLIP } from './VsPnlPanel'
 import styles from './Blocks.module.css'
 import own from './RoutineBlock.module.css'
@@ -40,14 +43,11 @@ import own from './RoutineBlock.module.css'
 export const STATE_WORDS = Object.freeze({ done: 'Done', not_done: 'Not done', skipped: 'Skipped', off: 'Off day', open: 'Not yet' })
 export const NOT_DONE_TIP = 'Not enough items were ticked to count this day as done.'
 export const NEGATIVE_TICKED = "Didn't happen"
-export const SKIP_OFF = 'Skip this day'
-export const SKIP_ON = 'Skipped'
+export const SKIP = 'Skip this day'
 /** The read-time hint beside an item the day's trades satisfy (Task 9.7). Server owner: routine_insights.SUGGEST_LINE;
  *  bound to it through the shared vectors' `routine_vs_pnl` section (VsPnlPanel.contract.test.js, ruling W9-R46). */
 export const SUGGESTED = 'From your trades: looks done'
-/** The ⋯ menu row that puts the items back first once the block opens on the comparison. */
-export const ROUTINE_FIRST = 'Show the routine first'
-const MENU_NAME = 'Routine options'
+export const FOLLOW = 'Follow today'
 /** Ruling W9-R34: a FUTURE day that cannot be ticked yet. */
 export const futureLine = (day) => `You can tick this on ${forDayLabel(day).replace(/^For /, '')}.`
 
@@ -67,15 +67,13 @@ function ItemControl({ item, on, hint, inert, onToggle }) {
   const negativeTicked = item.negative && on
   const describedBy = negativeTicked ? noteId : hint ? hintId : undefined
   return (
-    <li className={own.itemRow}>
+    <li>
       <button type="button" role="checkbox" aria-checked={on} aria-label={item.text} aria-disabled={inert || undefined}
         aria-describedby={describedBy} data-item-id={item.id}
-        className={`btn btn-ghost ${own.item} ${on ? own.itemOn : ''}`}
+        className={styles.tick}
         onClick={() => { if (!inert) onToggle(item, !on) }}>
-        <span className={`${own.box} ${on ? own.boxOn : ''}`} aria-hidden="true">
-          {on && <UIcon name="check" size={14} gold={false} />}
-        </span>
-        <span className={own.text}>{item.text}</span>
+        <span className={styles.square} aria-hidden="true"><UIcon name="check" size={16} gold={false} /></span>
+        <span className={styles.words}>{item.text}</span>
         {negativeTicked && <span id={noteId} className={own.note}>{NEGATIVE_TICKED}</span>}
       </button>
       {hint && <span id={hintId} className={own.suggest} data-suggested="">{SUGGESTED}</span>}
@@ -85,12 +83,10 @@ function ItemControl({ item, on, hint, inert, onToggle }) {
 
 function ItemText({ item, on, hint }) {
   return (
-    <li className={own.itemRow}>
+    <li>
       <span className={own.readItem}>
-        <span className={`${own.box} ${on ? own.boxOn : ''}`} aria-hidden="true">
-          {on && <UIcon name="check" size={14} gold={false} />}
-        </span>
-        <span className={own.text}>{item.text}</span>
+        <span className={`${styles.square} ${on ? styles.squareOn : ''}`} aria-hidden="true"><UIcon name="check" size={16} gold={false} /></span>
+        <span className={styles.words}>{item.text}</span>
         {item.negative && on && <span className={own.note}>{NEGATIVE_TICKED}</span>}
         {on && !item.negative && <span className="sr-only">(ticked)</span>}
         {hint && <span className={own.suggest} data-suggested="">{SUGGESTED}</span>}
@@ -102,8 +98,7 @@ function ItemText({ item, on, hint }) {
 function StateWord({ state }) {
   const word = STATE_WORDS[state]
   if (!word) return null
-  if (state === 'not_done') return <span className={own.state} title={NOT_DONE_TIP}>{word}</span>
-  return <span className={own.state}>{word}</span>
+  return <span title={state === 'not_done' ? NOT_DONE_TIP : undefined}>{word}</span>
 }
 
 export default function RoutineBlock({ params, setParams, editable, editor }) {
@@ -115,9 +110,8 @@ export default function RoutineBlock({ params, setParams, editable, editor }) {
   const noteDay = editorNoteDay(editor)
   const readKey = readKeyOf(p, noteDay)
   const base = `${routineId}|${readKey}`
-  const isTouch = useIsTouch()
   // The flip (Task 9.15): the member's own view, held against the display it was made from. A display the note changes
-  // to (the ⋯ menu, an undo, another tab's save) starts it over, so that display is what the block shows next.
+  // to (the card's "…", an undo, another tab's save) starts it over, so that display is what the block shows next.
   const [flip, setFlip] = useState({ display, on: display === 'pnl' })
   if (flip.display !== display) setFlip({ display, on: display === 'pnl' })
   const showPnl = flip.display === display ? flip.on : display === 'pnl'
@@ -134,9 +128,7 @@ export default function RoutineBlock({ params, setParams, editable, editor }) {
   const [skipBusy, setSkipBusy] = useState(false)
   const [offline, setOffline] = useState(isOffline())
   const [feedback, setFeedback] = useState(null)         // { text, retry?, focus? }
-  const [menu, setMenu] = useState(null)                 // the ⋯ menu's anchor while open
   const wrap = useRef(null)
-  const menuButton = useRef(null)
   const alive = useRef(true)
   const seq = useRef(0)
   const focusAfterRead = useRef(false)
@@ -194,15 +186,15 @@ export default function RoutineBlock({ params, setParams, editable, editor }) {
     return () => { window.removeEventListener('offline', off); window.removeEventListener('online', on) }
   }, [])
 
-  // After a read Retry, once the read has landed: the block's first control, else the ⋯ button. A layout effect, so
+  // After a read Retry, once the read has landed: the block's first control, else the card's "…". A layout effect, so
   // the focus moves in the same commit that shows the control (N-3).
   useLayoutEffect(() => {
     if (!focusAfterRead.current || !cur) return
     focusAfterRead.current = false
     const root = wrap.current
     const el = (cur.status === 'ready'
-      ? root?.querySelector('[role="checkbox"]') || root?.querySelector('[data-skip]')
-      : root?.querySelector('[data-read-retry]')) || menuButton.current
+      ? root?.querySelector('[role="checkbox"]')
+      : root?.querySelector('[data-read-retry]')) || cardMenuButton(root)
     el?.focus?.()
   }, [cur])
 
@@ -225,8 +217,8 @@ export default function RoutineBlock({ params, setParams, editable, editor }) {
     if (out.code === 'offline') { setOffline(true); setFeedback(null); return }
     if (out.code === 'window') { setFeedback({ text: TOOL_COPY.window }); return }
     if (out.code === 'missing') { setFeedback({ text: TOOL_COPY.missing }); return }
-    if (SERVER_SENTENCE.has(out.code) && out.message) { setFeedback({ text: out.message }); return }
-    setFeedback({ text: TOOL_COPY.tickFailed, retry, focus })
+    if (SERVER_SENTENCE.has(out.code) && out.message && out.message !== TOOL_COPY.tickFailed) { setFeedback({ text: out.message }); return }
+    setFeedback({ text: NOT_SAVED, retry, focus })
   }, [])
 
   // N-5: the day a write goes to is read when it is SENT (a Retry made after ET midnight writes to the new day), and a
@@ -282,30 +274,22 @@ export default function RoutineBlock({ params, setParams, editable, editor }) {
     setSkipBusy(false)
     if (baseRef.current !== sentFor) return
     if (out.ok) { adoptAnswer(out.entry); return }
-    failed(out, () => sendSkip(skipped), '[data-skip]')
+    failed(out, () => sendSkip(skipped), null)
   }, [routineId, adoptAnswer, failed])
 
   const retry = () => {
     const f = feedback
     if (!f?.retry) return
-    if (f.focus) wrap.current?.querySelector(f.focus)?.focus?.()
-    else menuButton.current?.focus?.()
+    const back = f.focus ? wrap.current?.querySelector(f.focus) : cardMenuButton(wrap.current)
+    back?.focus?.()
     f.retry()
   }
 
-  // -- the ⋯ menu -------------------------------------------------------------------------------------------
+  // -- what the card's "…" does -----------------------------------------------------------------------------
   const name = typeof cur?.tool?.name === 'string' ? cur.tool.name : ''
   const archived = cur?.tool?.archived === true
   const announce = useCallback((text) => { if (alive.current) setFeedback({ text }) }, [])
 
-  const openMenu = () => {
-    const r = menuButton.current?.getBoundingClientRect?.()
-    setMenu({ x: r ? r.left : 0, y: r ? r.bottom : 0 })
-  }
-  const closeMenu = () => {
-    setMenu(null)
-    menuButton.current?.focus?.()
-  }
   const editRoutine = () => {
     import('../routines/openRoutineEditor')
       .then((m) => m.openRoutineEditor({ editor, routineId, announce }))
@@ -327,7 +311,7 @@ export default function RoutineBlock({ params, setParams, editable, editor }) {
     if (!alive.current) return
     if (!day) {
       if (isOffline()) setOffline(true)
-      else setFeedback({ text: TOOL_COPY.tickFailed, retry: followToday })
+      else setFeedback({ text: NOT_SAVED, retry: followToday })
       return
     }
     setFeedback(null)
@@ -356,19 +340,35 @@ export default function RoutineBlock({ params, setParams, editable, editor }) {
     failed(out, restore, null)
   }
 
-  const menuItems = []
-  if (editable && routineId) {
-    menuItems.push({ label: 'Edit routine', onClick: editRoutine })
-    menuItems.push({ label: 'Manage…', onClick: manage })
-    if (cur?.status === 'ready') {
-      if (follow) menuItems.push({ label: "Use this note's day", onClick: useNoteDay })
-      else if (offline && !resolvedTodayIfCurrent()) menuItems.push({ label: 'Follow today', disabled: true, hint: TOOL_COPY.offline })
-      else menuItems.push({ label: 'Follow today', onClick: followToday })
-      if (display === 'pnl') menuItems.push({ label: ROUTINE_FIRST, onClick: () => setDisplay('items') })
-      else menuItems.push({ label: PNL_FIRST, onClick: () => setDisplay('pnl') })
+  const ready = cur?.status === 'ready'
+  const now = cur?.entry || {}
+  const canTick = ready && editable && !archived && now.writable !== false
+  const act = useRef(null)
+  useEffect(() => { act.current = { skip: () => sendSkip(now.skipped !== true), followToday, useNoteDay, setDisplay, editRoutine, manage, restore } })
+  const skipOff = offline || skipBusy
+  const skipped = now.skipped === true
+  const noFollow = !follow && offline && !resolvedTodayIfCurrent()
+  const mine = Boolean(editable && routineId)
+  useCardMenu(useMemo(() => {
+    const rows = []
+    if (canTick) rows.push({ label: SKIP, tick: skipped, off: skipOff, run: () => act.current.skip() })
+    // I-1: the flip is a VIEW (it writes nothing), so a reader has it too.
+    if (ready) rows.push({ label: ROUTINE_FLIP, tick: showPnl, run: () => setFlip({ display, on: !showPnl }) })
+    if (ready && mine && (showPnl || display === 'pnl')) {
+      rows.push({ label: PNL_FIRST, tick: display === 'pnl', run: () => act.current.setDisplay(display === 'pnl' ? 'items' : 'pnl') })
     }
-    if (archived) menuItems.push({ label: 'Restore', onClick: restore })
-  }
+    if (ready && mine) rows.push({ label: FOLLOW, tick: follow, off: noFollow, run: () => (follow ? act.current.useNoteDay() : act.current.followToday()) })
+    if (mine) {
+      rows.push({ label: 'Edit routine', icon: 'edit', line: rows.length > 0, run: () => act.current.editRoutine() })
+      rows.push({ label: 'Manage routines', icon: 'gear', run: () => act.current.manage() })
+    }
+    if (mine && archived) rows.push({ label: 'Restore this routine', icon: 'refresh', run: () => act.current.restore() })
+    return rows
+  }, [canTick, skipped, skipOff, ready, mine, showPnl, display, follow, noFollow, archived]))
+  const dayText = ready ? forDayLabel(cur.day, bind) : ''
+  const state = ready ? now.state : ''
+  useBlockHead(name || null, useMemo(() => (dayText
+    ? <span className={styles.facts}><span>{dayText}</span><StateWord state={state} /></span> : null), [dayText, state]))
 
   // -- the body -------------------------------------------------------------------------------------------------
   // Task 9.14 fix round 1 (M-7): a state's sentence (not available, offline, a read failure) is said BY the one live
@@ -388,17 +388,7 @@ export default function RoutineBlock({ params, setParams, editable, editor }) {
   } else if (cur.status === 'failed') {
     stateLine = { text: TOOL_COPY.readFailedRoutine, readRetry: true }
   } else if (showPnl) {
-    // The comparison in the items' place: the day line stays, so the member still sees which day the block is on.
-    const entry = cur.entry || {}
-    body = (
-      <>
-        <p className={own.dayLine}>
-          <span>{forDayLabel(cur.day, bind)}</span>
-          <StateWord state={entry.state} />
-        </p>
-        {archived && <p className={styles.muted}>{TOOL_COPY.archivedRoutine}</p>}
-      </>
-    )
+    body = archived ? <p className={styles.muted}>{TOOL_COPY.archivedRoutine}</p> : null
   } else {
     const entry = cur.entry || {}
     const items = Array.isArray(entry.items) ? entry.items.filter((it) => it && typeof it.id === 'string' && it.text) : []
@@ -408,82 +398,51 @@ export default function RoutineBlock({ params, setParams, editable, editor }) {
     const partial = done > 0 && items.length > 0 ? `${done} of ${items.length}` : null
     const shut = entry.writable === false && !archived && entry.state !== 'off'
     const future = shut && cur.day > todayET()                 // W9-R34: not yet; the 7-day sentence is for the past
-    const controls = editable && !archived && entry.writable !== false
     const run = entry.run && typeof entry.run === 'object' ? entry.run : {}
     // The server's read-time hint, shown only while the item is unticked (a ticked item needs no hint).
     const suggested = new Set(Array.isArray(entry.suggested) ? entry.suggested.filter((x) => typeof x === 'string') : [])
     const hintOf = (id) => suggested.has(id) && !tickedOf(id)
     body = (
       <>
-        <p className={own.dayLine}>
-          <span>{forDayLabel(cur.day, bind)}</span>
-          <StateWord state={entry.state} />
-        </p>
         {archived && <p className={styles.muted}>{TOOL_COPY.archivedRoutine}</p>}
         {shut && <p className={styles.muted}>{future ? futureLine(cur.day) : TOOL_COPY.window}</p>}
         {items.length > 0 && (
           <ul className={own.items} aria-label={name || 'Routine'}>
-            {items.map((it) => (controls
+            {items.map((it) => (canTick
               ? <ItemControl key={it.id} item={it} on={tickedOf(it.id)} hint={hintOf(it.id)} inert={offline || Object.hasOwn(overrides, it.id)} onToggle={sendTick} />
               : <ItemText key={it.id} item={it} on={tickedOf(it.id)} hint={hintOf(it.id)} />))}
           </ul>
         )}
-        {partial && <p className={own.partial}>{partial}</p>}
-        {controls && (
-          <button type="button" data-skip="" aria-pressed={entry.skipped === true} aria-disabled={offline || skipBusy || undefined}
-            className={`btn btn-ghost ${own.tap} ${own.skip} ${entry.skipped === true ? own.skipOn : ''}`}
-            onClick={() => { if (!offline && !skipBusy) sendSkip(entry.skipped !== true) }}>
-            {entry.skipped === true ? SKIP_ON : SKIP_OFF}
-          </button>
-        )}
-        {typeof entry.consistency === 'string' && entry.consistency && <p className={own.line}>{entry.consistency}</p>}
-        {typeof run.line === 'string' && run.line && (
-          <p className={`${own.line} ${run.milestone === true ? own.milestone : ''}`} data-milestone={run.milestone === true ? '' : undefined}>
-            {run.line}
-          </p>
-        )}
-        {typeof run.best === 'string' && run.best && <p className={own.line}>{run.best}</p>}
+        <p className={styles.facts}>
+          {partial && <span>{partial}</span>}
+          {typeof entry.consistency === 'string' && entry.consistency && <span>{entry.consistency}</span>}
+          {typeof run.line === 'string' && run.line && (
+            <span className={run.milestone === true ? own.milestone : undefined} data-milestone={run.milestone === true ? '' : undefined}>
+              {run.line}
+            </span>
+          )}
+          {typeof run.best === 'string' && run.best && <span>{run.best}</span>}
+        </p>
         {typeof entry.beyondNote === 'string' && entry.beyondNote && <p className={styles.muted}>{entry.beyondNote}</p>}
       </>
     )
   }
 
   // M-2: going offline while ready is said ONCE, here; a failure's sentence waits until the connection is back.
-  const live = stateLine || (offline && cur?.status === 'ready' ? { text: TOOL_COPY.offline } : feedback)
-  const ready = cur?.status === 'ready'
+  const live = stateLine || (offline && ready ? { text: TOOL_COPY.offline } : feedback)
   if (ready && showPnl) panelMounted.current = true
   return (
     <div className={own.wrap} data-routine-block="" ref={wrap}>
-      {menuItems.length > 0 && (
-        <div className={own.menuRow}>
-          <button ref={menuButton} type="button" className={`btn btn-ghost ${own.tap} ${own.menuButton}`}
-            aria-label={MENU_NAME} aria-haspopup={isTouch ? 'dialog' : 'menu'} aria-expanded={menu ? 'true' : 'false'}
-            onClick={openMenu}>
-            <UIcon name="more" size={16} gold={false} />
-          </button>
-        </div>
-      )}
       {body}
       {ready && panelMounted.current && <VsPnlPanel kind="routine" id={routineId} refreshKey={`${attempt}|${pnlTick}`} hidden={!showPnl} />}
-      {/* I-1: the flip is a VIEW (it writes nothing), so a reader has it too: a locked note or a version preview. */}
-      {ready && (
-        <button type="button" data-pnl-flip="" aria-pressed={showPnl}
-          className={`btn btn-ghost ${own.tap} ${own.toggle} ${showPnl ? own.toggleOn : ''}`}
-          onClick={() => setFlip({ display, on: !showPnl })}>
-          {ROUTINE_FLIP}
-        </button>
-      )}
       <div className={own.feedback} role="status" aria-live="polite" data-routine-live="">
         {live && <span>{live.text}</span>}
-        {live?.retry && <button type="button" className={`btn btn-ghost ${own.tap}`} onClick={retry}>Retry</button>}
+        {live?.retry && <button type="button" className={styles.btn} onClick={retry}>Try again</button>}
         {live?.readRetry && (
-          <button type="button" data-read-retry="" className={`btn btn-ghost ${own.tap}`}
-            onClick={() => { focusAfterRead.current = true; setAttempt((n) => n + 1) }}>Retry</button>
+          <button type="button" data-read-retry="" className={styles.btn}
+            onClick={() => { focusAfterRead.current = true; setAttempt((n) => n + 1) }}>Try again</button>
         )}
       </div>
-      {menu && (
-        <ContextPopover open onClose={closeMenu} anchor={menu} title={name || 'Routine'} items={menuItems} />
-      )}
     </div>
   )
 }

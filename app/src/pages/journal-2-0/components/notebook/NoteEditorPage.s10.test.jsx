@@ -1,7 +1,7 @@
 // Audit 2026-11-05, spec S10 (M4): the note header, the Saved indicator and the title keys, through a REAL
 // NoteEditorPage.
-//   1. The header holds exactly FOUR controls -- Favorite · AI · Share · ⋯ -- and every control on it is inside one of
-//      them (Find, Outline and Move to Trash are in ⋯; the folder is on the line under the title).
+//   1. The header holds exactly THREE controls -- AI · Share · ⋯ -- and every control on it is inside one of them
+//      (Favorite, Find, Outline and Move to Trash are in ⋯; the folder is on the line under the title).
 //   2. The indicator says "Saved", "Saving…" or "Offline · saved on this device" (VIS-5's words), read from the editor's save state and
 //      the outbox (useDurableNote, MOCKED here to hold committed unsent work); it is a polite region mounted EMPTY.
 //   3. Enter in the title puts the caret in the body and types no newline; Shift+Enter goes to the subtitle.
@@ -72,24 +72,25 @@ async function renderEditor() {
 }
 const header = () => document.querySelector('[data-note-header]')
 const indicator = () => document.querySelector('[data-save-indicator]')
-/** The header row's visible, operable controls (a closed More panel's items are `hidden`, so not counted). The pane's
- *  own "← Notebook" sits before the row: it is the way back, not one of the note's controls. */
+/** The header row's visible, operable controls (the closed options' rows are `hidden`, so not counted). The pane's
+ *  own "Notes" sits before the row: it is the way back, not one of the note's controls. */
 const row = () => header().querySelector('[data-tour="ask-row"]')
 const visibleControls = () => [...row().querySelectorAll('button, select, input, a[href], [role="button"]')]
   .filter((el) => !el.closest('[hidden]'))
 
-describe('1. the header: Favorite · AI · Share · ⋯', () => {
-  it('shows exactly four controls, and every control on it is inside one of them', async () => {
+describe('1. the header: AI · Share · ⋯', () => {
+  it('shows exactly three controls, and every control on it is inside one of them', async () => {
     await renderEditor()
-    const four = [...header().querySelectorAll('[data-header-control]')]
-    expect(four.map((el) => el.getAttribute('data-header-control'))).toEqual(['favorite', 'ai', 'share', 'more'])
+    const three = [...header().querySelectorAll('[data-header-control]')]
+    expect(three.map((el) => el.getAttribute('data-header-control'))).toEqual(['ai', 'share', 'more'])
+    expect(visibleControls()).toHaveLength(3)
     for (const el of visibleControls()) {
       expect(el.closest('[data-header-control]'), el.getAttribute('aria-label') || el.textContent).not.toBeNull()
     }
+    expect(within(three[0]).getByRole('button', { name: 'AI' })).toBeTruthy()
     // Share is a real control here (its switch is on), not an empty slot.
-    expect(within(four[2]).getAllByRole('button').length).toBeGreaterThan(0)
-    expect(within(four[1]).getByRole('button', { name: /^ask about this note$/i })).toBeTruthy()
-    expect(within(four[1]).getByRole('button', { name: 'Writing help' })).toBeTruthy()
+    expect(within(three[1]).getByRole('button', { name: 'Share' })).toBeTruthy()
+    expect(within(three[2]).getByRole('button', { name: 'Options for this note' })).toBeTruthy()
   })
 
   it('CONTROL: the rail counts what it says -- a control dropped loose into the header is seen', async () => {
@@ -101,12 +102,12 @@ describe('1. the header: Favorite · AI · Share · ⋯', () => {
     stray.remove()
   })
 
-  it('Find, Outline and Move to Trash are in ⋯; the folder is on the line under the title', async () => {
+  it('Favorite, Find, Outline and Move to Trash are in ⋯; the folder is on the line under the title', async () => {
     await renderEditor()
-    for (const name of ['Find in note', 'Outline', 'Move to Trash']) {
+    for (const name of ['Add to favorites', 'Find in note', 'Outline', 'Move to Trash']) {
       expect(within(header()).getByRole('button', { name, hidden: true }).closest('[hidden]'), name).not.toBeNull()
     }
-    const folder = screen.getByRole('combobox', { name: 'Folder' })
+    const folder = screen.getByRole('button', { name: 'Folder: Unfiled' })
     expect(folder.closest('[data-note-header]')).toBeNull()
     expect(folder.closest('[data-note-details-line]')).not.toBeNull()
     const title = screen.getByRole('textbox', { name: 'Note title' })
@@ -154,15 +155,16 @@ describe('2. the Saved indicator', () => {
     // An edit is waiting to go: Saving…
     fireEvent.change(screen.getByRole('textbox', { name: 'Note title' }), { target: { value: 'Swing plan v2' } })
     await waitFor(() => expect(indicator().textContent).toBe('Saving…'))
-    // Online, the save fails: the Wave Q1 line speaks (the control for the offline check below).
-    await waitFor(() => expect(screen.getByText(/waiting to sync/)).toBeTruthy(), { timeout: 8000 })
+    // Online, the save fails: the line under the header speaks (the control for the offline check below).
+    const notice = () => document.querySelector('[data-save-notice]').textContent
+    await waitFor(() => expect(notice()).toBe('Not saved yet. Your words are kept on this device and will be sent again.'), { timeout: 8000 })
     // Then the browser goes offline.
     onLine = false
     act(() => { window.dispatchEvent(new Event('offline')) })
     await waitFor(() => expect(indicator().textContent).toBe('Offline · saved on this device'))
-    // Fix round 1 (review finding 5) + VIS-5: ONE offline message. The Wave Q1 line stays quiet while the indicator
+    // Fix round 1 (review finding 5) + VIS-5: ONE offline message. The line stays quiet while the indicator
     // speaks for the unsent words, and the "earlier saved copy" banner is retired.
-    expect(screen.queryByText(/waiting to sync/)).toBeNull()
+    expect(notice()).toBe('')
     expect(screen.queryByText(/Viewing an earlier saved copy/)).toBeNull()
   })
 

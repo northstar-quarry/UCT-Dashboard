@@ -1,5 +1,6 @@
 import { embedAutoCaption } from '../../../lib/widgetEmbedCore'
 import { formatCompact } from '../../../../../lib/presentation/presentationPrimitives'
+import { isoDayText } from '../captureStamp'
 import SnapshotFrame, { useSnapshotFrame, numCell, NA, own, snapshotStyles as s } from './SnapshotFrame'
 
 const NO_NET = 'The flow record for this name carries no net premium figure'
@@ -36,11 +37,11 @@ export default function TickerFlowEmbed({ attrs, height = 300, editable = false,
 
   return (
     <div style={{ height }} role="figure" aria-label={embedAutoCaption(attrs)} data-testid="ticker-flow-embed">
-      <SnapshotFrame {...frame} title={`Options flow — ${sym}`}
+      <SnapshotFrame {...frame} title={`${sym} options flow`}
         sourceLine={frame.sourceDetail ? null : 'Options flow as the Options Flow page reads it.'}>
         {prints.length > 0 && (
           <dl className={s.dl}>
-            <Row label="Window">{typeof p.window === 'string' && p.window ? p.window : <NA reason="The window was not recorded" />}</Row>
+            {typeof p.window === 'string' && p.window && <Row label="Window">{p.window}</Row>}
             <Row label="Bullish premium">{numCell(p.bullPremium, fmtPremium, NO_NET)}</Row>
             <Row label="Bearish premium">{numCell(p.bearPremium, fmtPremium, NO_NET)}</Row>
           </dl>
@@ -64,7 +65,7 @@ export default function TickerFlowEmbed({ attrs, height = 300, editable = false,
               <tbody>
                 {prints.map((c, i) => (
                   <tr key={`${c?.cp}-${c?.strike}-${c?.exp}-${i}`}>
-                    <td>{`${c?.strike ?? '?'} ${own(SIDE, c?.cp) || 'Option'}, ${c?.exp || 'no expiry'}`}</td>
+                    <td>{`${c?.strike ?? '?'} ${own(SIDE, c?.cp) || 'Option'}, ${isoDayText(c?.exp) || c?.exp || 'no expiry'}`}</td>
                     <td>{numCell(c?.premium, fmtPremium, 'No premium on record for this contract')}</td>
                     <td>{numCell(c?.volume, (v) => v.toLocaleString('en-US'), 'No volume on record for this contract')}</td>
                     <td>{own(DIRECTION, c?.direction) || <NA reason="No direction on record for this contract" />}</td>

@@ -9,6 +9,7 @@ import { FIRST_RUN_MARKS, FIRST_RUN_STATE, firstRunIsDue, setFirstRunShowing, us
 import FirstRunGate, { FirstRunInlineSlot } from './FirstRunGate'
 import { FIRST_RUN_COPY, FIRST_RUN_PACKS, NOTE_STARTED, PLAN_WRITTEN, ROW_STAGGER_MS } from './FirstRunSheet'
 import { DAILY_FOLDER_NOTICE } from '../../lib/dailyNote'
+import { choicesOf, choose, chosen } from '../../tabs/__tests__/menuDoors'
 
 const P = vi.hoisted(() => ({ prefs: {}, writes: [] }))
 vi.mock('../../../../hooks/usePreferences', async (importOriginal) => ({
@@ -124,28 +125,34 @@ describe('when it shows', () => {
   })
 })
 
-describe('step 1 says M2, word for word', () => {
+describe('step 1 asks two things and promises one', () => {
   it('the two questions, the five answers, the promise and the two buttons', async () => {
     mount()
     const d = await screen.findByRole('dialog', { name: FIRST_RUN_COPY.title })
-    expect(d).toHaveTextContent('Step 1 of 2')
-    expect(d).toHaveTextContent('about 60 seconds')
-    expect(within(d).getByRole('group', { name: 'How do you trade?' })).toBeInTheDocument()
+    const trade = within(d).getByRole('group', { name: 'How do you trade?' })
+    expect(chosen('How you trade', within(trade))).toBe('Choose one')
     expect(FIRST_RUN_PACKS.map((p) => p.label)).toEqual(['Swing', 'Day', 'Options', 'Earnings', 'Prop / funded'])
-    for (const p of FIRST_RUN_PACKS) expect(within(d).getByRole('button', { name: p.label })).toHaveAttribute('aria-pressed', 'false')
-    expect(d).toHaveTextContent("Three tickers you're watching right now")
-    expect(d).toHaveTextContent('We use these to fill your daily plan, earnings, and setups. You can change them anytime. Your notes are always yours to export.')
+    expect(choicesOf('How you trade', within(trade))).toEqual(['Choose one', ...FIRST_RUN_PACKS.map((p) => p.label)])
+    expect(trade).toHaveTextContent('Adds templates that fit. You can change or remove them.')
+    const names = within(d).getByRole('group', { name: "Three tickers you're watching right now" })
+    expect(names).toHaveTextContent('They fill your Daily brief: plan, earnings and setups.')
+    expect(d).toHaveTextContent('Your notes are always yours to export.')
+    // Two ways out, one of them the main one; the window's own × is the third thing that can be pressed at its edge.
     expect(within(d).getByRole('button', { name: 'Skip for now' })).toBeInTheDocument()
-    expect(within(d).getByRole('button', { name: 'Build my Notebook →' })).toBeInTheDocument()
+    expect(within(d).getByRole('button', { name: 'Build my Notebook' })).toBeInTheDocument()
+    expect(d).not.toHaveTextContent(/Step \d|60 seconds/)
   })
 
   it('a chosen pack previews what it adds, from the Template library', async () => {
     mount()
     const d = await screen.findByRole('dialog', { name: FIRST_RUN_COPY.title })
-    fireEvent.click(within(d).getByRole('button', { name: 'Swing' }))
-    expect(await within(d).findByText('Adds Swing templates: Daily prep · Trade plan · Weekly review. You can undo it.')).toBeInTheDocument()
+    choose('How you trade', 'Swing', within(d))
+    expect(await within(d).findByText('Adds Daily prep, Trade plan, Weekly review. You can undo it.')).toBeInTheDocument()
     expect(S.calls.some((c) => c.url === '/api/j2/template-gallery?type=style&trading_style=swing')).toBe(true)
     expect(S.calls.some((c) => c.method === 'POST')).toBe(false)              // choosing writes nothing
+    choose('How you trade', 'No templates', within(d))                        // and the answer can be taken back
+    expect(chosen('How you trade', within(d))).toBe('Choose one')
+    expect(d).not.toHaveTextContent('You can undo it.')
   })
 
   it('tickers come from /api/ticker-search, at most three', async () => {
@@ -154,7 +161,14 @@ describe('step 1 says M2, word for word', () => {
     const input = within(d).getByRole('combobox', { name: 'Add a ticker' })
     fireEvent.change(input, { target: { value: 'cr' } })
     const opt = await within(d).findByRole('option', { name: /CRWD/ })
+    // The tickers that match stand on the line under the field, in place of what the field is for: nothing lies over
+    // the window's own buttons, and nothing is cut off at its edge.
+    const matching = within(d).getByRole('listbox', { name: 'Matching tickers' })
+    expect(within(matching).getAllByRole('option').map((o) => o.textContent)).toEqual(['CRWD CrowdStrike', 'CRM Salesforce'])
+    expect(within(d).getByText(FIRST_RUN_COPY.namesHint)).not.toBeVisible()
     fireEvent.mouseDown(opt)
+    expect(within(d).queryByRole('listbox', { name: 'Matching tickers' })).toBeNull()
+    expect(within(d).getByText(FIRST_RUN_COPY.namesHint)).toBeVisible()
     expect(within(d).getByRole('list', { name: 'Your tickers' })).toHaveTextContent('CRWD')
     for (const t of ['NVDA', 'AMD']) {
       fireEvent.change(within(d).getByRole('combobox'), { target: { value: t } })
@@ -166,12 +180,12 @@ describe('step 1 says M2, word for word', () => {
 })
 
 async function fillAndBuild(d, { press = 1 } = {}) {
-  fireEvent.click(within(d).getByRole('button', { name: 'Swing' }))
+  choose('How you trade', 'Swing', within(d))
   for (const t of ['NVDA', 'AMD']) {
     fireEvent.change(within(d).getByRole('combobox'), { target: { value: t } })
     fireEvent.keyDown(within(d).getByRole('combobox'), { key: 'Enter' })
   }
-  const build = within(d).getByRole('button', { name: 'Build my Notebook →' })
+  const build = within(d).getByRole('button', { name: 'Build my Notebook' })
   // Both presses inside ONE act: React has not re-rendered in between, so the button is not disabled yet -- only the
   // press latch can stop the second one (the double click a slow device delivers).
   act(() => { for (let i = 0; i < press; i += 1) build.click() })
@@ -182,7 +196,7 @@ describe('Build my Notebook', () => {
     mount()
     const d = await screen.findByRole('dialog', { name: FIRST_RUN_COPY.title })
     await fillAndBuild(d, { press: 2 })
-    await within(d).findByText(/Watchlist "My names" created with NVDA, AMD/)
+    await within(d).findByText('Watchlist “My names” made with NVDA, AMD')
     const posts = S.calls.filter((c) => c.method === 'POST' && c.url !== '/api/j2/telemetry').map((c) => c.url)
     expect(posts).toEqual([
       '/api/watchlists', '/api/watchlists/wl1/items/bulk',
@@ -203,12 +217,12 @@ describe('Build my Notebook', () => {
     mount()
     const d = await screen.findByRole('dialog', { name: FIRST_RUN_COPY.title })
     await fillAndBuild(d)
-    await within(d).findByText(/Watchlist "My names" now has NVDA, AMD/)
+    await within(d).findByText('Watchlist “My names” now has NVDA, AMD')
     expect(S.calls.some((c) => c.method === 'POST' && c.url === '/api/watchlists')).toBe(false)
     expect(S.lists[0].items.map((i) => i.sym)).toEqual(['TSLA', 'NVDA', 'AMD'])
   })
 
-  it('step 2 is M2\'s build list, row by row within 1.5 s, ending on the "Try it" row', async () => {
+  it('step 2 says what was made, row by row within 1.5 s, ending on the next thing to do', async () => {
     expect(ROW_STAGGER_MS * 3 + 300).toBeLessThanOrEqual(1500)
     mount()
     const d = await screen.findByRole('dialog', { name: FIRST_RUN_COPY.title })
@@ -216,12 +230,27 @@ describe('Build my Notebook', () => {
     const list = await within(d).findByRole('list', { name: 'What was built' })
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(4), { timeout: 2000 })
     const rows = within(list).getAllByRole('listitem').map((li) => li.textContent)
-    expect(rows[0]).toBe('Watchlist "My names" created with NVDA, AMD')
-    expect(rows[1]).toBe('Swing templates added: Daily prep · Trade plan · Weekly review (preview · undo)')
-    expect(rows[2]).toContain("Today's plan written")   // the server said plan lines went in (`planSeeded`)
-    expect(within(list).getByRole('link', { name: 'Try it: draw entry, stop and target on NVDA, and watch the setups board track it →' }))
+    expect(rows[0]).toBe('Watchlist “My names” made with NVDA, AMD')
+    expect(rows[1]).toBe('Swing templates added: Daily prep, Trade plan, Weekly reviewSee themUndo')
+    expect(rows[2]).toContain(PLAN_WRITTEN)              // the server said plan lines went in (`planSeeded`)
+    expect(within(list).getByRole('link', { name: /^Next: draw a plan for NVDA/ }))
       .toHaveAttribute('href', '/journal/notebook/research/NVDA')
-    expect(d).toHaveTextContent('Step 2 of 2')
+    expect(within(list).getByRole('link', { name: 'See the templates' })).toHaveAttribute('href', '/journal/notebook?styles=1')
+    // The window says so too: its one title is what happened.
+    expect(screen.getByRole('dialog', { name: 'Your Notebook is ready' })).toBe(d)
+  })
+
+  it('a part that failed says so in its own row, and the others still say what they made', async () => {
+    window.matchMedia = vi.fn((q) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }))
+    S.dailyOk = false
+    mount()
+    const d = await screen.findByRole('dialog', { name: FIRST_RUN_COPY.title })
+    await fillAndBuild(d)
+    const list = await within(d).findByRole('list', { name: 'What was built' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows.map((r) => r.hasAttribute('data-failed'))).toEqual([false, false, true, false])
+    expect(rows[2]).toHaveTextContent("Today's note could not be made. Open Today's note from the list of notes to try again.")
+    expect(within(rows[2]).queryByRole('button')).toBeNull()
   })
 
   // Final fix M4: an empty seed made a note with no plan lines; the row says the note was started, never that a plan
@@ -252,8 +281,10 @@ describe('Build my Notebook', () => {
     mount()
     const d = await screen.findByRole('dialog', { name: FIRST_RUN_COPY.title })
     await fillAndBuild(d)
-    fireEvent.click(await within(d).findByRole('button', { name: 'undo' }))
+    fireEvent.click(await within(d).findByRole('button', { name: 'Undo: take the templates out again' }))
     await within(d).findByText('Templates removed. They are in Recently deleted if you want them back.')
+    expect(d).toHaveTextContent('Swing templates taken out again')
+    expect(within(d).queryByRole('button', { name: /^Undo/ })).toBeNull()
     expect(S.calls.filter((c) => c.method === 'DELETE').map((c) => c.url)).toEqual([
       '/api/j2/journal-styles/s1', '/api/j2/journal-styles/s2', '/api/j2/journal-styles/s3'])
     expect(P.prefs.notebook_starter_pack).toMatchObject({ state: 'dismissed' })
@@ -269,14 +300,15 @@ describe('Build my Notebook', () => {
     expect(onOpenNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }))
   })
 
-  // Audit 2026-11-05, S15: once the Notebook has a Today home, Done closes onto it; "Open it" still opens the plan.
-  it('with a Today home, Done closes onto Today', async () => {
+  // Audit 2026-11-05, S15: once the Notebook has a Today home, the last button goes there and says so; "Open it" still
+  // opens the note.
+  it('with a Daily brief, the last button is named for it and closes onto it', async () => {
     window.matchMedia = vi.fn((q) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }))
     const onOpenToday = vi.fn()
     const { onOpenNote } = mount({ onOpenToday })
     const d = await screen.findByRole('dialog', { name: FIRST_RUN_COPY.title })
     await fillAndBuild(d)
-    fireEvent.click(await within(d).findByRole('button', { name: 'Done' }))
+    fireEvent.click(await within(d).findByRole('button', { name: 'Go to the Daily brief' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(onOpenToday).toHaveBeenCalledTimes(1)
     expect(onOpenNote).not.toHaveBeenCalled()
@@ -288,7 +320,7 @@ describe('Build my Notebook', () => {
     const { onOpenNote } = mount({ onOpenToday })
     const d = await screen.findByRole('dialog', { name: FIRST_RUN_COPY.title })
     await fillAndBuild(d)
-    fireEvent.click(await within(d).findByRole('button', { name: 'Open it' }))
+    fireEvent.click(await within(d).findByRole('button', { name: "Open today's note" }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(onOpenNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }))
     expect(onOpenToday).not.toHaveBeenCalled()
@@ -308,7 +340,7 @@ describe('Skip', () => {
     render(<MemoryRouter><FirstRunInlineSlot onOpenNote={vi.fn()} /></MemoryRouter>)
     const inline = await screen.findByRole('region', { name: FIRST_RUN_COPY.title })
     expect(within(inline).getByRole('group', { name: 'How do you trade?' })).toBeInTheDocument()
-    expect(within(inline).getByRole('button', { name: 'Build my Notebook →' })).toBeInTheDocument()
+    expect(within(inline).getByRole('button', { name: 'Build my Notebook' })).toBeInTheDocument()
   })
 
   it('CONTROL: no inline ask before a skip, or after a build', () => {
@@ -361,21 +393,21 @@ describe('Tier 3a fix round 1', () => {
     mount()
     const d = await screen.findByRole('dialog', { name: FIRST_RUN_COPY.title })
     await fillAndBuild(d)
-    const undo = await within(d).findByRole('button', { name: 'undo' })
+    const undo = await within(d).findByRole('button', { name: 'Undo: take the templates out again' })
     act(() => { undo.click(); undo.click() })
     await within(d).findByText('Templates removed. They are in Recently deleted if you want them back.')
     expect(S.calls.filter((c) => c.method === 'DELETE')).toHaveLength(3)
   })
 
-  it('minor 12: the tickers question names its group, and step 2 takes focus on its heading with a live list', async () => {
+  it('minor 12: the tickers question names its group, and step 2 takes focus on its list, which is read as it grows', async () => {
     window.matchMedia = vi.fn((q) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }))
     mount()
     const d = await screen.findByRole('dialog', { name: FIRST_RUN_COPY.title })
     expect(within(d).getByRole('group', { name: "Three tickers you're watching right now" })).toBeInTheDocument()
     await fillAndBuild(d)
-    const head = await within(d).findByRole('heading', { name: 'Step 2 of 2' })
-    await waitFor(() => expect(document.activeElement).toBe(head))
-    expect(within(d).getByRole('list', { name: 'What was built' })).toHaveAttribute('aria-live', 'polite')
+    const list = await within(d).findByRole('list', { name: 'What was built' })
+    await waitFor(() => expect(document.activeElement).toBe(list))
+    expect(list).toHaveAttribute('aria-live', 'polite')
   })
 
   it('minor 6: when a race made a second "My names", names go to the OLDEST', async () => {

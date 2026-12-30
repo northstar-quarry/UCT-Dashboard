@@ -5,16 +5,16 @@
 // which would change what the Today and editor recipes render.
 //
 // Recipes, each proving its state is on screen BEFORE axe runs:
-//   * trade-page-layout        -- a saved layout with The story first and the Chart hidden, the Customize button
-//                                 in the top bar; the outcome grid, story, executions and the Compass section
-//                                 are the page's own markup;
-//   * trade-page-layout-empty  -- every panel hidden: the identity header, the top bar and Customize are all that
-//                                 is left, and the page still has its landmarks.
+//   * trade-page-layout        -- a saved layout with Notes and tags first and the Chart hidden; the result, the notes,
+//                                 the executions (opened) and the Compass section are the page's own markup;
+//   * trade-page-layout-empty  -- every panel hidden: the head and its buttons are all that is left, and the page
+//                                 still has its landmarks;
+//   * trade-page-menu          -- the head's "…" menu open.
 //
 // The sections that own a graph of their own (linked notes, market at entry, plan grade, the chart pane, before
 // and after, the review card) are stubs here, as in TradeDetailPage.layout.test.jsx; their own a11y is theirs.
 import { vi, expect, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { axeSurface } from './surface'
 
@@ -73,6 +73,7 @@ const T1 = {
   notes: '', source: null, mistakeTags: [], emotionTags: [],
 }
 vi.mock('swr', () => ({
+  useSWRConfig: () => ({ mutate: vi.fn() }),
   default: (key) => ({
     data: key === '/api/j2/trades/t1' ? { trade: T1, brokerActivities: [] } : null,
     error: undefined,
@@ -108,7 +109,7 @@ beforeEach(() => {
     notebook_plan_grading_enabled: true,
     notebook_visual_playbook_enabled: true,
   })
-  global.fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }))
+  globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }))
 })
 afterEach(() => __resetNotebookFlags())
 
@@ -119,24 +120,32 @@ axeSurface('trade-page-layout', async () => {
   })
   const { container } = page()
   await screen.findByRole('region', { name: 'Before and after' })        // the lazy sections have arrived
-  await screen.findByRole('button', { name: /Customize/ })
-  // The story comes before the outcome grid, the chart is gone, and the page's own sections are there.
-  const story = screen.getByRole('heading', { name: 'The story' }).closest('section')
+  // The notes come before the result, the chart is gone, and the page's own sections are there.
+  const story = screen.getByRole('heading', { name: 'Notes and tags' }).closest('section')
   const outcome = container.querySelector('[data-testid="trade-outcome-grid"]')
   expect(story.compareDocumentPosition(outcome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(container.querySelector('[data-testid="p-chart"]')).toBeNull()
-  screen.getByText('Executions')
+  fireEvent.click(screen.getByRole('button', { name: 'Executions' }))
+  screen.getByRole('table')
   return { root: container }
 })
 
 axeSurface('trade-page-layout-empty', async () => {
   prefsRef.current = layoutWith((list) => { for (const e of list) e.shown = false })
   const { container } = page()
-  await screen.findByRole('button', { name: /Customize/ })
-  // Nothing after the header: no story, no outcome grid, no chart.
-  expect(screen.queryByRole('heading', { name: 'The story' })).toBeNull()
+  await screen.findByRole('button', { name: 'More for this trade' })
+  // Nothing after the head: no notes, no result, no chart.
+  expect(screen.queryByRole('heading', { name: 'Notes and tags' })).toBeNull()
   expect(container.querySelector('[data-testid="trade-outcome-grid"]')).toBeNull()
   expect(container.querySelector('[data-testid="p-chart"]')).toBeNull()
-  screen.getByRole('link', { name: /Trade Journal/ })
+  screen.getByRole('link', { name: /Trades/ })
   return { root: container }
+})
+
+axeSurface('trade-page-menu', async () => {
+  prefsRef.current = {}
+  page()
+  fireEvent.click(await screen.findByRole('button', { name: 'More for this trade' }))
+  screen.getByRole('menuitem', { name: 'Customize this page' })
+  return { root: document.body }
 })
