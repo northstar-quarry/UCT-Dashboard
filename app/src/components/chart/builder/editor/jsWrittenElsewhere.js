@@ -81,4 +81,4 @@ export function writtenElsewhereHint(error, source) {
   return near && near !== word ? `Did you mean ${near}?` : ''
 }
 
-export const PINE_TEXT_HINT = 'This is Pine Script, and this box runs JavaScript. Paste it in Chat instead: UCT reads Pine as it is.'
+export const PINE_TEXT_HINT = 'This is Pine Script, and this box runs JavaScript. Start a new indicator and paste it into Chat there: UCT reads Pine as it is.'
