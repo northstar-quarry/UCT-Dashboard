@@ -304,6 +304,79 @@ def test_both_live_servers_start_it_and_look_through_everything_only_at_night(mo
     assert sorted(did[:2]) == ["gc", "gil"] and did[2:] == ["serves"]
 
 
+@pytest.mark.parametrize("role", ["leader", "solo", "follower"])
+def test_every_process_of_the_chart_server_starts_it_before_its_own_work(monkeypatch, role):
+    """(2026-12-30) bars-api's leader takes every push and every request a follower hands over: a full pass of Python's own
+    stopped it for more than a second. Read by entering the service's own lifespan, with what it starts replaced."""
+    import asyncio
+    pytest.importorskip("uvicorn")
+    from api import bars_api_main as m
+    from api.services import bars_api_roles, bars_boot_warm, bars_cpu_pin, trade_conditions
+    did = []
+    monkeypatch.setattr(w, "_grow_mb", 0.0)
+    monkeypatch.setattr(w, "start", lambda deep_ok=None: did.append("gc" if deep_ok is w.session_over else "a deep pass by day") or True)
+    monkeypatch.setattr(m, "_tune_interpreter", lambda: None)
+    monkeypatch.setattr(trade_conditions, "start_background_load", lambda: None)
+    monkeypatch.setattr(bars_cpu_pin, "claim_serving", lambda d=None: bars_cpu_pin.STATE)
+    monkeypatch.setattr(bars_api_roles, "elect", lambda: role)
+    monkeypatch.setattr(bars_api_roles, "start_follower_services", lambda promote: did.append("work"))
+    monkeypatch.setattr(bars_api_roles, "start_leader_services", lambda: did.append("the leader's port"))
+    monkeypatch.setattr(bars_boot_warm, "start", lambda *a, **k: None)
+    monkeypatch.setattr(m, "_start_background_work", lambda: did.append("work"))
+
+    async def enter():
+        async with m._lifespan(None):
+            pass
+    asyncio.run(enter())
+    assert did == (["gc", "work"] if role == "follower" else ["gc", "work", "the leader's port"])
+    assert w._grow_mb == (1000 if role == "follower" else 3000)     # thirteen followers share the container with it
+
+
+def test_a_follower_that_takes_over_may_hold_what_a_leader_holds(monkeypatch):
+    from api import bars_api_main as m
+    from api.services import bars_cpu_pin
+    monkeypatch.setattr(w, "_started", True)
+    monkeypatch.setattr(w, "_deep_ok", w.session_over)
+    monkeypatch.setattr(w, "_grow_mb", 1000.0)
+    monkeypatch.setattr(bars_cpu_pin, "settle_role", lambda role: None)
+    monkeypatch.setattr(bars_cpu_pin, "to_background", lambda: None)
+    monkeypatch.setattr(m, "_start_background_work", lambda: None)
+    m._promoted_background_work()
+    assert w._grow_mb == 3000 and w._deep_ok is w.session_over
+
+
+def test_how_much_a_process_may_grow_before_a_look_is_its_services_to_say(monkeypatch):
+    monkeypatch.delenv("GC_DEEP_RSS_MB", raising=False)
+    monkeypatch.setattr(w, "_grow_mb", w._grow_mb)
+    monkeypatch.setattr(w, "_looked", (0, 500.0))
+    monkeypatch.setattr(w, "_rss_mb", lambda: 1600.0)
+    assert w._memory_grew() is False                               # 1.1 GB more: as on web and the live-price servers
+    w.let_grow(1000)
+    assert w._memory_grew() is True
+    monkeypatch.setenv("GC_DEEP_RSS_MB", "2000")                   # the setting is the last word
+    assert w._memory_grew() is False
+
+
+def test_the_chart_server_shows_its_numbers_and_serves_without_it(monkeypatch):
+    from api import bars_api_main as m
+    health = next(r.endpoint for r in m._build_app().routes if getattr(r, "path", None) == "/api/health")
+    assert set(health()["gc"]) >= {"passes", "max_ms", "freezes", "relief"}
+
+    def broken(deep_ok=None):
+        raise RuntimeError("no")
+    monkeypatch.setattr(w, "_grow_mb", w._grow_mb)
+    monkeypatch.setattr(w, "start", broken)
+    m._watch_collections("leader")                                         # said in the log; the server goes on
+
+
+def test_its_thread_leaves_the_serving_cpu(monkeypatch):
+    from api.services import bars_cpu_pin
+    wrapped = []
+    monkeypatch.setattr(bars_cpu_pin, "bg", lambda fn: wrapped.append(fn) or fn)
+    _start(monkeypatch)
+    assert wrapped == [w._loop]
+
+
 def test_waiting_in_line_is_not_holding(monkeypatch):
     """A pass that spent 9.5 s by the clock and 90 ms of its own CPU held nobody up for 9.5 s: not a line, not a number."""
     w._slow.clear()
