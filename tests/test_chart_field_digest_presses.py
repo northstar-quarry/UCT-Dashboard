@@ -2,8 +2,9 @@
 (api/services/chart_field_digest.py, "THE PRESSES BY DEVICE"). The digest itself: tests/test_chart_field_digest.py.
 
   P1  a day and the span up to it, by cores and by memory, for both measures, and by cores and press: every line, word
-      for word; the automated browser is in none of them and on its own line; a key typed into a text field is not in
-      `input`; a scroll is no press
+      for word; the automated browser is in none of them and on its own line, phones and tablets likewise (a
+      narrow window of the desktop app is a computer's); a key typed into a text field is not in `input`; a scroll is
+      no press
   P2  a press of exactly 60 ms is within 60 ms, one of 61 is not
   P3  the median is the bucket of the middle press, of an even number the lower one
   P4  the span is 14 calendar days: the 14th back counts, the 15th does not, today does not
@@ -57,7 +58,7 @@ def store(tmp_path, monkeypatch):
 _ips = iter(range(1, 60_000))
 
 
-def member(day, cores, mem, *cells, rig=False):
+def member(day, cores, mem, *cells, rig=False, client="browser", vw="<=1920"):
     """One page's report on `day`: cells = (measure, press, {bucket: presses})."""
     out = []
     for measure, press, by in cells:
@@ -66,8 +67,8 @@ def member(day, cores, mem, *cells, rig=False):
         longest = pb.RUM_BUCKET_EDGES_MS[top] if top < len(pb.RUM_BUCKET_EDGES_MS) else 700
         out.append([measure, TYPE[press], 1, 1, 0, 1, 1, *counts, longest])
     n = next(_ips)
-    report = {"page": "/charts", "client": "browser", "kind": "interactions", "interactions": {
-        "v": pb.RUM_VERSION, "env": [MEM[mem], CORES[cores], 1, 4, pb._RIG_BIT if rig else 0], "build": "AbC12_-9",
+    report = {"page": "/charts", "client": client, "kind": "interactions", "interactions": {
+        "v": pb.RUM_VERSION, "env": [MEM[mem], CORES[cores], 1, pb.RUM_VW.index(vw), pb._RIG_BIT if rig else 0], "build": "AbC12_-9",
         "cells": out, "counters": [0] * len(pb.RUM_COUNTERS), "loaf": None}}
     assert pb.record(report, ip=f"198.51.{n // 250}.{n % 250 + 1}", country_header="US", now=at(day))["stored"] == 1
 
@@ -78,7 +79,7 @@ def said(capsys, holding=""):
 
 def presses(capsys):
     """The lines of this part alone."""
-    return [s for s in said(capsys) if " by cores" in s or " by memory in GB" in s or "automated browsers" in s
+    return [s for s in said(capsys) if " by cores" in s or " by memory in GB" in s or "left out above" in s
             or "press lines" in s]
 
 
@@ -88,10 +89,13 @@ def _seed():
            (INPUT, "flip-key", {2: 9}), (INPUT, "typed", {10: 500}), (INPUT, "scroll", {10: 40}))
     member("2026-12-11", ">16", ">=8", (CONTENT, "flip-click", {0: 200}), (INPUT, "flip-click", {0: 150, 1: 50}))
     member("2026-12-07", "<=4", "4", (CONTENT, "tf", {5: 2}), (INPUT, "tf", {4: 2}))
-    member("2026-12-07", "unknown", "unknown", (CONTENT, "flip-key", {10: 1}))
+    member("2026-12-07", "unknown", "unknown", (CONTENT, "flip-key", {10: 1}), client="desktop", vw="<=640")
+    # a phone's browser and a tablet with the app, each with a small laptop's cores and memory
+    member("2026-12-11", "<=4", "4", (CONTENT, "flip-click", {9: 5}), vw="<=1024")
+    member("2026-12-11", "<=4", "unknown", (INPUT, "flip-click", {1: 4}), client="ios", vw="<=1440")
     # the rig, on both days: slow, and in none of the numbers
     member("2026-12-11", "<=4", "4", (CONTENT, "flip-key", {10: 70}), (INPUT, "flip-key", {10: 60}), rig=True)
-    member("2026-12-07", "<=4", "4", (CONTENT, "tf", {10: 7}), (INPUT, "typed", {10: 3}), rig=True)
+    member("2026-12-07", "<=4", "4", (CONTENT, "tf", {10: 7}), (INPUT, "typed", {10: 3}), rig=True, vw="<=640")
 
 
 C, I = "within 60 ms from press to chart drawn (content)", "within 60 ms from press to next paint (input, without typed)"
@@ -103,6 +107,8 @@ LINES = [
     f"2026-12-11 by cores, {I}: <=2 none | <=4 {LAPTOP_IN} | <=8 none | <=16 none | >16 {TOWER_IN} | unknown none",
     f"2026-12-11 by memory in GB, {C}: <=1 none | 2 none | 4 {LAPTOP} | >=8 {TOWER} | unknown none",
     f"2026-12-11 by memory in GB, {I}: <=1 none | 2 none | 4 {LAPTOP_IN} | >=8 {TOWER_IN} | unknown none",
+    "2026-12-11 phones, tablets and browser windows up to 1024 px, left out above, within 60 ms:"
+    " content 0.0% of 5 (5 over, median 250-500 ms) | input 100.0% of 4 (0 over, median 16-25 ms)",
     "2026-12-11 automated browsers, left out above: 70 presses (content), 60 (input)",
     f"{SPAN} by cores, {C}: <=2 none | <=4 66.7% of 12 on 2 days (4 over, median 33-40 ms) | <=8 none | <=16 none"
     " | >16 100.0% of 200 on 1 day (0 over, median to 16 ms) | unknown 0.0% of 1 on 1 day (1 over, median over 500 ms)",
@@ -115,8 +121,10 @@ LINES = [
     f"{SPAN} by cores and press, {C}: <=2 none | <=4 flip-key 66.7% of 9 (3 over, median 33-40 ms), typed 0.0% of 1"
     " (1 over, median 150-250 ms), tf 100.0% of 2 (0 over, median 50-60 ms) | <=8 none | <=16 none"
     " | >16 flip-click 100.0% of 200 (0 over, median to 16 ms) | unknown flip-key 0.0% of 1 (1 over, median over 500 ms)",
+    f"{SPAN} phones, tablets and browser windows up to 1024 px, left out above, within 60 ms:"
+    " content 0.0% of 5 on 1 day (5 over, median 250-500 ms) | input 100.0% of 4 on 1 day (0 over, median 16-25 ms)",
     f"{SPAN} automated browsers, left out above: 77 presses (content), 60 (input);"
-    " the table holds 14 of at most 200000 rows",
+    " the table holds 16 of at most 200000 rows",
 ]
 
 
@@ -203,7 +211,7 @@ def test_P7_the_read_changes_nothing_and_uses_the_key(store, monkeypatch):
     _seed()
     dump = lambda: sqlite3.connect(store / "perf.db").execute("SELECT * FROM perf_interaction_days ORDER BY 1, 2, 3, 4, 5").fetchall()
     before = dump()
-    assert before and len(fd.press_rows("2026-12-07", "2026-12-11")[0]) == 13
+    assert before and len(fd.press_rows("2026-12-07", "2026-12-11")[0]) == 15
     assert dump() == before
     conn = pb._connect()
     plan = " ".join(r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + fd._PRESS_SQL, ("2026-12-07", "2026-12-11")))
@@ -218,8 +226,8 @@ def test_P7_the_read_changes_nothing_and_uses_the_key(store, monkeypatch):
 
 def test_P8_no_line_is_over_the_cap_and_no_class_is_lost():
     many = [999_999] * fd._NRB
-    rows = [("2026-12-11", m, t, c, g, rig, *many) for m in (CONTENT, INPUT) for t in fd._PRESS_TYPES
-            for c in CORES.values() for g in MEM.values() for rig in (0, 1)]
+    rows = [("2026-12-11", m, t, c, g, apart, *many) for m in (CONTENT, INPUT) for t in fd._PRESS_TYPES
+            for c in CORES.values() for g in MEM.values() for apart in (0, fd._RIG, fd._SMALL)]
     got = fd.press_lines(rows, len(rows), "2026-11-28", "2026-12-11")
     assert max(len(fd.PREFIX + s) for s in got) <= fd.MAX_LINE
     by_press = [s for s in got if s.startswith(f"{SPAN} by cores and press, ")]
@@ -233,7 +241,7 @@ def test_P9_the_lines_hold_only_fixed_names_and_numbers(store, capsys):
     _seed()
     names = {*pb.RUM_CORES, *pb.RUM_MEM, *pb.RUM_TYPES, *pb.RUM_MEASURES}
     words = set("by cores and press memory in GB within ms from to chart drawn next paint without none of on day days over median"
-                " automated browsers left out above presses recorded the table holds at most rows".split())
+                " automated browsers left out above presses recorded the table holds at most rows phones tablets browser windows up px".split())
     fd.step(now=FRI_NIGHT)
     text = presses(capsys) + fd.press_lines([], 0, "2026-11-28", "2026-12-11")
     for token in re.split(r"[\s|;,()%]+", " ".join(text)):

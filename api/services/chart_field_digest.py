@@ -68,7 +68,11 @@ span also by cores and kind of press.
     ANY text field is `typed` there, so `input` is said without that kind.
   * WITHIN 60 ms, 60 itself included: this table files a sample AT an edge in the bucket below it (the switches above
     file it in the one above).
-  * AUTOMATED BROWSERS (the cohort's `rig` bit) are in none of these numbers and have a line of their own.
+  * COMPUTERS ONLY. A phone says 4 to 8 cores and little or no memory, just as a small laptop does, so phones and tablets
+    have a line of their own: the ios and android apps, and any browser window up to 1024 px wide (a narrow window on a
+    computer goes with them, a tablet wider than that does not: the page says no more). A window of the desktop app is a
+    computer's whatever its width.
+  * AUTOMATED BROWSERS (the cohort's `rig` bit) are in none of these numbers either and have a line of their own.
   * PRESSES, NOT MEMBERS: no report carries a member or a device id, so one busy member can be a whole class; `on N days`
     says on how many days of the span a class was seen. The classes are what the browser says: some say nothing
     (`unknown`), some round or cap the number (memory is never said to be over 8 GB).
@@ -549,13 +553,17 @@ _PRESS_MEASURES = (
     (pb.RUM_MEASURES.index("input"), "press to next paint (input, without typed)",
      tuple(t for t in _PRESS_TYPES if pb.RUM_TYPES[t] != "typed")),
 )
-_PRESS_SQL = (f"SELECT day, measure, itype, cores, mem, (cohort & {pb._RIG_BIT}) != 0 AS rig,"
+#: left out of the classes, each with a line of its own (0: a member's computer)
+_RIG, _SMALL = 1, 2
+_SMALL_VW = ", ".join(str(pb.RUM_VW.index(w)) for w in ("<=640", "<=1024"))
+_PRESS_SQL = (f"SELECT day, measure, itype, cores, mem, CASE WHEN (cohort & {pb._RIG_BIT}) != 0 THEN {_RIG}"
+              f" WHEN client IN ('ios', 'android') OR (client != 'desktop' AND vw IN ({_SMALL_VW})) THEN {_SMALL} ELSE 0 END AS apart,"
               f" {', '.join(f'SUM(b{i})' for i in range(_NRB))} FROM perf_interaction_days WHERE day >= ? AND day <= ?"
-              f" AND itype IN ({', '.join(str(t) for t in _PRESS_TYPES)}) GROUP BY day, measure, itype, cores, mem, rig")
+              f" AND itype IN ({', '.join(str(t) for t in _PRESS_TYPES)}) GROUP BY day, measure, itype, cores, mem, apart")
 
 
 def press_rows(first: str, last: str) -> tuple:
-    """(the presses of ET days `first` to `last`, one row per (day, measure, type, cores, memory, automated) and its
+    """(the presses of ET days `first` to `last`, one row per (day, measure, type, cores, memory, apart) and its
     counts per bucket; how many rows the table holds). READ ONLY; raises when it takes longer than PRESS_READ_MAX_S."""
     conn = pb._connect()
     try:
@@ -623,7 +631,11 @@ def press_lines(rows: List[tuple], held: int, first: str, day: str) -> List[str]
                 said = ", ".join(f"{kind} {_press_part(rs, False)}" for kind, rs in kinds if any(any(r[6:]) for r in rs))
                 parts.append(f"{pb.RUM_CORES[k]} {said or 'none'}")
             out += _packed(f"{name} by cores and press, within {pb.GOAL_MS} ms from {words}: ", parts)
-        rig = [sum(sum(r[6:]) for r in got if r[1] == m and r[2] in types and r[5]) for m, _, types in _PRESS_MEASURES]
+        def left_out(which: int) -> List[List[tuple]]:
+            return [[r for r in got if r[1] == m and r[2] in types and r[5] == which] for m, _, types in _PRESS_MEASURES]
+        small, rig = left_out(_SMALL), [sum(sum(r[6:]) for r in rs) for rs in left_out(_RIG)]
+        out.append(f"{name} phones, tablets and browser windows up to 1024 px, left out above, within {pb.GOAL_MS} ms:"
+                   f" content {_press_part(small[0], span)} | input {_press_part(small[1], span)}")
         out.append(f"{name} automated browsers, left out above: {rig[0]} presses (content), {rig[1]} (input)"
                    # (at its ceiling the store drops new reports, and the counts above are then too small)
                    + (f"; the table holds {held} of at most {pb.MAX_INTERACTION_ROWS} rows" if span else ""))
