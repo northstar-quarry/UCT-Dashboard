@@ -647,17 +647,17 @@ def test_a_size_nobody_traded_is_not_stored_nor_kept(counted, market, monkeypatc
 
 
 def test_a_day_no_number_of_shares_is_known_for_goes_by_the_nearest(market, monkeypatch):
-    """OLDA is large today and filed its shares more than a year before; OLDB is small, and in the dataset until half a year
+    """OLDA is large today and filed its shares almost two years before; OLDB is small, and in the dataset until half a year
     before, like LATE, a receipt that was not listed yet; NEWC has a filing in force. A fund gets none."""
     from api.services.screener import asof_mcap
-    before = DAYS[-180]
+    before, once = DAYS[-180], 20230601
     night = {"OLDA": (3e10, "Stock"), "OLDB": (1e9, "Stock"), "NEWC": (3e10, "Stock"), "LATE": (1e9, "ADR"), "FUND": (1e9, "ETF")}
     h.publish(NIGHT, {t: {"price": 10.0, "market_cap": c, "security_type": k} for t, (c, k) in night.items()}, "nightly")
 
     def point(session, value):
         end = datetime.datetime.strptime(str(session), "%Y%m%d")
         return [end.replace(tzinfo=datetime.timezone.utc).timestamp(), value, end.date().isoformat(), "instant"]
-    filed = {"OLDA": {"shares_outstanding": [point(DAYS[5], 1e9)], "revenue_ttm": [point(DAYS[-40], 5e9)]},
+    filed = {"OLDA": {"shares_outstanding": [point(once, 1e9)], "revenue_ttm": [point(DAYS[-40], 5e9)]},
              "NEWC": {"shares_outstanding": [point(DAYS[-40], 5e8)]}, "OLDB": {"revenue_ttm": [point(DAYS[-40], 5e8)]}}
     monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {t: filed[t] for t in names if t in filed})
     close = {t: {b["t"]: b["c"] for b in market.series[t]} for t in ALL}
@@ -669,7 +669,7 @@ def test_a_day_no_number_of_shares_is_known_for_goes_by_the_nearest(market, monk
     ago = lambda s: datetime.datetime.strptime(str(s), "%Y%m%d").toordinal()
     for s in (S1, S2, S3):
         rows, part = B.rows_of(market.day(s)), lambda first: (ago(s) - ago(first)) / (ago(NIGHT) - ago(first))
-        a, b = 1e9 * 3.0 ** part(DAYS[5]), 8e7 * 1.25 ** part(before)
+        a, b = 1e9 * 3.0 ** part(once), 8e7 * 1.25 ** part(before)
         assert rows["OLDA"]["market_cap"] == pytest.approx(rows["OLDA"]["price"] * a, rel=1e-5)
         assert rows["OLDA"]["ps"] == pytest.approx(rows["OLDA"]["market_cap"] / 5e9, rel=1e-3)
         assert rows["OLDB"]["market_cap"] == (7e9 if s == S2 else pytest.approx(rows["OLDB"]["price"] * b, rel=1e-5))
@@ -727,6 +727,35 @@ def test_a_day_whose_size_is_known_goes_by_no_nearest_number():
     filed = datetime.datetime(2024, 5, 10, tzinfo=datetime.timezone.utc).timestamp()
     assert told()["market_cap"] == pytest.approx(3e10) and told(((20230103,), (9e9,)))["market_cap"] > 9e9
     assert told(((20240612,), (9e9,))) == {} == told(None, {"shares_outstanding": [[filed, 1e9, "2024-03-31", "instant"]]}) == told(is_etf=True)
+
+
+def test_between_two_reports_a_number_the_company_filed_stands():
+    """A small company that reports once a year: from 200 days after it on, by that number and not by today's; as many of the chart's
+    shares as it was, by the lists of splits. No other day asks for it: not one with a number in force, nor one the others tell of."""
+    day, facts = 20240614, {"size": 1e10 / 3, "count": 2e8, "counted": 20260614, "security_type": "Stock"}
+
+    def said(end, number, splits=None, filings=None, volume=1e6, today=9.0, later=(), **more):
+        points = [(end, number), *((e, n) for e, n, _c in later)]
+        metrics = {"shares_outstanding": [[datetime.datetime(2023, 12, 1 + i, tzinfo=datetime.timezone.utc).timestamp() + (i and 4e7), n, e, "instant"]
+                                          for i, (e, n) in enumerate(points)]}
+        after = [(int(e.replace("-", "")), c, 0.0) for e, _n, c in later]
+        chart = [{"t": t, "c": c, "v": v} for t, c, v in ((20231102, 40.0, 0.0), (day, 10.0, volume), *after, ({**facts, **more}["counted"], today, 0.0))]
+        got = B._others("X", [day], {day: 10.0}, lambda t: chart, None, metrics, {**facts, **more}, splits, filings).get(day)
+        return got and (round(got[0]), got[1], B._uncounted(day, 10.0, metrics, {**facts, **more}, got, False)["market_cap"])
+    assert said("2023-10-31", 3e6) == (3_000_000, math.inf, 3e7) and said("2023-12-31", 3e6) is None       # 227 days, 166
+    assert said("2023-10-31", 3e6, [("2025-01-02", 0.1)], [("2025-01-02", 0.1)])[0] == 3_000_000           # both lists have it
+    assert said("2023-10-31", 3e6, [("2025-01-02", 0.1)], [])[0] == 300_000                                # the filings' lacks it
+    assert said("2023-10-31", 3e6, [("2023-11-02", 0.1)], [])[0] == 300_000 and said("2023-10-31", 3e6, [("2023-10-02", 0.1)], [])[0] == 3_000_000
+    assert said("2023-10-31", 3e6, counted=20240701)[0] == 200_000_000                                      # today is two weeks away
+    assert said("2023-10-31", 5e8) is None                                                                  # more than there are today
+    assert said("2023-10-31", 3e6, volume=89e6) and said("2023-10-31", 3e6, volume=91e6) is None            # a day of the month's 30: all of it
+    # today is 170 days away, nearer than the filed one: by it, but where the share cost ten times as much as today
+    now = lambda counted, today=9.0, volume=30 * 2.1e5: said("2023-10-31", 3e6, volume=volume, counted=counted, today=today)[0]
+    assert now(20241201) == 200_000_000 == now(20241201, 1.01) and now(20241201, 1.0) == 3_000_000 == now(20250301)
+    assert now(20241201, volume=30 * 1.9e5) == 3_000_000                                                    # $2 billion, of which a thousandth has to be traded
+    # and by its own next one in the same way
+    later = lambda *point: said("2023-10-31", 3e6, volume=30 * 2.1e5, later=[point])[0]
+    assert later("2024-12-31", 9e7, 1.01) == 90_000_000 and later("2024-12-31", 9e7, 1.0) == 3_000_000 == later("2025-02-28", 9e7, 9.0)
 
 
 def test_what_the_other_numbers_say_of_a_day():
@@ -867,14 +896,17 @@ def test_a_market_value_from_before_a_later_split(market, monkeypatch):
 
 
 def test_a_slip_is_looked_for_by_both_lists_of_splits(market, monkeypatch):
-    seen = {}
+    """... and a number of shares between two reports is put on the chart's shares by both."""
+    seen, between, others = {}, {}, B._others
     monkeypatch.setattr(asof_traded, "cleaned", lambda metrics, *lists: seen.update({id(metrics): lists}) or metrics)
+    monkeypatch.setattr(B, "_others", lambda t, *a: between.update({t: a[-2:]}) or others(t, *a))
     held = {t: {"x": []} for t in OLD}
     monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {t: held[t] for t in names if t in held})
     monkeypatch.setattr(B, "_split_lists", lambda names: {t: [("2030-01-02", 2.0)] if t == "OLDA" else [] for t in names})
     market.filings_list.update(OLDA=[("2030-01-02", 2.0), ("2031-01-02", 3.0)])
     market.run()
     assert sorted(map(str, seen.values())) == sorted(map(str, [([("2030-01-02", 2.0)], [("2030-01-02", 2.0), ("2031-01-02", 3.0)]), ([], None)]))
+    assert between["OLDA"] == ([("2030-01-02", 2.0)], [("2030-01-02", 2.0), ("2031-01-02", 3.0)]) and between["OLDB"] == ([], None)
 
 
 def test_the_quarter_after_a_spin_off(market, monkeypatch):

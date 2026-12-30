@@ -51,7 +51,7 @@ SETTLED = "reporting_currency"
 READS = (SETTLED, "market_cap", "price", "security_type")
 
 #: What is known of a stock today, under names that are no columns: a past day is never answered with them.
-CURRENCY, SHARES, RECEIPT, LARGE, FUND = FACTS = ("_currency", "_shares", "_receipt", "_large", "_fund")
+CURRENCY, SHARES, RECEIPT, LARGE, FUND, PRICE = FACTS = ("_currency", "_shares", "_receipt", "_large", "_fund", "_price")
 
 PER_SHARE = frozenset({"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps"})
 SIZED = ("market_cap", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield")
@@ -85,6 +85,15 @@ FIRST_DAYS, ONE_COUNT, LISTED = 200, 1.25, 20251204
 #: one of them within FAR days, or the only one is within NEAR. A large one's are LEAST to MOST of today's: MPLX had a 27th of
 #: them in 2012, AutoZone 9.5 times as many; what is filed in thousands is a thousandth, and what is misfiled 100 times and more.
 EVERY, AGREE, FAR, NEAR, LEAST, MOST = 63, 2.0, 800, 100, 0.003, 15.0
+#: Where those don't tell, the last number a company filed stands for so many days, or until the next is nearer: one abroad reports
+#: once or twice a year, and a number is in force for 200 days. Until then today's stood in: AEHL's 19 million for 9,300. Of 50,000
+#: company days between two numbers more than twice apart, the nearer one is within 1.3 times the true one in 45 of 100, the one
+#: before in 25 and less than a third of it in 30.
+STANDS = 550
+#: ... but no later number is one of a day the share cost so many times what it does by then. Of 150,000 company days since December
+#: 2024 whose own number is known, today's is over twice that in 43 to 88 of 100 then, and near it in 9 to 40; where the price is
+#: within twice today's, in 3 and in 91. BDAI stood at $67 billion in July 2025, three reverse splits before that nobody told of.
+FALLEN = 10
 
 #: A filed number of shares so many times off what the numbers known before and after it say is a slip, where both are of within
 #: SIDES days and AGREE; by the square of what they differ by, if that is more. Of 43,000 company days since 2006 the dataset has
@@ -214,7 +223,7 @@ def facts(row: dict) -> dict:
     if row.get(SETTLED) not in (None, "USD"):
         out[CURRENCY] = row[SETTLED]
     if row.get("market_cap") and row.get("price"):
-        out[SHARES] = row["market_cap"] / row["price"]
+        out[SHARES], out[PRICE] = row["market_cap"] / row["price"], row["price"]
         if row.get("security_type") == "ETF":
             out[FUND] = 1
         elif row["market_cap"] >= LARGE_CAP:
@@ -311,6 +320,27 @@ def count_between(points: list, session: int, known: dict):
         return around[0][1]
     (a, m), (b, n) = around
     return m * (n / m) ** ((day - a) / (b - a))
+
+
+def standing(numbers: list, session: int, close: float, traded: float, known: dict):
+    """How many shares a company had on a `session` none of its numbers is in force on, its share at `close` and `traded` dollars of
+    it a day: by its `numbers`, the filed ones and last today's, [(day, number, the close then)], as today's shares. Between the
+    one before and the one after where they are of one size, else the nearer one (STANDS, FALLEN), or the other where that makes a
+    size nobody trades (CHANGED_HANDS: MFI's 49 million of a quarter later, $2 billion for $20 million); by a later one alone only
+    just before it (NEAR). ⛔ They count the shares at home: a receipt's only where the last filed is today's number (KT's are half
+    its receipts), and none far over that (MOB: 275 for each), which may as well miss a split."""
+    *filed, (_night, now, _close) = numbers
+    if not (filed and now) or RECEIPT in known and not _near(filed[-1][1], now, ONE_COUNT):
+        return None
+    day, i = _ordinal(session), bisect.bisect_right([d for d, _n, _c in numbers], session)
+    before, after = numbers[:i][-1:], [p for p in numbers[i:][:1] if close < FALLEN * (p[2] or math.inf)]
+    if before and after and _near(before[0][1], after[0][1], AGREE):
+        said = [count_between([(_ordinal(d), n) for d, n, _c in before + after], session, {LARGE: 1})]
+    else:
+        apart = [(day - _ordinal(d), n) for d, n, _c in before if day - _ordinal(d) <= STANDS]
+        apart += [(_ordinal(d) - day, n) for d, n, _c in after if _ordinal(d) - day <= (STANDS if apart else NEAR)]
+        said = [n for _days, n in sorted(apart) if close * n <= WITNESSED or traded >= CHANGED_HANDS * close * n]
+    return next((n for n in said if n < TWO_FOR_ONE * now and traded <= close * n), None)            # nor more of it a day than there is
 
 
 def told(points: list, session: int, known: dict, filed, close: float, traded: float, merged: bool):
@@ -498,8 +528,8 @@ def settle(need, session: int, sess, statics: dict, rows: dict, closes=None) -> 
     if "market_cap" in need:
         none = [t for t, row in rows.items() if row.get("market_cap") is None and stands_in(session, statics.get(t) or {})]
         for (t, _), close in (closes(none, [session]) if none else {}).items():
-            size = close * statics[t][SHARES]
-            if believable(size, sess.value("dollar_vol_30d", t), sess.value("price", t), close, statics[t]):
+            size, known = close * statics[t][SHARES], statics[t]
+            if close < FALLEN * known[PRICE] and believable(size, sess.value("dollar_vol_30d", t), sess.value("price", t), close, known):
                 rows[t]["market_cap"] = size
 
 

@@ -28,6 +28,7 @@ import bisect
 import datetime
 import json
 import logging
+import math
 import multiprocessing
 import os
 import pickle
@@ -425,7 +426,7 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
     for t, by_day in charted.items():
         here = [s for s in sessions if t in rows[s] or t in more.get(s, ())]
         got = asof_traded.paid_on(here, days, line, closes, t, by_day, bool((statics.get(t) or {}).get("is_etf")))
-        others = _others(t, here, by_day, read, mcaps.get(t), fund.get(t), statics.get(t) or {}, splits.get(t))
+        others = _others(t, here, by_day, read, mcaps.get(t), fund.get(t), statics.get(t) or {}, splits.get(t), filings.get(t))
         home = (statics.get(t) or {}).get("security_type") == "ADR"                  # its filings count the shares at home
         for s in here:
             f, lists = split_factor(splits.get(t), s), asof_traded.between(splits.get(t), filings.get(t), s)
@@ -501,7 +502,7 @@ def _misfiled(metrics, session: int, price, own, splits, filings, other=None) ->
     return tuple(asof_money.misfiled(said, price, own, shares, other and other[:2]))
 
 
-def _others(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: dict, splits=None) -> dict:
+def _others(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: dict, splits=None, filings=None) -> dict:
     """{session: (how many shares a company had by its other numbers, how far off that a filed one may be (`asof_money.told`), the
     dollars of it traded a day over the month before)}, for the days the market-cap dataset has nothing of it."""
     todo = [] if facts.get("is_etf") else [s for s in sessions if not asof_mcap.value_at(caps, s)]
@@ -510,11 +511,18 @@ def _others(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: di
     known, bars, out = _known(facts), read(t), {}
     filed = [(int(p[2].replace("-", "")), p[1]) for p in (metrics or {}).get("shares_outstanding") or ()]
     points, days = asof_money.share_counts(t, bars, caps, filed, known, facts.get("counted"), splits), [b["t"] for b in bars]
+    then, numbers = lambda day: bars[max(bisect.bisect_right(days, day), 1) - 1]["c"], []
     for s in todo:
         i = bisect.bisect_right(days, s)
         traded = sum((b["c"] or 0.0) * (b["v"] or 0.0) for b in bars[max(0, i - MONTH):i]) / MONTH
         merged = (split_factor(splits, s) or 1.0) * asof_money.MADE_ONE <= 1.0
-        told = asof_money.told(points, s, known, _in_force(metrics, s), by_day[s], traded, merged)
+        in_force = _in_force(metrics, s)
+        told = asof_money.told(points, s, known, in_force, by_day[s], traded, merged)
+        if not (told or in_force) and facts.get("counted"):
+            numbers = numbers or [*((d, n / asof_traded.between(splits, filings, d)[0], then(d)) for d, n in filed if n),      # on the chart's shares
+                                  (facts["counted"], facts.get("count"), then(facts["counted"]))]
+            n = asof_money.standing(numbers, s, by_day[s], traded, known)
+            told = n and (n, math.inf)
         if told:
             out[s] = (*told, traded)
     return out
