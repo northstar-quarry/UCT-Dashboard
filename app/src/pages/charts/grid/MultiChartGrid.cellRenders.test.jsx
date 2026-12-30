@@ -66,7 +66,7 @@ vi.mock('./groupsApi', () => ({ fetchPeers: async () => ({}), fetchGroups: async
 
 import useMultiChartState from './useMultiChartState'
 import MultiChartGrid from './MultiChartGrid'
-import { __setGridAxisKeepForTests } from '../../../components/chart/pressSwitch'
+import { __setGridAxisKeepForTests, __setGridTypedLayerForTests } from '../../../components/chart/pressSwitch'
 
 const A = ['A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7']
 let mc = null
@@ -86,8 +86,8 @@ const open = async ({ n = 8, ...more } = {}) => {
   H.shares = new Set()
 }
 
-beforeEach(() => { vi.useFakeTimers(); H.hold = new Set(); H.prices = {}; H.subs.clear(); __setGridAxisKeepForTests(true) })
-afterEach(() => { cleanup(); vi.useRealTimers(); __setGridAxisKeepForTests(null) })
+beforeEach(() => { vi.useFakeTimers(); H.hold = new Set(); H.prices = {}; H.subs.clear(); __setGridAxisKeepForTests(true); __setGridTypedLayerForTests(false) })
+afterEach(() => { cleanup(); vi.useRealTimers(); __setGridAxisKeepForTests(null); __setGridTypedLayerForTests(null) })
 
 describe('the charts of the grid that a change does not concern are not rendered for it', () => {
   it('R0 the stand-in reads every context the real chart reads', () => {

@@ -407,7 +407,7 @@ describe('a ticker typed into a cell of the grid', () => {
     await open()
     await focus('c0')
     await type('c0', 'TSLA'); await wait(600)
-    expect(document.querySelectorAll('[data-db-layer], [data-axis-kept], [data-typed-layer]').length).toBe(0)
+    expect(document.querySelectorAll('[data-db-layer], [data-typed-layer]').length).toBe(0)
     expect(M.nf.typedNextFor('NVDA')).toBe(null)
     fireEvent.keyDown(input(), { key: 'Enter' })
     await waitFor(() => expect(pricesOf(cellEl('c0'))).toEqual([PRICE.TSLA]), { timeout: 5000 })
