@@ -791,6 +791,7 @@ def test_the_start_says_the_name_and_the_value_of_both_switches(monkeypatch, cap
     import api.bars_api_main as bam
     from api.services import bars_boot_warm, bars_cpu_pin, trade_conditions
     monkeypatch.setattr(bam, "_tune_interpreter", lambda: None)
+    monkeypatch.setattr(bam, "_watch_collections", lambda role: None, raising=False)      # (#6915: the test process keeps its own collections)
     monkeypatch.setattr(trade_conditions, "start_background_load", lambda: None)
     monkeypatch.setattr(bars_cpu_pin, "claim_serving", lambda *a, **k: None)
     monkeypatch.setattr(bars_cpu_pin, "settle_role", lambda role: None)

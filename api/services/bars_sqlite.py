@@ -255,6 +255,23 @@ def follow_store_identity() -> bool:
 _proc_store_ident = None
 
 
+class _ClosesWithThread:
+    """Beside a thread's connection in the thread's own storage: closes it when the thread ends (the request pool drops a
+    thread that idled for 10 s). A connection and its statement cache hold each other, so without this only the collector
+    closes it, and it does not find what `gc_watch` set aside. Never in a forked child: SQLite forbids it there."""
+    __slots__ = ("c", "pid")
+
+    def __init__(self, c: sqlite3.Connection):
+        self.c, self.pid = c, os.getpid()
+
+    def __del__(self):
+        try:
+            if self.pid == os.getpid():
+                self.c.close()
+        except Exception:                          # noqa: BLE001 - nothing may fail at a thread's end
+            pass
+
+
 def _conn() -> sqlite3.Connection:
     # Snapshot the global ONCE per call so a concurrent bump (single-writer:
     # only the puller calls bump_db_epoch) can't make us stamp an already-
@@ -345,6 +362,7 @@ def _conn() -> sqlite3.Connection:
                 # write no guard named, so none can reach the file.
                 c.execute("PRAGMA query_only=1")
         _local.conn = c
+        _local.closer = _ClosesWithThread(c)
         _local.ident = _file_identity() if _multiprocess_tier() else None
         _local.ident_checked = time.monotonic()
     return _local.conn

@@ -589,15 +589,30 @@ def _flock(fd: int, mode: str, block: bool) -> bool:
         return False
 
 
+class _ThreadFd:
+    """An open file that closes with the thread that opened it: a thread's `_tls` goes when the thread ends, a bare
+    number in it stays open for the life of the process (the request pool drops a thread that idled for 10 s)."""
+    __slots__ = ("n",)
+
+    def __init__(self, path: str):
+        self.n = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+
+    def __del__(self):
+        try:
+            os.close(self.n)
+        except (AttributeError, OSError):         # never opened
+            pass
+
+
 def _thread_lock_fd() -> int:
     """This thread's own descriptor on the barrier file (flock belongs to an open file: threads must not share
     one, or one thread's unlock would drop another's hold)."""
     fd = getattr(_tls, "fd", None)
     if fd is None or getattr(_tls, "fd_dir", None) != data_dir():
         os.makedirs(data_dir(), exist_ok=True)
-        fd = os.open(_swap_lock_path(), os.O_RDWR | os.O_CREAT, 0o600)
+        fd = _ThreadFd(_swap_lock_path())
         _tls.fd, _tls.fd_dir = fd, data_dir()
-    return fd
+    return fd.n
 
 
 class follower_read_scope:
@@ -1407,8 +1422,12 @@ def _own_note(looks: list, **counts) -> None:
         for k, n in counts.items():
             _own_tally[k] = _own_tally.get(k, 0) + n
         if _own_thread is None or not _own_thread.is_alive():
-            _own_thread = threading.Thread(target=_cpu_pin.bg(_own_tail_loop), daemon=True, name="bars-api-own-tail")
-            _own_thread.start()
+            t = threading.Thread(target=_cpu_pin.bg(_own_tail_loop), daemon=True, name="bars-api-own-tail")
+            try:
+                t.start()
+                _own_thread = t
+            except RuntimeError:                  # no room for a thread now: the answer goes out, the next one tries again
+                pass
 
 
 def _own_now() -> float:
