@@ -84,7 +84,9 @@ def matches(olds: Iterable, news: Iterable, *, same: Callable, size: Callable, a
             if i in left[0] and j in left[1]:
                 out.append(([left[0].pop(i)], [left[1].pop(j)]))
         for this, other in ((0, 1), (1, 0)):
-            for i, kind in sorted(there[this], key=lambda e: (-sizes[this][e[0]], e)):
+            def largest_then_nearest(e, this=this):
+                return -sizes[this][e[0]], min(gap for gap in near[this][e[0]].values() if gap[0] == step and gap[1] == e[1]), e
+            for i, kind in sorted(there[this], key=largest_then_nearest):
                 if i not in left[this]:
                     continue
                 parts = sorted((gap, j) for j, gap in near[this][i].items() if j in left[other] and gap[1] == kind and gap[0] <= step)
@@ -96,8 +98,13 @@ def matches(olds: Iterable, news: Iterable, *, same: Callable, size: Callable, a
 
 
 def same_price(a: float, b: float) -> bool:
-    """The same to the cent, or to half a thousandth."""
+    """About the same: to the cent, or to half a thousandth."""
     return abs(a - b) <= max(0.01, abs(a) * 0.0005) + 1e-9
+
+
+def same_cent(a: float, b: float) -> bool:
+    """The very same price: only rounded, by one of the two."""
+    return abs(a - b) <= 0.005 + 1e-9
 
 
 # ── fills and records ─────────────────────────────────────────────────────────
@@ -162,17 +169,22 @@ def _apart(fill: Fill, record: Fill) -> tuple | None:
     """How far a record is from a fill: the step, the days, then the minutes, the price, the seconds. None: it cannot be the record of
     this fill.
 
-    The steps: on the fill's day at the same moment and price (0), on its day at the same moment or price (1), one and two days later at
-    the same price (2, 3), on its day at another price (4), later at another one (5, 6). A broker that dates by the day of settlement
-    books yesterday's order today: taken for today's order of the same number, because the day was nearer, two days swapped their prices
-    for good (until 2026-12-30)."""
+    The steps: at the very same price on the fill's day at the same moment (0) and at another one (1), a day later and two (2, 3); at
+    about that price on its day (4) and later (5, 6); at another price (7, 8, 9). One of the same moment is never further than 1. A broker
+    that dates by the day of settlement books yesterday's order today: taken for today's order of the same number, because the day was
+    nearer, two days swapped their prices for good (until 2026-12-30)."""
     days = [d - fill.days[0] for d in record.days if fill.days and 0 <= d - fill.days[0] <= SETTLES_WITHIN_DAYS]
     if not days:
         return None
-    timed, later, alike = fill.at is not None and record.at is not None, min(days), same_price(fill.price, record.price)
+    timed, later, same = fill.at is not None and record.at is not None, min(days), same_cent(fill.price, record.price)
     seconds = abs(fill.at - record.at) if timed else 0.0
     now = seconds <= SAME_MOMENT_SECONDS
-    step = later + (1 if alike else 4) if later else 0 if alike and now else 1 if alike or (timed and now) else 4
+    if later:
+        step = later + (1 if same else 4 if same_price(fill.price, record.price) else 7)
+    elif now and (same or timed):
+        step = 0 if same_price(fill.price, record.price) else 1
+    else:
+        step = 1 if same else 4 if same_price(fill.price, record.price) else 7
     return step, later, seconds // 60, round(abs(fill.price - record.price), 6), seconds
 
 

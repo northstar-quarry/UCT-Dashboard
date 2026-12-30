@@ -19,8 +19,9 @@ import { loadSandbox, runScript } from './jsLane/jsSandbox.js'
 import { definitionFromScript, checkJs } from '../builder/authoring/jsScriptAnswer'
 import { scriptUsesOf, definitionOfUse, keyOfUse, nameOfUse, usesShapeError, semanticsOfUse, MAX_USES, MAX_USE_NAME, MAX_COPY_SOURCE,
   isProgramCopy, columnOfUse, settingsOfUse, readsOfUse, withCopyReads, READ_KINDS, MAX_COPY_READS, usesOfUse, MAX_USE_DEPTH } from './jsLane/scriptUses.js'
-import { symTickersOf } from './otherSymbols.js'
+import { symTickersOf, isPineOriginDoc, financialNeeded } from './otherSymbols.js'
 import { HOST_PENDING_KEY } from './hostLaneAsync.js'
+import { FINANCIAL_KEY } from './pineFinancial'
 import { resolveUses, forgetResolvedUses, askedOf, heldUsableIndicators, USES_GUARD, USES_UNREACHABLE, USES_ROUTE } from '../builder/authoring/usedIndicators.js'
 import { validateDefinition } from './defSchema'
 import { columnErrors } from './astColumns.js'
@@ -576,14 +577,16 @@ describe('U13 a used FORMULA may read other symbols on the chart\'s timeframe', 
   const ctxWith = (secondary) => ({ ...CTX, historyFromListing: false, exchangeOf: () => null, secondary, hostPane: 'p1' })
   const HAVE = () => new Map([['SPY', { status: 'available', bars: SPY }]])
 
-  it('the copy lists its symbols and nothing else, and the schema holds that shape', () => {
+  it('the copy lists what it reads, and the schema holds that shape', () => {
     expect(readsOfUse(REL)).toEqual({ symbols: ['SPY'], timeframes: [], data: [] })
-    expect(readsOfUse({ ...REL, reads: { symbols: ['SPY'], timeframes: ['W'], data: ['CBOE:VVIX'] } })).toEqual({ symbols: ['SPY'], timeframes: [], data: [] })
+    const all = { symbols: ['SPY'], timeframes: ['W'], data: ['CBOE:VVIX'] }
+    expect(readsOfUse({ ...REL, reads: all })).toEqual(all)
+    expect(usesShapeError([{ ...REL, reads: all }])).toBe(null)
     expect(usesShapeError([REL])).toBe(null)
     expect(usesShapeError([PIN])).toBe(null)                                    // CONTROL: one that reads none carries none
-    for (const bad of [{}, ['SPY'], { symbols: [] }, { symbols: ['SPY'], timeframes: ['W'] }, { data: ['CBOE:VVIX'] }, { symbols: ['SPY', 7] },
+    for (const bad of [{}, ['SPY'], { symbols: [] }, { symbols: ['SPY'], timeframes: [] }, { fields: ['CBOE:VVIX'] }, { symbols: ['SPY', 7] },
       { symbols: [' '] }, { symbols: Array.from({ length: MAX_COPY_READS + 1 }, () => 'S') }]) {
-      expect(usesShapeError([{ ...REL, reads: bad }]), JSON.stringify(bad).slice(0, 40)).toMatch(/rel carries no list of symbols a formula's copy can hold/)
+      expect(usesShapeError([{ ...REL, reads: bad }]), JSON.stringify(bad).slice(0, 40)).toMatch(/rel carries no list of reads a copy can hold/)
     }
     // its document is the formula document it always was: the tree, one plot
     const d = definitionOfUse({ id: 'u_x' }, REL)
@@ -634,6 +637,72 @@ describe('U13 a used FORMULA may read other symbols on the chart\'s timeframe', 
   })
 })
 
+describe('U13b a used FORMULA may read UCT data and the last closed bar of a higher timeframe', () => {
+  const C = { type: 'series', name: 'close' }
+  const over = (other) => ({ type: 'op', name: '/', args: [C, other] })
+  const copy = (tree, reads) => ({ alias: 'rel', def_id: 'u_0123456789d1', version: 1, output: 'value', name: 'Wide', tree_hash: `sha256:${JSON.stringify(reads)}`, tree, reads })
+  const VOL = copy(over({ type: 'sym', value: 'CBOE:VVIX', args: [C] }), { data: ['CBOE:VVIX'] })
+  const WEEK = copy(over({ type: 'tf', value: 'W', args: [C] }), { timeframes: ['W'] })
+  const OVER = `indicator({
+  name: 'Over', pane: 'own', uses: { rel: 'Wide' },
+  outputs: { got: { type: 'line' } },
+  compute(bar) { const r = bar.use('rel'); return { got: r === null ? null : r * 100 } },
+})`
+  const VVIX = BARS.map((b, i) => ({ t: b.t, o: 90 + i, h: 91 + i, l: 89 + i, c: 90.5 + i, v: 0 }))
+  const ctxWith = (rows) => ({ ...CTX, historyFromListing: false, exchangeOf: () => null, hostPane: 'p1',
+    secondary: new Map(rows ? [['CBOE:VVIX', { status: 'available', bars: rows }]] : []) })
+  const own = (use, ctx) => Array.from(shipped.computeFor(definitionOfUse({ id: 'u_x' }, use), BARS, {}, ctx).v, (v) => (Number.isFinite(v) ? v : null))
+
+  it('⭐ the program lists them, so the chart fetches the series and nothing else', () => {
+    const vol = defOf(OVER, [VOL]); const week = defOf(OVER, [WEEK])
+    expect(vol.compute.data).toEqual(['CBOE:VVIX'])
+    expect(week.compute.timeframes).toEqual(['W'])
+    for (const d of [vol, week]) expect(validateDefinition(d).errors || []).toEqual([])
+    expect(symTickersOf(vol)).toEqual(['CBOE:VVIX'])
+    expect(symTickersOf(week)).toEqual([])
+  })
+
+  it('⭐ a copy that reads UCT data hands the program the saved formula\'s own numbers', () => {
+    const got = scriptSupplyFor(defOf(OVER, [VOL]), BARS, {}, ctxWith(VVIX), shipped.computeFor).data['use:rel']
+    for (const i of [0, 11, 39]) expect(got[i]).toBeCloseTo(BARS[i].c / VVIX[i].c, 9)
+    expect(got).toEqual(own(VOL, ctxWith(VVIX)))
+    const cols = shipped.computeFor(defOf(OVER, [VOL]), BARS, {}, ctxWith(VVIX))
+    expect(columnErrors(cols)).toEqual({})
+    expect(cols.got[39]).toBeCloseTo(100 * BARS[39].c / VVIX[39].c, 9)
+  })
+
+  it('⭐ a copy that reads weeks hands it the last CLOSED week, as the saved formula reads it', () => {
+    const got = scriptSupplyFor(defOf(OVER, [WEEK]), BARS, {}, ctxWith(), shipped.computeFor).data['use:rel']
+    expect(got).toEqual(own(WEEK, ctxWith()))
+    const ratio = got.map((v, i) => (v === null ? null : BARS[i].c / v))
+    expect(got.filter((v) => v !== null).length).toBeGreaterThan(20)
+    // every week it was divided by is a close some EARLIER bar had, never this bar's own week still forming
+    ratio.forEach((w, i) => { if (w !== null) expect(BARS.slice(0, i).some((b) => Math.abs(b.c - w) < 1e-6), `bar ${i}`).toBe(true) })
+  })
+
+  it('⭐ a copy that reads a company figure is vouched for as the program\'s own read of it is, and reads the same number', () => {
+    const REVENUE = { type: 'sym', value: 'EV-FRV-Q0', args: [C] }
+    const figure = copy(REVENUE, { data: ['EV-FRV-Q0'] })
+    const day = (i) => new Date(BARS[i].t * 1000).toISOString().slice(0, 10)
+    const point = (publicAt, i, periodEnd, v) => ({ publicAt, knownFrom: day(i), periodEnd, v, method: 'direct', staleFrom: '2027-01-01' })
+    const FIELD = { state: 'ok', knownFrom: day(0), points: [point(1, 0, '2023-09-30', 100), point(2, 20, '2023-12-31', 150)] }
+    const ctx = { ...ctxWith(), secondary: new Map([[FINANCIAL_KEY, { status: 'available', symbol: 'AAPL', rev: '1',
+      financial: { schema: 'uct.pine-financial/v1', symbol: 'AAPL', family: 'financial', familyState: 'ok', state: 'ready',
+        refreshedAt: 1, fields: { 'TOTAL_REVENUE:FQ': FIELD } } }]]) }
+    const itself = defOf(wrap(''), [])
+    itself.compute.data = ['EV-FRV-Q0']
+    const direct = scriptSupplyFor(itself, BARS, {}, ctx, shipped.computeFor).data['EV-FRV-Q0']
+    expect([direct[10], direct[39]]).toEqual([100, 150])                    // CONTROL: the program's own read of it
+    const got = scriptSupplyFor(defOf(OVER, [figure]), BARS, {}, ctx, shipped.computeFor)
+    expect(got.refused).toBe(undefined)
+    expect(got.data['use:rel']).toEqual(direct)
+  })
+
+  it('while the series is still loading the run is held', () => {
+    expect(scriptSupplyFor(defOf(OVER, [VOL]), BARS, {}, ctxWith(), shipped.computeFor)).toEqual({ pending: true })
+  })
+})
+
 describe('U14 a formula\'s copy is computed under the comparison rule its source is computed under', () => {
   const ABOVE = { type: 'op', name: '>', args: [{ type: 'series', name: 'close' }, SMA3] }
   const COPY = { ...PIN, tree: ABOVE, tree_hash: 'sha256:above' }
@@ -678,5 +747,54 @@ describe('U14 a formula\'s copy is computed under the comparison rule its source
       source: "indicator({ outputs: { scaled: {} }, compute(bar) { return { scaled: bar.close } } })", settings: {} }
     expect(usesShapeError([program])).toBe(null)
     expect(usesShapeError([{ ...program, semantics: 2 }])).toMatch(/base carries a comparison rule a copy cannot hold/)
+  })
+})
+
+describe('U15 the copy of a formula that came from a Pine script keeps what that means', () => {
+  const BARINDEX = { type: 'series', name: 'barindex' }
+  const FACTS = { recurrenceOrigin: 'pine', pineVersion: 5, doorVersion: 3 }
+  const HERE = { ...PIN, tree: BARINDEX, tree_hash: 'sha256:barindex', semantics: 1 }
+  const COPY = { ...HERE, pine: FACTS }
+  const column = (use, ctx) => scriptSupplyFor(defOf(PROGRAM, [use]), BARS, {}, { ...CTX, ...ctx }, shipped.computeFor).data['use:avg']
+
+  it('⭐ its count of bars is blank off the listing and right from it, as on the saved indicator', () => {
+    expect(column(COPY, {})).toEqual(BARS.map(() => null))
+    expect(column(COPY, { historyFromListing: true })).toEqual(BARS.map((_, i) => i))
+    expect(column(HERE, {})).toEqual(BARS.map((_, i) => i))                 // CONTROL: written here, it is the loaded position
+    const saved = { ...definitionOfUse({ id: 'u_x' }, HERE), id: 'u_0123456789ab', meta: { name: 'Slow average', ...FACTS } }
+    const own = Array.from(shipped.computeFor(saved, BARS, {}, CTX).v, (v) => (Number.isFinite(v) ? v : null))
+    expect(column(COPY, {})).toEqual(own)
+    // CONTROL: a value that needs no such bar is not touched
+    expect(column({ ...COPY, tree: SMA3, tree_hash: 'sha256:pine-sma' }, {})[9]).toBeCloseTo(sma3At(9), 9)
+  })
+
+  it('its document says so, and the schema takes only facts a copy can hold', () => {
+    expect(definitionOfUse({ id: 'u_x' }, COPY).meta).toEqual({ name: 'Slow average', ...FACTS, storeSymbols: true })
+    const def = defOf(PROGRAM, [COPY])
+    expect(def.compute.uses[0].pine).toEqual(FACTS)
+    expect(validateDefinition(def).errors || []).toEqual([])
+    expect(usesShapeError([{ ...COPY, pine: { importedFrom: { dialect: 'pine' } } }])).toBe(null)
+    expect(usesShapeError([{ ...COPY, pine: { ...FACTS, pineVersion: null, naConditionFalse: true } }])).toBe(null)
+    for (const pine of [{}, [], null, { recurrenceOrigin: 'tc2000' }, { ...FACTS, liveIds: [] }, { ...FACTS, naConditionFalse: false },
+      { ...FACTS, importedFrom: { dialect: 'pine' } }, { importedFrom: { dialect: 'pine', name: 'x' } }]) {
+      expect(usesShapeError([{ ...COPY, pine }]), JSON.stringify(pine)).toMatch(/avg carries Pine facts a copy cannot hold/)
+    }
+    expect(usesShapeError([{ ...COPY, semantics: 2 }])).toMatch(/Pine facts/)
+  })
+
+  it('⭐ the other symbols and company figures it reads are still read as the program\'s own are', () => {
+    const C = { type: 'series', name: 'close' }
+    const VERSUS = { type: 'op', name: '/', args: [C, { type: 'sym', value: 'SPY', args: [C] }] }
+    const ctx = { exchangeOf: () => null, secondary: new Map([['SPY', { status: 'available', bars: BARS.map((b) => ({ ...b, c: b.c + 300 })) }]]) }
+    const reads = { ...COPY, tree: VERSUS, tree_hash: 'sha256:pine-spy', reads: { symbols: ['SPY'] } }
+    const got = scriptSupplyFor(defOf(PROGRAM, [reads]), BARS, {}, { ...CTX, ...ctx }, shipped.computeFor)
+    expect(got.refused).toBe(undefined)
+    expect(got.data['use:avg'][20]).toBeCloseTo(BARS[20].c / (BARS[20].c + 300), 9)
+    const figure = { ...COPY, tree: { type: 'sym', value: 'EV-FRV-Q0', args: [C] }, tree_hash: 'sha256:pine-rev', reads: { data: ['EV-FRV-Q0'] } }
+    const d = definitionOfUse({ id: 'u_x' }, figure)
+    expect([isPineOriginDoc(d), financialNeeded(d)]).toEqual([false, true])
+    // a copy updated to keep the facts is another function, so the chart computes it again
+    expect(definitionOfUse({ id: 'u_x' }, COPY).compute.fn).not.toBe(definitionOfUse({ id: 'u_x' }, HERE).compute.fn)
+    expect(isPineOriginDoc({ meta: FACTS })).toBe(true)                     // CONTROL: the saved indicator itself
   })
 })

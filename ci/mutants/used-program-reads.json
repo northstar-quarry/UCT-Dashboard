@@ -123,8 +123,8 @@
       "id": "UPR-14",
       "mutant": "the schema takes a list of reads of any shape",
       "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
-      "from": "      if (u.reads !== undefined && !(isPlain(u.reads) && Object.keys(u.reads).length",
-      "to": "      if (false && !(isPlain(u.reads) && Object.keys(u.reads).length",
+      "from": "      if (u.reads !== undefined && !readsShapeOk(u.reads)) return",
+      "to": "      if (false) return",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
       "expectRed": "the copy says what it reads"
     },

@@ -67,18 +67,21 @@ def _prices(o: dict, n: dict, *names: str) -> float:
     return round(sum(abs(float(o[p]) - float(n[p])) for p in names if o[p] is not None and n[p] is not None), 6)
 
 
-def _same_prices(o: dict, n: dict, *names: str) -> bool:
+def _same_prices(o: dict, n: dict, *names: str, same=fill_match.same_price) -> bool:
     """The same fill, only dated otherwise."""
-    return all(o[p] is not None and n[p] is not None and fill_match.same_price(o[p], n[p]) for p in names)
+    return all(o[p] is not None and n[p] is not None and same(o[p], n[p]) for p in names)
 
 
 def _shares_apart(o: dict, n: dict) -> tuple | None:
-    """Two share trades of one symbol and side: closed on one New York day, or up to two days apart (a record dated the day it settles)
-    at the same prices. The nearest were opened on one day as well."""
+    """Two share trades of one symbol and side, closed on one New York day or up to two days apart (a record may name the day it settled).
+    The nearest have the very same prices (0). Then comes the same sale (1): one that nobody had seen puts the sales after it on other
+    purchases, and a share trade is known by its sale. Then any other of that day (2), and about the same prices on another day (3)."""
     ends = _days(_ended(o), _ended(n))
     if ends is None or ends > fill_match.SETTLES_WITHIN_DAYS or (ends and not _same_prices(o, n, "entry_price", "exit_price")):
         return None
-    return ((ends, _days(_day(o["entry_date"]), _day(n["entry_date"])) or 0), ends, _prices(o, n, "entry_price", "exit_price"),
+    sold = _same_prices(o, n, "exit_price", same=fill_match.same_cent)
+    how = 0 if sold and _same_prices(o, n, "entry_price", same=fill_match.same_cent) else 3 if ends else 1 if sold else 2
+    return ((how, ends, _days(_day(o["entry_date"]), _day(n["entry_date"])) or 0), ends, _prices(o, n, "entry_price", "exit_price"),
             _seconds(o["exit_date"], n["exit_date"]) + _seconds(o["entry_date"], n["entry_date"]))
 
 
@@ -134,20 +137,28 @@ def _options_near(o: dict, n: dict) -> tuple[float, float]:
 
 
 def _options_apart(o: dict, n: dict) -> tuple | None:
-    """Two option trades of one contract and side: that ended the same way on one New York day (0), that were opened on one New York day,
-    whatever became of them since (0 for one that was still open, 1), or both dated up to two days otherwise at the same prices (2)."""
+    """Two option trades of one contract and side. Of three kinds: that ended the same way on one New York day, or of which the old one
+    was still open and both were opened on one day (0); opened on one day, whatever became of them since (1); both dated up to two days
+    otherwise at about the same prices (2). The nearest have the very same prices, as far as both went, then one of the two."""
     held, holds = o["status"] == "open", n["status"] == "open"
     opened, ended, near = _opened_apart(o, n), _days(_ended(o), _ended(n)), _options_near(o, n)
     if opened is None and _from_the_list(o):
         return None
     if o["status"] == n["status"] and ended == 0:
-        return ((0, opened or 0), 0, *near)
-    if opened == 0 and (held or holds or (ended is not None and ended <= _ENDS_WITHIN_DAYS)):
-        return ((0, not holds), 0, *near) if held else ((1, ended or 0), 1, *near)
-    if (opened is not None and opened <= fill_match.SETTLES_WITHIN_DAYS and _same_prices(o, n, "leg_entry")
+        kind, far = 0, opened or 0
+    elif opened == 0 and (held or holds or (ended is not None and ended <= _ENDS_WITHIN_DAYS)):
+        kind, far = (0, int(not holds)) if held else (1, ended or 0)
+    elif (opened is not None and opened <= fill_match.SETTLES_WITHIN_DAYS and _same_prices(o, n, "leg_entry")
             and (held or holds or (ended is not None and ended <= fill_match.SETTLES_WITHIN_DAYS and _same_prices(o, n, "leg_exit")))):
-        return ((2, opened), 2, *near)
-    return None
+        kind, far = 2, opened
+    else:
+        return None
+    bought, sold = (_same_prices(o, n, p, same=fill_match.same_cent) for p in ("leg_entry", "leg_exit"))
+    if bought and (sold or held or holds) and max(opened or 0, ended or 0) <= fill_match.SETTLES_WITHIN_DAYS:
+        how = 0
+    else:
+        how = 3 if kind == 2 else 1 if bought or sold else 2
+    return ((how, kind, far), kind, *near)
 
 
 def _one_opening(o: dict, n: dict) -> tuple | None:
@@ -360,7 +371,7 @@ def _not_twice(conn, user_id: str, j2_account_id: str, before: list[dict], found
             continue
         anew = sum(map(_size, booked)) - sum(_size(t) for t in ended if id(t) in replaced and not any(t is s for s in said))
         now = near([dict(r) for r in conn.execute(OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.status != 'open' "
-                                                  "AND s.underlying = ?", (user_id, j2_account_id, contract[0]))])
+                                                  "AND s.underlying = ? ORDER BY s.rowid DESC", (user_id, j2_account_id, contract[0]))])
         still = sorted((t for t in now if ended_by_hand(conn, user_id, t)), key=lambda t: timeutil.instant(t["entry_date"]), reverse=True)
         too_many = sum(map(_size, still)) - max(0.0, sum(map(_size, said)) - anew)
         for t in still:
@@ -393,7 +404,7 @@ def _set_aside(conn, user_id: str, t: dict) -> None:
 
 def _waiting(conn, user_id: str, j2_account_id: str, options: bool) -> list[dict]:
     rows = [json.loads(r["row_json"]) for r in conn.execute(
-        "SELECT row_json FROM j2_broker_trades_aside WHERE user_id = ? AND account_id = ? ORDER BY aside_at, id", (user_id, j2_account_id))]
+        "SELECT row_json FROM j2_broker_trades_aside WHERE user_id = ? AND account_id = ? ORDER BY aside_at, rowid", (user_id, j2_account_id))]
     return [{**r, "set_aside": True} for r in rows if ("leg_qty" in r) == options]
 
 
@@ -435,7 +446,8 @@ def _settle(conn, user_id: str, stale: list[dict], waiting: list[dict], news: li
             table: str, same, take, at=lambda t: None, around=lambda t: (None,)) -> tuple[int, list[tuple[str, str]], list]:
     """(how many went, the names whose files have to move, what was matched). `known`: what the broker's records hold now. `rules`: (may
     only trades made by this rebuild take the place, or only others; the number compared; how near two are), each asked about what the
-    ones before it left over."""
+    ones before it left over. Of two equally near the one that was stored first is taken (the lists come in that order; by their ids it
+    was one or the other)."""
     olds, found, used = sorted(stale + waiting, key=lambda t: not _written_on(t)), [], set()
     for made, size, apart in rules:
         for pair in fill_match.matches([o for o in olds if o["id"] not in used], [n for n in news if n["made"] == made and n["id"] not in used],
@@ -535,7 +547,7 @@ def shares(user_id: str, j2_account_id: str, desired: set, made: set, since: str
 
         def full(ids):
             return [dict(r) for i in range(0, len(ids), 400) for r in conn.execute(
-                f"SELECT * FROM j2_trades WHERE id IN ({','.join('?' * len(ids[i:i + 400]))}) ORDER BY exit_date, entry_date, id", ids[i:i + 400])]
+                f"SELECT * FROM j2_trades WHERE id IN ({','.join('?' * len(ids[i:i + 400]))}) ORDER BY exit_date, entry_date, rowid", ids[i:i + 400])]
 
         news = [{**t, "made": t["external_id"] in made} for t in full(near_ids)]
         fresh = [t for t in news if t["made"]]
@@ -564,7 +576,7 @@ def options(user_id: str, j2_account_id: str, desired: set, made: set, since: st
             store(conn)
         rows = [{**dict(r), "made": r["external_id"] in made} for r in conn.execute(
             OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.external_id IS NOT NULL "
-            "AND NOT (s.external_id LIKE 'bkoptpos:%' AND s.status = 'open') ORDER BY s.entry_date, s.id", (user_id, j2_account_id))]
+            "AND NOT (s.external_id LIKE 'bkoptpos:%' AND s.status = 'open') ORDER BY s.entry_date, s.rowid", (user_id, j2_account_id))]
         stale, waiting = [r for r in rows if r["external_id"] not in desired], _waiting(conn, user_id, j2_account_id, options=True)
         news = [r for r in rows if r["external_id"] in desired]
         gone, files, found = _settle(

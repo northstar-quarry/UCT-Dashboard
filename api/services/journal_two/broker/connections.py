@@ -400,7 +400,7 @@ def map_snaptrade_account(
         # mapping but leaves the account (reverted to manual) when it still
         # holds trades. Re-attaching keeps the member's history in ONE account
         # instead of splitting it across "Robinhood ••2364" and "… (2)".
-        j2_id = _reattachable_account_id(user_id, snap_id, conn)
+        j2_id = _reattachable_account_id(user_id, summary, conn)
         if j2_id is None:
             acct_name = _unique_account_name(user_id, summary, conn)
             j2_id = accounts_service.create_account(
@@ -445,25 +445,35 @@ def map_snaptrade_account(
 
 
 def _reattachable_account_id(
-    user_id: str, snap_id: str, conn: sqlite3.Connection
+    user_id: str, summary: dict[str, Any], conn: sqlite3.Connection
 ) -> str | None:
-    """The j2_account this SnapTrade account previously owned, if it is still
-    around and not already claimed by a live mapping. Returns None on a schema
-    without the ref column (pre-migration), so mapping still works."""
+    """The j2_account this brokerage account previously owned, if it is still
+    around and not already claimed by a live mapping: the one with SnapTrade's
+    id for it, else the one that bears its broker and number. A member who
+    disconnects is deleted at SnapTrade, and the same account can have another
+    id there when they link it again: until 2026-12-30 it then became a second
+    one here, "… (2)", with the whole history once more. Returns None on a
+    schema without the ref column (pre-migration), so mapping still works."""
+    ways = [("a.snaptrade_account_ref = ?", summary["snaptrade_account_id"])]
+    if summary["account_number_masked"]:      # the broker's name alone would be any account there
+        ways.append(("a.snaptrade_account_ref IS NOT NULL AND a.name = ?", _account_name(summary)))
     try:
-        row = conn.execute(
-            """
-            SELECT a.id FROM j2_accounts a
-             WHERE a.user_id = ? AND a.snaptrade_account_ref = ?
-               AND NOT EXISTS (SELECT 1 FROM j2_broker_accounts b
-                                WHERE b.j2_account_id = a.id)
-             ORDER BY a.created_at ASC LIMIT 1
-            """,
-            (user_id, snap_id),
-        ).fetchone()
+        for which, value in ways:
+            row = conn.execute(
+                f"""
+                SELECT a.id FROM j2_accounts a
+                 WHERE a.user_id = ? AND {which}
+                   AND NOT EXISTS (SELECT 1 FROM j2_broker_accounts b
+                                    WHERE b.j2_account_id = a.id)
+                 ORDER BY a.created_at ASC LIMIT 1
+                """,
+                (user_id, value),
+            ).fetchone()
+            if row:
+                return row["id"]
     except sqlite3.OperationalError:
-        return None
-    return row["id"] if row else None
+        pass
+    return None
 
 
 def integrity_report(conn: sqlite3.Connection | None = None) -> dict[str, int]:
@@ -494,11 +504,15 @@ def integrity_report(conn: sqlite3.Connection | None = None) -> dict[str, int]:
             conn.close()
 
 
-def _unique_account_name(user_id: str, summary: dict, conn: sqlite3.Connection) -> str:
+def _account_name(summary: dict) -> str:
+    """What a broker's account is called here until its member renames it."""
     base = summary["brokerage_name"] or "Brokerage"
     masked = summary["account_number_masked"]
-    name = f"{base} {masked}".strip() if masked else base
-    name = name[:60]
+    return (f"{base} {masked}".strip() if masked else base)[:60]
+
+
+def _unique_account_name(user_id: str, summary: dict, conn: sqlite3.Connection) -> str:
+    name = _account_name(summary)
     # Disambiguate collisions (e.g. two IRAs at the same broker).
     existing = {
         r["name"]

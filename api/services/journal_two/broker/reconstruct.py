@@ -169,13 +169,22 @@ def _enrich_precise_times(
     return out
 
 
-def _external_ids(user_id: str, j2_account_id: str, conn: sqlite3.Connection | None) -> set[str]:
+def _fees_follow(user_id: str, j2_account_id: str, trades: list[dict], conn: sqlite3.Connection | None) -> set[str]:
+    """The external ids of the account's trades that are there already. Such a row stays as it is (a trade the member counts again, against
+    the import, goes on counting); only its fees follow the broker's record. The fills caught on the day name none, and at a broker that
+    sends the day alone the record gives the same trade, which kept "no fees" for good (until 2026-12-30)."""
     owned = conn is None
     conn = conn or get_connection()
     try:
-        return {r["external_id"] for r in conn.execute(
-            "SELECT external_id FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' AND external_id IS NOT NULL",
+        there = {r["external_id"]: round(float(r["fees"] or 0), 2) for r in conn.execute(
+            "SELECT external_id, fees FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' AND external_id IS NOT NULL",
             (user_id, j2_account_id))}
+        booked = {t["externalId"]: round(float(t.get("fees") or 0), 2) for t in trades}
+        late = [(fees, user_id, ext) for ext, fees in booked.items() if fees and fees != there.get(ext, fees)]
+        if late:
+            conn.executemany("UPDATE j2_trades SET fees = ? WHERE user_id = ? AND external_id = ?", late)
+            conn.commit()
+        return set(there)
     finally:
         if owned:
             conn.close()
@@ -229,11 +238,13 @@ def reconstruct_account(
     # one that replaces another takes its place, with the member's work (hand_over):
     # the new ones are stored there, so that both happen or neither does.
     desired = {t["externalId"] for t in trades}
-    had = _external_ids(user_id, j2_account_id, conn)
+    had = _fees_follow(user_id, j2_account_id, trades, conn)
     new = [t for t in trades if t["externalId"] not in had]
     since = hand_over.linked_at(broker_account_id, conn)
-    how = {"account_id": j2_account_id, "source": "broker", "regime_for_day": trades_service._import_regime_lookup("broker")}
-    ins = trades_service.bulk_insert_trades(user_id, [t for t in trades if t["externalId"] in had], settings, conn=conn, **how)      # their fees follow
+    how = {"account_id": j2_account_id, "source": "broker"}
+    if new:      # read before the lock is taken
+        how["regime_for_day"] = trades_service._import_regime_lookup("broker")
+    ins = {"imported": 0, "skipped": len(trades) - len(new)}
 
     def store(c) -> None:
         for k, n in trades_service.bulk_insert_trades(user_id, new, settings, conn=c, **how).items():

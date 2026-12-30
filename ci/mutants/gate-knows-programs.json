@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "What the browser's shared gate says a JavaScript indicator can do (alerts, screens), and the history a board chart loads for one that uses a Pine formula (2026-12-30).",
+  "mutants": [
+    {
+      "id": "GKP-1",
+      "mutant": "a program is told its outputs cannot carry an alert",
+      "file": "app/src/components/chart/engine/evaluability.js",
+      "from": "  if (compute.kind === 'script') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/evaluability.levelLines.test.js --maxWorkers=2",
+      "expectRed": "its outputs are supported by both"
+    },
+    {
+      "id": "GKP-2",
+      "mutant": "a program is told it cannot be screened",
+      "file": "app/src/components/chart/engine/evaluability.js",
+      "from": "    if (def && def.compute && def.compute.kind === 'script') {\n      const own",
+      "to": "    if (false) {\n      const own",
+      "rail": "cd app && npx vitest run src/components/chart/engine/evaluability.levelLines.test.js --maxWorkers=2",
+      "expectRed": "its outputs are supported by both"
+    },
+    {
+      "id": "GKP-3",
+      "mutant": "a program of two outputs is said to be screenable",
+      "file": "app/src/components/chart/engine/evaluability.js",
+      "from": "      return own.status === STATUS.SUPPORTED && many !== 1",
+      "to": "      return false",
+      "rail": "cd app && npx vitest run src/components/chart/engine/evaluability.levelLines.test.js --maxWorkers=2",
+      "expectRed": "a screen reads one output"
+    },
+    {
+      "id": "GKP-4",
+      "mutant": "a program's guide lines are said to carry an alert",
+      "file": "app/src/components/chart/engine/evaluability.js",
+      "from": "  if (isGuidePlot(def, key)) {\n    return answer(base, { status: STATUS.REFUSED, authority: 'server', final: true, gate: 'presentation',\n      guard: 'alert:presentation', codes: [], reason: ALERT_SENTENCE.presentation })\n  }\n  return answer(base, { status: STATUS.SUPPORTED, authority: 'server', final: false, note })",
+      "to": "  return answer(base, { status: STATUS.SUPPORTED, authority: 'server', final: false, note })",
+      "rail": "cd app && npx vitest run src/components/chart/engine/evaluability.levelLines.test.js --maxWorkers=2",
+      "expectRed": "its outputs are supported by both"
+    },
+    {
+      "id": "GKP-5",
+      "mutant": "a board chart does not load the history a used Pine formula needs",
+      "file": "app/src/components/chart/engine/listingDeepen.js",
+      "from": "    return scriptUsesOf(def).some((use) => copyWithholds(definitionOfUse(def, use)))",
+      "to": "    return false",
+      "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/listingDeepen.test.js --maxWorkers=2",
+      "expectRed": "a program that uses one asks"
+    },
+    {
+      "id": "GKP-6",
+      "mutant": "only the copies a program holds itself are asked, not the ones inside them",
+      "file": "app/src/components/chart/engine/listingDeepen.js",
+      "from": "  if (def.compute && def.compute.kind === 'script') return definitionWithholdsOffListing(def)\n",
+      "to": "  if (def.compute && def.compute.kind === 'script') return false\n",
+      "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/listingDeepen.test.js --maxWorkers=2",
+      "expectRed": "a program that uses one asks"
+    }
+  ]
+}

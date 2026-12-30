@@ -19,7 +19,7 @@ import { cornerMetaOf, rememberCorner } from './tablePlace'
 import { RUNS_EDITED, checkJs, definitionFromScript, storedInputOf } from './jsScriptAnswer'
 import { OUTPUT_TYPES, SETTING_TYPES } from './scriptTypes'
 import { SCRIPT_LANES, scriptOfEntry } from './workingScript'
-import { scriptUsesOf } from '../../engine/jsLane/scriptUses.js'
+import { scriptUsesOf, markOfUse } from '../../engine/jsLane/scriptUses.js'
 
 /** How many of the chart's newest bars the look-while-typing runs over. Apply runs all of them. */
 export const QUICK_BARS = 400
@@ -90,8 +90,8 @@ export function usedNote(use) {
 
 /** Are the copies a check resolved the ones a definition already holds (by name and maths)? */
 export function sameCopies(resolved, definition) {
-  const held = scriptUsesOf(definition).map((u) => `${u.alias}=${u.tree_hash}`).sort()
-  const now = (Array.isArray(resolved) ? resolved : []).map((u) => `${u.alias}=${u.tree_hash}`).sort()
+  const held = scriptUsesOf(definition).map((u) => `${u.alias}=${markOfUse(u)}`).sort()
+  const now = (Array.isArray(resolved) ? resolved : []).map((u) => `${u.alias}=${markOfUse(u)}`).sort()
   return held.length === now.length && held.every((h, i) => h === now[i])
 }
 
