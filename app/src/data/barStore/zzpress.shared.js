@@ -13,7 +13,10 @@ export const hhmm = (t) => { const m = Math.round((t - OPEN) / 60 + 570); return
 export const tick = (ms) => vi.advanceTimersByTimeAsync(ms)
 const secs = () => Date.now() / 1000
 export const CLOSED = { o: 10, h: 11, l: 9, c: 10.5, v: 100 }
-export const forming = () => ({ o: 10, h: 10.2, l: 9.9, c: 10.1 + (Math.floor(Date.now() / 100) % 50) / 1000, v: 40 })
+/** The running candle of bucket `t` by its trades so far: the volume grows evenly to CLOSED's, the price moves every 0.1 s. */
+export const forming = (t = null, tf = '1', ms = Date.now()) => ({ o: 10, h: 10.2, l: 9.9, c: 10.1 + (Math.floor(ms / 100) % 50) / 1000, v: t == null ? 40 : Math.max(1, Math.round(9900 * Math.min(1, (ms / 1000 - t) / (Number(tf) * 60))) / 100) })
+/** The price of the last minute the server has stored of a bucket (never one of the stream's). */
+export const STORED_C = 10.3
 export class Stream {
   static all = []
   static rtt = 100
@@ -23,6 +26,7 @@ export class Stream {
   static lagOf = null
   static open = () => Stream.all.filter((e) => !e.closed)
   static most = 0
+  static told = new Map()
   constructor(url) {
     this.url = url; this.listeners = {}; this.onopen = null; this.onerror = null; this.closed = false; this.at = Date.now()
     Stream.all.push(this)
@@ -33,7 +37,7 @@ export class Stream {
   /** Every open connection breaks now (the pool opens new ones after its own wait). */
   static cut = () => { for (const e of Stream.open()) { e.closed = true; e.readyState = 2; e.onerror?.({ type: 'error' }) } }
   close() { this.closed = true }
-  _emit(data) { (this.listeners.bar || []).forEach((fn) => fn({ data: JSON.stringify(data) })) }
+  _emit(data) { if (!data.final) Stream.told.set(data.sym + data.tf, data.t_s); (this.listeners.bar || []).forEach((fn) => fn({ data: JSON.stringify(data) })) }
   /** One server for every connection: the first trade of a bucket comes `lag` ms after it opened (a quiet name's: seconds). With it the
    *  server sends the bucket before as final, then the new one, to ALL connections open then; the vendor's own minute bar sends the
    *  final once more at `am`. A connection that opens gets the newest candle the server knows at that instant, and nothing else. */
@@ -62,9 +66,9 @@ export class Stream {
             for (let t = cur; done.length < 20;) { t = bucketStartUnix(t - 1, tf, grid); if (bucketEndUnix(t, tf, grid) < secs() - 15 * 60) break; done.unshift(t) }
             for (const t of done) if (!quiet(sym, t) && (t !== prev || traded || amDone)) send(sym, tf, t, CLOSED, true)
           }
-          if (traded) send(sym, tf, cur, forming(), false)
+          if (traded) send(sym, tf, cur, forming(cur, tf), false)
           else if (amDone) send(sym, tf, prev, CLOSED, true)
-          else send(sym, tf, prev, forming(), false)
+          else send(sym, tf, prev, forming(prev, tf), false)
           sent.set(k, traded ? cur : prev)
           if (amDone) am.set(k, prev)
           continue
@@ -74,7 +78,7 @@ export class Stream {
           sent.set(k, cur)
         }
         if (amDone && am.get(k) !== prev) { am.set(k, prev); send(sym, tf, prev, CLOSED, true) }
-        if (traded) send(sym, tf, cur, forming(), false)
+        if (traded) send(sym, tf, cur, forming(cur, tf), false)
       }
       setTimeout(() => look(false), 100 - (Date.now() % 100))
     }
@@ -88,7 +92,7 @@ export class Stream {
  * proof reaches min(the market's newest stored minute, max(the end of the name's own newest row, now - 30 s)); a tail one bucket short
  * without that proof is `unverified`; the running candle comes from the live stream where that process has it (`Real.dev`).
  */
-export const Real = { lag: 900, market: 300, dev: true, lagOf: null, quiet: null, from: OPEN, rev: 'store', seal: 2700 }
+export const Real = { lag: 900, market: 300, dev: true, lagOf: null, quiet: null, from: OPEN, rev: 'store', seal: 2700, cold: false }
 export function realBody(q, ms = Date.now()) {
   const tf = Number(q.tf), sec = ms / 1000, grid = {}
   const lag = (Real.lagOf ? Real.lagOf(q.sym) : Real.lag) / 1000
@@ -100,7 +104,7 @@ export function realBody(q, ms = Date.now()) {
     if (Real.quiet?.(q.sym, b.t)) continue
     const end = bucketEndUnix(b.t, String(q.tf), grid)
     if (end <= mine) rows.push({ t: b.t, ...CLOSED })
-    else if (tf >= 5 && b.t < mine) rows.push({ t: b.t, ...CLOSED, h: 10.6, c: 10.3, v: Math.round(100 * (mine - b.t) / (end - b.t)) })
+    else if (tf >= 5 && b.t < mine) rows.push({ t: b.t, ...CLOSED, h: 10.6, c: STORED_C, v: Math.round(100 * (mine - b.t) / (end - b.t)) })
   }
   const all = intradayRows(tf, Math.floor(sec), { from: Real.from }).filter((b) => !Real.quiet?.(q.sym, b.t) && (tf >= 5 ? b.t < mine : bucketEndUnix(b.t, String(q.tf), grid) <= mine))
   const tail = all.length ? all.at(-1).t : null
@@ -112,13 +116,17 @@ export function realBody(q, ms = Date.now()) {
   // (a covered name's rows are sealed by a provider answer, not by the minute: bar_contract `complete_through`, so today's newest rows are read again by every ask)
   const sealed = all.filter((b) => b.t + tf * 60 <= sec - Real.seal).at(-1)
   let wrote = mine; for (let i = 0; i < 240 && Real.quiet?.(q.sym, wrote - 60); i++) wrote -= 60
-  const rev = Real.rev === 'now' ? Math.round(ms) : Math.round((wrote + lag) * 1000)
+  const rev = Real.rev === 'now' || Real.cold ? Math.round(ms) : Math.round((wrote + lag) * 1000)
   const traded = ms >= cur * 1000 + (Stream.lagOf ? Stream.lagOf(q.sym, cur) : Stream.lag) && !Real.quiet?.(q.sym, cur)
-  const stored = tf >= 5 && all.some((b) => b.t === cur) ? { t: cur, ...forming(), rev } : null
-  return { ticker: q.sym, tf: q.tf, bars: rows, contract: 1, grid: 'eth-clock', session: 'rth', cache_key: `b1:${q.sym}:${q.tf}:eth-clock`, series_rev: rev, history_rev: 1,
+  const part = tf >= 5 ? rows.find((b) => b.t === cur) : null
+  const stored = part ? { ...part, rev } : null
+  return { ticker: q.sym, tf: q.tf, bars: rows, contract: 1, grid: tf === 60 ? 'rth-tv' : 'eth-clock', session: 'rth', cache_key: `b1:${q.sym}:${q.tf}:${tf === 60 ? 'rth-tv' : 'eth-clock'}`, series_rev: rev, history_rev: 1,
     verified_through: vt, complete_through: sealed ? sealed.t + tf * 60 : null, tail_status: status, ...(status === 'unverified' ? { retry_after: 3 } : {}),
-    developing: stored ?? (Real.dev && traded ? { t: cur, ...forming(), rev: Math.round(ms) } : null) }
+    developing: stored ?? (Real.dev && traded ? { t: cur, ...forming(cur, tf, ms), rev: Math.round(ms) } : null) }
 }
+
+/** The requests of `sym` from the press on, in ms after it. */
+const asksOf = (w, sym, p0) => w.log.filter((l) => l.url.startsWith(sym + '?') && l.at >= p0 && !/[?&](to|history|before)=/.test(l.url)).map((l) => l.at - p0)
 
 let nth = 0
 export const name = () => { const n = nth++; return 'T' + [n / 676, n / 26, n].map((x) => String.fromCharCode(65 + Math.floor(x) % 26)).join('') }
@@ -133,7 +141,7 @@ export function boot({ pool, createBarStore, createPrefetch, extended = false, m
   globalThis.fetch = (...a) => { const p = held(...a), c = server.calls.at(-1), l = { at: Date.now(), url: String(a[0]).replace('/api/bars/', '') }; log.push(l); return p.then((r) => { l.landed = Date.now()
     if (real && !c.q.history && !['D', 'W', 'M'].includes(c.q.tf)) { const body = made.get(c) ?? realBody(c.q); const o = { ...r, ok: true, status: 200, json: async () => body, clone: () => o }; return o }
     const json = r.json
-    const part = (b, tf) => (b && typeof b.t === 'number' && bucketEndUnix(b.t, tf, {}) > secs() ? { ...b, ...forming() } : b)
+    const part = (b, tf) => (b && typeof b.t === 'number' && bucketEndUnix(b.t, tf, {}) > secs() ? { ...b, ...forming(b.t, tf) } : b)
     const grid = (b) => (b.tf === '60' && b.contract && !/[?&]session=eth/.test(String(a[0])) ? { grid: 'rth-tv', cache_key: `b1:${b.ticker}:60:rth-tv` } : {})
     const out = { ...r, json: async () => { const b = await json(); const quiet = noDev?.() === true; return Array.isArray(b?.bars) ? { ...b, ...grid(b), bars: (quiet ? b.bars.filter((x) => bucketEndUnix(x.t, b.tf, {}) <= secs()) : b.bars).map((x) => part(x, b.tf)), developing: quiet ? null : part(b.developing, b.tf) } : b }, clone: () => out }
     return out
@@ -159,7 +167,9 @@ export function faults(w, key, tf) {
   const missing = [], wrong = [], lacks = []
   // (a running candle whose bucket has closed: the chart stands on it half-formed, or draws none for that bucket)
   const stale = dev && bucketEndUnix(dev.t, tf, grid) <= now ? `${hhmm(dev.t)} ${dev.src}` : null
-  if (!rows.length) return { missing, wrong, lacks, stale, rows: 0 }
+  // (the running candle stands on the price of the last stored minute although the stream has said more)
+  const old = !!dev && bucketEndUnix(dev.t, tf, grid) > now && dev.c === STORED_C && Stream.told.get(s.sym + tf) === dev.t
+  if (!rows.length) return { missing, wrong, lacks, stale, old, rows: 0 }
   for (let t = rows[0].t; bucketEndUnix(t, tf, grid) <= now; t = bucketEndUnix(t, tf, grid)) {
     if (!inExtendedSession(t) || Real.quiet?.(s.sym, t)) continue
     if (t > newest) { lacks.push(hhmm(t)); continue }
@@ -168,7 +178,7 @@ export function faults(w, key, tf) {
     if (!b) missing.push(hhmm(t))
     else if (b.c !== CLOSED.c || b.h !== CLOSED.h || b.l !== CLOSED.l || b.v !== CLOSED.v) wrong.push(`${hhmm(t)} c${b.c} v${b.v} ${b.src}`)
   }
-  return { missing, wrong, lacks, stale, rows: rows.length }
+  return { missing, wrong, lacks, stale, old, rows: rows.length }
 }
 
 /**
@@ -200,7 +210,7 @@ export async function press(V, { tf = '1', roll, ask = 250, lat = 60, rtt = 100,
   const p0 = Date.now()
   let painted = null
   w.pf.prepareForDisplay(sym, tf, {}).then(() => { painted ??= { after: Date.now() - p0, ...faults(w, key, tf) } }, (e) => { painted ??= { after: Date.now() - p0, error: String(e?.message || e) } })
-  let off = null, wrongFor = 0, missingFor = 0, lacksFor = 0, staleFor = 0
+  let off = null, wrongFor = 0, missingFor = 0, lacksFor = 0, staleFor = 0, oldFor = 0
   await w.run(watch, lat, () => {
     if (!painted) return
     off ??= w.store.subscribe(key, () => {}, { session: w.session })
@@ -209,11 +219,12 @@ export async function press(V, { tf = '1', roll, ask = 250, lat = 60, rtt = 100,
     if (f.missing.length) missingFor += 10
     if (f.lacks.length) lacksFor += 10
     if (f.stale) staleFor += 10
+    if (f.old) oldFor += 10
   })
   const mine = Stream.all.filter((e) => e.url.includes(`${sym}:${tf}`))
   const streamAt = mine[0]?.up != null ? mine[0].up - roll : null
   off?.(); w.store.dispose?.()
-  return { atPress, painted, wrongFor, missingFor, lacksFor, staleFor, askedAt: t0 - roll, streamAt, log }
+  return { asks: asksOf(w, sym, p0), atPress, painted, wrongFor, missingFor, lacksFor, staleFor, oldFor, askedAt: t0 - roll, streamAt, log }
 }
 
 /** The same for a ROW AHEAD (createNeighborHold): its urgent warm and its ahead pair told at R - ask; the arrow key at R + press. */
@@ -231,12 +242,12 @@ export async function arrow(V, { tf = '1', roll, ask = 300, lat = 60, rtt = 100,
   await w.run(roll + pressAt - Date.now(), lat)
   const atPress = { ...faults(w, key, tf), displayable: !!w.pf.peekDisplayable(sym, tf) }
   const p0 = Date.now()
-  let painted = null, off = null, wrongFor = 0, missingFor = 0, lacksFor = 0, staleFor = 0
+  let painted = null, off = null, wrongFor = 0, missingFor = 0, lacksFor = 0, staleFor = 0, oldFor = 0
   w.pf.prepareForDisplay(sym, tf, {}).then(() => { painted ??= { after: Date.now() - p0, ...faults(w, key, tf) } }, (e) => { painted ??= { after: Date.now() - p0, error: String(e?.message || e) } })
-  await w.run(watch, lat, () => { if (!painted) return; off ??= w.store.subscribe(key, () => {}, { session: w.session }); const f = faults(w, key, tf); if (f.wrong.length) wrongFor += 10; if (f.missing.length) missingFor += 10; if (f.lacks.length) lacksFor += 10; if (f.stale) staleFor += 10 })
+  await w.run(watch, lat, () => { if (!painted) return; off ??= w.store.subscribe(key, () => {}, { session: w.session }); const f = faults(w, key, tf); if (f.wrong.length) wrongFor += 10; if (f.missing.length) missingFor += 10; if (f.lacks.length) lacksFor += 10; if (f.stale) staleFor += 10; if (f.old) oldFor += 10 })
   const mine = Stream.all.filter((e) => e.url.includes(`${sym}:${tf}`))
   un?.(); off?.(); w.store.dispose?.()
-  return { atPress, painted, wrongFor, missingFor, lacksFor, staleFor, streamAt: mine[0]?.up != null ? mine[0].up - roll : null, ...(V.trace ? { asks: w.log.filter((l) => l.url.startsWith(sym)).map((l) => ({ at: l.at - roll, landed: l.landed == null ? null : l.landed - roll, url: l.url })), streams: Stream.all.filter((e) => e.url.includes(`${sym}:${tf}`)).map((e) => ({ at: e.at - roll, up: e.up == null ? null : e.up - roll, url: e.url.slice(0, 160) })) } : {}) }
+  return { asks: asksOf(w, sym, p0), atPress, painted, wrongFor, missingFor, lacksFor, staleFor, oldFor, streamAt: mine[0]?.up != null ? mine[0].up - roll : null, ...(V.trace ? { asks: w.log.filter((l) => l.url.startsWith(sym)).map((l) => ({ at: l.at - roll, landed: l.landed == null ? null : l.landed - roll, url: l.url })), streams: Stream.all.filter((e) => e.url.includes(`${sym}:${tf}`)).map((e) => ({ at: e.at - roll, up: e.up == null ? null : e.up - roll, url: e.url.slice(0, 160) })) } : {}) }
 }
 
 /** F1: a chart the member flicked past in the minute before the roll (left with a candle the TRADE FEED opened, before the stream's first

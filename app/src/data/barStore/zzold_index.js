@@ -18,11 +18,11 @@
 // `createBarStore` takes every collaborator as an option so tests drive it with fakes; the
 // module-level functions use one lazily created default store (no side effect on import).
 
-import { createRegistry } from './registry'
+import { createRegistry } from './zzold_registry'
 import { noteChartSession } from '../deviceStore/extHours'
 import { ewShadowHook } from '../deviceStore/ewShadowFlag'
 import { createPersist } from './persist'
-import { createNetwork } from './network'
+import { createNetwork } from './zzold_network'
 import { createHistoryFeed, historyLakeEnabled, appHistoryFeed } from './historyFeed'
 import { withSeriesFloor } from './seriesStart'
 import { createLiveFeed } from './zzold_liveFeed'
