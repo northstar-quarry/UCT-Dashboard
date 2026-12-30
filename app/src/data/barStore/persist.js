@@ -488,6 +488,10 @@ export function createPersist({
    * absent, a copy a chart already shows (the chart's rule), or a key released (`releaseWm`: NO ANSWER NEVER MEANS NO CHART).
    */
   const _dAnswered = new Set()
+  // (TERM-033, lib/swallowedFetch.census) A read for `wholeStart` that FAILED: a miss, and COUNTED, so a page whose device reads
+  // fail says so instead of reading like a device that holds no whole copy.
+  let _startReadFailures = 0
+  const _startReadFailed = () => { _startReadFailures += 1; return null }
   const _dAnswer = (sym) => {
     const S = String(sym || '').toUpperCase()
     if (!S || _dAnswered.has(S)) return
@@ -1718,7 +1722,8 @@ export function createPersist({
      * that copy is the WHOLE series (`wholeFrom`) and last night's (deviceStore/fresh `deviceCopyOfLastNight`); else null. A
      * number or null where the copy is in memory, a promise of one where it must be read. For a key the SERVER filled first: the
      * copy never joins it (`_joinRefused` 'answered'), so `deviceWhole` above cannot speak for it. Only the copy's word is
-     * used here, none of its rows (network `_askCopyStart`). Changes nothing; never throws, never rejects.
+     * used here, none of its rows (network `_askCopyStart`). Changes nothing; never throws, never
+     * rejects: a read that FAILS is counted (`wholeStartFailures`) and states no start, so the history is waited for as before.
      */
     wholeStart(key, { urgent = false } = {}) {
       const p = parseKey(key)
@@ -1728,8 +1733,10 @@ export function createPersist({
       let got = null
       try { got = DEV.peek(p.sym, tf) } catch { got = null }
       if (got) return word(got)
-      return Promise.resolve().then(() => _devRead(p, tf, urgent)).then(word).catch(() => null)
+      return Promise.resolve().then(() => _devRead(p, tf, urgent)).then(word).catch(_startReadFailed)
     },
+    /** Diagnostics: how many reads for `wholeStart` failed on this page. */
+    wholeStartFailures: () => _startReadFailures,
     /**
      * (2026-12-07) Is `key`'s entry a device copy that holds EVERY regular-session bar the server can serve of its
      * symbol (rthFirst)? Then a regular-hours view of it has nothing more to wait for: it paints at once however few
