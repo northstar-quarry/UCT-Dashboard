@@ -222,6 +222,26 @@ describe('the setup, changed on its row', () => {
     await act(async () => { done(); await new Promise((r) => setTimeout(r, 30)) })
     expect(now()).toBe('Flag')      // and still there once everything was read again
   })
+  it("an option trade's is saved as the option's own, on a row that carries the same id as a share trade", async () => {
+    strategies = [option('t1', 'TSLA', '2026-06-03', { setup: null })]
+    const cell = () => screen.getByRole('button', { name: /^Setup for TSLA/ }).textContent
+    answer.write = () => { strategies = [{ ...strategies[0], setup: 'Flag' }]; return ok(strategies[0]) }
+    log()
+    await loaded()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /^Setup for TSLA/ }))
+    await user.click(screen.getByRole('option', { name: 'Flag' }))
+    await waitFor(() => expect(cell()).toBe('Flag'))
+    expect(sent).toEqual([['PUT', '/api/j2/options/t1', { setup: 'Flag' }]])
+    expect(now()).toBe('VCP')
+    // refused: back to what it was
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    answer.write = () => no(500)
+    await user.click(screen.getByRole('button', { name: /^Setup for TSLA/ }))
+    await user.click(screen.getByRole('option', { name: 'VCP' }))
+    expect(await screen.findByText(/^The setup of TSLA .* could not be saved\. It is as it was\.$/)).toBeInTheDocument()
+    expect(cell()).toBe('Flag')
+  })
   it('goes back to what it was when it could not be saved, and says so without the code', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     answer.write = () => no(500)

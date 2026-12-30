@@ -30,6 +30,7 @@ import { triggerExport } from '../lib/exportTrades'
 import useFitColumns from '../lib/fitColumns'
 import { invalidateJournal } from '../lib/invalidateJournal'
 import { optionClosedToRow } from '../lib/optionCalcs'
+import { saveOptionSetup } from '../lib/optionSetup'
 import { positionPage } from '../lib/positionChoices'
 import { sendJson } from '../lib/sendJson'
 import { FORMER_TRADE_DEFAULTS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, closedLast, everyMatch, optionInScope } from '../lib/tradeLog'
@@ -146,6 +147,11 @@ export default function TradeJournalTab({ settings }) {
 
   // Written on the row at once; a save that fails puts the row back.
   const pickSetup = useCallback(async (trade, setup) => {
+    const unsaved = (e) => {
+      console.error('[journal] update setup failed', e)
+      say(`The setup of ${trade.symbol} could not be saved. It is as it was.`, 'error')
+    }
+    if (trade.isOption) { await saveOptionSetup(mutate, trade, setup).catch(unsaved); return }
     const write = (to) => mutateTrades((cur) => (cur ? { ...cur, trades: cur.trades.map((t) => (t.id === trade.id ? to(t) : t)) } : cur), { revalidate: false })
     write((t) => ({ ...t, setup }))
     try {
@@ -153,9 +159,8 @@ export default function TradeJournalTab({ settings }) {
       write(() => saved)
       invalidateJournal(mutate)      // every number by setup
     } catch (e) {
-      console.error('[journal] update setup failed', e)
       write((t) => ({ ...t, setup: trade.setup }))
-      say(`The setup of ${trade.symbol} could not be saved. It is as it was.`, 'error')
+      unsaved(e)
     }
   }, [mutateTrades, mutate, say])
 

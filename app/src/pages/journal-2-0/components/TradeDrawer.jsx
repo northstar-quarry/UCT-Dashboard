@@ -7,12 +7,16 @@
  *   onClose()
  */
 import { useState } from 'react'
+import { useSWRConfig } from 'swr'
+import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import Sheet from '../../../components/mobile/Sheet'
 import CompassAssistButton from '../../../components/voice/CompassAssistButton'
 import UIcon from '../../../components/ui/UIcon'
 import { useIsPaid } from '../../../context/AuthContext'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { money, moneySigned, percent, rMultiple as fmtR, dateWord } from '../../../lib/journal-2-0'
+import useJ2Settings from '../hooks/useJ2Settings'
+import { saveOptionSetup } from '../lib/optionSetup'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
 import CaptureMenu from './CaptureMenu'
 import LinkedNotesPanel from './notebook/LinkedNotesPanel'
@@ -45,6 +49,33 @@ function Story({ trade }) {
       {debit ? 'Paid ' : 'Received '}<span data-private>{money(Math.abs(netEntry))}</span> on {dateWord(trade.entryDate)}, {ended} on {dateWord(trade.exitDate)}
       {trade.fees > 0 && <>. Fees <span data-private>{money(trade.fees)}</span></>}.
     </p>
+  )
+}
+
+/** The setup, from the member's own list. Held here as well: the window keeps the trade as it was when it was opened. */
+function Setup({ trade }) {
+  const { mutate } = useSWRConfig()
+  const { settings } = useJ2Settings()
+  const [setup, setSetup] = useState(trade.setup || '')
+  const [failed, setFailed] = useState(false)
+  const setups = settings?.setups || []
+  const names = !setup || setups.includes(setup) ? setups : [setup, ...setups]      // one taken off the list since
+  const pick = async (next) => {
+    setSetup(next)
+    setFailed(false)
+    try {
+      await saveOptionSetup(mutate, { ...trade, setup: setup || null }, next || null)
+    } catch (e) {
+      console.error('[journal] update setup failed', e)
+      setSetup((now) => (now === next ? setup : now))
+      setFailed(true)
+    }
+  }
+  return (
+    <Field label="Setup">
+      <ChoiceMenu ariaLabel="Setup" value={setup} options={[{ value: '', label: 'No setup' }, ...names.map((n) => ({ value: n, label: n }))]} onChange={pick} />
+      {failed && <p className={p.wrong} role="alert">That was not saved. Nothing is lost: try again.</p>}
+    </Field>
   )
 }
 
@@ -116,12 +147,10 @@ function OptionTrade({ trade, accountId, onClose }) {
               </tbody>
             </table>
           )}
-          {(trade.setup || notes) && (
-            <div className={p.fields}>
-              {trade.setup && <Field label="Setup"><p className={s.words}>{trade.setup}</p></Field>}
-              {notes && <Field label="Notes"><p className={s.words}>{notes}</p></Field>}
-            </div>
-          )}
+          <div className={p.fields}>
+            <Setup trade={trade} />
+            {notes && <Field label="Notes"><p className={s.words}>{notes}</p></Field>}
+          </div>
           {trade.id != null && <LinkedNotesPanel tradeRef={String(trade.id)} tradeRefType={trade.isOption ? 'option_strategy' : 'equity_trade'} />}
           {isPaid && (
             <TradeReview trade={trade} accountId={accountId} heading="h3" className={s.review} askingClass={s.asking} />

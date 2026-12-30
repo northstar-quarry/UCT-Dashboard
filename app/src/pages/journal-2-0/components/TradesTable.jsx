@@ -61,9 +61,9 @@ function Marks({ unplanned, reviewed }) {
   )
 }
 
-/** The setup of a trade: words until it is pressed, then the member's own list. An option strategy's is read here and changed in its own form. */
+/** The setup of a trade: words until it is pressed, then the member's own list. */
 function Setup({ trade, setups, onPick }) {
-  if (!onPick || trade.isOption) return trade.setup || <NoFigure why={MISSING.setup} />
+  if (!onPick) return trade.setup || <NoFigure why={MISSING.setup} />
   const names = !trade.setup || setups.includes(trade.setup) ? setups : [...setups, trade.setup]      // one taken off the list since
   return (
     <ChoiceMenu

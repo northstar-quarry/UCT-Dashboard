@@ -15,6 +15,7 @@ vi.mock('../../../components/chart/SymbolSearch', () => ({
 }))
 vi.mock('../../../hooks/useMobileSWR', () => ({ default: () => ({ data: swr.moves }) }))
 vi.mock('../../../context/AuthContext', () => ({ useIsPaid: () => paid.on }))
+vi.mock('../hooks/useJ2Settings', () => ({ default: () => ({ settings: { setups: ['VCP', 'Flag'] } }) }))
 
 const leg = (legIndex, side, strike, entryPrice, exitPrice, qty = 2, contractType = 'call') => ({ id: `l${legIndex}`, legIndex, side, contractType, strike, expiration: '2026-06-18', qty, entryPrice, exitPrice })
 const CALL = {
@@ -60,6 +61,25 @@ describe('a closed option trade in its window', () => {
   it('one that expired', () => {
     open({ ...CALL, status: 'expired', netExit: 0, fees: 0, exitFees: 0 })
     expect(screen.getByTestId('option-story')).toHaveTextContent(/^Paid \$1,000\.00 on May 1(, 2026)?, expired on May 11(, 2026)?\.$/)
+  })
+
+  it('its setup is picked here, the only place on a phone; one that was not saved goes back, and says so', async () => {
+    open({ ...CALL, setup: null })
+    const pick = async (name) => {
+      fireEvent.click(screen.getByRole('button', { name: /^Setup/ }))
+      fireEvent.click(screen.getByRole('option', { name }))
+      await waitFor(() => expect(screen.queryByRole('option')).toBeNull())
+    }
+    expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('No setup')
+    await pick('Flag')
+    expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('Flag')
+    const put = global.fetch.mock.calls.filter(([, o]) => o?.method === 'PUT')
+    expect(put.map(([u, o]) => [u, JSON.parse(o.body)])).toEqual([['/api/j2/options/strat_7', { setup: 'Flag' }]])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    global.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ detail: 'boom' }) }))
+    await pick('VCP')
+    expect(await screen.findByRole('alert')).toHaveTextContent('That was not saved. Nothing is lost: try again.')
+    expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('Flag')
   })
 
   it('a figure that is not known is a dash that says why; the option\'s own figures only when its prices are known', () => {

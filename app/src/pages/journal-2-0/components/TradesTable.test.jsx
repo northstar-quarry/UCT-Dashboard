@@ -154,10 +154,12 @@ describe('the setup, changed where it stands', () => {
     expect(screen.getAllByRole('option').map((o) => o.textContent.replace('✓', ''))).toEqual(['No setup', 'VCP', 'Flag', 'Custom XYZ'])
     expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Custom XYZ')
   })
-  it("an option strategy's is read here and changed in its own form", () => {
-    log([{ ...CALL, setup: 'Earnings run' }], { onSetup: vi.fn() })
-    expect(screen.queryByRole('button', { name: /^Setup for/ })).toBeNull()
-    expect(cell('NVDA', 'Setup')).toHaveTextContent('Earnings run')
+  it("an option trade's too: a broker's arrives without one", async () => {
+    const user = userEvent.setup()
+    const { onSetup } = log([{ ...CALL, setup: null }], { onSetup: vi.fn() })
+    await pick(user, 'NVDA', 'VCP')
+    expect(onSetup.mock.calls.map(([t, v]) => [t.isOption, t.id, v])).toEqual([[true, 't1', 'VCP']])
+    expect(at()).toBe('/')
   })
 })
 
