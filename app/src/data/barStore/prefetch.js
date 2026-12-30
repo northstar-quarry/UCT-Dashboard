@@ -2685,6 +2685,9 @@ export function createPrefetch(o = {}) {
    *    Enter join it or find it held: a right guess adds no request. ⛔ It paints nothing and names nothing. Only a ticker of the
    *    symbol list, at most GUESS_READS_MAX reads in GUESS_QUIET_MS (the tails included), none that long after a 429; one refused
    *    itself leaves no mark on its name (network `forgetRound`).
+   * ⭐ (2026-12-30, the open, new browsers) ...AND THE OLDER ROWS OF A NAME WHOSE COPY IS SHORT, with its tail. A regular-hours view
+   *    draws 600 rows, the intraday pack's copy has about 300: AMZN 264 ms after Enter, CRWD 175, MSTR 108, MSFT 68, where names
+   *    without a copy took 2. The pool asks the same pieces, but only once its own read of the copy is done, 45 to 370 ms later.
    * ⛔ (2026-12-14, B3b) `once` (internal, never through the facade): a once-per-row-per-bucket record the ask is CLAIMED
    *    in (`_claimBucket`), shared with the caller's own re-ask. The urgent next-row warm passes `nextReasked`, so this
    *    tail and `_reaskNext` together ask a next row at most once per bucket: a re-ask that FAILED in this bucket (no
@@ -2730,8 +2733,15 @@ export function createPrefetch(o = {}) {
       if (!_behindClock(key, s, showExtended) && !(press && _pressHolds(key, s, showExtended))) return false
       if (once && !_claimBucket(once, key, p)) return false
       if (guess && !_guessMay()) return false
+      // (a copy shorter than the view: the older rows its frame draws are read beside its tail, as `_firstRows` reads them)
+      const frame = guess && S().lakePending?.(key) && _viewRows(s, key, extOf(showExtended)) < COVER_ROWS ? _linkedFrame(T, key, [tf], showExtended) : 0
+      if (frame) _primeFrame(key, frame, ctl.signal)
       return (guess ? _guessAsk : ensure)(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended), beside: true, need: _linkedNeed(T, key, [tf], showExtended) })
-        .then((s1) => !ctl.signal.aborted && !!s1?.restSeen && !s1.error)
+        .then((s1) => {
+          if (ctl.signal.aborted || !s1?.restSeen || s1.error) return false
+          if (frame && S().lakePending?.(key)) _joinLake(key, ctl.signal, frame)
+          return true
+        })
     }).catch(() => false).finally(() => { if (aheadTails.get(key) === mine) aheadTails.delete(key) })
   }
   /** May a guess read bars now (GUESS_READS_MAX, a 429)? Yes counts as one. */
