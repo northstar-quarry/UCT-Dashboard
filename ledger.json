@@ -49291,6 +49291,56 @@
     "MWG",
     "BROS"
    ]
+  },
+  {
+   "id": "cloud/52828736395-1/COV-def-dd-arrows",
+   "at": "2026-12-30T19:59:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CHR",
+    "TYL",
+    "R",
+    "EGHT",
+    "AGIG",
+    "MOV",
+    "CLRB",
+    "RANI",
+    "SLGN",
+    "AIR",
+    "SIMA",
+    "CAI",
+    "CLH"
+   ],
+   "reused": [
+    "CHR",
+    "TYL",
+    "R",
+    "EGHT",
+    "AGIG",
+    "MOV",
+    "CLRB",
+    "RANI",
+    "SLGN",
+    "AIR",
+    "SIMA",
+    "CAI",
+    "CLH"
+   ]
+  },
+  {
+   "id": "cloud/52828736395-1/COV-def-tabs",
+   "at": "2026-12-30T19:59:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PTC",
+    "ATGL",
+    "MOH"
+   ],
+   "reused": [
+    "PTC",
+    "ATGL",
+    "MOH"
+   ]
   }
  ]
 }
