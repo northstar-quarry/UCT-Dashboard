@@ -34,14 +34,14 @@ describe('the alert-mode segment', () => {
 
   it('the default sends a BOUND alert', () => {
     const { onSetAlert } = open()
-    fireEvent.click(screen.getByText('▲ Above'))
+    fireEvent.click(screen.getByText('Above'))
     expect(onSetAlert).toHaveBeenCalledWith('above', { bound: true })
   })
 
   it('choosing Fixed level sends a FIXED alert — the seeded semantics, kept', () => {
     const { onSetAlert } = open()
     fireEvent.click(screen.getByRole('radio', { name: /Fixed level/ }))
-    fireEvent.click(screen.getByText('▼ Below'))
+    fireEvent.click(screen.getByText('Below'))
     expect(onSetAlert).toHaveBeenCalledWith('below', { bound: false })
   })
 
@@ -52,7 +52,7 @@ describe('the alert-mode segment', () => {
     cleanup()
     const { onSetAlert } = open()
     expect(screen.getByRole('radio', { name: /Fixed level/ })).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(screen.getByText('▲ Above'))
+    fireEvent.click(screen.getByText('Above'))
     expect(onSetAlert).toHaveBeenCalledWith('above', { bound: false })
   })
 

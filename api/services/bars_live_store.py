@@ -4423,6 +4423,13 @@ def start() -> None:
         _reconcile.start_loop()                      # (2026-12-17) its own loop, never behind the settle loop's passes
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-live] pack reconcile loop start failed: %s", e)
+    try:
+        # (2026-12-28) the gaps a chart read would be cut at, filled or proved ahead of time: its own thread, started
+        # only when BARS_GAP_SWEEP is not off; it works on the leader alone, outside a trading day's busy hours
+        from api.services import bars_gap_sweep as _gap_sweep
+        _gap_sweep.start()
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-live] gap sweep start failed: %s", e)
     if REHEAL_ENABLED:
         threading.Thread(target=_cpu_pin.bg(_reheal_loop), daemon=True, name="bars-live-reheal").start()
     how = _start_daily()

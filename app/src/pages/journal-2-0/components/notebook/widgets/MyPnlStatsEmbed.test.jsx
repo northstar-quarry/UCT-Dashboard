@@ -1,9 +1,10 @@
 // My P&L and stats (Task 7): rendered from the frozen params; See it now refreshes in place.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useState } from 'react'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, act } from '@testing-library/react'
 import MyPnlStatsEmbed from './MyPnlStatsEmbed'
 import { widgetEmbedNode } from '../../../lib/notebookWidgets'
+import { menuRow, pressRow } from '../../../lib/testing/card.testkit'
 
 const PAYLOAD = {
   asOf: '2026-10-17T21:00:00Z',
@@ -51,30 +52,32 @@ describe('MyPnlStatsEmbed', () => {
     expect(document.body.textContent).not.toMatch(/\$0(\.00)?\b/)
   })
 
-  it('a null figure is n/a with a reason in its title', () => {
+  it('a null figure is a dash with a reason in its title', () => {
     render(<MyPnlStatsEmbed attrs={attrsOf({ ...PAYLOAD, avgR: null })} />)
-    const na = screen.getByText('n/a')
+    const na = screen.getByText('—')
     expect(na.getAttribute('title')).toMatch(/\w/)
   })
 
-  it('is Only you, and See it now writes the refreshed params with the share switch kept', async () => {
+  it('See it now writes the refreshed params with the share choice kept', async () => {
     const onUpdateParams = vi.fn()
     const attrs = attrsOf()
     attrs.params = { ...attrs.params, share: true }
     render(<MyPnlStatsEmbed attrs={attrs} editable onUpdateParams={onUpdateParams} />)
-    expect(screen.queryByText('Only you')).toBeNull()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'See it now' })) })
+    expect(screen.getByText(/shown on shared pages/)).toBeInTheDocument()
+    pressRow('See it now')
+    await act(async () => {})
     expect(fetchSpy).toHaveBeenCalledTimes(1)
     expect(fetchSpy.mock.calls[0][0]).toBe('/api/j2/notebook-widgets/myPnlStats?from=2026-10-13&to=2026-10-17')
     expect(onUpdateParams).toHaveBeenCalledTimes(1)
     expect(onUpdateParams.mock.calls[0][0]).toMatchObject({ netPnl: 3100, asOf: '2026-10-20T13:00:00Z', share: true })
   })
 
-  it('the share switch writes share and nothing else changes', () => {
+  it('the tick for shared pages writes share and nothing else changes', () => {
     const onUpdateParams = vi.fn()
     render(<MyPnlStatsEmbed attrs={attrsOf()} editable onUpdateParams={onUpdateParams} />)
-    expect(screen.getByText('Only you')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('switch', { name: 'Show on shared pages' }))
+    expect(screen.queryByText(/shown on shared pages/)).toBeNull()
+    expect(menuRow('Show on shared pages')).toHaveAttribute('aria-checked', 'false')
+    pressRow('Show on shared pages')
     expect(onUpdateParams).toHaveBeenCalledTimes(1)
     expect(onUpdateParams.mock.calls[0][0]).toMatchObject({ share: true, netPnl: 2840 })
     expect(fetchSpy).toHaveBeenCalledTimes(0)
@@ -95,9 +98,10 @@ describe('MyPnlStatsEmbed', () => {
       return <MyPnlStatsEmbed attrs={attrs} editable onUpdateParams={(next) => setAttrs((a) => ({ ...a, params: next }))} />
     }
     render(<Host />)
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'See it now' })) })
+    pressRow('See it now')
+    await act(async () => {})
     expect(fetchSpy).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('switch', { name: 'Show on shared pages' }))
+    pressRow('Show on shared pages')
     expect(stored.params.share).toBe(false)
     await act(async () => {
       resolveFetch({ ok: true, status: 200, json: async () => ({ ...PAYLOAD, asOf: '2026-10-20T13:00:00Z', netPnl: 3100 }) })
@@ -111,7 +115,8 @@ describe('MyPnlStatsEmbed', () => {
     fetchSpy.mockImplementationOnce(() => new Promise((r) => { resolveFetch = r }))
     const onUpdateParams = vi.fn()
     const { rerender } = render(<MyPnlStatsEmbed attrs={attrsOf()} editable onUpdateParams={onUpdateParams} />)
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'See it now' })) })
+    pressRow('See it now')
+    await act(async () => {})
     rerender(<MyPnlStatsEmbed attrs={attrsOf()} editable={false} onUpdateParams={onUpdateParams} />)
     await act(async () => {
       resolveFetch({ ok: true, status: 200, json: async () => ({ ...PAYLOAD, asOf: '2026-10-20T13:00:00Z' }) })

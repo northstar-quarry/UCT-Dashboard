@@ -4,13 +4,15 @@
 // board: `getBoard()` returns the workspace <main>) is rasterized at high resolution, then a small
 // floating menu under the button offers Copy image / Download PNG with a thumbnail of the shot.
 // The capture code (and modern-screenshot) is a dynamic import taken on the click — see workspaceShot.js.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import UIcon from '../../components/ui/UIcon'
 import s from './WorkspaceShotButton.module.css'
 
 const loadShot = () => import('./workspaceShot')
 
-export default function WorkspaceShotButton({ getBoard, layoutName, excludeClasses, onBeforeCapture }) {
+// `runRef`: given the function that takes the picture, for a page that asks for it from a menu; it then draws no button
+// of its own and its little window opens where it sits.
+export default function WorkspaceShotButton({ getBoard, layoutName, excludeClasses, onBeforeCapture, runRef: askRef = null }) {
   const [open, setOpen] = useState(false)
   // status: 'busy' | 'ready' | 'error'
   const [status, setStatus] = useState(null)
@@ -66,6 +68,8 @@ export default function WorkspaceShotButton({ getBoard, layoutName, excludeClass
     }
   }, [open, close, onBeforeCapture, getBoard, layoutName, excludeClasses])
 
+  useImperativeHandle(askRef, () => capture, [capture])
+
   const onCopy = useCallback(async () => {
     if (!shot) return
     const { copyPng } = await loadShot()
@@ -80,7 +84,7 @@ export default function WorkspaceShotButton({ getBoard, layoutName, excludeClass
 
   return (
     <div className={s.wrap} ref={wrapRef} data-shot-exclude="">
-      <button
+      {!askRef && <button
         type="button"
         className={s.btn}
         aria-label="Screenshot workspace"
@@ -93,7 +97,7 @@ export default function WorkspaceShotButton({ getBoard, layoutName, excludeClass
         onClick={capture}
         onPointerEnter={warm}
         onFocus={warm}
-      ><UIcon name="camera" size={16} gold={false} /></button>
+      ><UIcon name="camera" size={16} gold={false} /></button>}
       {open && (
         <div className={s.menu} role="menu" aria-label="Workspace screenshot" data-testid="workspace-shot-menu">
           {status === 'busy' && <div className={s.status} role="status">Capturing…</div>}

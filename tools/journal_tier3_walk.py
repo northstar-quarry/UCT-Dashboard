@@ -108,7 +108,7 @@ def _const(rel: str, name: str) -> str:
 
 
 J2 = "app/src/pages/journal-2-0"
-ADDED = _const(f"{J2}/components/insights/ChecklistFromWinners.jsx", "ADDED_TEXT")
+ADDED = _const(f"{J2}/components/insights/winnersWords.js", "ADDED_TEXT")
 CHECKIN_LABEL = re.search(r"id: 'moodCheckIn',\s*label: '([^']+)'",
                           (REPO / f"{J2}/lib/journalBlocks.js").read_text(encoding="utf-8")).group(1)
 WRAPPED_SECTIONS = ("Best setups", "Most-written tickers", "Discipline trend", "Lessons you wrote into your rules")

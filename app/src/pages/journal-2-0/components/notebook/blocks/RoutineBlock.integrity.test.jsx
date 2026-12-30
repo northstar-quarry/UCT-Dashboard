@@ -7,6 +7,7 @@ import { Editor } from '@tiptap/core'
 import { EditorContent } from '@tiptap/react'
 import { buildExtensions } from '../../../lib/tiptap'
 import { buildWidgetEmbedAttrs } from '../../../lib/widgetEmbedCore'
+import { pressRow, menuRow } from '../../../lib/testing/card.testkit'
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -137,8 +138,9 @@ describe('⛔⛔ the routine block never writes the note', () => {
     editors.push(ed)
     await waitFor(() => expect(boxes()).toHaveLength(2), { timeout: 4000 })
     const before = JSON.stringify(routineAttrs(ed))
-    fireEvent.click(screen.getByRole('button', { name: 'Skip this day' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Skipped' })).toBeTruthy())
+    pressRow('Skip this day')
+    await waitFor(() => expect(screen.getByText('Skipped')).toBeTruthy())
+    expect(menuRow('Skip this day')).toHaveAttribute('aria-checked', 'true')
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.url)).toEqual(['/api/j2/routines/r1/days/2026-10-26'])
     expect(changes).toHaveLength(0)
     expect(toNotes()).toEqual([])
@@ -150,8 +152,7 @@ describe('⛔⛔ the routine block never writes the note', () => {
     const { ed, changes } = mounted()
     editors.push(ed)
     await waitFor(() => expect(screen.getByText('Archived routine, history only')).toBeTruthy(), { timeout: 4000 })
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(screen.getByText('Restore').closest('button'))
+    pressRow('Restore this routine')
     await waitFor(() => expect(boxes()).toHaveLength(2))
     expect(calls.some((c) => c.method === 'POST' && c.url === '/api/j2/routines/r1/unarchive')).toBe(true)
     expect(changes).toHaveLength(0)
@@ -163,8 +164,7 @@ describe('⛔⛔ the routine block never writes the note', () => {
     const { ed, changes } = mounted()
     editors.push(ed)
     await waitFor(() => expect(boxes()).toHaveLength(2), { timeout: 4000 })
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(screen.getByText('Follow today').closest('button'))
+    pressRow('Follow today')
     await waitFor(() => expect(changes).toHaveLength(1))
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(changes).toHaveLength(1)
@@ -184,11 +184,11 @@ describe('⛔⛔ the routine block never writes the note', () => {
     editors.push(ed)
     await waitFor(() => expect(boxes()).toHaveLength(2), { timeout: 4000 })
     const before = JSON.stringify(routineAttrs(ed))
-    const flip = () => screen.getByRole('button', { name: 'P&L on days you finished it' })
-    fireEvent.click(flip())
+    const flip = () => pressRow('P&L on days you finished it')
+    flip()
     await waitFor(() => expect(calls.some((c) => c.url === '/api/j2/routines/r1/vs-pnl' && c.method === 'GET')).toBe(true))
     await waitFor(() => expect(boxes()).toHaveLength(0))
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(boxes()).toHaveLength(2))
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(changes).toHaveLength(0)
@@ -202,8 +202,10 @@ describe('⛔⛔ the routine block never writes the note', () => {
     const { ed, changes } = mounted()
     editors.push(ed)
     await waitFor(() => expect(boxes()).toHaveLength(2), { timeout: 4000 })
-    fireEvent.click(screen.getByRole('button', { name: 'Routine options' }))
-    fireEvent.click(screen.getByText('Show the P&L comparison first').closest('button'))
+    pressRow('P&L on days you finished it')                                                            // the row comes with the comparison
+    await waitFor(() => expect(boxes()).toHaveLength(0))
+    expect(changes).toHaveLength(0)
+    pressRow('Show the P&L comparison first')
     await waitFor(() => expect(changes).toHaveLength(1))
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(changes).toHaveLength(1)

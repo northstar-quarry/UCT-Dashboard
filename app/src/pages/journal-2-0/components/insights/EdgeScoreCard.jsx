@@ -1,281 +1,125 @@
 /**
- * EdgeScoreCard — the Weekly Edge Score shareable card (P3 Task B5).
+ * Insights, Edge score: win rate × profit factor × R consistency (`edgeScore` of GET /api/j2/analytics), the parts it is
+ * made of, and how it moved.
  *
- * The direct, honest answer to the "Zella Score": a branded dark/gold card that
- * renders the backend `edgeScore` composite
- *   { score, components: { winRate, profitFactor, rConsistency, tradeCount } }
- * (from `analytics.py::_edge_score`) — a big hero number, the
- * `= Win rate × Profit Factor × R-Consistency` formula, and the 4 components,
- * each through `<ConfidenceStat>` so any stat behind n<10 trades reads dimmed
- * with the "n=X, need 10" affordance (Global Constraint: confidence = 10).
- *
- * ── Null score (n<10 or no R-multiples) ──────────────────────────────────────
- * The backend nulls `score` until tradeCount ≥ 10 AND rConsistency exists. We
- * do NOT fabricate a number: the hero slot renders a dim em-dash + the honest
- * "Need 10+ trades with R-multiples to compute" copy, while whatever components
- * DO exist (win rate / trade count) still render so the user sees progress.
- *
- * ── Share (Copy link) ────────────────────────────────────────────────────────
- * A "Copy link" button copies a shareable URL to THIS scoped Edge view:
- *   {origin}/journal?j2tab=analytics&ins=edge&<current scope's sc_* params>
- * The `sc_*` params come from the A6 codec (`scopeToSearchParams`) so a
- * recipient lands on the same Edge hub section with the same Scope. Clipboard
- * absence is guarded (older browsers / tests) → a "copy failed" hint, never a
- * crash. A transient "Copied!" confirmation clears after ~2s.
- *
- * The card is self-contained so it reads well both as the Edge hub section AND
- * standalone (screenshot / share). NO emoji — every glyph is a `<UIcon>`.
+ *   - Under 10 trades, or without results in R, the server gives no score: this says what is missing, never a number.
+ *   - "…" holds the ways to share it: a link to this section with the filters that are set, and the score as an image.
+ *     Privacy mode holds the image back and says so; a member whose switch for images is off has the link alone.
+ *   - A link that could not be copied is shown, so that it can be copied by hand.
  */
-
-import { useCallback, useEffect, useRef, useState } from 'react'
-import UIcon from '../../../../components/ui/UIcon'
-import ConfidenceStat from '../analytics/ConfidenceStat'
-import useScope from '../../hooks/useScope'
-import { scopeToSearchParams } from '../../../../lib/journal-2-0/scope'
-import { useFeatureFlag } from '../../featureFlags'
-import { renderEdgeCardPng } from '../../lib/edgeCardPng'
-import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import { useMemo, useState } from 'react'
 import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
-import { downloadBlob, copyBlobToClipboard } from '../../../../components/chart/chartScreenshot'
-import styles from './EdgeScoreCard.module.css'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import { copyBlobToClipboard, downloadBlob } from '../../../../components/chart/chartScreenshot'
+import { scopeToSearchParams } from '../../../../lib/journal-2-0/scope'
+import MenuButton from '../../board/MenuButton'
+import { useFeatureFlag } from '../../featureFlags'
+import useScope from '../../hooks/useScope'
+import { renderEdgeCardPng } from '../../lib/edgeCardPng'
+import Toast from '../Toast'
+import Chart from '../analytics/Chart'
+import { lineAxis, tipLines, useKit } from '../analytics/charts'
+import { factorText, tooFew } from '../analytics/partWords'
+import { Figure, Figures, Nothing, Part } from '../analytics/parts'
+import p from '../analytics/parts.module.css'
+import s from './EdgeScoreCard.module.css'
 
-const CONF_MIN = 10
-const COPY_RESET_MS = 2000
+const NEEDED = 10
+const WINDOW = 30   // the server's: each point of the line is the score of the 30 trades up to it
+const share = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`)
 
-// ── formatters ────────────────────────────────────────────────────────────────
-const fmtScore = (v) => Number(v).toFixed(3)
-const fmtPct1 = (v) => `${(v * 100).toFixed(1)}%`
-const fmtPct0 = (v) => `${(v * 100).toFixed(0)}%`
-const fmtPF = (v) => (v >= 5 ? '5.0+' : Number(v).toFixed(2))
-const fmtInt = (v) => String(v)
-
-/**
- * Build the shareable, scoped Edge-view URL. Always carries the hub deep-link
- * (`j2tab=analytics` + `ins=edge`); the current scope's `sc_*` params are
- * appended verbatim from the A6 codec so the recipient's scope matches.
- */
-function buildShareUrl(scope) {
-  const params = new URLSearchParams()
-  params.set('j2tab', 'analytics')
-  params.set('ins', 'edge')
+/** The address of this section with the filters that are set (`sc_*`). */
+function shareUrl(scope) {
+  const params = new URLSearchParams({ j2tab: 'analytics', ins: 'edge' })
   for (const [k, v] of scopeToSearchParams(scope).entries()) params.set(k, v)
-  const origin =
-    typeof window !== 'undefined' && window.location && window.location.origin
-      ? window.location.origin
-      : ''
-  return `${origin}/journal?${params.toString()}`
+  return `${window.location.origin}/journal?${params.toString()}`
 }
 
 export default function EdgeScoreCard({ edge }) {
   const { scope } = useScope()
-  // The `tradePng` flag is the shared "shareable images" gate (trade-card +
-  // edge-card PNG). Copy-link is ALWAYS available; only the image actions gate.
-  const pngEnabled = useFeatureFlag('tradePng')
-  const privacy = usePrivacyOn()   // privacy mode holds an image of the member's amounts
-  // null = idle · 'ok' = copied · 'fail' = clipboard unavailable/blocked
-  const [copied, setCopied] = useState(null)
-  const timerRef = useRef(null)
-  // Image-action status: null = idle · 'saving'/'copying' = in-flight ·
-  // 'saved'/'copied' = transient success · 'error' = render/clipboard failed.
-  const [imgStatus, setImgStatus] = useState(null)
-  const imgTimerRef = useRef(null)
+  const imagesOn = useFeatureFlag('tradePng')
+  const privacy = usePrivacyOn()
+  const [said, setSaid] = useState(null)
+  const [link, setLink] = useState(null)
+  const score = edge?.score ?? null
+  const { winRate, profitFactor, rConsistency, tradeCount = 0 } = edge?.components || {}
+  const few = tooFew(tradeCount)
+  const images = imagesOn && score != null
 
-  useEffect(() => () => {
-    clearTimeout(timerRef.current)
-    clearTimeout(imgTimerRef.current)
-  }, [])
-
-  const score = edge?.score
-  const c = edge?.components || {}
-  const hasScore = score != null
-  const n = typeof c.tradeCount === 'number' ? c.tradeCount : 0
-  const hasComponents = c.winRate != null || c.tradeCount != null
-  // Only offer the image actions once there's a real score to share — the honest
-  // null state hides them (cleaner than exporting a "not enough data" card).
-  const showImageActions = pngEnabled && hasScore && !privacy
-
-  const onCopy = useCallback(async () => {
-    const url = buildShareUrl(scope)
-    let ok = false
+  const copyLink = async () => {
+    const url = shareUrl(scope)
     try {
-      if (
-        typeof navigator !== 'undefined'
-        && navigator.clipboard
-        && typeof navigator.clipboard.writeText === 'function'
-      ) {
-        await navigator.clipboard.writeText(url)
-        ok = true
-      }
+      await navigator.clipboard.writeText(url)
+      setLink(null)
+      setSaid({ message: 'Link copied.' })
     } catch {
-      ok = false
+      setLink(url)
     }
-    setCopied(ok ? 'ok' : 'fail')
-    clearTimeout(timerRef.current)
-    timerRef.current = setTimeout(() => setCopied(null), COPY_RESET_MS)
-  }, [scope])
-
-  const flashImg = useCallback((status) => {
-    setImgStatus(status)
-    clearTimeout(imgTimerRef.current)
-    imgTimerRef.current = setTimeout(() => setImgStatus(null), COPY_RESET_MS)
-  }, [])
-
-  const onSaveImage = useCallback(async () => {
-    setImgStatus('saving')
+  }
+  const image = (hand, done) => async () => {
     try {
-      const blob = await renderEdgeCardPng(edge)
-      downloadBlob(blob, 'edge-score.png')
-      flashImg('saved')
+      if ((await hand(await renderEdgeCardPng(edge))) === false) throw new Error('not copied')
+      setSaid({ message: done })
     } catch {
-      flashImg('error')
+      setSaid({ message: "Couldn't make the image. Try again.", tone: 'error' })
     }
-  }, [edge, flashImg])
+  }
 
-  const onCopyImage = useCallback(async () => {
-    setImgStatus('copying')
-    try {
-      const blob = await renderEdgeCardPng(edge)
-      const ok = await copyBlobToClipboard(blob)
-      flashImg(ok ? 'copied' : 'error')
-    } catch {
-      flashImg('error')
-    }
-  }, [edge, flashImg])
+  const items = [
+    { label: 'Copy a link to this view', icon: 'link', run: copyLink },
+    images && { label: 'Save as an image', icon: 'download', off: privacy, run: image((blob) => downloadBlob(blob, 'edge-score.png'), 'Image saved.') },
+    images && { label: 'Copy as an image', icon: 'copy', off: privacy, run: image(copyBlobToClipboard, 'Image copied.') },
+  ].filter(Boolean)
 
   return (
-    <section className={styles.card} aria-label="Edge score">
-      <header className={styles.header}>
-        <span className={styles.brandMark} aria-hidden="true">
-          <UIcon name="compass" size={18} />
-        </span>
-        <div className={styles.titleWrap}>
-          <span className={styles.eyebrow}>UCT Intelligence</span>
-          <h3 className={styles.title}>Edge score</h3>
-        </div>
-        <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.copyBtn}
-            onClick={onCopy}
-            aria-label="Copy link to this Edge view"
-          >
-            <UIcon name={copied === 'ok' ? 'check' : 'link'} size={14} gold={false} />
-            <span>{copied === 'ok' ? 'Copied!' : 'Copy link'}</span>
-          </button>
-          {pngEnabled && hasScore && privacy && <PrivacyShareNote />}
-          {showImageActions && (
-            <>
-              <button
-                type="button"
-                className={styles.copyBtn}
-                onClick={onSaveImage}
-                disabled={imgStatus === 'saving' || imgStatus === 'copying'}
-                aria-label="Save the Edge Score card as an image"
-              >
-                <UIcon name={imgStatus === 'saved' ? 'check' : 'download'} size={14} gold={false} />
-                <span>{imgStatus === 'saved' ? 'Saved!' : 'Save as image'}</span>
-              </button>
-              <button
-                type="button"
-                className={styles.copyBtn}
-                onClick={onCopyImage}
-                disabled={imgStatus === 'saving' || imgStatus === 'copying'}
-                aria-label="Copy the Edge Score card image"
-              >
-                <UIcon name={imgStatus === 'copied' ? 'check' : 'copy'} size={14} gold={false} />
-                <span>{imgStatus === 'copied' ? 'Copied!' : 'Copy image'}</span>
-              </button>
-            </>
-          )}
-        </div>
-      </header>
-
-      <div className={styles.hero}>
-        {hasScore ? (
-          <span className={styles.score} data-testid="edge-score">
-            {fmtScore(score)}
-          </span>
-        ) : (
-          <span
-            className={styles.scoreDim}
-            data-testid="edge-score-null"
-            aria-label="Edge score not yet available"
-          >
-            —
-          </span>
+    <>
+      <Part
+        title="Edge score"
+        help={<><p>Win rate × profit factor × R consistency, from 0 to 5. R consistency says how alike your results in R are: 100% is the same result every time.</p><p>The higher and the steadier, the better. Compare it with your own score of earlier.</p></>}
+        right={<MenuButton label="Share the edge score" className={p.icon} testId="edge-menu" items={items} foot={images && privacy ? <PrivacyShareNote /> : null} />}
+      >
+        {score == null && (
+          <Nothing>
+            {few
+              ? `The score needs ${NEEDED} closed trades. You have ${tradeCount}.`
+              : 'The score needs your results in R, and those need a stop. Add a stop to your trades and it shows here.'}
+          </Nothing>
         )}
-        {/* One text node so the formula's "Win rate"/"Profit Factor" wording
-            never collides with the ConfidenceStat component labels below. */}
-        <p className={styles.formula}>
-          <span className={styles.formulaEq}>=</span> Win rate × profit factor ×
-          R consistency
-        </p>
-      </div>
-
-      {!hasScore && (
-        <p className={styles.need}>
-          Need 10+ trades with R-multiples to compute an Edge Score. Log stops so
-          your trades carry an R-multiple — the number appears once the sample is
-          honest.
-        </p>
-      )}
-
-      {hasComponents && (
-        <div className={styles.comps}>
-          <div className={styles.comp}>
-            <ConfidenceStat
-              value={c.winRate}
-              n={n}
-              min={CONF_MIN}
-              format={fmtPct1}
-              label="Win rate"
-            />
-          </div>
-          <div className={styles.comp}>
-            <ConfidenceStat
-              value={c.profitFactor}
-              n={n}
-              min={CONF_MIN}
-              format={fmtPF}
-              label="Profit factor"
-            />
-          </div>
-          <div className={styles.comp}>
-            <ConfidenceStat
-              value={c.rConsistency}
-              n={n}
-              min={CONF_MIN}
-              format={fmtPct0}
-              label="R consistency"
-            />
-          </div>
-          <div className={styles.comp}>
-            {/* Trade count is the sample itself — never "low confidence"; show it
-                plainly (min=0) so it doesn't dim against its own threshold. */}
-            <ConfidenceStat
-              value={c.tradeCount}
-              n={n}
-              min={0}
-              format={fmtInt}
-              label="Trades"
-            />
-          </div>
-        </div>
-      )}
-
-      <footer className={styles.footer}>
-        {imgStatus === 'error' ? (
-          <span className={styles.copyFail}>
-            Couldn&apos;t create the image — please try again.
-          </span>
-        ) : copied === 'fail' ? (
-          <span className={styles.copyFail}>
-            Couldn&apos;t copy — select and copy the link manually.
-          </span>
-        ) : (
-          <span className={styles.tagline}>Navigate the market, effectively.</span>
+        {(score != null || tradeCount > 0) && (
+          <Figures>
+            {score != null && <Figure label="Score" value={score.toFixed(3)} lead />}
+            <Figure label="Win rate" value={share(winRate)} few={few} />
+            <Figure label="Profit factor" value={factorText(profitFactor)} few={few} />
+            <Figure label="R consistency" value={share(rConsistency)} few={few} />
+            <Figure label="Trades" value={tradeCount.toLocaleString('en-US')} />
+          </Figures>
         )}
-      </footer>
-    </section>
+        {link && (
+          <label className={s.link}>
+            <span>Your browser did not let us copy the link. Copy it here:</span>
+            <input readOnly value={link} onFocus={(e) => e.target.select()} autoFocus />
+          </label>
+        )}
+      </Part>
+      {edge?.trend?.length > 1 && <Trend trend={edge.trend} />}
+      <Toast message={said?.message} tone={said?.tone} onDismiss={() => setSaid(null)} />
+    </>
+  )
+}
+
+function Trend({ trend }) {
+  const kit = useKit()
+  const { ink } = kit
+  const option = useMemo(() => ({
+    ...kit.base,
+    tooltip: { ...kit.base.tooltip, formatter: (q) => { const d = trend[q[0].dataIndex]; return tipLines(d.score == null ? 'No score' : d.score.toFixed(3), `Trades ${Math.max(1, d.tradeIndex - WINDOW + 1)} to ${d.tradeIndex}`) } },
+    xAxis: lineAxis(kit, trend.map((d) => d.tradeIndex), (n) => `Trade ${n}`),
+    yAxis: { ...kit.count, min: 0, minInterval: 0, axisLabel: { ...kit.count.axisLabel, formatter: (v) => v.toFixed(1) } },
+    series: [{ type: 'line', symbol: 'none', connectNulls: true, data: trend.map((d) => d.score), itemStyle: { color: ink.bright }, lineStyle: { color: ink.bright, width: 2 } }],
+  }), [trend, kit, ink])
+  return (
+    <Part title="How it moved" hint={`Each point is the score of ${WINDOW} trades`}>
+      <Chart option={option} height={210} label={`Edge score over your trades, each point from ${WINDOW} trades`} />
+    </Part>
   )
 }

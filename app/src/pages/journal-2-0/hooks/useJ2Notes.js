@@ -214,6 +214,9 @@ export function useJ2Note(noteId) {
     revalidateOnFocus: false,
     shouldRetryOnError: false,
   })
+  // ⛔ By address. useSWR's own `mutate` writes to whatever note this hook reads by then: with another one open in the meantime, that
+  // one's own copy became this note, and its next save would have sent it.
+  const { mutate: write } = useSWRConfig()
   return {
     note: data?.note ?? null,
     isLoading,
@@ -256,7 +259,7 @@ export function useJ2Note(noteId) {
       // ⛔ Idempotent with the editor's own `settleLandedSave`: both record the
       // same revision into the same ring, and recording twice is free.
       await settleNoteWrite(noteId, body.note)
-      await mutate({ note: body.note }, { revalidate: false })
+      await write(url, { note: body.note }, { revalidate: false })
       // This note's own title/status may have just changed -- evict it from
       // the noteLink batch-resolution cache so any noteLink chip elsewhere
       // in this tab pointing at THIS id (another open note, a backlinks
@@ -305,7 +308,7 @@ export function useJ2Note(noteId) {
       if (moved) await settleNoteWrite(noteId, body.note)
       // Shown either way: the answer IS the server's current list, so the chips
       // catch up even when this delta changed nothing.
-      await mutate({ note: body.note }, { revalidate: false })
+      await write(url, { note: body.note }, { revalidate: false })
       return moved ? body.note : null
     },
   }

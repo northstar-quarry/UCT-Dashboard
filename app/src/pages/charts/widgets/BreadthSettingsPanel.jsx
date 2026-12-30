@@ -7,6 +7,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from '../../../components/chart/ColorPanel'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
+import { menusOfPage } from '../../../components/chart/menusOf'
+import UIcon from '../../../components/ui/UIcon'
 import WidgetThemeSection, { MatchChartRows } from './WidgetThemeSection'
 import styles from './BreadthSettingsPanel.module.css'
 import useWidgetMenuPlacement from './useWidgetMenuPlacement'
@@ -85,6 +87,7 @@ export default function BreadthSettingsPanel({ settings: s, onChange, onReset, o
   }, [onClose, gearEl, activeTarget])
 
   const set = (patch) => onChange(patch)
+  const menus = menusOfPage()   // the Journal's windows wear the member's theme (components/chart/menusOf.js)
 
   const targetValue = (t) => {
     switch (t) {
@@ -124,14 +127,15 @@ export default function BreadthSettingsPanel({ settings: s, onChange, onReset, o
         data-side={pos?.side}
         data-docked={docked || undefined}
         className={styles.panel}
-        style={docked ? undefined : { ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
+        data-menus={menus}
+        style={docked ? undefined : { ...(menus ? null : themeVars), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
         onClick={e => e.stopPropagation()}
       >
         <div className={styles.head}>
           {!docked && <span className={styles.title}>Breadth settings</span>}
           <div className={styles.headRight}>
             {resetLabel && <button className={styles.uReset} onClick={onReset} title="Restore breadth widget settings to defaults">{resetLabel}</button>}
-            {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>}
+            {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close"><UIcon name="x" size={12} strokeWidth={2} gold={false} /></button>}
           </div>
         </div>
 

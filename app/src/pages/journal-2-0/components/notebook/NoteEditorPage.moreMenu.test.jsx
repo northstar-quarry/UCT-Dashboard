@@ -3,11 +3,12 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import NoteMenuActions from './NoteMenuActions'
+import { NOTE_OPTIONS, noteOption, optionsButton } from '../../lib/testing/note.testkit'
 
 // Wave 10 lane K2 — design finding D-3 and the keyboard clause (9d) together, through a REAL
 // NoteEditorPage. The design review measured up to five rows of controls above a note's title at
-// 1200 px with a red Delete among the first; the page-level actions now sit behind ONE "More note
-// actions" door (NoteMoreMenu.jsx), Delete last. Every action must stay reachable by keyboard and
+// 1200 px with a red Delete among the first; the page-level actions now sit behind ONE "…", "Options
+// for this note" (NoteMoreMenu.jsx), Move to Trash last. Every action must stay reachable by keyboard and
 // by a screen reader, and the door keeps the editor's disclosure contract
 // (lib/useDisclosureFocus.js): focus in on open, Tab kept inside, Escape back to the button.
 
@@ -54,11 +55,11 @@ async function renderEditor() {
     if (!document.querySelector('.ProseMirror')?.editor) throw new Error('editor not mounted')
   })
 }
-const more = () => screen.getByRole('button', { name: 'More note actions' })
+const more = () => optionsButton()
 const panel = () => document.getElementById(more().getAttribute('aria-controls'))
 const tab = (shift = false) => fireEvent.keyDown(document.activeElement, { key: 'Tab', shiftKey: shift })
 
-describe('D-3: the page-level actions sit behind "More note actions"', () => {
+describe('D-3: the page-level actions sit behind "Options for this note"', () => {
   it('closed: no Delete, Duplicate, Lock or Archive on the page -- one door, collapsed', async () => {
     await renderEditor()
     expect(more()).toHaveAttribute('aria-expanded', 'false')
@@ -69,7 +70,7 @@ describe('D-3: the page-level actions sit behind "More note actions"', () => {
     expect(panel()).toHaveAttribute('hidden')
   })
 
-  it('open: every action is there by name, Delete LAST after a separator, and not a red button', async () => {
+  it('open: every action is there by name, Move to Trash LAST, apart from the groups, red only as words', async () => {
     await renderEditor()
     fireEvent.click(more())
     expect(more()).toHaveAttribute('aria-expanded', 'true')
@@ -79,8 +80,11 @@ describe('D-3: the page-level actions sit behind "More note actions"', () => {
     }
     const buttons = group.getAllByRole('button')
     expect(buttons[buttons.length - 1]).toHaveAccessibleName('Move to Trash')
-    expect(buttons[buttons.length - 1].previousElementSibling).toHaveAttribute('role', 'separator')
-    expect(buttons[buttons.length - 1]).not.toHaveClass('btn-danger')
+    // under a line of its own (`.last`), outside every named group
+    expect(buttons[buttons.length - 1].closest('[role="group"]')).toBe(panel())
+    expect(buttons[buttons.length - 1].parentElement.className).toMatch(/last/)
+    expect(buttons[buttons.length - 1].className).toMatch(/row/)
+    expect(buttons[buttons.length - 1].className).toMatch(/danger/)
   })
 
   it('the tags are UNDER the title now, not a row above it', async () => {
@@ -107,6 +111,7 @@ describe('the door keeps the keyboard contract (K2)', () => {
     fireEvent.click(more())
     const buttons = within(panel()).getAllByRole('button')
     expect(document.activeElement).toBe(buttons[0])
+    expect(buttons[0]).toHaveAccessibleName('Add to favorites')
     buttons[buttons.length - 1].focus()
     tab()
     expect(document.activeElement).toBe(buttons[0])
@@ -126,7 +131,7 @@ describe('the door keeps the keyboard contract (K2)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Move this note to Trash?' })
     // a press inside the question is not a press outside the panel
     fireEvent.mouseDown(within(dialog).getByRole('button', { name: 'Cancel' }))
-    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Move this note to Trash?' })).toBeNull())
     expect(more()).toHaveAttribute('aria-expanded', 'true')
     expect(document.activeElement).toBe(within(panel()).getByRole('button', { name: 'Move to Trash' }))
@@ -198,18 +203,17 @@ describe('fix round 1 (K2 review)', () => {
     Object.defineProperty(window, 'innerWidth', { value: realWidth, configurable: true, writable: true })
   })
 
-  it('I-1 + M-4: a LOCKED note -- no Writing help, no empty "Editor toolbar", and the panel opens on screen at 390', async () => {
+  it('I-1 + M-4: a LOCKED note -- no empty "Editor toolbar", and the panel opens on screen at 390', async () => {
     NOTE = { ...baseNote(), locked: true }
     Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true, writable: true })
     // the box measured in a browser for this state (more-panel-before.json, 390-locked)
     HTMLElement.prototype.getBoundingClientRect = function rect() {
-      if (this.getAttribute('role') === 'group' && this.getAttribute('aria-label') === 'More note actions') {
+      if (this.getAttribute('role') === 'group' && this.getAttribute('aria-label') === NOTE_OPTIONS) {
         return { left: -75, right: 185, top: 450, bottom: 927, width: 260, height: 477, x: -75, y: 450 }
       }
       return realRect.call(this)
     }
     await renderEditor()
-    expect(screen.queryByRole('button', { name: 'Writing help' })).toBeNull()
     expect(screen.queryByRole('toolbar', { name: 'Editor toolbar' })).toBeNull()
     fireEvent.click(more())
     expect(panel().style.transform).toBe('translateX(91px)')
@@ -222,9 +226,8 @@ describe('fix round 1 (K2 review)', () => {
 
   it('M-2: Escape inside the panel with the find bar open closes ONLY the panel; the find bar stays and focus is on More', async () => {
     await renderEditor()
-    // S10 (M4): Find is the first item in More now; choosing it closes the panel and opens the bar.
-    fireEvent.click(more())
-    fireEvent.click(within(panel()).getByRole('button', { name: 'Find in note' }))
+    // Choosing Find closes the panel and opens the bar.
+    fireEvent.click(noteOption('Find in note'))
     const find = await screen.findByRole('searchbox', { name: 'Find in note' })
     expect(more()).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(more())
@@ -244,7 +247,7 @@ describe('fix round 1 (K2 review)', () => {
     fireEvent.click(del)
     const dialog = await screen.findByRole('dialog', { name: 'Move this note to Trash?' })
     const backdrop = dialog.parentElement
-    expect(backdrop).toHaveAttribute('role', 'presentation')   // non-vacuity: this IS the backdrop
+    expect(backdrop.className).toMatch(/backdrop/)   // non-vacuity: this IS the backdrop
     fireEvent.mouseDown(backdrop)
     fireEvent.click(backdrop)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Move this note to Trash?' })).toBeNull())

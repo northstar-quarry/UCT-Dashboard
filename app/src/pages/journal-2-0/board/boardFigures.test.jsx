@@ -6,7 +6,7 @@ import BarView, { boardBar, zeroLine } from '../components/notebook/widgets/buil
 import LineView, { boardDomain } from '../components/notebook/widgets/builtViews/LineView'
 import { sharedRow, ROW_LEAST } from '../components/notebook/widgets/builtViews/ListView'
 import { wholeDollars, fmtValue, compactValue, boardTable } from '../components/notebook/widgets/builtViews/builtModel'
-import { niceTicks, axisText, axisPicks } from '../components/notebook/widgets/builtViews/svg'
+import { niceTicks, axisText, axisNames } from '../components/notebook/widgets/builtViews/svg'
 import { dateWord } from '../../../lib/journal-2-0'
 import { keepSide } from './keepSide'
 import catalogue from './catalogue.json'
@@ -109,11 +109,21 @@ describe('the scale of a line', () => {
     expect([axisText(40000, 'money', 20000), axisText(-2500, 'money', 2500), axisText(0, 'money', 500), axisText(0.5, 'pct', 0.1), axisText(20, 'r', 10), axisText(5, 'private')])
       .toEqual(['$40k', '-$2.5k', '$0', '50%', '+20R', ''])
   })
-  it('days at one even step back from the last', () => {
-    const picks = axisPicks(35, 600, 76)
-    expect(picks.at(-1)).toBe(34)
-    expect(new Set(picks.slice(1).map((v, i) => v - picks[i])).size).toBe(1)
-    expect([axisPicks(1, 600), axisPicks(0, 600)]).toEqual([[0], []])
+  it('days at one even step back from the last, and no two names touch', () => {
+    const days = n => Array.from({ length: n }, () => 'Jun 30, 2026')
+    // 66 px is what "Jun 30, 2026" takes at 11 px. The plot of Daily P&L on a third of a board is 389 px wide: its last two dates touched.
+    for (const [n, wide] of [[120, 389], [35, 600], [9, 260], [3, 200], [250, 1200], [2, 150]]) {
+      const xs = days(n).map((_, i) => ((i + 0.5) * wide) / n)
+      const names = axisNames(days(n), xs, 0, wide)
+      const boxes = names.map(p => (p.side === 'end' ? [p.x - 66, p.x] : p.side === 'start' ? [p.x, p.x + 66] : [p.x - 33, p.x + 33]))
+      expect([n, names.at(-1).i]).toEqual([n, n - 1])
+      expect([n, new Set(names.slice(1).map((v, i) => v.i - names[i].i)).size <= 1]).toEqual([n, true])
+      expect([n, boxes.every(([a, b], i) => a >= 0 && b <= wide && (!i || a - boxes[i - 1][1] >= 8))]).toEqual([n, true])
+      if (wide >= 389) expect(names.length).toBeGreaterThanOrEqual(3)
+    }
+    expect(axisNames([], [], 0, 600)).toEqual([])
+    expect(axisNames(['Jun 30, 2026'], [300], 300, 300)).toMatchObject([{ i: 0, x: 300, side: null }])   // one day: under its point
+    expect(axisNames(days(5), [10, 20, 30, 40, 50], 0, 60)).toHaveLength(1)                               // no room for two: the last
   })
   it('a running total keeps its zero in view; another line only what it reaches', () => {
     expect(boardDomain(200, 1000, true)[0]).toBe(0)

@@ -1,80 +1,47 @@
 /**
- * Compact month-grid sidebar nav for the Day Detail page.
- * Click a day → navigate to /journal-2-0/calendar/{date}.
- * ← / → keys jump to previous / next day.
+ * The small month beside a day: pick another day. Its arrows only turn the month; the day changes when one is picked.
  */
 
-import { useEffect, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { buildMonthGrid, dowLabels, monthLabel, monthOffset } from '../../lib/calendar'
+import { useMemo, useState } from 'react'
+import { buildMonthGrid, dayInWords, dowLabels, monthLabel, monthOffset, todayET } from '../../lib/calendar'
+import UIcon from '../../../../components/ui/UIcon'
 import styles from './MiniMonthNav.module.css'
 
-export default function MiniMonthNav({ date }) {
-  const navigate = useNavigate()
-  const [year, month, day] = useMemo(() => {
-    const [y, m, d] = date.split('-').map(Number)
-    return [y, m, d]
-  }, [date])
-
-  const grid = useMemo(() => buildMonthGrid(year, month), [year, month])
-
-  // Keyboard navigation: ← / →
-  useEffect(() => {
-    const onKey = (e) => {
-      // Skip if user is typing
-      const tag = (e.target?.tagName || '').toLowerCase()
-      if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-      const delta = e.key === 'ArrowLeft' ? -1 : 1
-      const d = new Date(Date.UTC(year, month - 1, day + delta))
-      const next = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
-      navigate(`/journal-2-0/calendar/${next}`)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [year, month, day, navigate])
-
-  const goPrevMonth = () => {
-    const next = monthOffset(year, month, -1)
-    const newDate = `${next.year}-${String(next.month).padStart(2, '0')}-01`
-    navigate(`/journal-2-0/calendar/${newDate}`)
-  }
-  const goNextMonth = () => {
-    const next = monthOffset(year, month, 1)
-    const newDate = `${next.year}-${String(next.month).padStart(2, '0')}-01`
-    navigate(`/journal-2-0/calendar/${newDate}`)
-  }
+export default function MiniMonthNav({ date, onDay }) {
+  const [turned, setTurned] = useState(null)   // the month turned to, for as long as this day is the open one
+  const [y, m] = date.split('-').map(Number)
+  const { year, month } = turned?.on === date ? turned : { year: y, month: m }
+  const days = useMemo(() => buildMonthGrid(year, month).flat(), [year, month])
+  const turn = (by) => setTurned({ on: date, ...monthOffset(year, month, by) })
+  const today = todayET()
 
   return (
-    <div className={styles.wrap}>
-      <div className={styles.header}>
-        <button type="button" className={styles.navBtn} onClick={goPrevMonth} aria-label="Previous month">‹</button>
-        <span className={styles.label}>{monthLabel(year, month)}</span>
-        <button type="button" className={styles.navBtn} onClick={goNextMonth} aria-label="Next month">›</button>
+    <div>
+      <div className={styles.head}>
+        <button type="button" className={styles.turn} onClick={() => turn(-1)} aria-label="Previous month" title="Previous month">
+          <UIcon name="chevronLeft" size={14} gold={false} />
+        </button>
+        <span className={styles.name} aria-live="polite">{monthLabel(year, month)}</span>
+        <button type="button" className={styles.turn} onClick={() => turn(1)} aria-label="Next month" title="Next month">
+          <UIcon name="chevronRight" size={14} gold={false} />
+        </button>
       </div>
-      <div className={styles.dowRow}>
-        {dowLabels().map((d) => (
-          <div key={d} className={styles.dowLabel}>{d[0]}</div>
-        ))}
+      <div className={styles.days}>
+        {dowLabels().map((d) => <span key={d} className={styles.dow} aria-hidden="true">{d[0]}</span>)}
+        {days.map((cell, i) => (cell ? (
+          <button
+            key={cell.date}
+            type="button"
+            className={styles.day}
+            data-today={cell.date === today ? '' : undefined}
+            aria-current={cell.date === date ? 'page' : undefined}
+            aria-label={`${dayInWords(cell.date, { year: true })}${cell.date === today ? ', today' : ''}`}
+            onClick={() => { if (cell.date !== date) onDay(cell.date) }}
+          >
+            <span>{cell.day}</span>
+          </button>
+        ) : <span key={`b-${i}`} />))}
       </div>
-      <div className={styles.grid}>
-        {grid.flat().map((cell, i) => {
-          if (!cell) return <div key={`b-${i}`} className={styles.blank} />
-          const isCurrent = cell.day === day
-          return (
-            <button
-              key={cell.date}
-              type="button"
-              className={`${styles.cell} ${isCurrent ? styles.cellCurrent : ''}`}
-              onClick={() => navigate(`/journal-2-0/calendar/${cell.date}`)}
-              aria-label={`Go to ${cell.date}`}
-            >
-              {cell.day}
-            </button>
-          )
-        })}
-      </div>
-      <p className={styles.hint}>← → arrows to navigate days</p>
     </div>
   )
 }

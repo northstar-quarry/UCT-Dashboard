@@ -1,80 +1,14 @@
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.sectionTitle {
-  margin: 0 0 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 10px;
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  border: 1px solid var(--bg-hover);
-}
-
-.label {
-  font-size: 13px;
-  color: var(--text-bright);
-}
-
-.kbdGroup {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  /* the label wraps, the keys never do: a "+" had dropped under its own key */
-  flex: none;
-  white-space: nowrap;
-}
-
-.kbd {
-  display: inline-block;
-  min-width: 22px;
-  padding: 2px 8px;
-  background: var(--bg-hover);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-bright);
-  text-align: center;
-  line-height: 1.4;
-}
-
-.then {
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-/* Review N9: the separator of a CHORD (keys pressed together). */
-.plus {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.footNote {
-  margin: 0;
-  font-size: 11px;
-  color: var(--text-muted);
-  font-style: italic;
-  padding: 8px 0;
-  border-top: 1px solid var(--bg-hover);
-}
+/* What is in the window; the window itself is window.module.css. */
+.window.window { display: flex; flex-direction: column; height: min(620px, 72vh); padding: 0; overflow: hidden; }   /* one size on both tabs: the list scrolls */
+.tabs { flex: none; padding: 2px 2px 0; }
+.body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 2px 18px 18px; }
+.body:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }   /* the keyboard scrolls it */
+.title { margin: 0 0 2px; color: var(--set-faint); font-size: 11.5px; font-weight: 600; }
+.list { margin: 0; padding: 0; list-style: none; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; padding: 4px 0; color: var(--set-text); font-size: 13px; line-height: 1.4; }
+.row + .row { border-top: 1px solid var(--set-line); }
+/* The words wrap, the keys never do: a "+" had dropped under its own key. */
+.keys { display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap; }
+.key { display: inline-block; min-width: 22px; padding: 2px 7px; border-radius: 5px; background: var(--set-soft-hi); color: var(--set-bright); font: 500 11.5px/1.5 var(--font-sans, inherit); text-align: center; }
+.between { color: var(--set-dim); font-size: 11.5px; }
+.note { margin: 0; color: var(--set-dim); font-size: 12px; line-height: 1.5; }

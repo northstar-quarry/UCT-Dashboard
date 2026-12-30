@@ -19,6 +19,7 @@ import ChartPlanPanel, { boundAlertId, roleDirection } from './ChartPlanPanel'
 import { sizePlan, SIZED_BY_LABEL } from '../../lib/chartPlan'
 import { _resetBoundAlertSync } from '../../../../components/chart/useBoundDrawingAlerts'
 import { contract, contractBody, contractResponse } from '../../__fixtures__/contract'
+import { choose, pressRow } from '../../lib/testing/card.testkit'
 
 // The chart (the member's main chart, ReplayChart.jsx) as a stand-in that keeps what it is handed.
 const chart = vi.hoisted(() => ({ props: null, all: [] }))
@@ -62,7 +63,7 @@ let alertsList
 let sizeAnswer
 function installFetch() {
   calls = []
-  global.fetch = vi.fn(async (url, init = {}) => {
+  globalThis.fetch = vi.fn(async (url, init = {}) => {
     const method = (init.method || 'GET').toUpperCase()
     const body = init.body ? JSON.parse(init.body) : null
     calls.push({ url, method, body })
@@ -82,14 +83,14 @@ const renderPanel = (props) => render(
   </SWRConfig>,
 )
 
-const realFetch = global.fetch
+const realFetch = globalThis.fetch
 beforeEach(() => {
   _resetBoundAlertSync()
   alertsList = []
   sizeAnswer = STARTER()
   installFetch()
 })
-afterEach(() => { global.fetch = realFetch })
+afterEach(() => { globalThis.fetch = realFetch })
 
 describe('the drawings under test are the ones the server answers were recorded for', () => {
   it('same shape (the level is the line own anchor) and the same three prices', () => {
@@ -116,8 +117,7 @@ describe('levels and roles', () => {
   it('marking a line Stop writes the role ON the drawing through setPlanRole — no price copy', () => {
     const updateAttributes = vi.fn()
     renderPanel({ attrs: attrsWith(ANNS), updateAttributes })
-    const group = screen.getByRole('radiogroup', { name: 'Role of the line at 97.25' })
-    fireEvent.click(group.querySelector('[data-role="stop"]'))
+    choose('Role of the line at 97.25', 'Stop')
     const next = updateAttributes.mock.calls[0][0].annotations
     const s = next.find((d) => d.id === 's')
     expect(s.role).toBe('stop')
@@ -127,8 +127,9 @@ describe('levels and roles', () => {
 
   it('with no level drawn it says how to start, and offers nothing to click', () => {
     renderPanel({ attrs: attrsWith([]) })
-    expect(screen.getByText(/Draw a horizontal line on this chart/)).toBeInTheDocument()
-    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.getByText('Draw a horizontal line on the chart and mark it here, or type a price.')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Drawn levels' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Role of the line/ })).toBeNull()
   })
 })
 
@@ -145,7 +146,7 @@ describe('R:R and size come from the server reading, sized by the starter formul
     expect(expected.accountRisk).toBe(1000)
     expect(expected.shares).toBe(235)
     expect(expected.rewardToRisk).toBeCloseTo((112 - 101.5) / (101.5 - 97.25), 6)
-    expect(document.querySelector('[data-plan-value="shares"]').textContent).toBe(`${expected.shares.toLocaleString()} sh`)
+    expect(document.querySelector('[data-plan-value="shares"]').textContent).toBe(`${expected.shares.toLocaleString()} shares`)
     expect(document.querySelector('[data-plan-value="rr"]').textContent).toBe(`${expected.rewardToRisk.toFixed(2)}R`)
     expect(screen.getByText(SIZED_BY_LABEL.starter)).toBeInTheDocument()
     expect(screen.getByText(/^Sized by the Position size formula/)).toBeInTheDocument()
@@ -163,7 +164,7 @@ describe('R:R and size come from the server reading, sized by the starter formul
     renderPanel({ attrs: attrsWith(ANNS) })
     await screen.findByText(SIZED_BY_LABEL.compass)
     expect(screen.getByText(/^Sized by Compass/)).toBeInTheDocument()
-    expect(document.querySelector('[data-plan-value="shares"]').textContent).toBe('235 sh')
+    expect(document.querySelector('[data-plan-value="shares"]').textContent).toBe('235 shares')
   })
 
   it('no account size: no shares, the reason, and where to set it', async () => {
@@ -182,7 +183,7 @@ describe('R:R and size come from the server reading, sized by the starter formul
     expect(expected.shares).toBeNull()
     expect(expected.reason).toMatch(/max risk/i)
     renderPanel({ attrs: attrsWith(ANNS.filter((d) => d.id !== 't')) })
-    expect(await screen.findByText(`${expected.reason} — set it in Journal Settings, Accounts.`)).toBeInTheDocument()
+    expect(await screen.findByText(`${expected.reason}. Set it in Account settings.`)).toBeInTheDocument()
     expect(document.querySelector('[data-plan-value="shares"]').textContent).toBe('—')
   })
 
@@ -195,7 +196,7 @@ describe('R:R and size come from the server reading, sized by the starter formul
   })
 
   it('a refused reading is said out loud, never shown as an empty plan', async () => {
-    global.fetch = vi.fn(async (url) => (url === '/api/j2/chart-plan/size'
+    globalThis.fetch = vi.fn(async (url) => (url === '/api/j2/chart-plan/size'
       ? contractResponse('chart-plan.size.bad-body')
       : { ok: true, json: async () => [] }))
     renderPanel({ attrs: attrsWith(ANNS) })
@@ -225,8 +226,8 @@ describe('alerts at a drawn level', () => {
   it('arms through 13H-1 adapter with the chart-namespaced drawing id and the line geometry', async () => {
     renderPanel({ attrs: attrsWith(ANNS.map((d) => (d.id === 's' ? { ...d, role: 'stop' } : d))) })
     await waitFor(() => expect(document.querySelector('[data-plan-value="shares"]')).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'Arm alert at this level, 97.25' }))
-    await screen.findByText(/Alert armed: CPNV below 97.25/)
+    fireEvent.click(screen.getByRole('button', { name: 'Set an alert at 97.25' }))
+    await screen.findByText('Alert set: CPNV below 97.25. It follows the line if you move it.')
     const post = calls.find((c) => c.url === '/api/j2/chart-plan/alerts')
     expect(post.method).toBe('POST')
     expect(post.body).toMatchObject({
@@ -241,17 +242,30 @@ describe('alerts at a drawn level', () => {
   })
 
   it('a chart the note has not saved yet says so (the adapter finds charts in the STORED note)', async () => {
-    global.fetch = vi.fn(async (url) => {
+    globalThis.fetch = vi.fn(async (url) => {
       if (url === '/api/j2/chart-plan/alerts') return contractResponse('chart-plan.alerts.no-chart')
       if (url === '/api/j2/chart-plan/size') return { ok: true, json: async () => sizeAnswer }
       return { ok: true, json: async () => [] }
     })
     renderPanel({ attrs: attrsWith(ANNS) })
-    fireEvent.click(screen.getByRole('button', { name: 'Arm alert at this level, 112.00' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('still saving this chart')
+    pressRow('When it crosses above 112.00', { name: 'Set an alert at 112.00' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('The note is still saving this chart. Try again in a moment.')
+    expect(JSON.parse(globalThis.fetch.mock.calls.find(([url]) => url === '/api/j2/chart-plan/alerts')[1].body).direction).toBe('above')
   })
 
-  it('an armed level shows armed; moving its line PATCHes the bound alert; a cold mount never deletes', async () => {
+  it('a refused alert is said in our own words, never the server\'s', async () => {
+    globalThis.fetch = vi.fn(async (url) => {
+      if (url === '/api/j2/chart-plan/alerts') return { ok: false, status: 500, json: async () => ({ detail: 'sqlite3.OperationalError: database is locked' }) }
+      if (url === '/api/j2/chart-plan/size') return { ok: true, json: async () => sizeAnswer }
+      return { ok: true, json: async () => [] }
+    })
+    renderPanel({ attrs: attrsWith(ANNS) })
+    pressRow('When it crosses below 97.25', { name: 'Set an alert at 97.25' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('The alert was not set. Try again.')
+    expect(document.body.textContent).not.toContain('sqlite3')
+  })
+
+  it('a level with an alert says so; moving its line PATCHes the bound alert; a cold mount never deletes', async () => {
     const row = contractBody('chart-plan.alerts.armed').alert       // the server's own alert row
     alertsList = [
       // armed at the OLD price of 's' -> the line has since moved to 97.25: re-point it
@@ -260,7 +274,7 @@ describe('alerts at a drawn level', () => {
       { ...row, id: 'a2', drawing_id: boundAlertId('emb-1', 'gone'), target_price: 90 },
     ]
     renderPanel({ attrs: attrsWith(ANNS) })
-    await screen.findByText('Alert armed')
+    await screen.findByText('Alert set')
     await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
     const patch = calls.find((c) => c.method === 'PATCH')
     expect(patch.url).toBe(`/api/watchlist-alerts/bound/${encodeURIComponent(boundAlertId('emb-1', 's'))}`)
@@ -301,11 +315,11 @@ describe('"what happened next" — the one replay engine, from the note’s as-o
   it('opens AT the note, steps forward bar by bar, and names the level hits in order', async () => {
     renderPanel({ attrs: attrsWith(ANNS), open: false, replayOpen: true, onCloseReplay: vi.fn() })
     expect(await screen.findByRole('dialog', { name: 'What happened next · CPNV' })).toBeInTheDocument()
-    expect(await screen.findByText('At the note — step forward')).toBeInTheDocument()
+    expect(await screen.findByText('At the note. Step forward.')).toBeInTheDocument()
     expect(calls.find((c) => c.url.startsWith('/api/bars/')).url).toBe('/api/bars/CPNV?tf=D&bars=5000')
     // the plan levels plan_extract read become the replay's price lines (they arrive after the bars)
     await waitFor(() => expect(chart.props?.priceLines.map((l) => l.title)).toEqual(['entry', 'stop', 'target']))
-    expect(screen.getByText('At the note — step forward')).toBeInTheDocument()   // position kept
+    expect(screen.getByText('At the note. Step forward.')).toBeInTheDocument()   // position kept
     // scrubbed back past the note: it says so, and the note's marker is not dragged onto an earlier bar
     const scrub = screen.getByLabelText('Replay position'); const at = scrub.value
     fireEvent.change(scrub, { target: { value: String(Number(at) - 1) } })

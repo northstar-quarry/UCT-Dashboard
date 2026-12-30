@@ -494,3 +494,55 @@ def test_card_caption_carries_every_ticker_for_search():
 def test_card_renders_a_real_png():
     _png, _ = bb.build_card([_ev("IQMM", 320e6, 100.10, 174)], {})
     assert _png[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def _names(entries):
+    return [e.get("ticker") for e in entries]
+
+
+def test_card_draws_the_blocks_even_when_every_one_is_under_25pct_adv():
+    """⛔ THE 12/29 BUG. The alert fires at 5% ADV but the card only DREW names at
+    or above 25%, so a poll of nothing but Notable blocks posted a header, the
+    line "+1 below 25% ADV · $205M", and a blank panel. V $205M, ECHO $60.5M and
+    METAM $45.6M each shipped that way. A card with no rows is never correct."""
+    shown, _ranked, tail = bb.pick_for_card([_ev("V", 205e6, 330.00, 12)])
+    assert _names(shown) == ["V"], "a $205M dark block was folded into a footnote"
+    assert tail == [], "nothing was hidden, so nothing should be disclosed"
+
+
+def test_card_fills_its_empty_slots_from_notable_then_discloses_the_rest():
+    events = [_ev("IQMM", 320e6, 100.10, 174)] + [
+        _ev(f"N{i}", (9 - i) * 1e7, 20.0, 20 - i) for i in range(8)]
+    shown, _ranked, tail = bb.pick_for_card(events)
+    assert len(shown) == bb._CARD_MAX
+    assert _names(shown)[0] == "IQMM", "the loud name still leads"
+    # The 5 highest-%ADV notables fill the rest, in rank order.
+    assert _names(shown)[1:] == ["N0", "N1", "N2", "N3", "N4"]
+    assert tail == ["+3 below 25% ADV · $90.0M"], tail
+
+
+def test_card_footer_counts_what_was_not_drawn_not_what_a_tier_holds():
+    """4 loud + 3 ETFs is 7 names and the card draws 6, so one ETF is dropped.
+    The old count (`len(loud) - len(loud[:4]) + len(etfs) - len(etfs[:3])`) read
+    that as +0 and told the reader nothing was missing."""
+    events = [_ev(f"L{i}", 5e8, 50.0, 200 - i) for i in range(4)] + \
+             [_ev(f"E{i}", 4e8, 60.0, 90 - i, is_etf=True) for i in range(3)]
+    shown, _ranked, tail = bb.pick_for_card(events)
+    assert len(shown) == 6
+    assert tail == ["+1 more at or above 25% ADV"], tail
+
+
+def test_card_files_a_hidden_sub_25pct_etf_under_below_not_above():
+    events = [_ev(f"L{i}", 5e8, 50.0, 200 - i) for i in range(4)] + \
+             [_ev("ETFA", 4e8, 60.0, 90, is_etf=True),
+              _ev("ETFB", 3e8, 60.0, 40, is_etf=True),
+              _ev("ETFC", 2e8, 60.0, 8, is_etf=True)]
+    _shown, _ranked, tail = bb.pick_for_card(events)
+    assert tail == ["+1 below 25% ADV · $200M"], tail
+
+
+def test_card_selection_does_not_mutate_the_events_it_is_given():
+    events = [_ev("V", 205e6, 330.00, 12), _ev("VOO", 1e9, 700.0, 19, is_etf=True)]
+    before = [dict(e) for e in events]
+    bb.pick_for_card(events)
+    assert events == before

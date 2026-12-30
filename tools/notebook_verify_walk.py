@@ -45,6 +45,7 @@ for _p in (REPO / "tools", REPO / "scripts"):
         sys.path.insert(0, str(_p))
 
 import notebook_perf_harness as h  # noqa: E402
+import notebook_walk_doors as doors  # noqa: E402
 import notebook_fin_walk_keyed as K  # noqa: E402  -- NOTE_A/B, doc_of, make_docx, unsupported
 import notebook_fin_walk_keyed_ai as KA  # noqa: E402  -- LONG_PARAS, Q_LONG (the earlier walk's own text)
 import notebook_fin_walk_features as F  # noqa: E402  -- toolbar_button (scrolls an embed toolbar clear of the header)
@@ -303,7 +304,7 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
         vers = (M.get(f"{base}/api/j2/notes/{nid}/versions").json().get("versions") or [])
         goto(pg_, f"/journal/notebook?note={nid}", ".ProseMirror")
         pg_.wait_for_timeout(1200)
-        press(pg_.get_by_role("button", name="More note actions").filter(visible=True).first, touch)
+        press(pg_.get_by_role("button", name=doors.MORE_NOTE_ACTIONS).filter(visible=True).first, touch)
         pg_.wait_for_timeout(500)
         press(pg_.get_by_role("button", name="Version history").filter(visible=True).first, touch)
         rb = pg_.get_by_role("button", name="Restore this version", exact=True)
@@ -433,7 +434,7 @@ def run(C, browser, admin, base, fs, data_dir, only) -> None:
             return
         t = top(arm.first)
         press(arm.first, touch)
-        armed = C.vis_loc(srow.get_by_text("Alert armed"), 30000)
+        armed = C.vis_loc(srow.get_by_text(doors.ALERT_SET), 30000)
         pg_.wait_for_timeout(800)
         said = [x.strip() for x in panel.locator('[role="status"]').all_inner_texts() if x.strip()]
         alerts = M.get(base + "/api/watchlist-alerts").json()

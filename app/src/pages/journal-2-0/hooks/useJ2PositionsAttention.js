@@ -26,7 +26,7 @@ export default function useJ2PositionsAttention() {
   // 60s cadence — these facts (analyst actions, filings, earnings proximity,
   // ratings context) don't move at live-price speed; marketHoursOnly slows it
   // 10x off-hours, mirroring useJ2Positions.js.
-  const { data, error, isLoading } = useMobileSWR(url, fetcher, {
+  const { data, error, isLoading, mutate } = useMobileSWR(url, fetcher, {
     refreshInterval: 60_000,
     marketHoursOnly: true,
     revalidateOnFocus: false,
@@ -37,5 +37,6 @@ export default function useJ2PositionsAttention() {
     attention: data ?? {},
     isLoading,
     error,
+    retry: () => mutate(),
   }
 }

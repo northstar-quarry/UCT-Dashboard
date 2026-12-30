@@ -1,15 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import UIcon from '../../../../components/ui/UIcon'
 import BrandSplash from '../../../../components/BrandSplash'
 import { useAuth } from '../../../../context/AuthContext'
 import {
   SHARE_ROUTE, scrubShareUrlFromHistory, shareFromSearch, writePendingShare,
 } from '../../lib/shareTarget'
-// ⭐ The SAME interstitial styling as the Browser Capture authorization page,
-// imported rather than restated. Both are first-party "you arrived from outside
-// the app shell" cards, and one of them already carries the 44px tap-target
-// floor Slice 2's phone certification established.
+// The SAME look as the Browser Capture authorization page: both are first-party pages a member arrives at from outside the app.
+import f from '../formParts.module.css'
 import styles from './CaptureConnectPage.module.css'
 import { PurchaseSurface } from '../../../../lib/billingMode'
 
@@ -50,7 +47,7 @@ export default function ShareTargetPage() {
   const [share] = useState(() => shareFromSearch(location.search))
   const [carried] = useState(() => writePendingShare(share))
 
-  useEffect(() => { document.title = 'Save to UCT' }, [])
+  useEffect(() => { document.title = 'Save to Notebook' }, [])
 
   // Is this render about to hand the member on to the Notebook?
   const forwarding = !!user && isPaid
@@ -92,14 +89,9 @@ export default function ShareTargetPage() {
     return (
       <div className={styles.page} role="main">
         <div className={styles.card}>
-          <h1 className={styles.title}>
-            <UIcon name="journal" size={20} /> Sign in to save this
-          </h1>
+          <h1>Sign in to save this</h1>
           {carried ? (
-            <p className={styles.body}>
-              Sign in to UCT and this will be waiting for you — nothing you
-              shared has been lost.
-            </p>
+            <p>What you shared is kept and will be waiting for you.</p>
           ) : (
             /* ⛔ SAID PLAINLY, NOT PAPERED OVER. This browser is refusing
                storage, so the share cannot survive the trip to sign-in. The
@@ -107,13 +99,12 @@ export default function ShareTargetPage() {
                privacy defect above — and which never actually restored the
                capture anyway. Telling the member costs them one re-share; the
                URL carrier cost them their privacy and delivered nothing. */
-            <p className={styles.body} data-testid="share-not-carried">
-              Your browser is blocking storage for this site, so this share
-              can’t be held while you sign in. Sign in first, then share again.
+            <p data-testid="share-not-carried">
+              This browser does not let UCT keep what you shared while you sign in. Sign in first, then share it again.
             </p>
           )}
           <div className={styles.actions}>
-            <a className={styles.primary} data-testid="share-signin"
+            <a className={f.main} data-testid="share-signin"
                href={`/login?next=${encodeURIComponent(next)}`}>Sign in</a>
           </div>
         </div>
@@ -129,16 +120,11 @@ export default function ShareTargetPage() {
     return (
       <div className={styles.page} role="main">
         <div className={styles.card}>
-          <h1 className={styles.title}>
-            <UIcon name="lock" size={20} /> Notebook is part of a paid plan
-          </h1>
-          <p className={styles.body}>
-            Saving research into your Notebook needs an upgraded plan. Nothing
-            was saved.
-          </p>
+          <h1>Notebook is part of a paid plan</h1>
+          <p>Nothing was saved.</p>
           <div className={styles.actions}>
-            <PurchaseSurface><a className={styles.primary} href="/subscribe">See plans</a></PurchaseSurface>
-            <a className={styles.secondary} href="/morning-wire">Not now</a>
+            <a className={f.plain} href="/morning-wire">Not now</a>
+            <PurchaseSurface><a className={f.main} href="/subscribe">See plans</a></PurchaseSurface>
           </div>
         </div>
       </div>

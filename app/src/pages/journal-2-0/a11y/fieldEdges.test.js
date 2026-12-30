@@ -1,6 +1,6 @@
 // Tier 4 fix round 2 (the live scorecard, "field borders under 3:1"):
-//   - select.folderInline (the folder under the title) measured 1:1: a transparent border. It IS a field (it moves the
-//     note), so it now wears --field-edge at rest (V1: 3.28:1, never --border) and --border-accent on hover.
+//   - the folder under the title measured 1:1: a native select with a transparent border. It is the app's own menu
+//     button now (ChoiceMenu): a name, the folder in words and a drawn chevron, no field to have an edge.
 //   - the note title input is borderless BY DESIGN (Notion's pattern): an exemption, recorded in the Tier 4 report.
 //   - the card "Select" checkbox read borderRatio None: a MEASUREMENT ARTEFACT. Its element border is 0 on purpose and
 //     the visible 1.5 px --field-edge box is drawn in ::before (the 16 px square stays 16 px inside a 24 / 44 px hit
@@ -22,23 +22,22 @@ describe('Notebook field edges', () => {
   const EDITOR = read('pages/journal-2-0/components/notebook/NoteEditorPage.module.css')
   const TAB = read('pages/journal-2-0/tabs/NotebookTab.module.css')
 
-  it('the folder select wears the field edge at rest and the accent on hover', () => {
-    expect(decl(body(EDITOR, '.folderInline'), 'border')).toBe('1px solid var(--field-edge)')
-    expect(decl(body(EDITOR, '.folderInline:hover'), 'border-color')).toBe('var(--border-accent)')
-  })
-
   // Final polish (WebKit at 390 px, production): with a border set, Safari drew its native LIGHT select -- a white box
-  // with grey "Unfiled". No native chrome, a transparent fill, our ink, and a drawn chevron (appearance: none takes the
-  // native one away).
-  it('the folder select has no native chrome in WebKit: appearance none, transparent, --text, and a drawn chevron', () => {
-    const b = body(EDITOR, '.folderInline')
-    expect(decl(b, '-webkit-appearance')).toBe('none')
-    expect(decl(b, 'appearance')).toBe('none')
-    expect(decl(b, 'background')).toBe('transparent')
-    expect(decl(b, 'color')).toBe('var(--text)')
-    expect(decl(body(EDITOR, '.folderInlineChev'), 'pointer-events')).toBe('none')
-    const jsx = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/NoteEditorPage.jsx'), 'utf8')
-    expect(jsx).toMatch(/<UIcon name="chevronDown" \{\.\.\.TOOLBAR_ICON\} className=\{styles\.folderInlineChev\} aria-hidden="true" \/>/)
+  // with grey "Unfiled". There is no native select left in the open note for a browser to draw its own way.
+  it('the folder under the title is the app\'s own menu, named, with its chevron and words that read', () => {
+    const src = (rel) => readFileSync(join(process.cwd(), 'src', rel), 'utf8')
+    const jsx = src('pages/journal-2-0/components/notebook/NoteEditorPage.jsx')
+    const at = jsx.indexOf('data-note-folder=""')
+    expect(at).toBeGreaterThan(0)
+    const part = jsx.slice(at, jsx.indexOf('</span>', at))
+    expect(part).toMatch(/<ChoiceMenu ariaLabel="Folder"/)
+    expect(part).toMatch(/btnClassName=\{styles\.folderPick\}/)
+    expect(jsx).not.toMatch(/<select\b/)
+    expect(src('components/chart/ChoiceMenu.jsx')).toMatch(/<svg className=\{styles\.caret\}/)
+    const b = body(EDITOR, '.folderPick,\n.folderPick:hover')
+    expect(decl(b, 'color')).toBe('var(--set-dim)')
+    expect(decl(b, 'opacity')).toBeNull()
+    expect(EDITOR).toMatch(/\.folderPick:hover \{ color: var\(--set-bright\); \}/)
   })
 
   // Final polish: the floating "+" covered the last chart's corner in a note on a phone. The column scrolls clear of it
@@ -49,8 +48,13 @@ describe('Notebook field edges', () => {
     expect(phone).toMatch(/\.column\s*\{\s*padding-bottom:\s*calc\(2 \* var\(--space-3xl\) \+ env\(safe-area-inset-bottom, 0px\)\);\s*\}/)
   })
 
-  it('the themed checkbox draws its 1.5 px field edge in ::before (the element border is 0 on purpose)', () => {
-    expect(decl(body(TAB, ':where(.wrap input[type="checkbox"])'), 'border')).toBe('0')
-    expect(decl(body(TAB, ':where(.wrap input[type="checkbox"])::before'), 'border')).toBe('1.5px solid var(--field-edge)')
+  // One tick box for the whole Journal (components/window.module.css). A second drawing in the Notebook's own sheet put a
+  // border inside that ring: a box with a double edge.
+  it('the tick box draws its 1.5 px field edge in ::before (the element border is 0 on purpose), and only once', () => {
+    const SHARED = read('pages/journal-2-0/components/window.module.css')
+    const BOX = `:global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='checkbox']))`
+    expect(decl(body(SHARED, BOX), 'border')).toBe('0')
+    expect(decl(body(SHARED, `${BOX}::before`), 'box-shadow')).toBe('inset 0 0 0 1.5px var(--field-edge)')
+    expect(TAB).not.toMatch(/input\[type=["']?checkbox["']?\]\)?::(?:before|after)/)
   })
 })

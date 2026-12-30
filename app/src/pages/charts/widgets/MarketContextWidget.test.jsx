@@ -14,12 +14,15 @@
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { vi } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import MarketContextWidget from './MarketContextWidget'
 import { readingsFrom } from './marketContextModel'
 import MarketContextEmbed from '../../journal-2-0/components/notebook/MarketContextEmbed'
 import { contractBody } from '../../journal-2-0/__fixtures__/contract'
+
+standAt('2026-12-28T15:00:00Z')
 
 const mockData = vi.fn()
 // Every key the widget asks the data hook for. A frozen stamp must ask for NONE
@@ -97,7 +100,7 @@ test('every reading renders with its label and its value — as text', () => {
   expect(rowOf('% above 200-day')).toHaveTextContent('55.1%')
   // The footer names the WIRE RUN the readings came from AND when they were
   // read — two different facts, and the wire date is the one that dates them.
-  expect(screen.getByText('Wire 2026-09-10 · updated 1:26 PM ET')).toBeInTheDocument()
+  expect(screen.getByText('Wire of Sep 10 · updated 1:26 PM ET')).toBeInTheDocument()
 })
 
 test('CONTROL — the reading rail reads the payload, not constants in the component', () => {
@@ -196,10 +199,10 @@ test('CONTROL — the toast rail fails when the door says nothing', async () => 
 test('the “choose where” trigger opens the destination picker', async () => {
   mockData.mockReturnValue(BREADTH)
   render(<Wrap />)
-  expect(screen.queryByText('Send to Notebook')).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Save to Notebook' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /send to journal — choose where/i }))
-  expect(await screen.findByText('Send to Notebook')).toBeInTheDocument()
-  expect(screen.getByLabelText('Capture comment')).toBeInTheDocument()
+  expect(await screen.findByText('Save to Notebook')).toBeInTheDocument()
+  expect(screen.getByLabelText('Comment')).toBeInTheDocument()
 })
 
 // ── The journal embed ───────────────────────────────────────────────────────
@@ -227,7 +230,7 @@ test('the note embed renders the CAPTURED readings verbatim — never a live re-
   expect(rowOf('Breadth score')).toHaveTextContent('71.5')
   expect(screen.queryByText('Correction')).not.toBeInTheDocument()
   expect(screen.queryByText('22.1')).not.toBeInTheDocument()
-  expect(screen.getByText(/Wire 2026-09-10 · updated 1:26 PM ET/)).toBeInTheDocument()
+  expect(screen.getByText(/Wire of Sep 10 · updated 1:26 PM ET/)).toBeInTheDocument()
 })
 
 test('⛔ the em dash survives the freeze — a note shows Power trend undefined, not missing', () => {

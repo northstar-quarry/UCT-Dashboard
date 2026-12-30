@@ -799,6 +799,7 @@ export const NOTEBOOK_ASK_RECORDED = {
   [`${R}::import:citedSources`]: 'citation VALIDATION (which [n] the answer really cites), renders nothing',
   [`${R}::import:resolveNoteCitation`]: 'resolves a [n] to its note location for navigation, renders nothing',
   [`${R}::import:citedPassageText`]: 'the passage text handed to the insert picker, renders nothing',
+  [`${R}::import:PRECISE_CITATION`]: 'which citation states promise the exact passage (askPrecise.js, shared with the note page), renders nothing',
   [`${R}::citationChip`]: 'the [n] footnote mark inside the answer: the AskAiTab [E#] decision, kept local',
   [`${R}::coverage`]: "the panel's quiet coverage notice (what it searched); a CoverageLine adoption is a separate, member-visible change",
   [`${R}::module:app/src/pages/journal-2-0/lib/askCitation.js`]: 'the citation contract module (G-064): validation and precision words, no provenance render',

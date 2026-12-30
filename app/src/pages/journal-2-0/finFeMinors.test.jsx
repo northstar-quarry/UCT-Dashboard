@@ -19,6 +19,10 @@ import WhyPrompt from './components/WhyPrompt'
 import EntryContextCard from './components/EntryContextCard'
 import SetupsBoard from './components/notebook/SetupsBoard'
 
+// The running year is left out of a date in words, and the dates here are of 2026.
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-28T17:00:00Z')) })
+afterEach(() => { vi.useRealTimers() })
+
 const swr = ({ children }) => (
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>{children}</SWRConfig>
 )
@@ -66,10 +70,11 @@ describe('2 — My Playbook survives a trade with no P&L', () => {
     ]
     const item = { label: 'Wins', drillLabel: 'trades', drill: () => true }
     render(<MemoryRouter><Drill setup="VCP" idx={0} item={item} trades={rows} onClose={() => {}} /></MemoryRouter>)
-    const cells = (id) => [...document.querySelector(`[data-trade="${id}"]`).querySelectorAll('td')].map((td) => td.textContent)
-    expect(cells('t1').slice(-2)).toEqual(['1.50', '120.50'])
-    expect(cells('t2').slice(-2)).toEqual(['—', '—'])
-    expect(cells('t3').slice(-2)).toEqual(['-1.00', '—'])
+    // P&L, Closed, Result, R
+    const cells = (id) => [...document.querySelector(`[data-row="${id}"]`).querySelectorAll('td')].map((td) => td.textContent)
+    expect(cells('t1')).toEqual(['+$120.50', 'Mar 3', 'win', '+1.50R'])
+    expect(cells('t2')).toEqual(['—', '—', 'open', '—'])
+    expect(cells('t3')).toEqual(['—', 'Mar 4', 'loss', '-1.00R'])
   })
 })
 

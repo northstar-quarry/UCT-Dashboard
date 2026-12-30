@@ -83,7 +83,7 @@ describe('AskPanel — what a tapped citation could not open', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     const dialog = await renderAndAsk(async () => { throw new Error('boom') })
     tap(dialog, A)
-    expect(await within(dialog).findByText("Couldn't open that source — try again.")).toBeInTheDocument()
+    expect(await within(dialog).findByText("Couldn't open that source. Try again.")).toBeInTheDocument()
     expect(err).toHaveBeenCalled()
   })
 

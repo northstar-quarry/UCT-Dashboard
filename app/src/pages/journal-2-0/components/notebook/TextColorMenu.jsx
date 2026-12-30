@@ -13,11 +13,12 @@
  * with (`uct-tc-*`, `uct-hl-*` in lib/noteContent.css) — one mapping from a
  * palette name to a colour, never a second copy of it here.
  */
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import Sheet from '../../../../components/mobile/Sheet'
 import { useIsTouch } from '../../../../hooks/useBreakpoint'
 import { NOTE_COLORS, highlightClass, textColorClass } from '../../lib/textColor'
 import { modKeyLabel } from '../../lib/platform'
+import underButton from '../../lib/underButton'
 import styles from './TextColorMenu.module.css'
 
 // US spelling in every member-facing string (the Journal already says
@@ -47,6 +48,10 @@ export default function TextColorMenu({ id, editor, onClose, toggleRef }) {
     fn(editor.chain().focus()).run()
     close(false)
   }
+
+  // Placed against the window: the format bar it opens from slides sideways where it is narrow, and would cut it off.
+  const [at, setAt] = useState(null)
+  useLayoutEffect(() => { if (!isTouch) setAt(underButton(toggleRef?.current, panelRef.current)) }, [isTouch, toggleRef])
 
   // Desktop popover: focus lands on the current swatch so a keyboard user can
   // pick at once; Escape and a click outside close it.
@@ -143,7 +148,7 @@ export default function TextColorMenu({ id, editor, onClose, toggleRef }) {
     )
   }
   return (
-    <div ref={panelRef} className={styles.popover} data-export-exclude>
+    <div ref={panelRef} className={styles.popover} style={at || undefined} data-export-exclude>
       {body}
     </div>
   )

@@ -18,6 +18,7 @@ vi.mock('./useWhatsNew', () => ({ default: () => mockNews }))
 const quietNews = (o) => ({ weeks: [], latest: null, unread: false, state: 'ready', markSeen: () => false, retry: () => {}, ...o })
 
 import HelpMenu from './HelpMenu'
+import styles from './HelpMenu.module.css'
 
 /** A file beside this test, as a path (jsdom's URL is not the one node:fs takes). */
 const beside = (name) => fileURLToPath(new URL(name, import.meta.url).href)
@@ -315,6 +316,21 @@ describe('1024 and narrower: the sheet', () => {
     expect(document.activeElement).toBe(opener)
   })
 
+  // It stood on the app's own card there, a shade darker than the report sheet it opens (2026-12-28).
+  it('opened from the Journal it is the same panel in the member\'s theme, and the plain graphite one everywhere else', () => {
+    const marked = () => screen.getByRole('dialog', { name: 'Help' }).parentElement.getAttribute('data-menus')
+    openMenu()
+    expect(marked()).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Help' }).className).toContain(styles.sheet)
+    cleanup()
+    document.documentElement.setAttribute('data-journal-page', '')
+    try {
+      openMenu()
+      expect(marked()).toBe('theme')
+      expect(screen.getByRole('dialog', { name: 'Help' }).className).toContain(styles.sheet)
+    } finally { document.documentElement.removeAttribute('data-journal-page') }
+  })
+
   it('the arrow keys still walk the rows', () => {
     openMenu()
     menu().querySelector('[data-help-item="problem"]').focus()
@@ -351,11 +367,11 @@ describe('the stylesheet', () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce/)
   })
 
-  it('the sheet is the report panel\'s graphite, whatever the app theme', () => {
+  it('the sheet is the report panel\'s graphite, whatever the app theme (opened from the Journal it wears the member\'s)', () => {
     const rule = /\.sheet\.sheet \{([^}]*)\}/.exec(css)?.[1] || ''
     expect(rule).toMatch(/--bg-surface: var\(--signature-panel\)/)
     expect(rule).toMatch(/background: var\(--signature-panel\)/)
-    expect(rule).toMatch(/color-scheme: dark/)
+    expect(rule).toMatch(/color-scheme: var\(--pick-scheme, dark\)/)
   })
 
   it('gold is used once: the unread mark (a reply, or a week of "What\'s new" not opened yet)', () => {

@@ -4,10 +4,10 @@
 // screen while it does.
 //
 // What it shows, from the server's answer (Task 9.7, api/services/journal_two/routine_insights.py):
-//   * the server's `sentence`, without its trailing caveat;
 //   * per group its `text` ("+$95 average (22 days)", or the words that replace a value: "Not enough days yet (3)",
 //     "No days with trades yet."), with a "small sample" badge when `sample === 'small'` (5 to 19 days);
 //   * for a routine, the win-rate pair ("Win rate on days you finished it: 58% (22 days). Other days: 41% (9 days).");
+//   * with no groups, the server's `sentence`, without its trailing caveat (with groups it says the same again);
 //   * "A comparison, not proof." as its LAST line, in every state (loading and a failed read included).
 // A routine's groups are "On days you finished it" (done) and "Other days" (not done or skipped); a tracker's are its
 // value ranges, in the server's bucket order, a range with no days left out (as the server's own sentence does).
@@ -20,12 +20,13 @@
 // ⛔ It is not a live region (the block owns the ONE live region); it makes no write and calls no `setParams`.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { vsPnl } from '../../../lib/blocks/toolsApi'
+import styles from './Blocks.module.css'
 import own from './VsPnlPanel.module.css'
 
 export const CAVEAT = 'A comparison, not proof.'   // server owner routine_insights.CAVEAT; bound by VsPnlPanel.contract.test.js (W9-R46)
 export const FAILED = "Can't load the comparison right now."
 export const SMALL_SAMPLE = 'small sample'
-/** The flip controls' words (brief 9.15) and the ⋯ menu row that makes the panel a block's first view. */
+/** The flip's words (brief 9.15) and the row that makes the panel a block's first view, both in the card's "…". */
 export const ROUTINE_FLIP = 'P&L on days you finished it'
 export const TRACKER_FLIP = 'Compare with P&L'
 export const PNL_FIRST = 'Show the P&L comparison first'
@@ -127,8 +128,8 @@ export default function VsPnlPanel({ kind, id, refreshKey = '', hidden = false }
     body = (
       <div className={own.row}>
         <p className={own.line}>{FAILED}</p>
-        <button type="button" data-pnl-retry="" className={`btn btn-ghost ${own.tap}`} aria-disabled={busy || undefined} onClick={retry}>
-          Retry
+        <button type="button" data-pnl-retry="" className={styles.btn} aria-disabled={busy || undefined} onClick={retry}>
+          Try again
         </button>
       </div>
     )
@@ -136,13 +137,13 @@ export default function VsPnlPanel({ kind, id, refreshKey = '', hidden = false }
     const { lead, groups, rate, rateSmall } = cur.view
     body = (
       <>
-        {lead && <p className={own.line} data-pnl-sentence="">{lead}</p>}
+        {lead && !groups.length && <p className={own.line} data-pnl-sentence="">{lead}</p>}
         {groups.length > 0 && (
           <ul className={own.groups}>
             {groups.map((g) => (
               <li key={g.label} className={own.group} data-pnl-group="">
                 <span>{`${g.label}: ${g.text}`}</span>
-                {g.small && <span className={own.badge} data-pnl-small="">{SMALL_SAMPLE}</span>}
+                {g.small && <span className={own.small} data-pnl-small="">{SMALL_SAMPLE}</span>}
               </li>
             ))}
           </ul>
@@ -150,7 +151,7 @@ export default function VsPnlPanel({ kind, id, refreshKey = '', hidden = false }
         {rate && (
           <div className={own.row} data-win-rate-row="">
             <p className={own.line} data-win-rate="">{rate}</p>
-            {rateSmall && <span className={own.badge} data-pnl-small="">{SMALL_SAMPLE}</span>}
+            {rateSmall && <span className={own.small} data-pnl-small="">{SMALL_SAMPLE}</span>}
           </div>
         )}
       </>

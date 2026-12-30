@@ -34,7 +34,7 @@ import {
   OPEN_JOURNAL_TOOLS_EVENT, isNotebookListAddress, isNotebookNoteAddress, journalToolsDoorMounted, subscribeJournalToolsDoor,
 } from './lib/journalToolsDoor'
 import useRovingTabIndex from '../../hooks/useRovingTabIndex'
-import { useIsDesktop } from '../../hooks/useBreakpoint'
+import { useIsDesktop, useIsPhone } from '../../hooks/useBreakpoint'
 import RouteFocusTarget from './lib/routeFocus'
 import { useOnePage } from '../../lib/routePageKey'
 import { useIsPaid } from '../../context/AuthContext'
@@ -50,6 +50,8 @@ import { useJournalWorkspace } from './board/workspaceFlag'
 import { loadWorkspace } from './board/loadWorkspace'
 import J2PriceProvider from './J2PriceProvider'
 import { TileCardSkin } from '../../components/TileCard'
+import { SheetSkin } from '../../components/mobile/sheetSkin'
+import { JOURNAL_WINDOW } from './components/windowLook'
 import { runJ2LocalStorageMigrations } from './lib/localStorageMigrate'
 import lazyChunk from './lib/lazyChunk'
 // ⭐ I-A bytes: the cheat sheet loads on its first open (`?` or the header button), through its
@@ -59,9 +61,9 @@ import ShortcutCheatSheet from './components/ShortcutCheatSheetDoor'
 import { pageSection } from './lib/shortcutPage'
 import LogTradeButton from './LogTradeButton'
 import JournalMobileNav from './JournalMobileNav'
-import JournalLogFab from './JournalLogFab'
 import TrialBanner from './components/TrialBanner'
 import LoadFailed from './components/LoadFailed'
+import Guard, { WindowGuard } from './components/Guard'
 import styles from './JournalLayout.module.css'
 import { AgentDockButton } from '../../agent/AgentProvider'
 import { useJournalAgentHost } from '../../agent/hosts/usePageAgentHosts'
@@ -130,7 +132,12 @@ function ListDoorProbe({ at, onDoorless }) {
   return null
 }
 
+/** Every window that opens from the Journal is given the Journal's look, whichever file opens it (components/windowLook.js). */
 export default function JournalLayout() {
+  return <SheetSkin.Provider value={JOURNAL_WINDOW}><JournalShell /></SheetSkin.Provider>
+}
+
+function JournalShell() {
   const isPaid = useIsPaid()
   // Best-effort refresh of broker-synced trades when the journal opens
   // (server-side cooldown keeps it cheap; no-op if broker sync unconfigured).
@@ -166,7 +173,7 @@ export default function JournalLayout() {
   }
 
   const [showSettings, setShowSettings] = useState(false)
-  const [showShortcuts, setShowShortcuts] = useState(false)
+  const [shortcuts, setShortcuts] = useState(null)   // the tab its window opens on: 'journal' or 'chart'
   const [showNewAccount, setShowNewAccount] = useState(false)
   const [showReport, setShowReport] = useState(false)
   // Header overflow: Community + Accounts are NOT primary nav items (A5) — they
@@ -176,6 +183,8 @@ export default function JournalLayout() {
   useJournalAgentHost()
 
   const openSettings = useCallback(() => setShowSettings(true), [])
+  // what a page inside is given: the settings, and the way to open them ("Add some" beside a trade's empty tags)
+  const outlet = useMemo(() => ({ settings, openSettings }), [settings, openSettings])
 
   // Tier 2 fix round 1 (review Important 1): while the Notebook list offers "Journal tools" in its own ⋯ menu, the
   // folded phone header takes no row (lib/journalToolsDoor.js); that row opens the tools here, focus on the toggle.
@@ -220,8 +229,14 @@ export default function JournalLayout() {
     return () => root.removeAttribute('data-journal-page')
   }, [])
   useEffect(() => registerHelpHost(), [])
-  useEffect(() => registerShortcutsHost(() => setShowShortcuts(true)), [])
-  // On the boards everything the old header held is in the bar's one More menu.
+  // (`?` reaches the chart of a board too, which asks for its own keys here: the window that is opening stays as it is)
+  useEffect(() => registerShortcutsHost((tab) => setShortcuts((now) => now || (tab === 'chart' ? tab : 'journal'))), [])
+  const openHelp = useCallback(() => {
+    if (feedbackMenuMounted()) openFeedback('menu', helpBtnRef.current, { toggle: true })
+    else navigate(SUPPORT_PATH)
+  }, [navigate])
+  // On the boards everything the old header held is in the bar's one More menu. A phone has no keys to list.
+  const phone = useIsPhone()
   const boardsMenu = useMemo(() => ({
     newAccount: () => setShowNewAccount(true),
     items: [
@@ -230,16 +245,10 @@ export default function JournalLayout() {
       { label: 'Community', icon: 'community', run: () => navigate('/journal/community') },
       { label: 'Generate report', icon: 'document', run: () => setShowReport(true) },
       { label: 'Account settings', icon: 'gear', run: () => setShowSettings(true) },
-      { label: 'Keyboard shortcuts', icon: 'info', run: () => setShowShortcuts(true), line: true },
-      { label: 'Help', icon: 'book', run: () => openHelpRef.current?.() },
+      ...(phone ? [] : [{ label: 'Keyboard shortcuts', icon: 'info', run: () => setShortcuts('journal'), line: true }]),
+      { label: 'Help', icon: 'book', run: openHelp, line: phone },
     ],
-  }), [navigate])
-  const openHelpRef = useRef(null)
-  const openHelp = useCallback(() => {
-    if (feedbackMenuMounted()) openFeedback('menu', helpBtnRef.current, { toggle: true })
-    else navigate(SUPPORT_PATH)
-  }, [navigate])
-  useEffect(() => { openHelpRef.current = openHelp }, [openHelp])
+  }), [navigate, phone, openHelp])
   const closeSettings = useCallback(() => setShowSettings(false), [])
 
   // Wave 13 (13Q-4): the 6-item primary nav (Today/Trades/Calendar/Notebook/
@@ -281,7 +290,7 @@ export default function JournalLayout() {
   // `{ useKey: true }` against `event.key`; `shift+slash` needs no option
   // change and is what the rest of this file's punctuation-free chords
   // already assume.)
-  useHotkeys('shift+slash', () => setShowShortcuts((x) => !x), { preventDefault: true })
+  useHotkeys('shift+slash', () => setShortcuts((now) => (now ? null : 'journal')), { preventDefault: true })
 
   // Legacy `g>` chords → navigation aliases (Task A4). Each routes to the new
   // surface that replaced its old tab. useHotkeys must be called unconditionally
@@ -321,7 +330,8 @@ export default function JournalLayout() {
   }
 
   const dialogs = (
-    <>
+    <WindowGuard open={`${showSettings} ${showNewAccount} ${showReport} ${shortcuts}`}
+      onClose={() => { setShowSettings(false); setShowNewAccount(false); setShowReport(false); setShortcuts(null) }}>
       {showSettings && settings && (
         <Suspense fallback={null}>
           <PortfolioSettingsModal
@@ -347,9 +357,8 @@ export default function JournalLayout() {
         </Suspense>
       )}
 
-      <ShortcutCheatSheet open={showShortcuts} onClose={() => setShowShortcuts(false)}
-        page={pageSection(pathname, location.search)} />
-    </>
+      <ShortcutCheatSheet open={!!shortcuts} first={shortcuts} onClose={() => setShortcuts(null)} page={pageSection(pathname)} />
+    </WindowGuard>
   )
 
   if (onBoards) {
@@ -364,7 +373,7 @@ export default function JournalLayout() {
             {pathname.startsWith('/journal/') || pathname === '/journal' ? <RouteFocusTarget /> : null}
             <Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}>
               <JournalWorkspace settings={settings} menu={boardsMenu} moreRef={helpBtnRef}
-                page={<Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}><Fragment key={pathname}><Outlet context={{ settings }} /></Fragment></Suspense>} />
+                page={<Guard name="this page" resetKey={location.key}><Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}><Fragment key={pathname}><Outlet context={outlet} /></Fragment></Suspense></Guard>} />
             </Suspense>
           </div>
         </TileCardSkin.Provider></J2PriceProvider>
@@ -574,7 +583,7 @@ export default function JournalLayout() {
               Journal pages (lib/routeFocus.jsx). Directly before the page, after the header. */}
           <RouteFocusTarget />
           <Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}>
-            <Outlet context={{ settings }} />
+            <Outlet context={outlet} />
             {(onListAddress || onNoteAddress) && <ListDoorProbe at={location.key} onDoorless={setDoorlessAt} />}
           </Suspense>
         </div>
@@ -582,13 +591,6 @@ export default function JournalLayout() {
 
       {dialogs}
 
-      {/* Mobile quick-log FAB (Task B5): a phone-only fixed "+ Log" button that
-          opens the same add flow as the header LogTradeButton. Placed clear of
-          the global bottom bar + voice orb + feedback widget; CSS-hidden on
-          desktop (the header pill serves). Not on the Notebook: there it floated over the note
-          being written (measured at 390px, 2026-10-10) while the header's own "Log trade" stays
-          one tap away at the top of the same screen. */}
-      {!pathname.startsWith(NOTEBOOK_PATH) && <JournalLogFab />}
     </div>
   )
 }

@@ -2,7 +2,8 @@
 //
 // It was `role="toolbar"` with twelve buttons, each its own Tab stop: from the note heading,
 // Tab reached the body on the 29th press on a note with a table, while the Editor toolbar two
-// stops earlier was one stop with arrow roving (docs/notebook/screen-reader-pass.md, F2).
+// stops earlier was one stop with arrow roving (docs/notebook/screen-reader-pass.md, F2). It holds
+// Row, Column and one "…" now, and is still one stop.
 //
 // Two halves, for two reasons. The WIRING is read from the source tree (the shared hook, called
 // once, its handlers on the toolbar element) so the bar cannot quietly grow a second arrow
@@ -136,23 +137,23 @@ const name = (el) => el.getAttribute('aria-label')
 describe('F2 behaviour: one Tab stop, arrows within', () => {
   it('exactly one ENABLED control has tabIndex 0 and every other enabled control has -1', () => {
     const { all, enabled } = openBar()
-    expect(all.length).toBeGreaterThanOrEqual(10)             // NON-VACUITY: the whole bar rendered
-    expect(enabled.length).toBeGreaterThanOrEqual(6)          // and most of it is enabled here
+    expect(all.map(name)).toEqual(['Add a row below', 'Add a column to the right', 'Options for this table'])   // NON-VACUITY: the whole bar
+    expect(enabled).toHaveLength(3)                           // and all of it is enabled here
     const stops = enabled.filter((b) => b.tabIndex === 0)
     expect(stops.map(name)).toEqual([name(enabled[0])])      // the FIRST enabled control
     expect(enabled.filter((b) => b.tabIndex === -1).length).toBe(enabled.length - 1)
-    // a disabled control is never a Tab stop whatever its tabindex reads
-    for (const b of all.filter((b) => b.disabled)) expect(b.disabled).toBe(true)
   })
 
   it('a disabled control never holds the stop and is never in the roving group', () => {
     const ed = mount([{ type: 'table', content: [row(cell('a'), cell('b'))] }])
+    const can = ed.can.bind(ed)
+    vi.spyOn(ed, 'can').mockImplementation(() => ({ ...can(), addRowAfter: () => false }))
     render(<Harness ed={ed} />)
-    caretIn(ed, 'a')                                          // the only row: "Delete this row" is off
+    caretIn(ed, 'a')
     const bar = screen.getByRole('toolbar', { name: 'Table' })
     const all = within(bar).getAllByRole('button')
     const disabled = all.filter((b) => b.disabled)
-    expect(disabled.map(name)).toContain('Delete this row')   // NON-VACUITY: something IS disabled
+    expect(disabled.map(name)).toEqual(['Add a row below'])   // NON-VACUITY: the bar's first control IS disabled
     const enabled = all.filter((b) => !b.disabled)
     const stop = all.filter((b) => b.tabIndex === 0 && !b.disabled)
     expect(stop).toEqual([enabled[0]])

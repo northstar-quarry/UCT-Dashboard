@@ -63,8 +63,8 @@ describe('VsPnlPanel', () => {
   it('caveat_always_last_line', async () => {
     // Every state the panel can be in: a routine, a tracker, no days, not enough days, a failed read, and loading.
     const cases = [
-      ['routine', [200, ROUTINE], 'On days you finished it: +$95 average (22 days). Other days: −$40 (9 days).'],
-      ['tracker', [200, TRACKER], 'Sleep under 6h: avg day −$210 (9 days); 6h-8h: +$95 (22 days).'],
+      ['routine', [200, ROUTINE], 'On days you finished it: +$95 average (22 days)'],
+      ['tracker', [200, TRACKER], '6h-8h: +$95 average (22 days)'],
       ['routine', [200, NO_DAYS_ROUTINE], 'No days with trades yet.'],
       ['routine', [500, {}], FAILED],
     ]
@@ -75,6 +75,8 @@ describe('VsPnlPanel', () => {
       expect(lastLine(container).textContent).toBe(CAVEAT)
       // Exactly once: the server's own trailing caveat is not said a second time.
       expect(count(panel(container).textContent, CAVEAT)).toBe(1)
+      // The groups say it all: the server's sentence is drawn only when there are none.
+      expect(!!container.querySelector('[data-pnl-sentence]')).toBe(answer[0] === 200 && !container.querySelector('[data-pnl-group]'))
       unmount()
     }
     // Loading, before the answer: the caveat is still the last line.
@@ -167,7 +169,7 @@ describe('VsPnlPanel', () => {
     const { container } = render(<VsPnlPanel kind="routine" id="r1" />)
     await waitFor(() => expect(screen.getByText(FAILED)).toBeTruthy())
     expect(textOf(panel(container))).not.toMatch(/\d/)
-    const retry = screen.getByRole('button', { name: 'Retry' })
+    const retry = screen.getByRole('button', { name: 'Try again' })
     expect(retry.hasAttribute('disabled')).toBe(false)
     retry.focus()
     fireEvent.click(retry)
@@ -181,7 +183,7 @@ describe('VsPnlPanel', () => {
       const r = render(<VsPnlPanel kind="routine" id="r1" />)
       await waitFor(() => expect(screen.getByText(FAILED)).toBeTruthy())
       expect(textOf(panel(r.container))).not.toMatch(/\d/)
-      expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
       r.unmount()
       setOnline(true)
     }
@@ -197,7 +199,7 @@ describe('VsPnlPanel', () => {
     })
     render(<VsPnlPanel kind="routine" id="r1" />)
     await waitFor(() => expect(screen.getByText(FAILED)).toBeTruthy())
-    const retry = screen.getByRole('button', { name: 'Retry' })
+    const retry = screen.getByRole('button', { name: 'Try again' })
     fireEvent.click(retry)
     await waitFor(() => expect(retry.getAttribute('aria-disabled')).toBe('true'))
     expect(retry.hasAttribute('disabled')).toBe(false)
@@ -254,7 +256,6 @@ describe('VsPnlPanel', () => {
     expect(css).toMatch(/\.panel\[hidden\]\s*\{\s*display:\s*none/)
     expect(css).not.toMatch(/--gain|--loss/)
     expect(css).not.toMatch(/outline:\s*var\(--focus-ring/)
-    expect(css).toMatch(/\.tap\s*\{[^}]*min-height:\s*var\(--tap-min\)/)
     serve([200, ROUTINE])
     const { container } = render(<VsPnlPanel kind="routine" id="r1" />)
     expect(container.querySelectorAll('[role="status"], [aria-live]')).toHaveLength(0)

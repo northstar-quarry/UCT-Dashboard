@@ -7,8 +7,8 @@ import { snapshotStyles as s } from '../SnapshotFrame'
 
 /**
  * Built widgets (wave 8, Task 8.14): the calendar Heat map. One cell per day, laid out as a calendar (a column per
- * week, a row per weekday), shaded on a diverging blue-orange pair by the FIRST measure: blue for a gain, orange
- * for a loss, deeper for a larger value. Pure inline SVG (`<rect>`, `<text>`, a `<pattern>`) in REAL pixels at the
+ * week, a row per weekday), shaded by the FIRST measure in the member's own up and down colours (the legend under it
+ * draws both, it never names them), deeper for a larger value. Pure inline SVG (`<rect>`, `<text>`, a `<pattern>`) in REAL pixels at the
  * measured width (R-31): cells are at most 56 px and never stretch past the natural grid, so a short range is a
  * small map, not a wall of colour. A long range scrolls rather than shrinking cells below their floor (14 px, and
  * the 44 px finger floor on touch).
@@ -204,7 +204,20 @@ export default function HeatView({ params, onDrill, width: forced }) {
           })}
         </svg>
       </div>
-      <p className={styles.caption}>{'Blue: a gain · Orange, hatched: a loss · deeper is larger.'}</p>
+      <ul className={styles.legend} data-testid="built-heat-legend">
+        <li>
+          <svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="2" className={styles.heatPos} /></svg>
+          A gain
+        </li>
+        <li>
+          <svg width="12" height="12" aria-hidden="true">
+            <rect width="12" height="12" rx="2" className={styles.heatNeg} />
+            <rect width="12" height="12" rx="2" fill={`url(#${hatch})`} />
+          </svg>
+          A loss
+        </li>
+        <li>Deeper is larger</li>
+      </ul>
       {small.length > 0 && (
         <p className={styles.caption} data-testid="built-heat-small">
           <span className={styles.badge}>{SMALL_SAMPLE}</span>{` ${small.join(', ')} (marked in the corner)`}

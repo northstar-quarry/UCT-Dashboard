@@ -40,7 +40,7 @@ export const FAILURE_COPY = Object.freeze({
  *  name, so every such row says whose it is. Shown beside the row's title (SlashMenu `item.mark`). */
 export const MARK_EXAMPLE = 'Example'
 export const MARK_YOURS = 'Yours'
-/** Anything else (a network error, a 500, an unreadable answer): the snapshot is untouched. */
+/** Anything else (a network error, a 500, an unreadable answer) for a widget in a note: the snapshot is untouched. */
 export const FAILED_SENTENCE = "Couldn't refresh. The saved snapshot is unchanged."
 /** The builder preview keeps its last good result on screen, dimmed, when a preview fails or cannot be asked for.
  *  Opacity is never the only cue (WCAG 1.4.1, ruling W11-R50): this sentence is shown beside it, on the phone summary
@@ -48,13 +48,16 @@ export const FAILED_SENTENCE = "Couldn't refresh. The saved snapshot is unchange
 export const LAST_RESULT_SENTENCE = 'Showing the last result.'
 
 /** The member sentence for a failed call. `superseded` is internal (the caller already has a newer request in
- *  flight) and answers '' so the caller shows nothing; `invalid` and `formula` show the server's own sentence. */
-export function failureText(code, message) {
+ *  flight) and answers '' so the caller shows nothing; `invalid` and `formula` show the server's own sentence.
+ *  `own`: what a place without a saved snapshot says instead, for a plain failure (`failed`) and for being offline
+ *  (`offline`); '' where it has words of its own. */
+export function failureText(code, message, own = {}) {
   if (code === 'superseded') return ''
+  if (code === 'offline' && own.offline !== undefined) return own.offline
   if (typeof code === 'string' && Object.hasOwn(FAILURE_COPY, code)) return FAILURE_COPY[code]
   // `invalid` and `formula` (wave 10: one of the member's own fields) carry the server's own sentence.
   if ((code === 'invalid' || code === 'formula') && typeof message === 'string' && message.trim()) return message.trim()
-  return FAILED_SENTENCE
+  return own.failed ?? FAILED_SENTENCE
 }
 
 const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false

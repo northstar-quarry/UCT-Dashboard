@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import Sheet from '../../../../components/mobile/Sheet'
-import styles from './SavedViewEditor.module.css'
+import { useId, useState } from 'react'
+import Window from './library/Window'
+import p from './library/parts.module.css'
 
 /**
  * Wave E — the "Save current view" prompt. Deliberately just a name field:
@@ -11,49 +11,44 @@ import styles from './SavedViewEditor.module.css'
  * filter-builder UI.
  */
 export default function SavedViewEditor({ open, onClose, onSave }) {
+  const id = useId()
   const [name, setName] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
 
   const handleSave = async () => {
     const trimmed = name.trim()
-    if (!trimmed) return
+    if (!trimmed || saving) return
     setSaving(true)
     setError(null)
     try {
       await onSave(trimmed)
       setName('')
-    } catch (e) {
-      setError(e.message || 'Could not save view')
+    } catch {
+      setError("Couldn't save the view. Try again.")
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    // Wave 8 (8A): a Sheet title is a heading, not a name -- the dialog is named
-    // explicitly, and a save that fails is announced.
-    <Sheet open={open} onClose={onClose} title="Save view" ariaLabel="Save view" variant="auto" maxWidth={420}>
-      <div className={styles.wrap}>
-        <label className={styles.label} htmlFor="save-view-name">Name</label>
-        <input
-          id="save-view-name"
-          type="text"
-          className={styles.input}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Active Theses"
-          autoFocus
-          onKeyDown={(e) => { if (e.key === 'Enter') handleSave() }}
-        />
-        {error && <div className={styles.error} role="alert">{error}</div>}
-        <div className={styles.actions}>
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancel</button>
-          <button type="button" className="btn btn-primary" onClick={handleSave} disabled={saving || !name.trim()}>
-            {saving ? 'Saving…' : 'Save view'}
-          </button>
-        </div>
+    // Wave 8 (8A): a save that fails is announced.
+    <Window open={open} onClose={onClose} title="Save view" maxWidth={420}
+      footer={(
+        <button type="button" className={`${p.btn} ${p.main}`} onClick={handleSave} disabled={saving || !name.trim()}>
+          {saving ? 'Saving…' : 'Save view'}
+        </button>
+      )}>
+      <div className={p.stack}>
+        <label className={p.field} htmlFor={id}>
+          Name
+          <input id={id} type="text" className={p.input} value={name} placeholder="Active ideas" autoFocus maxLength={80}
+            onChange={(e) => { setName(e.target.value); setError(null) }}
+            onKeyDown={(e) => { if (e.key === 'Enter') handleSave() }} />
+        </label>
+        {error && <p className={p.error} role="alert">{error}</p>}
+        <p className={p.note}>It keeps this layout, its filters and its order, and opens from the View menu.</p>
       </div>
-    </Sheet>
+    </Window>
   )
 }

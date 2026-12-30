@@ -546,7 +546,7 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
         assert not re.search(r"\bT-(?:14|44|54)\b", doc) or "owner-authorized LA (2026-11-29); this kind stays isolated until its own per-source PR under ADR-005's amendment." in doc, m.__name__
         assert set(re.findall(r"[TN]-\d+", doc)) == set(cited), m.__name__
         assert "for a model provider" in doc and "Shown to the member only; the capabilit" in doc, m.__name__
-    assert "5 U.S.C. 13107" in cgr.__doc__ and "stay dark" in cgr.__doc__
+    assert "5 U.S.C. 13107" in cgr.__doc__ and "The owner, told both, chose\non 2026-12-29 to serve it to members" in cgr.__doc__
 
 
 # ── the contract (MD-1 v1.20 §4.23) ───────────────────────────────────────────────────────────────────────────────

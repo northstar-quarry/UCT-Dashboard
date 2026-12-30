@@ -15,6 +15,7 @@ import {
   installFetch, answer, refusal, deferred, payload, callsTo, SUMMARY, CATALOG,
 } from './__fixtures__/builderFixtures'
 import { SHELF_EXAMPLES } from './__fixtures__/shelfExamples'
+import { openSources } from './__tests__/builderDoors'
 
 vi.mock('../../../lib/notebookWidgetsFlags', async (orig) => ({ ...(await orig()), widgetsWaveOn: (w) => w === 8 }))
 
@@ -199,14 +200,14 @@ describe('8.15 M-1 / M-2: a held offer never reloads or steals focus from a memb
     expect(screen.getByLabelText('Name')).toHaveValue('Typed while waiting')
   })
 
-  it('M-2: nothing edited, but focus moved into the sheet (a radio, arrowed): no reload either', async () => {
+  it('M-2: nothing edited, but focus moved into the sheet (a setting\u2019s list open): no reload either', async () => {
     const put = await heldOnEdit()
-    const radio = screen.getByRole('radio', { name: 'Trading days' })
-    act(() => { radio.focus() })
+    const row = openSources().getByRole('button', { name: 'Trading days' })
+    act(() => { row.focus() })
     await act(async () => { put.resolve({ ...SAVED, rev: 4, etag: 8 }) })
     await flush(); await flush(PREVIEW_DEBOUNCE_MS)
     expect(gets('d-1')).toBe(2)
-    expect(document.activeElement).toBe(radio)
+    expect(document.activeElement).toBe(row)
   })
 
   it('M-2: a half-typed box that is not dispatched yet (the open date field) counts as work', async () => {
@@ -251,12 +252,12 @@ describe('8.15 M-1 / M-2: a held offer never reloads or steals focus from a memb
     a.leave()
     await flush()
     await door().open()
-    const radio = screen.getByRole('radio', { name: 'Trading days' })
-    act(() => { radio.focus() })                                                 // at work, nothing dispatched
+    const setting = screen.getByRole('button', { name: 'What to look at: Closed trades. Change' })
+    act(() => { setting.focus() })                                               // at work, nothing dispatched
     await act(async () => { post.resolve({ detail: { code: 'failed', message: '' } }, 500) })
     await flush()
     expect(screen.getByText(RESUME_OFFER)).toBeInTheDocument()
-    expect(document.activeElement).toBe(radio)
+    expect(document.activeElement).toBe(setting)
   })
 })
 

@@ -66,6 +66,27 @@ describe('historyComplete', () => {
     expect(w.registry.peek(w.key).bars.length).toBe(12)              // refused: only the answer's rows
     expect(w.net.historyComplete(w.key)).toBe(false)
   })
+  it('C9 (red first) a FIRST FRAME\'s pieces that landed before the answer settle nothing: read once more beside it, they prove a young name whole', async () => {
+    let release
+    const gate = new Promise((r) => { release = r })
+    const answer = Array.from({ length: 12 }, (_, i) => ({ t: OPEN + i * 300, o: 10, h: 11, l: 9, c: 10, v: 5 }))
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+    const olderBars = vi.fn(async () => ({ bars: older(300), exhausted: false, complete: true }))       // (all the lake holds)
+    const net = createNetwork({ registry, request: vi.fn(async () => { await gate; return { ticker: 'SIM', tf: '5', bars: answer } }), isHidden: () => false, onVisible: () => () => {}, history: { olderBars } })
+    const key = keyOf({ sym: 'SIM', tf: '5' }), load = async () => { await net.lakeSeed(key, { bars: 600 }); await vi.advanceTimersByTimeAsync(0) }
+    net.fetchOnce(key)
+    await vi.advanceTimersByTimeAsync(5)
+    await load()
+    expect([registry.peek(key).bars.length > 12, !!registry.peek(key).restSeen], 'NON-VACUITY').toEqual([true, false])
+    expect(net.lakePending(key)).toBe(true)
+    release()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(net.historyComplete(key), 'never by the load before it').toBe(false)
+    await load()
+    expect([olderBars.mock.calls.length, net.historyComplete(key), net.lakePending(key)]).toEqual([2, true, false])
+    await load()
+    expect(olderBars, 'proven: never read again').toHaveBeenCalledTimes(2)
+  })
   // (review of #3038, LOW) a lake seed BEFORE the server's answer never stamps the key: the answer may discard its rows
   it('C8 a lake load that landed before any server answer: not complete', async () => {
     // the server's answer is held back: the lake seeds the entry first (restSeen false when it settles)

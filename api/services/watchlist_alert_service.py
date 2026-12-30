@@ -65,7 +65,7 @@ def _alert_actions(**kw) -> dict | None:
 
 def _push_channel(user_id, title: str, message: str, url: str | None,
                   tag: str | None = None, category: str | None = None,
-                  actions: dict | None = None) -> None:
+                  actions: dict | None = None, phones: bool = True) -> None:
     """BRK-04 + iOS PR-8: push (the phone app AND web push), AFTER every other channel.
     Fire-and-forget, through the ONE push door `push_fanout.dispatch` (app first, web push
     second, home-screen web push on an iPhone with the app skipped). `category` is the
@@ -82,6 +82,8 @@ def _push_channel(user_id, title: str, message: str, url: str | None,
         # `actions` (uct-ios lane N) is passed only when there are some, so a notification without
         # buttons makes exactly the call it always made.
         extra = {"actions": actions} if actions else {}
+        if not phones:
+            extra["phones"] = False
         push_fanout.dispatch(user_id, title, message, url=url, tag=tag, category=category, **extra)
     except Exception as e:
         _logger.warning("push channel failed (%s: %s)", type(e).__name__, e)
@@ -1067,6 +1069,8 @@ EMAIL_FOOTERS = {
     "list_alert": ("To stop this message, open the list in the UCT Terminal (H52, CONFL or "
                    'ACCUM) and switch off "Alert me when a stock I follow appears here", or '
                    "open Settings, Notifications, List alerts."),
+    "news_match": ("To stop this message, open the news wire in the UCT Terminal (UNEWS), press "
+                   '"My news alerts" and remove the alert.'),
 }
 
 
@@ -1085,6 +1089,7 @@ def deliver_alert_payload(
     severity: str = "warning",
     *,
     channels_allowed: frozenset | set | None = None,
+    outside_message: str | None = None,
 ) -> dict:
     """Public delivery hook reusable by other alert systems (e.g. indicator alerts).
 
@@ -1093,6 +1098,12 @@ def deliver_alert_payload(
     member's routing rule turn OFF the email and push legs. The in-app write
     is never optional here: it is the member's own record of the alert, and a
     delivery with zero OK channels releases the caller's lease and re-sends.
+
+    `outside_message` (keyword-only, default None = `message` everywhere) is what
+    the EMAIL and the PUSH say instead of `message`. For a source whose words may
+    be shown inside UCT but have no recorded permission to be sent out of it (the
+    Trade Exchange headlines, `news_match.py`): the bell carries the headline, and
+    what leaves UCT is our own sentence with a link back.
 
     Mirrors the multi-channel delivery in ``_deliver_alert`` but accepts a
     generic title/message instead of price-alert specifics. Each channel is
@@ -1171,6 +1182,8 @@ def deliver_alert_payload(
     if sym and sym.upper() != "MARKET":
         data.setdefault("research_url", f"/research/{sym.upper()}")
 
+    outside = message if outside_message is None else outside_message
+
     # The two maps the report is built from. `channels` is handed straight to
     # `add_alert`, which owns two of the three channels and fills its own two
     # entries; nothing here restates what that function reports about them.
@@ -1237,7 +1250,7 @@ def deliver_alert_payload(
             import html as _html
             html = _wrap_html(f"""
                 <h2 style="color:#c9a84c;font-size:16px;margin:0 0 16px;">{_html.escape(title)}</h2>
-                <p style="color:#e8e0d0;font-size:14px;margin:0 0 16px;">{_html.escape(message)}</p>
+                <p style="color:#e8e0d0;font-size:14px;margin:0 0 16px;">{_html.escape(outside)}</p>
                 <p style="color:#6b6a60;font-size:12px;margin:0;">
                     {_html.escape(email_footer(source))}
                 </p>
@@ -1282,7 +1295,9 @@ def deliver_alert_payload(
     # ticker, plus Snooze 1 hour when it is an indicator alert (the one kind the server can snooze).
     actions = _alert_actions(source=source, alert=bell, sym=sym, data=data)
     extra = {"actions": actions} if actions else {}
-    _push_channel(user_id, title, message, data.get("research_url"),
+    if data.get("tweet_url"):
+        extra["phones"] = False     # posts from X are not shown in the phone apps (app/src/lib/xPosts.js), nor announced there
+    _push_channel(user_id, title, outside, data.get("research_url"),
                   tag=str(data.get("alert_id") or "") or None, category=category_for_source(source), **extra)
     return _delivery_report(True, channels, errors)
 

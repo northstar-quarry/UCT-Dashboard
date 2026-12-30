@@ -1,10 +1,10 @@
 /**
- * Trial banner chip — one slim, honest notice (NOT a stacked control band).
+ * The line for a member on trial: one slim, honest notice, the whole of it a link (NOT a stacked control band).
  *
  * Two trial shapes, one banner:
  *   • Stripe card-required trial (subscription.status === 'trialing'): the
  *     user already has full paid access; keep the no-surprise-charge promise
- *     loud — "Trial — converts <date>" linking to Settings (manage/cancel).
+ *     loud, with the day the plan starts, linking to Settings (manage/cancel).
  *   • Legacy card-free window (trial.active from /me — accounts created
  *     before the 2026-07-13 no-card cutover): "N days left" linking to
  *     /pricing. These windows all lapse by 2026-07-20.
@@ -15,7 +15,6 @@
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../../context/AuthContext'
 import { useBillingMode } from '../../../lib/billingMode'
-import UIcon from '../../../components/ui/UIcon'
 import styles from './TrialBanner.module.css'
 
 function convertDate(iso) {
@@ -35,11 +34,8 @@ export default function TrialBanner() {
     const when = convertDate(subscription.current_period_end)
     return (
       <Link to="/settings?section=billing" className={styles.banner}>
-        <span className={styles.mark} aria-hidden="true"><UIcon name="clock" size={14} /></span>
-        <span className={styles.text}>
-          <strong>Trial</strong>{when ? ` — converts ${when}` : ' — card on file'}
-        </span>
-        <span className={styles.cta}>Nothing charged until then · Manage in Settings</span>
+        <span>{when ? `Your trial runs until ${when}, then your plan starts. Nothing is charged before that.` : 'You are on a trial with a card on file. Nothing is charged until it ends.'}</span>
+        <b>Manage in Settings</b>
       </Link>
     )
   }
@@ -47,15 +43,10 @@ export default function TrialBanner() {
   if (!trial || !trial.active) return null
 
   const n = trial.days_left
-  const dayWord = n === 1 ? 'day' : 'days'
-
   return (
     <Link to="/pricing" className={styles.banner}>
-      <span className={styles.mark} aria-hidden="true"><UIcon name="clock" size={14} /></span>
-      <span className={styles.text}>
-        <strong>Trial</strong> — {n} {dayWord} left
-      </span>
-      <span className={styles.cta}>Keep everything for $200/mo</span>
+      <span>{n} {n === 1 ? 'day' : 'days'} left in your trial.</span>
+      <b>Keep everything for $200 a month</b>
     </Link>
   )
 }

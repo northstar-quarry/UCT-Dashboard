@@ -137,7 +137,7 @@ describe('CaptureMenu on the touch tier: focus lands on the first destination (l
   it('a member who is already in the sheet (typing a comment) keeps their place', async () => {
     touch.on = true
     render(<CaptureMenu open onClose={() => {}} anchor={{ x: 0, y: 0 }} widgetId="breadth" capture={{}} label="Breadth" />)
-    const box = screen.getByLabelText('Capture comment')
+    const box = screen.getByLabelText('Comment')
     box.focus()
     await frames()
     expect(document.activeElement).toBe(box)

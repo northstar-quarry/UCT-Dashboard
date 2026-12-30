@@ -42,8 +42,9 @@ import {
   takesTriggerPolicy, signalAlertGate, outputTypeForAddress,
 } from './engine/triggerPolicy'
 import { NATIVE_TFS, tfLabel, isNativeTf } from './timeframes'
-import { startingAlertTf, chartTfNote, alertSetLine, ALERTS_RUN_LINE, settingName } from './alertFormWords'
+import { startingAlertTf, chartTfNote, alertSetLine, inputWord, ALERTS_RUN_LINE, settingName } from './alertFormWords'
 import UIcon from '../ui/UIcon'
+import { menusOfPage } from './menusOf'
 import { tabStays, focusBack } from './dialogKeys'
 import { stillWatchingWords } from './alertStillWatching'
 import { plotsOf } from '../../lib/indicatorAlertLabels'
@@ -488,7 +489,7 @@ export default function IndicatorAlertPopover({
   }
 
   return (
-    <div ref={rootRef} className={embedded ? `${styles.popover} ${styles.embedded}` : styles.popover} role={embedded ? "group" : "dialog"} aria-label={ownSym ? `Indicator alerts for ${ownSym}` : 'Indicator alerts'}
+    <div ref={rootRef} className={embedded ? `${styles.popover} ${styles.embedded}` : styles.popover} data-menus={embedded ? undefined : menusOfPage()} role={embedded ? 'group' : 'dialog'} aria-label={ownSym ? `Indicator alerts for ${ownSym}` : 'Indicator alerts'}
       data-guide="chart.alertsPopover" data-testid="indicator-alert-dialog"
       onKeyDown={(e) => {
         // Escape is this form's, not the chart's behind it (an open pick list takes its own Escape before the page sees it)
@@ -497,11 +498,11 @@ export default function IndicatorAlertPopover({
       }}>
       {!embedded && <div className={styles.header}>
         <span className={styles.title}>
-          Indicator Alerts
+          Indicator alerts
           {ownSym && <span className={styles.sym}>{ownSym}</span>}
         </span>
-        <button className={styles.close} onClick={onClose} aria-label="Close">
-          ×
+        <button type="button" className={styles.close} onClick={onClose} aria-label="Close">
+          <UIcon name="x" size={12} strokeWidth={2} gold={false} />
         </button>
       </div>}
 
@@ -575,7 +576,7 @@ export default function IndicatorAlertPopover({
           const said = settingName(plotEntry, key)
           return (
           <div className={styles.row} key={key}>
-            <span className={styles.label}>{said}</span>
+            <span className={styles.label}>{said === key ? inputWord(key) : said}</span>
             {/* ⭐ 2026-11-04 — a knob the served plot declares a CLOSED
                 vocabulary for (`input_options`, e.g. `ma_cross`'s ma_type:
                 ema | sma) is a choice, not a free-text box. Absent everywhere
@@ -946,7 +947,7 @@ export default function IndicatorAlertPopover({
                     <AlertStateLine alert={a} className={styles.needsAttention} />
                     {trigAt && (
                       <>
-                        <span className={styles.trigCheck}><UIcon name="check" size={13} /></span>
+                        <span className={styles.trigCheck}><UIcon name="check" size={13} gold={false} /></span>
                         <span>Triggered {trigAt}</span>
                       </>
                     )}
@@ -957,6 +958,7 @@ export default function IndicatorAlertPopover({
                   </div>
                 </div>
                 <button
+                  type="button"
                   className={`${styles.toggle} ${a.active ? styles.on : ''}`}
                   data-guide="alert.toggle"
                   onClick={() => toggleIndicatorAlert(a.id)}
@@ -965,12 +967,13 @@ export default function IndicatorAlertPopover({
                   {a.active ? 'ON' : 'OFF'}
                 </button>
                 <button
+                  type="button"
                   className={styles.remove}
                   onClick={() => deleteIndicatorAlert(a.id)}
                   title="Delete alert"
                   aria-label="Delete alert"
                 >
-                  ×
+                  <UIcon name="x" size={11} strokeWidth={2} gold={false} />
                 </button>
               </div>
             )

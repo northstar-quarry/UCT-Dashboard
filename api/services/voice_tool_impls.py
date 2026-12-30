@@ -214,15 +214,19 @@ def _tweets_for_ticker(symbol: str = "", hours: int = 24, count: int = 5) -> dic
     }
 
 
-def _deep_research(question: str = "", ticker: str = "") -> dict:
+def _deep_research(question: str = "", ticker: str = "", x_posts: bool = True) -> dict:
     """Multi-source synthesized research via Claude Sonnet 4.6. Fans out
     parallel calls to KB + web search + ticker data, then hands the bundle
-    to Claude for a sharp cited answer."""
+    to Claude for a sharp cited answer.
+
+    `x_posts` is set by voice_tools.dispatch, never by the model: False = the
+    call is for a phone app and the bundle is built without the posts from X."""
     if not question or not (question := question.strip()):
         return {"error": "question required"}
     try:
         from api.services.voice_deep_research import deep_research
-        result = deep_research(question, ticker=ticker or "")
+        result = (deep_research(question, ticker=ticker or "") if x_posts
+                  else deep_research(question, ticker=ticker or "", x_posts=False))
     except Exception as e:
         _log.warning("deep_research dispatch failed: %s", e)
         return {"error": f"deep_research unavailable: {e}"}
@@ -636,14 +640,17 @@ def _get_insider_clusters(days: int = 7, count: int = 15) -> dict:
         return {"error": f"insider clusters unavailable: {e}", "clusters": []}
 
 
-def _get_social_sentiment(ticker: str = "") -> dict:
+def _get_social_sentiment(ticker: str = "", x_posts: bool = True) -> dict:
     """Unified social sentiment — combines the Twitter trader feed and Reddit.
-    Single call replaces two. Returns aggregate verdict + agreement signal."""
+    Single call replaces two. Returns aggregate verdict + agreement signal.
+
+    `x_posts` is set by voice_tools.dispatch, never by the model: False = the
+    call is for a phone app and the trader feed on X is not read or counted."""
     if not ticker or not (ticker := ticker.strip()):
         return {"error": "ticker required"}
     try:
         from api.services.sentiment_aggregator import aggregate
-        return aggregate(ticker)
+        return aggregate(ticker) if x_posts else aggregate(ticker, x_posts=False)
     except Exception as e:
         _log.warning("get_social_sentiment failed: %s", e)
         return {"error": f"social sentiment unavailable: {e}"}

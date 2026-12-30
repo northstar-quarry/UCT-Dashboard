@@ -1,8 +1,11 @@
+import { useMemo } from 'react'
 import CoverageLine from '../../../../components/provenance/CoverageLine'
 import { SCREENER_CAPTURE_ROW_CAP } from '../../../../widgets/registry'
 import { encodeSpec, SPEC_PARAM } from '../../../screener/shell/specUrl'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
-import { etDateTime } from './captureStamp'
+import useCardMenu from '../../lib/cardMenu'
+import { etDateTime, pageStamp } from './captureStamp'
+import useGoTo from './useGoTo'
 import styles from './InternalCaptureEmbed.module.css'
 
 /**
@@ -15,8 +18,8 @@ import styles from './InternalCaptureEmbed.module.css'
  * count. This file makes NO request — `ScreenerEmbed.test.jsx` hands `fetch` a
  * different live answer and proves it is never asked and never shown.
  *
- * ⭐ "Run this scan now" is the ONE way back to live data, and it says what it is:
- * a link that opens the Screener with the captured definition — a NEW run on
+ * ⭐ RUN_AGAIN (the card's menu) is the ONE way back to live data, and it says what it is:
+ * it opens the Screener with the captured definition — a NEW run on
  * today's data, labelled as such, never a refresh of this card.
  *
  * ⭐ HONEST EMPTINESS. A screen that matched nothing, or a scan filter whose sweep
@@ -24,6 +27,8 @@ import styles from './InternalCaptureEmbed.module.css'
  * through the Screener's OWN `CoverageLine` (evaluated · answered · dropped · not
  * computable), so the words are the ones the member read on the page.
  */
+
+export const RUN_AGAIN = "Run this scan on today's data"
 
 /** The Screener URL that re-runs a captured definition, or null when none was kept. */
 export function screenerRunHref(spec) {
@@ -46,6 +51,9 @@ export default function ScreenerEmbed({ attrs, height = 320 }) {
   const captured = etDateTime(attrs?.capturedAt)
   const runHref = screenerRunHref(p.spec)
   const name = p.name || 'Screen'
+  const goTo = useGoTo()
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a card's captured screen never changes
+  useCardMenu(useMemo(() => (runHref ? [{ label: RUN_AGAIN, icon: 'search', run: () => goTo(runHref) }] : null), [runHref]))
 
   return (
     <div style={{ height }} role="figure" aria-label={embedAutoCaption(attrs)} data-testid="screener-embed">
@@ -55,13 +63,14 @@ export default function ScreenerEmbed({ attrs, height = 320 }) {
           <span className={styles.sub} data-testid="screener-embed-total">
             {total.toLocaleString('en-US')} {total === 1 ? 'match' : 'matches'}
           </span>
+          <span className={styles.sub} data-testid="screener-embed-asof"
+            title={[p.asOf, captured && `saved ${captured}`].filter(Boolean).join(', ') || undefined}>
+            {p.asOf ? `as of ${pageStamp(p.asOf)}` : 'at an unrecorded time'}
+          </span>
         </div>
-        <p className={styles.stamp} data-testid="screener-embed-asof">
-          As of {p.asOf || 'an unrecorded time'}{captured ? ` · captured ${captured}` : ''}
-        </p>
         {criteria.length > 0 && (
           <ul className={styles.criteria} aria-label="Screen criteria">
-            {criteria.map((c) => <li key={c} className={styles.chip}>{c}</li>)}
+            {criteria.map((c) => <li key={c}>{c}</li>)}
           </ul>
         )}
         {receipts.map((r, i) => (
@@ -76,7 +85,7 @@ export default function ScreenerEmbed({ attrs, height = 320 }) {
           </p>
         ) : (
           <div className={styles.tableWrap}>
-            <table className={styles.table} aria-label={`${name} — captured results`}>
+            <table className={styles.table} aria-label={`${name}, saved results`}>
               <thead>
                 <tr>{columns.map((c) => <th key={c.key} scope="col">{c.label || c.key}</th>)}</tr>
               </thead>
@@ -94,13 +103,7 @@ export default function ScreenerEmbed({ attrs, height = 320 }) {
         )}
         {total > rows.length && rows.length > 0 && (
           <p className={styles.note} data-testid="screener-embed-cut">
-            Showing the first {rows.length} of {total.toLocaleString('en-US')} matches, as captured.
-          </p>
-        )}
-        {runHref && (
-          <p className={styles.note}>
-            <a className={styles.link} href={runHref} data-testid="screener-embed-run">Run this scan now</a>
-            {' '}— a new run on today&rsquo;s data, not this snapshot.
+            The first {rows.length} of {total.toLocaleString('en-US')} matches, as saved.
           </p>
         )}
       </div>

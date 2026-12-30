@@ -10,9 +10,19 @@ import { useCallback, useEffect, useState } from 'react'
 const EVENT = 'uct:avatar-changed'
 const cache = new Map() // userId -> url | null (once known)
 
+/**
+ * Up to two initials: the first LETTER (or digit) of each of the first two words that have one.
+ *
+ * ⛔ 2026-12-29 (phone UX audit #16): it took each word's first CHARACTER, so "Smoke (automated)" was "S(". A word's
+ * punctuation is skipped ("SA"), and a word with no letter at all gives nothing. Letters of every script count
+ * (\p{L}), read as whole characters: a letter keeps the marks written on it (Devanagari, a decomposed accent), and one
+ * outside the basic plane is not cut in half.
+ */
 export function initialsOf(name) {
-  return String(name || '?').trim().split(/[\s@._-]+/).filter(Boolean).slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() || '').join('') || '?'
+  const firsts = String(name || '').trim().split(/[\s@._-]+/)
+    .map((w) => w.match(/[\p{L}\p{N}]\p{M}*/u)?.[0])
+    .filter(Boolean).slice(0, 2)
+  return firsts.map((c) => c.toUpperCase()).join('') || '?'
 }
 
 export function announceAvatar(userId, url) {

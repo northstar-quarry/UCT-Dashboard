@@ -2,7 +2,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import SetsDialog, { WATCHLISTS_URL } from './SetsDialog'
+import { __resetSheetHistory } from '../../../../../components/mobile/useSheetHistory'
 import { __resetSetsCache, CHART_SETS_PREF } from '../../../lib/notebookSets'
+import { choices, choose, menuRow, pressRow } from '../../../lib/testing/card.testkit'
 
 const SEMIS = { id: 's_1', name: 'Semis', charts: [{ symbol: 'NVDA', tf: 'D' }, { symbol: 'AMD', tf: '60' }] }
 const SOFTWARE = { id: 's_2', name: 'Software', charts: [{ symbol: 'NOW', tf: 'D' }] }
@@ -32,6 +34,7 @@ const lastValue = () => JSON.parse(posts[posts.length - 1].value)
 
 beforeEach(() => {
   __resetSetsCache()
+  __resetSheetHistory() // the windows of the tests before this one
   stored = JSON.stringify({ v: 1, sets: [SEMIS, SOFTWARE], presets: [PRESET] })
 })
 afterEach(() => { global.fetch = realFetch })
@@ -40,30 +43,44 @@ describe('SetsDialog', () => {
   it('lists the sets with their chart counts, the presets, and how to use a set', async () => {
     install()
     render(<SetsDialog onClose={() => {}} />)
-    expect(await screen.findByText('Semis')).toBeInTheDocument()
-    expect(screen.getByText('2 charts')).toBeInTheDocument()
-    expect(screen.getByText('1 chart')).toBeInTheDocument()
-    expect(screen.getByText('Flagged only')).toBeInTheDocument()
-    expect(screen.getByText(/in a note to put all its charts in at once/)).toBeInTheDocument()
-    expect(screen.getByText('Chart sets')).toBeInTheDocument()
+    const sets = await screen.findByRole('list', { name: 'Your chart sets' })
+    expect(within(sets).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Semis2 charts', 'Software1 chart'])
+    expect(within(screen.getByRole('list', { name: 'Your saved presets' })).getByText('Flagged only')).toBeInTheDocument()
+    expect(screen.getByText(/and its name in a note to put a whole set in at once\.$/).textContent).toMatch(/^Type \/set /)
+    expect(screen.getByRole('dialog', { name: 'Chart sets' })).toBeInTheDocument()
+  })
+
+  it('with no set yet it says what one is, in one line, and offers to make the first', async () => {
+    stored = JSON.stringify({ v: 1, sets: [], presets: [] })
+    install()
+    render(<SetsDialog onClose={() => {}} />)
+    expect(await screen.findByText('No chart sets yet. A set is up to 12 charts that go into a note together.')).toBeInTheDocument()
+    expect(screen.queryByRole('list')).toBeNull()
+    expect(screen.queryByText('Saved presets')).toBeNull()
+    expect(screen.getByRole('button', { name: 'New chart set' })).toBeEnabled()
   })
 
   it('a set is deleted only after the member says so, and the other key is kept', async () => {
     install()
     render(<SetsDialog onClose={() => {}} />)
-    fireEvent.click(await screen.findByLabelText('Delete Semis'))
-    expect(screen.getByText('Delete Semis?')).toBeInTheDocument()
+    await screen.findByText('Semis')
+    pressRow('Delete', { name: 'Options for Semis' })
+    const ask = screen.getByRole('dialog', { name: 'Delete “Semis”?' })
+    expect(within(ask).getByText('Charts it already put into your notes stay.')).toBeInTheDocument()
     expect(posts).toHaveLength(0)
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(within(ask).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByText('Semis')).not.toBeInTheDocument())
     expect(lastValue().sets.map((s) => s.name)).toEqual(['Software'])
     expect(lastValue().presets).toEqual([PRESET])
   })
 
-  it('up and down reorder the sets (touch works: buttons, not drag)', async () => {
+  it('Move up and Move down reorder the sets (touch works: rows, not drag)', async () => {
     install()
     render(<SetsDialog onClose={() => {}} />)
-    fireEvent.click(await screen.findByLabelText('Move Software up'))
+    await screen.findByText('Semis')
+    expect(menuRow('Move up', { name: 'Options for Semis' })).toBeDisabled()          // the first one is at the top already
+    expect(menuRow('Move down', { name: 'Options for Software' })).toBeDisabled()
+    pressRow('Move up', { name: 'Options for Software' })
     await waitFor(() => expect(lastValue().sets.map((s) => s.name)).toEqual(['Software', 'Semis']))
     const names = screen.getAllByRole('listitem').map((li) => li.textContent)
     expect(names[0]).toMatch(/^Software/)
@@ -72,9 +89,10 @@ describe('SetsDialog', () => {
   it('a set is renamed in its editor and saved', async () => {
     install()
     render(<SetsDialog onClose={() => {}} />)
-    fireEvent.click(await screen.findByLabelText('Rename or edit Semis'))
-    fireEvent.change(screen.getByLabelText('Set name'), { target: { value: 'Chips' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save set' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Semis, 2 charts' }))
+    expect(screen.getByRole('dialog', { name: 'Edit chart set' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Chips' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Chips')).toBeInTheDocument()
     expect(lastValue().sets.map((s) => s.name)).toEqual(['Chips', 'Software'])
   })
@@ -83,13 +101,16 @@ describe('SetsDialog', () => {
     const items = Array.from({ length: 15 }, (_, i) => ({ sym: `W${String.fromCharCode(65 + i)}` }))
     install({ watchlists: [{ id: 7, name: 'Momentum', items }] })
     render(<SetsDialog onClose={() => {}} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Start from a watchlist' }))
-    fireEvent.change(await screen.findByLabelText('Watchlist'), { target: { value: '7' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Use the first 12' }))
-    expect(screen.getByLabelText('Set name').value).toBe('Momentum')
-    expect(screen.getByText('12 of 12 charts. This set is full.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Add a chart/ })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Save set' }))
+    await screen.findByText('Semis')
+    fireEvent.click(screen.getByRole('button', { name: 'New chart set' }))
+    choose('Start from', 'A watchlist')
+    await waitFor(() => expect(choices('Watchlist')).toEqual(['Choose a watchlist', 'Momentum (15)']))
+    choose('Watchlist', 'Momentum (15)')
+    expect(screen.getByLabelText('Name').value).toBe('Momentum')
+    expect(screen.getByText('A set holds 12 charts: these are the first 12 of 15 names.')).toBeInTheDocument()
+    expect(screen.getByText('12 of 12')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'This set is full' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(lastValue().sets.map((s) => s.name)).toEqual(['Semis', 'Software', 'Momentum']))
     expect(lastValue().sets[2].charts).toHaveLength(12)
   })
@@ -97,28 +118,36 @@ describe('SetsDialog', () => {
   it('a set with no name is refused in words, and nothing is saved', async () => {
     install()
     render(<SetsDialog onClose={() => {}} />)
-    fireEvent.click(await screen.findByRole('button', { name: /New chart set/ }))
+    await screen.findByText('Semis')
+    fireEvent.click(screen.getByRole('button', { name: 'New chart set' }))
     const row = screen.getByLabelText('Chart 1 symbol')
     fireEvent.change(row, { target: { value: 'nvda' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save set' }))
+    expect(row.value).toBe('NVDA')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(screen.getByText('Give the set a name.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Name')).toHaveAttribute('aria-invalid', 'true')
     expect(posts).toHaveLength(0)
   })
 
   it('an unreadable value says so and offers nothing to change', async () => {
     install({ readOk: false })
     render(<SetsDialog onClose={() => {}} />)
-    expect(await screen.findByText(/couldn't be read just now/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /New chart set/ })).not.toBeInTheDocument()
+    expect(await screen.findByRole('status')).toHaveTextContent(/your chart sets/)
+    expect(screen.getByRole('button', { name: 'New chart set' })).toBeDisabled()
+    // ...and asking again is one press away
+    install()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Semis')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New chart set' })).toBeEnabled()
   })
 
   it('a preset is deleted after asking, and the sets are kept', async () => {
     install()
     render(<SetsDialog onClose={() => {}} />)
-    fireEvent.click(await screen.findByLabelText('Delete preset Flagged only'))
-    const row = screen.getByText('Delete Flagged only?').closest('li')
-    fireEvent.click(within(row).getByRole('button', { name: 'Delete' }))
-    await waitFor(() => expect(screen.getByText(/No presets yet/)).toBeInTheDocument())
+    await screen.findByText('Flagged only')
+    pressRow('Delete', { name: 'Options for Flagged only' })
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete “Flagged only”?' })).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByText('Saved presets')).toBeNull())
     expect(lastValue().sets.map((s) => s.name)).toEqual(['Semis', 'Software'])
     expect(lastValue().presets).toEqual([])
   })
@@ -141,8 +170,8 @@ describe('SetsDialog', () => {
     await screen.findByText('Semis')
     // Another tab saves a third set after this dialog loaded.
     stored = JSON.stringify({ v: 1, sets: [SEMIS, SOFTWARE, { id: 's_3', name: 'Banks', charts: [{ symbol: 'JPM', tf: 'D' }] }], presets: [PRESET] })
-    fireEvent.click(screen.getByLabelText('Delete Semis'))
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    pressRow('Delete', { name: 'Options for Semis' })
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete “Semis”?' })).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(lastValue().sets.map((x) => x.name)).toEqual(['Software', 'Banks'])
   })

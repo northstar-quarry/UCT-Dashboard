@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
-import Sheet from '../../../../../components/mobile/Sheet'
 import UIcon from '../../../../../components/ui/UIcon'
 import { useHasCoarsePointer, useIsPhone } from '../../../../../hooks/useBreakpoint'
 import { normalizeParams, paramsPlainText } from '../../../../../widgets/registry'
 import {
-  BUILT_KIND, DEFS_URL, FAILED_SENTENCE, FAILURE_COPY, builtRefreshParams, failureText, getJson, loadAccounts,
+  BUILT_KIND, DEFS_URL, FAILURE_COPY, builtRefreshParams, failureText, getJson, loadAccounts,
   loadCatalog, loadVocabulary, postJson, putJson, runBuilt, newIdempotencyKey, outcomeConfirmed,
 } from '../../../lib/builtWidgets'
 import { reducer, initState, blankPlan, nameOf, changeKind, DEFAULT_RANGE } from './builderState'
@@ -17,12 +16,12 @@ import {
   readDraft, writeDraft, clearOwnDraft, draftKey, newSession, settleDraft, trackSave, saveInFlight,
   pendingOf, slotHeldByOther, RESUME_OFFER,
 } from './builderDraft'
-import SourceSection from './sections/SourceSection'
+import SourceSection, { SourcePicker } from './sections/SourceSection'
 import WhichOnesSection, { RangePicker, FieldPicker, FilterEditor } from './sections/WhichOnesSection'
 import MeasureSection, { MeasurePicker } from './sections/MeasureSection'
 import SplitSection, { SplitPicker } from './sections/SplitSection'
 import RefPicker from './sections/RefPicker'
-import ViewSection from './sections/ViewSection'
+import ViewSection, { ViewPicker } from './sections/ViewSection'
 import NameSection from './sections/NameSection'
 import FormulaSection from './sections/FormulaSection'
 import {
@@ -31,6 +30,9 @@ import {
 import PreviewPane from './PreviewPane'
 import ExamplesGallery from './ExamplesGallery'
 import SaveQuestion, { UPDATE_ALL, SAVE_NEW, preselectAnswer } from './SaveQuestion'
+import Window from '../library/Window'
+import { inOpenList } from '../library/openList'
+import p from '../library/parts.module.css'
 import styles from './WidgetBuilderSheet.module.css'
 import { holdSheetKeys } from '../sheetKeys'
 import { withInsertDoor } from '../../../lib/notebookUsage'
@@ -38,10 +40,10 @@ import { withInsertDoor } from '../../../lib/notebookUsage'
 /**
  * Notebook widgets phase 2 (wave 8, Task 8.15): the widget builder (spec 5.2, 5.9-5.11).
  *
- * ONE Sheet, sections top to bottom (What to look at · Which ones · What to measure · Split it by · Show it as ·
- * Name it) beside a live preview: on the right, 40% wide, from 641 px; a one-line sticky summary at 640 px and
- * narrower. Pickers PUSH IN PLACE inside the same sheet with a Back control, so there is only ever one sheet, one
- * focus trap and one swipe-to-dismiss. The sections stay mounted (hidden) under a picker, so Back returns focus to
+ * ONE window, sections top to bottom (What to look at · Which ones · What to measure · Split it by · Show it as ·
+ * Name it) beside a live preview: on the right from 641 px; a one-line sticky summary at 640 px and narrower. A
+ * section says on its own line what is chosen, and its list PUSHES IN PLACE inside the same window with a Back
+ * control, so there is only ever one window, one focus trap and one swipe-to-dismiss. The sections stay mounted (hidden) under a picker, so Back returns focus to
  * the very control that opened it.
  *
  * Preview: `POST /preview` 400 ms after the last change; only the NEWEST answer is applied (a request counter), and
@@ -103,6 +105,7 @@ export { RESUME_OFFER }
 export const STALE_DRAFT = 'This widget changed since you left. Save your version as a new widget?'
 export const SAVED_NOT_PLACED = 'Your widget is saved, but it could not be added to the note yet.'
 export const OFFLINE_SAVE = "Offline. Your changes are kept here; save when you're back."
+export const SAVE_FAILED = "Couldn't save that. Your changes are kept here; try again."
 export const LOAD_FAILED = "Couldn't open the widget builder."
 /** Spec 5.10, "Definition missing": the placed widget runs, and is edited, from the copy the note carries. */
 export const SAVED_COPY_SENTENCE = 'Running from the saved copy in this note.'
@@ -304,7 +307,10 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
   const [formulaFeedback, setFormulaFeedback] = useState(() => ({ probes: new Map(), errors: new Map() }))
   const [flushSave, setFlushSave] = useState(null)
 
-  useEffect(() => () => { mounted.current = false }, [])
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   const rawId = from?.defId || from?.shelfId || null
   const defId = typeof rawId === 'string' && rawId ? rawId : null
@@ -432,8 +438,8 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
   }
 
   /** The member is at work in the sheet: something is edited, or focus has moved inside the sheet from where it was
-   *  when the builder became ready (8.15 M-2: a half-entered date, the top-N box, arrowing a radio group, none of which
-   *  is dispatched yet). The sheet's own panel, which the Sheet focuses on open, is not work. */
+   *  when the builder became ready (8.15 M-2: a half-entered date, the top-N box, a list opened as a page, none of
+   *  which is dispatched yet). The sheet's own panel, which the Sheet focuses on open, is not work. */
   function typing() {
     if (stateRef.current.dirty) return true
     const a = typeof document !== 'undefined' ? document.activeElement : null
@@ -561,8 +567,12 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
   }, [viewport.height, viewport.inset, phase])
 
   // ── levels (pickers push in place) and focus ──────────────────────────────────────────────────
+  // The section of the control that opened the page: its heading takes focus when that control cannot by then (a third
+  // measure takes "Add a measure" away, the last filter disables "Add a filter").
+  const openerSection = useRef(null)
   const push = (next, el) => {
     opener.current = el || (typeof document !== 'undefined' ? document.activeElement : null)
+    openerSection.current = opener.current?.closest?.('[data-builder-section]') || null
     setLevel(next)
   }
   const back = useCallback(() => setLevel({ kind: 'main' }), [])
@@ -571,8 +581,11 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
     if (!root) return
     if (level.kind === 'main') {
       const el = opener.current
+      const section = openerSection.current
       opener.current = null
-      if (el && el.isConnected && root.contains(el)) el.focus()
+      openerSection.current = null
+      if (el && el.isConnected && root.contains(el) && !el.disabled) el.focus()
+      else if (el) section?.querySelector('[data-builder-heading]')?.focus()
       return
     }
     const head = root.querySelector('[data-builder-level] [data-picker-heading]')
@@ -768,6 +781,7 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
     dispatch({ ...action, view: next.view, compare: next.compare })
   }
   const onSource = (key) => {
+    back()
     if (key === state.plan.source) return
     const measures = defaultMeasuresFor(cat, key)
     // Wave 9/10: what the new source refuses, as the catalog serves it (`allAccountsOnly`, `refusedRanges`): a
@@ -857,6 +871,7 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
     dispatch({ type: 'setSplit', split, sort, view: next.view, compare: next.compare })
   }
   const onView = (type) => {
+    back()
     const next = fitView(cat, { ...state.plan, view: { type, auto: false } })
     dispatch({ type: 'setView', view: next.view, compare: next.compare })
   }
@@ -906,7 +921,7 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
     setLevel({ kind: 'main' })
     formulaRefused(got, sent)
     if (got.code === 'offline') { setSaveMsg(OFFLINE_SAVE); return }
-    let text = failureText(got.code, got.message) || FAILED_SENTENCE
+    let text = failureText(got.code, got.message, { failed: SAVE_FAILED })
     if (got.code === 'conflict' && !keepDraft()) text = `${text} ${KEEP_FAILED}`
     setSaveMsg(text)
   }
@@ -964,7 +979,7 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
     if (!got.ok) {
       setSaving(false)
       setLevel({ kind: 'main' })
-      setSaveMsg(`${SAVED_NOT_PLACED} ${failureText(got.code, got.message) || FAILED_SENTENCE}`)
+      setSaveMsg(`${SAVED_NOT_PLACED} ${failureText(got.code, got.message, { failed: 'Try again.', offline: "You're offline." })}`)
       return
     }
     if (s.how === 'replace' && !replaceNode(got.data)) {
@@ -1115,6 +1130,7 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
       const k = keysRef.current
       if (!k || !isTop()) return
       if (e.key === 'Escape') {
+        if (inOpenList(e.target)) return
         // A picker (or a question) goes back one level; at the top the Sheet's own Escape asks to close.
         if (k.level.kind !== 'main') { e.preventDefault(); e.stopPropagation(); k.back(); return }
         if (k.escape?.(e.target)) { e.preventDefault(); e.stopPropagation() }
@@ -1156,27 +1172,29 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
 
   let content
   if (phase === 'loading') {
-    content = <p className={styles.sectionHint} role="status">Opening the widget builder…</p>
+    content = <p className={p.note} role="status">Opening the widget builder…</p>
   } else if (phase === 'failed') {
     content = (
-      <div className={styles.loadFail}>
-        <p className={styles.previewMsg} role="alert">
+      <div className={p.actions}>
+        <p className={p.error} role="alert">
           {loadCode === 'unavailable' || loadCode === 'offline' ? failureText(loadCode) : LOAD_FAILED}
         </p>
-        <button type="button" className={styles.btn} onClick={() => setLoadTick((n) => n + 1)}>Try again</button>
+        <button type="button" className={p.btn} onClick={() => setLoadTick((n) => n + 1)}>Try again</button>
       </div>
     )
   } else if (phase === 'tooNew') {
     content = (
-      <div className={styles.loadFail}>
-        <p className={styles.previewMsg} role="alert">{FAILURE_COPY.too_new}</p>
-        {tooNew && <p className={styles.summary}>{tooNew}</p>}
+      <div className={p.stack}>
+        <p className={p.factsLead} role="alert">{FAILURE_COPY.too_new}</p>
+        {tooNew && <p className={p.note}>{tooNew}</p>}
       </div>
     )
   } else {
     const k = level.kind
     let picker = null
-    if (k === 'range') picker = <RangePicker cat={cat} plan={plan} onPick={onRange} onBack={back} />
+    if (k === 'source') picker = <SourcePicker cat={cat} plan={plan} onPick={onSource} onBack={back} />
+    else if (k === 'view') picker = <ViewPicker cat={cat} plan={plan} onPick={onView} onBack={back} />
+    else if (k === 'range') picker = <RangePicker cat={cat} plan={plan} onPick={onRange} onBack={back} />
     else if (k === 'field') {
       picker = <FieldPicker cat={viewCat} plan={plan} onBack={back}
         onPick={(field) => {
@@ -1238,12 +1256,12 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
       // M-2: the member keeps ONE unsaved widget; keeping this one replaces another open's, so the question says so.
       const replacesOther = slotHeldByOther(uid, ownSessions()) !== undefined
       picker = (
-        <div>
-          <h3 className={styles.pickerTitle} tabIndex={-1} data-picker-heading="">{KEEP_QUESTION}</h3>
-          <p className={styles.sectionHint}>You can come back to them for a day.</p>
-          {replacesOther && <p className={styles.sectionHint} data-testid="keep-replaces">{KEEP_REPLACES}</p>}
-          <div className={styles.pickerActions}>
-            <button type="button" className={styles.btnPrimary}
+        <div className={styles.page}>
+          <h3 className={p.pageTitle} tabIndex={-1} data-picker-heading="">{KEEP_QUESTION}</h3>
+          <p className={p.note}>You can come back to them for a day.</p>
+          {replacesOther && <p className={p.note} data-testid="keep-replaces">{KEEP_REPLACES}</p>}
+          <div className={p.actions}>
+            <button type="button" className={`${p.btn} ${p.main}`}
               onClick={() => {
                 if (!keepDraft()) { setSaveMsg(KEEP_FAILED); return }
                 if (!toG) { close(); return }
@@ -1252,7 +1270,7 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
               }}>
               Keep my changes
             </button>
-            <button type="button" className={styles.btn}
+            <button type="button" className={p.btn}
               onClick={() => {
                 dropOwnDrafts()
                 if (!toG) { close(); return }
@@ -1263,7 +1281,7 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
               }}>
               Discard them
             </button>
-            <button type="button" className={styles.btn} onClick={back}>Keep editing</button>
+            <button type="button" className={`${p.btn} ${p.ghost}`} onClick={back}>Keep editing</button>
           </div>
         </div>
       )
@@ -1277,46 +1295,43 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
         <div hidden={k !== 'main' || onGallery} className={styles.sections} inert={gone || undefined}
           aria-disabled={gone || undefined} data-testid="builder-sections">
           {fromGallery && (
-            <div className={styles.backRow}>
-              <button type="button" className={styles.btn} onClick={(e) => backToExamples(e.currentTarget)}
+            <div className={p.actions}>
+              <button type="button" className={`${p.btn} ${p.ghost}`} onClick={(e) => backToExamples(e.currentTarget)}
                 data-builder-back="" aria-disabled={backHeld || undefined}
                 aria-describedby={backOwed ? backHeldId : undefined}>
                 <UIcon name="chevronLeft" size={16} gold={false} aria-hidden="true" />
                 <span>{BACK_TO_EXAMPLES}</span>
               </button>
-              {backOwed && <p className={styles.sectionHint} id={backHeldId}>{BACK_HELD_SAVED}</p>}
+              {backOwed && <p className={p.note} id={backHeldId}>{BACK_HELD_SAVED}</p>}
             </div>
           )}
           {offer && !onGallery && (
-            <div className={styles.offer} role="group" aria-label={RESUME_OFFER}>
-              <p className={styles.offerText}>{RESUME_OFFER}</p>
-              <p className={styles.sectionHint}>{`Kept ${keptAgo(offer.at)}.`}</p>
-              <div className={styles.pickerActions}>
-                <button type="button" className={styles.btnPrimary} ref={offerRef}
-                  onClick={() => { resumeDraft(offer); setOffer(null) }}>
-                  Resume
-                </button>
-                <button type="button" className={styles.btn}
-                  onClick={() => { clearOwnDraft(uid, [offer.session || null]); setOffer(null) }}>
-                  Start fresh
-                </button>
-              </div>
+            <div className={p.band} role="group" aria-label={RESUME_OFFER}>
+              <span className={p.bandText}>
+                <span>{RESUME_OFFER}</span>{' '}<span className={p.note}>{`Kept ${keptAgo(offer.at)}.`}</span>
+              </span>
+              <button type="button" className={p.btn} ref={offerRef}
+                onClick={() => { resumeDraft(offer); setOffer(null) }}>
+                Resume
+              </button>
+              <button type="button" className={`${p.btn} ${p.ghost}`}
+                onClick={() => { clearOwnDraft(uid, [offer.session || null]); setOffer(null) }}>
+                Start fresh
+              </button>
             </div>
           )}
           {stale && (
-            <div className={styles.offer} role="group" aria-label={STALE_DRAFT}>
-              <p className={styles.offerText}>{STALE_DRAFT}</p>
-              <div className={styles.pickerActions}>
-                <button type="button" className={styles.btnPrimary} onClick={() => save(SAVE_NEW)} disabled={saving}>
-                  Save as a new widget
-                </button>
-              </div>
+            <div className={p.band} role="group" aria-label={STALE_DRAFT}>
+              <span className={p.bandText}>{STALE_DRAFT}</span>
+              <button type="button" className={p.btn} onClick={() => save(SAVE_NEW)} disabled={saving}>
+                Save as a new widget
+              </button>
             </div>
           )}
-          {target.missing && <p className={styles.notice}>{SAVED_COPY_SENTENCE}</p>}
+          {target.missing && <p className={p.band}>{SAVED_COPY_SENTENCE}</p>}
           {/* Always mounted, so the sentence is read out when it arrives (a late, held save). */}
-          <p className={notice ? styles.notice : styles.srOnly} role="status" data-testid="builder-notice">{notice}</p>
-          <SourceSection cat={cat} plan={plan} accounts={accounts} onSource={onSource}
+          <p className={notice ? p.band : styles.srOnly} role="status" data-testid="builder-notice">{notice}</p>
+          <SourceSection cat={cat} plan={plan} accounts={accounts} onOpen={(el) => push({ kind: 'source' }, el)}
             onAccounts={(acc) => dispatch({ type: 'setAccounts', accounts: acc })} />
           <WhichOnesSection cat={viewCat} plan={plan} accounts={accounts} toolNames={toolNames}
             onOpenRange={(el) => push({ kind: 'range' }, el)}
@@ -1334,12 +1349,12 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
           )}
           <SplitSection cat={viewCat} plan={plan} toolNames={toolNames} onOpen={(slot, el) => push({ kind: 'split', slot }, el)}
             onClear={onClearSplit} onSort={(sort) => dispatch({ type: 'setSort', sort })} />
-          <ViewSection cat={cat} plan={plan} unit={unit} onView={onView} onCompare={onCompare} onDisplay={onDisplay} />
+          <ViewSection cat={cat} plan={plan} unit={unit} onOpen={(el) => push({ kind: 'view' }, el)} onCompare={onCompare} onDisplay={onDisplay} />
           <NameSection name={name} nameTouched={state.nameTouched} subtitle={plan.display.subtitle}
             onName={(v) => dispatch({ type: 'setName', name: v })}
             onSubtitle={(v) => dispatch({ type: 'setDisplay', display: { subtitle: v } })} />
         </div>
-        {picker && <div className={styles.level} data-builder-level="">{picker}</div>}
+        {picker && <div data-builder-level="">{picker}</div>}
       </>
     )
   }
@@ -1352,33 +1367,34 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
       onSuggestRange={() => edit({ type: 'setRange', range: { ...DEFAULT_RANGE } }, { range: { ...DEFAULT_RANGE } })} />
   ) : null
 
-  const footer = (
-    <div className={styles.footer}>
+  // A question has its own answers: the foot only says what went wrong with one.
+  const asking = level.kind === 'ask' || level.kind === 'question'
+  const footer = asking ? saveMsg && <p className={`${p.warn} ${styles.footerMsg}`} role="alert">{saveMsg}</p> : (
+    <>
       <div className={styles.history}>
-        <button type="button" className={styles.iconBtn} onClick={() => { if (!historyOff) dispatch({ type: 'undo' }) }}
+        <button type="button" className={`${p.btn} ${p.ghost}`} onClick={() => { if (!historyOff) dispatch({ type: 'undo' }) }}
           disabled={phase !== 'ready' || !state.past.length} aria-disabled={historyOff || undefined}
           aria-keyshortcuts="Control+Z Meta+Z">
           Undo
         </button>
-        <button type="button" className={styles.iconBtn} onClick={() => { if (!historyOff) dispatch({ type: 'redo' }) }}
+        <button type="button" className={`${p.btn} ${p.ghost}`} onClick={() => { if (!historyOff) dispatch({ type: 'redo' }) }}
           disabled={phase !== 'ready' || !state.future.length} aria-disabled={historyOff || undefined}
           aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z">
           Redo
         </button>
       </div>
-      {saveMsg && <p className={styles.footerMsg} role="alert">{saveMsg}</p>}
-      <button type="button" className={styles.btnPrimary} onClick={() => save()} ref={saveBtnRef}
+      {saveMsg && <p className={`${p.warn} ${styles.footerMsg}`} role="alert">{saveMsg}</p>}
+      <button type="button" className={`${p.btn} ${p.main}`} onClick={() => save()} ref={saveBtnRef}
         disabled={saving || phase !== 'ready'} aria-busy={saving} aria-keyshortcuts="Control+Enter Meta+Enter"
         data-testid="builder-save">
         {saving ? 'Saving…' : saveLabel}
       </button>
-    </div>
+    </>
   )
 
   return (
-    <Sheet open onClose={requestClose} title={<h2 className={styles.dialogTitle}>{title}</h2>} labelledByTitle
-      maxWidth={1080} className={styles.panel} bodyClassName={styles.body}
-      footer={phase === 'tooNew' || (phase === 'ready' && onGallery) ? null : footer}>
+    <Window open onClose={requestClose} title={<h2>{title}</h2>} maxWidth={1000} className={styles.panel}
+      bodyClassName={styles.body} footer={phase === 'tooNew' || (phase === 'ready' && onGallery) ? null : footer}>
       <div ref={rootRef} className={`${styles.layout} ${phase === 'ready' && onGallery ? styles.layoutGallery : ''}`}
         data-testid="widget-builder">
         <p className={styles.srOnly} role="status" data-testid="builder-opened">{opened}</p>
@@ -1386,6 +1402,6 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
         <div className={styles.controls} data-builder-controls="">{content}</div>
         {!phone && pane && <div className={styles.previewCol}>{pane}</div>}
       </div>
-    </Sheet>
+    </Window>
   )
 }

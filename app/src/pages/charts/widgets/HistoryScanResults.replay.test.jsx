@@ -30,7 +30,7 @@ beforeAll(() => {
     const day = init?.body ? JSON.parse(init.body).date : '2020-10-21'
     return { ok: true, status: 200, json: async () => ({ job: 'j1', state: 'done', result: {
     requested: day, session: day, universe: 2911, total: 1, entry: '2020-10-22', entry_rule: 'next_session_close',
-    rows: [{ ticker: 'AAA', price: 10 }],
+    rows: [{ ticker: 'AAA', price: 10 }], ...(day < '2020-10-22' && { source: 'backfill', covers: 'It holds these stocks.' }),
   } }) }
   })
 })
@@ -67,6 +67,14 @@ describe('Replay this day', () => {
     fireEvent.click(on)
     expect(calls.at(-1)).toEqual(['exit'])
     expect(await screen.findByRole('button', { name: 'Replay this day' })).toBeTruthy()
+  })
+
+  it('R1b the count says on hover which stocks a rebuilt day holds, in the server\u2019s words', async () => {
+    render(<Host calls={[]} onToday={() => {}} walk />)
+    expect((await screen.findByText(/1 of 2,911 stocks matched/)).title).toMatch(/still listed today are included\. It holds these stocks\.$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Next trading day' }))
+    await screen.findByText(/October 22, 2020/)
+    expect(screen.getByText(/1 of 2,911 stocks matched/).title).toMatch(/still listed today are included\.$/)
   })
 
   it('R2 Back to today ends a replay this banner started', async () => {

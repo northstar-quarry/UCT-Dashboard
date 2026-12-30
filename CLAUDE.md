@@ -225,6 +225,18 @@ members at the next deploy. That makes the phone a release target for EVERY chan
    equal the shells' `main`), and the `mobile changed-surface gate` check (a route the PR changed must render at
    iPhone 390 and iPad app 1032/1376 with no overflow, overlap, clipping or page error). The PR template's Parity
    table has a row per app.
+8. **Posts from X (Twitter) are not shown inside the phone apps** (owner decision 2026-12-29, App Store 5.2.2: they
+   reach us through SocialData, not X's own API). A surface that reads posts asks `showXPosts()`
+   (`app/src/lib/xPosts.js`) and, when it says no, draws nothing in their place and asks the server for nothing.
+   `tests/test_x_posts_surfaces.py` fails by file name otherwise, and lists the surfaces still open (`STILL_OPEN`).
+   ⛔ A plain rule in code: never a server setting, a flag or any switch (App Store 2.3.1; that test refuses one).
+   Browser and desktop app: unchanged.
+   **The server has the same rule for the answers a model writes:** `x_posts_allowed(request)`
+   (`api/services/x_posts.py`; it reads the `UCTApp/ios|android/<semver>` marker in the `User-Agent` header, nothing
+   else). The route that holds the request asks it once and passes `x_posts=` down as a plain argument; a read told
+   `False` leaves the posts out (UCT Agent's `/api/agent/data`, AI Search's ask, stream and deep report, and
+   Compass's tool list and tool calls: `X_POSTS_ONLY_TOOLS` / `X_POSTS_AMONG_TOOLS` in `api/services/voice_tools.py`).
+   `tests/test_x_posts_server.py` and `tests/test_x_posts_compass.py` hold each read, and refuse a switch there too.
 
 ## Project Overview
 

@@ -20,6 +20,7 @@ vi.mock('../hooks/useJ2Settings', () => ({
 vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'a1' }) }))
 vi.mock('../hooks/useJournalRules', () => ({ default: () => ({ rules: [] }) }))
 import PreEntryChecklistBlock from '../components/notebook/blocks/PreEntryChecklistBlock'
+import { choices, chosen } from '../lib/testing/card.testkit'
 
 axeSurface('trader-block-checklist', async () => {
   render(<div>
@@ -30,12 +31,12 @@ axeSurface('trader-block-checklist', async () => {
   const group = screen.getByRole('group', { name: 'Pre-entry checklist for VCP' })
   const boxes = screen.getAllByRole('checkbox')
   expect(boxes).toHaveLength(2)
-  expect(screen.getByRole('checkbox', { name: 'Volume dry-up' }).checked).toBe(true)
-  expect(screen.getByRole('checkbox', { name: 'Tight closes' }).checked).toBe(false)
+  expect(screen.getByRole('checkbox', { name: 'Volume dry-up' }).getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('checkbox', { name: 'Tight closes' }).getAttribute('aria-checked')).toBe('false')
   expect(boxes.every((b) => group.contains(b))).toBe(true)
   expect(screen.getByRole('status').textContent).toBe('1 checklist item not ticked.')
-  expect(screen.getByText('1 of 2 ticked')).toBeTruthy()
-  const picker = screen.getByRole('combobox', { name: 'Setup for this trade' })
-  expect([...picker.options].map((o) => o.textContent)).toEqual(['Pick a setup', 'VCP', 'Flag'])
+  expect(screen.queryByText('1 of 2 ticked')).toBeNull()   // the warning says how many are left: never both
+  expect(chosen('Setup for this trade')).toBe('Pick a setup')
+  expect(choices('Setup for this trade')).toEqual(['Pick a setup', 'VCP', 'Flag'])
   expect(screen.getByText('No setup picked for this trade.')).toBeTruthy()
 })

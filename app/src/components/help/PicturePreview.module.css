@@ -13,7 +13,7 @@
   background: var(--signature-panel);
   border-color: var(--signature-outline);
   color: var(--signature-text);
-  color-scheme: dark;
+  color-scheme: var(--pick-scheme, dark);
   font-family: var(--font-sans);
 }
 .title {
@@ -92,7 +92,7 @@
 }
 
 .tool:focus-visible, .done:focus-visible {
-  outline: 2px solid rgba(248, 247, 243, 0.55);
+  outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.55));
   outline-offset: 2px;
 }
 

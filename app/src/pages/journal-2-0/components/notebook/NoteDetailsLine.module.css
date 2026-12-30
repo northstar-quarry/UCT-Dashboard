@@ -1,74 +1,25 @@
 /* The note's details, folded into one quiet line under the title (NoteDetailsLine.jsx). */
-.line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  margin: 0 0 14px;
-  min-width: 0;
-}
-.summary {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 0;
-  min-width: 0;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.part {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-}
-.sep {
-  padding: 0 7px;
-  color: var(--text-muted);
-  opacity: 0.6;
-}
-.item {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 220px;
-}
-.itemTag { color: var(--text-muted); }
-.itemTicker {
-  color: var(--text-bright);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-.itemMeta { color: var(--text-muted); }
-.itemStatus { color: var(--text-muted); font-style: italic; }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; margin: 0 0 16px; }
+.summary { display: inline-flex; flex-wrap: wrap; align-items: center; min-width: 0; color: var(--set-dim); font-size: var(--text-md); }
+.part { display: inline-flex; align-items: center; min-width: 0; }
+.sep { padding: 0 4px; color: var(--set-faint); }
+.item { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.itemTag,
+.itemMeta,
+.itemStatus { color: var(--set-dim); }
+.itemTicker { color: var(--set-bright); font-weight: 600; }
 
 .toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: none;
-  border: none;
-  padding: 4px 2px;
-  /* D-W11-001: 12 px text + 4 px padding drew 22 px tall at 1200, under WCAG 2.5.8's 24 px
-     (axe target-size). A floor, not a restyle; the touch tier's 44 px below still wins.
-     Rail: a11y/targetFloors.test.js. */
+  display: inline-flex; align-items: center; gap: 4px;
+  /* 24 px is WCAG 2.5.8's floor. Rail: a11y/targetFloors.test.js. */
   min-height: 24px;
-  font-size: 12px;
-  color: var(--text-muted);
-  cursor: pointer;
+  /* its words, and not its hover ground, line up with the title when it wraps to a row of its own */
+  margin-left: -8px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-dim); font: 500 var(--text-base) var(--font-sans, inherit); cursor: pointer;
 }
-.toggle:hover { color: var(--text-bright); }
-.toggle:focus-visible {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
-}
-/* F-DEF-1 r1 (review m-3): 0.85 took the --text-muted label to 4.21:1 on --bg-surface in light. 0.9 is the
-   lowest that holds 4.5:1 on every surface in every theme. Rail: a11y/notebookContrast.test.js. */
-.toggleQuiet { opacity: 0.9; }
-.chevron {
-  flex: 0 0 auto;
-  transform: rotate(-90deg);
-  transition: transform var(--duration-fast) var(--ease-out);
-}
+.toggle:hover { background: var(--set-soft); color: var(--set-bright); }
+.toggle:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.toggleQuiet { color: var(--set-faint); }
+.chevron { flex: none; transform: rotate(-90deg); transition: transform var(--duration-fast) var(--ease-out); }
 .chevronOpen { transform: rotate(0deg); }
 @media (prefers-reduced-motion: reduce) {
   .chevron { transition: none; }
@@ -76,8 +27,5 @@
 
 /* The touch tier is <= 1024 px (phone AND tablet): the toggle is a finger target there. */
 @media (max-width: 1024px) {
-  .toggle {
-    min-height: var(--tap-min, 44px);
-    padding: 4px 8px;
-  }
+  .toggle { min-height: var(--tap-min, 44px); }
 }

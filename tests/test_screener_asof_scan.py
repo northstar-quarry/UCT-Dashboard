@@ -295,6 +295,26 @@ def test_a12_the_receipt_says_when_the_data_was_public_and_when_it_entered(monke
         assert word in asof_scan.OPTIONS_NOTE, col
 
 
+def test_a12b_a_rebuilt_day_says_which_stocks_it_holds(monkeypatch):
+    """3,600 of today's 10,900: "27 of 3,576 stocks matched" was all a member read, and SpaceX was on no day before December.
+    From version 4 of the rebuild on (12-29) a day holds every name, and says nothing."""
+    from api.services.screener import asof_archive as h
+    _fake_run(monkeypatch)
+    old = asof_scan.run(_SPEC, "2024-11-28")
+    assert old["covers"] == asof_scan.COVERS_NOTE and old["covers"] in old["notes"]
+    monkeypatch.setattr(asof_scan, "resolve_session", lambda req: req)
+    rows = {"AAA": {"price": 10.0, "adr_pct": 5.0}}
+    for day, source, version, said in ((20260331, "backfill", 0, asof_scan.COVERS_NOTE), (20260331, "backfill", 4, None),
+                                       (20260401, "backfill", 3, f"{asof_scan.COVERS_NOTE} {asof_scan.COVERS_NEW}"), (20260401, "backfill", 4, None),
+                                       (20261208, "nightly", 0, None)):
+        sess = h.Session(h.encode_session(day, rows, source, version))
+        monkeypatch.setattr(h, "available_sessions", lambda force=False: [day])
+        monkeypatch.setattr(h, "load", lambda d: sess)
+        monkeypatch.setattr(asof_scan, "latest_session", lambda: 20261228)
+        got = asof_scan.run(_SPEC, f"{day // 10000}-{day // 100 % 100:02d}-{day % 100:02d}")
+        assert got.get("covers") == said and [n for n in got["notes"] if n.startswith("This day was rebuilt")] == ([said] if said else [])
+
+
 def test_a8_point_in_time_fundamentals_and_rs_changes():
     from api.services.screener import asof_backfill as b
     from api.services.fundamentals_pit import asof

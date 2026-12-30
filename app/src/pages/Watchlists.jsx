@@ -1269,7 +1269,7 @@ const SCAN_DWELL_MS = 600
 /** The rows ahead a list's hold keeps resident (barStore prefetch NEIGHBOR_KEEP_AHEAD caps it). */
 const SCAN_KEEP_AHEAD = 30
 
-export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCriteria = null, scanActions = null, scanColumns: scanColumnsProp = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
+export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCountText = null, scanCriteria = null, scanActions = null, scanColumns: scanColumnsProp = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
   // RTH · EXT switch (owner 11-14, /charts board Watchlist widget): 'ext' shows pre-market /
   // after-hours numbers in Price + % Chg (and sorts by them); onSessionMode draws the switch.
   sessionMode = 'rth', onSessionMode = null }) {
@@ -2567,18 +2567,15 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // has already put in view, where it scrolls nothing. A row ScanRows places is marked `data-index` (its window).
     const win = row ? row.closest('[data-index]') : null
     if (win && pageRef.current.contains(win)) {
-      // ...except a CLICKED row (an arrow press keeps the early return): nudged fully into view a frame later, outside
-      // the click's task, so a click behaves the same on a 100-row list and a 130-row one (review of #2982)
+      // ...except a CLICKED row (an arrow press keeps the early return): nudged fully into view after the click's frame,
+      // so a click behaves the same on a 100-row list and a 130-row one (review of #2982), and the same way: by an
+      // observer's answer (2026-12-29: `scrollIntoView` in the next animation frame laid out the board once more inside
+      // the very frame that shows the press, 0.9 ms of it at normal speed, for a row that was in view)
       if (clickNudgeRef.current === selectedSym) {
         clickNudgeRef.current = null
-        const sym = selectedSym
-        const page = pageRef.current
-        requestAnimationFrame(() => {
-          const r = page?.querySelector(`[data-watch-sym="${CSS.escape(sym)}"]`)
-          if (r && typeof r.scrollIntoView === 'function') r.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-        })
+        return scrollRowWhenOut(row)
       }
-      return
+      return undefined
     }
     // ⚡ (2026-11-28, the zoomed-out tc flip profile: 8.4 ms of scrollIntoView in the arrow's key task, a synchronous layout
     // of the whole board for a row that was already in view) A ROW OF A LIST RENDERED OUTRIGHT IS SCROLLED ONLY WHEN IT IS
@@ -4708,6 +4705,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         {/* Scanner footer (count · last updated · manual refresh) — pinned below the
             scrolling list, flex sibling of .listBody. */}
         {scanMode && scanFooter}
+        {/* A scan whose footer is only its count: the Watchlist widget's own footer line. */}
+        {scanMode && scanCountText && (
+          <div className={styles.wlCountFooter} data-chrome="footer"><span className={styles.wlCountText}>{scanCountText}</span></div>
+        )}
         {/* Watchlist widget footer — just the stock count (no refresh / last-updated). */}
         {pickList && !scanMode && (
           <div className={styles.wlCountFooter} data-chrome="footer">

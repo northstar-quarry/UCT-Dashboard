@@ -3,30 +3,26 @@
    theirs. Hidden (not unmounted) when empty so role="status" text changes
    announce.
 
-   Typography/tint = the house flagToast recipe (Watchlists.module.css —
-   panel finding: the old free-styled chip read as a foreign system beside
-   the flag toasts). Two deliberate departures: a dark underlay beneath the
-   gold tint (this chip floats over arbitrary widget content, not a known
-   header), and no fade-out animation (the role="status" container clears
-   its TEXT on a timer instead — an opacity-0 chip that still announces to
-   screen readers is the exact silent-failure the shared hook exists to fix). */
+   The house's quiet look (docs/uct-signature-style.md): a small raised panel with a hairline, words in their own ink. It
+   says "Saved to Notebook", so it does not wear the warning's amber. Its ground and its words are both the --set- set:
+   on a chart's widget in a light theme --text-bright is the dark widget's white. No fade-out (the role="status"
+   container clears its TEXT on a timer instead: an opacity-0 chip that still announces to screen readers is the exact
+   silent failure the shared hook exists to fix). */
 .toast {
   position: absolute;
   top: 30px;
   right: 8px;
   z-index: 40;
-  padding: 3px 10px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono, 'Instrument Sans', sans-serif);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  white-space: nowrap;
-  color: var(--text-bright);
-  background:
-    linear-gradient(rgba(212, 170, 80, 0.12), rgba(212, 170, 80, 0.12)),
-    rgba(12, 12, 12, 0.92);
-  border: 1px solid rgba(212, 170, 80, 0.3);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 6px 10px;
+  border: 1px solid var(--set-edge);
+  border-radius: 7px;
+  background: var(--set-raised);
+  box-shadow: var(--set-shadow-card);
+  color: var(--set-bright);
+  font: 500 12px/1.4 var(--font-sans);
   pointer-events: none;
 }
 .toast[data-empty='true'] { visibility: hidden; }

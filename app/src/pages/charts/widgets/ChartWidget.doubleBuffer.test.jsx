@@ -53,6 +53,15 @@
 //      hidden layer drew it and is only behind the store renders that hidden chart once in the press, no widget and no
 //      pane, and swaps; with the switch off, without the swap, from an effect, with nothing waiting or the view apart:
 //      today's press; a linked pair freshens all or none (the list is at the tests)
+//   W25 (2026-12-29, the toolbar that came back on every second ticker) WHAT THE MEMBER SET IS THE WIDGET'S
+//      (components/chart/widgetChoices.js): set on the chart shown, it is on the next ticker's at the first frame, by the
+//      React flip and by the swap in the press, for a ticker and a timeframe, and back again; the click that sets it renders
+//      the chart shown and no other; a press before the hidden chart has drawn it is refused 'view-choice' and the chart
+//      that has it draws the row; a tool in hand never crosses and is put down on the layer a swap hides; a box the member
+//      types in keeps the widget on that layer, under its own reason
+//   W26 (the orchestrator, 2026-12-29) A MEMBER WITH CHART IQ ON KEEPS EVERY FAST PRESS: the real Chart IQ line and plan card on
+//      both layers, the card folded, the card open, the Chart IQ switches open too: a list press by the swap in the press, by
+//      the React flip, a typed ticker and a timeframe each swap, and the next chart shows them as the member left them
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
 import { Profiler, useMemo, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -84,12 +93,15 @@ vi.mock('../../../utils/prefetchBars', () => ({
 // state is directly observable rather than inferred.
 // (W24) `feedOf`: each feed callback's chart, by the props it holds now; `widget` / `pane`: renders of ChartWidget and of each
 // ChartPane (counted in a hook each calls once a render: useWatchlistAlerts, useThemeIndexBars)
-const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null, feed: new Set(), feedOf: new Map(), reports: [], joined: new Set(), widget: 0, pane: {} }))
+const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null, feed: new Set(), feedOf: new Map(), reports: [], joined: new Set(), widget: 0, pane: {}, knobs: {}, iq: null }))
 // The chart: shows its symbol, and like StockChart REPORTS each committed pass to its layer (chart/layerPaint.js) with the
 // bars the store gives its key at that commit, and publishes a date-nav API (a frame at the right edge, default zoom)
 vi.mock('../../../components/StockChart', async () => {
-  const { useContext, useLayoutEffect, useEffect, useRef, useReducer } = await import('react')
+  const { useContext, useLayoutEffect, useEffect, useRef, useReducer, useState: useLocal } = await import('react')
   const { LayerPaintContext } = await import('../../../components/chart/layerPaint')
+  const { useWidgetChoice, useLayerHand, useLayerOpen } = await import('../../../components/chart/widgetChoices')
+  const { default: ChartIqPanel } = await import('../../../components/chart/chartIq/ChartIqPanel')
+  const { ChartIqPlanCard } = await import('../../../components/chart/chartIq/ChartIqPlanCard')
   const { BoardVisibilityContext: BVC, forwardWhileCurrent } = await import('../../../components/chart/boardVisibility')
   return {
     default: (props) => {
@@ -97,6 +109,13 @@ vi.mock('../../../components/StockChart', async () => {
       renders.bySym[sym] = (renders.bySym[sym] || 0) + 1
       ;(renders.props[sym] = renders.props[sym] || []).push(props)
       const report = useContext(LayerPaintContext)
+      // (W25) a choice of the widget's, a tool in hand, a panel open inside this layer: as StockChart holds them
+      const [pick, setPick] = useWidgetChoice('test.pick', 'start')
+      const [hand, setHand] = useLocal(null)
+      useLayerHand(!!hand, () => setHand(null))
+      const [panel, setPanel] = useLocal(false)
+      useLayerOpen(panel)
+      useLayoutEffect(() => { renders.knobs[`${sym}@${tf}`] = { setPick, setHand, setPanel } })
       const latest = useRef(props)
       latest.current = props
       // like StockChart's base feed (useBarSnapshot on a CURRENT layer): the store's change re-renders the chart, in idle
@@ -125,7 +144,13 @@ vi.mock('../../../components/StockChart', async () => {
         onDateNavApi({ getDateMeta: () => (typeof renders.meta === 'function' ? renders.meta(latest.current) : renders.meta) || m, restoreView: () => {}, stepBar: () => {}, goToDate: () => {}, goToYear: () => {} })
         return () => onDateNavApi(null)
       }, [onDateNavApi])
-      return <span data-testid="chart-sym">{sym}</span>
+      return (
+        <>
+          <span data-testid="chart-sym" data-pick={pick} data-hand={hand || ''}>{sym}</span>
+          {/* (W26) where the chart draws them, with the read of this layer's own ticker */}
+          {renders.iq ? <><ChartIqPanel data={{ ...renders.iq, ticker: sym }} layers={{}} onLayer={() => {}} weekly={tf === 'W'} /><ChartIqPlanCard plan={renders.iq.plan} /></> : null}
+        </>
+      )
     },
   }
 })
@@ -203,17 +228,15 @@ vi.mock('./LeverageInverseControl', async () => {
   } }
 })
 vi.mock('./ViewHoldingsControl', async () => {
-  const { useLayoutEffect, useState } = await import('react')
-  return { default: ({ sym, doorRef }) => {
-    const [open, setOpen] = useState(false)
-    const door = { holdable: true, open, symbol: sym, set: (v) => setOpen(!!v) }
-    if (doorRef) doorRef.current = door
-    acts.doors[sym] = door
+  const { useLayoutEffect } = await import('react')
+  return { default: ({ sym, open, onToggle }) => {
+    acts.doors[sym] = { set: (v) => { if (!!v !== !!open) onToggle(sym) } }
     useLayoutEffect(() => { acts.mounts += 1; return () => { acts.unmounts += 1 } }, [])
     if (!acts.funds.has(String(sym))) return null   // (as the control: nothing for a stock)
-    return <span data-testid={`holdings-${sym}`} data-open={open ? '1' : '0'}>holdings {sym}</span>
+    return <span data-testid={`holdings-${sym}`}>holdings {sym}</span>
   } }
 })
+vi.mock('./EtfHoldingsPanel', () => ({ default: ({ sym, link }) => <div data-testid="holdings-window" data-group={link?.group}>{sym}</div> }))
 
 
 import ChartWidget from './ChartWidget'
@@ -227,7 +250,7 @@ import { __setDoubleBufferBarsSourceForTests, __setDoubleBufferStoreForTests, __
 import { __setPressFreshenForTests } from '../../../components/chart/pressSwitch'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
 import { BoardVisibilityContext, createBoardVisibility, __resetKeptCatchUpForTests, noteBoardInput, HIDDEN_QUIET_MS } from '../../../components/chart/boardVisibility'
-import { HIDDEN_LAYER_SELECTOR, LAYER_REST_ATTR, LAYER_REST_MS, layerRestStats, __resetLayerRestForTests } from '../../../components/chart/boardLayer'
+import { HIDDEN_LAYER_SELECTOR, LAYER_REST_ATTR } from '../../../components/chart/boardLayer'
 import { onChartPaint } from '../../../components/chart/paintLog'
 import { chartPainted } from '../../../lib/switchSpeed'
 
@@ -310,6 +333,7 @@ beforeEach(() => {
   renders.meta = null
   renders.reports.length = 0
   renders.joined.clear()
+  renders.iq = null
   paneMemo.on = false; paneMemo.calls.length = 0
   acts.funds = new Set(); acts.lev = new Set(); acts.mounts = 0; acts.unmounts = 0; acts.doors = {}
 })
@@ -448,32 +472,29 @@ test('W1 the slot: a front layer and, after idle time, a shadow on the row ahead
 // the layout tree of both panes.
 // (review of #3671, F3) THE REAL WIDGET RESTS ITS HIDDEN LAYER. boardLayer.flipOnly.test.jsx proves the hook on a test
 // slot; this proves ChartWidget calls it (its one call site): without it a hidden chart's text stays in find-in-page
-// and its controls stay focusable for good.
-test('W1a the real widget puts its hidden layer to rest once the member has stopped, never the front; a flip un-rests the layer it shows', async () => {
-  __resetLayerRestForTests()
+// and its controls in the Tab order. (2026-12-29) Only for those keys, until the member is back on the page.
+const findKey = () => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true })) })
+const backOnPage = () => act(() => { window.dispatchEvent(new Event('focus')) })
+test('W1a the real widget puts its hidden layer to rest for the find key alone, never the front; the member back, it wakes', async () => {
   render(<Wrap />)
   await settle()
-  await settle(LAYER_REST_MS + 400)
   const sh = layer('shadow'), fr = layer('front')
-  expect(symIn(sh)).toBe('BBB')
-  expect(sh.hasAttribute(LAYER_REST_ATTR)).toBe(true)
-  expect(fr.hasAttribute(LAYER_REST_ATTR)).toBe(false)
-  expect(layerRestStats().rested).toBeGreaterThan(0)
-  await act(async () => { setGroup('BBB') })
-  if (layer('front') === sh) expect(sh.hasAttribute(LAYER_REST_ATTR)).toBe(false)
-  await settle(LAYER_REST_MS + 2600)
-  expect(layer('front').hasAttribute(LAYER_REST_ATTR)).toBe(false)
-  for (const el of document.querySelectorAll('[data-db-layer="shadow"]')) expect(el.hasAttribute(LAYER_REST_ATTR)).toBe(true)
+  act(() => { window.dispatchEvent(new Event('blur')) })
+  await settle(400)
+  expect([symIn(sh), sh.hasAttribute(LAYER_REST_ATTR)], 'at rest with no key').toEqual(['BBB', false])
+  findKey()
+  expect([sh, fr].map((el) => el.hasAttribute(LAYER_REST_ATTR))).toEqual([true, false])
+  backOnPage()
+  await settle(400)
+  expect([sh, fr].map((el) => el.hasAttribute(LAYER_REST_ATTR))).toEqual([false, false])
 })
 
 // (2026-12-29) the members' speed line counts presses that showed a chart at rest (lib/switchSpeed SWITCH_REST): both flips,
 // the imperative swap (W23) and the React one, say it, and say it before the commit takes the mark off
 test.each([[true, true], [true, false], [false, true], [false, false]])('W25 a flip says whether the layer it showed was at rest (the board swap %s, at rest %s)', async (swap, rested) => {
-  __resetLayerRestForTests()
-  noteBoardInput(Date.now())          // (a layer that mounts in a quiet spell is at rest from its first commit)
   render(<Wrap />)
   await settle()
-  if (rested) act(() => { window.dispatchEvent(new Event('blur')) })   // the window loses the focus: every hidden layer rests at once
+  if (rested) findKey()
   const sh = layer('shadow')
   expect([symIn(sh), sh.hasAttribute(LAYER_REST_ATTR)], 'NON-VACUITY').toEqual(['BBB', rested])
   if (swap) holdFrames()
@@ -486,6 +507,7 @@ test.each([[true, true], [true, false], [false, true], [false, false]])('W25 a f
   expect(layer('front'), 'NON-VACUITY: flipped').toBe(sh)
   expect(heard).toEqual([['BBB', rested]])
   expect(sh.hasAttribute(LAYER_REST_ATTR)).toBe(false)
+  backOnPage()
 })
 
 const classesOf = (el) => new Set(String(el.className).split(/\s+/).filter(Boolean))
@@ -964,17 +986,23 @@ test("W22 a flip between funds with leveraged families renders neither layer's p
   expect(wrapStore.get().A).toBe('CCC')
 })
 
-test('W22b a holdings panel open on the front closes in the flip that hides it; the door is the front layer\'s', async () => {
-  acts.funds = new Set(['AAA', 'BBB', 'CCC'])
+test('W22b the holdings window is the widget\'s: a flip keeps it, it follows the chart to another fund and stays on a stock', async () => {
+  await import('./EtfHoldingsPanel')   // a lazy import: loaded first, so a slow runner cannot decide the test
+  acts.funds = new Set(['AAA', 'BBB'])
+  const win = () => document.querySelectorAll('[data-testid="holdings-window"]')
   render(<Wrap chrome />)
   await settle()
   expect(symIn(layer('shadow'))).toBe('BBB')
-  act(() => { acts.doors.AAA.set(true) })
-  expect(document.querySelector('[data-testid="holdings-AAA"]').getAttribute('data-open'), 'NON-VACUITY: open').toBe('1')
+  await act(async () => { acts.doors.AAA.set(true); await vi.dynamicImportSettled() })
+  for (let i = 0; i < 5 && !win().length; i += 1) await settle()
+  expect([...win()].map((w) => [w.textContent, w.dataset.group]), 'NON-VACUITY: open, on the chart\'s own group').toEqual([['AAA', 'A']])
   act(() => { setGroup('BBB') })
   expect(dbm.doubleBufferStats().flips).toBe(1)
-  expect(document.querySelector('[data-testid="holdings-AAA"]').getAttribute('data-open'), 'the panel stayed open on the layer the flip hid').toBe('0')
-  expect(document.querySelector('[data-testid="holdings-BBB"]').getAttribute('data-open')).toBe('0')
+  expect([...win()].map((w) => w.textContent)).toEqual(['BBB'])
+  await settle()
+  act(() => { setGroup('CCC') })   // a stock: the list it was picked from stays
+  await settle()
+  expect([...win()].map((w) => w.textContent)).toEqual(['BBB'])
 })
 
 // ── W23 the imperative swap ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -1122,20 +1150,19 @@ test('W23e a press with no layer prepared for it writes at once (the React path)
   expect(wrapStore.get().A, 'the write waited for a frame no swap showed').toBe('CCC')
 })
 
-test('W23f a widget showing its symbol outside its layers (an open holdings panel) is never swapped', async () => {
-  acts.funds = new Set(['AAA', 'BBB', 'CCC'])
+test('W23f an open holdings window does not slow a press: the chart is swapped under it, and the window stays', async () => {
+  acts.funds = new Set(['AAA'])
   render(<Wrap chrome />)
+  await settle()
+  await act(async () => { acts.doors.AAA.set(true); await vi.dynamicImportSettled() })
   await settle()
   holdFrames()
   expect(symIn(layer('shadow'))).toBe('BBB')
-  act(() => { acts.doors.AAA.set(true) })
   let decided = null
   act(() => { decided = pressBoard('BBB') })
-  expect(decided, 'swapped with the holdings panel open').not.toBe('applied')
-  expect(wrapStore.get().A).toBe('BBB')
+  expect(decided).toBe('applied')
   await settle(200)
-  expect(dbm.doubleBufferStats().flips).toBe(1)        // (the React flip, which closes the panel in its commit)
-  expect(document.querySelector('[data-testid="holdings-AAA"]').getAttribute('data-open')).toBe('0')
+  expect([...document.querySelectorAll('[data-testid="holdings-window"]')].map((w) => w.textContent)).toEqual(['AAA'])
 })
 
 test('W23g the focus moves to the layer the swap shows; a live change reaches that layer at once', async () => {
@@ -1411,3 +1438,160 @@ test('W24e ALL OR NOTHING on a linked pair: one waiting and one not, nobody is r
   expect([s.freshened, s.freshenSwapped, s.freshenLost]).toEqual([2, 2, 0])
   expect(s.flips).toBe(2)
 })
+
+// ── W25 what the member set is the widget's ─────────────────────────────────────────────────────────────────────────
+const shownChart = () => { const e = layer('front').querySelector('[data-testid="chart-sym"]'); return [e.textContent, e.getAttribute('data-pick'), e.getAttribute('data-hand')] }
+const quietly = () => settle(HIDDEN_QUIET_MS + 400)
+
+test('W25 set on the chart shown, on the next ticker at its first frame; changed there, on the one after; the click renders no other chart', async () => {
+  render(<Wrap />)
+  await settle()
+  expect(symIn(layer('shadow')), 'NON-VACUITY: a hidden layer on the row ahead').toBe('BBB')
+  const hiddenRenders = renders.bySym.BBB
+  act(() => { noteBoardInput(); renders.knobs['AAA@D'].setPick('hidden') })
+  expect(shownChart()).toEqual(['AAA', 'hidden', ''])
+  expect(renders.bySym.BBB, 'the hidden chart rendered in the click').toBe(hiddenRenders)
+  await quietly()
+  expect(renders.bySym.BBB - hiddenRenders, 'handed over once').toBe(1)
+  act(() => { setGroup('BBB') })
+  expect(shownChart(), 'the first frame of the next ticker').toEqual(['BBB', 'hidden', ''])
+  expect(dbm.doubleBufferStats().flips, JSON.stringify(dbm.doubleBufferStats().why)).toBe(1)
+  await quietly()
+  expect(symIn(layer('shadow')), 'NON-VACUITY: the other layer took the row ahead').toBe('CCC')
+  act(() => { renders.knobs['BBB@D'].setPick('shown again') })
+  await quietly()
+  act(() => { setGroup('CCC') })
+  expect(shownChart()).toEqual(['CCC', 'shown again', ''])
+  expect(dbm.doubleBufferStats().flips).toBe(2)
+})
+
+test('W25b the same through the swap in the press, and nothing renders in it', async () => {
+  render(<Wrap />)
+  await settle()
+  holdFrames()
+  act(() => { renders.knobs['AAA@D'].setPick('hidden') })
+  await quietly()
+  const chartRenders = { ...renders.bySym }
+  let decided = null
+  act(() => { decided = pressBoard('BBB') })
+  expect(decided).toBe('applied')
+  expect(shownChart()).toEqual(['BBB', 'hidden', ''])
+  expect(renders.bySym, 'a chart rendered in the press').toEqual(chartRenders)
+  await runFrame()
+  await settle(200)
+  expect(shownChart()).toEqual(['BBB', 'hidden', ''])
+})
+
+test('W25c a press before the hidden chart has drawn the choice: refused and counted, the chart that has it draws the row', async () => {
+  for (const press of [(s) => setGroup(s), (s) => pressBoard(s)]) {
+    dbm.__resetDoubleBufferStatsForTests()
+    const { unmount } = render(<Wrap />)
+    await settle()
+    const frontEl = layer('front')
+    expect(symIn(layer('shadow'))).toBe('BBB')
+    act(() => { noteBoardInput(); renders.knobs['AAA@D'].setPick('hidden') })
+    act(() => { press('BBB') })
+    await settle(20)
+    expect(layer('front')).toBe(frontEl)
+    expect(shownChart(), 'never the old choice').toEqual(['BBB', 'hidden', ''])
+    expect(dbm.doubleBufferStats().flips).toBe(0)
+    expect(dbm.doubleBufferStats().why['view-choice'], JSON.stringify(dbm.doubleBufferStats().why)).toBeGreaterThan(0)
+    unmount()
+  }
+})
+
+test('W25d a tool in hand never crosses; the layer a swap hides puts it down, and the tool of the chart shown stays', async () => {
+  render(<Wrap />)
+  await settle()
+  act(() => { renders.knobs['AAA@D'].setHand('trendline') })
+  await quietly()
+  const was = layer('front')
+  act(() => { setGroup('BBB') })
+  expect(dbm.doubleBufferStats().flips, 'a tool in hand does not cost the press its swap').toBe(1)
+  expect(shownChart()).toEqual(['BBB', 'start', ''])
+  act(() => { renders.knobs['BBB@D'].setHand('rect') })
+  await quietly()
+  expect(was.querySelector('[data-testid="chart-sym"]').getAttribute('data-hand'), 'put down on the hidden layer').toBe('')
+  expect(shownChart(), 'the hidden layer moved to its next row: the tool of the chart shown stays').toEqual(['BBB', 'start', 'rect'])
+})
+
+test('W25e a box the member types in keeps the widget on that layer, counted under its own name; closed, the next press swaps', async () => {
+  render(<Wrap />)
+  await settle()
+  const el = layer('front')
+  act(() => { renders.knobs['AAA@D'].setPanel(true) })
+  act(() => { setGroup('BBB') })
+  await settle(200)
+  expect(layer('front')).toBe(el)
+  expect(symIn(el)).toBe('BBB')
+  expect(dbm.doubleBufferStats().why).toEqual({ 'open-panel': 1 })
+  act(() => { renders.knobs['BBB@D'].setPanel(false) })
+  await quietly()
+  expect(symIn(layer('shadow'))).toBe('CCC')
+  act(() => { setGroup('CCC') })
+  expect(layer('front')).not.toBe(el)
+  expect(symIn(layer('front'))).toBe('CCC')
+})
+
+test('W25f a timeframe press shows it too, and back', async () => {
+  nf.__resetScanForTests()
+  render(<WrapTf />)
+  await settle()
+  const [dEl, wEl] = [layer('front'), layer('shadow')]
+  act(() => { renders.knobs['AAA@D'].setPick('hidden') })
+  await quietly()
+  act(() => { setWidgetTf('W') })
+  expect(layer('front'), JSON.stringify(dbm.doubleBufferStats().why)).toBe(wEl)
+  expect(shownChart()).toEqual(['AAA', 'hidden', ''])
+  act(() => { renders.knobs['AAA@W'].setPick('shown again') })
+  await quietly()
+  act(() => { setWidgetTf('D') })
+  await settle(200)
+  expect(layer('front'), JSON.stringify(dbm.doubleBufferStats().why)).toBe(dEl)
+  expect(shownChart()).toEqual(['AAA', 'shown again', ''])
+})
+
+// ── W26 Chart IQ on, all day ────────────────────────────────────────────────────────────────────────────────────────
+const IQ = { engine: 'v6', asof: '2026-09-15', areas: { sr: [], trend: [], pattern: [], candle: [], cycle: [], gap: [] }, read_line: 'Uptrend, base forming', bars: [], notes: [], card: {},
+  plan: { side: 'long', status: 'trigger', note: null, risk_pct: 1, max_risk_pct: 2, max_position_pct: 25, close: 107.7, atr: 2, atr_pct: 1.9, adr_pct: 2.1, education: 'Education only, not advice.',
+    trigger: { price: 110, source: 'pivot', label: 'Flat base pivot', state: 'waiting', d: '2026-09-15' }, fails_below: { price: 101.2, why: 'the base fails on a close under it' },
+    stops: [{ kind: 'structure', price: 98, why: 'under support', pct: 10.9, atr: 6, over_atr: true, position_pct: 9.2, capped: false }], structure_note: null, room: null, room_note: null, anatomy: null } }
+const iqIn = (el) => ({
+  card: within(el).getByTestId('chart-iq-plan-toggle').getAttribute('aria-expanded') === 'true',
+  switches: !!within(el).queryByTestId('chart-iq-switches'),
+})
+const PRESSES = {
+  'a list press, the swap in the press': async () => { holdFrames(); act(() => { pressBoard('BBB') }); await runFrame() },
+  'a list press, the React flip': async () => { act(() => { setGroup('BBB') }) },
+  'a typed ticker': async () => { await typeEnter('AAA', 'bbb') },
+  'a timeframe': async () => { act(() => { setWidgetTf('W') }) },
+}
+for (const [state, want] of Object.entries({
+  'the card folded, as a new member has it': { card: false, switches: false },
+  'the card open': { card: true, switches: false },
+  'the card and the Chart IQ switches open': { card: true, switches: true },
+})) {
+  for (const [press, make] of Object.entries(PRESSES)) {
+    test(`W26 Chart IQ on, ${state}: ${press} swaps`, async () => {
+      window.localStorage.removeItem('uct.chartIq.planCardOpen')
+      renders.iq = IQ
+      const tfPress = press === 'a timeframe'
+      if (tfPress) nf.__resetScanForTests()
+      render(tfPress ? <WrapTf /> : <Wrap />)
+      await settle()
+      const [was, next] = [layer('front'), layer('shadow')]
+      expect([iqIn(was), iqIn(next)], 'NON-VACUITY: a new member, both charts').toEqual([{ card: false, switches: false }, { card: false, switches: false }])
+      if (want.card) fireEvent.click(within(was).getByTestId('chart-iq-plan-toggle'))
+      if (want.switches) fireEvent.click(within(was).getByTestId('chart-iq-strip'))
+      await quietly()
+      expect([iqIn(was), iqIn(next)], 'both layers have it before the press').toEqual([want, want])
+      await make()
+      await settle(200)
+      const s = dbm.doubleBufferStats()
+      expect([s.flips, s.why], 'the press took the slow path').toEqual([1, { flip: 1 }])
+      expect(layer('front')).toBe(next)
+      expect(iqIn(layer('front')), 'as the member left it').toEqual(want)
+      window.localStorage.removeItem('uct.chartIq.planCardOpen')
+    })
+  }
+}

@@ -180,9 +180,9 @@ describe('the preview sheet', () => {
   it('4. every image switch starts off, and the author sees their own image and its OCR line', async () => {
     open()
     const dialog = await sheet()
-    const switches = await within(dialog).findAllByRole('switch', { name: SHARE_IMAGE_LABEL })
+    const switches = await within(dialog).findAllByRole('checkbox', { name: SHARE_IMAGE_LABEL })
     expect(switches).toHaveLength(PREVIEW.images.length)
-    for (const s of switches) expect(s).toHaveAttribute('aria-checked', 'false')
+    for (const s of switches) expect(s).not.toBeChecked()
     const thumb = within(dialog).getByRole('img', { name: `Your image ${IMAGE.name}` })
     expect(thumb).toHaveAttribute('src', IMAGE.src)
     expect(within(dialog).getByText(OCR_UNREAD_SENTENCE)).toBeInTheDocument()
@@ -197,16 +197,16 @@ describe('the preview sheet', () => {
     open()
     const dialog = await sheet()
     expect(await within(dialog).findByText(OCR_UNREAD_SENTENCE)).toBeInTheDocument()
-    expect(OCR_UNREAD_SENTENCE).toBe("We couldn't read this image yet. Check it yourself before switching it on.")
-    const sw = within(dialog).getByRole('switch', { name: SHARE_IMAGE_LABEL })
+    expect(OCR_UNREAD_SENTENCE).toBe("We couldn't read this image yet. Check it yourself before you share it.")
+    const sw = within(dialog).getByRole('checkbox', { name: SHARE_IMAGE_LABEL })
     fireEvent.click(sw)
     const ask = within(dialog).getByRole('group', { name: CONFIRM_SENTENCE })
     expect(within(ask).getByText(CONFIRM_SENTENCE)).toBeInTheDocument()
     expect(CONFIRM_SENTENCE).toBe('This image may show an account detail. Share it anyway?')
-    expect(sw).toHaveAttribute('aria-checked', 'false')
+    expect(sw).not.toBeChecked()
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
     expect(within(dialog).queryByRole('group', { name: CONFIRM_SENTENCE })).toBeNull()
-    expect(sw).toHaveAttribute('aria-checked', 'false')
+    expect(sw).not.toBeChecked()
     expect(posted(PREVIEW_PATH)).toHaveLength(1)                                     // nothing was re-run
   })
 
@@ -217,14 +217,14 @@ describe('the preview sheet', () => {
     const dialog = await sheet()
     expect(await within(dialog).findByText(OCR_UNREAD_SENTENCE)).toBeInTheDocument()
     expect(within(dialog).queryByText('We found no text in this image.')).toBeNull()
-    const sw = within(dialog).getByRole('switch', { name: SHARE_IMAGE_LABEL })
-    expect(sw).toHaveAttribute('aria-checked', 'false')
+    const sw = within(dialog).getByRole('checkbox', { name: SHARE_IMAGE_LABEL })
+    expect(sw).not.toBeChecked()
     fireEvent.click(sw)
     const ask = within(dialog).getByRole('group', { name: CONFIRM_SENTENCE })
-    expect(sw).toHaveAttribute('aria-checked', 'false')
+    expect(sw).not.toBeChecked()
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
     expect(within(dialog).queryByRole('group', { name: CONFIRM_SENTENCE })).toBeNull()
-    expect(sw).toHaveAttribute('aria-checked', 'false')
+    expect(sw).not.toBeChecked()
     expect(posted(PREVIEW_PATH)).toHaveLength(1)                                     // nothing was re-run
   })
 
@@ -236,24 +236,24 @@ describe('the preview sheet', () => {
     open()
     const dialog = await sheet()
     expect(await within(dialog).findByText(/It may show an account detail: \$1,240\./)).toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('switch', { name: SHARE_IMAGE_LABEL }))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: SHARE_IMAGE_LABEL }))
     const ask = within(dialog).getByRole('group', { name: CONFIRM_SENTENCE })
     fireEvent.click(within(ask).getByRole('button', { name: 'Share it' }))
     await waitFor(() => expect(posted(PREVIEW_PATH)).toHaveLength(2))
     // P3b-F-R5: a re-run previews the title on screen too (the server's prefill, until the author types one)
     expect(posted(PREVIEW_PATH)[1].body).toEqual({ noteId: NOTE.id, imagesOn: [IMAGE.src], title: PREVIEW.title })
     await waitFor(() => expect(dialog.querySelector('[data-template-preview-body] img')).not.toBeNull())
-    expect(within(dialog).getByRole('switch', { name: SHARE_IMAGE_LABEL })).toHaveAttribute('aria-checked', 'true')
+    expect(within(dialog).getByRole('checkbox', { name: SHARE_IMAGE_LABEL })).toBeChecked()
   })
 
-  it('OI-P3b-15: the confirm takes focus when it opens, and Cancel or Share it hands focus back to the switch', async () => {
+  it('OI-P3b-15: the confirm takes focus when it opens, and Cancel or Share it hands focus back to the tick box', async () => {
     previewAnswer = (body) => {
       const p = (body?.imagesOn || []).length ? PREVIEW : withoutImages(PREVIEW)
       return { ...p, images: p.images.map((i) => ({ ...i, ocr: 'ready', warnings: [{ kind: 'money', match: '$1,240' }] })) }
     }
     open()
     const dialog = await sheet()
-    const sw = await within(dialog).findByRole('switch', { name: SHARE_IMAGE_LABEL })
+    const sw = await within(dialog).findByRole('checkbox', { name: SHARE_IMAGE_LABEL })
     sw.focus()
     fireEvent.click(sw)
     let ask = within(dialog).getByRole('group', { name: CONFIRM_SENTENCE })
@@ -265,10 +265,10 @@ describe('the preview sheet', () => {
     ask = within(dialog).getByRole('group', { name: CONFIRM_SENTENCE })
     await waitFor(() => expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Cancel' })))
     fireEvent.click(within(ask).getByRole('button', { name: 'Share it' }))
-    expect(document.activeElement).toBe(within(dialog).getByRole('switch', { name: SHARE_IMAGE_LABEL }))
+    expect(document.activeElement).toBe(within(dialog).getByRole('checkbox', { name: SHARE_IMAGE_LABEL }))
     await waitFor(() => expect(posted(PREVIEW_PATH)).toHaveLength(2))
-    await waitFor(() => expect(within(dialog).getByRole('switch', { name: SHARE_IMAGE_LABEL })).toHaveAttribute('aria-checked', 'true'))
-    expect(document.activeElement).toBe(within(dialog).getByRole('switch', { name: SHARE_IMAGE_LABEL }))
+    await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: SHARE_IMAGE_LABEL })).toBeChecked())
+    expect(document.activeElement).toBe(within(dialog).getByRole('checkbox', { name: SHARE_IMAGE_LABEL }))
   })
 
   it('an image read with nothing to warn about switches on with no second question', async () => {
@@ -278,7 +278,7 @@ describe('the preview sheet', () => {
     }
     open()
     const dialog = await sheet()
-    fireEvent.click(await within(dialog).findByRole('switch', { name: SHARE_IMAGE_LABEL }))
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: SHARE_IMAGE_LABEL }))
     expect(within(dialog).queryByRole('group', { name: CONFIRM_SENTENCE })).toBeNull()
     await waitFor(() => expect(posted(PREVIEW_PATH)).toHaveLength(2))
     expect(posted(PREVIEW_PATH)[1].body.imagesOn).toEqual([IMAGE.src])
@@ -291,14 +291,15 @@ describe('the preview sheet', () => {
     previewAnswer = () => ({ ...withoutImages(PREVIEW), images: seven })
     open()
     const dialog = await sheet()
+    await within(dialog).findAllByRole('checkbox')
     for (const s of [EXAMPLE_IMAGE_COUNT_SENTENCE, EXAMPLE_IMAGE_TYPE_SENTENCE, EXAMPLE_IMAGE_SIZE_SENTENCE]) {
-      expect(await within(dialog).findByText(s, { selector: '[data-example-limits] *' })).toBeInTheDocument()
+      expect(dialog.querySelector('[data-example-limits]')).toHaveTextContent(s)
     }
-    const switches = within(dialog).getAllByRole('switch', { name: SHARE_IMAGE_LABEL })
+    const switches = within(dialog).getAllByRole('checkbox', { name: SHARE_IMAGE_LABEL })
     expect(switches).toHaveLength(7)
     for (let i = 0; i < EXAMPLE_MAX_IMAGES; i += 1) {
       fireEvent.click(switches[i])
-      await waitFor(() => expect(switches[i]).toHaveAttribute('aria-checked', 'true'))
+      await waitFor(() => expect(switches[i]).toBeChecked())
     }
     expect(switches[6]).toBeDisabled()
     expect(switches[6]).toHaveAccessibleDescription(expect.stringContaining(EXAMPLE_IMAGE_COUNT_SENTENCE))
@@ -310,7 +311,7 @@ describe('the preview sheet', () => {
     previewAnswer = () => ({ ...withoutImages(PREVIEW), images: [{ ...IMAGE, name: 'loop.gif', src: IMAGE.src.replace('chart.png', 'loop.gif') }] })
     open()
     const dialog = await sheet()
-    const sw = await within(dialog).findByRole('switch', { name: SHARE_IMAGE_LABEL })
+    const sw = await within(dialog).findByRole('checkbox', { name: SHARE_IMAGE_LABEL })
     expect(sw).toBeDisabled()
     expect(sw).toHaveAccessibleDescription(expect.stringContaining(EXAMPLE_IMAGE_TYPE_SENTENCE))
   })
@@ -380,7 +381,7 @@ describe('the preview sheet', () => {
     expect(within(dialog).getByText(shownTitleSentence(PREVIEW.title))).toBeInTheDocument()   // the old one stands
   })
 
-  it('F2-R2: a full preview the hourly limit refuses says so, puts the switch back, and Submit sends the preview on screen', async () => {
+  it('F2-R2: a full preview the hourly limit refuses says so, puts the tick back, and Submit sends the preview on screen', async () => {
     expect(PREVIEW_RATE_SENTENCE).toBe("You've previewed a lot of example notes. Try again later.")   // read, not typed
     previewAnswer = (body) => {
       if ((body?.imagesOn || []).length) return [429, { detail: PREVIEW_RATE_SENTENCE }]
@@ -390,10 +391,10 @@ describe('the preview sheet', () => {
     const dialog = await sheet()
     const submit = within(dialog).getByRole('button', { name: 'Submit for review' })
     await waitFor(() => expect(submit).not.toBeDisabled())
-    const sw = within(dialog).getByRole('switch', { name: SHARE_IMAGE_LABEL })
+    const sw = within(dialog).getByRole('checkbox', { name: SHARE_IMAGE_LABEL })
     fireEvent.click(sw)
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(PREVIEW_RATE_SENTENCE)
-    await waitFor(() => expect(sw).toHaveAttribute('aria-checked', 'false'))       // back to the preview on screen
+    await waitFor(() => expect(sw).not.toBeChecked())       // back to the preview on screen
     expect(dialog.querySelector('[data-template-preview-body]')).not.toBeNull()    // the preview still stands
     await waitFor(() => expect(submit).not.toBeDisabled())
     fireEvent.click(submit)
@@ -441,7 +442,7 @@ describe('the preview sheet', () => {
     const dialog = await sheet()
     const submit = within(dialog).getByRole('button', { name: 'Submit for review' })
     await waitFor(() => expect(submit).not.toBeDisabled())
-    fireEvent.click(within(dialog).getByRole('switch', { name: SHARE_IMAGE_LABEL }))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: SHARE_IMAGE_LABEL }))
     await waitFor(() => expect(posted(PREVIEW_PATH)).toHaveLength(2))
     expect(submit).toBeDisabled()                                                  // the body on screen is the OLD one
     expect(within(dialog).getByText('Updating the preview…')).toHaveAttribute('role', 'status')       // review M-9
@@ -461,7 +462,7 @@ describe('the preview sheet', () => {
     const dialog = await sheet()
     const submit = within(dialog).getByRole('button', { name: 'Submit for review' })
     await waitFor(() => expect(submit).not.toBeDisabled())
-    const sw = within(dialog).getByRole('switch', { name: SHARE_IMAGE_LABEL })
+    const sw = within(dialog).getByRole('checkbox', { name: SHARE_IMAGE_LABEL })
     fireEvent.click(sw)
     expect(await within(dialog).findByRole('alert')).toBeInTheDocument()
     expect(submit).toBeDisabled()
@@ -486,7 +487,7 @@ describe('the preview sheet', () => {
     const submit = within(dialog).getByRole('button', { name: 'Submit for review' })
     await waitFor(() => expect(submit).not.toBeDisabled())
     expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull()   // nothing failed yet
-    fireEvent.click(within(dialog).getByRole('switch', { name: SHARE_IMAGE_LABEL }))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: SHARE_IMAGE_LABEL }))
     expect(await within(dialog).findByText("Couldn't show what this example would look like. Nothing was sent.")).toBeInTheDocument()
     const again = within(dialog).getByRole('button', { name: 'Try again' })
     expect(submit).toBeDisabled()
@@ -513,7 +514,7 @@ describe('the preview sheet', () => {
     }
     open()
     const dialog = await sheet()
-    const sw = await within(dialog).findByRole('switch', { name: SHARE_IMAGE_LABEL })
+    const sw = await within(dialog).findByRole('checkbox', { name: SHARE_IMAGE_LABEL })
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Submit for review' })).not.toBeDisabled())
     fireEvent.click(sw)                                                            // on: answer 2, held
     fireEvent.click(sw)                                                            // off again: answer 3, held
@@ -523,7 +524,7 @@ describe('the preview sheet', () => {
     first.resolve()                                                                // then the stale one
     await new Promise((r) => setTimeout(r, 20))
     expect(dialog.querySelector('[data-template-preview-body] img')).toBeNull()   // still the newest: image off
-    expect(sw).toHaveAttribute('aria-checked', 'false')
+    expect(sw).not.toBeChecked()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Submit for review' }))
     await waitFor(() => expect(posted(PUBLISH_PATH)).toHaveLength(1))
     expect(posted(PUBLISH_PATH)[0].body.imagesOn).toEqual([])
@@ -541,10 +542,10 @@ describe('the preview sheet', () => {
   it('8. every control has an accessible name', async () => {
     open()
     const dialog = await sheet()
-    await within(dialog).findAllByRole('switch')
+    await within(dialog).findAllByRole('checkbox')
     const controls = [
       ...within(dialog).getAllByRole('button'),
-      ...within(dialog).getAllByRole('switch'),
+      ...within(dialog).getAllByRole('checkbox'),
       ...within(dialog).getAllByRole('textbox'),
     ]
     expect(controls.length).toBeGreaterThan(3)
@@ -552,15 +553,20 @@ describe('the preview sheet', () => {
   })
 
   it('8. every control class reaches var(--tap-min) at the touch tier (<= 1024px)', () => {
-    const css = readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0/components/notebook/styles/ExampleNote.module.css'), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-    const touch = /@media \(max-width: 1024px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] || ''
-    expect(touch).not.toBe('')
+    const read = (rel) => readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0/components/notebook', rel), 'utf8')
+    const css = read('library/parts.module.css').replace(/\/\*[\s\S]*?\*\//g, '')
     const pinned = new Set()
-    for (const [, sel, body] of touch.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (!/min-height:\s*var\(--tap-min\)/.test(body)) continue
-      for (const part of sel.split(',')) pinned.add(part.trim().match(/\.[A-Za-z][\w-]*(?![\s\S]*\.)/)?.[0])
+    for (const [, touch] of css.matchAll(/@media \(max-width: 1024px\) \{([\s\S]*?)\n\}/g)) {
+      for (const [, sel, body] of touch.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (!/min-height:\s*var\(--tap-min\)/.test(body)) continue
+        for (const part of sel.split(',')) pinned.add(part.trim().match(/\.[A-Za-z][\w-]*(?![\s\S]*\.)/)?.[0])
+      }
     }
-    for (const cls of ['.btn', '.switch', '.noteRow', '.search', '.titleInput']) expect(pinned).toContain(cls)
+    // The controls of this window and of the note picker before it, by the shared classes they wear.
+    const worn = read('styles/ExamplePreviewSheet.jsx') + read('styles/ExampleNotePicker.jsx')
+    for (const cls of ['btn', 'tick', 'input', 'itemMain']) {
+      expect(worn).toMatch(new RegExp(`p\\.${cls}\\b`))
+      expect(pinned).toContain(`.${cls}`)
+    }
   })
 })

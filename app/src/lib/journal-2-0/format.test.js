@@ -62,6 +62,7 @@ describe('shares', () => {
     expect(shares(0.123456789, true)).toBe('0.1235'))
   it('whole number in fractional mode displays clean', () =>
     expect(shares(250, true)).toBe('250'))
+  it('a thousand and more is written like money is', () => expect([shares(1706, false), shares(12500.5, true)]).toEqual(['1,706', '12,500.5']))
   it('null → dash', () => expect(shares(null, true)).toBe('—'))
   it('zero displays as 0', () => expect(shares(0, true)).toBe('0'))
 })

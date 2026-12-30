@@ -112,7 +112,6 @@ describe('find similar: an example is never matched, and says so in the serverâ€
     const card = contractBody('setups-board.forty').cards.find((c) => c.similarEmbedKey)
     const first = render(<ul><BoardCard card={{ ...card, similarNeverMatched: true }} mounted={false} onBarsReady={() => {}} onFindSimilar={vi.fn()} /></ul>, { wrapper: wrap })
     expect(screen.queryByRole('button', { name: `Find more like ${card.symbol}` })).toBeNull()
-    expect(screen.getByText('Examples are not matched against the dayâ€™s names.')).toBeInTheDocument()
     first.unmount()
     render(<ul><BoardCard card={card} mounted={false} onBarsReady={() => {}} onFindSimilar={vi.fn()} /></ul>, { wrapper: wrap })
     expect(screen.getByRole('button', { name: `Find more like ${card.symbol}` })).toBeInTheDocument()

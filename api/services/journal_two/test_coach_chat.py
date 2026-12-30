@@ -120,6 +120,39 @@ def test_list_messages_returns_chronological(db_conn):
     assert msgs["messages"][1]["content"] == "Reply"
 
 
+def _talk(db_conn, acc, rows, start=0):
+    """Rows of a conversation, one minute apart: (role, content) or (role, content, {more columns}). Answers their ids."""
+    ids = []
+    for i, (role, content, *more) in enumerate(rows, start):
+        at = (datetime(2026, 12, 1, tzinfo=timezone.utc) + timedelta(minutes=i)).isoformat()
+        ids.append(str(uuid.uuid4()))
+        extra = more[0] if more else {}
+        db_conn.execute(
+            """INSERT INTO j2_chat_messages (id, user_id, account_id, role, content, tool_calls, tool_results, created_at)
+               VALUES (?, 'u_chat', ?, ?, ?, ?, ?, ?)""",
+            (ids[-1], acc["id"], role, content, json.dumps(extra["calls"]) if "calls" in extra else None,
+             json.dumps(extra["results"]) if "results" in extra else None, at))
+    db_conn.commit()
+    return ids
+
+
+def _long_talk(db_conn, acc, n):
+    return _talk(db_conn, acc, [(("user", "assistant")[i % 2], f"line {i}") for i in range(n)])
+
+
+def test_a_long_chat_shows_its_newest_messages(db_conn):
+    """It showed the first 200 for good, so nothing that was said afterwards (2026-12-29)."""
+    from api.services.journal_two import coach_chat
+    acc = _seed_account(db_conn)
+    ids = _long_talk(db_conn, acc, 230)
+    got = coach_chat.list_messages(user_id="u_chat", account_id=acc["id"], limit=200, conn=db_conn)
+    assert [m["id"] for m in got["messages"]] == ids[30:]
+    assert got["has_more"] is True
+    before = coach_chat.list_messages(user_id="u_chat", account_id=acc["id"], limit=200, before_id=ids[30], conn=db_conn)
+    assert [m["id"] for m in before["messages"]] == ids[:30]
+    assert before["has_more"] is False
+
+
 def test_forget_message_marks_forgotten(db_conn):
     from api.services.journal_two import coach_chat
     acc = _seed_account(db_conn)
@@ -280,6 +313,87 @@ def test_reconstruct_skips_empty_assistant_rows(db_conn):
                         f"empty text block in reconstructed messages: {m}"
 
 
+def _refused(messages):
+    """Why the messages API would refuse this conversation, or None. Its rules: the member speaks first and last, every
+    tool call is answered in the very next message, and no result stands there without its call."""
+    if not messages or messages[0]["role"] != "user":
+        return "does not begin with the member"
+    if messages[-1]["role"] != "user":
+        return "ends with Compass"
+    asked = set()
+    for m in messages:
+        blocks = m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": m["content"]}]
+        answered = {b["tool_use_id"] for b in blocks if b["type"] == "tool_result"}
+        if m["role"] == "assistant" and asked:
+            return f"not answered: {asked}"
+        if answered != asked:
+            return f"asked {asked}, answered {answered}"
+        if any(b["type"] == "text" and not b["text"] for b in blocks):
+            return "empty text"
+        asked = {b["id"] for b in blocks if b["type"] == "tool_use"}
+    return f"not answered: {asked}" if asked else None
+
+
+def _call(id_, status="pending_confirm", name="mute_setup"):
+    return {"id": id_, "name": name, "args": {"setup_name": "Pullback"}, "status": status}
+
+
+ASK = ("user", "Mute it and set my focus")
+ONE = ("assistant", "Shall I?", {"calls": [_call("a")]})
+TWO = ("assistant", "Shall I?", {"calls": [_call("a"), _call("b", name="set_weekly_focus")]})
+YES = ("tool", None, {"results": [{"tool_call_id": "a", "result": {"ok": True}}]})
+NEXT = ("user", "How was my week?")
+
+
+@pytest.mark.parametrize("rows", [
+    [ASK, ONE, NEXT],
+    [ASK, TWO, YES, NEXT],
+    [ASK, TWO, YES, ("assistant", "Muted."), NEXT],
+    [ASK, ONE, NEXT, ("assistant", "Good."), YES],
+    [ASK, ("assistant", None, {"calls": [_call("a", "pending", "get_aggregates")]}), NEXT],
+    [("assistant", "**Voice session** 4 turns."), NEXT],
+    [YES, ("assistant", "Muted."), NEXT],
+], ids=["a card nobody pressed", "one of two cards", "one of two, and what Compass said to it", "a card pressed later",
+        "a restart in the middle of an answer", "Compass wrote first", "the call is older than the window"])
+def test_no_conversation_is_one_the_model_refuses(db_conn, rows):
+    """One such row made every later question fail until the chat was cleared (2026-12-29)."""
+    from api.services.journal_two import coach_chat
+    acc = _seed_account(db_conn)
+    _talk(db_conn, acc, rows)
+    messages = coach_chat._reconstruct_messages(user_id="u_chat", account_id=acc["id"], conn=db_conn)
+    assert _refused(messages) is None
+    said = json.dumps(messages)
+    assert all(text in said for _, text, *_ in rows if text)
+
+
+def test_the_model_is_told_which_request_was_answered_and_which_was_not(db_conn):
+    from api.services.journal_two import coach_chat
+    acc = _seed_account(db_conn)
+    _talk(db_conn, acc, [ASK, TWO, YES, NEXT])
+    answers = coach_chat._reconstruct_messages(user_id="u_chat", account_id=acc["id"], conn=db_conn)[2]["content"]
+    assert [(b["tool_use_id"], json.loads(b["content"])["ok"]) for b in answers] == [("a", True), ("b", False)]
+    assert "unanswered" in answers[1]["content"]
+
+
+def test_a_request_answered_later_is_told_where_it_was_answered(db_conn):
+    from api.services.journal_two import coach_chat
+    acc = _seed_account(db_conn)
+    _talk(db_conn, acc, [ASK, ONE, NEXT, ("assistant", "Good."), YES])
+    messages = coach_chat._reconstruct_messages(user_id="u_chat", account_id=acc["id"], conn=db_conn)
+    assert "unanswered" in messages[2]["content"][0]["content"]
+    assert messages[-1]["role"] == "user" and "mute_setup" in messages[-1]["content"] and '"ok": true' in messages[-1]["content"]
+
+
+def test_the_model_is_given_the_newest_messages_of_a_long_chat(db_conn):
+    from api.services.journal_two import coach_chat
+    acc = _seed_account(db_conn)
+    _long_talk(db_conn, acc, 231)
+    messages = coach_chat._reconstruct_messages(user_id="u_chat", account_id=acc["id"], conn=db_conn)
+    assert _refused(messages) is None
+    said = json.dumps(messages)
+    assert '"line 230"' in said and '"line 31"' in said and '"line 30"' not in said
+
+
 def test_handle_user_turn_executes_read_tool_inline(db_conn):
     from api.services.journal_two import coach_chat
     acc = _seed_account(db_conn)
@@ -369,7 +483,7 @@ def test_confirm_pending_action_executes_and_acknowledges(db_conn):
     assert any(m["setup_name"] == "Pullback" for m in muted)
     # Acknowledgement turn persisted
     ack_rows = db_conn.execute(
-        "SELECT content FROM j2_chat_messages WHERE role = 'assistant' ORDER BY created_at DESC LIMIT 1"
+        "SELECT content FROM j2_chat_messages WHERE role = 'assistant' ORDER BY created_at DESC, rowid DESC LIMIT 1"
     ).fetchall()
     assert "Done" in ack_rows[0]["content"]
 
@@ -402,6 +516,58 @@ def test_cancel_pending_action_marks_cancelled(db_conn):
     asst_row = db_conn.execute("SELECT tool_calls FROM j2_chat_messages WHERE id = ?", (asst_id,)).fetchone()
     calls = json.loads(asst_row["tool_calls"])
     assert calls[0]["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("answer", ["confirm_pending_action", "cancel_pending_action"])
+@pytest.mark.parametrize("who, where", [("u_chat", "_all_"), ("somebody else", None)])
+def test_a_request_is_answered_only_by_its_member_in_the_chat_it_was_asked_in(db_conn, answer, who, where):
+    """The card of one account stood in the other account's chat after a switch, and pressing it changed that one."""
+    from api.services.journal_two import coach_chat
+    acc = _seed_account(db_conn)
+    asked = _talk(db_conn, acc, [ASK, ONE])[1]
+    events = list(getattr(coach_chat, answer)(
+        user_id=who, account_id=where or acc["id"], message_id=asked, tool_call_id="a",
+        client=FakeChatClient(stream_scripts=[]), conn=db_conn))
+    assert [e.get("code") for e in events] == ["no_pending_action"]
+    held = coach_chat.list_messages(user_id="u_chat", account_id=acc["id"], conn=db_conn)["messages"][1]
+    assert held["tool_calls"][0]["status"] == "pending_confirm"
+
+
+def test_what_a_card_says_is_kept_with_its_request(db_conn):
+    """The chat asks again after a reload, and a second card in one answer after the first."""
+    from api.services.journal_two import coach_chat
+    acc = _seed_account(db_conn)
+    client = FakeChatClient(stream_scripts=[[
+        {"type": "text", "text": "Shall I?"},
+        {"type": "tool_use", "id": "a", "name": "mute_setup", "input": {"setup_name": "Pullback"}},
+        {"type": "tool_use", "id": "b", "name": "set_weekly_focus", "input": {"text": "Fewer trades"}},
+    ]])
+    events = list(coach_chat.handle_user_turn(
+        user_id="u_chat", account_id=acc["id"], user_message="Mute it and set my focus", client=client, conn=db_conn))
+    cards = [e["preview"] for e in events if e["type"] == "tool_call_pending"]
+    assert len(cards) == 2 and all(c["narration"] for c in cards)
+    held = coach_chat.list_messages(user_id="u_chat", account_id=acc["id"], conn=db_conn)["messages"][-1]
+    assert [(c["status"], c["preview"]) for c in held["tool_calls"]] == [("pending_confirm", c) for c in cards]
+
+
+def test_what_cannot_be_done_goes_to_compass_and_not_to_the_member(db_conn):
+    """A card "Trade x not found." with "Confirm" under it: pressing it did nothing, and until then nothing went on."""
+    from api.services.journal_two import coach_chat
+    acc = _seed_account(db_conn)
+    client = FakeChatClient(stream_scripts=[
+        [{"type": "tool_use", "id": "a", "name": "tag_trade", "input": {"trade_id": "gone", "mistake_tags": ["fomo"]}},
+         {"type": "tool_use", "id": "b", "name": "update_discipline_setting", "input": {"field": "maxRiskPerTradePct", "value": "a lot"}}],
+        [{"type": "text", "text": "I cannot find that trade."}],
+    ])
+    db_conn.execute("UPDATE j2_accounts SET max_risk_per_trade_pct = 1 WHERE id = ?", (acc["id"],))
+    events = list(coach_chat.handle_user_turn(
+        user_id="u_chat", account_id=acc["id"], user_message="Tag that trade", client=client, conn=db_conn))
+    assert [e["type"] for e in events] == ["token", "complete"]
+    held = coach_chat.list_messages(user_id="u_chat", account_id=acc["id"], conn=db_conn)["messages"]
+    assert [c["status"] for c in held[1]["tool_calls"]] == ["cancelled", "cancelled"]
+    results = {r["tool_call_id"]: r["result"] for m in held for r in (m["tool_results"] or [])}
+    assert results["a"] == {"ok": False, "error": "trade not found"} and results["b"]["ok"] is False
+    assert _refused(client.calls[1]["messages"]) is None
 
 
 def test_confirm_unknown_tool_call_returns_error_event(db_conn):
@@ -453,6 +619,32 @@ def test_maybe_summarize_inserts_summary_row_when_oversized(db_conn, monkeypatch
     ).fetchone()
     assert row is not None
     assert "bull flag" in row["content"]
+
+
+def test_a_full_window_is_summarized_and_what_is_older_is_not_given_again(db_conn):
+    from api.services.journal_two import coach_chat
+    acc = _seed_account(db_conn)
+    ids = _long_talk(db_conn, acc, 230)     # the model's window: line 30 to line 229
+    texts = []
+
+    class Client:
+        def summarize(self, *, text, **_kw):
+            texts.append(text)
+            return "they spoke of bull flags"
+
+    def turn():
+        return coach_chat._maybe_summarize(user_id="u_chat", account_id=acc["id"], summary_client=Client(), conn=db_conn)
+
+    assert turn() is True
+    assert "line 30" in texts[0] and "line 89" in texts[0] and "line 90" not in texts[0]
+    messages = coach_chat._reconstruct_messages(user_id="u_chat", account_id=acc["id"], conn=db_conn)
+    assert "bull flags" in messages[0]["content"]
+    assert messages[1]["content"] == "line 90" and len(messages) == 1 + 140
+    assert turn() is False                  # room again: no second call at the next question
+    # In the chat it stands where those messages stood; what was never summarized is still there to be read.
+    shown = coach_chat.list_messages(user_id="u_chat", account_id=acc["id"], limit=200, conn=db_conn)["messages"]
+    assert [m["role"] for m in shown].index("summary") == 30
+    assert shown[29]["id"] == ids[29] and shown[31]["id"] == ids[90]
 
 
 def test_audit_assistant_message_flags_unverified_numbers(db_conn):

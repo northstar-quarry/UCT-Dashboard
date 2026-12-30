@@ -42,9 +42,9 @@ describe('MyMistakesEmbed', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('a null cost is n/a with a reason in its title, never $0', () => {
+  it('a null cost is a dash with a reason in its title, never $0', () => {
     render(<MyMistakesEmbed attrs={attrsOf()} />)
-    expect(screen.getByText('n/a').getAttribute('title')).toMatch(/\w/)
+    expect(screen.getByText('—').getAttribute('title')).toMatch(/\w/)
     expect(document.body.textContent).not.toMatch(/\$0(\.00)?\b/)
   })
 

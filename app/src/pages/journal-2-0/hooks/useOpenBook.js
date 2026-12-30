@@ -7,10 +7,12 @@ import useJ2OptionMarks from './useJ2OptionMarks'
 import useJ2SelectedAccount from './useJ2SelectedAccount'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useBrokerMarkPreference from '../../../hooks/useBrokerMarkPreference'
-import { resolvedAccountSize } from '../../../lib/accountSize'
+import useAccountSize from './useAccountSize'
+import useTradingMode from './useTradingMode'
 import { currentPriceFor, portfolioAggregates } from '../../../lib/journal-2-0'
 import { useBoardScope } from '../lib/boardScope'
 import { narrowBook, optionToRow } from '../lib/openBook'
+import { keepShown, leftOutWords } from '../lib/tradingMode'
 
 export default function useOpenBook(settings) {
   const { positions: held, isLoading, error, failed, refresh: refreshPositions } = useJ2Positions()
@@ -18,20 +20,21 @@ export default function useOpenBook(settings) {
   const { account } = useJ2SelectedAccount()
   // On a board: its side, setup and symbol. Positions carry no mistake or feeling, and "now" has no date range.
   const scope = useBoardScope()?.scope || null
-  const { positions, strategies: optionStrategies } = useMemo(() => narrowBook(held, written, scope), [held, written, scope])
+  // And of what the member trades (Account settings): with options alone chosen, the figures counted shares that no row showed.
+  const { showsShare, showsOption } = useTradingMode(settings)
+  const ofShares = useMemo(() => keepShown(held, showsShare), [held, showsShare])
+  const ofOptions = useMemo(() => keepShown(written, showsOption), [written, showsOption])
+  const { positions, strategies: optionStrategies } = useMemo(() => narrowBook(ofShares, ofOptions, scope), [ofShares, ofOptions, scope])
 
   const symbols = useMemo(() => held.map((p) => p.symbol), [held])
   const { prices, isStreaming } = useRealtimePrices(symbols)
   // Live-ish option marks (between-syncs freshness for net-liq/Today/rows).
-  const { marks: optionMarks } = useJ2OptionMarks({ enabled: optionStrategies.length > 0 })
-  const accountSize = resolvedAccountSize(settings)   // the server's answer, never a re-derived one
-  const showOptions = (settings?.tradingMode ?? 'both') !== 'shares'
+  // Asked for while any is held: the account's value rests on all of them, whatever the filter shows.
+  const { marks: optionMarks } = useJ2OptionMarks({ enabled: written.length > 0 })
+  const { size: accountSize, isDefault: defaultSize } = useAccountSize(settings)
 
   // Option strategies as position-table rows.
-  const optionRows = useMemo(
-    () => (showOptions ? optionStrategies.map((s) => optionToRow(s, optionMarks)) : []),
-    [showOptions, optionStrategies, optionMarks],
-  )
+  const optionRows = useMemo(() => optionStrategies.map((s) => optionToRow(s, optionMarks)), [optionStrategies, optionMarks])
   // Current price per position: live tick when present, else the broker's
   // last-synced mark — so broker rows keep a real price + P&L (and the Value/
   // Unrealized stats + reconciled hero stay correct) after hours when the live
@@ -48,7 +51,10 @@ export default function useOpenBook(settings) {
     return m
   }, [positions, prices, preferBrokerMarks])
 
-  const noPrices = positions.length > 0 && optionRows.length === 0 && positions.every((p) => priceMap[p.symbol] == null)
+  // Without a price for any of them, what the book is worth and has made is not known. An account of options alone whose contracts have no
+  // mark yet read "Invested $0 0%, Unrealized $0" over rows of dashes (2026-12-28).
+  const unpricedOptions = optionRows.filter((r) => r.optMarketValue == null).length
+  const noPrices = positions.length + optionRows.length > 0 && unpricedOptions === optionRows.length && positions.every((p) => priceMap[p.symbol] == null)
   const aggregates = useMemo(() => {
     const base = portfolioAggregates(positions, priceMap, accountSize)
     if (optionRows.length === 0) return base
@@ -60,15 +66,19 @@ export default function useOpenBook(settings) {
     return {
       ...base,
       count: (base.count || 0) + optionRows.length,
+      unpriced: base.unpriced + unpricedOptions,
       value,
       unrealized,
       invested: accountSize ? value / accountSize : base.invested,
     }
-  }, [positions, optionRows, priceMap, accountSize])
+  }, [positions, optionRows, unpricedOptions, priceMap, accountSize])
 
   // `held` / `heldOptions`: the whole book whatever the bar says. The account's value is cash plus ALL of it.
+  // `leftOut`: what to say of a book that is empty only because its account shows one kind, or null.
+  // `waiting`: shares and options are two answers, and a count of the first one alone ("2 positions", then "4") is wrong.
   return {
-    held, heldOptions: written, positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, priceMap, noPrices, aggregates, accountSize,
-    isLoading, optionsLoading, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
+    held, heldOptions: written, inBook: ofShares.length + ofOptions.length, leftOut: ofShares.length + ofOptions.length ? null : leftOutWords({ shares: held.length, options: written.length }, 'position'),
+    positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, priceMap, noPrices, aggregates, accountSize, defaultSize,
+    waiting: isLoading || optionsLoading, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
   }
 }

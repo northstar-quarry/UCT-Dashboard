@@ -34,6 +34,8 @@ vi.mock('../hooks/usePreferences', () => ({
 }))
 
 const { default: HubRoot } = await import('./HubRoot.jsx')
+// The page's mode comes from the provider, as in Layout: without it the hub is on a page that has none (HubActionsButton.jsx).
+const { HubProvider } = await import('./HubContext.jsx')
 
 // ── Capability stubs. jsdom ships none of these, which is itself meaningful:
 // an unstubbed jsdom looks exactly like a browser too old for the hub. ───────
@@ -64,7 +66,7 @@ const renderHub = (user = null, { route = '/dashboard' } = {}) =>
   render(
     <MemoryRouter initialEntries={[route]}>
       <AuthContext.Provider value={{ user, plan: 'pro', trial: null, isPaid: true }}>
-        <HubRoot />
+        <HubProvider><HubRoot /></HubProvider>
       </AuthContext.Provider>
     </MemoryRouter>,
   )
@@ -154,7 +156,7 @@ describe('HubRoot — "Report a problem" opens the report panel empty', () => {
       renderHub({ role: 'admin' })
       fireEvent.click(screen.getByTestId('hub-feedback'))
       await waitFor(() => expect(asked).toHaveLength(1))
-      expect(asked[0]).toEqual({ kind: 'problem', prefill: '', context: null, returnTo: null })
+      expect(asked[0]).toEqual({ kind: 'problem', prefill: '', context: null, returnTo: null, view: '' })
     } finally {
       window.removeEventListener(OPEN_REPORT_EVENT, onAsk)
     }

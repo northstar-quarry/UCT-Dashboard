@@ -1,12 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 /**
  * Wave 7 Task 7.4 ("bytes first"): the template catalog (lib/notebookTemplates.js) leaves the Notebook's first open.
- * The empty notebook's inline picker is its own chunk and brings the catalog with it, so mounting an empty notebook
- * imports NOTHING of the catalog until the picker resolves; until then the skeleton holds the picker's box and the
- * tour's gallery-door anchor.
+ * The New note window is its own chunk and brings the catalog with it, so an empty notebook imports NOTHING of the
+ * catalog until the member opens that window; while it is on its way a skeleton holds its box.
  *
  * Its own file on purpose: vitest isolates the module registry per file, so the import spy below starts at zero and
  * nothing has mounted the picker before this test, whatever the order, `-t` filter or shuffle. Same fixture as
@@ -49,11 +48,13 @@ describe('Task 7.4: the template catalog leaves the first open', () => {
   it('notebookTemplates_not_imported_on_empty_notebook_mount', async () => {
     expect(catalogSpy.loads, 'the catalog was imported with the page, before anything was mounted').toBe(0)
     render(<MemoryRouter initialEntries={['/journal?view=all']}><NotebookTab /></MemoryRouter>)
-    // the picker has not resolved yet: its skeleton holds the box (and the tour anchor), and no catalog
-    expect(document.querySelector('[data-template-picker-skeleton] [data-tour="template-gallery-door"]')).not.toBeNull()
-    expect(catalogSpy.loads).toBe(0)
-    // ...and once it has, the catalog came with it (non-vacuity: the spy can count)
-    await screen.findByText('Blank note', {}, T)
+    const door = await screen.findByRole('button', { name: 'Choose a template' }, T)
+    await act(async () => { await new Promise((r) => { setTimeout(r, 100) }) })
+    expect(catalogSpy.loads, 'the empty notebook brought the catalog before anybody asked for a template').toBe(0)
+    fireEvent.click(door)
+    // ...and with the window the catalog came (non-vacuity: the spy can count)
+    const dialog = await screen.findByRole('dialog', { name: 'New note' }, T)
+    await within(dialog).findByRole('button', { name: 'Blank note' }, T)
     expect(catalogSpy.loads).toBe(1)
   })
 })

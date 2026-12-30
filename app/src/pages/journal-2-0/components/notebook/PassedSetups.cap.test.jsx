@@ -39,7 +39,7 @@ describe('PassedSetups: the list is capped', () => {
 
   it('30 saved names render the cap, not 30, and say how many there are', async () => {
     mount(30)
-    const more = await screen.findByRole('button', { name: 'Show all 30 passed setups' })
+    const more = await screen.findByRole('button', { name: 'Show all 30' })
     expect(rows()).toBe(PASSED_SETUPS_SHOWN)
     expect(stops()).toBe(PASSED_SETUPS_SHOWN * 2)          // the Tab stops the list costs
     expect(more.getAttribute('aria-expanded')).toBe('false')
@@ -47,11 +47,11 @@ describe('PassedSetups: the list is capped', () => {
 
   it('Show all renders every row, keeps focus on the same button, and can be undone', async () => {
     mount(30)
-    const more = await screen.findByRole('button', { name: 'Show all 30 passed setups' })
+    const more = await screen.findByRole('button', { name: 'Show all 30' })
     more.focus()
     fireEvent.click(more)
     expect(rows()).toBe(30)
-    const fewer = screen.getByRole('button', { name: 'Show fewer passed setups' })
+    const fewer = screen.getByRole('button', { name: 'Show fewer' })
     expect(fewer.getAttribute('aria-expanded')).toBe('true')
     expect(document.activeElement).toBe(fewer)
     fireEvent.click(fewer)
@@ -60,7 +60,7 @@ describe('PassedSetups: the list is capped', () => {
 
   it('control: at or under the cap there is no button and every row shows', async () => {
     mount(PASSED_SETUPS_SHOWN)
-    await screen.findByText('$SYM0')
+    await screen.findByText('SYM0')
     expect(rows()).toBe(PASSED_SETUPS_SHOWN)
     expect(document.querySelector('[data-passed-show-all]')).toBeNull()
   })

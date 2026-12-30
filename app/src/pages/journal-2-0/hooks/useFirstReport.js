@@ -7,11 +7,12 @@
  * already fetches (no new endpoint, no new poller):
  *
  *   show = firstInsight flag ON
- *        AND closed-trade count ≥ 10 (enough of a sample for the report's stats
- *            to mean something — the canonical confidence threshold)
+ *        AND ≥ 10 closed SHARE trades (enough of a sample for the report's stats
+ *            to mean something — the canonical confidence threshold; the report reads
+ *            share trades, so ten option trades would have it stand there empty)
  *        AND the report hasn't been dismissed yet (localStorage seen flag).
  *
- * The count mirrors `useTodayState`'s tradeCount derivation: a concrete account
+ * The count is read the way `useTodayState` reads its own: a concrete account
  * uses that account's comparison row; All-Accounts sums every account's count.
  *
  * ── The trigger fires "naturally" ────────────────────────────────────────────
@@ -72,9 +73,10 @@ export default function useFirstReport() {
   // the sum (there is no aggregate comparison row). A cold/loading cache defaults
   // to an empty list → count 0 → show false, so the report can never flash before
   // the count settles.
+  const shares = (a) => a?.shareTradeCount ?? a?.tradeCount ?? 0
   const count = allAccounts
-    ? list.reduce((sum, a) => sum + (a?.tradeCount || 0), 0)
-    : list.find((a) => a?.id === accountId)?.tradeCount ?? 0
+    ? list.reduce((sum, a) => sum + shares(a), 0)
+    : shares(list.find((a) => a?.id === accountId))
 
   const show = flagOn && !seen && count >= FIRST_REPORT_MIN_TRADES
 

@@ -198,7 +198,7 @@ function makeLatestFns() {
 // A timeframe press writes the chart widget's opts, a new board layout renders every host, and each host handed its body
 // fresh closures; the body is memoized on its props (the host passes a stable `onOptsChange`), so a widget re-renders
 // for its own opts, its colour, or what it reads from context, never for a sibling's edit.
-const WidgetBody = memo(function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady }) {
+const WidgetBody = memo(function WidgetBody({ groupId, type, color, opts, onOptsChange, slotReady, linkKey = null }) {
   // Color 'N' = "not linked": give the surface a UNIQUE group key so it reads/writes
   // its own ticker instead of sharing a color group with anything else (every widget
   // links purely off this `color` prop via groupSyms[color]). `groupId` is per-TAB,
@@ -207,7 +207,8 @@ const WidgetBody = memo(function WidgetBody({ groupId, type, color, opts, onOpts
   // not linked too (colorGroups.effectiveGroup) — the layout keeps the colour, the
   // widget stops sharing an unnamed fifth group.
   const extraGroupsOn = useExtraGroupsEnabled()
-  const key = effectiveGroup(color, extraGroupsOn) === 'N' ? `N:${groupId}` : color
+  // `linkKey`: a window opened on a chart that is itself not linked shares THAT chart's own key (FloatingListWindow).
+  const key = effectiveGroup(color, extraGroupsOn) === 'N' ? (linkKey || `N:${groupId}`) : color
   const host = useContext(HostWidgetsContext)
   const binding = WORKSPACE_WIDGETS[type] || host?.types[type]
   // (review of #3845) a kept tab shown again resets a tripped boundary (resetKey); its widget elements are the same
@@ -273,7 +274,10 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   // The main board's mount queue: called with this widget's id once its first content is up.
   onPanelReady,
   // Widget Settings window preview: a second, look-only render — its settings never dock.
-  preview = false }) {
+  preview = false,
+  // A window that is no board widget (FloatingListWindow): the group key it is linked to while its dot is grey, and the
+  // chrome of its own settings (a board widget's comes from the workspace's per-widget map).
+  linkKey = null, ownChrome = null }) {
   // ⚡ (2026-12-04, the owner's board: a widget tab press 40-112 ms; its click rendered and committed the WHOLE BOARD, the
   // tab index being board layout state) A TAB PRESS SHOWS ITS TAB AT ONCE FROM THIS HOST'S OWN STATE, and the board's
   // layout (and its save) follows in a transition, after the frame is painted. The pressed index stands only while the
@@ -373,7 +377,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   const frozenLightOn = themeFollow && ctxTheme === 'light'
   // Per-widget chrome wins (each widget owns its settings now); fall back to the
   // per-type global default for a widget that hasn't diverged.
-  const chrome = widgetCanvasById?.[widget.id] || widgetCanvasByType?.[active.type] || null
+  const chrome = ownChrome || widgetCanvasById?.[widget.id] || widgetCanvasByType?.[active.type] || null
   // --widget-divider keeps the hairlines BETWEEN header rows visible at any canvas
   // color: they were fixed near-white and disappeared on a light canvas.
   const chromeStyle = chromeStyleVars(chrome)
@@ -446,6 +450,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
       label={TYPE_LABEL[active.type] || host?.types[active.type]?.label || active.type}
       color={active.color}
       onColorChange={latest('onColorChange', handleActiveColorChange)}
+      linkedToChart={!!linkKey}
       onRemove={latest('onRemove', onRemove)}
       onPopOut={latest('onPopOut', onPopOut)}
       onMaximize={latest('onMaximize', onMaximize)}
@@ -558,11 +563,12 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   const lookCtx = useMemo(() => (ws ? {
     type: active.type,
     ownLook,
+    alone: !!ownChrome,
     setOwnLook: (own) => writeActiveOpts({ ...(active.opts || {}), ownLook: !!own }),
   } : null),
   // writeActiveOpts/active.opts are read at click time through the latest render's closure
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [!!ws, active.type, ownLook, active.opts, widget])
+  [!!ws, active.type, ownLook, active.opts, widget, !!ownChrome])
   const subRow = tabbedUct ? <div className={styles.uctSubRow} ref={setSubSlotEl} data-uct-subrow="" /> : null
   const body = (
     <div className={styles.widgetBody} ref={bodyRef} data-chrome="body" data-widget-type={active.type}>
@@ -579,6 +585,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
                   opts={active.opts}
                   onOptsChange={stableOptsChange}
                   slotReady={onPanelReady ? slotReady : null}
+                  linkKey={linkKey}
                 />
                 </WidgetLookContext.Provider>
               </UctHeaderSlotContext.Provider>
@@ -600,6 +607,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
                       opts={t.opts}
                       onOptsChange={stableOptsChange}
                       slotReady={onPanelReady ? slotReady : null}
+                      linkKey={linkKey}
                     />
                     </WidgetLookContext.Provider>
                   </UctHeaderSlotContext.Provider>

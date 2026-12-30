@@ -85,6 +85,8 @@ describe('the info row item for a custom stat', () => {
     expect(after[0]).toMatchObject({ label: 'Fast', value: '1.50', color: '#abcdef', custom: true })
   })
   it('a signed stat is tinted by its sign; a refused one prints n/a', () => {
+    const none = { 'cx:c1': { state: 'none', value: null, label: 'X', signed: true } }   // no value yet: no side, no tint
+    expect(headerStatItems(['cx:c1'], {}, { 'cx:c1:pos': '#010203' }, { header, custom: none })[0]).toMatchObject({ value: null, color: null, sign: null })
     const neg = { 'cx:c1': { state: 'value', value: -2, text: '-2.00', label: 'X', signed: true } }
     expect(headerStatItems(['cx:c1'], {}, {}, { header, custom: neg })[0].sign).toBe('neg')
     const ref = { 'cx:c1': { state: 'refused', text: 'n/a', label: 'X', reason: 'why' } }

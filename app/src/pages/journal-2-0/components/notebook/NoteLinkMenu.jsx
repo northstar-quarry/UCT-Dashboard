@@ -23,8 +23,8 @@ import Suggestion from '@tiptap/suggestion'
 import { PluginKey } from '@tiptap/pm/state'
 import { ReactRenderer } from '@tiptap/react'
 import { useEffect, useImperativeHandle, useState, forwardRef } from 'react'
-import UIcon from '../../../../components/ui/UIcon'
 import { applyComboboxWiring } from '../../lib/comboboxWiring'
+import caretList from '../../lib/caretList'
 import { guardedCommand, sessionStillOpen } from '../../lib/suggestionSession'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import styles from './NoteLinkMenu.module.css'
@@ -116,7 +116,7 @@ export const NoteLinkList = forwardRef((props, ref) => {
   if (!items.length) {
     return (
       <div className={styles.menu} role="listbox" id={menuId} aria-label={ariaLabel}>
-        <div className={styles.empty}>No matching notes</div>
+        <div className={styles.empty}>No note by that name</div>
       </div>
     )
   }
@@ -138,7 +138,6 @@ export const NoteLinkList = forwardRef((props, ref) => {
           onMouseDown={(e) => { e.preventDefault(); props.command(item) }}
           onMouseEnter={() => setSelectedIndex(i)}
         >
-          <UIcon name="link" size={12} style={{ verticalAlign: '-2px', marginRight: 6, flexShrink: 0 }} />
           <span className={styles.itemTitle}>{item.title || 'Untitled'}</span>
           {item.ticker && <span className={styles.itemMeta}>{item.ticker}</span>}
         </button>
@@ -206,40 +205,21 @@ export const NoteLinkMenuExtension = Extension.create({
         })(),
         render: () => {
           let component
-          let popup
+          let list // its box beside the caret (lib/caretList.js)
           let dismissed = false
           let getRect = null
           let editorDom = null
           const MENU_ID = 'uct-note-link-menu'
-
-          const position = () => {
-            if (!popup || dismissed) return
-            const rect = getRect?.()
-            if (!rect) return
-            const menuW = popup.offsetWidth || 0
-            const menuH = popup.offsetHeight || 0
-            const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuW - 8))
-            let top = rect.bottom + 6
-            if (menuH && top + menuH > window.innerHeight - 8) {
-              const above = rect.top - 6 - menuH
-              top = above >= 8 ? above : Math.max(8, window.innerHeight - 8 - menuH)
-            }
-            popup.style.left = `${left}px`
-            popup.style.top = `${top}px`
-          }
-          const onViewportChange = () => position()
 
           const setActiveDescendant = (id) => {
             applyComboboxWiring(editorDom, { menuId: MENU_ID, activeId: id, showing: Boolean(id && !dismissed) })
           }
 
           const teardown = () => {
-            window.removeEventListener('scroll', onViewportChange, true)
-            window.removeEventListener('resize', onViewportChange)
             setActiveDescendant(null)
-            popup?.remove()
+            list?.close()
             component?.destroy()
-            popup = null
+            list = null
             component = null
           }
 
@@ -261,26 +241,17 @@ export const NoteLinkMenuExtension = Extension.create({
                 props: { ...props, menuId: MENU_ID, onActiveChange: setActiveDescendant },
                 editor: props.editor,
               })
-              popup = document.createElement('div')
-              popup.className = styles.popupWrap
-              popup.style.position = 'fixed'
-              popup.style.zIndex = 9999
-              popup.appendChild(component.element)
-              document.body.appendChild(popup)
-              position()
-              requestAnimationFrame(position)
-              window.addEventListener('scroll', onViewportChange, true)
-              window.addEventListener('resize', onViewportChange)
+              list = caretList(component.element, styles.popupWrap, () => getRect?.())
             },
             onUpdate(props) {
               getRect = props.clientRect
               component?.updateProps({ ...props, menuId: MENU_ID, onActiveChange: setActiveDescendant })
-              position()
+              list?.place()
             },
             onKeyDown(props) {
               if (props.event.key === 'Escape') {
                 dismissed = true
-                if (popup) popup.style.display = 'none'
+                if (list) list.box.style.display = 'none'
                 setActiveDescendant(null)
                 return true
               }

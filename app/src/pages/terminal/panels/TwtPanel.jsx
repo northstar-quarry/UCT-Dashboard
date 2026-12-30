@@ -17,6 +17,7 @@ import useSWR from 'swr'
 import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelSkeleton, PanelState, useInTerminalPanel, usePanelFreshness, panelAsOf } from '../../../components/terminal'
 import { formatDateTimeEt, formatNumber, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
+import { showXPosts } from '../../../lib/xPosts'
 import styles from './myNamesPanel.module.css'
 
 /** The route's own maximum window (hours, le=168): 7 days. */
@@ -27,9 +28,10 @@ export const tweetsUrl = (sym) => `/api/tweets/ticker/${encodeURIComponent(sym)}
 
 export const popularUrl = (sym) => `/api/tweets/popular/${encodeURIComponent(sym)}`
 
-/** Same rule as MoversSidebar / TapeFeed / MorningWire: default ON, "0" hides tweet surfaces. */
+/** Same rule as MoversSidebar / TapeFeed / MorningWire: default ON, "0" hides tweet surfaces. Always off inside the
+ *  phone apps (lib/xPosts.js), where the terminal has no TWT code either (functions.js): this is the second net. */
 export function twitterUiEnabled() {
-  return (import.meta.env.VITE_TWITTER_UI_ENABLED ?? '1') !== '0'
+  return (import.meta.env.VITE_TWITTER_UI_ENABLED ?? '1') !== '0' && showXPosts()
 }
 
 const stamped = (url) => jsonFetcher(url).then((d) => ({ body: d, receivedAt: new Date().toISOString() }))
@@ -86,7 +88,8 @@ const POPULAR_NOTE = {
 
 /** The day's popular posts from all of X. Renders nothing while loading or when the server has it off. */
 export function PopularOnX({ sym, shownIds }) {
-  const { data, error } = useSWR(popularUrl(sym), jsonFetcher, { revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false })
+  // the paid search is never asked for inside the phone apps (lib/xPosts.js); with no answer this renders nothing
+  const { data, error } = useSWR(showXPosts() ? popularUrl(sym) : null, jsonFetcher, { revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false })
   const state = error ? (error.status ? 'off' : 'failed') : data?.state
   if (!state || state === 'off') return null
   const rows = tweetRows(data?.posts).filter((t) => !shownIds.has(t.id))

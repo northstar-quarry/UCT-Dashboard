@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 import time as _time
 from typing import Callable, Optional
@@ -44,6 +45,11 @@ STALE_S = 5.0
 #: Buckets kept per (sym, key) in the mirror (the developing one + recent finals).
 _KEEP_BUCKETS = 4
 _QUEUE_MAX = 64
+#: ⭐ (2026-12-30) A CHART THAT JOINS THIS SOON AFTER A CANDLE CLOSED GETS THAT CANDLE TOO, before the running one
+#: (`RemoteBroadcaster._just_closed`). /api/bars has a candle's last minute 1.4-4.2 s after its close, so a chart opened in
+#: between stood with it short, or without it, until its next ask: this mirror holds it from ~0.2 s after the close. Seconds;
+#: past them the answers are complete. 0 = the running candle alone, as before.
+JUST_CLOSED_S = float(os.environ.get("STREAM_JUST_CLOSED_S") or 10)   # (set but empty: the default)
 
 
 class _BarQueue(asyncio.Queue):
@@ -114,6 +120,8 @@ class RemoteBroadcaster:
         self._sent_syms: frozenset = frozenset()
         self._last_emit_wall: Optional[float] = None
         self.on_change: Callable[[], None] = lambda: None   # the feed client's "desired changed"
+        # ... and, before it, "a chart asked for a key ingest does not hold yet" (FeedClient.at_once)
+        self.on_new_key: Callable[[], None] = lambda: None
         # ⭐ Pushed list prices (api/services/quote_hub.py, additive 2026-11-25): called once per batch, on
         # this loop, with the quotes this batch updated ({sym: {price, ts, trade_ts, volume}}), AFTER the
         # lock is released. None = nobody listens (the default; the quote stream is behind a flag).
@@ -145,11 +153,17 @@ class RemoteBroadcaster:
             self._subs.setdefault((sym, k), set()).add((q, bool(v2)))
             self._sym_keys.setdefault(sym, set()).add(k)
             snap = self._developing(sym, k)
+            closed = self._just_closed(sym, k, snap) if v2 else None
+            if closed is not None:
+                self._put(q, self._msg(sym, k, closed))      # (no rev either: an answer proven past its end outranks it)
             if snap is not None:
                 # BarBroadcaster.subscribe puts the current bucket WITHOUT a rev: same here.
                 self._put(q, self._msg(sym, k, snap))
+            new_key = (sym, k) not in self._sent_keys
         if not had_any:
             self._call(self._on_first, sym)
+        if new_key:
+            self.on_new_key()
         self.on_change()
         return q
 
@@ -264,6 +278,18 @@ class RemoteBroadcaster:
         if not bars:
             return None
         return bars[max(bars)]
+
+    def _just_closed(self, sym: str, k: str, snap: Optional[dict]) -> Optional[dict]:
+        """The closed candle right behind the running one (`snap`), if it ended at most JUST_CLOSED_S ago; else None."""
+        if snap is None or JUST_CLOSED_S <= 0:
+            return None
+        bars = self._bars[(sym, k)]
+        t = max((x for x in bars if x < snap["t"]), default=None)
+        if t is None or not bars[t].get("final"):
+            return None                      # none, or its final is still to come: this queue gets it then
+        from api.services.bar_broadcaster import tv_bucket_bounds
+        end = tv_bucket_bounds(t, *fp.KEY_SPEC[k])[1]
+        return bars[t] if self._clock_ms() - end <= JUST_CLOSED_S * 1000 else None
 
     def ensure_seeded(self, sym: str) -> bool:
         """Seeding happens in stream-ingest (it holds the minute map)."""

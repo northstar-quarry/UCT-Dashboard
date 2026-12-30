@@ -1,21 +1,16 @@
 // app/src/pages/journal-2-0/components/notebook/FolderSidebar.folderActions.test.jsx
 //
-// Wave 8, lane 8A, A2 — a folder row's own actions are SIBLING buttons.
-//
-// ⛔ Rename / Add subfolder / Delete used to be clickable <span>s nested INSIDE
-// the row <button>: invalid HTML, three controls no keyboard could reach (a
-// span is not focusable), a Delete with no accessible name at all, and — the
-// axe finding — a button's name that swallowed every nested label. They are
-// real buttons beside the row now. This file pins: nothing interactive inside
-// the row button; each action is a button, reachable by Tab, named for THIS
-// folder; Delete asks before it deletes and never selects the folder; the
-// double-click rename and the visible Rename door both still work; and the
-// `extraFolderActions` extension point (the wave-9 folder-publish door, ruling
-// D-B8) renders with the same idiom and hands its action the folder.
+// A folder row's own actions are one "…" beside the row, named for THIS folder ("Options for Theses"), and the same menu
+// opens where the pointer is on a right-click. This file pins: nothing interactive inside the row button (the actions
+// were once spans nested in it, which no keyboard could reach); the "…" is a real, named button; every action of the
+// menu does its work for this folder; Delete asks before it deletes and never selects the folder; the double-click
+// rename still works; and the `extraFolderActions` extension point (the folder publish door, ruling D-B8) is a row of
+// the same menu and hands its action the folder.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import { installFetch, latchWave8Flags, Providers, NOTES } from '../../a11y/fixtures'
 import { expectNoAxeViolations } from '../../a11y/axeHarness'
+import { optionsOf, optionsOffered, pressOption } from '../../tabs/__tests__/menuDoors'
 import FolderSidebar from './FolderSidebar'
 
 function renderSidebar(props = {}) {
@@ -41,36 +36,59 @@ describe('a folder row\'s actions are sibling buttons', () => {
     expect(row.textContent).toBe('Theses')
   })
 
-  // Lane KEYS round 4. This case pinned `tabIndex === 0`: the point of wave 8 was that a
-  // keyboard could REACH each action (they had been spans). The panel is a tree now and a tree
-  // is one Tab stop, so the buttons are out of the Tab order (-1) and the keyboard reaches the
-  // same actions through the row's menu, Shift+F10 (FolderSidebar.tree.test.jsx). They are
-  // still real, named buttons for the pointer, which is what the rest of this case holds.
-  it('each action is a real button, named for THIS folder, and out of the Tab order', async () => {
+  // The panel is a tree and a tree is one Tab stop, so the "…" is out of the Tab order (-1); the keyboard opens the same
+  // menu with Shift+F10 or the menu key (FolderSidebar.tree.test.jsx). It is a real, named button for the pointer.
+  it('the "…" is a real button beside the row, named for THIS folder, and out of the Tab order', async () => {
+    renderSidebar()
+    const row = await folderRowButton('Theses')
+    const btn = optionsOf('Theses')
+    expect(btn.tagName).toBe('BUTTON')
+    expect(btn.getAttribute('type')).toBe('button')
+    expect(btn).toHaveAttribute('aria-haspopup', 'menu')
+    expect(btn.tabIndex).toBe(-1)
+    expect(btn.closest('[role="treeitem"]').getAttribute('aria-label')).toBe('Theses')
+    expect(row.parentElement).toBe(btn.parentElement)          // a sibling of the row button, never inside it
+    expect(row.contains(btn)).toBe(false)
+  })
+
+  it('the menu holds every action, once each', async () => {
     renderSidebar()
     await folderRowButton('Theses')
-    for (const name of ['Rename Theses', 'Add subfolder to Theses', 'Delete Theses']) {
-      const btn = screen.getByRole('button', { name })
-      expect(btn.tagName).toBe('BUTTON')
-      expect(btn.getAttribute('type')).toBe('button')
-      expect(btn.tabIndex).toBe(-1)
-      expect(btn.closest('[role="treeitem"]').getAttribute('aria-label')).toBe('Theses')
-      // a sibling of the row button, inside the same row wrapper
-      expect(btn.closest('button')).toBe(btn)
-    }
+    expect(optionsOffered('Theses')).toEqual(['Rename', 'Add subfolder', 'Delete'])
+  })
+
+  it('a right-click on the row opens the same menu, in place of the browser\'s own', async () => {
+    renderSidebar()
+    const row = await folderRowButton('Theses')
+    const kept = fireEvent.contextMenu(row.parentElement, { clientX: 40, clientY: 60 })
+    expect(kept).toBe(false)                                    // preventDefault: the browser's menu stays away
+    const menu = await screen.findByRole('menu', { name: 'Theses' })
+    expect(within(menu).getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['Rename', 'Add subfolder', 'Delete'])
+  })
+
+  it('pressing the "…" again closes the menu', async () => {
+    renderSidebar()
+    await folderRowButton('Theses')
+    fireEvent.click(optionsOf('Theses'))
+    expect(screen.getByRole('menu', { name: 'Theses' })).toBeInTheDocument()
+    fireEvent.mouseDown(optionsOf('Theses'))                    // a real press: down (which closes it), then the click
+    fireEvent.click(optionsOf('Theses'))
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
   })
 
   it('Delete asks first, and pressing it never selects the folder', async () => {
     const { onSelectFolder } = renderSidebar()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Plans' }))
-    expect(screen.getByText('Delete folder "Plans"?')).toBeInTheDocument()
+    await folderRowButton('Plans')
+    pressOption('Plans', 'Delete')
+    expect(screen.getByText('Delete folder “Plans”?')).toBeInTheDocument()
     expect(onSelectFolder).not.toHaveBeenCalled()
   })
 
-  it('the visible Rename door and the double-click on the row both open the rename field', async () => {
+  it('Rename in the menu and the double-click on the row both open the rename field', async () => {
     renderSidebar()
-    fireEvent.click(await screen.findByRole('button', { name: 'Rename Theses' }))
-    expect(screen.getByRole('textbox', { name: 'Rename folder Theses' })).toHaveValue('Theses')
+    await folderRowButton('Theses')
+    pressOption('Theses', 'Rename')
+    expect(await screen.findByRole('textbox', { name: 'Rename folder Theses' })).toHaveValue('Theses')
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Rename folder Theses' }), { key: 'Escape' })
     fireEvent.doubleClick(await folderRowButton('Plans'))
     expect(screen.getByRole('textbox', { name: 'Rename folder Plans' })).toHaveValue('Plans')
@@ -78,8 +96,9 @@ describe('a folder row\'s actions are sibling buttons', () => {
 
   it('Add subfolder opens the named field under that folder', async () => {
     renderSidebar()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add subfolder to Theses' }))
-    expect(screen.getByRole('textbox', { name: 'New subfolder in Theses' })).toBeInTheDocument()
+    await folderRowButton('Theses')
+    pressOption('Theses', 'Add subfolder')
+    expect(await screen.findByRole('textbox', { name: 'New subfolder in Theses' })).toBeInTheDocument()
   })
 
   it('axe finds no violation in the tree (the nested-control finding is closed)', async () => {
@@ -93,18 +112,15 @@ describe('extraFolderActions — the wave-9 door', () => {
   it('renders nothing extra when no action is passed (wave 8 passes none)', async () => {
     renderSidebar()
     await folderRowButton('Theses')
-    expect(screen.queryByRole('button', { name: /Publish/ })).toBeNull()
+    expect(optionsOffered('Theses')).not.toContain('Publish')
   })
 
-  it('renders each action as a sibling button named for the folder, and hands it the folder', async () => {
+  it('each action is a row of the folder\'s menu, before Delete, and is handed the folder', async () => {
     const onSelect = vi.fn()
     renderSidebar({ extraFolderActions: [{ id: 'publish', label: 'Publish', onSelect }] })
-    const btn = await screen.findByRole('button', { name: 'Publish Theses' })
-    expect(btn.textContent).toBe('Publish')
-    // the same idiom as the built-in actions: beside the row, not inside it
-    const row = await folderRowButton('Theses')
-    expect(within(row).queryByRole('button', { name: 'Publish Theses' })).toBeNull()
-    fireEvent.click(btn)
+    await folderRowButton('Theses')
+    expect(optionsOffered('Theses')).toEqual(['Rename', 'Add subfolder', 'Publish', 'Delete'])
+    pressOption('Theses', 'Publish')
     expect(onSelect).toHaveBeenCalledTimes(1)
     expect(onSelect.mock.calls[0][0]).toMatchObject({ id: 'f1', name: 'Theses' })
   })
@@ -113,22 +129,11 @@ describe('extraFolderActions — the wave-9 door', () => {
     const onSelect = vi.fn()
     renderSidebar({ extraFolderActions: [{ id: 'publish', label: 'Publish', onSelect }] })
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Plans' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Publish Archive 2025' }))
+    await folderRowButton('Archive 2025')
+    pressOption('Archive 2025', 'Publish')
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'f3' })))
   })
 
-  // ⚰️ Wave 9 lane 9D shipped the LABEL text in the 11px icon slot, which pushed a long folder
-  // name onto two lines. An action with an `icon` renders that glyph; its name stays the label.
-  it('an action with an icon renders the glyph, not the label text, and keeps its accessible name', async () => {
-    const onSelect = vi.fn()
-    renderSidebar({ extraFolderActions: [{ id: 'publish', label: 'Publish', icon: 'globe', onSelect }] })
-    const btn = await screen.findByRole('button', { name: 'Publish Theses' })
-    expect(btn.textContent).toBe('')
-    expect(btn.querySelector('svg')).not.toBeNull()
-    expect(btn).toHaveAttribute('title', 'Publish')
-    fireEvent.click(btn)
-    expect(onSelect).toHaveBeenCalledTimes(1)
-  })
 })
 
 describe('the selected row is SAID, not only painted (wave 8, lane 8A)', () => {

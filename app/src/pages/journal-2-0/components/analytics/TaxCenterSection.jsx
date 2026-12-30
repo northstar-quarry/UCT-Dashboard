@@ -1,160 +1,92 @@
 /**
- * Tax Center (beta) — the year's Form-8949-style book from
- * GET /api/j2/tax-report: per-trade lines (proceeds/basis/gain, short vs
- * long term), same-symbol wash-sale flags, and a CSV export.
+ * Tax center: the year's closed stock trades as Form 8949 wants them (GET /api/j2/tax-report): gains by term, sales that
+ * look like wash sales, and the whole list as a CSV file.
  *
- * HONESTY CONTRACT: the backend payload's `disclaimer` renders verbatim and
- * the coverage counts (reported / notComputable / optionsExcluded) render
- * beside the totals — an options-heavy year must never read as a quiet one.
- * Mounted inside a CollapsibleSection, so the fetch only fires when opened.
+ * The server's disclaimer is shown word for word, and what the report leaves out (trades it could not work out, options)
+ * stands beside the totals: a year full of options must never look like a quiet one. Mounted when its row is opened.
  */
-
-import { useMemo, useState } from 'react'
-import useMobileSWR from '../../../../hooks/useMobileSWR'
-import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
-import { downloadBlob } from '../../../../components/chart/chartScreenshot'
-import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import { useState } from 'react'
 import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
-import { fmtSignedDollar } from '../../lib/calendar'
-import styles from './TaxCenterSection.module.css'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import { downloadBlob } from '../../../../components/chart/chartScreenshot'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import UIcon from '../../../../components/ui/UIcon'
+import useMobileSWR from '../../../../hooks/useMobileSWR'
+import { dateWord, money } from '../../../../lib/journal-2-0'
+import Waiting from '../../board/Waiting'
+import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
+import { fmtSignedDollar, todayET } from '../../lib/calendar'
+import { buildTaxCsv } from '../../lib/taxCsv'
+import LoadFailed from '../LoadFailed'
+import { plural } from './partWords'
+import { Figure, Figures, Nothing, Part, StatTable } from './parts'
+import s from './parts.module.css'
 
-const fetcher = (url) =>
-  fetch(url, { credentials: 'include' }).then((r) => {
-    if (!r.ok) throw new Error(`${r.status}`)
-    return r.json()
-  })
-
-const CURRENT_YEAR = Number(new Date().toISOString().slice(0, 4))
-const YEARS = [CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2]
-
-function csvEscape(v) {
-  const s = v == null ? '' : String(v)
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
-
-export function buildTaxCsv(report) {
-  const head = 'Description,Acquired,Sold,Proceeds,Cost Basis,Gain/Loss,Term,Fees,Wash Sale Disallowed (est)'
-  const rows = (report?.lines || []).map((l) => [
-    l.description, l.acquired, l.sold, l.proceeds, l.basis, l.gain,
-    l.term, l.fees, l.washSale ? l.washSale.disallowedEstimate : '',
-  ].map(csvEscape).join(','))
-  const totals = report?.totals || {}
-  const footer = [
-    '', `Short-term total,${totals.shortTermGain ?? ''}`,
-    `Long-term total,${totals.longTermGain ?? ''}`,
-    `Wash-sale disallowed (estimate),${totals.washDisallowedEstimate ?? ''}`,
-    `Fees total,${totals.feesTotal ?? ''}`,
-    `,"${report?.disclaimer || ''}"`,
-  ]
-  return [head, ...rows, ...footer].join('\n')
-}
+const fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => {
+  if (!r.ok) throw new Error(`${r.status}`)
+  return r.json()
+})
+const SHOWN = 8
+/** Words that stay on one line. */
+const whole = (words) => words.replace(/ /g, '\u00a0')
 
 export default function TaxCenterSection() {
-  const [year, setYear] = useState(CURRENT_YEAR)
+  const [thisYear] = useState(() => Number(todayET().slice(0, 4)))
+  const [year, setYear] = useState(thisYear)
+  const [all, setAll] = useState(false)
   const { accountId } = useJ2SelectedAccount()
-  const privacy = usePrivacyOn()   // privacy mode holds a file of the member's amounts
+  const privacy = usePrivacyOn()   // privacy mode holds a file of the member's amounts back
 
   const params = new URLSearchParams({ year: String(year) })
   if (accountId) params.set('account_id', accountId)
-  const { data, error, isLoading } = useMobileSWR(
-    `/api/j2/tax-report?${params}`, fetcher,
-    { revalidateOnFocus: false, refreshInterval: 0 },
-  )
-
-  const washLines = useMemo(
-    () => (data?.lines || []).filter((l) => l.washSale),
-    [data],
-  )
-
-  const onCsv = () => {
-    const blob = new Blob([buildTaxCsv(data)], { type: 'text/csv' })
-    downloadBlob(blob, `tax-book-${year}.csv`)
-  }
+  const { data, error, isLoading, mutate } = useMobileSWR(`/api/j2/tax-report?${params}`, fetcher, { revalidateOnFocus: false, refreshInterval: 0 })
+  const lines = data?.lines || []
+  const wash = lines.filter((l) => l.washSale)
 
   return (
-    <div className={styles.wrap}>
-      <div className={styles.controls}>
-        <label className={styles.yearLabel}>
-          Tax year{' '}
-          <select
-            className={styles.yearSelect}
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-          >
-            {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
-          </select>
-        </label>
-        {privacy ? <PrivacyShareNote /> : (
-        <button
-          type="button"
-          className={styles.csvBtn}
-          onClick={onCsv}
-          disabled={!data || !data.lines?.length}
-        >
-          Download CSV (8949-style)
-        </button>
-        )}
-      </div>
-
-      {error && <p className={styles.err} role="alert">Couldn't load the tax book.</p>}
-      {isLoading && !data && <p className={styles.hint}>Loading…</p>}
-
-      {data && (
+    <>
+      <Part right={(
         <>
-          <div className={styles.totalsRow}>
-            <Total label="Short-term" value={data.totals.shortTermGain} signed />
-            <Total label="Long-term" value={data.totals.longTermGain} signed />
-            <Total label="Wash disallowed (est.)" value={data.totals.washDisallowedEstimate} warn />
-            <Total label="Fees" value={data.totals.feesTotal} />
-          </div>
-
-          {/* CoverageLine idiom — what the book covers and what it doesn't. */}
-          <p className={styles.coverage}>
-            {data.coverage.reported} of {data.coverage.eligible} closed equity trades reported
-            {data.coverage.notComputable > 0 && ` · ${data.coverage.notComputable} not computable`}
-            {data.coverage.optionsExcluded > 0 &&
-              ` · ${data.coverage.optionsExcluded} closed option strategies NOT included`}
-          </p>
-
-          {washLines.length > 0 && (
-            <div className={styles.washBlock}>
-              <h5 className={styles.washTitle}>Wash-sale flags ({washLines.length})</h5>
-              <table className={styles.washTable}>
-                <thead>
-                  <tr><th>Symbol</th><th>Sold</th><th>Loss</th><th>Disallowed (est.)</th><th>Replacement buys</th></tr>
-                </thead>
-                <tbody>
-                  {washLines.map((l, i) => (
-                    <tr key={`${l.symbol}-${l.sold}-${i}`}>
-                      <td>{l.symbol}</td>
-                      <td>{l.sold}</td>
-                      <td data-private className={styles.neg}>{fmtSignedDollar(l.gain)}</td>
-                      <td data-private className={styles.warn}>{fmtSignedDollar(l.washSale.disallowedEstimate)}</td>
-                      <td className={styles.repl}>
-                        {l.washSale.replacements.map((r) => `${r.shares} sh ${r.date}`).join(', ')}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <p className={styles.disclaimer}>{data.disclaimer}</p>
+          {lines.length > 0 && !privacy && <button type="button" className={s.quiet} onClick={() => downloadBlob(new Blob([buildTaxCsv(data)], { type: 'text/csv' }), `tax-book-${year}.csv`)}><UIcon name="download" size={14} gold={false} />Download CSV</button>}
+          <ChoiceMenu ariaLabel="Tax year" value={year} options={[thisYear, thisYear - 1, thisYear - 2].map((y) => ({ value: y, label: String(y) }))} onChange={(y) => { setYear(Number(y)); setAll(false) }} />
         </>
+      )}>
+        {error && <LoadFailed what="the tax report" error={error} onRetry={mutate} stale={!!data} />}
+        {isLoading && !data && <Waiting kind="strip" n={4} />}
+        {data && !data.coverage.eligible && !data.coverage.optionsExcluded && <Nothing>No closed trades in {year}.</Nothing>}
+        {data && (data.coverage.eligible > 0 || data.coverage.optionsExcluded > 0) && (
+          <>
+            <Figures>
+              <Figure label="Short-term gain" value={fmtSignedDollar(data.totals.shortTermGain)} sign={data.totals.shortTermGain} money />
+              <Figure label="Long-term gain" value={fmtSignedDollar(data.totals.longTermGain)} sign={data.totals.longTermGain} money />
+              <Figure label="Losses not allowed" value={money(data.totals.washDisallowedEstimate)} money note="Wash sales, estimate" />
+              <Figure label="Fees" value={money(data.totals.feesTotal)} money />
+            </Figures>
+            <p className={s.foot}>
+              {data.coverage.reported} of {plural(data.coverage.eligible, 'closed stock trade')} {data.coverage.reported === 1 ? 'is' : 'are'} in it.
+              {data.coverage.notComputable > 0 && ` ${plural(data.coverage.notComputable, 'trade has', 'trades have')} no entry or exit price.`}
+              {data.coverage.optionsExcluded > 0 && ` ${plural(data.coverage.optionsExcluded, 'closed option strategy is', 'closed option strategies are')} not in it.`}
+            </p>
+            {lines.length > 0 && privacy && <p className={s.foot}><PrivacyShareNote /></p>}
+          </>
+        )}
+      </Part>
+      {wash.length > 0 && (
+        <Part title="Losses that look like wash sales" help="You bought the same symbol within 30 days before or after you sold it at a loss, so part of that loss may not count this year.">
+          <StatTable
+            label="Losses that look like wash sales" rows={all ? wash : wash.slice(0, SHOWN)} keyOf={(l) => `${l.symbol}-${l.sold}-${l.acquired}-${l.gain}`}
+            noteOf={(l) => `Bought again: ${l.washSale.replacements.map((r) => whole(`${plural(r.shares, 'share')} on ${dateWord(r.date)}`)).join(', ')}`}
+            columns={[
+              { key: 'symbol', label: 'Symbol', cell: (l) => l.symbol },
+              { key: 'loss', label: 'Loss', main: true, money: true, sign: (l) => l.gain, cell: (l) => fmtSignedDollar(l.gain) },   // privacy: a money column (StatTable)
+              { key: 'sold', label: 'Sold', cell: (l) => dateWord(l.sold) },
+              { key: 'off', label: 'Not allowed', money: true, cell: (l) => money(l.washSale.disallowedEstimate) },   // privacy: a money column (StatTable)
+            ]}
+          />
+          {wash.length > SHOWN && <button type="button" className={s.quiet} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${wash.length}`}</button>}
+        </Part>
       )}
-    </div>
-  )
-}
-
-function Total({ label, value, signed, warn }) {
-  const cls = warn && value > 0 ? styles.warn
-    : signed && value > 0 ? styles.pos
-    : signed && value < 0 ? styles.neg : ''
-  return (
-    <div className={styles.total}>
-      <span className={styles.totalLabel}>{label}</span>
-      <span data-private className={`${styles.totalValue} ${cls}`}>{fmtSignedDollar(value)}</span>
-    </div>
+      {data && <p className={s.foot}>{data.disclaimer}</p>}
+    </>
   )
 }

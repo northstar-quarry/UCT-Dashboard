@@ -751,7 +751,8 @@ let _gid = 0
  *
  * Brand treatment (DEFAULT for non-semantic icons) = a STATIC metallic gold
  * gradient with a soft gold glow and a touch more weight — an embossed, premium
- * UCT feel. (No animated shimmer — the icons stay perfectly still.)
+ * UCT feel. (No animated shimmer — the icons stay perfectly still.) A light theme gives the same sheen in
+ * darker golds (`--icon-gold*`, styles/tokens.css): the pale ones were under 2:1 on a light page.
  *
  * `gold` is undefined by default → ALL icons get the gold treatment. Pass
  * `gold={false}` to force currentColor for a specific use (e.g. an icon whose
@@ -776,8 +777,8 @@ export default function UIcon({ name, size = 18, strokeWidth = 1.7, gold, classN
   const gid = useGold ? `uig${gidRef.current}` : null
   const goldStyle = useGold
     ? {
-        color: '#e6cd8a',
-        filter: 'drop-shadow(0 0 1.6px rgba(201,168,76,0.32))',
+        color: 'var(--icon-gold, #e6cd8a)',
+        filter: 'var(--icon-gold-glow, drop-shadow(0 0 1.6px rgba(201,168,76,0.32)))',
       }
     : null
   return (
@@ -800,11 +801,11 @@ export default function UIcon({ name, size = 18, strokeWidth = 1.7, gold, classN
       {useGold && (
         <defs>
           <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#a8823a" />
-            <stop offset="40%" stopColor="#d4b25a" />
-            <stop offset="50%" stopColor="#e8d18c" />
-            <stop offset="60%" stopColor="#cba954" />
-            <stop offset="100%" stopColor="#8f6f2c" />
+            <stop offset="0%" stopColor="var(--icon-gold-1, #a8823a)" />
+            <stop offset="40%" stopColor="var(--icon-gold-2, #d4b25a)" />
+            <stop offset="50%" stopColor="var(--icon-gold-3, #e8d18c)" />
+            <stop offset="60%" stopColor="var(--icon-gold-4, #cba954)" />
+            <stop offset="100%" stopColor="var(--icon-gold-5, #8f6f2c)" />
           </linearGradient>
         </defs>
       )}

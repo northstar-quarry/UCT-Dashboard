@@ -7,49 +7,64 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  background: rgba(15, 17, 14, 0.95);
-  border: 1px solid rgba(220, 187, 94, 0.3);
-  border-radius: var(--radius-pill);
-  padding: 8px 16px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  background: var(--set-raised);
+  border: 1px solid var(--set-outline);
+  border-radius: 12px;
+  padding: 8px 14px;
+  box-shadow: var(--set-shadow);
   font: 13px/1.2 var(--font-sans);
-  color: var(--text-bright);
+  color: var(--set-text);
+  width: max-content;      /* hung from the middle it had half the screen to be wide in, and cut its own title short */
   max-width: min(760px, calc(100vw - 24px));
 }
 
 .iconBtn {
   background: transparent;
   border: none;
-  color: var(--accent);
+  color: var(--set-dim);
   width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: 7px;
   cursor: pointer;
   font-size: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
-.iconBtn:hover { background: rgba(220, 187, 94, 0.12); }
-.iconBtn:disabled { opacity: 0.5; cursor: default; }
+.iconBtn:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
+.iconBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
+.iconBtn:disabled { color: var(--set-faint); cursor: default; }
+
+/* what is left when the controls could not be fetched (AudioPlayerBar.jsx OnlyStop) */
+.only {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--set-soft);
+  color: var(--set-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.only:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+.only:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 
 .label {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;      /* the slider gives way first: the name was cut short beside it with room to spare */
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.errorTag { color: var(--error); }
-.loadingTag { color: var(--text); font-style: italic; }
+.loadingTag { color: var(--set-dim); }
 
 .seek {
   flex: 1 1 160px;
   min-width: 90px;
   max-width: 300px;
   height: 4px;
-  accent-color: #dcbb5e;
+  accent-color: var(--ut-gold);
   cursor: pointer;
 }
 .seek:disabled { cursor: default; opacity: 0.5; }
@@ -57,7 +72,7 @@
 .time {
   font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: var(--text);
+  color: var(--set-dim);
   min-width: 34px;
   text-align: center;
 }
@@ -80,14 +95,15 @@
     left: 8px;
     right: 8px;
     transform: none;
+    width: auto;
     max-width: none;
     gap: 6px;
     padding: 8px 10px;
   }
   .skipBtn,
-  .voiceSel,
+  .bar .voiceSel,
   .time { display: none; }        /* secondary on a phone */
-  .label { max-width: none; flex: 1 1 auto; }
+  .label { max-width: none; min-width: 0; flex: 1 1 auto; }
   .seek { flex: 1 1 60px; min-width: 40px; max-width: none; }
   /* flex-shrink:0 is load-bearing — without it the buttons get squeezed to
      ~24px wide and fall under the 44px tap minimum. */
@@ -109,15 +125,6 @@
   }
 }
 
-.speedSel {
-  background: rgba(255, 255, 255, 0.06);
-  color: inherit;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: var(--radius-md);
-  padding: 3px 6px;
-  font-size: 12px;
-}
-
 /* TOUCH TIER (<=1024px) -- generated ------------------------------------------
    These selectors are declared finger targets by the PHONE block(s)
    in this file and nowhere else, so the TABLET tier (641-1024) -- which
@@ -129,6 +136,7 @@
   .iconBtn {
     min-width: var(--tap-min, 44px);
   }
+  .only { height: auto; min-height: var(--tap-min, 44px); }
 }
 
 /* iOS app program (2026-12-19): the touch tab bar (components/mobile/AppTabBar) owns the bottom edge, so a floating

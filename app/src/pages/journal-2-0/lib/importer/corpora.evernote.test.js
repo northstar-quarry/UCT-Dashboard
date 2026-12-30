@@ -169,7 +169,7 @@ describe('Evernote corpus: the web clip', () => {
     expect(body.content[at].attrs).toEqual({ reason: 'fetch_failed', name: 'p.png', sourceUrl: 'https://blocked.example.org/p.png',
       ref: expect.stringMatching(/^remote-/), attempts: MEDIA_RETRY_MAX_ATTEMPTS })
     expect(renderedNotices(renderBody(body))).toEqual([
-      { text: "Couldn't copy p.png — open the original", href: 'https://blocked.example.org/p.png' }])
+      { text: "Couldn't copy p.png. Open the original", href: 'https://blocked.example.org/p.png' }])
   })
 })
 

@@ -45,7 +45,8 @@ export const SWIPE_MAX_MS = 700
 // `scrubStore` (scrubReadout.createScrubStore): while a hold scrubs the chart, the strip shows the bar under the finger
 // (its close, the change from the first bar on screen, its date and time) in place of the live quote, Robinhood's
 // header behaviour; it returns to the live quote when the finger lifts.
-export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpenTf = null, onSwipe = null, scrubStore = null }) {
+// `appMenu={false}`: a chart on a page that keeps its own bars (a Journal board) has the app's menu there already.
+export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpenTf = null, onSwipe = null, scrubStore = null, appMenu = true }) {
   const scrubSrc = scrubStore || NO_SCRUB
   const scrubBar = useSyncExternalStore(scrubSrc.subscribe, scrubSrc.get, scrubSrc.get)
   const scrub = useMemo(() => scrubQuote(scrubBar), [scrubBar])
@@ -79,7 +80,8 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
   // gone app-wide — so this top-left button is how a member LEAVES /charts.
   // Same MoreSheet as the hamburger everywhere else; null outside Layout
   // (tests) hides the trigger rather than rendering a dead door.
-  const openMoreSheet = useOpenMoreSheet()
+  const moreSheet = useOpenMoreSheet()
+  const openMoreSheet = appMenu ? moreSheet : null
   const breadth = useBreadthSymbols()
   const isThemeIdx = typeof sym === 'string' && sym.startsWith('$IDX:')
   const breadthRec = breadth?.get?.(sym)

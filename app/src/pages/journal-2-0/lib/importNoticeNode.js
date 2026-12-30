@@ -12,7 +12,7 @@ import { mountUIcon } from './uiconDom'
  *
  * The words are DERIVED from attrs on every render (`importNoticeText`, one copy table pinned
  * against the server's `import_notice.NOTICE_COPY`); nothing a member reads is stored. The
- * " — open the original" link appears only for an http(s) `sourceUrl` (`safeLinkHref`):
+ * "Open the original" link after them appears only for an http(s) `sourceUrl` (`safeLinkHref`):
  * `javascript:`, `data:`, `vbscript:` and `file:` stay text and never become an href.
  *
  * A block atom with no text of its own: a row in the citation tables' `_LEAF_TYPES` (one
@@ -38,15 +38,17 @@ function el(tag, attrs = {}, text = null) {
 
 const linkAttrs = (href) => ({ href, target: '_blank', rel: 'noopener noreferrer' })
 
+const ORIGINAL = OPEN_ORIGINAL[0].toUpperCase() + OPEN_ORIGINAL.slice(1)
+/** The words as a sentence of their own, so that the link can follow them. */
+const sentence = (text) => (/[.!?]$/.test(text) ? `${text} ` : `${text}. `)
+
 /** The words and the link, written into `holder` (the node view's text span). */
 function renderBody(holder, attrs) {
   holder.textContent = ''
-  holder.appendChild(document.createTextNode(importNoticeText(attrs)))
+  const text = importNoticeText(attrs)
   const href = safeLinkHref(attrs.sourceUrl)
-  if (href) {
-    holder.appendChild(document.createTextNode(' — '))
-    holder.appendChild(el('a', { class: 'uctImportNoticeLink', ...linkAttrs(href) }, OPEN_ORIGINAL))
-  }
+  holder.appendChild(document.createTextNode(href ? sentence(text) : text))
+  if (href) holder.appendChild(el('a', { class: 'uctImportNoticeLink', ...linkAttrs(href) }, ORIGINAL))
 }
 
 export const ImportNotice = Node.create({
@@ -82,7 +84,7 @@ export const ImportNotice = Node.create({
     const href = safeLinkHref(node.attrs.sourceUrl)
     const text = importNoticeText(node.attrs)
     return ['div', mergeAttributes(HTMLAttributes, { 'data-type': 'import-notice' }),
-      href ? ['span', {}, `${text} — `, ['a', linkAttrs(href), OPEN_ORIGINAL]] : ['span', {}, text]]
+      href ? ['span', {}, sentence(text), ['a', linkAttrs(href), ORIGINAL]] : ['span', {}, text]]
   },
   addNodeView() {
     return ({ node }) => {

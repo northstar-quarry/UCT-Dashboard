@@ -16,7 +16,7 @@ import styles from './PeriodSortPanel.module.css'
 
 const MIN_W = 180, MIN_H = 120
 
-export default function FloatingWidgetPanel({ children, initialW = 460, initialH = 440, offset = 0, initialX = null, initialY = null }) {
+export default function FloatingWidgetPanel({ children, initialW = 460, initialH = 440, offset = 0, initialX = null, initialY = null, uct = false }) {
   const panelRef = useRef(null)
   const [box, setBox] = useState(() => ({
     // initialX/initialY (the right-click point) win when given — the panel lands
@@ -77,11 +77,11 @@ export default function FloatingWidgetPanel({ children, initialW = 460, initialH
   }
 
   return (
-    <div ref={panelRef} className={styles.panel} style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
+    <div ref={panelRef} className={`${styles.panel}${uct ? ' ' + styles.panelUct : ''}`} style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
       <div className={styles.panelBody}>
         {children({ onDragPointerDown })}
       </div>
-      {/* Gold resize corners — grab any of the four. */}
+      {/* Resize corners — grab any of the four (gold marks; `uct`: no marks, as on the board's widgets). */}
       <span className={`${styles.corner} ${styles.cornerNW}`} onPointerDown={startResize('nw')} />
       <span className={`${styles.corner} ${styles.cornerNE}`} onPointerDown={startResize('ne')} />
       <span className={`${styles.corner} ${styles.cornerSW}`} onPointerDown={startResize('sw')} />

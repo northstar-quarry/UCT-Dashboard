@@ -1,21 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import Sheet from '../../../../../components/mobile/Sheet'
-import SegmentedNav from '../../../../../components/mobile/SegmentedNav'
 import { useIsPhone } from '../../../../../hooks/useBreakpoint'
 import WidgetsTab from './WidgetsTab'
 import RoutinesTab from './RoutinesTab'
 import TrackersTab from './TrackersTab'
-import TemplatesTab from './TemplatesTab'
+import Window from '../library/Window'
+import p from '../library/parts.module.css'
 import { TABS, TAB_KEYS } from './myToolsLib'
 import styles from './myTools.module.css'
 
 /**
- * My tools (spec 5.8): the one place a member manages what they built. Four tabs, Widgets · Routines · Trackers ·
- * Templates; wave 8 builds Widgets, wave 9 Routines and Trackers (Task 9.18). Templates (follow-up C) is one sentence
- * and one button: templates are managed in Manage templates now (the tab stays, so nobody loses their place).
+ * My tools (spec 5.8): the one place a member manages what they built. Three tabs, Widgets · Routines · Trackers.
+ * Templates have a room of their own (Manage templates, in the same menu this opens from).
  *
- * Desktop: a centered dialog. Touch: the Sheet's own touch form; at 640 px and narrower a FULL-SCREEN sheet, the
- * tabs a segmented control, rows 56 px, every row's actions in a ContextPopover.
+ * Desktop: a window that keeps its size from tab to tab. Touch: the Sheet's own touch form; at 640 px and narrower a
+ * FULL-SCREEN sheet. A press on a row opens it; the rest of what it can do is in its "…" (a ContextPopover).
  *
  * The Sheet owns the dialog contract: it traps Tab inside, focuses the panel, closes on Escape (only when it is the
  * topmost sheet), and returns focus to whatever opened it. Panels inside the Widgets tab (a widget's notes, its
@@ -50,8 +48,7 @@ export default function MyToolsSheet({ onClose, tab = 'widgets', defId = null, e
     setActive(defId ? 'widgets' : (TAB_KEYS.includes(tab) ? tab : 'widgets'))
   }
 
-  // Arrow keys move between the tabs (the tabs pattern): the segmented control's buttons are ordinary buttons, so
-  // the keys are read here, around it, and the tab that takes focus is the one shown.
+  // Arrow keys move between the tabs (the tabs pattern): the tab that takes focus is the one shown.
   const onTabsKey = useCallback((e) => {
     const step = { ArrowRight: 1, ArrowLeft: -1, Home: 'first', End: 'last' }[e.key]
     if (step == null) return
@@ -66,20 +63,20 @@ export default function MyToolsSheet({ onClose, tab = 'widgets', defId = null, e
 
   const label = TABS.find(([k]) => k === active)?.[1] || 'Widgets'
   return (
-    <Sheet open onClose={closeOnce} title="My tools" labelledByTitle variant={phone ? 'fullscreen' : 'auto'}
-      maxWidth={880} className={styles.sheetPanel} bodyClassName={styles.body}>
-      <div className={styles.root} data-testid="my-tools" data-phone={phone ? '' : undefined}>
-        <div ref={tabsRef} className={styles.tabs} onKeyDown={onTabsKey}>
-          <SegmentedNav ariaLabel="My tools" items={TABS.map(([key, l]) => ({ key, label: l }))}
-            value={active} onChange={setActive} />
+    <Window open onClose={closeOnce} title="My tools" variant={phone ? 'fullscreen' : 'auto'} maxWidth={640} steady={!phone}>
+      <div data-testid="my-tools" data-phone={phone ? '' : undefined}>
+        <div ref={tabsRef} className={`${p.tabs} ${styles.tabs}`} role="tablist" aria-label="My tools" onKeyDown={onTabsKey}>
+          {TABS.map(([key, l]) => (
+            <button key={key} type="button" role="tab" className={p.tab} aria-selected={key === active}
+              tabIndex={key === active ? 0 : -1} onClick={() => setActive(key)}>{l}</button>
+          ))}
         </div>
         <div role="tabpanel" aria-label={label} className={styles.tabPanel} data-tab={active}>
-          {active === 'widgets' && <WidgetsTab phone={phone} defId={defId} seek={seek} editor={editor} uid={uid} navigate={navigate} onCloseAll={closeOnce} />}
-          {active === 'routines' && <RoutinesTab phone={phone} navigate={navigate} onCloseAll={closeOnce} />}
-          {active === 'trackers' && <TrackersTab phone={phone} navigate={navigate} onCloseAll={closeOnce} />}
-          {active === 'templates' && <TemplatesTab navigate={navigate} onCloseAll={closeOnce} />}
+          {active === 'widgets' && <WidgetsTab defId={defId} seek={seek} editor={editor} uid={uid} navigate={navigate} onCloseAll={closeOnce} />}
+          {active === 'routines' && <RoutinesTab navigate={navigate} onCloseAll={closeOnce} />}
+          {active === 'trackers' && <TrackersTab navigate={navigate} onCloseAll={closeOnce} />}
         </div>
       </div>
-    </Sheet>
+    </Window>
   )
 }

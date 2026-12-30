@@ -39,7 +39,7 @@ import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor } from './useBarSnapshotBars'
 // (2026-12-21) the flip's "nothing more is coming" rule and the window a report read live in ./shadowWhole, which the
 // pane's typed device lane (pane/ChartPane `covers`) asks too: ONE rule for the lane that names and the flip that shows
-import { shadowWhole, reportWindow } from './shadowWhole'
+import { shadowWhole, wholeWithoutJoin, intradayWhole, reportWindow } from './shadowWhole'
 export { shadowWhole, reportWindow }
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed, memberViewSpan } from './paintLog'
@@ -321,7 +321,7 @@ export const TF_INTENT_MS = 1500
  *                                    widget shows something of its symbol outside the layers; null: yes
  * @returns {{on: boolean, syms: (string|null)[], tfs: (string|null)[], front: number, handles: object[], reporters: Function[], viewChanged: Function, focusFront: Function}}
  */
-export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, scope, member, parentVis, panes, layerEls, boardCharts = null, swapOk = null }) {
+export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, scope, member, parentVis, panes, layerEls, boardCharts = null, swapOk = null, choices = null }) {
   const [owner] = useState(() => ({}))
   const [slotOk, setSlotOk] = useState(false)
   // each layer's handle: NESTED in the board's and CURRENT, made once, disposed at unmount
@@ -494,8 +494,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
     // zoomed lock: the normal switch frames the same lock on the same rows (from = lastIdx - anchorFrac x width, before
     // the first bar) and draws exactly what the hidden chart shows. Only when (1) its history is PROVED whole (the
-    // store's historyComplete: a sealed deep join or a lake load that took every older piece; never a partial, failed or
-    // pending read), (2) shortness was the ONLY difference (same locks, at the lock's frame, nothing overriding it), and (3) no date or replay frames the press (nor a timeframe press, once #3033 brings them back).
+    // store's historyComplete: a sealed deep join or a lake load that took every older piece; or, 2026-12-29, the normal
+    // switch's proofs that no join is needed, ./shadowWhole wholeWithoutJoin; never a partial, failed or pending read), (2) shortness was the ONLY difference (same locks, at the lock's frame, nothing overriding it), and (3) no date or replay frames the press (nor a timeframe press, once #3033 brings them back).
     // (2) needs no second check: viewParity answers its FIRST difference and 'view-short' is its LAST check on the
     // unanchored path (blocked views, locks, the lock's frame or the zoom are all decided before it), so a 'view-short'
     // there means every other part matched (doubleBuffer.test.js pins that order).
@@ -503,7 +503,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // chart short of its frame at another timeframe is not what the switch would draw (useDoubleBuffer.tfFlip T5e)
     if (!d.flip && d.why === 'view-short' && report && !tfPress && !anch && !cut && BARSTORE) {
       try {
-        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext })) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
+        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext }) || wholeWithoutJoin(report)) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
       } catch { /* the refusal stands */ }
     }
     // ⭐⭐ (2026-11-27, review of #2934: a typed cold ticker flipped to a shadow painted from a short page, and the deep
@@ -521,8 +521,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       try { rows = heldRows(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report), upTo: need }) || 0 } catch { rows = 0 }
       // ...unless nothing more is coming for it (review of #2934, L3: the switch's own exemption, paintsWholeNow /
       // dailyHoldNeeded): a young listing's whole history is shorter than any view, and refusing it sent every press to
-      // the normal switch for no gain
-      if (rows && rows < need && !shadowWhole(report)) d = { flip: false, why: 'shadow-short' }
+      // the normal switch for no gain (intradayWhole: the rows reach the series' first one, so the lake still
+      // due for it can bring nothing older)
+      if (rows && rows < need && !shadowWhole(report) && !intradayWhole(report)) d = { flip: false, why: 'shadow-short' }
     }
     // ⛔⛔ (2026-12-02) THE DEVICE RULE THE SWITCH ASKS RIGHT BEFORE IT SHOWS A CHART (hooks/useSymbolHandoff `refusedNow`,
     // prefetch.deviceHold). The bars proof above says the hidden chart drew the store's bars of NOW; it does not say
@@ -544,6 +545,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       let hold = null
       try { hold = savedHold(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report) }) } catch { hold = null }
       if (hold) d = { flip: false, why: 'saved-hold' }
+    }
+    // ⛔⛔ (2026-12-29, ./widgetChoices) ...AND ONLY WITH EVERY CHOICE THE MEMBER MADE ON THIS WIDGET DRAWN ON IT (the toolbar
+    // hidden, the indicators hidden, the magnet, the risk %...), and nothing of its last ticker still in hand. Each value was
+    // handed over when it was set; a press that comes before the hidden layer has drawn it is the normal switch.
+    if (d.flip && choices) {
+      const c = choices.behind(s)
+      if (c) { d = { flip: false, why: c === 'open-panel' ? c : 'view-choice' }; detail = { choice: c } }
     }
     // (2026-11-27, the live dry run) WHICH 'no-shadow': no budget, no hidden pane, the hidden pane on ANOTHER row (the
     // list's next row moved, the member reversed), or on this row with no committed pass yet (its chart still loading)
@@ -752,6 +760,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const shows = m.out.d.short ? false : (m.out.d.tail ? 'tail' : shownProof(handles[h], report, member))
         if (shows) handles[h].showsCurrent = shows
         try { handles[h].flip('visible') } finally { handles[h].showsCurrent = false }
+        choices?.shown(h)
         // what React will render next: the layers as shown, every symbol React may still be handed for this widget until its
         // handoff adopts `s` (`stale`: the front React committed, and any swap before this one) mapped onto `s`
         const was = appliedRef.current
@@ -893,6 +902,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (proved === true) proved = shownProof(handles[f], reportsRef.current[f], member)
     if (proved) handles[f].showsCurrent = proved
     try { handles[f].flip('visible') } finally { handles[f].showsCurrent = false }
+    choices?.shown(f)
     if (!p) return
     pendingRef.current = null
     noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.sym,

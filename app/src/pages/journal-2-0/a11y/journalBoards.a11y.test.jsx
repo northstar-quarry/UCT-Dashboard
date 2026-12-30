@@ -1,7 +1,7 @@
 // The Journal workspace (boards of widgets), read by axe in each state a member can put it in: the board under its bar,
-// a widget's own menu, the widget picker, the boards window, the filters, the Journal settings and one widget's own.
+// a card's one menu, the filters, the three tabs of the Customize window (Widgets, Boards, Look) and one widget's own settings.
 import { afterEach, beforeAll, beforeEach, describe, expect, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { axeSurface } from './surface'
@@ -48,10 +48,12 @@ async function board() {
       <MemoryRouter initialEntries={['/journal']}><main><JournalWorkspace /></main></MemoryRouter>
     </SWRConfig>,
   )
-  await waitFor(() => expect(screen.getAllByTestId('board-widget')).toHaveLength(OVERVIEW.widgets.length))
+  // two widgets that share a place are one card with tabs
+  await waitFor(() => expect(screen.getAllByTestId('board-widget')).toHaveLength(OVERVIEW.widgets.filter(w => w.tabOf === undefined).length))
   await waitFor(() => expect(screen.getAllByText('Net P&L').length).toBeGreaterThan(1))
 }
 const press = name => fireEvent.click(screen.getByRole('button', { name }))
+const customize = tab => { press('Customize'); fireEvent.click(within(screen.getByTestId('customize-window')).getByRole('tab', { name: tab })) }
 
 beforeAll(loadAllOfIt)      // the grid and the windows are their own chunks
 
@@ -63,8 +65,8 @@ describe('the Journal workspace -- axe', () => {
 
   axeSurface('journal-board-menu', async () => {
     await board()
-    press('More for Net P&L')
-    expect(await screen.findByRole('menuitem', { name: 'Remove Net P&L from the board' })).toBeInTheDocument()
+    press('Options for Equity curve')
+    expect(await screen.findByRole('menuitem', { name: 'Remove Equity curve from the board' })).toBeInTheDocument()
   })
 
   axeSurface('journal-board-filters', async () => {
@@ -76,30 +78,30 @@ describe('the Journal workspace -- axe', () => {
 
   axeSurface('journal-board-add-widget', async () => {
     await board()
-    press('Add widget')
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    customize('Widgets')
+    expect(screen.getByTestId('widget-picker')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: 'My widgets' }))
     await waitFor(() => expect(screen.getByText('Friday fades')).toBeInTheDocument())
   })
 
   axeSurface('journal-board-boards-menu', async () => {
     await board()
-    press('Boards')
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    customize('Boards')
+    expect(screen.getByTestId('boards-panel')).toBeInTheDocument()
     expect(document.querySelector('[data-preset]')).not.toBeNull()
   })
 
   axeSurface('journal-board-settings', async () => {
     await board()
-    press('Settings')
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    customize('Look')
     expect(screen.getByText(/Look comes from/i)).toBeInTheDocument()
     expect(screen.getByTestId('board-looks')).toBeInTheDocument()
   })
 
   axeSurface('journal-board-widget-settings', async () => {
     await board()
-    press('Settings for Net P&L')
-    expect(screen.getAllByRole('button', { name: /Date range/ }).length).toBeGreaterThan(0)
+    press('Options for Equity curve')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Settings for Equity curve' }))
+    expect(within(screen.getByTestId('widget-settings')).getAllByRole('button', { name: /Date range/ }).length).toBeGreaterThan(0)
   })
 })

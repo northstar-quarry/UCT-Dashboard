@@ -1,13 +1,14 @@
 // The Template library and its detail sheet as a screen reader meets them (WebKit + axe walk, 2026-10-27; axe was
 // clean, these are the announcement-quality findings it cannot score):
-//   1. a TAP-opened detail gives focus back to the card's Preview button on close (WebKit never focuses a tapped
+//   1. a TAP-opened detail gives focus back to the row's Preview button on close (WebKit never focuses a tapped
 //      button, so the Sheet's own record was the New note panel);
-//   2. a card says its title as its heading and inside its one action, never a third time as a named group;
-//   3. the detail's two dismiss buttons have two names (the header x is "Close", the footer is "Cancel").
+//   2. a row says its title in its press and in the Preview beside it, never a third time as a named group;
+//   3. the detail has one way out (the header x, "Close") and every button in it has its own name.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within, cleanup, act, waitFor } from '@testing-library/react'
 import TemplateLibrarySection, { SECTION_TITLE } from './TemplateLibrarySection'
-import TemplateDetailSheet, { CANCEL_LABEL } from './TemplateDetailSheet'
+import TemplateDetailSheet from './TemplateDetailSheet'
+import { CUSTOMIZE_LABEL, USE_LABEL } from './libraryUse'
 
 vi.mock('./openAdoptSheet', () => ({ openAdoptSheet: vi.fn(() => () => {}) }))
 
@@ -36,14 +37,14 @@ const frames = (n = 3) => act(() => new Promise((resolve) => {
   const step = (k) => (k ? requestAnimationFrame(() => step(k - 1)) : resolve())
   step(n)
 }))
-const card = (id) => document.querySelector(`[data-library-card="${id}"]`)
-const previewOf = (id) => within(card(id)).getByRole('button', { name: /^Preview / })
+const pressOf = (id) => document.querySelector(`[data-library-row="${id}"]`)
+const previewOf = (id) => within(pressOf(id).parentElement).getByRole('button', { name: /^Preview / })
 
 /** The section inside a stand-in for the New note sheet's panel, which holds focus the way the real one does. */
 async function mount() {
   render(<div role="dialog" aria-label="New note" tabIndex={-1} data-testid="picker"><TemplateLibrarySection /></div>)
   await screen.findByRole('heading', { name: SECTION_TITLE })
-  await waitFor(() => expect(card('g-night')).not.toBeNull())
+  await waitFor(() => expect(pressOf('g-night')).not.toBeNull())
 }
 const detail = () => screen.getByRole('dialog', { name: 'Night-before prep' })
 
@@ -65,14 +66,10 @@ describe('1. focus after a TAP-opened detail closes', () => {
     expect(document.activeElement).toBe(previewOf('g-night'))
   })
 
-  it('Escape and the footer Cancel do too', async () => {
+  it('Escape does too', async () => {
     await tapOpen()
     fireEvent.keyDown(document, { key: 'Escape' })
-    expect(document.activeElement).toBe(previewOf('g-night'))
-    screen.getByTestId('picker').focus()
-    fireEvent.click(previewOf('g-night'))
-    await frames()
-    fireEvent.click(within(detail()).getByRole('button', { name: CANCEL_LABEL }))
+    expect(screen.queryByRole('dialog', { name: 'Night-before prep' })).toBeNull()
     expect(document.activeElement).toBe(previewOf('g-night'))
   })
 
@@ -86,45 +83,37 @@ describe('1. focus after a TAP-opened detail closes', () => {
   })
 })
 
-describe('2. a card says its title twice at most: its heading, then its action', () => {
-  // S9 (audit 2026-11-05): a card now has three actions, Use, Preview and Customize first, each a button that names its
-  // own action and the template (so a button list reads "Use Night-before prep", not three bare "Use"). What this rail
-  // guards is unchanged: no GROUP is named by the title, and only the heading and those buttons carry it.
-  it('no named group wraps the card\'s actions; the heading and the action buttons are the title\'s only holders', async () => {
+describe('2. a row says its title twice at most: in its press, then in its Preview', () => {
+  it('no named group wraps the row; its two buttons are the title\'s only holders', async () => {
     await mount()
-    const c = card('g-night')
-    expect(within(c).queryAllByRole('group')).toHaveLength(0)
-    expect(within(c).getByRole('heading', { level: 5, name: 'Night-before prep' })).toBeInTheDocument()
-    expect(within(c).getByRole('button', { name: 'Preview Night-before prep, from the Template library' }))
-      .toBeInTheDocument()
-    // Nothing else in the card is NAMED by the title (aria-labelledby pointing at the heading, or an aria-label).
-    const headingId = within(c).getByRole('heading', { level: 5 }).id
-    const namedByTitle = [...c.querySelectorAll('[aria-labelledby], [aria-label]')]
-      .filter((el) => (el.getAttribute('aria-labelledby') || '').split(' ').includes(headingId)
-        || (el.getAttribute('aria-label') || '').includes('Night-before prep'))
-    expect(namedByTitle.map((el) => el.tagName)).toEqual(['BUTTON', 'BUTTON', 'BUTTON'])
-    expect(namedByTitle.map((el) => el.getAttribute('aria-label'))).toEqual([
-      'Use Night-before prep', 'Preview Night-before prep, from the Template library', 'Customize first: Night-before prep'])
+    const row_ = pressOf('g-night').parentElement
+    expect(within(row_).queryAllByRole('group')).toHaveLength(0)
+    expect(within(row_).queryAllByRole('heading')).toHaveLength(0)
+    expect(within(row_).getAllByRole('button')).toEqual([pressOf('g-night'), previewOf('g-night')])
+    const namedByTitle = [...row_.querySelectorAll('[aria-labelledby], [aria-label]')]
+      .filter((el) => (el.getAttribute('aria-label') || '').includes('Night-before prep'))
+    expect(namedByTitle.map((el) => [el.tagName, el.getAttribute('aria-label')])).toEqual([
+      ['BUTTON', 'Night-before prep, from the Template library'],
+      ['BUTTON', 'Preview Night-before prep, from the Template library']])
   })
 
-  it('CONTROL: the group headings and their named lists are untouched (the page\'s outline relies on them)', async () => {
+  it('CONTROL: the rows stand in one group named by the section\'s heading (the page\'s outline relies on it)', async () => {
     await mount()
-    expect(screen.getAllByRole('heading', { level: 4 }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('list').some((l) => l.getAttribute('aria-labelledby'))).toBe(true)
+    const heading = screen.getByRole('heading', { level: 3, name: SECTION_TITLE })
+    const group = screen.getByRole('group', { name: SECTION_TITLE })
+    expect(group.getAttribute('aria-labelledby')).toBe(heading.id)
+    for (const id of ['g-night', 'g-recap']) expect(group).toContainElement(pressOf(id))
   })
 })
 
-describe('3. the detail sheet\'s dismiss buttons are distinguishable', () => {
-  it('exactly one "Close" (the header x) and one "Cancel" (the footer), and both close', async () => {
+describe('3. the detail sheet has one way out', () => {
+  it('exactly one "Close" (the header x), and every button in the sheet has its own name', async () => {
     const onClose = vi.fn()
     render(<TemplateDetailSheet item={{ id: 'g-night', title: 'Night-before prep' }} onClose={onClose} />)
     const dlg = await screen.findByRole('dialog', { name: 'Night-before prep' })
-    expect(within(dlg).getAllByRole('button', { name: 'Close' })).toHaveLength(1)
-    expect(within(dlg).getAllByRole('button', { name: CANCEL_LABEL })).toHaveLength(1)
     const names = within(dlg).getAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent.trim())
-    expect(new Set(names).size).toBe(names.length)                    // every button in the sheet has its own name
-    fireEvent.click(within(dlg).getByRole('button', { name: CANCEL_LABEL }))
+    expect(names).toEqual(['Close', CUSTOMIZE_LABEL, USE_LABEL])
     fireEvent.click(within(dlg).getByRole('button', { name: 'Close' }))
-    expect(onClose).toHaveBeenCalledTimes(2)
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

@@ -39,16 +39,20 @@ describe('liveFeed push-only attach (a row ahead of the member)', () => {
 
   it('P2 beside a full attach of the same key, each frame reaches the store once', () => {
     const w = world()
+    const t = 1_800_000_000 + 8 * 3600                         // a Friday, 11:00 ET: the row has a copy the frame follows
+    w.registry.dispatch(KEY, { type: 'rest-full', payload: { bars: [{ t: t - 60, o: 10, h: 11, l: 9, c: 10.4, v: 100 }, { t, o: 10, h: 11, l: 9, c: 10.4, v: 4 }] } })
+    const held = w.registry.peek(KEY)
+    expect((held.developing ?? held.bars.at(-1))?.t, 'NON-VACUITY: a copy that reaches the frame').toBe(t)
     const seen = []
     const real = w.registry.dispatch.bind(w.registry)
     w.registry.dispatch = (key, action, ctx) => { if (key === KEY) seen.push(action.type); return real(key, action, ctx) }
     const offFull = w.live.attach(KEY)
     const offAhead = w.live.attach(KEY, { pushOnly: true })
-    w.stream.emit('AAPL', '1', frame(1_800_000_000 - (1_800_000_000 % 60), 10.5, 1))
-    expect(seen.filter((t) => t === 'push-bar').length).toBe(1)
+    w.stream.emit('AAPL', '1', frame(t, 10.5, 1))
+    expect(seen.filter((x) => x === 'push-bar').length).toBe(1)
     offFull()
-    w.stream.emit('AAPL', '1', frame(1_800_000_000 - (1_800_000_000 % 60), 10.6, 2))   // the chart left; the row ahead stays
-    expect(seen.filter((t) => t === 'push-bar').length).toBe(2)
+    w.stream.emit('AAPL', '1', frame(t, 10.6, 2))              // the chart left; the row ahead stays
+    expect(seen.filter((x) => x === 'push-bar').length).toBe(2)
     offAhead()
   })
 

@@ -9,8 +9,8 @@
 //  3. The not-ready, no-trades and nothing-here sentences, by text. Not-ready vs no-trades is the
 //     PAYLOAD's `unavailableReason` (R-T3-T8-R3), never the device clock and never `tradeCount`.
 //  4. A month with no adherence record reads "—"; a year with none says Review Focus 6's sentence.
-//     Final fix I2: each month prints the number of RECORDS its mean rests on (`sampleN`) and its
-//     band's words (sampleSize.js), never a trade count; a too-few month's percent is behind the
+//     Final fix I2: each month prints how many times it was CHECKED (`sampleN`, the records its mean rests on)
+//     and its band's words (sampleSize.js), never a trade count; a too-few month's percent is behind the
 //     reveal, as a too-few setup's expectancy is.
 //  6. Every heading, link and region has an accessible name, and every state carries a landing named
 //     by the page's title (M1).
@@ -27,6 +27,9 @@ import { computeAccessibleName } from 'dom-accessibility-api'
 import WrappedSurface from './WrappedSurface'
 import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/notebookFlags'
 import { WORDING, band } from '../lib/sampleSize'
+import { sentence } from '../components/analytics/partWords'
+
+const TOO_FEW = sentence(WORDING.too_few)      // sampleSize.js's words, as they open a line
 
 // The server's month row (wrapped._discipline): the band is sample_size's own, of the record count.
 const month = (m, adherence, sampleN) =>
@@ -65,7 +68,7 @@ let calls
 let answer
 function installFetch() {
   calls = []
-  global.fetch = vi.fn((url) => {
+  globalThis.fetch = vi.fn((url) => {
     const u = String(url)
     calls.push(u)
     if (u.startsWith('/api/j2/accounts')) return json({ accounts: ACCOUNTS })
@@ -143,26 +146,18 @@ describe('Your <year> in trading (P2 Tier 3, Task 8)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Your 2025 in trading' })).toBeTruthy()
 
     const setups = screen.getByRole('region', { name: 'Best setups' })
-    const row = (name) => within(setups).getByRole('rowheader', { name }).closest('tr')
-    const vcp = row('VCP')
-    expect(within(vcp).getByText('25')).toBeTruthy()                 // trades
-    expect(within(vcp).getByText('+1.20R')).toBeTruthy()
-    expect(within(vcp).getByText('from 25')).toBeTruthy()
-    expect(vcp.textContent).not.toMatch(/thin sample|too few|Too few/)   // normal: shown plainly
-    const thin = row('Breakout')
-    expect(within(thin).getByText('18')).toBeTruthy()                // trades = tradeCount, own column
-    expect(within(thin).getByText('from 12')).toBeTruthy()              // n = sampleN, never tradeCount
-    expect(thin.textContent).not.toContain('from 18')
-    expect(within(thin).getByText(WORDING.thin)).toBeTruthy()
-    expect(within(thin).getByText('+0.85R')).toBeTruthy()
-    expect(thin.textContent).not.toContain('Too few trades to rank')
+    const row = (name) => within(setups).getByRole('rowheader', { name: new RegExp(`^${name}`) }).closest('tr')
+    const cells = (tr) => [...tr.children].map((c) => c.textContent)
+    // trades = tradeCount, in its own column; an average on all of them needs no word beside it
+    expect(cells(row('VCP'))).toEqual(['VCP', '25', '+1.20R'])
+    // n = sampleN, never tradeCount, and the band's words
+    expect(cells(row('Breakout'))).toEqual([`Breakout12 with an R, ${WORDING.thin}`, '18', '+0.85R'])
     const few = row('EP')
-    expect(within(few).getByText('from 2')).toBeTruthy()
-    expect(few.textContent).not.toContain('from 30')
-    expect(within(few).getByText('Too few trades to rank')).toBeTruthy()   // R-T3-9, verbatim
-    const summary = within(few).getByText(WORDING.too_few)
+    expect(cells(few).slice(0, 2)).toEqual(['EP2 with an R', '30'])
+    const summary = within(few).getByText('Too few trades to rank')   // R-T3-9, verbatim
     expect(summary.tagName).toBe('SUMMARY')                          // the number is behind the reveal
     expect(summary.closest('details').open).toBe(false)
+    expect(within(summary.closest('details')).getByText('+4.00R')).toBeTruthy()
 
     const tickers = screen.getByRole('region', { name: 'Most-written tickers' })
     expect(within(tickers).getByText('These counts cover all your notes, not just this account.')).toBeTruthy()
@@ -177,52 +172,47 @@ describe('Your <year> in trading (P2 Tier 3, Task 8)', () => {
     expect(items.map((li) => li.getAttribute('data-month'))).toEqual(PAYLOAD.discipline.map((d) => d.month))
     const march = items[2]
     expect(within(march).getByText('March')).toBeTruthy()
-    expect(within(march).getByText('2 records')).toBeTruthy()          // the n is the records
-    const marchWord = within(march).getByText(WORDING.too_few)
+    expect(march.querySelector('small').textContent).toBe('2 checked')  // the n is the records
+    const marchWord = within(march).getByText(TOO_FEW)
     expect(marchWord.tagName).toBe('SUMMARY')                          // too few: the percent is behind it
     expect(marchWord.closest('details').open).toBe(false)
     expect(within(marchWord.closest('details')).getByText('75%')).toBeTruthy()
     const may = items[4]
-    expect(within(may).getByText('12 records')).toBeTruthy()
     expect(within(may).getByText('100%')).toBeTruthy()
-    expect(within(may).getByText(WORDING.thin)).toBeTruthy()          // thin: shown, and worded
+    expect(may.querySelector('small').textContent).toBe(`12 checked, ${WORDING.thin}`)   // thin: shown, and worded
     expect(may.querySelector('details')).toBeNull()
     const dec = items[11]
-    expect(within(dec).getByText('25 records')).toBeTruthy()
-    expect(within(dec).getByText('90%')).toBeTruthy()
-    expect(dec.textContent).not.toMatch(/thin sample|too few/)         // normal: shown plainly
+    expect(dec.textContent).toBe('December90%25 checked')              // normal: shown plainly
     expect(disc.textContent).not.toMatch(/trade/)                      // no trade count anywhere in it
-    expect(within(disc).queryByText('No adherence recorded this year.')).toBeNull()   // some months have one
+    expect(within(disc).queryByText(/^No trade was checked/)).toBeNull()   // some months have one
 
     const lessons = screen.getByRole('region', { name: 'Lessons you wrote into your rules' })
     expect(within(lessons).getByText('Wait 30 minutes after the open')).toBeTruthy()
-    expect(within(lessons).getByText('Version 3 · 2025-06-01')).toBeTruthy()
+    expect(within(lessons).getByText('Changed Jun 1, 2025')).toBeTruthy()
     expect(within(lessons).getByText('still early')).toBeTruthy()
     expect(within(lessons).getByText('No adds to losers')).toBeTruthy()
+    expect(within(lessons).getByText('Written Sep 1, 2025')).toBeTruthy()       // its first version
     // M4: the ET day the server bucketed on, never the UTC date of the stamp.
-    expect(within(lessons).getByText('Version 2 · 2025-12-31')).toBeTruthy()
-    expect(lessons.textContent).not.toContain('2026-01-01')
+    expect(within(lessons).getByText('Changed Dec 31, 2025')).toBeTruthy()
+    expect(lessons.textContent).not.toMatch(/2026|\d{4}-\d\d-\d\d/)
   })
 
-  it('a month with no adherence record reads "—", with no records', async () => {
+  it('a month with no adherence record reads "—", and nothing more', async () => {
     renderPage()
     const disc = await screen.findByRole('region', { name: 'Discipline trend' })
     const april = within(disc).getAllByRole('listitem')[3]
     expect(april.getAttribute('data-month')).toBe('2025-04')
-    expect(within(april).getByText('—')).toBeTruthy()
-    expect(within(april).getByText('0 records')).toBeTruthy()
-    expect(april.textContent).not.toContain('0%')                    // None is never 0
-    expect(april.textContent).not.toContain(WORDING.too_few)         // nothing to judge: no reveal
+    expect(april.textContent).toBe('April—')                         // None is never 0; nothing to judge: no reveal
   })
 
-  it('I2: twenty trades with one record read "1 record", too few to judge; the trade count is never printed', async () => {
+  it('I2: twenty trades with one record read "1 checked", too few to judge; the trade count is never printed', async () => {
     const one = { ...month(3, 1, 1), tradeCount: 20 }                 // even if a server sent one
     answer = () => json({ ...PAYLOAD, discipline: PAYLOAD.discipline.map((d, i) => (i === 2 ? one : d)) })
     renderPage()
     const disc = await screen.findByRole('region', { name: 'Discipline trend' })
     const march = within(disc).getAllByRole('listitem')[2]
-    expect(within(march).getByText('1 record')).toBeTruthy()
-    expect(within(march).getByText(WORDING.too_few).tagName).toBe('SUMMARY')
+    expect(within(march).getByText('1 checked')).toBeTruthy()
+    expect(within(march).getByText(TOO_FEW).tagName).toBe('SUMMARY')
     expect(march.textContent).not.toContain('20')
     // The bar is the value too: behind the reveal it is drawn empty, not at 100%.
     expect(march.querySelector('[aria-hidden="true"] > span').style.width).toBe('0%')
@@ -232,7 +222,7 @@ describe('Your <year> in trading (P2 Tier 3, Task 8)', () => {
     answer = () => json({ ...PAYLOAD, discipline: PAYLOAD.discipline.map((d) => ({ ...d, adherence: null })) })
     renderPage()
     const disc = await screen.findByRole('region', { name: 'Discipline trend' })
-    expect(within(disc).getByText('No adherence recorded this year.')).toBeTruthy()
+    expect(within(disc).getByText('No trade was checked against your rules in 2025.')).toBeTruthy()
     expect(within(disc).queryAllByRole('listitem')).toHaveLength(0)
   })
 
@@ -273,14 +263,21 @@ describe('Your <year> in trading (P2 Tier 3, Task 8)', () => {
     expect(screen.queryByText(/opens on December 1/)).toBeNull()
   })
 
-  it('a section with nothing says so, and the others still render', async () => {
+  it('a section with nothing says what the year did not have, and the others still render', async () => {
     answer = () => json({ ...PAYLOAD, tickers: [], lessons: [] })
     renderPage()
     const tickers = await screen.findByRole('region', { name: 'Most-written tickers' })
-    expect(within(tickers).getByText('Nothing here yet.')).toBeTruthy()
+    expect(within(tickers).getByText('No note about a ticker in 2025.')).toBeTruthy()
     expect(within(screen.getByRole('region', { name: 'Lessons you wrote into your rules' }))
-      .getByText('Nothing here yet.')).toBeTruthy()
-    expect(within(screen.getByRole('region', { name: 'Best setups' })).queryByText('Nothing here yet.')).toBeNull()
+      .getByText('No rule written or changed in 2025.')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Best setups' })).queryByText(/^No /)).toBeNull()
+  })
+
+  it('no setups and no months: each says it in its own words', async () => {
+    answer = () => json({ ...PAYLOAD, bestSetups: [], discipline: [] })
+    renderPage()
+    expect(within(await screen.findByRole('region', { name: 'Best setups' })).getByText('No trade with a setup in 2025.')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Discipline trend' })).getByText('No trade was checked against your rules in 2025.')).toBeTruthy()
   })
 
   it('a year that is not a year: the plain sentence, a way back, no request and no retry', async () => {
@@ -290,7 +287,8 @@ describe('Your <year> in trading (P2 Tier 3, Task 8)', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     await settle()
     expect(wrappedCalls()).toEqual([])
-    expect(landing().textContent).toBe('Your abc in trading')
+    expect(landing().textContent).toBe('Your year in trading')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Your year in trading')
   })
 
   it('a year the server refuses (400 or 422): the same sentence and no retry', async () => {

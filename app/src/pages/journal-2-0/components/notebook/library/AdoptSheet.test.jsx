@@ -883,16 +883,18 @@ describe('keyboard_only_390_and_44px', () => {
     expect(body.choices).toEqual({ routine_a: { create: true } })
   })
 
-  it('every control in the sheet and its picker wears a class the stylesheet floors at 44 px', async () => {
+  it('every control in the sheet and its picker wears a class the stylesheet floors at 44 px on touch', async () => {
     installServer({
       preview: previewAnswer([...RICH_SLOTS, { ...HOLD, any: true, suggested: null }], { questions: QUESTIONS, tools: TOOLS })
     })
     mount()
     await ready()
     const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/library/library.module.css'), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]+\{(?:[^{}]|\{[^{}]*\})*\}/g, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+    // Quiet sizes with a mouse; on touch (the whole range the page calls touch) every control is floored.
+    const touch = [...css.matchAll(/@media \(max-width: 1024px\) \{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((m) => m[1]).join('\n')
     const floored = new Set()
-    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const m of touch.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       if (!/min-height:\s*var\(--tap-min\)/.test(m[2])) continue
       for (const part of m[1].split(',')) { const cls = part.match(/\.[A-Za-z][\w-]*/g); if (cls) floored.add(cls[cls.length - 1].slice(1)) }
     }

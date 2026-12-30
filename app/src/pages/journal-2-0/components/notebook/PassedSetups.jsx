@@ -2,12 +2,15 @@ import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import useSWR from 'swr'
 import UIcon from '../../../../components/ui/UIcon'
-import LoadFailed from '../LoadFailed'
+import LoadFailed, { SaveFailed } from '../LoadFailed'
 import {
   PASSED_URL, passedSetupsEnabled, fetchPassedSetups, addPassedSetup, removePassedSetup,
   SOURCE_TEXT, HORIZON_TEXT, outcomeText, fmtDay,
 } from '../../lib/researchCapture'
 import { SUGGESTED_NAMES } from '../../lib/myNames'
+import { libraryError } from './styles/styleErrors'
+import p from './library/parts.module.css'
+import s from './page.module.css'
 import styles from './PassedSetups.module.css'
 
 /** Today's date in New York, 'YYYY-MM-DD' -- the day the server dates a pass by. */
@@ -23,15 +26,15 @@ function Outcome({ o }) {
   const has = typeof o.pct === 'number'
   const tone = !has ? styles.gap : o.pct > 0 ? styles.up : o.pct < 0 ? styles.down : ''
   return (
-    <div className={styles.cell} data-outcome={o.key} data-missing={o.missing || undefined}>
+    <span className={styles.cell} data-outcome={o.key} data-missing={o.missing || undefined}>
       <span className={styles.cellLabel}>{HORIZON_TEXT[o.key] || o.key}</span>
       <span className={`${styles.cellValue} ${tone}`}>{outcomeText(o)}</span>
-    </div>
+    </span>
   )
 }
 
 /**
- * Wave 13 lane 13G-1 -- "Passed setups" on Research Home.
+ * Wave 13 lane 13G-1 -- "Passed setups" (Research Home's box, on the Daily brief).
  *
  * Names the member saved (a scanner or Screener capture in a note, a name added to their own
  * watchlist, or one added here) and did NOT trade, with what happened next: +1, +5, +10 and +20
@@ -102,7 +105,7 @@ export default function PassedSetups() {
       await mutate()
       setNotice(`Added ${sym} to passed setups.`)
     } catch (err) {
-      setMessage(err?.message || `Couldn't add ${sym}. Nothing was saved — try again.`)
+      setMessage(libraryError(err, `Couldn't add ${sym}. Nothing was saved. Try again.`))
     } finally {
       setBusy(false)
     }
@@ -117,7 +120,7 @@ export default function PassedSetups() {
       await mutate()
       setNotice(`Removed ${item.symbol} from passed setups.`)
     } catch (err) {
-      setMessage(err?.message || `Couldn't remove ${item.symbol}. Try again.`)
+      setMessage(libraryError(err, `Couldn't remove ${item.symbol}. Try again.`))
     }
   }
 
@@ -127,93 +130,76 @@ export default function PassedSetups() {
   const traded = data?.tradedCount || 0
 
   return (
-    <section className={styles.section} aria-labelledby="passed-setups-title" data-passed-setups="">
-      <div className={styles.header}>
-        <h3 id="passed-setups-title" className={styles.title}>Passed setups</h3>
-        <span className={styles.scope}>
-          Names you saved from a scan or a watchlist and did not trade — what happened next
-        </span>
-      </div>
-
-      <form className={styles.addRow} onSubmit={add} aria-label="Add a passed setup" data-tour="passed-add">
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>Ticker</span>
-          <input ref={tickerRef} className={styles.input} value={symbol} onChange={(e) => setSymbol(e.target.value)}
-            placeholder="NVDA" autoComplete="off" aria-label="Ticker you passed on" />
-        </label>
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>Passed on</span>
-          <input className={styles.input} type="date" value={savedOn} max={etToday()}
-            onChange={(e) => setSavedOn(e.target.value)} aria-label="Day you passed on it" />
-        </label>
-        <button type="submit" className={`${styles.action} ${styles.primary}`} disabled={busy || !symbol.trim()}>
-          <UIcon name="plus" size={13} gold={false} /> {busy ? 'Adding…' : 'Add'}
-        </button>
-      </form>
+    <section aria-label="Passed setups" data-passed-setups="">
+      <p className={s.sectionNote}>Names you saved from a scan or a watchlist and did not trade, and what they did next.</p>
 
       {error && <LoadFailed compact what="your passed setups" error={error} onRetry={() => mutate()} />}
-      {!error && isLoading && <p className={styles.quiet} role="status">Scoring your passed setups…</p>}
-      {!error && data && items.length === 0 && (
-        <p className={styles.quiet}>
-          Nothing here yet. Names you save from a scanner or add to a watchlist show up here, scored on
-          what they did next — or add one above.
-        </p>
-      )}
-      {!error && data && items.length === 0 && (
-        <div className={styles.suggestions} role="group" aria-label="Suggestions">
-          {SUGGESTED_NAMES.map((s) => (
-            <button key={s} type="button" className={styles.action} aria-label={`Add ${s} to passed setups`}
-              disabled={busy} onClick={() => addOne(s)}>{`+ ${s}`}</button>
-          ))}
-        </div>
-      )}
+      {!error && isLoading && <p className={p.note} role="status">Scoring your passed setups…</p>}
+      {!error && data && items.length === 0 && <p className={s.empty}>Nothing here yet. Save a name from a scanner, or add one below.</p>}
 
       {items.length > 0 && (
-        <ul ref={listRef} className={styles.list} aria-label="Passed setups" data-tour="passed-list">
+        <ul ref={listRef} className={s.rows} aria-label="Passed setups" data-tour="passed-list">
           {items.map((item) => (
-            <li key={item.id} className={styles.row} data-passed-symbol={item.symbol} data-status={item.status}>
-              <div className={styles.main}>
-                <Link className={styles.symbol}
-                  to={`/journal/notebook/research/${encodeURIComponent(item.symbol)}`}
-                  aria-label={`${item.symbol} research`}>
-                  ${item.symbol}
-                </Link>
-                <span className={styles.chip}>{SOURCE_TEXT[item.source] || item.source}</span>
-                <span className={styles.when}>
+            <li key={item.id} className={`${s.row} ${styles.row}`} data-passed-symbol={item.symbol} data-status={item.status}>
+              <Link className={s.symbol} to={`/journal/notebook/research/${encodeURIComponent(item.symbol)}`}
+                aria-label={`${item.symbol} research`}>
+                {item.symbol}
+              </Link>
+              <span className={`${s.rowMain} ${styles.saved}`}>
+                <span>{SOURCE_TEXT[item.source] || item.source}</span>
+                <span className={s.sectionNote} title={item.baseDate ? `Measured from the ${fmtDay(item.baseDate)} close` : undefined}>
                   Saved {fmtDay(item.savedDay)}
-                  {item.baseDate ? ` · from the ${fmtDay(item.baseDate)} close` : ''}
                 </span>
-                <button type="button" className={styles.remove} onClick={() => remove(item)}
-                  aria-label={`Remove ${item.symbol} from passed setups`} data-passed-remove="">
-                  <UIcon name="x" size={12} gold={false} />
-                </button>
-              </div>
+              </span>
               {item.noBarsLabel ? (
-                <p className={styles.quiet} data-no-bars="">{item.noBarsLabel}.</p>
+                <span className={`${s.sectionNote} ${styles.cells}`} data-no-bars="">{item.noBarsLabel}.</span>
               ) : (
-                <div className={styles.cells} data-tour="passed-outcomes">
+                <span className={styles.cells} data-tour="passed-outcomes">
                   {item.outcomes.map((o) => <Outcome key={o.key} o={o} />)}
-                </div>
+                </span>
               )}
+              <button type="button" className={`${p.btn} ${p.icon} ${styles.remove}`} onClick={() => remove(item)}
+                aria-label={`Remove ${item.symbol} from passed setups`} data-passed-remove="">
+                <UIcon name="x" size={16} gold={false} />
+              </button>
             </li>
           ))}
         </ul>
       )}
       {capped && (
-        <button type="button" className={styles.showAll} aria-expanded={showAll}
+        <button type="button" className={`${p.btn} ${p.ghost}`} aria-expanded={showAll}
           onClick={() => setShowAll((v) => !v)} data-passed-show-all="">
-          {showAll ? 'Show fewer passed setups' : `Show all ${allItems.length} passed setups`}
+          {showAll ? 'Show fewer' : `Show all ${allItems.length}`}
         </button>
       )}
-
       {traded > 0 && (
-        <p className={styles.note} role="note">
+        <p className={p.note} role="note">
           {traded} name{traded === 1 ? '' : 's'} you traded within {data?.tradedWithin ?? 10} sessions of
           saving {traded === 1 ? 'is' : 'are'} not listed.
         </p>
       )}
-      {message && <p className={styles.error} role="alert">{message}</p>}
-      <p className={`${styles.quiet} ${styles.notice}`} role="status" data-passed-status="">{notice}</p>
+
+      <form className={styles.add} onSubmit={add} aria-label="Add a passed setup" data-tour="passed-add">
+        <input ref={tickerRef} className={`${p.input} ${styles.ticker}`} value={symbol} onChange={(e) => setSymbol(e.target.value)}
+          placeholder="Ticker" autoComplete="off" spellCheck={false} aria-label="Ticker you passed on" />
+        <label className={styles.day}>
+          <span>passed on</span>
+          <input className={`${p.input} ${styles.date}`} type="date" value={savedOn} max={etToday()}
+            onChange={(e) => setSavedOn(e.target.value)} aria-label="Day you passed on it" />
+        </label>
+        <button type="submit" className={p.btn} disabled={busy || !symbol.trim()}>{busy ? 'Adding…' : 'Add'}</button>
+        {!error && data && items.length === 0 && (
+          <span className={styles.day} role="group" aria-label="Suggestions">
+            <span>or start with</span>
+            {SUGGESTED_NAMES.map((n) => (
+              <button key={n} type="button" className={`${p.btn} ${p.ghost}`} aria-label={`Add ${n} to passed setups`}
+                disabled={busy} onClick={() => addOne(n)}>{n}</button>
+            ))}
+          </span>
+        )}
+      </form>
+      {message && <SaveFailed message={message} onDismiss={() => setMessage('')} />}
+      <p className={`${p.note} ${styles.notice}`} role="status" data-passed-status="">{notice}</p>
     </section>
   )
 }

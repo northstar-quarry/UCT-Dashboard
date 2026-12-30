@@ -7,7 +7,7 @@ import UIcon from '../ui/UIcon'
 import usePreferences from '../../hooks/usePreferences'
 import { PRIVACY_PREF, privacyOn } from '../../lib/privacyMode'
 
-export default function PrivacyToggle({ className = '' }) {
+export default function PrivacyToggle({ className = '', size = 18 }) {
   const { prefs, setPref } = usePreferences(true, { keys: [PRIVACY_PREF] })
   const on = privacyOn(prefs?.[PRIVACY_PREF])
   return (
@@ -21,7 +21,7 @@ export default function PrivacyToggle({ className = '' }) {
       onClick={() => setPref('privacy_mode', on ? 'off' : 'on')}
       style={{ background: 'none', border: 0, padding: 0, margin: '-13px -8px', cursor: 'pointer', color: 'var(--text-muted)', minWidth: 'var(--tap-min, 44px)', minHeight: 'var(--tap-min, 44px)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
     >
-      <UIcon name={on ? 'eyeOff' : 'eye'} size={18} gold={false} />
+      <UIcon name={on ? 'eyeOff' : 'eye'} size={size} gold={false} />
     </button>
   )
 }

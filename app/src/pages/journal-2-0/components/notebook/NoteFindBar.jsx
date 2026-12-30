@@ -3,16 +3,19 @@
  * (`editor` prop) — never a global/page-wide find. See noteFindExtension.js
  * for the decoration layer this drives; this component is pure UI plumbing.
  *
+ * It hangs off the note's sticky bar (NoteFindBar.module.css): find on the first row, and what is asked for less often in
+ * "Find options": match case, whole words only, replace. A small gold dot on that button says one of the first two is on.
+ *
  * Wave 5 adds REPLACE and MATCH CASE:
- *  - the ▾ toggle (or opening with Ctrl+H / Cmd+Option+F, `initialReplace`)
+ *  - "Replace" in the options (or opening with Ctrl+H / Cmd+Option+F, `initialReplace`)
  *    shows a second row: "Replace with", Replace, Replace all;
  *  - Enter in the replace field replaces the active match and moves on;
  *    Ctrl/Cmd+Enter replaces all — ONE undo step;
- *  - "Aa" toggles case-sensitive matching (aria-pressed);
- *  - "ab" toggles WHOLE-WORD matching (aria-pressed): a trader's likeliest
+ *  - "Match case" is case-sensitive matching;
+ *  - "Whole words only": a trader's likeliest
  *    Replace all is a ticker rename, and `MU` -> `MRVL` must not rewrite
  *    "much" and "community" (noteFind.js reads the boundary in any script);
- *  - how many were replaced is said in the live count region, in words, with
+ *  - how many were replaced is said in a live line under the rows, in words, with
  *    an Undo beside it -- on a phone or a keyboardless tablet the note has no
  *    other undo control, and Replace all is the one edit that can rewrite a
  *    whole note at once. Once the note has changed since the replace, that
@@ -28,6 +31,8 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
+import MenuButton from '../../board/MenuButton'
+import { useIsTouch } from '../../../../hooks/useBreakpoint'
 import { chordText, modKeyLabel, replaceChordKeys } from '../../lib/platform'
 import styles from './NoteFindBar.module.css'
 
@@ -36,7 +41,7 @@ const composing = (e) => Boolean(e.nativeEvent?.isComposing || e.isComposing || 
 
 /** Why the Replace-all Undo is gone, and what to use instead (the platform's chord). */
 const undoWithdrawnText = () =>
-  `The note changed since — use ${chordText([modKeyLabel(), 'Z'])} to undo in the editor`
+  `The note changed since. Press ${chordText([modKeyLabel(), 'Z'])} in the note to undo.`
 
 export default function NoteFindBar({ editor, onClose, initialReplace = false, initialTerm = '' }) {
   // `initialTerm`: what the member typed into the stand-in drawn while this chunk was on its way (EditorToolSlots.jsx).
@@ -53,7 +58,9 @@ export default function NoteFindBar({ editor, onClose, initialReplace = false, i
   // typing after the replace.
   const [undoable, setUndoable] = useState(null)
   const inputRef = useRef(null)
+  const replaceRef = useRef(null)
   const canReplace = Boolean(editor?.isEditable)
+  const isTouch = useIsTouch() // read only for the words of a menu row: a tablet has no Ctrl+H
 
   // Layout effect, caret at the end: when the bar takes over from the stand-in, focus never leaves the field and the
   // next letter lands after the ones already typed.
@@ -137,7 +144,7 @@ export default function NoteFindBar({ editor, onClose, initialReplace = false, i
     syncFromStorage()
     // A refused replace re-found the matches (the note changed underneath);
     // the bar now shows which one Replace will write over next.
-    setNotice(replaced ? '' : 'The note changed — showing the next match')
+    setNotice(replaced ? '' : 'The note changed. Showing the next match.')
     setUndoable(null)
     scrollToActive()
   }
@@ -200,72 +207,43 @@ export default function NoteFindBar({ editor, onClose, initialReplace = false, i
   // The note moved on since Replace all: the Undo is withdrawn at this render,
   // and the reason takes its place in the live region.
   const undoWithdrawn = Boolean(undoable && editor && !editor.isDestroyed && editor.state.doc !== undoable)
-  const countText = (undoWithdrawn ? undoWithdrawnText() : notice)
-    || (term ? `${matchCount > 0 ? activeIndex + 1 : 0}/${matchCount}` : '')
+  const said = undoWithdrawn ? undoWithdrawnText() : notice
+  const countText = !term ? '' : matchCount > 0 ? `${activeIndex + 1} of ${matchCount}` : 'No match'
   const showUndo = Boolean(undoable && editor && !editor.isDestroyed && !undoWithdrawn)
-  const replaceChord = chordText(replaceChordKeys())
+  const narrowed = [caseSensitive && 'match case', wholeWord && 'whole words only'].filter(Boolean).join(', ')
+  // Every choice hands the caret back to the field it is about.
+  const back = (fn) => () => { fn(); inputRef.current?.focus() }
+  const toggleReplace = () => {
+    const next = !showReplace
+    setShowReplace(next)
+    if (next) requestAnimationFrame(() => replaceRef.current?.focus())
+    else inputRef.current?.focus()
+  }
+  const options = [
+    { label: 'Match case', tick: caseSensitive, run: back(toggleCase) },
+    { label: 'Whole words only', tick: wholeWord, run: back(toggleWholeWord) },
+    ...(canReplace ? [{ label: isTouch ? 'Replace' : `Replace (${chordText(replaceChordKeys())})`, name: 'Replace', tick: showReplace, line: true, run: toggleReplace }] : []),
+  ]
 
   return (
     <div className={styles.bar} role="search" aria-label="Find in note">
       <div className={styles.row}>
-        {canReplace ? (
-          <button
-            type="button"
-            className={styles.navBtn}
-            onClick={() => setShowReplace((s) => !s)}
-            aria-expanded={showReplace}
-            aria-label={showReplace ? 'Hide replace' : 'Show replace'}
-            title={showReplace ? 'Hide replace' : `Replace (${replaceChord})`}
-          >
-            <UIcon name={showReplace ? 'chevronDown' : 'chevronRight'} size={13} gold={false} />
-          </button>
-        ) : (
-          <UIcon name="search" size={14} gold={false} />
-        )}
-        <input
-          ref={inputRef}
-          className={styles.input}
-          type="text"
-          role="searchbox"
-          value={term}
-          onChange={onChange}
-          onKeyDown={onKeyDown}
-          placeholder="Find in note"
-          aria-label="Find in note"
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <button
-          type="button"
-          className={`${styles.navBtn} ${styles.caseBtn} ${caseSensitive ? styles.caseBtnOn : ''}`}
-          onClick={toggleCase}
-          aria-pressed={caseSensitive}
-          aria-label="Match case"
-          title="Match case"
-        >
-          Aa
-        </button>
-        <button
-          type="button"
-          className={`${styles.navBtn} ${styles.caseBtn} ${styles.wordBtn} ${wholeWord ? styles.caseBtnOn : ''}`}
-          onClick={toggleWholeWord}
-          aria-pressed={wholeWord}
-          aria-label="Whole word"
-          title="Whole word"
-        >
-          ab
-        </button>
-        <span className={styles.count} aria-live="polite">{countText}</span>
-        {showUndo && (
-          <button
-            type="button"
-            className={styles.textBtn}
-            onClick={undoReplaceAll}
-            title="Undo replace all"
-          >
-            Undo
-          </button>
-        )}
+        <span className={styles.field}>
+          <input
+            ref={inputRef}
+            className={styles.input}
+            type="text"
+            role="searchbox"
+            value={term}
+            onChange={onChange}
+            onKeyDown={onKeyDown}
+            placeholder="Find in note"
+            aria-label="Find in note"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <span className={styles.count} aria-live="polite">{countText}</span>
+        </span>
         <button
           type="button"
           className={styles.navBtn}
@@ -274,7 +252,7 @@ export default function NoteFindBar({ editor, onClose, initialReplace = false, i
           aria-label="Previous match"
           title="Previous match (Shift+Enter)"
         >
-          <UIcon name="chevronUp" size={13} gold={false} />
+          <UIcon name="chevronUp" size={16} gold={false} />
         </button>
         <button
           type="button"
@@ -284,8 +262,12 @@ export default function NoteFindBar({ editor, onClose, initialReplace = false, i
           aria-label="Next match"
           title="Next match (Enter)"
         >
-          <UIcon name="chevronDown" size={13} gold={false} />
+          <UIcon name="chevronDown" size={16} gold={false} />
         </button>
+        <MenuButton label="Find options" title={narrowed ? `Find options: ${narrowed}` : 'Find options'} items={options}
+          className={styles.navBtn} testId="find-options">
+          {narrowed && <i className={styles.dot} />}
+        </MenuButton>
         <button
           type="button"
           className={styles.closeBtn}
@@ -293,23 +275,25 @@ export default function NoteFindBar({ editor, onClose, initialReplace = false, i
           aria-label="Close find"
           title="Close (Esc)"
         >
-          <UIcon name="x" size={13} gold={false} />
+          <UIcon name="x" size={16} gold={false} />
         </button>
       </div>
       {canReplace && showReplace && (
         <div className={styles.row}>
-          <span className={styles.rowIndent} aria-hidden="true" />
-          <input
-            className={styles.input}
-            type="text"
-            value={replacement}
-            onChange={(e) => { setReplacement(e.target.value); clearNotice() }}
-            onKeyDown={onReplaceKeyDown}
-            placeholder="Replace with"
-            aria-label="Replace with"
-            autoComplete="off"
-            spellCheck={false}
-          />
+          <span className={styles.field}>
+            <input
+              ref={replaceRef}
+              className={styles.input}
+              type="text"
+              value={replacement}
+              onChange={(e) => { setReplacement(e.target.value); clearNotice() }}
+              onKeyDown={onReplaceKeyDown}
+              placeholder="Replace with"
+              aria-label="Replace with"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </span>
           <button
             type="button"
             className={styles.textBtn}
@@ -324,12 +308,25 @@ export default function NoteFindBar({ editor, onClose, initialReplace = false, i
             className={styles.textBtn}
             onClick={replaceAll}
             disabled={matchCount === 0}
-            title={`Replace every match — one undo (${modKeyLabel()}+Enter)`}
+            title={`Replace every match, in one step you can undo (${modKeyLabel()}+Enter)`}
           >
             Replace all
           </button>
         </div>
       )}
+      <div className={styles.said}>
+        <span aria-live="polite">{said}</span>
+        {showUndo && (
+          <button
+            type="button"
+            className={styles.textBtn}
+            onClick={undoReplaceAll}
+            title="Undo replace all"
+          >
+            Undo
+          </button>
+        )}
+      </div>
     </div>
   )
 }

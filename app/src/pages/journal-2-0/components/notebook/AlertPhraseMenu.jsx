@@ -152,7 +152,7 @@ export default function AlertPhraseMenu({ editor, noteTicker }) {
       <span className="sr-only" role="status" aria-live="polite">{spoken}</span>
       {chipShowing && (
         <div ref={barRef} className={styles.bar} role="toolbar" aria-label={ALERT_MENU_LABEL}>
-          <UIcon name="bell" size={14} />
+          <UIcon name="bell" size={16} gold={false} />
           <span className={styles.words}>{words}</span>
           <button type="button" className={styles.btn} onMouseDown={hold} onClick={open}>Set alert…</button>
           <button
@@ -162,7 +162,7 @@ export default function AlertPhraseMenu({ editor, noteTicker }) {
             onClick={() => dismissAlertOffer(editor)}
             aria-label="Dismiss alert suggestion"
           >
-            <UIcon name="x" size={14} />
+            <UIcon name="x" size={16} gold={false} />
           </button>
         </div>
       )}

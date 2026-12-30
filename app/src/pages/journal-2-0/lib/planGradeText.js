@@ -21,7 +21,7 @@ export const px = (v) => (typeof v === 'number' && Number.isFinite(v)
   ? (Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(4)) : '—')
 const pct = (v) => (typeof v === 'number' ? `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%` : '')
 const rr = (v) => (typeof v === 'number' ? `${v > 0 ? '+' : ''}${v.toFixed(2)}R` : '')
-const shares = (v) => (typeof v === 'number' ? (Number.isInteger(v) ? String(v) : v.toFixed(2)) : '—')
+const shares = (v) => (typeof v === 'number' ? v.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }) : '—')
 
 /** The verdict word and its tone for one check. */
 export function checkVerdict(key, c) {

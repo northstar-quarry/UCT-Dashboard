@@ -20,8 +20,10 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two import accounts as accounts_service
 from api.services.journal_two.calendar import et_today
-from api.services.journal_two import coach_data_assembler
+from api.services.journal_two import coach_data_assembler, coach_words
 from api.services.journal_two import compass_daily_caps
+from api.services.journal_two.account_results import day_net
+from api.services.journal_two.coach_scope import is_unified
 
 
 class VerdictLimitReached(RuntimeError):
@@ -135,8 +137,9 @@ def _hard_checks(*, user_id: str, account_id: str, params: dict, conn) -> dict |
     if account_size <= 0:
         return {
             "label": "ERROR",
-            "paragraph": "Your account size is not configured. Set it in Settings before I can evaluate trades.",
-            "factors": ["account_size unset"],
+            "paragraph": ("All accounts are chosen, and each has its own size and limits. Choose one account, then ask me about this trade again."
+                          if is_unified(account_id) else "Your account has no size yet. Set it in Account settings, then I can check a trade."),
+            "factors": ["no account size"],
             "source": "hard_check",
             "hard_check_failed": "account_size_unset",
             "risk_pct": None,
@@ -154,7 +157,7 @@ def _hard_checks(*, user_id: str, account_id: str, params: dict, conn) -> dict |
             muted = []
         for m in muted:
             if m.get("setup_name") == setup_name:
-                until = m.get("until_date") or ""
+                until = coach_words.day(m.get("until_date"))
                 return {
                     "label": "SKIP",
                     "paragraph": f"You muted {setup_name} until {until}. If you've changed your mind, unmute it first.",
@@ -182,7 +185,7 @@ def _hard_checks(*, user_id: str, account_id: str, params: dict, conn) -> dict |
     if any((d.get("date") == today_iso) for d in paper_days):
         return {
             "label": "SKIP",
-            "paragraph": f"Today ({today_iso}) is marked paper-only. Take this trade in your paper account.",
+            "paragraph": "Today is marked paper-only. Take this trade in your paper account.",
             "factors": ["today is paper-only"],
             "source": "hard_check",
             "hard_check_failed": "paper_only_day",
@@ -193,8 +196,8 @@ def _hard_checks(*, user_id: str, account_id: str, params: dict, conn) -> dict |
     if cap_pct is not None and risk_pct is not None and risk_pct > float(cap_pct):
         return {
             "label": "SKIP",
-            "paragraph": f"This trade risks {risk_pct:.2f}% of your account. Your cap is {cap_pct}%. Reduce shares or widen account size.",
-            "factors": [f"risk {risk_pct:.2f}% > cap {cap_pct}%"],
+            "paragraph": f"This trade risks {risk_pct:.2f}% of your account. Your max risk per trade is {coach_words.number(cap_pct)}%. Take fewer shares or a closer stop.",
+            "factors": [f"it risks {risk_pct:.2f}%, the max is {coach_words.number(cap_pct)}%"],
             "source": "hard_check",
             "hard_check_failed": "risk_cap_breach",
             "risk_pct": risk_pct,
@@ -203,21 +206,13 @@ def _hard_checks(*, user_id: str, account_id: str, params: dict, conn) -> dict |
     daily_limit_pct = settings.get("dailyLossLimitPct")
     if daily_limit_pct is not None and account_size > 0:
         threshold_dollar = -float(daily_limit_pct) * account_size / 100.0
-        rows = conn.execute(
-            # Today is the ET trading day (filters._DAY) and the loss is NET of fees, so this is
-            # the figure the calendar shows for today. A trade left out of the statistics still
-            # counts here: the money was lost (the W10-R33 rule for loss limits).
-            """SELECT pnl_dollar, fees FROM j2_trades
-               WHERE user_id = ? AND account_id = ?
-                 AND COALESCE(trading_day_et, substr(exit_date, 1, 10)) = ?""",
-            (user_id, account_id, today_iso),
-        ).fetchall()
-        net = sum(float(r["pnl_dollar"] or 0) - float(r["fees"] or 0) for r in rows)
+        # The lock's own figure (discipline): shares and options, after fees, on the New York day.
+        net = day_net(conn, user_id, account_id, today_iso)
         if net <= threshold_dollar:
             return {
                 "label": "SKIP",
-                "paragraph": f"You're already down ${abs(net):.0f} today — past your daily loss limit of {daily_limit_pct}%. Step away.",
-                "factors": [f"today realized {net:.0f} ≤ -{daily_limit_pct}% threshold"],
+                "paragraph": f"You're already down ${abs(net):,.0f} today — past your daily loss limit of {coach_words.number(daily_limit_pct)}%. Step away.",
+                "factors": [f"down ${abs(net):,.0f} today, the limit is {coach_words.number(daily_limit_pct)}%"],
                 "source": "hard_check",
                 "hard_check_failed": "daily_loss_limit_breach",
                 "risk_pct": risk_pct,

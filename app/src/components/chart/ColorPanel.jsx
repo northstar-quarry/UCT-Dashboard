@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import UIcon from '../ui/UIcon'
 import ChoiceMenu from './ChoiceMenu'
+import { menusOfPage } from './menusOf'
 import styles from './ColorPanel.module.css'
 
 /**
@@ -214,7 +215,7 @@ export default function ColorPanel({ title, value, onChange, onClose, savedColor
   )
 
   return (
-    <div className={styles.panel} role="dialog" aria-label={`${title} color`}>
+    <div className={styles.panel} data-menus={menusOfPage()} role="dialog" aria-label={`${title} color`}>
       <div className={styles.head}>
         <span className={styles.title}>{title}</span>
         <button type="button" className={styles.close} onClick={onClose} aria-label="Close color picker">

@@ -26,7 +26,7 @@ import { etDate } from '../../../lib/presentation/marketTime'
  * its own editor here (level or percent, side, once/every time, expiry), so a phone never needs the desktop card.
  *
  * State lives in AlertBody, which the Sheet unmounts on close — every open
- * re-seeds from the CURRENT live price with no reset effects.
+ * re-seeds from the CURRENT live price with no reset effects. Keyed by the ticker: another one is another form.
  */
 // `editId` (Lane CTX, the stock page's "Your context"): open straight on that alert's editor, the row a member tapped.
 export default function MobileAlertSheet({ open, onClose, sym, className = '', editId = null }) {
@@ -37,7 +37,7 @@ export default function MobileAlertSheet({ open, onClose, sym, className = '', e
   return (
     <Sheet open={open} onClose={onClose} variant={tablet ? 'modal' : 'bottom-sheet'} maxWidth={tablet ? 480 : undefined}
       title={`Alert — ${sym}`} ariaLabel="Set price alert" className={className}>
-      <AlertBody sym={sym} onClose={onClose} editId={editId} />
+      <AlertBody key={sym} sym={sym} onClose={onClose} editId={editId} />
     </Sheet>
   )
 }

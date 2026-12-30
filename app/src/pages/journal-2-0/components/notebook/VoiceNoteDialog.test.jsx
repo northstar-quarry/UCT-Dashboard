@@ -1,7 +1,7 @@
 /**
  * Wave 11 lane 11A — the voice-note dialog, driven through every state a member
  * can see: idle, recording, paused, uploading, transcribing (with progress),
- * summarizing, done (the preview), error with Retry — by mouse AND keyboard.
+ * summarizing, done (the preview), error with Try again — by mouse AND keyboard.
  *
  * ⛔ Asserted by RENDERED TEXT (the house rule): a state that only changed in a
  * hook but never reached the screen fails here. Only the network and the
@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import VoiceNoteDialog from './VoiceNoteDialog'
 import { dayLabel } from '../../lib/voiceNote'
+import { choiceButton, choose, chosen } from '../../lib/testing/card.testkit'
 
 const RESULT = {
   source: 'recording', title: 'Voice note', name: '', date: '2026-10-01', durationSeconds: 65,
@@ -135,14 +136,17 @@ describe('the recorder states, as the member sees them', () => {
     // done: the preview, with every section and the AI label
     const preview = await screen.findByRole('region', { name: 'Voice note preview' })
     expect(within(preview).getByRole('heading', { name: 'Summary' })).toBeInTheDocument()
-    expect(within(preview).getByText(/AI-written · Compass · Voice note summary · claude-sonnet-5/)).toBeInTheDocument()
+    expect(within(preview).getByText('Written by AI')).toHaveAttribute('title', 'Compass, claude-sonnet-5')
     expect(within(preview).getByText(RESULT.summary)).toBeInTheDocument()
     expect(within(preview).getByRole('heading', { name: 'Tickers' })).toBeInTheDocument()
     expect(within(preview).getByText('$NVDA')).toBeInTheDocument()
     expect(within(preview).getByRole('heading', { name: 'Action items' })).toBeInTheDocument()
     expect(within(preview).getByText('Set a stop on AMD below the 50-day')).toBeInTheDocument()
-    expect(within(preview).getByRole('heading', { name: 'Transcript' })).toBeInTheDocument()
-    expect(within(preview).getByText('Full transcript · 15 words')).toBeInTheDocument()
+    const words = within(preview).getByRole('button', { name: 'Transcript, 15 words' })
+    expect(within(preview).queryByText(RESULT.transcript)).toBeNull()       // long, so it opens on a press
+    fireEvent.click(words)
+    expect(words).toHaveAttribute('aria-expanded', 'true')
+    expect(within(preview).getByText(RESULT.transcript)).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue(`Voice note — ${dayLabel()}`)
     expect(calls.filter((c) => c === 'POST /jobs')).toHaveLength(1)
     const form = fetch.mock.calls.find(([u]) => String(u).endsWith('/jobs'))[1].body
@@ -157,7 +161,7 @@ describe('the recorder states, as the member sees them', () => {
     expect(calls).toContain('DELETE /jobs/j1')
   })
 
-  it('error with Retry: a failed part keeps the recording, and Retry continues from it', async () => {
+  it('a failed part keeps the recording, and Try again continues from it', async () => {
     transcribeAnswers = [
       resp(200, { jobId: 'j1', parts: 2, done: 1, finished: false }),
       resp(502, { detail: 'Transcription failed for part 2 of 2. Your recording is kept — choose Retry to continue from where it stopped.' }),
@@ -170,9 +174,11 @@ describe('the recorder states, as the member sees them', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop and transcribe' }))
     await release()
     await release()
-    expect(await screen.findByRole('alert')).toHaveTextContent('Transcription failed for part 2 of 2. Your recording is kept')
-    expect(screen.getByText('Your recording is kept. Retry continues from where it stopped.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    // What went wrong once, and that the recording is kept once.
+    expect((await screen.findByRole('alert')).textContent).toBe('Transcription failed for part 2 of 2.')
+    expect(screen.getByText('Your recording is kept. Try again goes on from where it stopped.')).toBeInTheDocument()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     // a resume uploads nothing, and the progress line must not claim it does
     expect(await screen.findByText(/^Transcribing/)).toBeInTheDocument()
     expect(screen.queryByText('Uploading the recording…')).toBeNull()
@@ -187,7 +193,21 @@ describe('the recorder states, as the member sees them', () => {
     render(<VoiceNoteDialog initialSource="record" onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Start recording' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('The microphone is blocked. Allow it for this site, or upload a recording instead.')
-    expect(screen.getByRole('button', { name: /Upload a file/ })).toBeInTheDocument()
+    // The other way in is one choice away, and leaves the sentence behind.
+    choose('From', 'An audio file')
+    expect(screen.getByRole('button', { name: 'Choose a file' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('a code from the server is never shown', async () => {
+    transcribeAnswers = [resp(500, {})]
+    render(<VoiceNoteDialog initialSource="record" onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start recording' }))
+    await screen.findByText('Recording')
+    tick(4000)
+    fireEvent.click(screen.getByRole('button', { name: 'Stop and transcribe' }))
+    await release()
+    expect((await screen.findByRole('alert')).textContent).toBe('That did not work.')
   })
 })
 
@@ -212,6 +232,24 @@ describe('the other two sources', () => {
     fireEvent.change(screen.getByLabelText('Choose an audio file'), { target: { files: [big] } })
     expect(await screen.findByRole('alert')).toHaveTextContent('That file is larger than 90 MB')
     expect(calls.filter((c) => c.startsWith('POST'))).toEqual([])
+    // The window still offers its file button: a smaller one can be chosen at once.
+    expect(screen.getByRole('button', { name: 'Choose a file' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Transcribe' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Choose an audio file'), { target: { files: [new File(['m4a'], 'call.m4a', { type: 'audio/mp4' })] } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('call.m4a')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Transcribe' })).toBeEnabled()
+  })
+
+  it('the Desk sessions that could not be read can be asked for again', async () => {
+    let sessions = resp(500, { detail: 'OperationalError' })
+    const others = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn((url, init) => (/desk-sessions/.test(String(url)) ? Promise.resolve(sessions) : others(url, init))))
+    render(<VoiceNoteDialog initialSource="desk" onClose={vi.fn()} />)
+    expect(await screen.findByText("Couldn't load the Desk sessions.")).toBeInTheDocument()
+    sessions = resp(200, { sessions: [{ id: 7, title: 'Live Trading, Oct 1', category: 'Live' }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await within(await screen.findByRole('list', { name: 'Desk sessions with a transcript' })).findByRole('button', { name: /Live Trading, Oct 1/ })).toBeInTheDocument()
   })
 
   it('a named Desk session is summarised straight away, with no transcription', async () => {
@@ -229,7 +267,7 @@ describe('the other two sources', () => {
     const preview = await screen.findByRole('region', { name: 'Voice note preview' })
     expect(within(preview).getByRole('note')).toHaveTextContent('The note will hold the transcript.')
     expect(within(preview).queryByRole('heading', { name: 'Summary' })).toBeNull()
-    expect(within(preview).getByRole('heading', { name: 'Transcript' })).toBeInTheDocument()
+    expect(within(preview).getByRole('button', { name: 'Transcript, 15 words' })).toBeInTheDocument()
   })
 })
 
@@ -240,8 +278,11 @@ describe('the open note: Add to this note', () => {
     const onClose = vi.fn()
     render(<VoiceNoteDialog deskVideo={{ id: 7, title: 'S' }} onAppend={onAppend} onClose={onClose} />)
     await screen.findByRole('region', { name: 'Voice note preview' })
+    // In an open note, that note is where it goes: the main button. A new note is the second.
+    const buttons = screen.getAllByRole('button').map((b) => b.textContent)
+    expect(buttons.indexOf('Save as a new note')).toBeLessThan(buttons.indexOf('Add to this note'))
     fireEvent.click(screen.getByRole('button', { name: 'Add to this note' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('This note is locked — unlock it in the Notebook first')
+    expect((await screen.findByRole('alert')).textContent).toBe('This note is locked. Unlock it first, or save this as a new note.')
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Save as a new note' })).toBeInTheDocument()
   })
@@ -252,16 +293,18 @@ describe('keyboard', () => {
     const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) })
     const onClose = vi.fn()
     render(<VoiceNoteDialog initialSource="upload" onClose={onClose} />)
-    // the source switcher is a group of real buttons
-    const record = screen.getByRole('button', { name: /Record/ })
-    record.focus()
+    // where the words come from is one menu, opened and chosen from the keyboard
+    choiceButton('From').focus()
     await user.keyboard('{Enter}')
-    expect(record).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('option', { name: 'Your microphone' }))
+    expect(chosen('From')).toBe('Your microphone')
     const start = screen.getByRole('button', { name: 'Start recording' })
     start.focus()
     await user.keyboard('{Enter}')
     expect(await screen.findByText('Recording')).toBeInTheDocument()
-    screen.getByRole('button', { name: 'Pause' }).focus()
+    // the button that was pressed is gone: the focus is on the next step's, never on the page behind
+    await act(async () => {})      // the focus moves in an effect, a moment after the words are drawn
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pause' }))
     await user.keyboard(' ')
     expect(screen.getByText('Paused')).toBeInTheDocument()
     // Escape with a recording in hand asks first — nothing is discarded

@@ -119,6 +119,95 @@ def test_the_market_hours_are_new_yorks():
     assert [at(23, 9, 24), at(23, 9, 25), at(23, 16, 4), at(23, 16, 5), at(26, 12, 0)] == [False, True, True, False, False]
 
 
+def test_a_process_that_carries_prices_looks_only_at_night(clean, monkeypatch):
+    """stream-ingest and stream-edge: at 16:05 ET, where web's may run, theirs would stop every live price."""
+    monkeypatch.setenv("GC_DEEP_EVERY_S", "300")
+    monkeypatch.setenv("GC_DEEP_GROWTH", "0")
+    over = [False]
+    monkeypatch.setattr(w, "_deep_ok", lambda: over[0])
+    assert looks(clean, 0, 2000) == 0 and clean.count("collect") >= 10     # (_market_hours says closed) the short ones went on
+    over[0] = True
+    assert looks(clean, 2000, 2200) == 1
+
+
+def test_by_day_it_looks_only_when_memory_itself_has_grown(clean, heap, monkeypatch):
+    """What dead cycles can pile up from 04:00 to 20:00 ET has a bound: GC_DEEP_RSS_MB, one stop, then measured from there."""
+    monkeypatch.setattr(w, "_deep_ok", lambda: False)
+    heap.update(n=100_000, mb=300.0)
+    looks(clean, 0, 200)
+    heap.update(n=2_000_000, mb=1400.0)                                    # a day's own rows: twenty times the objects
+    assert looks(clean, 200, 60_000) == 0
+    heap.update(mb=3299.0)
+    assert looks(clean, 60_000, 70_000) == 0
+    heap.update(mb=3300.0)
+    assert looks(clean, 70_000, 100_000) == 1                              # (what it left is the new measure)
+    heap.update(mb=6300.0)
+    assert looks(clean, 100_000, 130_000) == 1
+
+
+def test_the_website_does_not_look_during_the_market_however_much_memory(clean, heap, monkeypatch):
+    monkeypatch.setattr(w, "_market_hours", lambda: True)
+    looks(clean, 0, 200)
+    heap.update(n=9_000_000, mb=20_000.0)
+    assert looks(clean, 200, 60_000) == 0
+
+
+def test_a_deep_pass_waits_for_an_hour_in_which_no_session_trades():
+    """The overnight session is live from 21:00 ET on the night before a trading day: its charts are read like any other."""
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    at = lambda d, h, mi: w.session_over(datetime(2026, 12, d, h, mi, tzinfo=et).timestamp())      # noqa: E731
+    wednesday = [at(23, 3, 59), at(23, 4, 0), at(23, 9, 0), at(23, 16, 5), at(23, 19, 59), at(23, 20, 0), at(23, 20, 59), at(23, 21, 0)]
+    assert wednesday == [False, False, False, False, False, True, True, False]
+    # a half day (its late session ends at 17:00) before a holiday; the holiday; a Saturday; the Sunday night before a Monday
+    assert [at(24, 16, 59), at(24, 17, 0), at(24, 23, 0), at(25, 12, 0), at(26, 12, 0), at(27, 20, 59), at(27, 21, 0)] == [
+        False, True, True, True, True, True, False]
+
+
+def test_an_hour_nobody_can_tell_belongs_to_prices_and_the_short_passes_go_on(clean, heap, monkeypatch):
+    def broken():
+        raise ValueError("no calendar")
+    monkeypatch.setattr(w, "_deep_ok", broken)
+    looks(clean, 0, 200)
+    heap.update(n=9_000_000)
+    n = clean.count("collect")
+    assert looks(clean, 200, 10_000) == 0 and clean.count("collect") - n > 50
+    heap.update(mb=9000.0)
+    assert looks(clean, 10_000, 20_000) == 1
+
+
+def _start(monkeypatch, **k):
+    """`start` in a process where nothing runs yet: (its word, the limits it gave Python, its callbacks, its threads)."""
+    limits, callbacks, threads = [], [], []
+
+    class Thread:
+        def __init__(self, target, daemon, **_):
+            self.what = (target, daemon)
+
+        def start(self):
+            threads.append(self.what)
+    monkeypatch.setattr(w, "_started", False)
+    monkeypatch.setattr(w, "_deep_ok", None)
+    monkeypatch.setattr(w.gc, "callbacks", callbacks)
+    monkeypatch.setattr(w.gc, "set_threshold", lambda *a: limits.append(a))
+    monkeypatch.setattr(w.threading, "Thread", Thread)
+    return w.start(**k), limits, callbacks, threads
+
+
+def test_start_hands_over_when_a_deep_pass_may_run(monkeypatch):
+    assert _start(monkeypatch, deep_ok=w.session_over)[0] is True and w._deep_ok is w.session_over
+    assert w.start() is False and w._deep_ok is w.session_over             # once per process
+
+
+@pytest.mark.parametrize("relief, limits", [(None, [w.THRESHOLDS]), ("0", [])])
+def test_start_takes_the_full_passes_over_from_python(monkeypatch, relief, limits):
+    """Without the limits Python goes on starting its own; with them and no thread nobody runs any. Switched off, all is Python's."""
+    monkeypatch.delenv("GC_RELIEF", raising=False)
+    if relief is not None:
+        monkeypatch.setenv("GC_RELIEF", relief)
+    assert _start(monkeypatch) == (True, limits, [w._note], [(w._loop, True)])
+
+
 def test_the_switch_keeps_the_timing_and_drops_the_relief(clean, monkeypatch):
     monkeypatch.setenv("GC_RELIEF", "0")
     passed(monkeypatch, 2, 1003)
@@ -190,6 +279,29 @@ def test_the_website_starts_it_and_the_status_shows_it():
     assert "gc_watch.start()" in (root / "api" / "main.py").read_text(encoding="utf-8")
     from api import event_loop_watchdog
     assert set(event_loop_watchdog.get_status()["gc"]) >= {"passes", "max_ms", "freezes", "relief"}
+
+
+@pytest.mark.parametrize("which", ["ingest", "edge"])
+def test_both_live_servers_start_it_and_look_through_everything_only_at_night(monkeypatch, which):
+    """(2026-12-29) stream-ingest and stream-edge carry every live price: each of Python's own full passes stopped them all.
+    Read by running their `main`, with the serving itself replaced."""
+    from api.services import gil_tuning
+    did = []
+    monkeypatch.setattr(w, "start", lambda deep_ok=None: did.append("gc" if deep_ok is w.session_over else "a deep pass by day") or True)
+    monkeypatch.setattr(gil_tuning, "apply", lambda *a: did.append("gil") or {"applied": True, "ms": 0.5, "was_ms": 5.0, "raw": None})
+    if which == "ingest":
+        from api import stream_ingest_main as m
+        from api.services import trade_conditions
+        monkeypatch.setattr(trade_conditions, "start_background_load", lambda: None)
+        monkeypatch.setattr(m.asyncio, "run", lambda c: (c.close(), did.append("serves")))
+        assert m.main([]) == 0
+    else:
+        uvicorn = pytest.importorskip("uvicorn")
+        from api import stream_edge_main as m
+        monkeypatch.setattr(m, "build_app", lambda: object())
+        monkeypatch.setattr(uvicorn, "run", lambda *a, **k: did.append("serves"))
+        m.main()
+    assert sorted(did[:2]) == ["gc", "gil"] and did[2:] == ["serves"]
 
 
 def test_waiting_in_line_is_not_holding(monkeypatch):

@@ -30,6 +30,8 @@ const RESULT = { win: 'Win', loss: 'Loss', be: 'Breakeven' }
 /** A quadrant caption's size (CSS .quadrantText) and its inset from the guides and the plot's edges. */
 const CAP_PX = 11
 const CAP_GAP = 4
+/** How far a trade's mark stays from a caption's words. */
+const CAP_CLEAR = 6
 
 /** The mark for one result, centred on (x, y). */
 export function ResultShape({ r, x, y }) {
@@ -77,8 +79,12 @@ export default function ScatterView({ params, onDrill, width: forced, height: ta
   const inset = board ? 0 : hitR
   const xOf = scale(xlo, xhi, padL + inset, width - PAD_R - inset)
   const yOf = scale(ylo, yhi, H - PAD_B - inset, PAD_T + inset)
-  // the captions: each drawn only where it fits inside its own quadrant
+  // the captions: each drawn only where it fits inside its own quadrant and no trade stands under its words
   const caps = []
+  const place = (corners, wide) => corners.find(([x, y]) => !pts.some((r) => {
+    const [px, py] = [xOf(r.point.x), yOf(r.point.y)]
+    return px > x - CAP_CLEAR && px < x + wide + CAP_CLEAR && py > y - CAP_PX - CAP_CLEAR && py < y + CAP_CLEAR
+  }))
   if (quad) {
     const vx = xOf(1)
     const hy = yOf(1)
@@ -87,10 +93,14 @@ export default function ScatterView({ params, onDrill, width: forced, height: ta
     const gaveY = PAD_T + CAP_PX
     const tightY = H - PAD_B - CAP_GAP
     if (padL + CAP_GAP + gw <= vx - CAP_GAP && gaveY <= hy - CAP_GAP) {
-      caps.push({ id: 'gave', x: padL + CAP_GAP, y: gaveY, anchor: 'start' })
+      // its corner first, then the quadrant's other three
+      const at = place([[padL + CAP_GAP, gaveY], [vx - CAP_GAP - gw, gaveY], [padL + CAP_GAP, hy - CAP_GAP], [vx - CAP_GAP - gw, hy - CAP_GAP]], gw)
+      if (at) caps.push({ id: 'gave', x: at[0], y: at[1], anchor: 'start' })
     }
     if (vx + CAP_GAP + tw <= width - PAD_R - CAP_GAP && tightY - CAP_PX >= hy + CAP_GAP) {
-      caps.push({ id: 'tight', x: width - PAD_R - CAP_GAP, y: tightY, anchor: 'end' })
+      const [end, under] = [width - PAD_R - CAP_GAP, hy + CAP_GAP + CAP_PX]
+      const at = place([[end - tw, tightY], [vx + CAP_GAP, tightY], [end - tw, under], [vx + CAP_GAP, under]], tw)
+      if (at) caps.push({ id: 'tight', x: at[0] + tw, y: at[1], anchor: 'end' })
     }
   }
   const unplaced = quad ? ['gave', 'tight'].filter((id) => !caps.some((c) => c.id === id)) : []

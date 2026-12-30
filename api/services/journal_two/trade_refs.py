@@ -148,7 +148,7 @@ class OrphanReattachError(Exception):
 
 def scan_orphans(
     user_id: str, conn: sqlite3.Connection | None = None,
-) -> list[dict[str, str]]:
+) -> list[dict[str, str | None]]:
     """Every annotation trade_ref holding USER CONTENT (j2_trade_attachments)
     for the user that no longer resolves to a live trade or option strategy.
 
@@ -158,43 +158,45 @@ def scan_orphans(
     `prune_dead_excursions`. A dead ref that has attachments still reports its
     excursion in `kind`/`summary` (reattach carries both).
 
-    Returns `[{tradeRef, kind, summary}]`, sorted by tradeRef for a stable UI:
+    Returns `[{tradeRef, kind, summary, symbol, date}]`, sorted by tradeRef for a stable UI:
       - `kind` ∈ 'attachment' | 'attachment+excursion' — which table(s) hold
         the ref.
       - `summary` is a short human hint, e.g. "2 screenshots, excursion data".
+      - `symbol` and `date` point at the trade it was: the ref itself is an id, so the
+        symbol is known only where the lost trade had been measured (its excursion row),
+        and the date is the day its first screenshot was added.
     Never deletes — this is a read-only park.
     """
     own = conn is None
     if own:
         conn = get_connection()
     try:
-        att_counts = {
-            r["trade_ref"]: r["n"]
+        attached = {
+            r["trade_ref"]: r
             for r in conn.execute(
-                "SELECT trade_ref, COUNT(*) AS n FROM j2_trade_attachments "
+                "SELECT trade_ref, COUNT(*) AS n, MIN(created_at) AS first FROM j2_trade_attachments "
                 "WHERE user_id = ? GROUP BY trade_ref",
                 (user_id,),
             ).fetchall()
         }
-        exc_counts = {
-            r["trade_ref"]: r["n"]
+        measured = {      # one row a ref: (user_id, trade_ref) is the table's key
+            r["trade_ref"]: r["symbol"]
             for r in conn.execute(
-                "SELECT trade_ref, COUNT(*) AS n FROM j2_trade_excursions "
-                "WHERE user_id = ? GROUP BY trade_ref",
+                "SELECT trade_ref, symbol FROM j2_trade_excursions WHERE user_id = ?",
                 (user_id,),
             ).fetchall()
         }
-        all_refs = set(att_counts) | set(exc_counts)
+        all_refs = set(attached) | set(measured)
         orphans = orphaned_refs(user_id, list(all_refs), conn)
 
-        out: list[dict[str, str]] = []
+        out: list[dict[str, str | None]] = []
         for ref in sorted(orphans):
-            if ref not in att_counts:
+            if ref not in attached:
                 continue  # excursion-only residue — recomputable, never queued
-            n = att_counts[ref]
+            n = attached[ref]["n"]
             kinds = ["attachment"]
             parts = [f"{n} screenshot" + ("s" if n != 1 else "")]
-            if ref in exc_counts:
+            if ref in measured:
                 kinds.append("excursion")
                 parts.append("excursion data")
             out.append(
@@ -202,6 +204,8 @@ def scan_orphans(
                     "tradeRef": ref,
                     "kind": "+".join(kinds),
                     "summary": ", ".join(parts),
+                    "symbol": measured.get(ref) or None,
+                    "date": (attached[ref]["first"] or "")[:10] or None,
                 }
             )
         return out

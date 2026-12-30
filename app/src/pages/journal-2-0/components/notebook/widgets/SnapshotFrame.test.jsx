@@ -1,4 +1,5 @@
-// The shared snapshot frame (Task 7): its header, See it now, and the share switch.
+// The shared snapshot frame (Task 7): its title row, and the rows it puts into the card's one "…" (See it now, Change, the
+// tick for shared pages). With no card around it the frame draws that "…" itself, which is how most cells press it here.
 // Asserted by RENDERED TEXT: what a member reads is the thing under test.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, renderHook, cleanup } from '@testing-library/react'
@@ -8,6 +9,7 @@ import SnapshotFrame, { useSnapshotFrame, NA, changeKeysOf } from './SnapshotFra
 import { widgetEmbedNode } from '../../../lib/notebookWidgets'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../../lib/offline/notebookFlags'
 import { __resetDedicatedQueue } from '../../../lib/dedicatedWidgets'
+import { CardHost, choices, choose, menuRow, pressRow, queryRow, rowNames } from '../../../lib/testing/card.testkit'
 
 const ASOF = '2026-10-20T13:14:00Z'
 
@@ -24,63 +26,55 @@ function frame(props = {}) {
 afterEach(() => vi.useRealTimers())
 
 describe('SnapshotFrame header', () => {
-  it('shows the title, a Snapshot chip, the ET as-of and the source line', () => {
+  // The one small date is short (its year only when it is not this one); the full stamp is its tooltip.
+  it('shows the title, one small date and the source line, and no chip', () => {
     frame()
     expect(screen.getByText('My P&L and stats')).toBeInTheDocument()
-    expect(screen.getByText('Snapshot')).toBeInTheDocument()
-    expect(screen.getByText('as of Oct 20, 2026, 9:14 AM ET')).toBeInTheDocument()
+    const date = screen.getByText(/^as of Oct 20(, 2026)?, 9:14 AM$/)
+    expect(date).toHaveAttribute('title', 'Oct 20, 2026, 9:14 AM ET')
     expect(screen.getByText('Source: linked broker')).toBeInTheDocument()
+    for (const chip of ['Snapshot', 'Only you', 'Offline']) expect(screen.queryByText(chip)).toBeNull()
   })
 
-  it('an account kind that is not shared says Only you, with a lock', () => {
-    const { container } = frame({ account: true, share: false })
-    expect(screen.getByText('Only you')).toBeInTheDocument()
-    expect(screen.queryByText('Snapshot')).toBeNull()
-    expect(container.querySelector('[data-snapshot-lock] svg')).not.toBeNull()
+  it('an account kind says when its numbers are out on shared pages, and says nothing while they are not', () => {
+    const { unmount } = frame({ account: true, share: true })
+    expect(screen.getByText('· shown on shared pages', { exact: false })).toBeInTheDocument()
+    unmount()
+    frame({ account: true, share: false })
+    expect(screen.queryByText(/shared pages/)).toBeNull()
   })
 
-  it('an account kind the member shares reads Snapshot again', () => {
-    frame({ account: true, share: true })
-    expect(screen.getByText('Snapshot')).toBeInTheDocument()
-    expect(screen.queryByText('Only you')).toBeNull()
+  it('a card around the frame holds its rows: the frame draws no "…" of its own', () => {
+    render(<SnapshotFrame title="My P&L and stats" asOf={ASOF} editable onRefresh={vi.fn()} account />, { wrapper: CardHost })
+    expect(screen.getAllByRole('button', { name: 'Options for this card' })).toHaveLength(1)
+    expect(screen.getByTestId('card-head').querySelector('[data-card-menu]')).not.toBeNull()
+    expect(rowNames()).toEqual(['See it now', 'Show on shared pages'])
   })
 })
 
 describe('SnapshotFrame controls', () => {
   it('there are no controls when editable is false', () => {
     frame({ editable: false, account: true })
-    expect(screen.queryByRole('button', { name: 'See it now' })).toBeNull()
-    expect(screen.queryByRole('switch')).toBeNull()
-    expect(screen.queryByText('Show on shared pages')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Options for this card' })).toBeNull()
   })
 
-  it('the share switch is absent for a market kind', () => {
+  it('R58 I-8: a market kind says "Not shown on shared pages" where an account kind has its tick', () => {
     frame({ account: false })
-    expect(screen.getByRole('button', { name: 'See it now' })).toBeInTheDocument()
-    expect(screen.queryByRole('switch')).toBeNull()
-    expect(screen.queryByText('Show on shared pages')).toBeNull()
+    expect(rowNames()).toEqual(['See it now', 'Not shown on shared pages'])
+    expect(menuRow('Not shown on shared pages')).toBeDisabled()
   })
 
-  it('R58 I-8: a market kind says "Not shown on shared pages" where the switch would be, editable or not', () => {
-    const { unmount } = frame({ account: false })
-    expect(screen.getByText('Not shown on shared pages')).toBeInTheDocument()
-    unmount()
-    frame({ account: false, editable: false })
-    expect(screen.getByText('Not shown on shared pages')).toBeInTheDocument()
-  })
-
-  it('control: an account kind offers the switch and never the market chip', () => {
+  it('control: an account kind offers the tick and never the market line', () => {
     frame({ account: true })
-    expect(screen.getByText('Show on shared pages')).toBeInTheDocument()
-    expect(screen.queryByText('Not shown on shared pages')).toBeNull()
+    expect(rowNames()).toEqual(['See it now', 'Show on shared pages'])
   })
 
-  it('an account kind gets the switch, and flipping it asks for the new value', () => {
+  it('an account kind gets the tick, and pressing it asks for the new value', () => {
     const onShareChange = vi.fn()
     frame({ account: true, share: false, onShareChange })
-    const sw = screen.getByRole('switch', { name: 'Show on shared pages' })
-    expect(sw).toHaveAttribute('aria-checked', 'false')
-    fireEvent.click(sw)
+    expect(menuRow('Show on shared pages')).toHaveAttribute('role', 'menuitemcheckbox')
+    expect(menuRow('Show on shared pages')).toHaveAttribute('aria-checked', 'false')
+    pressRow('Show on shared pages')
     expect(onShareChange).toHaveBeenCalledWith(true)
   })
 
@@ -88,7 +82,8 @@ describe('SnapshotFrame controls', () => {
     vi.useFakeTimers()
     const onRefresh = vi.fn(async () => ({ ok: false, reason: 'failed' }))
     frame({ onRefresh })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'See it now' })) })
+    pressRow('See it now')
+    await act(async () => {})
     expect(onRefresh).toHaveBeenCalledTimes(1)
     expect(screen.getByText("Couldn't refresh. The saved snapshot is unchanged.")).toBeInTheDocument()
     expect(screen.getByText('+$2,840.00')).toBeInTheDocument()
@@ -99,13 +94,15 @@ describe('SnapshotFrame controls', () => {
 
   it('offline, the refresh says the saved snapshot is shown', async () => {
     frame({ onRefresh: vi.fn(async () => ({ ok: false, reason: 'offline' })) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'See it now' })) })
+    pressRow('See it now')
+    await act(async () => {})
     expect(screen.getByText("You're offline. This shows the saved snapshot.")).toBeInTheDocument()
   })
 
   it('a refresh that throws is a failure, never a crash', async () => {
     frame({ onRefresh: vi.fn(async () => { throw new Error('boom') }) })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'See it now' })) })
+    pressRow('See it now')
+    await act(async () => {})
     expect(screen.getByText("Couldn't refresh. The saved snapshot is unchanged.")).toBeInTheDocument()
   })
 })
@@ -115,50 +112,45 @@ describe('SnapshotFrame offline', () => {
   const setOnline = (v) => Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => v })
   afterEach(() => setOnline(true))
 
-  it('offline: See it now is disabled and its title says the saved snapshot is shown; online enables it again', async () => {
+  const SAYS = "You're offline. This shows the saved snapshot."
+
+  it('offline: See it now is disabled, in the open menu too; online enables it again', async () => {
     setOnline(false)
     const onRefresh = vi.fn(async () => ({ ok: true }))
     frame({ onRefresh })
-    const btn = screen.getByRole('button', { name: 'See it now' })
-    expect(btn).toBeDisabled()
-    expect(btn).toHaveAttribute('title', "You're offline. This shows the saved snapshot.")
-    fireEvent.click(btn)
+    expect(menuRow('See it now')).toBeDisabled()
+    pressRow('See it now')
     expect(onRefresh).not.toHaveBeenCalled()
     setOnline(true)
     act(() => { window.dispatchEvent(new Event('online')) })
-    expect(btn).toBeEnabled()
-    expect(btn).not.toHaveAttribute('title')
+    expect(menuRow('See it now')).toBeEnabled()
     // ...and the offline event disables it again, in place.
     act(() => { window.dispatchEvent(new Event('offline')) })
-    expect(btn).toBeDisabled()
+    expect(menuRow('See it now')).toBeDisabled()
   })
 
-  it('online: See it now is enabled with no offline title (control)', () => {
+  it('online: See it now is enabled and nothing is said about being offline (control)', () => {
     frame()
-    const btn = screen.getByRole('button', { name: 'See it now' })
-    expect(btn).toBeEnabled()
-    expect(btn).not.toHaveAttribute('title')
-    expect(screen.queryByText('Offline')).toBeNull()
-    expect(screen.queryByText("You're offline. This shows the saved snapshot.")).toBeNull()
+    expect(menuRow('See it now')).toBeEnabled()
+    expect(screen.queryByText(SAYS)).toBeNull()
   })
 
-  it('R58 I-3: offline, the frame shows an Offline marker and the sentence as text, not only in a title', () => {
+  it('R58 I-3: offline, the card says so as text, not only in a title', () => {
     setOnline(false)
     frame()
-    expect(screen.getByText('Offline')).toHaveAttribute('title', "You're offline. This shows the saved snapshot.")
-    expect(screen.getByText("You're offline. This shows the saved snapshot.").tagName).toBe('P')
+    expect(screen.getByText(SAYS).tagName).toBe('P')
     setOnline(true)
     act(() => { window.dispatchEvent(new Event('online')) })
-    expect(screen.queryByText('Offline')).toBeNull()
+    expect(screen.queryByText(SAYS)).toBeNull()
   })
 })
 
-// R58 (UX I-3): an n/a's reason is reachable without hover: in the button's name, and as text once pressed.
+// R58 (UX I-3): the reason of an unknown figure is reachable without hover: in the button's name, and as text once pressed.
 describe('NA', () => {
   it('names its reason for a screen reader and shows it as text when pressed', () => {
     render(<NA reason="No price available right now" />)
-    const btn = screen.getByRole('button', { name: 'n/a: No price available right now' })
-    expect(btn).toHaveTextContent('n/a')
+    const btn = screen.getByRole('button', { name: 'Not known: No price available right now' })
+    expect(btn).toHaveTextContent('—')
     expect(btn).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText('No price available right now')).toBeNull()
     fireEvent.click(btn)
@@ -264,26 +256,26 @@ describe('dedicated kinds: See it now and Change through the POST door', () => {
     const writes = []
     render(<Embed kind="myPropFirm" payload={PROP} writes={writes}
       extra={{ settings: { dailyLoss: 500, since: '2026-10-01' } }} />)
-    expect(screen.queryByRole('button', { name: 'Save these settings as a preset' })).toBeNull()
+    expect(queryRow('Save these settings as a preset')).toBeUndefined()
 
     // See it now: the member's settings, in the body of a POST to the kind's own door
-    fireEvent.click(screen.getByRole('button', { name: 'See it now' }))
+    pressRow('See it now')
     await screen.findByText('$750 left today.')
     expect(calls[0]).toEqual(['/api/j2/notebook-shelf-widgets/myPropFirm', 'POST',
       { params: { dailyLoss: 500, since: '2026-10-01' } }])
     expect(writes[0]).toMatchObject({ lines: ['$750 left today.'], settings: { dailyLoss: 500, since: '2026-10-01' }, share: true })
 
     // Change: the four fields, labelled
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    pressRow('Change')
     expect(screen.getByLabelText('Daily loss limit ($)')).toHaveValue(500)
     expect(screen.getByLabelText('Daily loss limit ($)')).toHaveAttribute('type', 'number')
     expect(screen.getByLabelText('Max drawdown ($)')).toHaveValue(null)
     expect(screen.getByLabelText('Challenge started')).toHaveValue('2026-10-01')
     expect(screen.getByLabelText('Challenge started')).toHaveAttribute('type', 'date')
-    await screen.findByRole('option', { name: 'Funded' })               // Accounts reads the member's own accounts
+    await waitFor(() => expect(choices('Accounts')).toEqual(['All my accounts', 'Main', 'Funded']))   // the member's own accounts
     fireEvent.change(screen.getByLabelText('Daily loss limit ($)'), { target: { value: '750' } })
     fireEvent.change(screen.getByLabelText('Max drawdown ($)'), { target: { value: '2500' } })
-    fireEvent.change(screen.getByLabelText('Accounts'), { target: { value: 'acc-2' } })
+    choose('Accounts', 'Funded')
     fireEvent.click(screen.getByRole('button', { name: 'Show these' }))
     await waitFor(() => expect(writes).toHaveLength(2))
     const post = calls.filter((c) => c[1] === 'POST').at(-1)
@@ -305,7 +297,7 @@ describe('dedicated kinds: See it now and Change through the POST door', () => {
     })
     const writes = []
     render(<Embed kind="myPropFirm" payload={PROP} writes={writes} extra={{ settings: { dailyLoss: 500, maxDrawdown: 2500 } }} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    pressRow('Change')
     fireEvent.change(screen.getByLabelText('Daily loss limit ($)'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show these' }))
     await waitFor(() => expect(writes).toHaveLength(1))
@@ -318,7 +310,7 @@ describe('dedicated kinds: See it now and Change through the POST door', () => {
       : { ok: false, status: 400, json: async () => ({ detail: { code: 'invalid', message: 'Amounts are dollars, like 500.' } }) }))
     const writes = []
     render(<Embed kind="myPropFirm" payload={PROP} writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    pressRow('Change')
     fireEvent.change(screen.getByLabelText('Daily loss limit ($)'), { target: { value: '-3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show these' }))
     expect(await screen.findByText('Amounts are dollars, like 500.')).toBeInTheDocument()
@@ -330,7 +322,7 @@ describe('dedicated kinds: See it now and Change through the POST door', () => {
     const writes = []
     render(<Embed kind="myGamePlan" payload={{ asOf: '2026-10-20T12:00:00Z', source: 'broker', lines: ['Breadth thrust'] }}
       writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'See it now' }))
+    pressRow('See it now')
     expect(await screen.findByText('Not available right now.')).toBeInTheDocument()
     expect(screen.getByText('Breadth thrust')).toBeInTheDocument()
     expect(writes).toEqual([])
@@ -346,7 +338,7 @@ describe('dedicated kinds: See it now and Change through the POST door', () => {
     const writes = []
     render(<Embed kind="myPnlStats" payload={{ asOf: '2026-10-20T14:00:00Z', source: 'broker',
       range: { from: '2026-10-13', to: '2026-10-17' }, netPnl: 1 }} writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'See it now' }))
+    pressRow('See it now')
     await waitFor(() => expect(writes).toHaveLength(1))
     expect(calls).toHaveLength(1)
     expect(calls[0][0]).toMatch(/^\/api\/j2\/notebook-widgets\/myPnlStats/)
@@ -367,7 +359,7 @@ describe('dedicated kinds: See it now and Change through the POST door', () => {
     const kinds = ['myTiltCheck', 'myRevengeClean', 'myRiskLeftToday', 'myAlertsFired']
     const writes = []
     for (const kind of kinds) render(<Embed kind={kind} payload={{ asOf: '2026-10-20T14:00:00Z', source: 'broker', lines: [`old ${kind}`] }} writes={writes} />)
-    for (const b of screen.getAllByRole('button', { name: 'See it now' })) fireEvent.click(b)
+    for (let at = 0; at < kinds.length; at += 1) pressRow('See it now', { at })
     for (const kind of kinds) expect(await screen.findByText(`fresh ${kind}`)).toBeInTheDocument()
     expect(screen.queryByText(/Busy right now/)).toBeNull()
     expect(writes).toHaveLength(4)
@@ -388,23 +380,20 @@ describe('dedicated kinds are private (W10-R56), and a gone widget sends nothing
     return <SnapshotFrame {...f}><p>{(attrs.params.lines || []).join(' ')}</p></SnapshotFrame>
   }
 
-  it('private_frame_with_share_on: "Only you", "Not shown on shared pages", and no share switch', () => {
+  it('private_frame_with_share_on: "Not shown on shared pages", and no tick to share it', () => {
     render(<Embed kind="myPropFirm" payload={{ asOf: '2026-10-20T14:00:00Z', source: 'broker', share: true, lines: ['x'] }} />)
-    expect(screen.getByText('Only you')).toBeInTheDocument()
-    expect(screen.getByText('Not shown on shared pages')).toBeInTheDocument()
-    expect(screen.queryByText('Show on shared pages')).toBeNull()
-    expect(screen.queryByText('Snapshot')).toBeNull()
+    expect(rowNames()).toEqual(['See it now', 'Change', 'Not shown on shared pages'])
+    expect(screen.queryByText(/· shown on shared pages/)).toBeNull()
   })
 
-  it('the frame itself: privateOnly wins over share (the chip and the switch read the one prop)', () => {
+  it('the frame itself: privateOnly wins over share (the title row and the menu read the one prop)', () => {
     frame({ account: true, share: true, privateOnly: true })
-    expect(screen.getByText('Only you')).toBeInTheDocument()
-    expect(screen.getByText('Not shown on shared pages')).toBeInTheDocument()
-    expect(screen.queryByText('Show on shared pages')).toBeNull()
+    expect(rowNames()).toEqual(['See it now', 'Not shown on shared pages'])
+    expect(screen.queryByText(/· shown on shared pages/)).toBeNull()
     cleanup()
     frame({ account: true, share: true })                                // control: a shared account kind
-    expect(screen.queryByText('Only you')).toBeNull()
-    expect(screen.getByText('Show on shared pages')).toBeInTheDocument()
+    expect(rowNames()).toEqual(['See it now', 'Show on shared pages'])
+    expect(screen.getByText(/· shown on shared pages/)).toBeInTheDocument()
   })
 
   it('every one of the seven is private, and the hook offers no share door', () => {
@@ -416,12 +405,10 @@ describe('dedicated kinds are private (W10-R56), and a gone widget sends nothing
     }
   })
 
-  it('control: a phase 1 account kind shared still offers the switch and reads Snapshot', () => {
+  it('control: a phase 1 account kind shared still offers the tick, and it is on', () => {
     render(<Embed kind="myPnlStats" payload={{ asOf: '2026-10-20T14:00:00Z', source: 'broker', share: true,
       range: { from: '2026-10-13', to: '2026-10-17' } }} />)
-    expect(screen.getByText('Show on shared pages')).toBeInTheDocument()
-    expect(screen.getByText('Snapshot')).toBeInTheDocument()
-    expect(screen.queryByText('Only you')).toBeNull()
+    expect(menuRow('Show on shared pages')).toHaveAttribute('aria-checked', 'true')
   })
 
   it('unmounted_while_queued_sends_no_post: the queued widget is gone before its turn', async () => {
@@ -433,8 +420,8 @@ describe('dedicated kinds are private (W10-R56), and a gone widget sends nothing
     })
     const first = render(<Embed kind="myTiltCheck" payload={{ asOf: '2026-10-20T14:00:00Z', source: 'broker', lines: ['a'] }} />)
     const second = render(<Embed kind="myGamePlan" payload={{ asOf: '2026-10-20T14:00:00Z', source: 'broker', lines: ['b'] }} />)
-    fireEvent.click(within(first.container).getByRole('button', { name: 'See it now' }))
-    fireEvent.click(within(second.container).getByRole('button', { name: 'See it now' }))
+    pressRow('See it now', { scope: within(first.container) })
+    pressRow('See it now', { scope: within(second.container) })
     await waitFor(() => expect(calls).toHaveLength(1))                 // the first is in flight, the second waits
     second.unmount()
     await act(async () => { release(); await new Promise((r) => setTimeout(r, 20)) })

@@ -1,19 +1,20 @@
 import { useEffect, useRef } from 'react'
 import UIcon from '../../../../../components/ui/UIcon'
-import styles from './myTools.module.css'
+import p from '../library/parts.module.css'
 
-/** A push-in panel's head inside My tools: Back (Escape does the same), and the panel's heading, which takes focus
- *  when the panel opens unless the panel puts focus on its own field (rename, delete). */
-export default function PanelHead({ title, onBack, focusHeading = true, backLabel = 'Back to your widgets' }) {
-  const ref = useRef(null)
-  useEffect(() => { if (focusHeading) ref.current?.focus() }, [focusHeading])
+/** A page inside a window (My tools, the template manager): the way back (Escape does the same), and the page's heading,
+ *  which takes focus when the page opens unless the page puts focus on its own field (rename, delete). `headRef`: the
+ *  heading, for a caller that moves focus itself. */
+export default function PanelHead({ title, onBack, focusHeading = true, backLabel = 'Back to your widgets', headRef = null }) {
+  const own = useRef(null)
+  const ref = headRef || own
+  useEffect(() => { if (focusHeading) ref.current?.focus() }, [focusHeading, ref])
   return (
-    <div className={styles.panelHead}>
-      <button type="button" className={styles.backBtn} onClick={onBack} aria-label={backLabel}>
+    <div className={p.pageHead}>
+      <button type="button" className={`${p.btn} ${p.icon}`} onClick={onBack} aria-label={backLabel} title={backLabel}>
         <UIcon name="chevronLeft" size={16} gold={false} />
-        <span>Back</span>
       </button>
-      <h3 ref={ref} className={styles.panelTitle} tabIndex={-1} data-panel-heading="">{title}</h3>
+      <h3 ref={ref} className={p.pageTitle} tabIndex={-1} data-panel-heading="">{title}</h3>
     </div>
   )
 }

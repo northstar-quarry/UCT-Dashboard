@@ -174,6 +174,12 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.screener.chart_prices:start",
         "the nightly look at where this pod's stored daily prices are not the chart's: it asks bars-api, reads bars.db and "
         "writes only <DATA_DIR>/screener_chart_prices.db (WAL), which every web process reads"),
+    # 2026-12-29: a NEW task, born here.
+    "trade_alert_watch": (
+        "api.services.trade_alert_watch:start_in_jobs",
+        "the Discord trade alerts' stops, looked at every 10 s in market hours with one vendor call, and a private note "
+        "after the close: what it reads and marks is trade_alerts.db (SQLite, WAL), which the leader's commands read on "
+        "every call; what it says goes out through Discord"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
@@ -183,7 +189,7 @@ MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm",
                                       "j2_excursion_catchup", "earnings_live",
                                       "earnings_pack", "scan_sweep", "tweet_own_pages", "support_digest",
                                       "split_read_scale", "darkpool_flatfile", "options_log_kept",
-                                      "screener_chart_prices")
+                                      "screener_chart_prices", "trade_alert_watch")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False

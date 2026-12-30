@@ -45,7 +45,7 @@ function render(dom, node) {
   dom.textContent = ''
   const title = document.createElement('div')
   title.className = 'uctCanvasNodeTitle'
-  title.textContent = `${TRADE_CANVAS_LABEL} — ${head || 'empty'}`
+  title.textContent = `${TRADE_CANVAS_LABEL}: ${head || 'empty'}`
   dom.appendChild(title)
   if (lines.length) {
     const list = document.createElement('ul')

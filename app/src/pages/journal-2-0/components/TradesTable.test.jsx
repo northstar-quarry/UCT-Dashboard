@@ -1,255 +1,244 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+// What was closed, as a table and on a phone as a list: what each row says, how it sorts, what a press opens, and the setup that can be
+// changed where it stands. The figures themselves are lib/tradeLog.test.js, the table BookTable.test.jsx.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { standAt } from '../../../testing/clock'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import TradesTable, { buildTradesColumns } from './TradesTable'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import { SWRConfig } from 'swr'
 
-const BASE_TRADE = {
-  id: 't1',
-  userId: 'u1',
-  positionId: 'p1',
-  symbol: 'YSS',
-  side: 'Long',
-  shares: 100,
-  entryPrice: 29.57,
-  entryDate: '2026-04-09T00:00:00Z',
-  exitPrice: 34.5,
-  exitDate: '2026-04-10T00:00:00Z',
-  originalStop: 27.9,
-  setup: 'VCP',
-  notes: null,
-  pnlDollar: 493.0,
-  pnlPercent: 0.166723,
-  rMultiple: 2.9521,
-  holdDays: 1,
-  result: 'Win',
-  createdAt: '2026-04-10T00:00:00Z',
+const screenIs = vi.hoisted(() => ({ phone: false }))
+vi.mock('../../../hooks/useBreakpoint', async (real) => ({ ...(await real()), useIsPhone: () => screenIs.phone }))
+
+import TradesTable from './TradesTable'
+import { BoardChartContext, createPickStore } from '../lib/boardChart'
+import { __resetNotebookFlags, latchNotebookFlags } from '../lib/offline/notebookFlags'
+import { TRADE_COLUMNS } from '../lib/tradeLog'
+import { contractBody, contractResponse } from '../__fixtures__/contract'
+
+standAt('2026-12-28T15:00:00Z')
+
+const YSS = { id: 't1', symbol: 'YSS', side: 'Long', shares: 100, entryPrice: 29.57, entryDate: '2026-04-09T00:00:00Z', exitPrice: 34.5, exitDate: '2026-04-10T00:00:00Z', originalStop: 27.9, setup: 'VCP', pnlDollar: 493, pnlDollarNet: 491.5, fees: 1.5, pnlPercent: 0.166723, rMultiple: 2.9521, holdDays: 1, result: 'Win' }
+const CALL = { id: 't1', isOption: true, symbol: 'NVDA Jan 15 $140C', underlying: 'NVDA', side: 'Long call', shares: 2, entryPrice: 5, exitPrice: 8, entryDate: '2026-04-01', exitDate: '2026-04-07', pnlDollar: 596, pnlDollarNet: 596, fees: 4, pnlPercent: 0.596, rMultiple: null, holdDays: 6, result: 'Win', setup: null, strategy: { id: 't1' } }
+const trade = (id, symbol, day, more) => ({ ...YSS, id, symbol, entryDate: `2026-09-${day}T00:00:00Z`, exitDate: `2026-09-${day}T00:00:00Z`, ...more })
+
+const Where = () => { const l = useLocation(); return <output data-testid="where" data-walk={JSON.stringify(l.state?.walk)}>{l.pathname + l.search}</output> }
+const at = () => screen.getByTestId('where').textContent
+const walk = () => JSON.parse(screen.getByTestId('where').dataset.walk || 'null')
+function log(trades, { store = null, ...rest } = {}) {
+  const props = { columns: TRADE_COLUMNS, setups: ['VCP', 'Flag'], hrefOf: (t) => `/journal-2-0/trade/${t.id}?sc_side=Long`, onOption: vi.fn(), ...rest }
+  const grid = <TradesTable trades={trades} {...props} />
+  render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><MemoryRouter><Where />
+      {store ? <BoardChartContext.Provider value={{ store, follows: true }}>{grid}</BoardChartContext.Provider> : grid}
+    </MemoryRouter></SWRConfig>)
+  return props
 }
+const heads = () => [...document.querySelectorAll('thead th')].map((th) => th.textContent.replace(/[▲▼]/g, ''))
+const rows = () => [...document.querySelectorAll('tbody tr, li[data-book-row]')]
+const rowOf = (sym) => rows().find((r) => r.textContent.includes(sym))
+const cell = (sym, label) => rowOf(sym).children[heads().indexOf(label)]
+const order = () => rows().map((r) => r.querySelector('td a, td button').textContent)
 
-describe('TradesTable — YSS reference render (§11.3)', () => {
-  it('renders empty state', () => {
-    const cols = buildTradesColumns().filter((c) => !c.hiddenByDefault)
-    render(<TradesTable trades={[]} visibleColumns={cols} />)
-    expect(screen.getByText('No trades yet.')).toBeInTheDocument()
+beforeEach(() => { globalThis.fetch = vi.fn(async () => contractResponse('plan-grades.status')) })
+afterEach(() => { screenIs.phone = false; __resetNotebookFlags(); vi.restoreAllMocks() })
+
+describe('a row', () => {
+  it('every figure, the result after fees', () => {
+    log([{ ...YSS, accountId: 'a2' }], { accountNames: new Map([['a2', 'Swing']]) })
+    expect(Object.fromEntries(heads().map((h, i) => [h, rows()[0].children[i].querySelector('button[aria-haspopup]')?.textContent ?? rows()[0].children[i].textContent]))).toEqual({
+      Symbol: 'YSS', Side: 'Long', Account: 'Swing', 'Entry date': 'Apr 9', 'Exit date': 'Apr 10', Shares: '100', Entry: '$29.57', Exit: '$34.50', 'P&L': '+$491.50', 'P&L %': '+16.67%', R: '+3.0R', Held: '1d',
+      Setup: 'VCP', Result: 'Win', 'Before fees': '+$493.00', Fees: '$1.50', 'First stop': '$27.90',
+    })
   })
-
-  it('renders YSS trade row with Win badge', () => {
-    const cols = buildTradesColumns().filter((c) => !c.hiddenByDefault)
-    render(<TradesTable trades={[BASE_TRADE]} visibleColumns={cols} />)
-    expect(screen.getByText('YSS')).toBeInTheDocument()
-    expect(screen.getByText('Win')).toBeInTheDocument()
+  it('what is not there is a dash with its reason, never a zero', () => {
+    log([{ ...YSS, originalStop: 0, rMultiple: null, fees: 0, setup: null }], { onSetup: null })
+    const why = (label) => within(cell('YSS', label)).getByText('—').getAttribute('title')
+    expect([why('R'), why('First stop'), why('Fees'), why('Setup')]).toEqual(['There was no stop, so there is nothing to compare it with.', 'There was no stop.', 'No fees.', 'No setup.'])
   })
-
-  it('renders P&L +$493.00 and R +3.0R', () => {
-    const cols = buildTradesColumns().filter((c) => !c.hiddenByDefault)
-    render(<TradesTable trades={[BASE_TRADE]} visibleColumns={cols} />)
-    // Now rendered in both "P&L $" (gross) and "Net P&L" columns
-    expect(screen.getAllByText('+$493.00').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByText('+3.0R')).toBeInTheDocument()
+  it("the member's own size and money can be hidden", () => {
+    log([YSS])
+    expect(heads().filter((h, i) => rows()[0].children[i].querySelector('[data-private]'))).toEqual(['Shares', 'P&L', 'Before fees', 'Fees'])
   })
-
-  it('Stop column is hiddenByDefault', () => {
-    const cols = buildTradesColumns()
-    const stop = cols.find((c) => c.key === 'originalStop')
-    expect(stop.hiddenByDefault).toBe(true)
+  it.each([false, true])('holds no control inside another one (phone: %s)', (phone) => {
+    screenIs.phone = phone
+    log([YSS, CALL], { onSetup: vi.fn(), store: createPickStore() })
+    const inside = 'button, a[href], input, select, [tabindex]'
+    for (const row of rows()) for (const el of row.querySelectorAll('button, a[href]')) expect(el.querySelector(inside), el.outerHTML.slice(0, 80)).toBeNull()
+    expect(rows().every((r) => r.querySelectorAll('button, a[href]').length)).toBe(true)
   })
-
-  it('renders 🧭 indicator for trades with Compass post-mortems (P5-M)', () => {
-    const cols = buildTradesColumns().filter((c) => !c.hiddenByDefault)
-    const reviewed = new Set([BASE_TRADE.id])
-    render(
-      <TradesTable trades={[BASE_TRADE]} visibleColumns={cols} reviewedIds={reviewed} />,
-    )
-    expect(
-      screen.getByLabelText('Compass post-mortem available'),
-    ).toBeInTheDocument()
-  })
-
-  it('omits 🧭 indicator when trade has no review (P5-M)', () => {
-    const cols = buildTradesColumns().filter((c) => !c.hiddenByDefault)
-    const reviewed = new Set(['other-trade'])
-    render(
-      <TradesTable trades={[BASE_TRADE]} visibleColumns={cols} reviewedIds={reviewed} />,
-    )
-    expect(
-      screen.queryByLabelText('Compass post-mortem available'),
-    ).not.toBeInTheDocument()
-  })
-
-  it('sorts by entry date DESC (newest first)', () => {
-    const older = { ...BASE_TRADE, id: 'a', symbol: 'OLDER', entryDate: '2026-01-01T00:00:00Z' }
-    const newer = { ...BASE_TRADE, id: 'b', symbol: 'NEWER', entryDate: '2026-06-01T00:00:00Z' }
-    const cols = buildTradesColumns().filter((c) => !c.hiddenByDefault)
-    render(<TradesTable trades={[older, newer]} visibleColumns={cols} />)
-    const rows = screen.getAllByRole('row').slice(1)
-    const firstSymbol = rows[0].querySelector('td')?.textContent
-    expect(firstSymbol).toBe('NEWER')
+  it('says when Compass has written about it', () => {
+    log([YSS, trade('t2', 'AAPL', '10')], { reviewedIds: new Set(['t1']) })
+    expect(rowOf('YSS')).toContainElement(screen.getByRole('img', { name: 'Compass reviewed this trade' }))
+    expect(screen.getAllByRole('img', { name: 'Compass reviewed this trade' })).toHaveLength(1)
   })
 })
 
-describe('TradesTable — sortable headers', () => {
-  const cols = () => buildTradesColumns().filter((c) => !c.hiddenByDefault)
-  const firstRowSymbol = () =>
-    screen.getAllByRole('row').slice(1)[0].querySelector('td')?.textContent
-
-  it('clicking P&L sorts biggest-first, then toggles to smallest-first', async () => {
-    const user = userEvent.setup()
-    const small = { ...BASE_TRADE, id: 's', symbol: 'SMALL', pnlDollar: 50 }
-    const big = { ...BASE_TRADE, id: 'g', symbol: 'BIG', pnlDollar: 900 }
-    render(<TradesTable trades={[small, big]} visibleColumns={cols()} />)
-
-    await user.click(screen.getByRole('button', { name: 'P&L $' }))
-    expect(firstRowSymbol()).toBe('BIG')
-
-    await user.click(screen.getByRole('button', { name: 'P&L $' }))
-    expect(firstRowSymbol()).toBe('SMALL')
+describe('sorting', () => {
+  it('the newest first to begin with', () => {
+    log([trade('a', 'OLD', '01'), trade('b', 'NEW', '20')])
+    expect(order()).toEqual(['NEW', 'OLD'])
   })
-
-  it('clicking Symbol sorts alphabetically (A→Z)', async () => {
-    const user = userEvent.setup()
-    const z = { ...BASE_TRADE, id: 'z', symbol: 'ZZZZ' }
-    const a = { ...BASE_TRADE, id: 'a', symbol: 'AAAA' }
-    render(<TradesTable trades={[z, a]} visibleColumns={cols()} />)
-
-    await user.click(screen.getByRole('button', { name: 'Symbol' }))
-    expect(firstRowSymbol()).toBe('AAAA')
+  it('by the result after fees: the one the column shows', () => {
+    log([trade('a', 'GROSS', '01', { pnlDollar: 900, pnlDollarNet: 100 }), trade('b', 'NET', '02', { pnlDollar: 500, pnlDollarNet: 490 })])
+    fireEvent.click(screen.getByRole('button', { name: 'P&L' }))
+    expect(order()).toEqual(['NET', 'GROSS'])
+    fireEvent.click(screen.getByRole('button', { name: 'P&L' }))
+    expect(order()).toEqual(['GROSS', 'NET'])
   })
-
-  it('marks the active column header with aria-sort', async () => {
-    const user = userEvent.setup()
-    render(<TradesTable trades={[BASE_TRADE]} visibleColumns={cols()} />)
-    await user.click(screen.getByRole('button', { name: 'R' }))
-    const rHeader = screen.getByRole('button', { name: 'R' }).closest('th')
-    expect(rHeader).toHaveAttribute('aria-sort', 'descending')
-  })
-
-  it('sorts blank setups to the bottom regardless of direction', async () => {
-    const user = userEvent.setup()
-    const tagged = { ...BASE_TRADE, id: 'x', symbol: 'TAGGED', setup: 'VCP' }
-    const blank = { ...BASE_TRADE, id: 'y', symbol: 'BLANK', setup: '' }
-    render(<TradesTable trades={[blank, tagged]} visibleColumns={cols()} />)
-    await user.click(screen.getByRole('button', { name: 'Setup' }))
-    expect(firstRowSymbol()).toBe('TAGGED')
-    await user.click(screen.getByRole('button', { name: 'Setup' }))
-    // Even descending, the blank-setup row stays last.
-    expect(firstRowSymbol()).toBe('TAGGED')
+  it('names from A to Z; one without a setup is last both ways', () => {
+    log([trade('a', 'ZZZ', '01', { setup: null }), trade('b', 'MMM', '02'), trade('c', 'AAA', '03', { setup: 'Flag' })])
+    fireEvent.click(screen.getByRole('button', { name: 'Symbol' }))
+    expect(order()).toEqual(['AAA', 'MMM', 'ZZZ'])
+    fireEvent.click(screen.getByRole('button', { name: 'Setup' }))
+    expect(order()).toEqual(['AAA', 'MMM', 'ZZZ'])
+    fireEvent.click(screen.getByRole('button', { name: 'Setup' }))
+    expect(order()).toEqual(['MMM', 'AAA', 'ZZZ'])
   })
 })
 
-describe('TradesTable — inline setup tagging', () => {
-  const cols = () => buildTradesColumns().filter((c) => !c.hiddenByDefault)
-
-  it('renders a setup dropdown for equity trades and saves the pick', async () => {
+describe('what a press opens', () => {
+  it('a share trade: its own page, with the filter it was found under', async () => {
+    log([YSS])
+    await userEvent.setup().click(cell('YSS', 'P&L'))
+    expect(at()).toBe('/journal-2-0/trade/t1?sc_side=Long')
+  })
+  it('the list as it stands goes along, so Previous and Next on the trade\'s page walk it', () => {
+    log([trade('a', 'ZZZ', '01'), trade('b', 'MMM', '02'), CALL, trade('c', 'AAA', '03')])
+    fireEvent.click(screen.getByRole('button', { name: 'Symbol' }))
+    expect(order()).toEqual(['AAA', 'MMM', 'NVDA Jan 15 $140C', 'ZZZ'])
+    fireEvent.click(cell('MMM', 'P&L'))
+    expect([at(), walk()]).toEqual(['/journal-2-0/trade/b?sc_side=Long', ['c', 'b', 'a']])      // an option trade has no page to stop at
+  })
+  it('an option strategy: its window, never the share trade that happens to have the same id', async () => {
     const user = userEvent.setup()
-    const onUpdateSetup = vi.fn()
-    render(
-      <TradesTable
-        trades={[{ ...BASE_TRADE, setup: null }]}
-        visibleColumns={cols()}
-        setups={['VCP', 'Flag', 'EP']}
-        onUpdateSetup={onUpdateSetup}
-      />,
-    )
-    const sel = screen.getByLabelText('Setup for YSS')
-    await user.selectOptions(sel, 'Flag')
-    expect(onUpdateSetup).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 't1' }), 'Flag',
-    )
+    const { onOption } = log([YSS, CALL])
+    await user.click(screen.getByRole('button', { name: 'NVDA Jan 15 $140C' }))
+    await user.click(cell('NVDA Jan 15 $140C', 'P&L'))
+    expect(onOption.mock.calls).toEqual([[CALL], [CALL]])
+    expect(at()).toBe('/')
   })
-
-  it('passes null when the setup is cleared', async () => {
-    const user = userEvent.setup()
-    const onUpdateSetup = vi.fn()
-    render(
-      <TradesTable
-        trades={[{ ...BASE_TRADE, setup: 'VCP' }]}
-        visibleColumns={cols()}
-        setups={['VCP']}
-        onUpdateSetup={onUpdateSetup}
-      />,
-    )
-    await user.selectOptions(screen.getByLabelText('Setup for YSS'), '')
-    expect(onUpdateSetup).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 't1' }), null,
-    )
-  })
-
-  it('keeps an existing setup not in the account list as a valid option', () => {
-    render(
-      <TradesTable
-        trades={[{ ...BASE_TRADE, setup: 'Custom XYZ' }]}
-        visibleColumns={cols()}
-        setups={['VCP']}
-        onUpdateSetup={vi.fn()}
-      />,
-    )
-    expect(screen.getByLabelText('Setup for YSS').value).toBe('Custom XYZ')
-  })
-
-  it('leaves option rows read-only (no dropdown)', () => {
-    render(
-      <TradesTable
-        trades={[{ ...BASE_TRADE, isOption: true, setup: 'Long Call' }]}
-        visibleColumns={cols()}
-        setups={['VCP']}
-        onUpdateSetup={vi.fn()}
-      />,
-    )
-    expect(screen.queryByLabelText('Setup for YSS')).not.toBeInTheDocument()
-    expect(screen.getByText('Long Call')).toBeInTheDocument()
-  })
-
-  it('falls back to plain text when no onUpdateSetup is provided', () => {
-    render(
-      <TradesTable
-        trades={[{ ...BASE_TRADE, setup: 'VCP' }]}
-        visibleColumns={cols()}
-      />,
-    )
-    expect(screen.queryByLabelText('Setup for YSS')).not.toBeInTheDocument()
-    expect(screen.getByText('VCP')).toBeInTheDocument()
+  it('beside a chart that follows, the row goes to the chart and the symbol still opens the trade', () => {
+    const store = createPickStore()
+    log([YSS, CALL], { store })
+    fireEvent.click(cell('YSS', 'Held'))
+    expect(store.get()).toMatchObject({ sym: 'YSS', id: 't1', day: '2026-04-09' })
+    expect(store.get().lines.map((l) => l.price)).toEqual([29.57, 34.5])
+    expect(at()).toBe('/')
+    fireEvent.click(cell('NVDA Jan 15 $140C', 'Held'))
+    expect(store.get()).toMatchObject({ sym: 'NVDA', lines: [] })      // the stock's chart; the option's price is not on it
+    fireEvent.click(screen.getByRole('link', { name: 'YSS' }))
+    expect(at()).toBe('/journal-2-0/trade/t1?sc_side=Long')
   })
 })
 
-describe('TradesTable — desktop symbol-cell keyboard accessibility (Seam)', () => {
-  it('the symbol cell is focusable and Enter opens the trade, same as a click', () => {
-    const onRowAction = vi.fn()
-    const cols = buildTradesColumns().filter((c) => !c.hiddenByDefault)
-    render(<TradesTable trades={[BASE_TRADE]} visibleColumns={cols} onRowAction={onRowAction} />)
-    const cell = screen.getByText('YSS').closest('td')
-    expect(cell).toHaveAttribute('tabIndex', '0')
-
-    fireEvent.keyDown(cell, { key: 'Enter' })
-    expect(onRowAction).toHaveBeenCalledWith('open', BASE_TRADE)
+describe('the setup, changed where it stands', () => {
+  const pick = async (user, sym, name) => {
+    await user.click(screen.getByRole('button', { name: new RegExp(`^Setup for ${sym}`) }))
+    await user.click(screen.getByRole('option', { name }))
+  }
+  it("the member's own list, and taking it off again", async () => {
+    const user = userEvent.setup()
+    const { onSetup } = log([YSS, trade('t2', 'AAPL', '10', { setup: null })], { onSetup: vi.fn() })
+    await pick(user, 'AAPL', 'Flag')
+    await pick(user, 'YSS', 'No setup')
+    expect(onSetup.mock.calls.map(([t, v]) => [t.symbol, v])).toEqual([['AAPL', 'Flag'], ['YSS', null]])
+    expect(at()).toBe('/')      // choosing one opens nothing
   })
-
-  it('Space also opens the trade and is prevented-default', () => {
-    const onRowAction = vi.fn()
-    const cols = buildTradesColumns().filter((c) => !c.hiddenByDefault)
-    render(<TradesTable trades={[BASE_TRADE]} visibleColumns={cols} onRowAction={onRowAction} />)
-    const cell = screen.getByText('YSS').closest('td')
-    const notPrevented = fireEvent.keyDown(cell, { key: ' ' })
-    expect(notPrevented).toBe(false)
-    expect(onRowAction).toHaveBeenCalledWith('open', BASE_TRADE)
+  it('one that was taken off the list since is still there to keep', async () => {
+    const user = userEvent.setup()
+    log([{ ...YSS, setup: 'Custom XYZ' }], { onSetup: vi.fn() })
+    const box = screen.getByRole('button', { name: /^Setup for YSS/ })
+    expect(box).toHaveTextContent('Custom XYZ')
+    await user.click(box)
+    expect(screen.getAllByRole('option').map((o) => o.textContent.replace('✓', ''))).toEqual(['No setup', 'VCP', 'Flag', 'Custom XYZ'])
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Custom XYZ')
   })
-
-  it('a non-symbol cell is not made keyboard-focusable', () => {
-    const onRowAction = vi.fn()
-    const cols = buildTradesColumns().filter((c) => !c.hiddenByDefault)
-    render(<TradesTable trades={[BASE_TRADE]} visibleColumns={cols} onRowAction={onRowAction} />)
-    const winCell = screen.getByText('Win').closest('td')
-    expect(winCell).not.toHaveAttribute('tabIndex')
+  it("an option strategy's is read here and changed in its own form", () => {
+    log([{ ...CALL, setup: 'Earnings run' }], { onSetup: vi.fn() })
+    expect(screen.queryByRole('button', { name: /^Setup for/ })).toBeNull()
+    expect(cell('NVDA', 'Setup')).toHaveTextContent('Earnings run')
   })
+})
 
-  it('without onRowAction, the cell is not focusable and has no keyboard handler', () => {
-    const cols = buildTradesColumns().filter((c) => !c.hiddenByDefault)
-    render(<TradesTable trades={[BASE_TRADE]} visibleColumns={cols} />)
-    const cell = screen.getByText('YSS').closest('td')
-    expect(cell).not.toHaveAttribute('tabIndex')
+// The statuses are the REAL server's answer to GET /api/j2/plan-grades/status (`__fixtures__/contract`); the ids are the ones it was asked about.
+describe('a trade without a plan', () => {
+  const STATUSES = contractBody('plan-grades.status').statuses
+  const FOUR = [trade('pg-unplanned', 'AAA', '04'), trade('pg-planned', 'BBB', '03'), trade('pg-pick', 'CCC', '02'), { ...CALL, id: 'o' }]
+  it('is said beside its symbol; every row stays, and an option is not asked about', async () => {
+    latchNotebookFlags({ notebook_plan_grading_enabled: true })
+    log(FOUR)
+    const mark = await screen.findByTestId('unplanned-chip')
+    expect(['pg-unplanned', 'pg-planned', 'pg-pick'].map((id) => STATUSES[id].status)).toEqual(['unplanned', 'planned', 'needs_pick'])
+    expect(rowOf('AAA')).toContainElement(mark)
+    expect(mark).toHaveTextContent('Unplanned. No plan was written for this trade before entry.')      // the rest is for a screen reader
+    expect(screen.getAllByTestId('unplanned-chip')).toHaveLength(1)
+    expect(rows()).toHaveLength(4)
+    expect(String(globalThis.fetch.mock.calls[0][0])).toBe('/api/j2/plan-grades/status?ids=pg-pick,pg-planned,pg-unplanned')
   })
+  it('is not said on every row of a member who writes no plans', async () => {
+    latchNotebookFlags({ notebook_plan_grading_enabled: true })
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ statuses: { a: { status: 'unplanned' }, b: { status: 'unplanned' } } }) }))
+    log([trade('a', 'AAA', '04'), trade('b', 'BBB', '03')])
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 30))
+    expect(screen.queryByTestId('unplanned-chip')).toBeNull()
+  })
+  it('is not guessed: nothing is said while grading is off or when the answer did not come', async () => {
+    log(FOUR)
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+    document.body.innerHTML = ''
+    latchNotebookFlags({ notebook_plan_grading_enabled: true })
+    globalThis.fetch = vi.fn(async () => contractResponse('plan-grades.status.too-many'))
+    log(FOUR)
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 30))
+    expect(screen.queryByTestId('unplanned-chip')).toBeNull()
+  })
+})
 
-  it('the row itself is still a real row (no role override) so table semantics survive', () => {
-    const cols = buildTradesColumns().filter((c) => !c.hiddenByDefault)
-    render(<TradesTable trades={[BASE_TRADE]} visibleColumns={cols} onRowAction={vi.fn()} />)
-    expect(screen.getAllByRole('row').length).toBeGreaterThan(1)
+describe('on a phone', () => {
+  beforeEach(() => { screenIs.phone = true })
+  it('two short lines a trade, no table, and nothing to type in', () => {
+    log([YSS, CALL])
+    expect(document.querySelector('table, select, input')).toBeNull()
+    expect(within(rowOf('YSS')).getByText('+$491.50')).toHaveAttribute('data-private')
+    expect(rowOf('YSS')).toHaveTextContent('YSS+$491.50+16.67%Long 100 · Apr 9 – Apr 10 · VCP+3.0R')
+    expect(rowOf('NVDA')).toHaveTextContent('2 contracts · Apr 1 – Apr 7')
+    expect(rowOf('NVDA')).not.toHaveTextContent('Long call')      // its name says it: "$140C"
+  })
+  it('the whole row opens it: a page for shares, the window for an option', () => {
+    const { onOption } = log([YSS, CALL])
+    fireEvent.click(screen.getByRole('button', { name: 'Open NVDA Jan 15 $140C' }))
+    expect(onOption).toHaveBeenCalledWith(CALL)
+    fireEvent.click(screen.getByRole('link', { name: 'Open YSS' }))
+    expect([at(), walk()]).toEqual(['/journal-2-0/trade/t1?sc_side=Long', ['t1']])
+  })
+  it('beside a chart that follows, the row goes to the chart and the symbol opens the trade', () => {
+    const store = createPickStore()
+    log([YSS], { store })
+    fireEvent.click(screen.getByRole('button', { name: 'Show YSS on the chart' }))
+    expect(store.get()).toMatchObject({ sym: 'YSS' })
+    expect(rowOf('YSS')).toHaveAttribute('data-on-chart')
+    fireEvent.click(screen.getByRole('link', { name: 'YSS' }))
+    expect(at()).toBe('/journal-2-0/trade/t1?sc_side=Long')
+  })
+  it('is the same one Tab stop, takes letters, and can be landed on', () => {
+    log([trade('a', 'NVDA', '20'), trade('b', 'TSLA', '15'), trade('c', 'CRWD', '05')])
+    const list = document.querySelector('[data-route-landing]')
+    expect([list.tagName, list.getAttribute('aria-label')]).toEqual(['UL', 'Trades'])
+    expect(list.querySelectorAll('[tabindex="0"]')).toHaveLength(1)
+    const first = screen.getByRole('link', { name: 'Open NVDA' })
+    first.focus()
+    fireEvent.keyDown(first, { key: 'c' })
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Open CRWD' }))
+    fireEvent.keyDown(document.activeElement, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Open TSLA' }))
+  })
+  it('a hundred to begin with, and more on demand', () => {
+    log(Array.from({ length: 130 }, (_, i) => trade(`x${i}`, `S${i}`, '10')))
+    expect(rows()).toHaveLength(100)
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(rows()).toHaveLength(130)
   })
 })
