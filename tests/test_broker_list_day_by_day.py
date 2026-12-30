@@ -238,6 +238,17 @@ def test_a_purchase_the_list_cannot_know_yet_is_not_cut_to_its_number(desk):
     assert (5.0, 3, "open") in trades(desk)
 
 
+@BOTH_WAYS
+def test_bought_later_that_day_than_the_list_was_made(desk, way, sign):
+    """Three were bought before noon, the list is made at one, and two more are bought that nobody saw. Their record has the day alone, so they
+    could be the first of that day, and sold. But the list names exactly the other three."""
+    now(1, "14:00")
+    desk.looks(way(order("a", "OPEN", 1, 3.04, at(1, "11:47"))), way(order("b", "OPEN", 2, 3.05, at(1, "12:08"))))
+    night(desk, 1, *(way(record(f"r-{ident}", "OPEN", units, price, day(1))) for ident, units, price in (("a", 1, 3.04), ("b", 2, 3.05), ("c", 2, 3.06))),
+          holds=[_holding(CALL, 3 * sign, 9.14 / 3)], made="13:00")
+    assert trades(desk) == [(3.04, 1, "open"), (3.05, 2, "open"), (3.06, 2, "open")]
+
+
 def test_what_was_sold_since_the_list_was_made_is_not_held_again(desk):
     night(desk, 9, record("a", "OPEN", 4, 5.0, at(9)), holds=[_holding(CALL, 4, 5.0)])
     now(2, "16:00")

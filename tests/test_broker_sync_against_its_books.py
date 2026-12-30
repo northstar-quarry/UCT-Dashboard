@@ -330,7 +330,7 @@ MISSES = {(0.0, 0.0): "every fill seen", (0.3, 0.0): "some sales missed", (0.3, 
 #: of the hundreds that were run, the ones that had found the most
 SEEDS = {"every fill seen": (3, 6, 19, 57), "some sales missed": (3, 6, 19, 57, 224, 626),
          "some purchases missed too": (0, 3, 6, 9, 18, 19, 38, 43, 44, 57, 116, 128, 142, 155, 180, 206, 210, 211, 234, 264, 286, 298, 301, 342, 349, 355,
-                                       418, 452, 491, 509, 579, 658)}
+                                       418, 452, 491, 509, 579, 658, 770)}
 #: in which a row from the list had stood for some that were sold, and what was written on it had to wait for a trade
 WAITED = (452, 491, 509)
 #: and some of them for a member who writes options

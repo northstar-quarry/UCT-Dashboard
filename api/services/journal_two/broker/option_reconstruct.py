@@ -733,9 +733,9 @@ def _cost_so(price: float, lots: list[tuple[float, float]], give: float, many: f
     return bool(lots) and first(lots) - give <= price <= first(lots[::-1]) + give
 
 
-def _is_all_it_names(held: dict, ts: list) -> bool:
+def _is_all_it_names(held: dict, ts: list, size: Callable = lambda t: float(t["leg_qty"] or 0.0)) -> bool:
     """Are these trades what the broker's list names of a contract: as many, at its average price?"""
-    sizes = [abs(float(t["leg_qty"] or 0.0)) for t in ts]
+    sizes = [abs(size(t)) for t in ts]
     many, paid = sum(sizes), sum(n * (t["leg_entry"] or 0.0) for n, t in zip(sizes, ts))
     return many > 0 and abs(many - abs(held["units"])) < 1e-9 and abs(paid / many - held["entry_price"]) <= _ROUNDED
 
@@ -823,6 +823,11 @@ def _as_listed(held: dict, ours: list, ended: list[dict], knows: Callable) -> tu
     units, price, lots = abs(held["units"]), held["entry_price"], sorted([*ended, *ours], key=_order)
     if not lots or price <= 0:
         return None
+    # All that is here and must be on it, and nothing else: the others were bought since. One of that day whose time nobody knows stands
+    # before the rest of its day, and would be the one that was sold.
+    its = [t for t in ours if knows(t["entry_date"], t["broker_mark_synced_at"])]
+    if _is_all_it_names(held, its, _signed_qty):
+        return round(sum(abs(_signed_qty(t)) for t in ours), 10), {t["id"] for t in ours} - {t["id"] for t in its}
     ends, paid, first, last = [0.0], [0.0], 1, len(lots)
     for i, t in enumerate(lots, 1):
         ends.append(ends[-1] + abs(_signed_qty(t)))
