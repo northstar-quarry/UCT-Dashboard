@@ -1,4 +1,4 @@
-"""numbers.py: does every number on a card stay the same whatever stands beside it, and does the list behind it hold as many trades as it says? Asks the widget engine directly, for three kinds of made-up members."""
+"""zz_counts.py: does every number on a card stay the same whatever stands beside it, and does the list behind it hold as many trades as it says? Asks the widget engine directly, for three kinds of made-up members."""
 import collections
 from zzlib import *
 KINDS = {'both': {}, 'options': {'trades': 0, 'options': 27, 'second': False}, 'shares': {'trades': 150, 'options': 0}}

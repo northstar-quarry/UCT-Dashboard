@@ -4,4 +4,4 @@ from run_one import check
 
 
 def test_number_and_list(capfd):
-    check(capfd, "numbers.py")
+    check(capfd, "zz_counts.py")
