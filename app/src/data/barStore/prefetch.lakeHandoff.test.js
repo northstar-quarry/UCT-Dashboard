@@ -319,6 +319,30 @@ describe('the lake in the handoff race', () => {
     expect(w.store.peek(w.k('COLD', '5')).restSeen).toBe(true)
   })
 
+  // ⛔ (2026-12-30, review of #6845) a typed ticker's first frame joins while it is typed: Enter's own load then adds nothing
+  it.each([
+    ['(red first) a slower answer: the lake copy commits alone all the same', false],
+    ['CONTROL an answer before that moment is what paints, once', true],
+  ])('...and when a typed ticker\'s lake rows had joined before Enter, %s', async (_, answered) => {
+    const { LAKE_ALONE_MS, LAKE_BEHIND_MAX_MS } = await import('./prefetch')
+    const w = await boot({ lake: lakeOf(rows(OPEN - 300, 50)) }), key = w.k('REAL', '5')
+    let held
+    w.pf.warmTypedSymbol('REAL', '5', { originGate: new Promise((r) => { held = r }) })
+    await vi.advanceTimersByTimeAsync(300)
+    expect([w.store.peek(key)?.bars.length, w.store.peek(key)?.restSeen], 'NON-VACUITY: joined, no answer').toEqual([50, false])
+    held(true)
+    const state = settled(w.pf.prepareForDisplay('REAL', '5'))
+    await vi.advanceTimersByTimeAsync(LAKE_ALONE_MS + 50)
+    expect([state(), w.server.open().length > 0]).toEqual(['PENDING', true])
+    await vi.advanceTimersByTimeAsync(LAKE_BEHIND_MAX_MS - LAKE_ALONE_MS - 100)
+    expect(state(), 'behind the clock: the answer keeps the right of way').toBe('PENDING')
+    if (answered) { await w.server.drain(); await vi.advanceTimersByTimeAsync(10) }
+    await vi.advanceTimersByTimeAsync(100)
+    expect([state(), w.store.peek(key).restSeen]).toEqual(answered ? ['current', true] : ['lake', false])
+    await w.server.drain()
+    expect(w.store.peek(key).restSeen).toBe(true)
+  })
+
   it('a lake copy current for the view (overnight, reaching the close) commits alone at LAKE_ALONE_MS', async () => {
     const { LAKE_ALONE_MS } = await import('./prefetch')
     vi.setSystemTime((OPEN + 15 * 3600 + 6 * 60) * 1000)                    // the next day, 00:36 ET
@@ -399,6 +423,8 @@ describe('the lake in the handoff race', () => {
     const state = settled(enter)
     await vi.advanceTimersByTimeAsync(400)
     expect(state()).toBe('PENDING')
+    await vi.advanceTimersByTimeAsync((await import('./prefetch')).LAKE_BEHIND_MAX_MS)
+    expect(state(), 'however slow the server is: there is nothing to show').toBe('PENDING')
     await w.server.drain()
     await vi.advanceTimersByTimeAsync(10)
     expect(state()).toBe('current')
