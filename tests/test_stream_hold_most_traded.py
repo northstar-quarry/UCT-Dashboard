@@ -135,6 +135,7 @@ def test_one_list_a_session_and_a_newer_one_only_while_the_market_sleeps():
         c.inbox.put_nowait(enc(fp.Patch(gen=1, seq=1, owners={"bars": {"ZZA": frozenset()}}, keys_remove=frozenset({("ZZA", "1")}))))
         await until(lambda: _tape() == {"ZZB", "ZZD"})        # nobody's any more, and not of the list
         await _round(rig)
+        await _round(rig, rig.now[0] + int(ir.HOLD_RETRY_S * 1000))      # the night goes on: this session's list is here
         assert days.asked == [WED, THU]
         await _end(c, t)
     asyncio.run(go())
@@ -233,7 +234,7 @@ def test_when_the_feed_falls_behind_the_held_tickers_are_let_go_without_a_restar
     async def go():
         c, t = await _start(rig, {"bars": {"ZZA": FULL}}, frozenset({("ZZA", "1")}))
         await _round(rig)
-        for p90, n in ((2_000, 50_000), (250, 50_000), (2_000, 50_000), (1_000, 50_000), (5_000, 999), (None, 0), (3_000, 50_000)):
+        for p90, n in ((2_000, 50_000), (250, 50_000), (2_000, 50_000), (1_000, 50_000), (None, 0), (5_000, 999), (3_000, 50_000)):
             await lag.pass_(rig, p90, n)                      # never two late minutes with enough trades in a row
         assert _tape() == {"ZZA", "ZZB"} and rig.rt.counters["hold_let_go"] == 0
         await lag.pass_(rig, 2_000)                           # the second one in a row
