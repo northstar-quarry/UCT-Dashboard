@@ -449,3 +449,26 @@ def test_nor_do_they_go_to_a_later_purchase(desk, dated):
     assert (3.25, 1, "open", None) in trades(desk, "notes") and len(_waits(desk)) == 1
     night(desk, 1, holds=[_holding(CALL, 4, 3.1825)])
     assert _waits(desk) == [] and (3.25, 1, "open", None) in trades(desk, "notes")
+
+
+@DATED
+def test_they_stay_with_what_was_there_when_they_were_written(desk, dated):
+    """Two that only the list knew are sold, and the next list names one that was bought since: fewer, and at another price. That one has the
+    row's very price by now, and where the records have the day alone it may have been bought the day before: it got the words of the two."""
+    night(desk, 7, holds=[_holding(CALL, 2, 3.05)])
+    write_on(row(desk), **PLAN)
+    night(desk, 6, holds=[_holding(CALL, 1, 3.08)])
+    night(desk, 5, record("a", "OPEN", 2, 3.05, dated(7, "11:14")), record("s", "CLOSE", 2, 3.07, dated(7, "13:27")),
+          record("c", "OPEN", 1, 3.08, dated(6, "09:46")), holds=[_holding(CALL, 1, 3.08)])
+    assert trades(desk, "setup", "notes") == [(3.05, 2, "closed", *PLAN.values()), (3.08, 1, "open", None, None)]
+
+
+@DATED
+def test_the_one_that_is_left_at_its_own_price_keeps_them(desk, dated):
+    """A broker's average is that of what is left. So the number and the price of the row change as well when only its older ones are sold."""
+    night(desk, 7, holds=[_holding(CALL, 3, 9.10 / 3)])
+    write_on(row(desk), **PLAN)
+    night(desk, 6, holds=[_holding(CALL, 1, 3.10)])
+    night(desk, 5, record("a", "OPEN", 2, 3.0, dated(9, "11:14")), record("b", "OPEN", 1, 3.10, dated(8, "11:14")),
+          record("s", "CLOSE", 2, 3.2, dated(7, "10:00")), holds=[_holding(CALL, 1, 3.10)])
+    assert trades(desk, "setup", "notes") == [(3.0, 2, "closed", None, None), (3.10, 1, "open", *PLAN.values())]

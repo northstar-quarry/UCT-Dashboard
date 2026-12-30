@@ -279,7 +279,8 @@ class Books:
         # A sale nobody had seen puts the sales after it on other purchases. What was written on a trade that never was is gone with it.
         there = {*want} | {(what, bought, None) for what, prices in lots.items() for bought in prices}
         self.words = {text: t for text, t in self.words.items() if t[0] in apart or any(self._is(t, k) for k in there)}
-        gone = {text: t for text, t in self.words.items() if t[0] not in unsure | apart and not any(r.row["setup"] == text and self._is(t, r) for r in rows)}
+        gone = {text: t for text, t in self.words.items() if t[0] not in unsure | apart and not any(r.row["setup"] == text and self._is(t, r) for r in rows)
+                and not self._are_one_now(t, rows)}
         assert gone == {}, step
         waits = {json.loads(a["row_json"]).get("notes") for a in self.broker.aside()}
         for text, (what, seen) in self.on_listed.items():
@@ -290,6 +291,12 @@ class Books:
                     continue
                 bought = {o.price: _moment(o.ago, o.minute) for o in self.orders if o.what == what and o.buys}
                 assert len(on) == 1 and bought[on[0].bought] <= seen, f"{text} stands on {[(r.bought, r.sold) for r in on]}, first seen {seen}\n{step}"
+
+    def _are_one_now(self, told, rows):
+        """A sale that nobody had seen: parts of one purchase are one trade again. Each had a setup of its own, and a trade has one."""
+        its = {text for text, t in self.words.items() if t[:2] == told[:2]}
+        now = [r.row["setup"] for r in rows if (r.what, r.bought) == told[:2]]
+        return 0 < len(now) < len(its) and {*now} <= its
 
     @staticmethod
     def _is(told, trade):
@@ -320,9 +327,9 @@ class Books:
 
 MISSES = {(0.0, 0.0): "every fill seen", (0.3, 0.0): "some sales missed", (0.3, 0.7): "some purchases missed too"}
 #: of the hundreds that were run, the ones that had found the most
-SEEDS = {"every fill seen": (3, 6, 19, 57), "some sales missed": (3, 6, 19, 57, 224),
+SEEDS = {"every fill seen": (3, 6, 19, 57), "some sales missed": (3, 6, 19, 57, 224, 626),
          "some purchases missed too": (0, 3, 6, 9, 18, 19, 38, 43, 44, 57, 116, 128, 142, 155, 180, 206, 210, 211, 234, 264, 286, 298, 301, 342, 349, 355,
-                                       418, 452, 491, 509, 579)}
+                                       418, 452, 491, 509, 579, 658)}
 #: in which a row from the list had stood for some that were sold, and what was written on it had to wait for a trade
 WAITED = (452, 491, 509)
 #: and some of them for a member who writes options

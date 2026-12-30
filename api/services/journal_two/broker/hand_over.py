@@ -314,7 +314,7 @@ def first_seen(row) -> float:
 
 def _stood_for_until_ended(o: dict, n: dict) -> tuple | None:
     """`_stood_for` of a row from the list that the member has ended since: no list says any more what it stood for. The records tell of its
-    purchases, whenever they were made until a list last named more of it."""
+    purchases, whenever they were made until a list last named more of it, or what was left at another price."""
     if o["status"] == "open":
         return None
     return _stood_for({**o, "status": "open"}, n, _instant(o["listed_more_at"]) if o.get("listed_more_at") else None)
@@ -344,12 +344,24 @@ def _at_its_very_price(o: dict, n: dict) -> bool:
     return _same_prices(o, n, "leg_entry", same=fill_match.same_cent)
 
 
+def _surely_by_then(o: dict, n: dict) -> tuple | None:
+    """Surely bought by the day the row was first seen, whatever it cost and however many they are."""
+    gap = _stood_for({**o, "explained": True}, n)
+    return gap if gap and moment(n["entry_date"])[1] <= first_seen(o) else None
+
+
+def _bought_first(o: dict, n: dict) -> tuple | None:
+    """Of a row that a later list gave another number at another price (`listed_more_at`): that is not what it was when it was first seen, so
+    one from then comes before one at its very price that may be of the day after. (Until 2026-12-30, at brokers that write the day alone,
+    what was written on two that were sold went to the one bought next.) One of fewer never takes a row's place."""
+    return _surely_by_then(o, n) if o.get("listed_more_at") and _size(n) >= _size(o) - 1e-9 else None
+
+
 def _bought_by_then(o: dict, n: dict) -> tuple | None:
     """Of a row that is set aside, and of a trade that nothing nearer has claimed: one that was surely bought by the day the row was first
-    seen, whatever it cost and however many they are. A list that was behind had named some with it that were sold: then neither the
-    number nor the price of the row was that of any purchase. (Until 2026-12-30 its words waited for one like it, and were lost.)"""
-    gap = _stood_for({**o, "explained": True}, n) if "set_aside" in o else None
-    return gap if gap and moment(n["entry_date"])[1] <= first_seen(o) else None
+    seen. A list that was behind had named some with it that were sold: then neither the number nor the price of the row was that of any
+    purchase. (Until 2026-12-30 its words waited for one like it, and were lost.)"""
+    return _surely_by_then(o, n) if "set_aside" in o else None
 
 
 def _none_other_came(o: dict, n: dict) -> tuple | None:
@@ -817,7 +829,7 @@ def options(user_id: str, j2_account_id: str, desired: set, new: dict[str, dict]
              (False, _size, _left_of_two), (True, _size, _options_apart), (True, _size, _one_opening), (True, _any_size, _options_corrected),
              (True, _size, _stood_for_until_ended, None, _at_its_average),
              (False, _size, _twin), (False, _any_size, _twin),
-             (True, _size, _surely_stood_for), (True, _any_size, _stood_for_fewer),
+             (True, _any_size, _bought_first), (True, _size, _surely_stood_for), (True, _any_size, _stood_for_fewer),
              (True, _any_size, _bought_by_then, None, told_of_first), (False, _any_size, _none_other_came)),
             table="j2_option_strategies", same=_contract, take=_options_take,
             exactly=lambda t: (_contract(t), t["status"], _size(t), t["leg_entry"], t["leg_exit"], t["entry_date"], t["closed_at"]))

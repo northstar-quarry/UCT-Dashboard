@@ -1177,11 +1177,14 @@ def reconcile_option_holdings(
             on_it = [0.0, 0.0]      # how many of the trades we know the list names, and what was paid for them
 
             def _worth(r, qty, named=True) -> None:
-                """The trade shows `qty` contracts, at the broker's mark. A row from the list has its price as soon as a list has one."""
-                from_the_list = _is_carried(r)
-                if abs(qty - abs(float(r["leg_qty"] or 0.0))) > 1e-9 or (from_the_list and not r["leg_entry"] and c["entry_price"]):
-                    _reseed(r, r["leg_side"], qty, (_own_price(c, qty, on_it) if from_the_list else None) or r["leg_entry"] or c["entry_price"] or 0.0,
-                            mult, mark, 1 if r["leg_side"] == "buy" else -1, None if from_the_list else abs(_signed_qty(r)))
+                """The trade shows `qty` contracts, at the broker's mark. A row from the list has its price as soon as a list has one. When fewer
+                are left at another price, they may have been bought since (`listed_more_at`)."""
+                from_the_list, was = _is_carried(r), r["leg_entry"]
+                if abs(qty - abs(float(r["leg_qty"] or 0.0))) > 1e-9 or (from_the_list and not was and c["entry_price"]):
+                    price = (_own_price(c, qty, on_it) if from_the_list else None) or was or c["entry_price"] or 0.0
+                    _reseed(r, r["leg_side"], qty, price, mult, mark, 1 if r["leg_side"] == "buy" else -1, None if from_the_list else abs(_signed_qty(r)))
+                    if from_the_list and was and abs(price - was) > _give(units, qty) + was * 0.0005:
+                        conn.execute("UPDATE j2_option_strategies SET listed_more_at = ? WHERE id = ?", (now, r["id"]))
                 else:
                     _stamp(r, (1 if r["leg_side"] == "buy" else -1) * qty * mark * mult, named=named and r["id"] not in beyond)
 
