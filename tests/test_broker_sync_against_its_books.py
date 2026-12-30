@@ -18,6 +18,7 @@ from typing import NamedTuple
 import pytest
 
 from api.services.journal_two import options as options_service
+from api.services.journal_two import timeutil
 from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import activities_store, balances, connections, dedup, hand_over, option_reconstruct, recent_orders, sync
 from tests.test_broker_hand_over import CALL, NY, _holding, at, broker, empty_file, on, order, record, run, write_on  # noqa: F401 -- two are fixtures
@@ -248,7 +249,8 @@ class Books:
 @pytest.mark.parametrize("misses", (0.0, 0.3), ids=("every fill seen", "some sales missed"))
 @pytest.mark.parametrize("seed", range(20))
 def test_after_every_step_the_journal_holds_what_the_broker_books(broker, monkeypatch, seed, misses, dates):  # noqa: F811
-    for module in (activities_store, balances, connections, dedup, hand_over, option_reconstruct, options_service, recent_orders, sync, trades_service):
+    for module in (activities_store, balances, connections, dedup, hand_over, option_reconstruct, options_service, recent_orders, sync, timeutil,
+                   trades_service):
         monkeypatch.setattr(module, "datetime", Clock)
     run("UPDATE j2_broker_accounts SET created_at = ?", at(FIRST + 20))
     books = Books(broker, seed, dates, misses)

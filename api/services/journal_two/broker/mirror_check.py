@@ -40,6 +40,7 @@ from typing import Any
 # alert and the daily bias digest below. MODULE level, matching step 3's six producers.
 from api.services.alert_destination import ops_webhook as _ops_webhook
 from api.services.auth_db import get_connection
+from api.services.journal_two import timeutil
 from api.services.journal_two.broker import balances as _balances
 from api.services.journal_two.broker import option_reconstruct as _optr
 
@@ -96,6 +97,11 @@ def _post_discord(title: str, description: str) -> None:
 
 def _spawn_alert(title: str, description: str) -> None:
     threading.Thread(target=_post_discord, args=(title, description), daemon=True).start()
+
+
+def beyond(ours: float, theirs: float, rightly) -> float:
+    """How far the Journal's sum is from the broker's, beyond what the two may rightly differ by (`rightly`: so far below, so far above)."""
+    return ours - min(max(ours, theirs + rightly[0]), theirs + rightly[1])
 
 
 def run_mirror_check(user_id: str, broker_account: dict,
@@ -165,14 +171,8 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
             "AND closed_at IS NULL AND external_id NOT LIKE 'bkprov:%'",
             (user_id, j2_account_id),
         ).fetchall()
-        j2_opts = conn.execute(
-            "SELECT s.id, s.broker_current_value, l.qty, l.side AS leg_side, "
-            "       l.strike, l.expiration, l.contract_type, s.underlying "
-            "FROM j2_option_strategies s JOIN j2_option_legs l ON l.strategy_id = s.id "
-            "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' "
-            "AND s.status = 'open' AND s.closed_at IS NULL",
-            (user_id, j2_account_id),
-        ).fetchall()
+        j2_opts = conn.execute(_optr._OPEN_BROKER_OPT_SQL, (user_id, j2_account_id)).fetchall()
+        unknown = _optr.not_listed_yet(conn, broker_account_id, j2_opts)
         acct = conn.execute(
             "SELECT broker_cash, broker_total_equity FROM j2_accounts "
             "WHERE id = ? AND user_id = ?",
@@ -200,15 +200,33 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
 
         # ── 2. option parity ─────────────────────────────────────────────
         opt_mismatches: list[str] = []
+        # So far below and above the broker's sum the Journal's may rightly be: what the list still names although it has ended here, and
+        # what was bought since the list was made. The broker's sum was made from that list; the numbers are excused below, and until
+        # 2026-12-30 the money was not, so every sold option called the owner for some days.
+        rightly = [0.0, 0.0]
+
+        def _excuse(worth: float) -> None:
+            rightly[worth > 0] += worth
+
         if raw_option_holdings is not None:
             qty_by_key: dict[tuple, float] = {}
             bcv_by_key: dict[tuple, float] = {}
             for r in j2_opts:
-                key = (r["underlying"], r["strike"], r["expiration"], r["contract_type"])
-                signed = float(r["qty"] or 0.0) * (1.0 if r["leg_side"] == "buy" else -1.0)
+                key = _optr._contract(r)
+                signed = float(r["leg_qty"] or 0.0) * (1.0 if r["leg_side"] == "buy" else -1.0)
                 qty_by_key[key] = qty_by_key.get(key, 0.0) + signed
                 if r["broker_current_value"] is not None:
                     bcv_by_key[key] = bcv_by_key.get(key, 0.0) + float(r["broker_current_value"])
+
+            def _bought_since(key, jq, units) -> bool:
+                """Are the ones the Journal has beyond the list's all bought since it was made (option_reconstruct.not_listed_yet)?"""
+                late = [r for r in j2_opts if r["id"] in unknown and _optr._contract(r) == key]
+                many, more = sum(float(r["leg_qty"] or 0.0) for r in late), abs(jq) - abs(units)
+                if jq * units < 0 or not 0 < more <= many + 1e-6:
+                    return False
+                _excuse(sum(float(r["net_entry"] if r["broker_current_value"] is None else r["broker_current_value"]) for r in late) * more / many)
+                return True
+
             for key, c in held.items():
                 units = float(c["units"])
                 jq = qty_by_key.get(key, 0.0)
@@ -229,20 +247,22 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
                     # The list still names some that have ended here (option_reconstruct.still_listed): the journal is ahead of it.
                     ahead = units - jq
                     if pinned or (ahead * units > 0 and abs(ahead) <= _optr.still_listed(conn, user_id, j2_account_id, c) + 1e-6):
+                        _excuse(-ahead * float(c["mark"]) * float(c["multiplier"]))
+                        continue
+                    if _bought_since(key, jq, units):
                         continue
                     opt_mismatches.append(
                         f"{key[0]} {key[1]} {key[2]}: journal {jq} vs broker {units} contracts")
                 else:
                     want_val = round(units * float(c["mark"]) * float(c["multiplier"]), 2)
                     have_val = bcv_by_key.get(key)
-                    n_lots = max(1, sum(1 for r in j2_opts
-                                        if (r["underlying"], r["strike"], r["expiration"],
-                                            r["contract_type"]) == key))
+                    n_lots = max(1, sum(1 for r in j2_opts if _optr._contract(r) == key))
                     if have_val is not None and abs(have_val - want_val) > 0.05 * n_lots:
                         opt_mismatches.append(
                             f"{key[0]} value: journal {have_val} vs broker {want_val}")
             for key, jq in qty_by_key.items():
-                if key not in held and abs(jq) > 1e-6:
+                # One that has run out waits here for its end, worth nothing.
+                if key not in held and abs(jq) > 1e-6 and not timeutil.is_over(key[2]) and not _bought_since(key, jq, 0.0):
                     opt_mismatches.append(
                         f"extra {key[0]} {key[1]} {key[2]} ({jq} contracts) not held at broker")
 
@@ -277,7 +297,7 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
                     mv += float(r["broker_current_value"])
             if marks_complete:
                 derived = cash + mv
-                drift_dollar = round(derived - stored_equity, 2)
+                drift_dollar = round(beyond(derived, stored_equity, rightly), 2)
                 drift_pct = (round(abs(drift_dollar) / abs(stored_equity), 6)
                              if stored_equity else None)
                 tol = max(EQUITY_TOL_FLOOR, EQUITY_TOL_PCT * abs(stored_equity))
@@ -312,6 +332,8 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
         ok = structural_ok and equity_ok
         detail = {"positions": pos_mismatches, "options": opt_mismatches,
                   "basis": basis_mismatches}
+        if any(rightly):      # live_sentinel compares the same two sums between the syncs
+            detail["rightlyApart"] = [round(x, 2) for x in rightly]
 
         prev = conn.execute(
             "SELECT consecutive_drifts FROM j2_broker_mirror_checks "
@@ -325,7 +347,7 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
             " consecutive_drifts, detail_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (user_id, broker_account_id, _now_iso(), 1 if ok else 0,
              drift_dollar, drift_pct, consecutive,
-             json.dumps(detail) if (not ok or basis_mismatches) else None),
+             json.dumps(detail) if (not ok or basis_mismatches or any(rightly)) else None),
         )
         # Append the point to the SERIES as well. The row above is a verdict
         # (latest state, threshold alerting); this is the shape over time, and

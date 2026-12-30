@@ -176,6 +176,15 @@ def resolve_trade_ref(
     return {"kind": "unresolved"}
 
 
+def _former_ids(conn: sqlite3.Connection, user_id: str) -> dict[str, set[str]]:
+    """The ids that trades went by before the broker's record gave them another one, by the lasting name each trade has now
+    (`trade_refs.rename`). The review that writes itself names its trades by that system's form, and is no note about them (`_row_id`)."""
+    out: dict[str, set[str]] = {}
+    for r in conn.execute("SELECT former_ref, trade_ref FROM j2_trade_former_refs WHERE user_id = ? AND former_ref LIKE 'id:%'", (user_id,)).fetchall():
+        out.setdefault(r["trade_ref"], set()).add(r["former_ref"][3:])
+    return out
+
+
 def trades_named_in_notes(conn: sqlite3.Connection, user_id: str, trade_ref_type: str) -> set[str]:
     """The ids of the member's trades that a note names: by the id, or by the position the trade came from. The quick question before
     `notes_linked_to_trade`, which decides whether the note is linked: a trade that is not in here has no note, and a page that goes
@@ -185,9 +194,10 @@ def trades_named_in_notes(conn: sqlite3.Connection, user_id: str, trade_ref_type
         "SELECT DISTINCT trade_ref FROM j2_note_embeds WHERE user_id = ? AND trade_ref IS NOT NULL", (user_id,)).fetchall()}
     if not named:
         return set()
+    before = {now for now, ids in _former_ids(conn, user_id).items() if ids & named}
     position = ", position_id" if trade_ref_type == "equity_trade" else ", NULL AS position_id"
-    rows = conn.execute(f"SELECT id{position} FROM {_TABLE_BY_TYPE[trade_ref_type]} WHERE user_id = ?", (user_id,)).fetchall()
-    return {r["id"] for r in rows if r["id"] in named or r["position_id"] in named}
+    rows = conn.execute(f"SELECT id, external_id{position} FROM {_TABLE_BY_TYPE[trade_ref_type]} WHERE user_id = ?", (user_id,)).fetchall()
+    return {r["id"] for r in rows if r["id"] in named or r["position_id"] in named or f"id:{r['id']}" in before or f"ext:{r['external_id']}" in before}
 
 
 def notes_linked_to_trade(
@@ -195,7 +205,9 @@ def notes_linked_to_trade(
 ) -> list[str]:
     """Reverse lookup: distinct note_ids whose embed(s) reference this exact
     (trade_ref, trade_ref_type), for this user only. Typed rows match
-    directly. A legacy (untyped) row is included ONLY when it uniquely
+    directly, also those that name an id the trade went by before the
+    broker's record came (two fills booked as one order are one trade since).
+    A legacy (untyped) row is included ONLY when it uniquely
     resolves to this same (trade_ref, trade_ref_type) for this user via
     `resolve_trade_ref` -- an ambiguous legacy row is excluded rather than
     guessed onto either side's list.
@@ -207,10 +219,16 @@ def notes_linked_to_trade(
     if not is_valid_trade_ref_type(trade_ref_type):
         raise ValueError(f"invalid trade_ref_type: {trade_ref_type!r}")
 
+    ids = [trade_ref]
+    if trade_ref_type != "position":
+        row = conn.execute(f"SELECT external_id FROM {_TABLE_BY_TYPE[trade_ref_type]} WHERE id = ? AND user_id = ?", (trade_ref, user_id)).fetchone()
+        ids += [r["former_ref"][3:] for r in conn.execute(
+            "SELECT former_ref FROM j2_trade_former_refs WHERE user_id = ? AND trade_ref IN (?, ?) AND former_ref LIKE 'id:%'",
+            (user_id, f"id:{trade_ref}", f"ext:{row['external_id'] if row else ''}"))]
     typed_rows = conn.execute(
         "SELECT DISTINCT note_id FROM j2_note_embeds"
-        " WHERE user_id = ? AND trade_ref = ? AND trade_ref_type = ?",
-        (user_id, trade_ref, trade_ref_type),
+        f" WHERE user_id = ? AND trade_ref IN ({','.join('?' * len(ids))}) AND trade_ref_type = ?",
+        (user_id, *ids, trade_ref_type),
     ).fetchall()
     note_ids = {r["note_id"] for r in typed_rows}
 

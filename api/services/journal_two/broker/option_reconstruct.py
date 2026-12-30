@@ -7,7 +7,8 @@ via the manual options UI.
 
 Per-contract FIFO (signed, like the equity engine): open events accumulate
 lots; close events consume them oldest-first and emit a closed strategy.
-Lifecycle events close the open position too:
+Lifecycle events close the open position too, or the part of it that the
+record of an assignment or exercise names:
   • expiration  -> closed worthless (exit price 0), status 'expired'
   • assignment  -> status 'assigned', option exit 0 (the resulting stock
                    leg arrives separately as an equity activity → handled
@@ -33,7 +34,7 @@ from typing import Any, Iterable
 from api.services.auth_db import get_connection
 from api.services.journal_two import options as opt
 from api.services.journal_two import timeutil
-from api.services.journal_two.broker import hand_over
+from api.services.journal_two.broker import fill_match, hand_over
 # Imported as a MODULE, not `from … import _opt_contract_multiplier`: a
 # from-import binds the function object at import time and severs this module
 # from any patch/redefinition of the authority (lesson_from_import_severs_a_
@@ -91,7 +92,8 @@ def _fingerprint(account_id: str, s: dict, ordinal: int) -> str:
 def named_as_open(broker_account_ids: Iterable[str], t: dict) -> bool:
     """Does a trade carry the name of one that the broker's records hold open? The name says how it ended (`_fingerprint`), so one that
     has ended and is still named so was ended by the member. `t`: a row as hand_over reads it."""
-    opened = {**t, "strike": float(t["leg_strike"]), "expiration": t["leg_expiration"], "contractType": t["leg_type"], "qty": float(t["leg_qty"]),
+    opened = {**t, "strike": float(t["leg_strike"]), "expiration": t["leg_expiration"], "contractType": t["leg_type"],
+              "qty": float(t["leg_record_qty"] or t["leg_qty"]),
               "entry_price": float(t["leg_entry"]), "closed_at": None, "exit_price": None, "status": "open"}
     return any(t["external_id"] == _fingerprint(account_id, opened, alike) for account_id in broker_account_ids for alike in range(50))
 
@@ -120,8 +122,12 @@ def reconstruct_options(
     j2_account_id: str,
     option_events: list[dict],
     conn: sqlite3.Connection | None = None,
+    since: str | None = None,
 ) -> dict[str, Any]:
-    """Build + persist single-leg option strategies from option events."""
+    """Build + persist single-leg option strategies from option events.
+    `since` (when this link to the broker was made): the ones that are not
+    built any more go, and the ones that replace them take over, in the same
+    transaction (hand_over.options); without it the new ones are only stored."""
     # Sort chronologically (None dates last), opens-before-closes within a
     # timestamp tie, stable by row. One with the day alone, beside others of
     # that day whose clock is known (the look for new fills saw them): an
@@ -152,16 +158,27 @@ def reconstruct_options(
         date = ev.get("date")
 
         if kind in ("option_expiration", "option_assignment", "option_exercise"):
-            # Close the whole open position at 0 (premium realized at entry;
-            # any intrinsic value flows through the stock leg separately).
+            # Close at 0 (premium realized at entry; any intrinsic value flows
+            # through the stock leg separately). An assignment or an exercise
+            # ends as many as its record says, the oldest first, and all when
+            # it names no number; an expiration ends whatever is still open.
+            # (Until 2026-12-30 three of ten assigned ended all ten, and the
+            # buy-back of the other seven found nothing open: thrown away.)
             status = {"option_expiration": "expired",
                       "option_assignment": "assigned",
                       "option_exercise": "closed"}[kind]
-            while q:
-                lot = q.popleft()
-                built.append(_mk_strategy(ev, cur, lot, exit_price=0.0,
+            remaining = qty if qty > 0 and kind != "option_expiration" else math.inf
+            while q and remaining > 0:
+                lot = q[0]
+                take = min(lot["qty"], remaining)
+                built.append(_mk_strategy(ev, cur, {**lot, "qty": take}, exit_price=0.0,
                                           exit_date=date, exit_fee=0.0, status=status))
-            side_of[key] = None
+                lot["qty"] -= take
+                remaining -= take
+                if lot["qty"] <= 0:
+                    q.popleft()
+            if not q:
+                side_of[key] = None
             continue
 
         side, oc = _resolve_side_openclose(ev, cur)
@@ -215,10 +232,9 @@ def reconstruct_options(
     # open lots stay suppressed. Any ledger movement (the sale delivering, a
     # genuine re-buy via activities or the fills rail) invalidates the pin
     # instantly — real trades still apply in minutes.
-    open_built, stale_pins = _filter_broker_closed(
-        user_id, broker_account_id, open_built, conn)
+    stale_pins = _hold_back_broker_closed(user_id, broker_account_id, open_built, conn)
 
-    res = _persist(user_id, broker_account_id, j2_account_id, built + open_built, conn)
+    res = _persist(user_id, broker_account_id, j2_account_id, built + open_built, conn, since)
     res["orphanCloses"] = orphan_closes
     if stale_pins:
         _drop_holdings_memos(user_id, broker_account_id, stale_pins, conn)
@@ -237,14 +253,16 @@ def _memo_key(key: tuple) -> str:
     return f"{underlying}|{strike}|{expiration}|{ctype}"
 
 
-def _filter_broker_closed(
+def _hold_back_broker_closed(
     user_id: str, broker_account_id: str, open_built: list[dict],
     conn: sqlite3.Connection | None,
-) -> tuple[list[dict], list[str]]:
-    """Drop open strategies for contracts pinned broker-closed (min_held 0 at
-    an unchanged ledger total). Returns (kept, stale_memo_keys) — stale keys
-    are pins whose ledger total moved (or whose contract has no open lots
-    left), to be deleted AFTER the persist transaction."""
+) -> list[str]:
+    """Mark the open strategies of contracts pinned broker-closed (min_held 0
+    at an unchanged ledger total) as `held_back`: not stored again, and their
+    names still count as desired, so that one the member has ended (it is
+    named as an open one is) stays. Returns stale_memo_keys: pins whose ledger
+    total moved (or whose contract has no open lots left), to be deleted AFTER
+    the persist transaction."""
     owned = conn is None
     conn = conn or get_connection()
     try:
@@ -258,7 +276,7 @@ def _filter_broker_closed(
         if owned:
             conn.close()
     if not memos:
-        return open_built, []
+        return []
 
     totals: dict[str, float] = {}
     for s in open_built:
@@ -282,14 +300,9 @@ def _filter_broker_closed(
             # no longer describes reality; emit and drop it.
             stale.append(ck)
 
-    if not suppressed:
-        return open_built, stale
-    kept = [
-        s for s in open_built
-        if _memo_key((s["underlying"], s["strike"], s["expiration"], s["contractType"]))
-        not in suppressed
-    ]
-    return kept, stale
+    for s in open_built:
+        s["held_back"] = _memo_key((s["underlying"], s["strike"], s["expiration"], s["contractType"])) in suppressed
+    return stale
 
 
 def _drop_holdings_memos(
@@ -343,52 +356,67 @@ def _mk_open_strategy(key, side_label, lot) -> dict:
     }
 
 
-def _persist(user_id, broker_account_id, j2_account_id, strategies, conn) -> dict[str, Any]:
+def _persist(user_id, broker_account_id, j2_account_id, strategies, conn, since=None) -> dict[str, Any]:
+    """Store the ones that are not there yet and let the others' fees follow the records. The names are read first, without the write lock:
+    at most syncs nothing is new. With `since` the new ones are stored by the hand-over, in its one transaction."""
     owned = conn is None
     conn = conn or get_connection()
-    imported = skipped = 0
     seen: dict[str, int] = {}
-    desired: set[str] = set()
-    new: set[str] = set()
+    named: dict[str, dict] = {}
+    pruned = 0
     try:
-        conn.execute("BEGIN")
         for s in strategies:
             base = f'{s["underlying"]}|{s["strike"]}|{s["expiration"]}|{s["contractType"]}|{s["strategy_type"]}|{s["entry_date"]}|{s.get("closed_at")}|{s["qty"]}|{s["entry_price"]}|{s.get("exit_price")}|{s.get("status")}'
             n = seen.get(base, 0)
             seen[base] = n + 1
-            ext = _fingerprint(broker_account_id, s, n)
-            desired.add(ext)  # desired regardless of insert vs already-present
-            known = conn.execute(
-                "SELECT id, status, net_entry, net_exit, fees, exit_fees FROM j2_option_strategies WHERE user_id = ? AND external_id = ?",
-                (user_id, ext),
-            ).fetchone()
-            if known:
-                _follow_fees(conn, user_id, j2_account_id, known, s)
-                skipped += 1
-                continue
-            _insert_strategy(conn, user_id, j2_account_id, s, ext)
-            new.add(ext)
-            imported += 1
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+            named[_fingerprint(broker_account_id, s, n)] = s      # desired regardless of insert vs already-present
+        there = {r["external_id"]: r for r in conn.execute(
+            "SELECT id, external_id, status, net_entry, net_exit, fees, exit_fees FROM j2_option_strategies "
+            "WHERE user_id = ? AND external_id IS NOT NULL", (user_id,))}
+        fees = [(there[ext]["id"], s) for ext, s in named.items() if ext in there and _fees_differ(there[ext], s)]
+        new = {ext: s for ext, s in named.items() if ext not in there and not s.get("held_back")}
+
+        def write(c, follow: list, store: dict) -> None:
+            for strategy_id, s in follow:
+                _follow_fees(c, user_id, j2_account_id, strategy_id, s)
+            for ext, s in store.items():
+                _insert_strategy(c, user_id, j2_account_id, s, ext)
+
+        now = new if since is None else {}
+        if fees or now:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                write(conn, fees, now)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        if since is not None:
+            pruned = hand_over.options(user_id, j2_account_id, set(named), set(new), since, conn=conn,
+                                       store=(lambda c: write(c, [], new)) if new else None)
     finally:
         if owned:
             conn.close()
-    return {"imported": imported, "skipped": skipped, "built": len(strategies),
-            "desiredExternalIds": desired, "newExternalIds": new}
+    return {"imported": len(new), "skipped": sum(ext in there for ext in named), "built": len(strategies), "pruned": pruned,
+            "desiredExternalIds": set(named), "newExternalIds": set(new)}
 
 
-def _follow_fees(conn, user_id, account_id, known, s) -> None:
+def _fees_differ(known, s) -> bool:
+    """Do the broker's records name other fees than a trade that is known already has? One without fees says nothing, nor does one of
+    another state (a trade the member closed by hand has the fees they wrote)."""
+    fees = round(s.get("entry_fee") or 0.0, 2), round(s.get("exit_fee") or 0.0, 2)
+    return any(fees) and known["status"] == s["status"] and fees != (round(known["fees"] or 0, 2), round(known["exit_fees"] or 0, 2))
+
+
+def _follow_fees(conn, user_id, account_id, strategy_id, s) -> None:
     """The fees of a trade that is known already are the ones in the broker's record, and its result is the one after them.
 
     The fills caught on the day name no fees. At a broker that sends the day alone they and the record give one and the same trade, so it
-    kept "no fees" for good; and a position closed in parts kept the whole entry fee on each part. A record without fees changes nothing,
-    nor does one of another state (a trade the member closed by hand has the fees they wrote)."""
-    entry, exit_ = round(s.get("entry_fee") or 0.0, 2), round(s.get("exit_fee") or 0.0, 2)
-    if not (entry or exit_) or known["status"] != s["status"] or (entry, exit_) == (round(known["fees"] or 0, 2), round(known["exit_fees"] or 0, 2)):
+    kept "no fees" for good; and a position closed in parts kept the whole entry fee on each part."""
+    known = conn.execute("SELECT id, status, net_entry, net_exit, fees, exit_fees FROM j2_option_strategies WHERE id = ?", (strategy_id,)).fetchone()
+    if known is None or not _fees_differ(known, s):      # the member may have closed it since it was read
         return
+    entry, exit_ = round(s.get("entry_fee") or 0.0, 2), round(s.get("exit_fee") or 0.0, 2)
     if s["status"] == "open":
         conn.execute("UPDATE j2_option_strategies SET fees = ?, updated_at = ? WHERE id = ?", (entry, _now_iso(), known["id"]))
         return
@@ -538,11 +566,14 @@ def _holding_contract(h: dict) -> dict | None:
     }
 
 
+#: `leg_qty`: how many the trade shows; `leg_record_qty`: how many the broker's records say, while it is cut to what the list still names
 _OPEN_BROKER_OPT_SQL = """
-    SELECT s.id, s.external_id, s.underlying,
+    SELECT s.id, s.external_id, s.underlying, s.net_entry,
            s.entry_date AS s_entry, s.created_at AS s_created,
+           s.broker_current_value, s.broker_mark_synced_at,
            l.id AS leg_id, l.strike, l.expiration, l.contract_type,
-           l.qty AS leg_qty, l.entry_price AS leg_entry, l.side AS leg_side
+           l.qty AS leg_qty, l.record_qty AS leg_record_qty,
+           l.entry_price AS leg_entry, l.side AS leg_side
     FROM j2_option_strategies s
     JOIN j2_option_legs l ON l.strategy_id = s.id
     WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker'
@@ -550,25 +581,59 @@ _OPEN_BROKER_OPT_SQL = """
 """
 
 
-#: The broker's list of holdings goes on naming a contract for some days after it has ended here: over a weekend, or until the sale has settled.
-_LIST_LAGS_DAYS = 4
+def _is_carried(row) -> bool:
+    return str(row["external_id"] or "").startswith("bkoptpos:")
+
+
+def _contract(row) -> tuple:
+    return row["underlying"], row["strike"], row["expiration"], row["contract_type"]
+
+
+def not_listed_yet(conn, broker_account_id: str, rows: list) -> set[str]:
+    """Which of the account's open option trades (`rows`: all of them, `_OPEN_BROKER_OPT_SQL`) the broker's list of holdings cannot know:
+    bought after the list was made, or, when it does not say when that was, never named by one so far and bought these last days. Not one
+    that explains a row from the list: the list had named the contract, and its own record came later.
+
+    Until 2026-12-30 an option bought since the list was made was taken for one that had ended. It was gone at the next sync, and stayed
+    away until a list named it."""
+    r = conn.execute("SELECT holdings_synced_at FROM j2_broker_accounts WHERE id = ?", (broker_account_id,)).fetchone()
+    made, lately = timeutil.instant(r["holdings_synced_at"] if r else None), timeutil.instant(_now_iso()) - hand_over.LIST_LAGS_DAYS * 86400
+    first_named: dict[tuple, str] = {}
+    for r in rows:
+        if _is_carried(r):
+            first_named[_contract(r)] = max(first_named.get(_contract(r), ""), r["s_entry"] or "", key=timeutil.instant)
+
+    def unknown(r) -> bool:
+        bought, named = timeutil.instant(r["s_entry"]), first_named.get(_contract(r))
+        if timeutil.compute_hour_et(r["s_entry"]) is None:      # the day alone: at the latest when that day was over; it may be the day it settled
+            day = timeutil.compute_trading_day_et(r["s_entry"])
+            bought = datetime.combine(date.fromisoformat(day), datetime.max.time(), timeutil.ET).timestamp() if day else bought
+            if named and day and date.fromisoformat(day) - timedelta(days=fill_match.SETTLES_WITHIN_DAYS) <= date.fromisoformat(
+                    timeutil.compute_trading_day_et(named) or "0001-01-01"):
+                return False
+        elif named and bought <= timeutil.instant(named):
+            return False
+        return bought > made if math.isfinite(made) else not r["broker_mark_synced_at"] and bought > lately
+
+    return {r["id"] for r in rows if not _is_carried(r) and unknown(r)}
 
 
 def still_listed(conn, user_id: str, j2_account_id: str, held: dict) -> float:
     """How many of a contract (`_holding_contract`) the broker's list may still name although they have ended here, by their record or by the
-    member ("Close as expired", "Close strategy"): when its last day has passed all of them, before that those that ended these last days.
+    member ("Close as expired", "Close strategy"): when its last day has passed all of them, before that those that ended these last days,
+    or that the member has ended these last days, whatever day they named. (The day a trade was written down says nothing about the day it
+    ended: a history of years is imported in one night.)
 
     Until 2026-12-30 they were added again as held. The member ended them a second time, and their result counted twice for good."""
-    today = timeutil.compute_trading_day_et(_now_iso()) or ""
-    over = str(held["expiration"])[:10] < today
-    since = "" if over else (date.fromisoformat(today) - timedelta(days=_LIST_LAGS_DAYS)).isoformat()
-    ended = [abs(float(r["qty"] or 0)) for r in conn.execute(
-        "SELECT l.qty FROM j2_option_strategies s JOIN j2_option_legs l ON l.strategy_id = s.id WHERE s.user_id = ? AND s.account_id = ? "
-        "AND s.source = 'broker' AND s.status != 'open' AND s.underlying = ? AND l.strike = ? AND l.expiration = ? AND l.contract_type = ? "
-        "AND l.side = ? AND MAX(COALESCE(substr(s.closed_at, 1, 10), ''), COALESCE(substr(s.updated_at, 1, 10), '')) >= ?",
-        (user_id, j2_account_id, held["underlying"], held["strike"], held["expiration"], held["contractType"],
-         "buy" if held["units"] > 0 else "sell", since))]
-    return math.inf if over and ended else sum(ended)
+    ended = [dict(r) for r in conn.execute(
+        hand_over.OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.status != 'open' "
+        "AND s.underlying = ? AND l.strike = ? AND l.expiration = ? AND l.contract_type = ? AND l.side = ?",
+        (user_id, j2_account_id, held["underlying"], held["strike"], held["expiration"], held["contractType"], "buy" if held["units"] > 0 else "sell"))]
+    if timeutil.is_over(held["expiration"]):
+        return math.inf if ended else 0.0
+    since = (date.fromisoformat(timeutil.compute_trading_day_et(_now_iso())) - timedelta(days=hand_over.LIST_LAGS_DAYS)).isoformat()
+    return sum(abs(float(t["leg_qty"] or 0)) for t in ended if (t["closed_at"] or "")[:10] >= since
+               or ((t["updated_at"] or "")[:10] >= since and hand_over.ended_by_hand(conn, user_id, t)))
 
 
 def _roll_option_marks(conn, j2_account_id: str, session: str) -> None:
@@ -628,7 +693,13 @@ def reconcile_option_holdings(
     entry); carried-in (holdings-sourced, external_id 'bkoptpos:') strategies
     only fill contracts activities don't cover and are removed once no longer
     held or once an activity strategy covers the same contract. Idempotent via a
-    stable per-contract external_id."""
+    stable per-contract external_id.
+
+    Two things the list says nothing about: an option bought since it was made
+    (`not_listed_yet`), which stays beside what it names, and how an option
+    ended that has run out, which stays, worth nothing, until its record comes
+    or the member ends it. (Until 2026-12-30 both were taken off, and at a
+    broker that books no expiry the loss was in no number.)"""
     j2_account_id = broker_account["j2AccountId"]
     broker_account_id = broker_account["id"]
     if raw_option_holdings is None:
@@ -641,12 +712,17 @@ def reconcile_option_holdings(
     conn = conn or get_connection()
     created = removed = valued = 0
 
-    def _is_carried(row) -> bool:
-        return str(row["external_id"] or "").startswith("bkoptpos:")
-
     def _signed_qty(row) -> float:
-        q = abs(float(row["leg_qty"] or 0.0))
+        """How many the broker's records say. The trade itself may be cut to fewer."""
+        q = abs(float(row["leg_record_qty"] or row["leg_qty"] or 0.0))
         return q if row["leg_side"] == "buy" else -q
+
+    def _ended_by_hand(key) -> float:
+        """How many of a contract the member has ended here, and the broker's records still hold open."""
+        rows = [dict(r) for r in conn.execute(
+            hand_over.OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.status != 'open' "
+            "AND s.underlying = ? AND l.strike = ? AND l.expiration = ? AND l.contract_type = ?", (user_id, j2_account_id, *key))]
+        return sum(_signed_qty(r) for r in rows if not _is_carried(r) and named_as_open([broker_account_id], r))
 
     try:
         conn.execute("BEGIN")
@@ -673,28 +749,31 @@ def reconcile_option_holdings(
             if r["id"] in seen_strategy_ids:
                 continue  # defensive: one row per strategy (broker = single-leg)
             seen_strategy_ids.add(r["id"])
-            key = (r["underlying"], r["strike"], r["expiration"], r["contract_type"])
-            by_key.setdefault(key, []).append(r)
+            by_key.setdefault(_contract(r), []).append(r)
 
         now = _now_iso()
+        unknown = not_listed_yet(conn, broker_account_id, rows)
 
         def _delete(row) -> None:
             hand_over.let_go(conn, user_id, row["id"])      # what the member gave it waits for the closed trade
 
-        def _stamp(row, cv) -> None:
+        def _stamp(row, cv, *, named=True) -> None:
+            """What it is worth. `named`: by this list; a trade it cannot know yet has its value and no stamp."""
             conn.execute(
                 "UPDATE j2_option_strategies SET broker_current_value = ?, "
                 "broker_mark_synced_at = ?, updated_at = ? WHERE id = ?",
-                (round(cv, 2), now, now, row["id"]),
+                (round(cv, 2), now if named else row["broker_mark_synced_at"], now, row["id"]),
             )
 
-        def _reseed(row, side, qty, entry, mult, mark, sign) -> None:
+        def _reseed(row, side, qty, entry, mult, mark, sign, whole=None) -> None:
+            """`whole`: how many the broker's records say, when the list names fewer: they are given back when it does not any more. (Until
+            2026-12-30 a lot cut once stayed cut, and its closing record, of the whole number, found no trade to replace.)"""
             net_entry = round(sign * qty * (entry or 0.0) * mult, 2)
             stype = _strategy_type(side, row["contract_type"])
             conn.execute(
-                "UPDATE j2_option_legs SET side = ?, qty = ?, entry_price = ? "
+                "UPDATE j2_option_legs SET side = ?, qty = ?, entry_price = ?, record_qty = ? "
                 "WHERE id = ?",
-                (side, qty, entry, row["leg_id"]),
+                (side, qty, entry, whole if whole is not None and abs(whole - qty) > 1e-9 else None, row["leg_id"]),
             )
             conn.execute(
                 "UPDATE j2_option_strategies SET strategy_type = ?, direction = ?, "
@@ -704,7 +783,7 @@ def reconcile_option_holdings(
                  round(sign * qty * mark * mult, 2), now, now, row["id"]),
             )
 
-        def _settlement_pinned_units(key, c, group) -> float:
+        def _settlement_pinned_units(key, units, group) -> float:
             """Effective held units for allocation, with SETTLEMENT PINNING.
 
             While a sale's activity is pending delivery, the ledger's open
@@ -718,7 +797,6 @@ def reconcile_option_holdings(
             LEDGER total changes (the sale finally delivered, or a genuine
             new fill arrived via activities / the Recent Orders rail), so
             real trades still apply instantly."""
-            units = float(c["units"])
             ledger_total = sum(_signed_qty(r) for r in group if not _is_carried(r))
             ckey = _memo_key(key)
             same_sign = (units > 0) == (ledger_total > 0)
@@ -751,6 +829,13 @@ def reconcile_option_holdings(
         for key in set(by_key) | set(held):
             c = held.get(key)
             group = by_key.get(key, [])
+            if c is None and timeutil.is_over(key[2]):
+                # It has run out: worth nothing, and still a trade that nobody has ended. The list named it to its last day (one that was
+                # sold before went off it then, below); the broker's record ends it, or the member ("Close as expired").
+                for r in group:
+                    _stamp(r, 0.0)
+                    valued += 1
+                continue
             if c is None:
                 # Broker no longer holds this contract → these lots are closed
                 # at the broker (their closing activity may simply not have
@@ -764,34 +849,52 @@ def reconcile_option_holdings(
                 # (undelivered sale = the ledger still says open), and under
                 # daily sync cadence the resurrected rows would stand all day
                 # (2026-08-26). reconstruct_options suppresses pinned
-                # contracts until the ledger total moves.
+                # contracts until the ledger total moves. That total is the
+                # records': the whole of a lot that was cut here, and one the
+                # member has ended by hand.
+                # One bought since the list was made stays, and there is no pin.
+                gone = [r for r in group if r["id"] not in unknown]
                 ledger_total = sum(_signed_qty(r) for r in group if not _is_carried(r))
-                if abs(ledger_total) > 1e-9:
+                if gone == group and abs(ledger_total) > 1e-9:
                     conn.execute(
                         "INSERT OR REPLACE INTO j2_broker_opt_holdings_memo "
                         "(user_id, broker_account_id, contract_key, min_held, "
                         " ledger_total, updated_at) VALUES (?, ?, ?, 0, ?, ?)",
                         (user_id, broker_account_id, _memo_key(key),
-                         ledger_total, now),
+                         ledger_total + _ended_by_hand(key), now),
                     )
-                for r in group:
+                for r in gone:
                     _delete(r)
                     removed += 1
                 continue
 
-            held_units = _settlement_pinned_units(key, c, group)
-            held_qty = abs(held_units)
-            sign = 1 if held_units > 0 else -1
+            units = float(c["units"])
+            sign = 1 if units > 0 else -1
             held_side = "buy" if sign > 0 else "sell"
             mark = c["mark"]
             mult = c["multiplier"]
+            # Fewer than there are here, and some of these were bought since the list was made: they stand beside what it names.
+            ours = sum(abs(_signed_qty(r)) for r in group if r["leg_side"] == held_side)
+            late = sum(abs(_signed_qty(r)) for r in group if r["leg_side"] == held_side and r["id"] in unknown)
+            behind = late > 0 and abs(units) < ours - 1e-9
+            held_units = _settlement_pinned_units(key, sign * min(abs(units) + late, ours) if behind else units, group)
+            held_qty = abs(held_units)
             total_signed = sum(_signed_qty(r) for r in group)
+
+            def _worth(r, qty) -> None:
+                """The trade shows `qty` contracts, at the broker's mark."""
+                whole = abs(_signed_qty(r))
+                if abs(qty - abs(float(r["leg_qty"] or 0.0))) > 1e-9:
+                    _reseed(r, r["leg_side"], qty, r["leg_entry"] or c["entry_price"] or 0.0, mult, mark, 1 if r["leg_side"] == "buy" else -1,
+                            None if _is_carried(r) else whole)
+                else:
+                    _stamp(r, (1 if r["leg_side"] == "buy" else -1) * qty * mark * mult, named=not (behind and r["id"] in unknown))
 
             if abs(total_signed - held_units) <= 1e-9:
                 # Aggregate agrees with the broker → refresh each lot's mark,
                 # valued at the LOT's OWN quantity (never the held total).
                 for r in group:
-                    _stamp(r, _signed_qty(r) * mark * mult)
+                    _worth(r, abs(_signed_qty(r)))
                     valued += 1
                 continue
 
@@ -831,21 +934,17 @@ def reconcile_option_holdings(
             remaining = held_qty
             kept_carried = None
             for r in ordered:
-                q = abs(float(r["leg_qty"] or 0.0))
-                take = min(q, remaining)
+                take = min(abs(_signed_qty(r)), remaining)
                 remaining = round(remaining - take, 10)
                 if take <= 1e-9:
-                    if _is_carried(r):      # its own opening records are here now
-                        hand_over.from_holdings(conn, user_id, r["id"], [o["id"] for o in ordered if not _is_carried(o)])
+                    if _is_carried(r):      # its own opening records are here now: a trade that no list had been laid beside before this one
+                        hand_over.from_holdings(conn, user_id, r["id"], [
+                            o["id"] for o in ordered if not _is_carried(o) and not o["broker_mark_synced_at"]])
                     else:
                         _delete(r)
                     removed += 1
                     continue
-                if abs(take - q) > 1e-9:
-                    entry = r["leg_entry"] or c["entry_price"] or 0.0
-                    _reseed(r, held_side, take, entry, mult, mark, sign)
-                else:
-                    _stamp(r, sign * take * mark * mult)
+                _worth(r, take)
                 valued += 1
                 if _is_carried(r):
                     kept_carried = (r, take)

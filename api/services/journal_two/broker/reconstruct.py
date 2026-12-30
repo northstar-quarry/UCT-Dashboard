@@ -22,6 +22,7 @@ import sqlite3
 from typing import Any
 
 from api.services.auth_db import get_connection
+from api.services.journal_two import timeutil
 from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import fill_match, hand_over
 from api.services.journal_two.broker import snaptrade_adapter as adapter
@@ -125,13 +126,16 @@ def _enrich_precise_times(
     gets a real clock instead of a fallback. A record with no fill of its own
     is looked up by what it says (j2_broker_precise_times: older ones, and
     history the broker sent again under new ids), unless another record of the
-    same words has that clock already. No memo → unchanged."""
+    same words has THAT clock already: of two equal sales of a day one may
+    have its own fill, and the other the clock that was kept. No memo →
+    unchanged."""
     owned = conn is None
     conn = conn or get_connection()
     try:
-        own = {r["record_id"]: r["filled_at"] for r in conn.execute(
-            "SELECT record_id, MIN(filled_at) AS filled_at FROM j2_broker_fill_records WHERE user_id = ? AND broker_account_id = ? "
-            "AND filled_at NOT LIKE '%T00:00:00%' GROUP BY record_id", (user_id, broker_account_id))}
+        own: dict[str, list[str]] = {}
+        for r in conn.execute("SELECT record_id, filled_at FROM j2_broker_fill_records WHERE user_id = ? AND broker_account_id = ? "
+                              "AND filled_at NOT LIKE '%T00:00:00%'", (user_id, broker_account_id)):
+            own.setdefault(r["record_id"], []).append(r["filled_at"])
         memo = {r["match_key"]: r["precise_ts"] for r in conn.execute(
             "SELECT match_key, precise_ts FROM j2_broker_precise_times "
             "WHERE user_id = ? AND broker_account_id = ?",
@@ -146,13 +150,19 @@ def _enrich_precise_times(
     def day_alone(act) -> bool:
         return isinstance(act, dict) and "T00:00:00" in str(adapter.normalize_date(act) or "")
 
-    has_its_own = {fill_match.clock_key(a) for a in activities if day_alone(a) and str(a.get("id") or "") in own}
+    given: dict[str, list[float]] = {}      # the clocks that records of these words have from their own fills
+    for act in activities:
+        if day_alone(act) and str(act.get("id") or "") in own:
+            given.setdefault(fill_match.clock_key(act), []).extend(map(timeutil.instant, own[str(act["id"])]))
     out = []
     for act in activities:
         if day_alone(act):
-            clock = own.get(str(act.get("id") or ""))
-            if clock is None and (key := fill_match.clock_key(act)) not in has_its_own:
-                clock = memo.get(key)
+            clock = min(own.get(str(act.get("id") or ""), ()), key=timeutil.instant, default=None)
+            if clock is None:
+                key = fill_match.clock_key(act)
+                kept = memo.get(key)
+                if kept and all(abs(timeutil.instant(kept) - t) > fill_match.SAME_MOMENT_SECONDS for t in given.get(key, ())):
+                    clock = kept
             if clock:
                 act = {**act, "trade_date": clock}
         out.append(act)
@@ -210,36 +220,39 @@ def reconstruct_account(
         if flagged:
             phantom_suspects += 1
 
-    desired = {t["externalId"] for t in trades}
-    had = _external_ids(user_id, j2_account_id, conn)
-    ins = trades_service.bulk_insert_trades(
-        user_id, trades, settings, conn=conn,
-        account_id=j2_account_id, source="broker",
-    )
-
-    # Single-leg option strategies (incl. expiration/assignment/exercise).
-    from api.services.journal_two.broker import option_reconstruct
-    opt_res = option_reconstruct.reconstruct_options(
-        user_id, broker_account_id, j2_account_id, part["option_events"], conn=conn
-    )
-
     # Corrections heal: because reconstruction runs over the FULL (already
     # ledger-healed) activity history every sync, the trade/strategy sets above
     # are the COMPLETE desired state. Prune any broker-sourced rows for this
     # account that are no longer desired — i.e. their source activity was
     # voided/amended at the broker. Manual rows (source != 'broker') are never
     # touched. Unchanged rows keep their id (and any linked Compass reviews), and
-    # one that replaces another takes its place, with the member's work (hand_over).
+    # one that replaces another takes its place, with the member's work (hand_over):
+    # the new ones are stored there, so that both happen or neither does.
+    desired = {t["externalId"] for t in trades}
+    had = _external_ids(user_id, j2_account_id, conn)
+    new = [t for t in trades if t["externalId"] not in had]
     since = hand_over.linked_at(broker_account_id, conn)
-    pruned_trades = hand_over.shares(user_id, j2_account_id, desired, desired - had, since, conn=conn)
-    pruned_options = hand_over.options(user_id, j2_account_id, opt_res["desiredExternalIds"], opt_res["newExternalIds"], since, conn=conn)
+    how = {"account_id": j2_account_id, "source": "broker", "regime_for_day": trades_service._import_regime_lookup("broker")}
+    ins = trades_service.bulk_insert_trades(user_id, [t for t in trades if t["externalId"] in had], settings, conn=conn, **how)      # their fees follow
+
+    def store(c) -> None:
+        for k, n in trades_service.bulk_insert_trades(user_id, new, settings, conn=c, **how).items():
+            ins[k] += n
+
+    pruned_trades = hand_over.shares(user_id, j2_account_id, desired, desired - had, since, conn=conn, store=store if new else None)
+
+    # Single-leg option strategies (incl. expiration/assignment/exercise), the same way.
+    from api.services.journal_two.broker import option_reconstruct
+    opt_res = option_reconstruct.reconstruct_options(
+        user_id, broker_account_id, j2_account_id, part["option_events"], conn=conn, since=since
+    )
 
     return {
         "imported": ins["imported"],
         "skipped": ins["skipped"],
         "tradesReconstructed": len(trades),
         "prunedTrades": pruned_trades,
-        "prunedOptions": pruned_options,
+        "prunedOptions": opt_res["pruned"],
         "openPositions": fifo_out["open_positions"],
         "phantomShortSuspects": phantom_suspects,
         "historyTruncated": truncated,

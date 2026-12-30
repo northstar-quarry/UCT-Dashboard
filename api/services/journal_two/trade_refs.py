@@ -101,6 +101,20 @@ def rename(user_id: str, was: str, now: str, conn: sqlite3.Connection) -> bool:
     return pictures is not None
 
 
+def forget_measured(user_id: str, ref: str, conn: sqlite3.Connection) -> None:
+    """The trade has other prices, hours or another stop now: its best and worst price and what follows from them (exit efficiency, the R
+    really risked) go, and the next run works them out from the new ones (excursion_jobs skips a trade that has some). Until 2026-12-30
+    those of the day's fill stayed for good. Commits nothing."""
+    conn.execute("DELETE FROM j2_trade_excursions WHERE user_id = ? AND trade_ref = ?", (user_id, ref))
+
+
+def forget_matched(user_id: str, ref: str, conn: sqlite3.Connection) -> None:
+    """The trade was bought on another day than it said: a plan that was matched by itself goes by that day, and is looked for again
+    (plan_grading). One that names the trade, or that the member chose, stays. Commits nothing."""
+    conn.execute("DELETE FROM j2_trade_plan_links WHERE user_id = ? AND trade_ref = ? AND match_tier IN ('verdict', 'window')", (user_id, ref))
+    conn.execute("DELETE FROM j2_trade_plan_misses WHERE user_id = ? AND trade_ref = ?", (user_id, ref))
+
+
 def comes_back(user_id: str, row, conn: sqlite3.Connection) -> bool:
     """Would the next sync bring this trade back, were it deleted? One that a broker sent, while its account is linked to that broker. Not
     one that was read from the broker's list of holdings: that comes back only while the broker holds it, as an open one."""
