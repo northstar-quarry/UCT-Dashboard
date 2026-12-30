@@ -13,6 +13,7 @@ import pytest
 from api.services import definition_conversation as dconv
 from api.services import door_call_times
 from api.services import door_speed
+from api.services import reply_rule_notes
 from api.services import script_reply as sr
 
 CODE = "indicator({ name: 'Close line', pane: 'price', inputs: {}, outputs: { c: { type: 'line', label: 'Close' } } })"
@@ -88,7 +89,7 @@ def test_THE_CASE_the_reply_check_goes_through_door_speed_and_runs_fast(room, mo
     assert rows and rows[-1]["speed"] == door_speed.FAST                  # the call's row says the speed it ran at
     assert room["charged"] == [door_speed.priced_as(c.calls[0]["model"], _B(usage=_B(speed=door_speed.FAST)))]
     # everything else in the request is as before: model, prompt, tokens
-    assert c.calls[0]["system"] == sr.check_system() and c.calls[0]["max_tokens"] == sr.REPLY_CALL_MAX_TOKENS
+    assert c.calls[0]["system"] == reply_rule_notes.system(sr.check_system()) and c.calls[0]["max_tokens"] == sr.REPLY_CALL_MAX_TOKENS
 
 
 def test_a_declined_fast_call_is_sent_again_at_normal_speed(room, monkeypatch):

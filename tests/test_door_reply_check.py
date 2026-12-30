@@ -41,7 +41,9 @@ def test_the_check_sends_the_ask_the_code_and_the_draft_and_says_what_is_inside_
     assert got["reply"] == CHECKED and len(calls) == 1 and calls[0]["reply_check"] and "reply_call" not in calls[0]
     kw = client.calls[0]
     body = kw["messages"][0]["content"]
-    assert kw["system"] == sr.check_system() and "tools" not in kw   # (2026-12-22) `CHECK_SYSTEM` and the facts added since
+    from api.services import reply_rule_notes
+    # (2026-12-22) `CHECK_SYSTEM` and the facts added since, then (2026-12-25) the rules block asked for
+    assert kw["system"] == reply_rule_notes.system(sr.check_system()) and "tools" not in kw
     assert kw.get("output_config", {"effort": "low"})["effort"] == "low"
     assert "a 20 EMA" in body and CODE in body and DRAFT in body and PRIOR in body
     assert body.index("<previous_code>") < body.index("<code>") < body.index("<draft>")

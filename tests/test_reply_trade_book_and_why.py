@@ -25,6 +25,7 @@ from api.services import door_self_verify as sv
 from api.services import script_conversation as sc
 from api.services import script_js_conversation as sjs
 from api.services import script_reply as sr
+from api.services.reply_rule_notes import system as _rules   # the check's instruction also asks for its rules block
 from api.services import script_server_lane as ssl
 from api.services.catalyst import cost_guard
 from tests.test_door_empty_reply import _Client, caps_open  # noqa: F401 -- helper and autouse fixture by name
@@ -89,7 +90,7 @@ def _check(draft, trace=None):
 def test_THE_TEXT_tells_the_checker_what_the_closed_trade_value_is(client):
     _check(_said(FALSE[0]))
     system = client.calls[0]["system"]
-    assert system == sr.check_system() != sr.CHECK_SYSTEM
+    assert system == _rules(sr.check_system()) and sr.check_system() != sr.CHECK_SYSTEM
     assert "`bar.trade.last` is the trade that closed on this bar and is null on every other bar" in system
     assert "it does not keep the last closed trade" in system
     assert len(sr.CHECK_TRADE_FACT.split()) < 30
@@ -106,7 +107,7 @@ def test_THE_TEXT_puts_the_fact_at_the_end_of_the_facts_about_the_program_and_ch
 def test_the_kill_switch_gives_the_checker_its_text_as_it_was(client, monkeypatch):
     monkeypatch.setenv(facts.TRADE_BOOK_ENV, "off")
     _check(_said(FALSE[0]))
-    assert client.calls[0]["system"] == sr.CHECK_SYSTEM == sr.check_system()
+    assert client.calls[0]["system"] == _rules(sr.CHECK_SYSTEM) and sr.CHECK_SYSTEM == sr.check_system()
 
 
 # ── 1b. the guard: the run's book settles the sentence ──────────────────────────────────────────────────────────────────
@@ -514,7 +515,7 @@ def test_IN_THE_TURN_the_js_lane_asks_once_more_after_its_reply_check(model, mon
     trace = {}
     out = _js_turn(trace, JS_WHY)
     assert out["ok"] and out["reply"].startswith("It buys rarely because"), out["reply"]
-    assert [k["system"] for k in c.calls] == [sr.check_system(), sr.WHY_SYSTEM]
+    assert [k["system"] for k in c.calls] == [_rules(sr.check_system()), sr.WHY_SYSTEM]
     assert trace["js"]["reply_why"] == "answered" and "js:reply_why" in dconv.routes_of(trace).split(",")
 
 

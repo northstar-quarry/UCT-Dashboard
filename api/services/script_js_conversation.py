@@ -2717,6 +2717,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # (2026-12-25) ...and from here on only the WORDS change: a streamed turn says the program now (`program_ready`)
             if source and not held:
                 said_early(name, source, reply)
+            rule_items: List[Dict[str, Any]] = []       # (2026-12-25) the reply check's <rules> items (`reply_rule_notes`)
             if not reply and source and not held:
                 got = script_reply.model_reply(message, source, "js", last_call_s=extra_state["last_call_s"],
                                                user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
@@ -2738,6 +2739,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 extra_state["tokens"]["input"] += got["input"]
                 extra_state["tokens"]["output"] += got["output"]
                 reply = got["reply"] or reply
+                rule_items = got.get("rules") or []         # read here: the why call below reuses `got`
                 # (2026-12-22) a member who asked why and whose reply gives no reason: the REPLY is asked for once more
                 # (`script_reply.why_reply`), only where the check above was made. DOOR_REPLY_WHY=off
                 if trace["js"].get("reply_check") not in (None, "no_room", "cap", "failed"):
@@ -2875,6 +2877,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             said = door_trade_sizing.with_said(said, source, trace["js"])
             # (2026-12-26) a trade the run sized larger than the account: said, unless the reply says it
             said = door_trade_sizing.with_over_said(said, getattr(verdict, "facts", None), source, trace["js"])
+            # ⭐⭐ (2026-12-25) where the build differs from the rule the member stated, or which reading of a two-way
+            # ask it took, as the reply check judged it (`reply_rule_notes`; DOOR_CHECK_RULE_NOTES=off: not said)
+            from api.services import reply_rule_notes   # noqa: PLC0415
+            said = reply_rule_notes.with_said(said, rule_items, REPLY_MAX_CHARS, trace["js"])
             # ⭐⭐ (2026-12-24, `door_threw`) a build that stops with an error is answered plainly: it does not run yet, and
             # no sentence describing its drawings stays
             plain = door_threw.said(verdict)

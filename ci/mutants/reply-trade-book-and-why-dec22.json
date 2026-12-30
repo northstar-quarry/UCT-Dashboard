@@ -15,8 +15,8 @@
    "id": "TB-2",
    "mutant": "the reply check is sent its text as it was, without the fact",
    "file": "api/services/script_reply.py",
-   "from": "    got = _reply_call(check_system(), _check_request(message, code, draft, prior_code, lane, notes), \"reply_check\",",
-   "to": "    got = _reply_call(CHECK_SYSTEM, _check_request(message, code, draft, prior_code, lane, notes), \"reply_check\",",
+   "from": "    got = _reply_call(reply_rule_notes.system(check_system()),",
+   "to": "    got = _reply_call(reply_rule_notes.system(CHECK_SYSTEM),",
    "rail": "python -m pytest tests/test_reply_trade_book_and_why.py -q -p no:cacheprovider -k \"test_THE_TEXT_tells_the_checker\"",
    "expectRed": "test_THE_TEXT_tells_the_checker"
   },

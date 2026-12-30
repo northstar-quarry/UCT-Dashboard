@@ -1,0 +1,159 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25) The reply check (same call) returns a <rules> block: where the code differs from the condition the member stated, or which reading of a two-way ask it took; the door says at most two such lines, shortest first, never one already said; DOOR_CHECK_RULE_NOTES=off restores today's instruction exactly. Also the contract's sentences on numbering every bar of a run and on an event's own day. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "RN-1",
+   "mutant": "the check is never asked for the block",
+   "file": "api/services/reply_rule_notes.py",
+   "from": "    return text.replace(MASTER_OUTPUT, OUTPUT)",
+   "to": "    return text",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-2",
+   "mutant": "a differs line is never read",
+   "file": "api/services/reply_rule_notes.py",
+   "from": "            elif kind == \"differs\" and len(parts) == 3",
+   "to": "            elif kind == \"NEVER\" and len(parts) == 3",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-3",
+   "mutant": "three lines a reply",
+   "file": "api/services/reply_rule_notes.py",
+   "from": "MAX_LINES = 2",
+   "to": "MAX_LINES = 3",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-4",
+   "mutant": "the longest line first",
+   "file": "api/services/reply_rule_notes.py",
+   "from": "key=lambda p: len(p[0]))",
+   "to": "key=lambda p: -len(p[0]))",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-5",
+   "mutant": "a line the reply already says is said again",
+   "file": "api/services/reply_rule_notes.py",
+   "from": "            if line not in out and not _says(text, line, item):",
+   "to": "            if line not in out:",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-6",
+   "mutant": "the kill switch does nothing",
+   "file": "api/services/reply_rule_notes.py",
+   "from": "    return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "    return True",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-7",
+   "mutant": "the truth rails judge the new lines as the assistant's",
+   "file": "api/services/reply_claims.py",
+   "from": "    r\"Built\\s+with\\s+.{1,160}?\\s+where\\s+you\\s+said\\b|I\\s+read\\s+'[^']{1,120}'\\s+as\\b|\"",
+   "to": "    r\"NEVER_A_LEAD\\b|\"",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-8",
+   "mutant": "the reply check returns no items",
+   "file": "api/services/script_reply.py",
+   "from": "    got[\"rules\"] = reply_rule_notes.parse(got.pop(\"raw\", \"\"))",
+   "to": "    got[\"rules\"] = []",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-9",
+   "mutant": "the turn never says the items",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = reply_rule_notes.with_said(said, rule_items, REPLY_MAX_CHARS, trace[\"js\"])",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-10",
+   "mutant": "code in a part is said to the member",
+   "file": "api/services/reply_rule_notes.py",
+   "from": "    if len(t) < 2 or len(t) > FIELD_MAX_CHARS or _CODE_LIKE.search(t):",
+   "to": "    if len(t) < 2 or len(t) > FIELD_MAX_CHARS:",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-11",
+   "mutant": "a part that names the same thing twice is a difference",
+   "file": "api/services/reply_rule_notes.py",
+   "from": "                if built.lower() != asked.lower():",
+   "to": "                if True:",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-12",
+   "mutant": "the routes never carry the items",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"rule_differs\", \"rule_reading\", \"rule_said\",       # (2026-12-25) `reply_rule_notes`",
+   "to": "    # (2026-12-25) `reply_rule_notes`",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-13",
+   "mutant": "a block that never closes is read",
+   "file": "api/services/reply_rule_notes.py",
+   "from": "_BLOCK = re.compile(r\"<rules>(.*?)</rules>\", re.S | re.I)",
+   "to": "_BLOCK = re.compile(r\"<rules>(.*?)(?:</rules>|$)\", re.S | re.I)",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-14",
+   "mutant": "the contract does not number every bar of a run",
+   "file": "api/data/script_lane_contract.md",
+   "from": "; \"number the closes\" or \"count each bar\" numbers every bar of the run, not only its last.",
+   "to": ".",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-15",
+   "mutant": "the contract does not keep an event's own day",
+   "file": "api/data/script_lane_contract.md",
+   "from": " An event has one EVENT DAY; its first reaction day is the first session after it",
+   "to": "  It",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-16",
+   "mutant": "a reading is never said",
+   "file": "api/services/reply_rule_notes.py",
+   "from": "    if item.get(\"kind\") == \"reading\":\n        return READING_LINE",
+   "to": "    if item.get(\"kind\") == \"NEVER\":\n        return READING_LINE",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RN-17",
+   "mutant": "the turn reads no items from the check",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                rule_items = got.get(\"rules\") or []",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_reply_rule_notes.py -q -p no:cacheprovider",
+   "expectRed": "failed"
+  }
+ ]
+}
