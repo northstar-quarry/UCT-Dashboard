@@ -75,6 +75,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Optional
 
@@ -1384,12 +1385,14 @@ def defer_to_leader(what: str, key: str = "") -> bool:
 # the 5m a moment later, and a trade may be in between. At most OWN_TAIL_LOOKS series are read a second, a second look
 # before a first one; what finds no place is not queued but counted, "not looked at". One line a minute, `[own-tail]
 # {...}`, from a process that had such an answer or handed one over, and what for. Reads only, never on a request's
-# thread. BARS_OWN_TAIL_CHECK=0: neither.
+# thread: one of its own, which ends when nothing waits and starts again with the next such answer. BARS_OWN_TAIL_CHECK=0:
+# neither.
 OWN_TAIL_CHECK = os.environ.get("BARS_OWN_TAIL_CHECK", "1").strip() != "0"
 OWN_TAIL_LOOK_S, OWN_TAIL_AGAIN_S, OWN_TAIL_SETTLED_S, OWN_TAIL_LINE_S = 6.0, 45.0, 90.0, 60.0
 OWN_TAIL_LOOKS, OWN_TAIL_WAITING, OWN_TAIL_CASES = 2, 2000, 5
+_own_pause = threading.Event()             # never set: its wait is the thread's pause (`_own_now`)
 _own_lock = threading.Lock()
-_own_looks: list = []                     # (due, (TICKER, tf), rows, answered at, looked at before)
+_own_looks: list = []                     # (due, (TICKER, tf), rows, answered at, looked at before, the store: _own_store)
 _own_tally: dict = {}
 _own_thread: Optional[threading.Thread] = None
 
@@ -1403,16 +1406,28 @@ def _own_note(looks: list, **counts) -> None:
             counts["not looked at"] = len(looks)
         for k, n in counts.items():
             _own_tally[k] = _own_tally.get(k, 0) + n
-        if _own_thread is None:
+        if _own_thread is None or not _own_thread.is_alive():
             _own_thread = threading.Thread(target=_cpu_pin.bg(_own_tail_loop), daemon=True, name="bars-api-own-tail")
             _own_thread.start()
+
+
+def _own_now() -> float:
+    """The look's clock. Not `time.time`, nor is its pause `time.sleep`: tests put their own there, and the thread an
+    earlier test started would move that clock and take what it raises."""
+    return datetime.now(timezone.utc).timestamp()
+
+
+def _own_store() -> tuple:
+    """The store file this process reads now. A look at another one than its answer came from would say nothing."""
+    from api.services import bars_sqlite
+    return bars_sqlite._DB_PATH, bars_sqlite._db_epoch
 
 
 def note_own_tail(laid: dict) -> None:
     """An answer carried `laid` ({(TICKER, tf): rows}, `bars_sqlite.own_tails`)."""
     if OWN_TAIL_CHECK:
-        now = time.time()
-        _own_note([(now + OWN_TAIL_LOOK_S, k, rows, now, False) for k, rows in laid.items()], answers=1)
+        now, store = _own_now(), _own_store()
+        _own_note([(now + OWN_TAIL_LOOK_S, k, rows, now, False, store) for k, rows in laid.items()], answers=1)
 
 
 def note_handed_over(what: str) -> None:
@@ -1458,13 +1473,16 @@ def _own_tail_turn(now: float) -> None:
     dropped = sum(not x[4] for x in rest)
     if dropped:
         _own_note([], **{"not looked at": dropped})
-    for _, series, rows, answered, again in due:
+    for _, series, rows, answered, again, store in due:
+        if store != _own_store():         # replaced since the answer
+            _own_note([], **{"not looked at": 1})
+            continue
         try:
             off = _look_at_own_tail(series, rows, answered, again)
         except (LeaderOnly, Exception):   # noqa: BLE001 - a store being replaced, or unreadable now: no look
             continue
         if off:
-            _own_note([(now + OWN_TAIL_AGAIN_S, series, off, answered, True)])
+            _own_note([(now + OWN_TAIL_AGAIN_S, series, off, answered, True, store)])
 
 
 def _own_tail_line() -> Optional[str]:
@@ -1479,10 +1497,11 @@ def _own_tail_line() -> Optional[str]:
 
 
 def _own_tail_loop() -> None:
-    line_at = time.time() + OWN_TAIL_LINE_S
+    global _own_thread
+    line_at = _own_now() + OWN_TAIL_LINE_S
     while True:
-        time.sleep(1.0)
-        now = time.time()
+        _own_pause.wait(1.0)
+        now = _own_now()
         try:
             _own_tail_turn(now)
         except Exception as e:            # noqa: BLE001 - a look is never worth a thread
@@ -1490,6 +1509,11 @@ def _own_tail_loop() -> None:
         if now >= line_at:
             line_at = now + OWN_TAIL_LINE_S
             _own_tail_line()
+        with _own_lock:                   # (the lock an answer notes itself under: it finds this thread, or starts the next)
+            if not _own_looks and not _own_tally:
+                if _own_thread is threading.current_thread():
+                    _own_thread = None
+                return
 
 
 _index_wanted: dict = {}

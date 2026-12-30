@@ -12,6 +12,7 @@ import json
 import random
 import re
 import threading
+import time
 from datetime import datetime, timedelta
 
 import pytest
@@ -818,7 +819,7 @@ def looks(live, monkeypatch):
     monkeypatch.setattr(roles, "_own_thread", threading.current_thread())
     monkeypatch.setattr(roles, "_own_looks", [])
     monkeypatch.setattr(roles, "_own_tally", {})
-    monkeypatch.setattr(roles, "time", _FrozenTime(live.clock, roles.time))
+    monkeypatch.setattr(roles, "_own_now", lambda: live.clock.instant.timestamp())
 
     def line(after):
         roles._own_tail_turn(live.clock.instant.timestamp() + after)
@@ -887,7 +888,9 @@ def test_so_many_looks_a_second_and_the_rest_is_counted(live, looks, monkeypatch
     assert looks(6) == {"answers": 5, "not looked at": 3}
     assert seen == [("T0", "15", False), ("T1", "15", False)] and not roles._own_looks
     del seen[:]
-    roles._own_note([(now, ("NEW", "15"), [row], now, False)] + [(now, (f"D{k}", "15"), [row], now, True) for k in range(3)])
+    store = roles._own_store()
+    roles._own_note([(now, ("NEW", "15"), [row], now, False, store)]
+                    + [(now, (f"D{k}", "15"), [row], now, True, store) for k in range(3)])
     assert looks(0) == {"not looked at": 1}
     assert looks(0) is None and looks(0) is None
     assert seen == [("D0", "15", True), ("D1", "15", True), ("D2", "15", True)]
@@ -919,6 +922,21 @@ def test_a_store_being_replaced_is_not_looked_at(live, looks, monkeypatch):
     assert looks(6) == {"answers": 1} and looks(600) is None
 
 
+def test_a_store_replaced_since_the_answer_is_not_looked_at(live, looks, monkeypatch):
+    """Not at the first look, and not at the second one. (Nor does a look meet the store of the test after its own.)"""
+    _forming(live)
+    row = live.sq.get_bars("SPY", "15", 5)[0]
+    other, read, real = (*row[:5], row[5] - 1), [], live.sq.get_bars_since
+    monkeypatch.setattr(live.sq, "get_bars_since", lambda *a, **k: read.append(a) or real(*a, **k))
+    roles.note_own_tail({("SPY", "15"): [other]})
+    live.sq.bump_db_epoch()
+    assert looks(6) == {"answers": 1, "not looked at": 1} and not read
+    roles.note_own_tail({("SPY", "15"): [other]})
+    assert looks(6) == {"answers": 1} and len(read) == 1 and len(roles._own_looks) == 1, "it differs: once more later"
+    monkeypatch.setattr(live.sq, "_DB_PATH", live.sq._DB_PATH + ".other")
+    assert looks(51) == {"not looked at": 1} and len(read) == 1 and not roles._own_looks
+
+
 def test_the_look_can_be_switched_off(live, looks, monkeypatch):
     monkeypatch.setattr(roles, "OWN_TAIL_CHECK", False)
     roles.note_own_tail({("SPY", "15"): [(1, 1.0, 1.0, 1.0, 1.0, 1)]})
@@ -926,20 +944,90 @@ def test_the_look_can_be_switched_off(live, looks, monkeypatch):
     assert looks(600) is None
 
 
-def test_the_look_runs_by_itself(live, monkeypatch):
+OWN_THREAD = "bars-api-own-tail"
+
+
+@pytest.fixture
+def by_itself(live, monkeypatch):
+    """The look on its own thread, due at once and with a line at every turn. One that an earlier test started finds nothing
+    waiting at its next turn, and is gone before this test begins."""
+    for name, value in (("OWN_TAIL_CHECK", True), ("_own_thread", None), ("_own_looks", []), ("_own_tally", {}),
+                        ("OWN_TAIL_LOOK_S", 0.0), ("OWN_TAIL_LINE_S", 0.0)):
+        monkeypatch.setattr(roles, name, value)
+    for t in threading.enumerate():
+        if t.name == OWN_THREAD:
+            t.join(10)
+            assert not t.is_alive(), "nothing waits, and it is still there"
+    _seed(live.sq, live.proof)
+    return live.sq.get_bars("SPY", "15", 5)[0]
+
+
+def test_a_clock_another_test_puts_in_never_reaches_the_look(by_itself, monkeypatch, caplog):
+    """(2026-12-30, a run of twenty changes: the test of the pre-open pass puts its own in time.sleep, and the thread an
+    earlier test had started took its Stop and moved its clock.) And it is gone after its last line."""
+    met, sleep, now = [], time.sleep, time.time
+
+    def ours():
+        return threading.current_thread().name == OWN_THREAD
+
+    def theirs(seconds):
+        if not ours():
+            return sleep(seconds)
+        met.append(seconds)
+        raise RuntimeError("another test's clock")
+    with caplog.at_level("INFO"), monkeypatch.context() as clock:
+        clock.setattr(time, "sleep", theirs)
+        clock.setattr(time, "time", lambda: 0.0 if ours() else now())
+        roles.note_own_tail({("SPY", "15"): [by_itself]})
+        t = roles._own_thread
+        assert t.name == OWN_THREAD
+        t.join(15)
+    assert met == [] and not t.is_alive(), "on that clock it waits for a time that never comes"
+    assert roles._own_thread is None
+    said = [r.getMessage() for r in caplog.records if "[own-tail]" in r.getMessage()]
+    assert said == ['[own-tail] {"answers": 1, "closed same": 1}']
+
+
+def test_the_thread_ends_when_nothing_waits_and_the_next_answer_starts_another(by_itself, monkeypatch):
+    now, go, paused, lines, line = [1.8e9], threading.Semaphore(0), threading.Semaphore(0), [], roles._own_tail_line
+
+    class Pause:
+        @staticmethod
+        def wait(_s):
+            paused.release()
+            assert go.acquire(timeout=30)
+
+    def turn(t, after=0):
+        assert paused.acquire(timeout=15)
+        now[0] += after
+        go.release()
+        while t.is_alive() and not paused.acquire(timeout=0.02):
+            pass
+        if t.is_alive():
+            paused.release()
+        return t.is_alive()
+    monkeypatch.setattr(roles, "_own_now", lambda: now[0])
+    monkeypatch.setattr(roles, "_own_pause", Pause)
+    monkeypatch.setattr(roles, "OWN_TAIL_LINE_S", 60.0)
+    monkeypatch.setattr(roles, "_own_tail_line", lambda: lines.append(line()))
+    roles.note_own_tail({("SPY", "15"): [(*by_itself[:5], by_itself[5] + 1)]})
+    t = roles._own_thread
+    assert turn(t, 50) and len(roles._own_looks) == 1 and lines == [], "the store holds another candle: once more, in 45 s"
+    assert turn(t, 11) and lines == ['[own-tail] {"answers": 1}'], "the minute's line, and the second look still waits"
+    assert turn(t, 35) and not roles._own_looks and len(lines) == 1, "looked at again, and what it found is not said yet"
+    assert not turn(t, 26) and '"closed differ": 1' in lines[1] and roles._own_thread is None
+    monkeypatch.setattr(roles, "_own_thread", t)                          # (or one that died)
+    roles.note_handed_over("x")
+    again = roles._own_thread
+    assert again is not t and again.is_alive() and not turn(again, 61) and lines[2] == '[own-tail] {"to the leader: x": 1}'
+
+
+def test_the_look_runs_by_itself(by_itself, monkeypatch):
     """Its thread starts with the first such answer, and one failing turn does not end it."""
-    monkeypatch.setattr(roles, "OWN_TAIL_CHECK", True)
-    monkeypatch.setattr(roles, "_own_thread", None)
-    monkeypatch.setattr(roles, "_own_looks", [])
-    monkeypatch.setattr(roles, "_own_tally", {})
-    monkeypatch.setattr(roles, "OWN_TAIL_LOOK_S", 0.0)
-    monkeypatch.setattr(roles, "OWN_TAIL_LINE_S", 0.0)
     lines, turns, seen = [], [], threading.Event()
     real = roles._own_tail_turn
 
     def turn(now):
-        if threading.current_thread() is not roles._own_thread:            # (another test's, still running)
-            return
         turns.append(now)
         if len(turns) == 1:
             raise OSError("once")
@@ -947,7 +1035,5 @@ def test_the_look_runs_by_itself(live, monkeypatch):
     monkeypatch.setattr(roles, "_own_tail_turn", turn)
     monkeypatch.setattr(roles, "_own_tail_line", lambda: lines.append(dict(roles._own_tally)) or (
         seen.set() if "closed missing" in roles._own_tally or "closed same" in roles._own_tally else None))
-    _seed(live.sq, live.proof)
-    row = live.sq.get_bars("SPY", "15", 5)[0]
-    roles.note_own_tail({("SPY", "15"): [row]})
+    roles.note_own_tail({("SPY", "15"): [by_itself]})
     assert seen.wait(15) and lines[-1]["closed same"] == 1
