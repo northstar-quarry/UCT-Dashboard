@@ -80,11 +80,13 @@ afterEach(async () => { await wait(600); cleanup(); M.sw.__setListPressForTests(
 const layer = role => document.querySelector(`[data-db-layer="${role}"]`)
 const chartIn = el => lib.charts.filter(c => el?.contains(c.box)).at(-1)
 const candles = el => chartIn(el)?.series.filter(s => s.kind === 'candle').at(-1)?.points || []
+/** The days whose candle has a colour of its own (every candle here opens and closes at one price: they are all of one colour). */
+const painted = points => { const most = points.find(p => p.color)?.color; return points.filter(p => p.color && p.color !== most).map(p => String(p.time)) }
 /** Everything a trade puts on a chart, as it stands. */
 const picture = el => ({
   candles: el ? pricesIn(lib, el) : [],
   lines: [...(chartIn(el)?.held || [])].map(l => l.options()).filter(o => ['In', 'Out', 'Entry', 'Stop'].includes(o.title)).map(o => `${o.title} ${o.price}`),
-  day: candles(el).filter(p => p.color && p.color !== 'transparent').map(p => String(p.time)),
+  day: painted(candles(el)),
 })
 const TRADE = { t1: { candles: [90], lines: ['In 88', 'Out 95'], day: ['2026-10-20'] }, t2: { candles: [90], lines: ['In 91', 'Out 86'], day: ['2026-11-02'] }, t3: { candles: [85], lines: ['In 70', 'Out 84'], day: ['2026-10-21'] } }
 const stats = () => M.dbm.doubleBufferStats()
