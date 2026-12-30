@@ -34,6 +34,9 @@ def _env_and_state(monkeypatch):
     # need either set them themselves
     monkeypatch.setattr(ir, "SEED_WAIT_T_S", 0.05)
     monkeypatch.setattr(ir, "SEED_LAG_S", 0.0)
+    # (2026-12-30) what these tests say about a closed chart is about a ticker that leaves the tape with it: that a charted
+    # ticker stays on it for a while has its own suite (tests/test_stream_chart_keep.py)
+    monkeypatch.setattr(ir, "CHART_KEEP_S", 0.0)
     for v in ("STREAM_INGEST_CONNECT", "STREAM_SCOPED_CHANNELS"):
         monkeypatch.delenv(v, raising=False)
     names = ("_active", "_active_channels", "_sub_owners", "_pending_subscribe", "_pending_unsubscribe")

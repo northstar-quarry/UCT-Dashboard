@@ -35,6 +35,9 @@ the developing bucket plus every bucket that closed in the last
 INGEST_SNAPSHOT_LOOKBACK_MIN minutes (default 15), finals included (PR3 review: a
 stall drops pending finals, so the developing bucket alone is not enough).
 
+A ticker that had a chart stays held for INGEST_CHART_KEEP_S after its last one closed (CHART_KEEP_S): going back to it is
+not a cold start.
+
 Finality resets: when the broadcaster drops a symbol (`_clear_symbol`: its last
 subscriber and interest left), every live buffer forgets that symbol's final
 watermarks (`CoalescingBuffer.forget`), or a later resubscribe's non-finals would be
@@ -131,6 +134,18 @@ def first_candle_at_once() -> bool:
     return (os.environ.get("INGEST_FIRST_CANDLE_AT_ONCE_ENABLED", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
 
 
+#: ⭐ (2026-12-30) A TICKER SOMEBODY HAD ON A CHART STAYS ON THE TAPE for CHART_KEEP_S after its last chart closed
+#: (INGEST_CHART_KEEP_S, default 30 minutes; 0: dropped with the chart, as before). A ticker nobody else holds lost its trades
+#: with the chart, so going back to it was a cold start again: the first trade, SEED_LAG_S, the vendor's answer (1.2 to 4.4 s for
+#: 45 of 80 well-known ETFs, live site, 12-30). Kept, its candles go on being built here and the chart finds them.
+#: At most CHART_KEEP_MAX tickers without a chart are kept (INGEST_CHART_KEEP_MAX, default 500): the one whose last chart closed
+#: longest ago goes first. They are held like any pod's wish, by a client of the union that is this process itself (KEEP_CLIENT),
+#: brought up to date once per CHART_KEEP_EVERY_S: one change of the union costs ~4 ms (3,600 tickers), as much as a chart's own.
+CHART_KEEP_S = float(os.environ.get("INGEST_CHART_KEEP_S", "1800"))
+CHART_KEEP_MAX = int(os.environ.get("INGEST_CHART_KEEP_MAX", "500"))
+CHART_KEEP_EVERY_S = 1.0
+KEEP_CLIENT = "stream-ingest-keep"
+KEEP_OWNER = "keep"
 #: Seconds after boot before the first Massive connect (see DEPLOY HANDOFF).
 CONNECT_GRACE_S = float(os.environ.get("INGEST_CONNECT_GRACE_S", "45"))
 #: Ingest buffers hold a connect-time snapshot (~16 bars per 1m key) on top of the
@@ -286,6 +301,11 @@ class IngestRuntime:
         self._seed_gen: dict = {}                # sym -> bumped each time T restarts (stale-seed guard)
         self._seed_attempts: dict = {}           # sym -> retries spent since its last T restart
         self._tape_attempts: dict = {}           # sym -> quick re-asks while the tape lags B
+        # tickers kept on the tape after their last chart (CHART_KEEP_S): sym -> [channels, None while a chart shows it, else
+        # the second its last chart closed]; `_keep_held`: what KEEP_CLIENT holds in the union now
+        self._kept: dict = {}
+        self._keep_held: dict = {}
+        self._keep_next = 0.0
         self._reader: Optional[asyncio.Task] = None
         self._grace_until: Optional[float] = None
         # the no-trade watermark (WM_ENV): (cid, sym, key) -> (vendor epoch ms, since ms); cid -> (mono s, n, sig)
@@ -313,7 +333,8 @@ class IngestRuntime:
                          "seed_reoffers": 0, "bars_held_for_seed": 0, "seed_hold_expired": 0,
                          "seeds_superseded": 0, "seeds_empty": 0, "seed_retries": 0,
                          "seed_retry_exhausted": 0, "reseeds_on_flow": 0,
-                         "seeds_before_flow": 0, "seed_tape_behind": 0}
+                         "seeds_before_flow": 0, "seed_tape_behind": 0,
+                         "charts_kept": 0, "charts_kept_expired": 0, "charts_kept_over": 0}
 
     def attach(self, server) -> None:
         self.server = server
@@ -378,7 +399,46 @@ class IngestRuntime:
                 self._seed_hold[sym] = self._now()     # a fresh hold, not an older seed's
         for sym in sorted(new_syms | (t_started & charted)):
             self._schedule_seed(sym, first=True)
+        if CHART_KEEP_S > 0:
+            self._note_charts({s for s, _ in delta.keys_added}, {s for s, _ in delta.keys_removed}, charted, chans)
         self.side.sync(union)        # lease expiry may have released seeds / volume symbols
+
+    # ── a chart's ticker stays on the tape for a while (CHART_KEEP_S) ─────────
+
+    def _note_charts(self, opened: set, closed: set, charted: set, chans: dict) -> None:
+        """Which tickers have a chart, and since when one has none. Only notes it: `_keep_charts` holds them."""
+        now = self._now()
+        for sym in opened & charted:
+            ch = chans.get(sym)
+            if ch:                                   # exactly what the union holds for it now: keeping never adds a channel
+                self._kept[sym] = [frozenset(ch), None]
+        for sym in closed - charted:
+            if sym in self._kept:
+                self._kept[sym][1] = now
+
+    def _keep_charts(self) -> None:
+        """Bring KEEP_CLIENT's wish up to date (at most once per CHART_KEEP_EVERY_S): the tickers with a chart, so that the tape
+        never lets go of one between its last chart and the next, and those whose last chart closed less than CHART_KEEP_S ago."""
+        now = self._now()
+        if self.server is None or now < self._keep_next:
+            return
+        self._keep_next = now + CHART_KEEP_EVERY_S
+        for sym in [s for s, (_, t) in self._kept.items() if t is not None and now - t >= CHART_KEEP_S]:
+            del self._kept[sym]
+            self.counters["charts_kept_expired"] += 1
+        idle = sorted((t, s) for s, (_, t) in self._kept.items() if t is not None)
+        for _, sym in idle[:max(0, len(idle) - CHART_KEEP_MAX)]:
+            del self._kept[sym]
+            self.counters["charts_kept_over"] += 1
+        want = {s: ch for s, (ch, _) in self._kept.items()}
+        if want == self._keep_held:
+            return
+        union = self.server.union
+        if KEEP_CLIENT not in union.clients():
+            union.hello(KEEP_CLIENT, 1, now)
+        self.counters["charts_kept"] += len(want.keys() - self._keep_held.keys())
+        self._keep_held = want
+        self.server._apply(union.set_desired(KEEP_CLIENT, fp.Desired(gen=1, owners={KEEP_OWNER: want}), now))
 
     def _upstream(self, sym: str, want) -> None:
         self.counters["upstream_changes"] += 1
@@ -576,6 +636,8 @@ class IngestRuntime:
 
     def before_flush(self) -> None:
         """Once per batch tick: the side feeds, then the changed quotes."""
+        if self._kept:
+            self._keep_charts()
         self.side.flush()
         if not self._price_dirty:
             return
@@ -1137,7 +1199,8 @@ class IngestRuntime:
                 "am_lag_ms": bs["am_lag_ms"], "ingest": bs["ingest"], "universe": bs["universe"],
                 "channels": bar_stream.get_channel_counts()}),
             "broadcaster": bstat,
-            "held": {"interest_symbols": len(self._interest), "keys": len(self._keys)},
+            "held": {"interest_symbols": len(self._interest), "keys": len(self._keys),
+                     "kept_after_chart": sum(t is not None for _, t in self._kept.values())},
             "routing": {"clients": len(self._routes), "keys": len(self._key_routes),
                         "symbols": len(self._sym_routes)},
             "seeding": self.seeding,
