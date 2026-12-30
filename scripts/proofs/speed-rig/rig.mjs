@@ -212,6 +212,11 @@ const UPDOWN = arg('pattern', 'down') // down | downup (down N then back up N: r
 // board's header favourites are set to the sequence), key = the click, frames sampled by the jump probe; each flip
 // records its tf, the tf it left, the view after the dwell and whether its key was fetched before the click
 const TF_SEQ = arg('tf-seq', '1,5,15,30,45,60,120,240,D,W,M').split(',').map((s) => s.trim()).filter(Boolean)
+// --tf-back=1 (2026-12-30): the sequence as written, a timeframe may come again (5m between the others); without it one press for each
+const TF_BACK = arg('tf-back', '') === '1'
+// --tf-mouse=1 (2026-12-30): a hand's press, trusted input: the pointer moves onto the button, rests 150 ms, presses, lets go after 80 ms.
+// The flip's key time is the CLICK. Without it the button is clicked by script, with nothing before it (the hardest case)
+const TF_MOUSE = arg('tf-mouse', '') === '1'
 // --tf-syms=all (2026-11-30, COV-tf-axis): walk EVERY row of the list (a fixed list from --tickers, or the axis scan's
 // wide draw), stopping at the last row instead of refusing
 const TF_SYMS_ALL = arg('tf-syms', '3') === 'all'
@@ -1668,7 +1673,7 @@ try {
       }
       const sym = await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');const e=W?[...W.querySelectorAll('[data-testid="sym-label"]')].find((x)=>!__inHidden(x)):null;return e?e.textContent.trim().split(/\\s+/)[0]:null})()`)
       out.tfPass.syms.push(sym)
-      const seq = TF_SEQ.filter((c) => c !== cur)
+      const seq = TF_SEQ.filter((c, k) => c !== (TF_BACK && k ? TF_SEQ[k - 1] : cur))
       for (const code of seq) {
         const i = fi++
         const label = tfButtonLabel(code)
@@ -1684,7 +1689,15 @@ try {
         const profiling = PROFILE_FLIPS.has(i)
         if (profiling) { await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 100 }); await c.send('Profiler.start') }
         const profAlign = profiling ? await run(`(()=>{const t0=performance.now();const end=t0+3;function __flipAlign(){let x=0;while(performance.now()<end){x++}return x};__flipAlign();return t0})()`) : null
-        const clicked = await run(`(async()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');if(!W)return null;const bs=[...W.querySelectorAll('[data-guide="chart.timeframe"] button')].filter((b)=>!__inHidden(b));const b=bs.find((x)=>x.textContent.trim()===${JSON.stringify(label)});if(b){const t=performance.now();window.__flip.keys.push(t);b.click();return {t,via:'bar'}}const more=[...W.querySelectorAll('[aria-label="More timeframes"]')].find((x)=>!__inHidden(x));if(!more)return {miss:bs.map((x)=>x.textContent.trim()).join(' ')};more.click();await new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)));await new Promise((r)=>setTimeout(r,250));const menu=document.querySelector('[data-guide="chart.timeframeMenu"]');const it=menu?[...menu.querySelectorAll('button')].find((x)=>x.textContent.trim()===${JSON.stringify(label)}):null;if(!it){more.click();return {miss:'menu: '+(menu?[...menu.querySelectorAll('button')].map((x)=>x.textContent.trim()).filter(Boolean).join(' '):'no menu')}}await new Promise((r)=>setTimeout(r,150));const t=performance.now();window.__flip.keys.push(t);it.click();return {t,via:'menu'}})()`)
+        const hand = TF_MOUSE ? await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');const b=W&&[...W.querySelectorAll('[data-guide="chart.timeframe"] button')].find((x)=>!__inHidden(x)&&x.textContent.trim()===${JSON.stringify(label)});if(!b)return null;const r=b.getBoundingClientRect();b.addEventListener('click',(e)=>window.__flip.keys.push(e.timeStamp),{capture:true,once:true});return {x:r.x+r.width/2,y:r.y+r.height/2}})()`) : null
+        if (hand) {
+          await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hand.x, y: hand.y })
+          await sleep(150)
+          await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: hand.x, y: hand.y, button: 'left', clickCount: 1 })
+          await sleep(80)
+          await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: hand.x, y: hand.y, button: 'left', clickCount: 1 })
+        }
+        const clicked = hand ? { via: 'mouse' } : await run(`(async()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');if(!W)return null;const bs=[...W.querySelectorAll('[data-guide="chart.timeframe"] button')].filter((b)=>!__inHidden(b));const b=bs.find((x)=>x.textContent.trim()===${JSON.stringify(label)});if(b){const t=performance.now();window.__flip.keys.push(t);b.click();return {t,via:'bar'}}const more=[...W.querySelectorAll('[aria-label="More timeframes"]')].find((x)=>!__inHidden(x));if(!more)return {miss:bs.map((x)=>x.textContent.trim()).join(' ')};more.click();await new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)));await new Promise((r)=>setTimeout(r,250));const menu=document.querySelector('[data-guide="chart.timeframeMenu"]');const it=menu?[...menu.querySelectorAll('button')].find((x)=>x.textContent.trim()===${JSON.stringify(label)}):null;if(!it){more.click();return {miss:'menu: '+(menu?[...menu.querySelectorAll('button')].map((x)=>x.textContent.trim()).filter(Boolean).join(' '):'no menu')}}await new Promise((r)=>setTimeout(r,150));const t=performance.now();window.__flip.keys.push(t);it.click();return {t,via:'menu'}})()`)
         if (!clicked || clicked.miss != null) throw new Error(`no ${label} button on the flip chart's toolbar (front layer has: ${clicked && clicked.miss})`)
         // (2026-11-30, --inject-shift=1: the instrument's control) a genuine view change two frames after the press, a wheel on the
         // front chart's plot: the grader must still flag it after the first paint (the post-frame view read does not hide it)
@@ -1705,7 +1718,7 @@ try {
         // was this timeframe's (base) data asked before the click (a dwell warm, a habitual-tf warm), and had it answered?
         got.warm = await run(`(()=>{const s=${JSON.stringify(sym || '')};const base=${JSON.stringify(baseOf(code))};const k=window.__flip.keys[0]||0;const enc=encodeURIComponent(s);const hits=performance.getEntriesByType('resource').filter((e)=>e.name.indexOf('/api/')>=0&&e.name.indexOf('rig=deep')<0&&e.name.indexOf(enc)>=0&&(e.name.indexOf('tf='+base+'&')>=0||e.name.slice(-('tf='+base).length)==='tf='+base||e.name.indexOf('/'+base+'/')>=0));const pre=hits.filter((e)=>e.startTime<k);const done=pre.filter((e)=>e.responseEnd<=k);return {state:done.length?'warm':(pre.length?'in-flight':'cold'),before:pre.length,after:hits.length-pre.length,urls:hits.slice(-4).map((e)=>e.name.replace(location.origin,'').slice(0,90))}})()`)
         out.flips.push({ i, dir: 'tf', sym, tf: code, fromTf: cur, via: clicked.via, before: before.sig, before2: before.sig2, ...got, ...(profAlign != null ? { profAlign } : {}) })
-        if (JUMP_MS > 0) { await sleep(Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); if (GO_TO_DATE) { try { fl.dateFrames = await run(DATE_FRAMES_TAKE_JS) } catch { /* a diagnostic */ } } fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; jumpRaw.push({ i: fl.i, dir: 'tf', sym: fl.sym, tf: code, fromTf: cur, key: fl.key, frames: jf.frames }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)) }
+        if (JUMP_MS > 0) { await sleep(Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); if (GO_TO_DATE) { try { fl.dateFrames = await run(DATE_FRAMES_TAKE_JS) } catch { /* a diagnostic */ } } fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; jumpRaw.push({ i: fl.i, dir: 'tf', sym: fl.sym, tf: code, fromTf: cur, key: fl.key, frames: jf.frames, ...(STREAM_LOG ? { stream: await run('window.__streamLog?window.__streamLog.splice(0):null') } : {}) }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)) }
         // (NO_DATA) at a date, after the frame window (the jump capture above): the deep earliest of this symbol at the pressed timeframe, the grader's independent source
         if (GO_TO_DATE) {
           try {
