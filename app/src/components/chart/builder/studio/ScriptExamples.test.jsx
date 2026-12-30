@@ -61,6 +61,20 @@ describe('the list', () => {
   })
 })
 
+describe('by way of trading', () => {
+  it('SE4b each group is named once, the kinds of display first, and one for another chart says which', async () => {
+    const rows = [...ROWS, { id: 'c', group: 'Day trading', needs: 'intraday', name: 'Third', shows: 'Three.', source: 'indicator(C)' },
+      { id: 'd', group: 'Risk', name: 'Fourth', shows: 'Four.', source: 'indicator(D)' }, { ...ROWS[0], id: 'e', group: 'Day trading' }]
+    render(<ScriptExamples onOpen={() => {}} load={async () => rows} />)
+    await open()
+    const groups = screen.getAllByTestId('create-indicator-js-example-group')
+    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Kinds of display', 'Day trading', 'Risk'])
+    expect(groups[1].querySelectorAll('button')).toHaveLength(2)
+    expect(screen.getByText('Three. For an intraday chart.')).toBeTruthy()
+    expect(screen.getByText('Four.')).toBeTruthy()
+  })
+})
+
 describe('in the Code tab', () => {
   it('SE5 the example becomes the draft, as an edit still to apply', async () => {
     const onDraft = vi.fn()
