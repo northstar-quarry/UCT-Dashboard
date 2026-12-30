@@ -30,6 +30,7 @@ import { ACTION } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { memClear } from '../../utils/barsMemCache'
+import { __setPressTurnForTests } from '../../components/chart/pressSwitch'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -41,7 +42,7 @@ const rowsOf = (n, stepS, last) => Array.from({ length: n }, (_, i) => ({ t: las
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NOW * 1000) })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); __setPressTurnForTests(null) })
 
 const EXT = { showExtended: true }
 function page({ tf = '1', vt = NOW - 30, fail = false, extra = {}, last = null, drop = () => false } = {}) {
@@ -133,6 +134,8 @@ describe('a bar that could pop in after the paint is never risked', () => {
     expect(held({ liveGapFrom: MISSING })).toBe(false)
   })
   it('G4 an answer no roll hold was spent on: a printing name is still refused, a quiet one released', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    __setPressTurnForTests(false)
     at(ROLL + 1)
     for (const [o, want] of [[{ last: MISSING - 60, vt: MISSING + 31 }, false], [{ vt: ROLL - 29 }, true]]) {
       const w = page(o)
@@ -215,6 +218,8 @@ describe('a held switch looks again when its newest bar is due', () => {
     at(ROLL + 7.9); expect(next(w), "the server's lag window ends (TAIL_LAG_WINDOW_MS)").toEqual({ inMs: TAIL_LAG_WINDOW_MS - 7900, ask: true })
   })
   it("K1b the other refusals ('active') too, at any age: TSHA's 10.9 s after the close", async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    __setPressTurnForTests(false)
     const w = await prepared({ last: ROLL - 120, vt: ROLL - 20 })   // the name prints every bar; the store lacks the newest
     at(ROLL + 2.4)
     expect(w.pf.newestBarWhy('QUIET', '1', EXT), 'non-vacuity').toBe('active')

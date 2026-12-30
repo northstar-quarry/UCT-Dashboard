@@ -778,7 +778,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'deviceDayOk', 'verifiedAt', 'refreshedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom', 'seriesStart', 'extAnswered', 'extWhole', 'extCut']
+const META_FIELDS = ['deviceThrough', 'deviceDayOk', 'priceDispute', 'verifiedAt', 'refreshedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom', 'seriesStart', 'extAnswered', 'extWhole', 'extCut']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -830,6 +830,7 @@ function finalize(prev, next, ctx) {
     if (n.error !== 'no_data') n.noDataReason = null   // (a confirming no_data keeps the server's own reason: applyError)
   }
   if (n.keptFrom != null && !_holdsKept(n)) n.keptFrom = null   // (the last kept bar is replaced, or gone)
+  if (n.priceDispute && n.restSeen) n.priceDispute = false        // (`_disputed`: the server has answered)
   let { bars } = n
   // Depth cap: trims the OLDEST rows on tail growth, but never below the depth the user
   // scrolled back to (`depthFloor`, raised by scroll-back) — deep history a scroll just
@@ -1043,6 +1044,41 @@ export function basisVerdict(local, ref) {
   scaled.sort((x, y) => x - y)
   for (let i = 1; i < scaled.length; i++) if (scaled[i] / scaled[i - 1] - 1 <= BASIS_EPS) return 'changed'
   return same > 0 ? 'same' : 'unknown'
+}
+
+/**
+ * (2026-12-30, `_disputes`) DO TWO COPIES OF ONE SERIES DISAGREE ON ITS PRICES? `raw`: the rows of the copy that lands, as it carries
+ * them; `held`: the entry's closed rows. Asked of the oldest rows the two share AND of the newest (a series mended halfway is right
+ * at one end alone): true when at either end they share two rows or more and `basisVerdict` does not call them the same (a rescale,
+ * or not one row alike). A single shared row that differs is no evidence (the bucket a copy caught while it formed), nor are two
+ * copies with no row in common. A live feed's row (push, final, tick) belongs to neither copy, and a row with a price of zero or
+ * below compares with nothing. Pure, at most 2 x BASIS_MAX_PAIRS rows compared.
+ */
+export function copiesDisagree(raw, held, tf) {
+  if (!Array.isArray(raw) || !raw.length || !held?.length) return false
+  const rowAt = _rowAtOf(held)
+  const tOf = (r) => (r && typeof r === 'object' ? normT(r.t ?? r.time, tf) : NaN)
+  const from = (t) => {                                     // the first row of `raw` at or after `t`
+    let lo = 0, hi = raw.length
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (tOf(raw[mid]) < t) lo = mid + 1; else hi = mid }
+    return lo
+  }
+  const start = from(held[0].t), end = from(held[held.length - 1].t + 1)
+  const shared = (step) => {
+    const a = [], b = []
+    for (let i = step > 0 ? start : end - 1; i >= start && i < end && a.length < BASIS_MAX_PAIRS; i += step) {
+      const r = raw[i], h = rowAt(tOf(r))
+      if (!h || h.src === 'push' || h.src === 'final' || h.src === 'tick') continue
+      const m = { t: h.t, o: Number(r.o ?? r.open), h: Number(r.h ?? r.high), l: Number(r.l ?? r.low), c: Number(r.c ?? r.close), v: Number(r.v ?? r.volume) }
+      if (!(Math.min(m.o, m.h, m.l, m.c, h.o, h.h, h.l, h.c) > 0)) continue
+      a.push(m)
+      b.push(h)
+    }
+    if (step < 0) { a.reverse(); b.reverse() }
+    return { n: a.length, apart: a.length > 1 && basisVerdict(a, b) !== 'same' }
+  }
+  const old = shared(1)
+  return old.apart || (old.n === BASIS_MAX_PAIRS && shared(-1).apart)
 }
 
 const _stampOf = (p) => {
@@ -1321,6 +1357,10 @@ function applyRest(state, action, ctx, kind) {
   // (no contract), a null history_rev / cache_key, or a different one — voids them: the rows
   // drop to local, a delta (asked on the strength of those seals) is refused and a full read
   // is required.
+  // (`_disputed`) ...and a delta asked on those of a saved copy that went in a dispute over the prices: its few rows are no chart
+  if (kind === 'delta' && state.priceDispute && !state.restSeen) {
+    return finalize(state, { needsFull: true, invalidatedFor: 'restored_seal', gen: state.gen + 1 }, ctx)
+  }
   if (!state.restSeen && state.sealedSpans.length) {
     const proven = contract && inHist != null && inCk != null && inHist === state.historyRev && inCk === state.cacheKey
     if (!proven) {
@@ -1945,9 +1985,42 @@ function _closedAt(rows, t) {
   return false
 }
 
+/**
+ * ⛔⛔ (2026-12-30, the referee's run ETHGO1230R: ZNB, a reverse split 1 for 8, its daily chart drawn with 113 of the 124 candles in
+ * view eight times too high) TWO COPIES THAT DISAGREE ON THE PRICES, AND NOBODY HERE KNOWS WHICH IS RIGHT. The device's copy and one
+ * saved in this browser met on an entry no server answer holds. The rule was that the saved one wins ("the server's earlier
+ * answer"), whichever landed first, and it may be anything: the deep history of an hour in which the server had the prices wrong, kept
+ * by the nightly update of the saved rows without the stamp of any answer. The device's copy is no better a judge: of the three such
+ * meetings in 4,317 presses of that day the saved copy was right twice (ITUB, MPT) and the device's once (ZNB).
+ * So neither is drawn: the entry is emptied of both (`_disputed`) and takes no local copy until the server has answered: the chart
+ * waits for that answer as in a new browser. True only where the caller says what a dispute does (`on_dispute`, persist.js
+ * `_disputeOf`, by the switch `uct.press.priceDispute`):
+ *   'wait'  no member sees the key: neither is drawn
+ *   'keep'  a chart shows it: what is drawn stays until the answer, never a blank and never a swap to the other; the newcomer is refused
+ * Asked before every other rule of a local copy: which of the two is newer, or was built after the other, says nothing of the prices.
+ */
+function _disputes(state, p, source, action) {
+  if (!p.on_dispute || p.history || state.restSeen || !state.bars.length) return false
+  if (action.gen != null && action.gen !== state.gen) return false
+  const meet = source === 'device' ? !state.deviceRows && !state.lakeOnly
+    : (source === 'idb' || source === 'mem' || source === 'pack') && state.deviceRows === true
+  return meet && copiesDisagree(p.bars, state.bars, state.tf)
+}
+/** The entry with neither copy's rows, stamps or seals: what the live feed added stays (the server's current prices), and so does a
+ *  request already on its way (`gen`). */
+function _disputed(state, ctx) {
+  const live = state.bars.filter((b) => b.src === 'push' || b.src === 'final' || b.src === 'tick')
+  const dev = state.developing && state.developing.src !== DEV_SRC.LOCAL && state.developing.src !== DEV_SRC.SERVER ? state.developing : null
+  return finalize(Object.freeze({ ...initialState(state.key, ctx), baseRev: state.baseRev + 1, devRev: state.devRev + 1, gen: state.gen,
+    depthFloor: state.depthFloor, seriesStart: state.seriesStart ?? null, invalidatedFor: 'price_dispute',
+    bars: live.length ? Object.freeze(live) : EMPTY_BARS, developing: dev }), { priceDispute: true }, ctx)
+}
+
 function _applyLocal(state, action, ctx, source) {
   const p = action.payload || {}
   if (isForeign(state, p)) return state
+  if (state.priceDispute && !state.restSeen) return state          // (`_disputed`: only the server's answer ends it)
+  if (_disputes(state, p, source, action)) return p.on_dispute === 'keep' ? state : _disputed(state, ctx)
   const ck = p.cache_key ?? p.cacheKey ?? null
   const hist = numOrNull(p.history_rev ?? p.historyRev)
   const ab = _stampOf(p)

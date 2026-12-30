@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   localStorage.setItem('barspack.version', 'test')
 })
-afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version') })
+afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version'); localStorage.removeItem('uct.press.turn') })
 
 async function boot({ modeFor } = {}) {
   vi.resetModules()
@@ -47,6 +47,8 @@ const asksOf = (calls, sym, tf) => calls.filter((c) => c.q.sym === sym && c.q.tf
 
 describe('(0) the server clock decides the roll (the member clock 6.2 s slow; p-1 press 11)', () => {
   it('a copy a closed bar short by the server clock is not painted in the key task', async () => {
+    // (the rule once the bar has had its time, and with `uct.press.turn` off; its first seconds: prefetch.turn.test.js)
+    localStorage.setItem('uct.press.turn', '0')
     const TRUE = (OPEN + 33 * 60) * 1000 + 600          // 10:03:00.6 ET on the server: 10:02 has just closed
     const SKEW = 6200                                    // the member clock reads 10:02:54.4
     vi.setSystemTime(TRUE - SKEW - 30_000)               // the warm, 30 s before: rows through 10:01 (closed only)

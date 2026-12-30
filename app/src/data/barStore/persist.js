@@ -51,12 +51,12 @@ import {
 } from '../../utils/barsIDB'
 import { TAIL_ENTRY_MAX_BARS, HIST_PERSIST_MAX_BARS, historyLagsTail } from '../../utils/historyPrepend'
 import { ACTION, DEV_SRC, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
-import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince } from './reducer'
+import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince, copiesDisagree } from './reducer'
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { pressDayMarkOn, pressLeftWorkOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
+import { pressDayMarkOn, pressLeftWorkOn, pressPriceDisputeOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -536,6 +536,16 @@ export function createPersist({
    */
   const _seen = (key) => { try { return !!(shown && shown(key) !== false) } catch { return true } }
   /**
+   * ⛔⛔ (2026-12-30, ZNB; reducer `_disputes`, pressSwitch `priceDispute`) WHERE THE DEVICE'S COPY AND A SAVED ONE DISAGREE ON THE
+   * PRICES, NEITHER IS DRAWN BEFORE THE SERVER HAS ANSWERED. What the payload of either says a dispute does: 'wait' (that), or, on a
+   * key a member sees, 'keep': what is drawn stays and the newcomer is refused. Nothing with the switch off: the entry is then the one
+   * it was before the rule existed.
+   */
+  const _disputeOf = (key) => (pressPriceDisputeOn() ? { on_dispute: _seen(key) ? 'keep' : 'wait' } : null)
+  /** Does a copy that a rule below holds back disagree with the entry's rows of the other kind? Then the reducer is given it all the
+   *  same: those rules read which of the two is the newer, and that says nothing of the prices. Never on a key a member sees. */
+  const _apart = (key, held, rows, tf) => !!held && !held.restSeen && pressPriceDisputeOn() && !_seen(key) && copiesDisagree(rows, held.bars, tf)
+  /**
    * ⭐ (2026-12-09, the whole-feed ledger's biggest miss bucket, "local copy held", 29 records: `LATE MWG 60 idb ... 5
    * commit+92ms rest/ext:ok pre=held:idb gate=route:prepare`) A SAVED COPY THE SWITCH VOUCHES IS BEHIND. A stamped saved
    * answer, or one holding its own forming bar, shuts the device read out (`_deviceMay`), so the device's good copy was
@@ -746,6 +756,7 @@ export function createPersist({
    * 'stamped' | 'not-fresh' | 'forming' | 'held-newer') | 'shown' | 'idle' | 'same' | 'killed' | 'not-whole' | 'reducer' (it
    * changed nothing) | 'gen' (the reducer refused it: a read begun in an earlier generation of the key) | 'kept:<source>' (it changed the entry, which stayed another's) | 'no-copy' (the device has none) |
    * 'not-asked' (the copy held shuts the read out) | 'evicted' (the key was dropped while the read was out) |
+   * 'disputed' (2026-12-30: it and a saved copy, `saved`, disagree on the prices; also every copy offered until the server has answered) |
    * 'replaced:<source>/<invalidatedFor>' (2026-12-13: a saved copy's dispatch took the key from the device copy; `saved`, _savedOf). `through` / `last`: the device copy's; `tail` / `dev`: the held copy's
    * newest closed and forming bar. Decides nothing. Kept only for a tester (deviceStore/diag.js deviceDiagOn, read once).
    */
@@ -775,11 +786,15 @@ export function createPersist({
   }
   /** (diagnostics) A saved copy's dispatch (`kind`: 'mem' | 'idb') took away a key the DEVICE copy held: noted as
    *  `replaced:<source>/<invalidatedFor>`, with what the key holds now (`saved`). */
-  const _noteReplaced = (key, before, kind) => {
+  const _noteReplaced = (key, before, kind, landed = null) => {
     if (!trail || !before || before.source !== 'device' || before.restSeen) return
     const after = registry.peek(key)
     if (!after || after === before || after.source === 'device') return
-    _note(key, `replaced:${after.source ?? kind}/${after.invalidatedFor ?? '-'}`, null, before, false, _savedOf(after))
+    // (a dispute over the prices leaves no row to describe: `saved` is then the copy as it landed)
+    const l = after.priceDispute && landed?.bars?.length ? landed : null
+    const rowT = (i) => normT(l.bars[i].t ?? l.bars[i].time, after.tf)
+    _note(key, `replaced:${after.source ?? kind}/${after.invalidatedFor ?? '-'}`, null, before, false, !l ? _savedOf(after)
+      : { source: kind, deviceRows: false, first: rowT(0), last: rowT(l.bars.length - 1), n: l.bars.length, cacheKey: l.cache_key ?? null, historyRev: l.history_rev ?? null })
   }
   /** key → `through` (unix s) of the device copy the entry holds: how far it is complete (deviceStore
    *  fresh.js / prefetch.devicePaints read it). Bounded, oldest out. */
@@ -931,6 +946,7 @@ export function createPersist({
     // later offers of the same copy as 'same' (#4962). Nothing is made: the key's next look hydrates it whole, exactly as
     // for a key never held. The same rule as the network's answer for a dropped key (network.js E1: `!registry.has`).
     if (!before) { _note(key, 'evicted', got); return false }
+    if (before.priceDispute && !before.restSeen) { _note(key, 'disputed', got, before); return false }   // (`_disputeOf`: only the server's answer ends it)
     if (got.rthListed === true) _noteListed(key, got.rthWholeFrom)
     else if (Number.isFinite(got.rthWholeFrom)) listedFirst.delete(key)
     const held = devThrough.get(key)
@@ -951,7 +967,10 @@ export function createPersist({
     // (_savedHeld), asked again now: a chart that subscribed while the read was out keeps its first paint
     if (vouched && !_deviceMay(before) && !_savedHeld(before)) { _note(key, 'shown', got, before, vouched); return false }
     const refused = _joinRefused(before, p, got, ownDev, vouched)
-    if (refused) { _note(key, refused, got, before, vouched, refused === 'stamped' ? _savedOf(before) : null); return false }
+    // (`_apart`: only a fresh copy is a witness, and only of rows that are not its own or the lake's alone)
+    const apart = !!refused && !before.deviceRows && !before.lakeOnly && deviceCopyFresh(got.through, p.tf, now(), { extended: got.eth === true })
+      && _apart(key, before, got.rows, p.tf)
+    if (refused && !apart) { _note(key, refused, got, before, vouched, refused === 'stamped' ? _savedOf(before) : null); return false }
     // ⚡ (2026-12-06, the device-hit counter on /charts: 3,604 of 21,524 calls in one 166-press run dispatched a copy the
     // reducer answered with the SAME entry, each one building every row and ingesting it, up to 113 ms in one task beside
     // a press) THE SAME COPY ON THE SAME ENTRY IN THE SAME MINUTE IS NOT DISPATCHED AGAIN. The reducer's answer is a
@@ -1005,11 +1024,11 @@ export function createPersist({
       // the one it was before the mark existed, field for field
       ...(p.tf === 'D' && got.dayOk != null && pressDayMarkOn() ? { day_ok: got.dayOk } : null),
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
-      ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
+      ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null), ..._disputeOf(key) } })
     const after = registry.peek(key)
     // ('gen': the reducer refused a read begun in an earlier generation of the key, diagnostics only)
     const stale = !!before && gen != null && gen !== before.gen
-    _note(key, after === before ? (stale ? 'gen' : 'reducer') : after?.source !== 'device' ? `kept:${after?.source}` : 'joined', got, before, vouched)
+    _note(key, after === before ? (stale ? 'gen' : 'reducer') : after?.priceDispute ? 'disputed' : after?.source !== 'device' ? `kept:${after?.source}` : 'joined', got, before, vouched, after?.priceDispute ? _savedOf(before) : null)
     if (after === before && before && got.of && _WR) {
       _sameAnswer.delete(key)
       _sameAnswer.set(key, { entry: new _WR(before), of: new _WR(got.of), minute, sym: p.sym, ownDev, gen })
@@ -1331,12 +1350,13 @@ export function createPersist({
         if (!(ahead?.m === m && _memAppliedOf(key, m) > (ahead.applied0 || 0))) {
           // ⛔⛔ (2026-12-23) a saved W / M copy written before the device copy's pack was built never lands on its rows
           // (`_savedBeforeBuild`: the mem door had no guard at all), nor gives the key its saved time
-          if (_savedBeforeBuild(key, registry.peek(key), m.savedAt, p.tf, m.meta?.serverStamped)) olderThanDevice = true
+          const held = registry.peek(key)
+          if (_savedBeforeBuild(key, held, m.savedAt, p.tf, m.meta?.serverStamped) && !_apart(key, held, m.bars, p.tf)) olderThanDevice = true
           else {
             const decoded = ahead?.m === m && ahead.payload && _sameSession(key, ahead.payload) ? ahead.payload : decodeEntry(key, m)
             const was = trail ? registry.peek(key) : null
-            registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair } })
-            _noteReplaced(key, was, 'mem')
+            registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair, ..._disputeOf(key) } })
+            _noteReplaced(key, was, 'mem', decoded)
             const n = _memAppliedOf(key, m) + 1
             _memApplied.delete(key)
             _memApplied.set(key, { tok: _memTok(m), n })
@@ -1526,22 +1546,24 @@ export function createPersist({
         const overWm = (deviceHeld && (p.tf === 'W' || p.tf === 'M') && !savedWmBehind(savedAt.get(key) ?? null, now())
           && (!(tail.history_rev > held0.historyRev) || _wmEndsBefore(tail, held0, p.tf)))
           || olderThanBuild
-        if (!overWm) {
-          registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: _addsNothingEmpty(key, tail) })
-          _noteReplaced(key, held0, 'idb')
+        if (!overWm || (held0.deviceRows === true && _apart(key, held0, tail.bars, p.tf))) {
+          registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: { ..._addsNothingEmpty(key, tail), ..._disputeOf(key) } })
+          _noteReplaced(key, held0, 'idb', tail)
         }
+        // (`_disputeOf`) neither copy holds the key now: this one goes to no other reader, and the device's is not offered again
+        const disputed = registry.peek(key)?.priceDispute === true
         // IDB → mem promotion (the legacy warmers' `_promote`): the synchronous readers (the
         // handoff's mem fast path, useDayFacts) see a disk copy once it is hydrated. With its
         // OWN stamp and envelope, never now (every age rule still judges it by its write
         // time), and only when mem held nothing for the key.
         // ⛔ (2026-12-23, review of #6224 F3) ...never a copy held back as older than the device copy's build (`_savedBeforeBuild`):
         // promoted, the synchronous readers read it, and after an eviction the next visit painted it before the device's
-        if (!m?.bars?.length && !olderThanBuild) {
+        if (!m?.bars?.length && !olderThanBuild && !disputed) {
           try { IO.memPutMonotonic(p.sym, p.cacheTf, e.bars, { savedAt: e.savedAt ?? null, meta: e.meta ?? null }) } catch { /* derived */ }
           if (!overWm) _noteSaved(key, e.savedAt, e.meta?.serverStamped)
         }
         // the device copy held the key and this saved copy joined it: the key stays the device's (_deviceAgain)
-        if (deviceHeld) _deviceAgain(key, p, gen, held0.developing, urgent, again)
+        if (deviceHeld && !disputed) _deviceAgain(key, p, gen, held0.developing, urgent, again)
       }
       if (deep) {
         const before = registry.peek(key)
@@ -1815,7 +1837,7 @@ export function createPersist({
         if (!e?.sym || !e?.tf || !e?.bars?.length) continue
         let key
         try { key = keyOf({ sym: e.sym, tf: e.tf, session: String(e.tf) === '60e' ? 'eth' : 'rth' }) } catch { continue }
-        if (registry.has(key)) registry.dispatch(key, { type: ACTION.SEED_FROM_PACK, key, payload: { bars: e.bars } })
+        if (registry.has(key)) registry.dispatch(key, { type: ACTION.SEED_FROM_PACK, key, payload: { bars: e.bars, ..._disputeOf(key) } })
       }
       return res
     },

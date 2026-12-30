@@ -42,6 +42,14 @@
 //     (2026-12-30) The server says nothing of the tail of SPX, NDX, RUT, DJX or VIX, so outside regular hours every press on one asked
 //     again, and VIX, 15 minutes late at its source, could show a candle still being made as finished. The answer's own `refreshed_at`
 //     settles both (data/barStore/indexFeed.js). ⭐ ON FOR EVERYONE, under the server's kill, as the early fit.
+//   THE BAR THAT CLOSED A MOMENT AGO IS NOT WAITED FOR   localStorage 'uct.press.turn'   build VITE_PRESS_TURN
+//     (2026-12-30) In the first seconds after a bar closes no answer can prove it, so a switch to a name that had not printed held the
+//     old chart to its 4 s guard and then showed the very rows it had held (data/barStore/prefetch `_justTurned`). They are shown at
+//     once now; the bar comes when it lands. ⭐ ON FOR EVERYONE, under the server's kill, as the early fit.
+//   TWO COPIES THAT DISAGREE ON THE PRICES WAIT FOR THE SERVER   localStorage 'uct.press.priceDispute'   build VITE_PRESS_PRICE_DISPUTE
+//     (2026-12-30) A chart can be drawn from the device's copy or from one saved in this browser. After a split one of the two can hold
+//     the old prices (ZNB: eight times too high), and nothing here says which: neither is drawn before the server has answered
+//     (data/barStore/reducer `_disputes`). ⭐ ON FOR EVERYONE, with the same ways back as the header's fit.
 //   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
 //     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
 //     (chart/samePicture, asked by doubleBuffer flipDecision). ⭐ ON FOR EVERYONE since 2026-12-30, with the early fit's ways back:
@@ -50,9 +58,10 @@
 //   A DAILY CHART OF A TICKER THAT HAS NOT TRADED TODAY   localStorage 'uct.press.quietDaily'   build VITE_PRESS_QUIET_DAILY
 //     (the dates lane) The device's daily copy is shown at the press, without a candle of today, when the device says the server
 //     holds none and a second witness agrees (data/barStore/quietDaily.js). '1' = that rule; 'word' = the device's word alone.
-//   A TYPED TEXT'S FIRST COMPLETIONS   localStorage 'uct.press.nameAhead'   no build variable
+//   A TYPED TEXT'S FIRST COMPLETIONS   localStorage 'uct.press.nameAhead'   build VITE_PRESS_NAME_AHEAD
 //     From the second letter on their copies are read from this computer into the page's memory (data/deviceStore/aheadMemory). No
-//     server is asked and nothing is shown. Off under the server's chart-speed kill and the device store's.
+//     server is asked and nothing is shown. ⭐ ON FOR EVERYONE since 2026-12-31, with the early
+//     fit's ways back: '0' in the key, VITE_PRESS_NAME_AHEAD=0, the server's chart-speed kill; and the device store's kill.
 //   THE BUILD'S MARK ON A DAILY COPY   localStorage 'uct.press.dayMark'   ON for everyone: '0' turns it off in this browser
 //     (the dates lane, 2026-12-29) A device's daily copy that ends before the last session paints at once when the nightly build named
 //     it the server's whole daily (data/barStore/status.deviceDayProvenOf). No build variable. Its way
@@ -190,6 +199,26 @@ export function pressDayReturnOn() {
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressDayReturnForTests(v) { _dayReturn = v === null || v === undefined ? null : !!v }
 
+export const PRESS_PRICE_DISPUTE_KEY = 'uct.press.priceDispute'
+
+let _buildPriceDispute
+try { _buildPriceDispute = import.meta.env.VITE_PRESS_PRICE_DISPUTE } catch { _buildPriceDispute = undefined }
+
+function _storedPriceDispute() {
+  try { return globalThis.localStorage?.getItem(PRESS_PRICE_DISPUTE_KEY) ?? null } catch { return null }
+}
+
+let _priceDispute = null
+/** Does a chart wait for the server when the device's copy and a saved one disagree on the prices? On unless the browser or the build
+ *  turned it off; never under the server's kill (chartSpeedKilled). */
+export function pressPriceDisputeOn() {
+  if (chartSpeedKilled()) return false
+  if (_priceDispute === null) _priceDispute = resolvePressSwitchOn({ stored: _storedPriceDispute(), buildConst: _buildPriceDispute })
+  return _priceDispute
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressPriceDisputeForTests(v) { _priceDispute = v === null || v === undefined ? null : !!v }
+
 export const PRESS_WHOLE_COPY_KEY = 'uct.press.wholeCopy'
 
 let _buildWholeCopy
@@ -247,6 +276,26 @@ export function pressIndexClockOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressIndexClockForTests(v) { _indexClock = v === null || v === undefined ? null : !!v }
+
+export const PRESS_TURN_KEY = 'uct.press.turn'
+
+let _buildTurn
+try { _buildTurn = import.meta.env.VITE_PRESS_TURN } catch { _buildTurn = undefined }
+
+function _storedTurn() {
+  try { return globalThis.localStorage?.getItem(PRESS_TURN_KEY) ?? null } catch { return null }
+}
+
+let _turn = null
+/** May a switch show a chart without the bar that closed a moment ago (data/barStore/prefetch `_justTurned`)? Never under the
+ *  server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1' and the build's. */
+export function pressTurnOn() {
+  if (chartSpeedKilled()) return false
+  if (_turn === null) _turn = resolvePressSwitchOn({ stored: _storedTurn(), buildConst: _buildTurn })
+  return _turn
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressTurnForTests(v) { _turn = v === null || v === undefined ? null : !!v }
 
 export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
 
@@ -308,15 +357,18 @@ export function __setPressDayMarkForTests(v) { _dayMark = v === null || v === un
 
 export const PRESS_NAME_AHEAD_KEY = 'uct.press.nameAhead'
 
+let _buildNameAhead
+try { _buildNameAhead = import.meta.env.VITE_PRESS_NAME_AHEAD } catch { _buildNameAhead = undefined }
+
 function _storedNameAhead() {
   try { return globalThis.localStorage?.getItem(PRESS_NAME_AHEAD_KEY) ?? null } catch { return null }
 }
 
 let _nameAhead = null
-/** Are the copies of a typed text's first completions read a letter early (data/deviceStore/aheadMemory)? Only in a browser that
- *  says '1' (until it is timed against today's), and never once one of the two kills was seen. */
+/** Are the copies of a typed text's first completions read a letter early (data/deviceStore/aheadMemory)? Yes, unless the
+ *  browser or the build turned it off, and never once one of the two kills was seen. */
 export function pressNameAheadOn() {
-  if (_nameAhead === null) _nameAhead = resolvePressSwitch({ stored: _storedNameAhead() })
+  if (_nameAhead === null) _nameAhead = resolvePressSwitchOn({ stored: _storedNameAhead(), buildConst: _buildNameAhead })
   return _nameAhead && !chartSpeedKilled() && !deviceStoreKillSeen()
 }
 /** Tests: force the switch (null re-reads it); a kill still wins. */
