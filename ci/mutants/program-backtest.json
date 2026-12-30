@@ -49,12 +49,12 @@
     },
     {
       "id": "PBT-6",
-      "mutant": "a program that reads another symbol is replayed",
+      "mutant": "a benchmark with no bar in the window is replayed as a screen that never matches",
       "file": "api/services/screener/script_replay.py",
-      "from": "    if symbols:\n        raise ReplayRefused(\n            GUARD_READS,",
-      "to": "    if False:\n        raise ReplayRefused(\n            GUARD_READS,",
+      "from": "            if not any(window is None or window[0] <= b[\"t\"] <= window[1] for b in held if isinstance(b[\"t\"], int)):",
+      "to": "            if False:",
       "rail": "tests/test_screener_backtest_script.py",
-      "expectRed": "refused_at_the_door"
+      "expectRed": "refuses_the_backtest_by_name"
     },
     {
       "id": "PBT-7",
@@ -190,6 +190,60 @@
       "to": "",
       "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.program.test.jsx --maxWorkers=2",
       "expectRed": "offers the study"
+    },
+    {
+      "id": "PBT-22",
+      "mutant": "any bar at all of the benchmark is enough, however old",
+      "file": "api/services/screener/script_replay.py",
+      "from": "window is None or window[0] <= b[\"t\"] <= window[1] for b in held",
+      "to": "True for b in held",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "refuses_the_backtest_by_name"
+    },
+    {
+      "id": "PBT-23",
+      "mutant": "a day the benchmark has no bar of is tallied as a no",
+      "file": "api/services/screener/script_replay.py",
+      "from": "        return [v if all(r[\"t\"] in days for days in self._bench_days) else None for r, v in zip(rows, column)]",
+      "to": "        return column",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "is_not_computable_never_a_no"
+    },
+    {
+      "id": "PBT-24",
+      "mutant": "the benchmark is read from the store's newest bars",
+      "file": "api/services/alert_user_series.py",
+      "from": "    if supplied is not None:\n        return list(supplied(store_ticker(ticker)) or [])\n",
+      "to": "",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "own_past_bars"
+    },
+    {
+      "id": "PBT-25",
+      "mutant": "the replay's bars stay on for the alerts that follow",
+      "file": "api/services/alert_user_series.py",
+      "from": "        _SYMBOL_SUPPLY.reset(held)",
+      "to": "        pass",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "ends_with_it"
+    },
+    {
+      "id": "PBT-26",
+      "mutant": "the benchmark is asked for under the spelling the program typed",
+      "file": "api/services/alert_user_series.py",
+      "from": "        return list(supplied(store_ticker(ticker)) or [])",
+      "to": "        return list(supplied(ticker) or [])",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "ends_with_it"
+    },
+    {
+      "id": "PBT-27",
+      "mutant": "a missing benchmark is a server error, not a refusal by name",
+      "file": "api/routers/screener_backtest.py",
+      "from": "benchmark_bars=lambda t: read_bars(t, MAX_BARS_PER_SYMBOL))\n        except script_replay.ReplayRefused as exc:\n            raise _refuse_script(exc) from exc\n",
+      "to": "benchmark_bars=lambda t: read_bars(t, MAX_BARS_PER_SYMBOL))\n        except ZeroDivisionError:\n            raise\n",
+      "rail": "tests/test_screener_backtest_script.py",
+      "expectRed": "refuses_the_backtest_by_name"
     }
   ]
 }

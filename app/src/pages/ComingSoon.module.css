@@ -488,6 +488,36 @@
   animation: riseIn 700ms ease-out 840ms forwards;
 }
 
+/* No launch date (the default until the owner picks one). The clock's slot
+   holds one plain statement, set the way the clock sets a figure: a value and
+   its small label, same margins, same entrance. So the column keeps its rhythm
+   with or without a date, and the slot never reads as something missing.
+   Bone, not gold: it is a fact about the page, not an announcement. */
+.tba {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: clamp(16px, 2.1vw, 22px) 0 0;
+  opacity: 0;
+  animation: riseIn 700ms ease-out 840ms forwards;
+}
+
+.tbaLab {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 2.2px;
+  text-transform: uppercase;
+  color: var(--text-muted, #8c8674);
+}
+
+.tbaVal {
+  font-size: clamp(20px, 2.4vw, 28px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.3px;
+  color: var(--text-heading, #f0ead8);
+}
+
 /* ── Waitlist ───────────────────────────────────────────────────────────── */
 
 .form {
@@ -766,9 +796,12 @@
   to   { opacity: 1; transform: scale(1); }
 }
 
+/* The translate is repeated here on purpose: a keyframe `transform` REPLACES
+   the element's own, so without it the ring lost its centring the moment it
+   began to breathe and sat 15px down and right of the dot it belongs to. */
 @keyframes breathe {
-  0%, 100% { opacity: 0.5;  transform: scale(1); }
-  50%      { opacity: 0.14; transform: scale(1.5); }
+  0%, 100% { opacity: 0.5;  transform: translate(-50%, -50%) scale(1); }
+  50%      { opacity: 0.14; transform: translate(-50%, -50%) scale(1.5); }
 }
 
 /* ── Touch (phone + tablet) ─────────────────────────────────────────────── */
@@ -809,6 +842,8 @@
   .proof    { margin-top: 8px; font-size: 12px; }
   .clock    { margin-top: 16px; }
   .num      { font-size: 30px; }
+  .tba      { margin-top: 16px; }
+  .tbaVal   { font-size: 22px; }
   .form     { margin-top: 16px; }
   .founder  { margin-top: 14px; padding-top: 12px; }
   .founderCopy { margin-bottom: 9px; }
@@ -923,6 +958,7 @@
 .still .tagline,
 .still .blurb,
 .still .clock,
+.still .tba,
 .still .form,
 .still .done,
 .still .foot {
@@ -937,6 +973,7 @@
 .still .tagline,
 .still .blurb,
 .still .clock,
+.still .tba,
 .still .form,
 .still .done,
 .still .foot {
@@ -968,7 +1005,7 @@
   }
 
   .grid, .fill, .top, .eyebrow, .monumentLine,
-  .tagline, .blurb, .clock, .form, .done, .foot { opacity: 1; }
+  .tagline, .blurb, .clock, .tba, .form, .done, .foot { opacity: 1; }
 
   .ahead { opacity: 0.42; }
   .here, .end { opacity: 1; }

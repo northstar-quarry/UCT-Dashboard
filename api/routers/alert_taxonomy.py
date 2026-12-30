@@ -174,18 +174,19 @@ class NewsMatchCreate(BaseModel):
     keywords: list[str] | None = None
     mode: str = "any"
     watchlists: bool = False          # any stock on my own watchlists
+    tweets: bool = True               # False: headlines only, no posts on X
 
 
 @router.post("/api/alerts/taxonomy/news-match", dependencies=[Depends(_news_match_armed)])
 def create_news_match_alert(body: NewsMatchCreate, user: dict = Depends(get_current_user)):
-    """Be told when a Trade Exchange headline names these tickers / keywords.
+    """Be told when a Trade Exchange headline (or a followed account's post on X) names these tickers / keywords.
     Any signed-in member, the same audience as the wire itself."""
     from api.services.alert_taxonomy import news_match as _nm
     _nm.register()
     try:
         pid = _nm.register_predicate_for_user(user["id"], tickers=body.tickers,
                                               keywords=body.keywords, mode=body.mode,
-                                              watchlists=body.watchlists)
+                                              watchlists=body.watchlists, tweets=body.tweets)
     except PredicateRegistrationError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"predicate_id": pid}
@@ -200,7 +201,7 @@ def list_news_match_alerts(active_only: bool = True, user: dict = Depends(get_cu
     return {"predicates": _predicates.list_predicates(type_id=_nm.TYPE_ID, user_id=user["id"],
                                                       active_only=active_only),
             "limits": {"rules": _nm.MAX_RULES_PER_USER, "tickers": _nm.MAX_TICKERS,
-                       "keywords": _nm.MAX_KEYWORDS,
+                       "keywords": _nm.MAX_KEYWORDS, "tweets": _nm.tweets_enabled(),
                        "per_hour": _caps.cap_for(_nm.TYPE_ID) if _caps.is_enabled() else None},
             "cooldown": _cooldowns.published_cooldown(_nm.TYPE_ID)}
 

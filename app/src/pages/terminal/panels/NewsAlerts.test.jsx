@@ -6,16 +6,17 @@ import NewsAlerts from './NewsAlerts'
 import { NEWS_ALERTS_URL, ruleKey, ruleOf } from './newsAlertModel'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
+const PHONE = { platform: 'ios', bridgeVersion: 13, capabilities: [], billingMode: 'none' }
 const server = {}
 const answer = (status, body) => ({ ok: status < 400, status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => body, text: async () => JSON.stringify(body) })
 beforeEach(() => {
-  Object.assign(server, { rules: [], next: 1, read: 200, write: 200, calls: [] })
+  Object.assign(server, { rules: [], next: 1, read: 200, write: 200, calls: [], limits: {} })
   globalThis.fetch = vi.fn(async (url, opts = {}) => {
     const u = String(url), method = (opts.method || 'GET').toUpperCase()
     if (!u.startsWith(NEWS_ALERTS_URL)) throw new Error(`unexpected request ${method} ${u}`)
     if (method === 'GET') {
       return server.read === 200
-        ? answer(200, { predicates: server.rules, limits: { rules: 25, tickers: 10, keywords: 10, per_hour: 12 }, cooldown: { checking: true } })
+        ? answer(200, { predicates: server.rules, limits: { rules: 25, tickers: 10, keywords: 10, per_hour: 12, ...server.limits }, cooldown: { checking: true } })
         : answer(server.read, { detail: 'no' })
     }
     server.calls.push([method, u, opts.body ? JSON.parse(opts.body) : null])
@@ -61,6 +62,33 @@ describe('news alerts on UNEWS', () => {
     show({ query: 'ai' })
     await screen.findByTestId('terminal-news-alerts-open')
     expect(screen.queryByTestId('terminal-news-alert-quick')).toBeNull()
+  })
+
+  it('says posts on X, and offers to leave them out, only when the server watches them', async () => {
+    server.limits = { tweets: true }
+    show({ sym: 'ZZQA' })
+    expect((await quick()).textContent).toBe('Alert me when a headline or post on X names ZZQA')
+    fireEvent.click(screen.getByTestId('terminal-news-alerts-open'))
+    const box = screen.getByTestId('terminal-news-alert-posts')
+    const input = box.matches('input') ? box : box.querySelector('input') || box
+    fireEvent.click(input)
+    type('terminal-news-alert-stocks', 'ZZQB')
+    fireEvent.submit(screen.getByTestId('terminal-news-alert-form'))
+    const row = await screen.findByTestId('terminal-news-alert-row')
+    expect(row.textContent).toContain('A headline that names ZZQB')
+    expect(server.calls[0][2]).toEqual(ruleOf({ tickers: ['ZZQB'], tweets: false }))
+  })
+
+  it('inside the phone app it never speaks of posts on X', async () => {
+    server.limits = { tweets: true }
+    window.uctNative = PHONE
+    try {
+      show({ sym: 'ZZQA' })
+      expect((await quick()).textContent).toBe('Alert me when a headline names ZZQA')
+      fireEvent.click(screen.getByTestId('terminal-news-alerts-open'))
+      expect(screen.queryByTestId('terminal-news-alert-posts')).toBeNull()
+      expect(screen.getByTestId('terminal-news-alerts').textContent).not.toMatch(/on X/)
+    } finally { delete window.uctNative }
   })
 
   it('the form adds an alert of its own, says what is wrong without sending it, and the list removes one', async () => {

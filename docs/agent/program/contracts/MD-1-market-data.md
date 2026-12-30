@@ -3028,9 +3028,9 @@ for purpose `answer` only. The seven capabilities (`stock.straddleHistory`, `sto
 `stock.congressTrades`, `stock.dealsMarket`, `stock.setupStudy`, `stock.periodChange`) are local-only
 (`turn.LOCAL_ONLY_ACTIONS`) and registered only while the server serves their kinds. Isolation is the builder's default for
 every kind here; `filings.feed` reads SEC EDGAR, which the licensing register's row T-83 lists as public domain for all
-uses, so lifting its isolation is a decision someone else may take; it is not taken here. `congress.trades` is to stay
-kept dark when the others are armed: no register row names congressional disclosures, and 5 U.S.C. 13107 limits the
-commercial use of congressional financial disclosure reports. This section describes what the code does when a kind is
+uses, so lifting its isolation is a decision someone else may take; it is not taken here. `congress.trades` was kept
+dark when the others were armed; it is served since 2026-12-29 by the owner's own decision, asked by name and told that no register row names congressional disclosures and that 5 U.S.C. 13107 limits the commercial use of the reports. It stays
+model-isolated: the member sees it, the model provider never does. This section describes what the code does when a kind is
 switched on. It does not switch anything on. As written (2026-11-28), none of the seven is in production's list.
 
 | Kind | Canonical service (member route) | Params | Declared freshness | `as_of` | `provider_calls` | Model-isolated |
