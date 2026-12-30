@@ -304,7 +304,9 @@ def test_B1_the_stamp_and_the_router_share_one_name():
     assert got == ["ZZAW"], got                                # the W name, spelled alike, is routed under its name
 
 
-def test_B2_a_frame_withheld_for_the_seed_or_unsendable_voids_the_key():
+def test_B2_a_frame_withheld_for_the_seed_or_unsendable_voids_the_key(monkeypatch):
+    # (2026-12-30) a frame is withheld for the seed only with this switch off; the test after this one has it on
+    monkeypatch.setenv("INGEST_FIRST_CANDLE_AT_ONCE_ENABLED", "0")
     rig, c, keys = _rig_with(("ZZA",))
 
     async def go():
@@ -323,6 +325,32 @@ def test_B2_a_frame_withheld_for_the_seed_or_unsendable_voids_the_key():
                                                                          "l": 1.0, "c": 1.0, "v": 5, "final": True}})
         assert rig.rt.counters["bars_invalid"] == 1
         assert ("w1", "ZZA", "1") not in rig.rt._wm_since and rig.rt.wm_counters["dropped_invalid"] == 1
+        await c.close()
+        await asyncio.wait_for(t, 2)
+    asyncio.run(go())
+
+
+def test_B2_a_frame_sent_while_the_seed_is_out_is_vouched_for_only_after_it(monkeypatch):
+    """(2026-12-30) A whole running candle is sent before the first seed has landed. Nothing was kept back, so nothing is voided
+    for it; but no statement names the key until that seed is through, and then from that moment only."""
+    monkeypatch.delenv("INGEST_FIRST_CANDLE_AT_ONCE_ENABLED", raising=False)
+    rig, c, keys = _rig_with(("ZZA",))
+
+    async def go():
+        t = await run_until(c, rig.srv, lambda: ("ZZA", "1") in rig.rt._key_routes)
+        client = rig.srv.clients["w1"]
+        assert "ZZA|1" in rig.rt.watermark_ext(client, force=True)["s"]
+        rig.rt._seed_hold["ZZA"] = rig.rt._now()
+        routed = rig.rt.counters["bars_routed"]
+        rig.rt._publish(rig.rt.sink, None, {"tf": "1", "sym": "ZZA", "bar": {"t": T0, "o": 1.0, "h": 1.0, "l": 1.0,
+                                                                         "c": 1.0, "v": 5, "final": False}})
+        assert rig.rt.counters["bars_routed"] == routed + 1 and rig.rt.counters["bars_held_for_seed"] == 0
+        assert rig.rt.wm_counters["dropped_held"] == 0
+        assert "ZZA|1" not in rig.rt.watermark_ext(client, force=True)["s"], "a key vouched for while its seed is out"
+        assert ("w1", "ZZA", "1") not in rig.rt._wm_since
+        rig.rt._seed_hold.pop("ZZA")
+        rig.now[0] += 4_000
+        assert rig.rt.watermark_ext(client, force=True)["s"]["ZZA|1"] == T0 + 49_000
         await c.close()
         await asyncio.wait_for(t, 2)
     asyncio.run(go())
