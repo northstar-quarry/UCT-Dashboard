@@ -123,6 +123,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from api.services.ast_freshness import series_in
 from api.services.ast_interpret import interpret, max_lookback, unresolved_scalars
+from api.services.ast_lint import later_bars
 from api.services.ast_table import TABLE, SERIES_SECTION
 
 # ⭐ THE CONTROLS ARE IMPORTED, NEVER RESTATED. `candle_backtest` measured both on
@@ -164,6 +165,9 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 REFUSALS: Mapping[str, str] = {
     "scalar_no_history":
         "this screen cannot be backtested: it reads values we hold no history of",
+    # ⭐⭐ (2026-12-30) a pivot stands on its own bar and is known bars later: on past bars that is a fact from the future
+    "reads_later_bars":
+        "this screen cannot be backtested: on a past bar it uses bars that had not happened yet",
     "not_a_condition":
         "this screen is not a true/false condition, so it has no signal to test",
     "non_daily_bars":
@@ -189,6 +193,13 @@ REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-11-30) a per-symbol read (`ast_data_supply.SweepSupply`) UCT holds for NO symbol of the universe
     "data_not_held": "no symbol of this universe has the per-symbol UCT figures this screen reads in hand",
 }
+
+
+#: What it means and what to do instead, said after either refusal (a formula's here, a program's in `script_replay`).
+LATER_BARS_DETAIL = (
+    "— it reads {reach}. A pivot is marked on its own bar but is known only once the bars after it close, and a week or "
+    "month still forming shows how it ended, so every past signal would be timed with a fact from the future. Read the "
+    "pivot that many bars later (for example `pivotlow(low, 2, 2)[2]`), or the last closed week or month, and test that.")
 
 
 class BacktestRefusal(Exception):
@@ -988,6 +999,13 @@ def run_backtest(tree: Any, symbols: Sequence[str], frm: str, to: str, *,
                "from the future. That would produce a confident, wrong curve you "
                "could not audit, so we refuse instead."),
             names=missing)
+
+    # ⭐⭐ (2026-12-30) THE SAME FAULT BY ANOTHER DOOR: A VALUE SETTLED BY LATER BARS. ⚰️ `pivotlow(low, 2, 2) > 0` over
+    # twelve random walks "won" 78% of the time one bar out (52% with the pivot read when it was known), and the receipt
+    # said nothing: each signal stood two bars before anybody could have seen it.
+    reach = later_bars(tree) if column_for is None else None
+    if reach:
+        return refuse("reads_later_bars", LATER_BARS_DETAIL.format(reach=reach))
 
     # ⭐⭐ E106 Unit 8 — UCT'S OWN SERIES (breadth, the Market Indicators library) a screen reads are ONE series for
     # the whole market: placed once by the server's twin of the chart's supply (`ast_data_supply`), keyed as the

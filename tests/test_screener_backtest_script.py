@@ -515,3 +515,37 @@ def test_a_formula_and_another_members_program_are_answered_as_before(monkeypatc
     app.dependency_overrides[get_current_user] = lambda: {**PAID, "id": "someone-else"}
     app.dependency_overrides[get_current_user_with_plan] = lambda: {**PAID, "id": "someone-else"}
     assert _post(client).status_code == 404
+
+
+# ─── (2026-12-30) a used formula that reads later bars ───────────────────────────────────────────────────────────────
+
+_PIVOT_USER = ("indicator({ uses: ['Swing low'], outputs: { hit: {} }, "
+               "compute(bar) { const p = bar.use('Swing low'); return { hit: p !== null } } })")
+
+
+def _pivot_copy(shift):
+    from api.services import definition_uses, user_definitions
+    tree = {"type": "call", "name": "pivotlow",
+            "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 2}, {"type": "num", "value": 2}]}
+    tree = {"type": "offset", "value": shift, "args": [tree]} if shift else tree
+    return {"alias": "Swing low", "def_id": "u_00000000f4a1", "version": 1, "output": "value", "name": "Swing low",
+            definition_uses.COPY_TREE: tree, "tree_hash": user_definitions.ast_hash(tree), "semantics": 2}
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_a_program_that_uses_a_formula_reading_later_bars_is_not_replayed(monkeypatch, inside):
+    from api.services import definition_uses as du
+
+    def stored(shift):
+        copy = _pivot_copy(shift)
+        if not inside:
+            return doc(_PIVOT_USER, uses=[copy])
+        inner = {"alias": "Swing low", "def_id": "u_00000000f4a2", "version": 1, "output": "hit", "name": "Wrapped",
+                 du.COPY_SOURCE: _PIVOT_USER, du.COPY_SETTINGS: {}, du.COPY_USES: [copy],
+                 "tree_hash": du.program_copy_hash(_PIVOT_USER, "hit", {}, None, [copy])}
+        return doc(_PIVOT_USER, uses=[inner])
+    with pytest.raises(script_replay.ReplayRefused) as exc:
+        script_replay.spec(stored(0))
+    assert exc.value.guard == script_replay.GUARD_LATER
+    assert "uses Swing low" in exc.value.sentence and "up to 2 bars after it" in exc.value.sentence
+    assert script_replay.spec(stored(2))["plot"] == "hit"                       # CONTROL: read when it was known

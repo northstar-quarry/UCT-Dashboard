@@ -97,7 +97,7 @@ export function unknownFields(source) {
       + (near ? `Did you mean ${known || `${it}.${near}`}?` : `Type ${it}. to see what it holds.`))
   }
 
-  // the fields of what a helper answers, and of bar.day
+  // the fields of what a helper answers, and of bar.day and bar.session
   const holds = new Map(taHelpers().map((r) => [r.name, fieldsOf(r.returns)]).filter(([, f]) => f))
   const read = (what, fields, name, at) => {
     if (fields.includes(name)) return
@@ -127,8 +127,10 @@ export function unknownFields(source) {
     if (uses !== 1 || new RegExp(`(?:^|[^\\w$.])${v}\\s*=>|\\((?:[^()]*[^\\w$.()])?${v}\\b[^()]*\\)\\s*(?:=>|\\{)|\\b(?:of|in)\\s+${v}\\b`).test(code)) continue
     for (const u of code.matchAll(new RegExp(`(?:^|[^\\w$.])${v}\\s*\\??\\.\\s*([A-Za-z_$][\\w$]*)`, 'g'))) read(what, fields, u[1], u.index)
   }
-  const day = fieldsOf(members.find((r) => r.name === 'day')?.returns)
-  if (day) for (const m of code.matchAll(new RegExp(`(?:^|[^\\w$.])${b}\\s*\\.\\s*day\\s*\\??\\.\\s*([A-Za-z_$][\\w$]*)`, 'g'))) read(`${it}.day`, day, m[1], m.index)
+  for (const part of ['day', 'session']) {
+    const fields = fieldsOf(members.find((r) => r.name === part)?.returns)
+    if (fields) for (const m of code.matchAll(new RegExp(`(?:^|[^\\w$.])${b}\\s*\\.\\s*${part}\\s*\\??\\.\\s*([A-Za-z_$][\\w$]*)`, 'g'))) read(`${it}.${part}`, fields, m[1], m.index)
+  }
   return out.sort((x, y) => x.line - y.line)
 }
 

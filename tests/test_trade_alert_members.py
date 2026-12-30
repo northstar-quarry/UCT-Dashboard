@@ -58,14 +58,14 @@ def test_a_trader_is_a_trader_in_the_main_chat_too(main):
 
 
 def test_a_member_never_pings(main, monkeypatch):
-    monkeypatch.setenv("TRADE_ALERT_PINGS", "1:4321,9:4321")            # 9 was a trader once
+    monkeypatch.setenv("TRADE_ALERT_PINGS", "1:4321,9:4321,*:5555")     # 9 was a trader once
     for name, line in (("entry", "nvda"), ("entry", "nvda"), ("exit", "nvda")):
         reply = say(main, name, trade=line, **({"note": "@everyone <@&4321>"} if name == "entry" else {}))["data"]
         assert reply["allowed_mentions"] == {"parse": []} and not reply["content"]
 
 
 def test_a_test_on_the_dev_server_pings_nobody(main, monkeypatch):
-    monkeypatch.setenv("TRADE_ALERT_PINGS", "1:4321")
+    monkeypatch.setenv("TRADE_ALERT_PINGS", "1:4321,*:5555")
     from tests.test_trade_alerts import DEV_GUILD
     reply = main.send(command("entry", guild=DEV_GUILD, trade="NVDA"))["data"]
     assert reply["allowed_mentions"] == {"parse": []} and not reply["content"]

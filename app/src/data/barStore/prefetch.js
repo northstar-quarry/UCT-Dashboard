@@ -147,6 +147,8 @@ export const EARLY_LIVE_MS = 5000
 export const EARLY_LIVE_MAX_KEYS = 4
 /** ...and a ticker the text is most likely only passing through (AA on the way to AAPL) goes on it once the text held this long. */
 export const EARLY_PASSING_MS = 160
+/** (2026-12-30) ...and at most this many other tickers the text may be share the connection of its likeliest one (`typedBeside`). */
+export const EARLY_BESIDE_MAX = 2
 /** (2026-12-14) The keys one `keepTails` call keeps warm: the shown symbol's other intraday timeframes (1, 5, 15, 30, 60). */
 export const KEEP_TAILS_MAX = 5
 /** (2026-12-14) `keepTails` asks a key's tail this long after its bucket rolled at the earliest (jittered up to
@@ -1904,6 +1906,7 @@ export function createPrefetch(o = {}) {
     if (key) { errWhy.delete(key); settles.delete(key); olderEmpty.delete(key) }
     // (2026-12-29) a hidden chart may hold this key, its later candles waiting for its answer: from here, 1 s at most
     if (key) S().live?.pressed?.(key)
+    if (key) _pressedText(parseKey(key)?.sym, true)
     let out
     const until = Date.now() + OLDER_WAIT_MAX_MS   // (OLDER_WAIT_MAX_MS: from the prepare's start)
     try {
@@ -2457,6 +2460,7 @@ export function createPrefetch(o = {}) {
   /** The copy held of the chart a switch is about to show stays held until it does (registry `pinFor`): the release, or null. */
   function pinForSwitch(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    if (key) _pressedText(parseKey(key)?.sym)
     return key && S().peek(key) ? S().registry?.pinFor?.(key, SWITCH_PIN_MS) ?? null : null
   }
 
@@ -2687,18 +2691,38 @@ export function createPrefetch(o = {}) {
    * ⛔ A TICKER THE TEXT IS ONLY PASSING THROUGH TAKES NO CONNECTION (AA and AAP on the way to AAPL, each a ticker; three
    *    connections in two seconds are all the pool gives, lib/streamRebuildDelay): it goes on the stream once the text held
    *    EARLY_PASSING_MS, while the 'guess' lane has the likelier name there from the first letter that tells it.
+   * ⭐⭐ (2026-12-30, production: BA typed, its picture there 4 ms after Enter and its current candle ~180, at any typing speed; 25 of
+   * the 300 busiest tickers) ...BUT THE GUESS'S CONNECTION CARRIES EVERY NAME THE TEXT MAY BE (`typedBeside`): the ticker the text is,
+   * which a likelier longer one extends (BA, the guess BAC), and the next likeliest. The guess alone took the room there is for a
+   * name not opened yet (two connections, barsStreamManager `_quick`), so BA found none and was asked for once its chart stood. The
+   * connections are as many as before. A name the next letter still allows stays on; one it rules out leaves.
    */
   function liveAhead(sym, tf, { showExtended, lane = 'typed' } = {}) {
     const T = String(sym || '').trim().toUpperCase()
     if (!T || !tf) return
-    if (lane === 'guess') _endPassing()                         // (told with every text: the older one's ticker is passed)
-    if (earlyLive.has(lane) && earlyLive.get(lane).sym !== T) _endEarly(lane)
+    const guess = lane === 'guess'
+    const others = guess && beside?.of === T ? beside.names : []
+    const passed = () => { for (const e of _textNames()) if (e.sym !== T && !others.includes(e.sym)) _endEarly(TEXT_LANE + e.sym) }
+    if (guess) _endPassing()                                    // (told with every text: the older one's ticker is passed)
+    else if (earlyLive.has(lane) && earlyLive.get(lane).sym !== T) _endEarly(lane)
     const key = keyFor(T, tf, { showExtended })
     const p = key ? parseKey(key) : null
     // (2026-12-30, every hour and timeframe) ...and its rows stay in the store meanwhile, whatever else lands (registry `expected`)
     if (p && S().live?.earlyOn?.()) S().registry?.expect?.(lane, p.sym)
-    if (!p || p.window || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return
-    if (lane === 'typed' && earlyLive.has('guess') && earlyLive.get('guess').sym !== T) {
+    if (!p || p.window || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) { if (guess) passed(); return }
+    if (guess) {
+      // (told again, it stays on as it is: the others go on the stream only with a connection the guess itself takes)
+      const takes = !earlyLive.get(TEXT_LANE + T)?.offs.has(key)
+      _goEarly(T, key, showExtended, TEXT_LANE + T)
+      for (const n of others) {
+        const k = keyFor(n, tf, { showExtended })
+        if (k && (takes || earlyLive.get(TEXT_LANE + n)?.offs.has(k))) _goEarly(n, k, showExtended, TEXT_LANE + n)
+      }
+      passed()                                                  // (last: a name an older one's connection carries finds it open)
+      return
+    }
+    if (lane === 'typed' && earlyLive.has(TEXT_LANE + T)) { _goEarly(T, key, showExtended, TEXT_LANE + T); return }   // one of those names
+    if (lane === 'typed' && _textNames().length) {
       if (passing?.sym !== T) {
         _endPassing()
         passing = { sym: T, asks: new Map(), timer: setTimer(() => {
@@ -2711,6 +2735,26 @@ export function createPrefetch(o = {}) {
       return
     }
     _goEarly(T, key, showExtended, lane)
+  }
+  /** `earlyLive`'s lanes of the names the typed text may be: one each */
+  const TEXT_LANE = 'text:'
+  const _textNames = () => [...earlyLive].filter(([l]) => l.startsWith(TEXT_LANE)).map(([, e]) => e)
+  /** The other tickers the newest typed text may be, told right before its likeliest one (`of`) asks its tails: { of, names } */
+  let beside = null
+  function typedBeside(of, names) {
+    const up = (s) => String(s || '').trim().toUpperCase()
+    beside = of ? { of: up(of), names: [...new Set((names || []).map(up))].filter((s) => s && s !== up(of)).slice(0, EARLY_BESIDE_MAX) } : null
+  }
+  /** A PRESS CHOSE `T`, one of the names the text may be: the others leave the live stream, whose room is T's. `waits`: its chart waits for
+   *  rows, and T, if it was still waiting for the text to hold, goes on the stream now (a chart that paints at once asks by itself, never
+   *  in front of its own paint). (Another symbol prepared meanwhile, a ratio's leg, is not the text's press.) */
+  function _pressedText(T, waits = false) {
+    if (!earlyLive.has(TEXT_LANE + T) && earlyLive.get('typed')?.sym !== T && passing?.sym !== T) return
+    for (const e of _textNames()) if (e.sym !== T) _endEarly(TEXT_LANE + e.sym)
+    if (!waits || passing?.sym !== T) return
+    const q = passing
+    _endPassing()
+    for (const [k, ext] of q.asks) _goEarly(T, k, ext, 'typed')
   }
   /** the ticker the text is passing through, until the text held: { sym, asks: key -> showExtended, timer } (`liveAhead`) */
   let passing = null
@@ -4757,7 +4801,7 @@ export function createPrefetch(o = {}) {
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
-    prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
+    prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, typedBeside, createNeighborHold, abortUrgentFamily, edgeWarmList,
     releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed, vouchedBy,
     settledRows, askDays,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
@@ -4830,6 +4874,8 @@ export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf,
 export function deviceAhead(sym, tf, opts = {}) { return _f().deviceAhead(sym, tf, opts) }
 /** (2026-12-14) the switch's `since=` tail of a copy behind the clock, asked ahead of the switch (createPrefetch `tailAhead`) */
 export function tailAhead(sym, tf, opts = {}) { return _f().tailAhead(sym, tf, opts) }
+/** (2026-12-30) the other tickers the typed text may be, told right before `tailAhead` of its likeliest one (createPrefetch `liveAhead`) */
+export function typedBeside(of, names) { _f().typedBeside(of, names) }
 /** (2026-12-14) the shown symbol's other intraday timeframes' tails, kept current once per bucket roll (createPrefetch `keepTails`) */
 export function keepTails(sym, tfs, opts = {}) { return _f().keepTails(sym, tfs, opts) }
 /** (2026-12-14) a tail asked ahead proved the copy current in this bucket (createPrefetch `tailWarmed`): the press paints it */
