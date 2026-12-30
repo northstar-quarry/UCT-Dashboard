@@ -78,8 +78,8 @@ def read(k):
         if nth % 6 == 0: c.close(); c = new()        # another process answers
         had = acked; a = time.perf_counter()
         try: st, h, body = ask(f"/api/bars/{n}?tf={tf}&bars=600&session={sess}", None, c)
-        except Exception as e: got.append((9e3, n, tf, sess, "error " + type(e).__name__, None, had, version)); c = new(); continue
-        ms = (time.perf_counter() - a) * 1000; got.append((ms, n, tf, sess, by_of(st, h), body[-420:] if st != 200 else body, had, version)); time.sleep(r.uniform(0, 2 * readers / rate))
+        except Exception as e: got.append((9e3, n, tf, sess, "error " + type(e).__name__, None, had, version, a)); c = new(); continue
+        ms = (time.perf_counter() - a) * 1000; got.append((ms, n, tf, sess, by_of(st, h), body[-420:] if st != 200 else body, had, version, a)); time.sleep(r.uniform(0, 2 * readers / rate))
 threading.Thread(target=feed, daemon=True).start(); time.sleep(6)
 ths = [threading.Thread(target=read, args=(k,), daemon=True) for k in range(readers)]; [t.start() for t in ths]; time.sleep(secs); stop.set(); [t.join(25) for t in ths]
 def candles(n, v, tf, sess):
@@ -106,7 +106,8 @@ except subprocess.TimeoutExpired: srv.kill()
 log.close(); shutil.rmtree(data, ignore_errors=True)
 # judge every answer: which push is its newest candle from, and are its other candles of today from the same state?
 rows, wrong = [], []
-for ms, n, tf, sess, by, body, had, after in got:
+seen_at = collections.defaultdict(list)            # (name, tf, session) -> [(asked at, answered at, version of the newest candle)]
+for ms, n, tf, sess, by, body, had, after, asked in got:
     lag = None
     if body is not None and not by.startswith("status"):
         have = [b for b in json.loads(body)["bars"] if b["t"] >= day.timestamp()]
@@ -117,9 +118,17 @@ for ms, n, tf, sess, by, body, had, after in got:
                 if not all(b["t"] in w and same(b, w[b["t"]]) for b in have): lag = None
                 break
         if lag is None: wrong.append((n, tf, sess, by, have[-2:], had, after))
+    if lag is not None: seen_at[n, tf, sess].append((asked, asked + ms / 1000, had - lag, by))
     rows.append((ms, tf, sess, by, lag))
+# an answer asked for after another one had arrived may never be older than that one, whichever process gave either
+back = []
+for k, xs in seen_at.items():
+    xs.sort()
+    for i, x in enumerate(xs):
+        old = [y for y in xs[:i] if y[1] <= x[0] and y[2] > x[2]]
+        if old: back.append((*k, x[3], x[2], max(y[2] for y in old), old[-1][3]))
 def q(x, p): x = sorted(x); return round(x[min(len(x) - 1, int(len(x) * p))], 1) if x else None
-res = {"own tail": own, "processes": workers, "names": n_names, "more names in every push": extra, "answers": len(rows), "by": dict(collections.Counter(r[3] for r in rows)), "not from any push": len(wrong), "cases": wrong[:3],
+res = {"own tail": own, "processes": workers, "names": n_names, "more names in every push": extra, "answers": len(rows), "by": dict(collections.Counter(r[3] for r in rows)), "not from any push": len(wrong), "cases": wrong[:3], "older than an answer given before": len(back), "older, cases": back[:4],
        "push ms 50/90/max": [q(push_ms, .5), q(push_ms, .9), q(push_ms, 1)], "pushes": len(push_ms), "pushes refused": push_bad[:3], "at the end": dict(final), "at the end, cases": final_bad}
 for name, sel in [("all", lambda r: True)] + [(f"{tf} {s}", lambda r, tf=tf, s=s: r[1] == tf and r[2] == s) for tf, s in VIEWS] + [("by " + b, lambda r, b=b: r[3] == b) for b in sorted({r[3] for r in rows})]:
     m = [r[0] for r in rows if sel(r)]; lag = [r[4] for r in rows if sel(r) and r[4] is not None]

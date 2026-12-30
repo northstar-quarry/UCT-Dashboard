@@ -109,7 +109,10 @@ C = [
 def run(w, W, only=()):
     mine = [(n, *c) for n, c in enumerate(C) if (n in only if only else n % W == w)]; out = []
     src = {f: open(R + f, encoding='utf-8', newline='').read() for f in (S, F, L, M)}; bad = 0; t0 = time.time()
-    def say(*a): out.append(' '.join(str(x) for x in a)); print(out[-1], flush=True)
+    os.makedirs(R + 'remote-out', exist_ok=True)
+    def say(*a):
+        out.append(' '.join(str(x) for x in a)); print(out[-1], flush=True)
+        with open(R + f'remote-out/copies_{w}.txt', 'a', encoding='utf-8') as f: f.write(out[-1] + '\n')
     def tests():
         try:
             r = subprocess.run([PY, '-m', 'pytest', 'tests/test_bars_read_own_tail.py', '-q', '-x', '-p', 'no:cacheprovider'], cwd=R, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=240)
@@ -131,5 +134,4 @@ def run(w, W, only=()):
 
 def go(w):
     bad, out = run(w, 4, [int(x) for x in os.environ.get('COPIES_ONLY', '').split(',') if x])
-    os.makedirs(R + 'remote-out', exist_ok=True); open(R + f'remote-out/copies_{w}.txt', 'w', encoding='utf-8').write('\n'.join(out) + '\n')
     assert not bad, '\n'.join(l for l in out if not l.startswith('caught'))

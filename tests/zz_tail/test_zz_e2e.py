@@ -3,7 +3,10 @@ import os
 import subprocess
 import sys
 
+import pytest
 
+
+@pytest.mark.timeout(2400)
 def test_e2e():
     here = os.path.dirname(os.path.abspath(__file__)); repo = os.path.abspath(os.path.join(here, "..", ".."))
     out = os.path.join(repo, "remote-out"); os.makedirs(out, exist_ok=True); bad = []

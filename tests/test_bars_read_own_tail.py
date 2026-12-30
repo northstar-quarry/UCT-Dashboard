@@ -342,13 +342,17 @@ def test_every_reader_of_the_end_reads_as_after_the_write(live, tf):
     exactly what they give once `put_bars` has written it (values and their types), for any number of rows and any key."""
     sq, rnd = live.sq, random.Random(7)
     base = [b for d in ((2026, 11, 9), (2026, 11, 10)) for b in _rows(*d, 15, start=(0, 0), end=(23, 59))]
-    for turn in range(12):
+    for turn in range(16):
         name = f"T{turn}"
         rows = _rebuilt(tf, base)
-        cut = len(rows) - rnd.randint(1, 9)
+        cut, over = len(rows) - rnd.randint(1, 9), 3 if turn % 4 > 1 else rnd.randint(0, 3)
+        stored, tail = rows[:cut], [{**b, "v": b["v"] + 7} for b in rows[cut - over:]]
+        if turn % 4 == 2:
+            del stored[-2]                                               # the tail fills a hole
+        if turn % 4 == 3:
+            del tail[1]                                                  # a stored row stands between two of the tail's
         if turn:
-            sq.put_bars(name, tf, rows[:cut])
-        tail = [{**b, "v": b["v"] + 7} for b in rows[max(0, cut - rnd.randint(0, 3)):]]
+            sq.put_bars(name, tf, stored)
         for b in tail[-2:]:
             b.update(o=11, h=12, l=9, c=10.123449)                       # whole numbers, and more digits than a price has
         laid = sq.tail_as_stored(name, tf, tail)
