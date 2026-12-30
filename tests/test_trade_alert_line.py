@@ -360,9 +360,12 @@ def test_the_newest_seconds_are_in_the_low_and_high(monkeypatch):
     assert look(12, 0) is None and look(9, 0) is None, "four minutes are not a day"
 
 
-def test_a_percent_stop_is_for_shares(nvda):
-    reply = nvda.entry("nvda 145c 1/15 5% stop")
-    assert is_private(reply) and "a price of the stock" in reply["data"]["content"] and not store.open_trades(UT_GUILD)
+def test_a_percent_stop_is_from_the_price_paid(nvda):
+    nvda.entry("nvda stop 5%")
+    assert latest().stop == 133.0
+    nvda.exit()
+    nvda.entry("nvda 145c 1/15 stop 50%")
+    assert (latest().stop, latest().stop_on) == (1.18, "option")
 
 
 # ── post first, finish after ─────────────────────────────────────────────────

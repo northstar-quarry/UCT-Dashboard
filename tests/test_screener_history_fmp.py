@@ -262,10 +262,22 @@ def test_k3_with_a_cache_the_past_is_filled_and_sec_wins_after(store, monkeypatc
     monkeypatch.delenv("SCREENER_HISTORY_FMP", raising=False)
     m = asof_backfill._w_fund_metrics(["TEST"])["TEST"]
     sec = _sec_art()["metrics"]
-    assert m["revenue_ttm"][-1] == sec["revenue_ttm"][0]
+    assert m["revenue_ttm"][-1] == sec["revenue_ttm"][0] and _at(m[F.BESIDE], "2009-06-01") == 10.0
     assert _at(m["revenue_ttm"], "2009-06-01") is not None             # 2009: FMP
     assert _at(m["revenue_ttm"], "2012-03-02") == 1.0                  # after the seam: the store
     assert "cash" in m                                                # a series the store lacks: FMP, every year
+
+
+def test_k7_its_numbers_of_shares_are_kept_beside_the_stores(tmp_path):
+    """For the days a company's filings say nothing of: of all years, and where the seam drops them too, but of that company alone."""
+    base, own = str(_write_cache(tmp_path)), {"shares_outstanding": [[datetime.datetime(2009, 2, 20, tzinfo=F.ET).timestamp(), 1.0, "2008-12-31", "instant"]]}
+    theirs = F.series(_doc(), {"shares_outstanding"})["shares_outstanding"]
+    assert not F.seam_ok("shares_outstanding", theirs, own["shares_outstanding"])
+    got = F.merged("TEST", own, 1234, base, {"shares_outstanding", F.BESIDE})
+    assert got == {**own, F.BESIDE: theirs} and max(p[2] for p in theirs) == ENDS[-1]
+    assert F.merged("TEST", own, 1234, base, {"shares_outstanding"}) == own                      # not asked for
+    assert F.merged("TEST", own, 99, base, {"shares_outstanding", F.BESIDE}) == own              # another company's
+    assert F.merged("TEST", own, 1234, None, {F.BESIDE}) == own and F.merged("NOPE", own, 1234, base, {F.BESIDE}) == own
 
 
 def test_k4_a_ticker_the_store_lacks_gets_fmp_for_every_year(store, monkeypatch, tmp_path):

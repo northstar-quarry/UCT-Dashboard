@@ -17,6 +17,7 @@
 // since A1.0); only the token differs, so neither undo engine accepts the other's records.
 
 import { mergeChartSettings } from '../chartDefaults'
+import { storedPrices } from '../tickerPrices'
 import { elementRecord, invertRecord, revertRecord, ELEMENT } from './settingsRecord'
 
 export const HISTORY_CONTRACT = 'uct.indicators.history/1'
@@ -26,15 +27,16 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /** The settings as the chart reads them back after a save. Records and checks compare here,
  *  so a reload is never mistaken for a conflict. */
-export function readBack(cs) {
+export function readBack(cs, sym = null) {
   if (!isObj(cs)) return null
-  try { return mergeChartSettings(JSON.stringify(cs)) } catch { return null }
+  // (2026-12-30) as SAVED: a price placed on a ticker is under that ticker, whichever one the chart shows at Undo
+  try { return mergeChartSettings(JSON.stringify(storedPrices(cs, sym))) } catch { return null }
 }
 
 /** The record of `before → after`, or null when nothing changed (nothing to undo). */
-export function recordOf(before, after) {
+export function recordOf(before, after, sym = null) {
   const a = readBack(before)
-  const b = readBack(after)
+  const b = readBack(after, sym)
   if (!a || !b) return null
   const rec = elementRecord(a, b)
   return rec.paths.length ? { contract: HISTORY_CONTRACT, settingsVersion: HISTORY_SETTINGS_VERSION, ...rec } : null

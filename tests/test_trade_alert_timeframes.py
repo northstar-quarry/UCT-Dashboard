@@ -11,7 +11,7 @@ from api.services import trade_alert_line as ln
 from api.services import trade_alert_store as store
 from api.services import trade_alerts as ta
 from tests.discord_harness import UT_GUILD
-from tests.test_trade_alert_options import vendor  # noqa: F401 — a fixture
+from tests.test_trade_alert_options import trade, vendor  # noqa: F401 — a fixture
 from tests.test_trade_alerts import CONTRIBUTOR, DEV_GUILD, NOON, VIP, base, buttons, command, desk, is_private  # noqa: F401
 
 DAY = 86400
@@ -220,8 +220,8 @@ def test_before_the_open_a_daily_chart_has_todays_candle(d, monkeypatch):
     seen = []
     monkeypatch.setattr(chart, "render", lambda spec, bars: seen.append(bars[-1]["t"]) or b"")
     monkeypatch.setattr(ta.time, "time", lambda: early)
-    ta._picture(chart.Spec("NVDA", "Long", "Sam", tf="D"), lambda s, tf, n: old, "")
-    ta._picture(chart.Spec("NVDA", "Long", "Sam", tf="60"), lambda s, tf, n: old, "")
+    for tf in ("D", "60"):
+        ta._picture(chart.Spec("NVDA", "Long", "Sam", tf=tf), lambda s, tf, n: old, trade())
     assert seen == ["2026-12-30", "2026-12-29"]
 
 

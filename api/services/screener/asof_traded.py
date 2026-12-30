@@ -26,6 +26,7 @@ import bisect
 import datetime
 import math
 import sqlite3
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -58,8 +59,17 @@ SPUN = 1.2
 #: a quarter this far off both the one before and the one after, where those agree; the quarters before a split at so many times
 #: those after it, each on its own level, both sides within so many days of it (Suncor's stepped five months early).
 FILLED_IN, LEAVES, STAYS, LEVEL, BESIDE = 8, 1.5, 1.25, 1.35, 250
+#: Where one share was made of so many or more, the years before may never have been put on today's shares, and the step is less than
+#: the split for what was sold in that quarter: Wallbox's 189 million and 14, for its 1 for 20 of 2025 (it stood at $52 billion). No
+#: company takes back that many of its shares: a fall by the split's root or more, both sides within so many days of it, is no other.
+ONE_OF, ABOUT = 4.0, 400
+#: ... or stand that many times over those on both sides of them, within this: reAlpha Tech's 42.5 million of 2022 between 1.60 and 1.70.
+ALIKE = 1.3
 #: So many quarters on each side say whether such a number comes back.
 ROUND = 5
+#: ... and a closed-end fund's at twice its number for years, 46 of them from 2019 to 2023: it comes down by half this exactly, which
+#: no fund does without a split, and went up by about as much, with what it sold or took over in that half-year.
+TWICE, DOUBLED = 1.025, (1.65, 2.6)
 #: A step in the market values is a split's own within this, looked for on so many of their days before and after it.
 STEPPED, STEPS = 1.05, 5
 #: So many sessions of a chart that is off for a while lie between days its share was found on: InterContinental in June 2006.
@@ -73,10 +83,13 @@ COUNT = "shares_outstanding"
 #: What the lists have wrong of a few large companies' splits, by their own announcements: (the declared ones, the filings'),
 #: {TICKER: {day: the split, or None where there was none}}. Motorola made one share of seven the day it spun off its phones,
 #: Honeywell one of two with its aerospace business; Vodafone's six for eleven came with a payment; what Xerox gave out were
-#: warrants, one for two shares; ArcelorMittal had one split and not two, and Jacobs none in 2017.
-KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2014-10-02": None}, "J": {"2017-02-15": None}},
+#: warrants, one for two shares; ArcelorMittal had one split and not two, and Jacobs none in 2017. Ryanair's receipts became two and a
+#: half for one in September 2024, when Cybin (Helus today) made one share of 38; the one for 275 of Mobilicom's home shares left its
+#: receipts as they were.
+KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2014-10-02": None}, "J": {"2017-02-15": None},
+          "RYAAY": {"2024-09-30": 2.5}, "HELP": {"2024-09-19": 1 / 38}, "MOB": {"2025-10-10": None}},
          {"MSI": {"2011-01-04": 1 / 7, "2008-01-29": None}, "HON": {"2026-06-29": 0.5}, "XRX": {"2026-02-09": None},
-          "MT": {"2017-05-26": None}})
+          "MT": {"2017-05-26": None}, "RYAAY": {"2007-02-26": None}, "HELP": {"2024-09-19": 1 / 38}})
 #: What a company files for each share, and their number: the column that rests on it, and the store's series.
 SERIES = {COUNT: "shares_outstanding", "eps_ttm": "eps_diluted_ttm", "dividend_yield": "dividends_per_share_ttm"}
 
@@ -193,12 +206,19 @@ def filed_lists(names, whose: dict) -> dict:
     return announced({t: splits for t, splits in out.items() if splits}, names, 1)
 
 
+def _today() -> str:
+    return datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+
+
 def announced(lists: dict, names, which: int) -> dict:
     """`lists`, the declared ones (`which` 0) or the filings' (1), with what is KNOWN of `names`. Each keeps its other splits, and
-    a declared list that could not be read stays unknown."""
-    return {**lists, **{t: sorted([s for s in lists.get(t) or () if s[0] not in KNOWN[which][t]]
-                                  + [(day, ratio) for day, ratio in KNOWN[which][t].items() if ratio], key=lambda s: s[0])
-                        for t in names if t in KNOWN[which] and (which or lists.get(t) is not None)}}
+    a declared list that could not be read stays unknown. A declared split still to come is not in it: no chart has it yet, and
+    iQIYI stood at a twentieth for the weeks before its own."""
+    lists = {**lists, **{t: sorted([s for s in lists.get(t) or () if s[0] not in KNOWN[which][t]]
+                                   + [(day, ratio) for day, ratio in KNOWN[which][t].items() if ratio], key=lambda s: s[0])
+                         for t in names if t in KNOWN[which] and (which or lists.get(t) is not None)}}
+    today = _today()
+    return lists if which else {t: splits and [s for s in splits if s[0] <= today] for t, splits in lists.items()}
 
 
 def _after(splits, session: int) -> list:
@@ -309,10 +329,17 @@ def _again(this: float, other: float, around: list) -> bool:
     return same > 0 and same >= sum(_near(n, other, STAYS) for n in around)
 
 
-def cleaned(metrics, *lists):
+def _split_near(splits, first: str, last: str) -> bool:
+    """Whether a split fell between two periods' ends, or within `BESIDE` days of them."""
+    a, b = (datetime.date.fromisoformat(d[:10]).toordinal() for d in (first, last))
+    return any(a - BESIDE <= datetime.date.fromisoformat(iso).toordinal() <= b + BESIDE for iso, _r in splits)
+
+
+def cleaned(metrics, *lists, fund: bool = False):
     """`metrics` with the numbers of shares a company can have had, or the very same where all can be. `lists`: its splits, the
     declared ones and the filings'. Before a split only what came down is a slip (one counted twice, or a reverse one never): a small
-    company that makes one share of twenty has often sold twenty times as many by the next quarter (Central Pacific in 2011)."""
+    company that makes one share of twenty has often sold twenty times as many by the next quarter (Central Pacific in 2011).
+    A `fund`'s that stood at twice for years are halved."""
     from api.services.bars_sanitize import price_split
 
     from . import fmp_history
@@ -330,7 +357,8 @@ def cleaned(metrics, *lists):
             del at[k]
         else:
             k += 1
-    for iso, r in sorted({(iso, r) for one in lists for iso, r in one or () if r > 0 and price_split(r) and not _near(r, 1.0, SPUN)}):
+    splits = sorted({(iso, r) for one in lists for iso, r in one or () if r > 0 and price_split(r) and not _near(r, 1.0, SPUN)})
+    for iso, r in splits:
         day, times = datetime.date.fromisoformat(iso), max(r, 1.0 / r)
         level = min(LEVEL, times ** 0.5)                                              # 4 for 3 is less than two levels apart
         for k in range(len(at) - 1):
@@ -342,10 +370,37 @@ def cleaned(metrics, *lists):
                     begins -= 1
                 n.update({i: n[i] / times for i in at[begins:k + 1]})
                 break
+    for iso, r in splits:
+        day, times = datetime.date.fromisoformat(iso), 1.0 / r
+        beside = [i in others and abs((datetime.date.fromisoformat(held[i][2]) - day).days) <= ABOUT for i in at]
+        falls = ((n[at[k]] / n[at[k + 1]], k) for k in range(len(at) - 1) if beside[k]
+                 and abs((datetime.date.fromisoformat(held[at[k + 1]][2]) - day).days) <= ABOUT)
+        fall, k = max((f for f in falls if times ** 0.5 <= f[0] <= 1.15 * times), default=(0.0, 0))      # a larger one is another split's
+        if times >= ONE_OF and fall:
+            begins = k
+            while begins and n[at[begins - 1]] * times ** 0.5 > n[at[begins]]:         # back to where they came up as far, or to the first
+                begins -= 1
+            n.update({i: n[i] / times for i in at[begins:k + 1]})
+    for iso, times in ((iso, 1.0 / r) for iso, r in splits if r * ONE_OF <= 1.0):
+        for k in [k for k in range(1, len(at)) if _near(n[at[k]] / n[at[k - 1]], times, ALIKE)]:
+            ends = next((j for j in range(k, len(at) - 1) if not _near(n[at[j]], n[at[j + 1]], ALIKE)), None)
+            if ends and _near(n[at[ends]] / n[at[ends + 1]], times, ALIKE) and all(i in others and held[i][2] < iso for i in at[k:ends + 1]):
+                n.update({i: n[i] / times for i in at[k:ends + 1]})
+    for k in range(len(at) - 2, 0, -1) if fund else ():
+        if at[k] in others and _near(n[at[k]] / n[at[k + 1]], 2.0, TWICE) and not _split_near(splits, held[at[k]][2], held[at[k + 1]][2]):
+            begins = next((j for j in range(k, 0, -1) if DOUBLED[0] < n[at[j]] / n[at[j - 1]] < DOUBLED[1]), None)
+            if begins and not _split_near(splits, held[at[begins - 1]][2], held[at[begins]][2]):
+                n.update({i: n[i] / 2.0 for i in at[begins:k + 1]})
     if len(at) == len(counted) and n == counted:
         return metrics
     return {**metrics, SERIES[COUNT]: [p if n.get(i) == p[1] or i not in counted else [p[0], n[i], *p[2:]]
                                        for i, p in enumerate(held) if i not in counted or i in set(at)]}
+
+
+def last_split(*lists) -> int:
+    """The session of the last split of these `lists`, or 0."""
+    from api.services.bars_sanitize import price_split
+    return max((int(iso.replace("-", "")) for one in lists for iso, r in one or () if r > 0 and price_split(r) and not _near(r, 1.0, SPUN)), default=0)
 
 
 def _spun(filings, after: str, upto: int) -> float:
@@ -423,11 +478,12 @@ def _told(sizes: tuple, filed_, sure: bool, worth, stands: bool, receipt: bool) 
     return worth if stands else sizes[0]
 
 
-def put_right(row: dict, close, lists: tuple, ours: dict, strayed=None, late=None) -> None:
+def put_right(row: dict, close, lists: tuple, ours: dict, strayed=None, late=None, near=None) -> None:
     """A rebuilt row at that day's `close` as it was traded (None: not known, or the one it has), in place, with all that rests
     on the price. `lists`: `between`; `ours`: `filed`. A row that has been put right already stays as it is.
     `strayed`: where the price store has another close than the chart, that close on the shares of the day, whether the filed
-    number of shares is the company's own, and what `_told` needs of today. `late`: `just_spun`."""
+    number of shares is the company's own, and what `_told` needs of today. `late`: `just_spun`.
+    `near`: where no number of shares is in force, the nearest known, on the shares of the day."""
     price = row.get("price")
     if not price:
         return
@@ -449,9 +505,10 @@ def put_right(row: dict, close, lists: tuple, ours: dict, strayed=None, late=Non
     by = {**dict.fromkeys(LEVELS, k), **dict.fromkeys(VOLUMES, 1.0 / k), **dict.fromkeys(asof_money.PER_SHARE, n), COUNT: 1.0 / n,
           "eps_ttm": e, "pe_ttm": k / e, "earnings_yield": e / k, "dividend_yield": d / k}
     bigger = k / n if own else 1.0
-    if k != 1.0 and count and size and not own:
-        # a size of its own is the company's (eBay), or it rests on the chart's price too (Labcorp, Merck, General Electric)
-        worth = close * count / n
+    if k != 1.0 and (count or near) and size and not own:
+        # a size of its own is the company's (eBay), or it rests on the chart's price too (Labcorp, Merck, General Electric; Philips
+        # in the weeks before its yearly report, $23 billion of 50)
+        worth = close * (count / n if count else near)
         if abs(math.log(worth / (size * k))) < abs(math.log(worth / size)):
             bigger = worth / size if COUNT in ours else k
     if strayed and size and not own:
