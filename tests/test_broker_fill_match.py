@@ -62,6 +62,26 @@ def test_the_nearest_day_then_minute_then_price():
     assert pairs(alike, [act("a", when="2026-12-28T00:00:00Z", price=3.41), act("b", when="2026-12-28T00:00:00Z", price=3.0)]) == [("cheap", "b"), ("dear", "a")]
 
 
+@pytest.mark.parametrize("before,after", ((100.01, 100.05), (3.17, 3.18)))
+def test_the_very_same_price_is_nearer_than_a_close_one(before, after):
+    """A broker that dates by the day of settlement books yesterday's order under today's date, beside today's order of the same number at
+    nearly the same price."""
+    fills = [act("yesterday", when="2026-12-28T15:30:00Z", price=before), act("today", when="2026-12-29T15:30:00Z", price=after)]
+    r, s = act("r", when="2026-12-29T00:00:00Z", price=before), act("s", when="2026-12-30T00:00:00Z", price=after)
+    assert pairs(fills, [r]) == [("yesterday", "r")] and pairs(fills, [s]) == [("today", "s")]
+    assert pairs(fills, [s, r]) == pairs(fills[::-1], [r, s]) == [("today", "s"), ("yesterday", "r")]
+    # at a broker that dates by the day of the trade, an average it has rounded otherwise is still the record of that day
+    for off in (0.004, 0.01):
+        assert pairs([act("fill", price=before + off), act("later", when="2026-12-29T15:30:00Z", price=before)],
+                     [act("a", when="2026-12-28T00:00:00Z", price=before), act("b", when="2026-12-29T00:00:00Z", price=before)]) == [("fill", "a"), ("later", "b")]
+
+
+def test_of_two_orders_the_nearer_one_gets_the_pieces():
+    fills = [act("cheap", 2, price=3.2), act("dear", 2, price=3.3)]
+    pieces = [act(k, 1, "2026-12-28T00:00:00Z", price=p) for k, p in (("a", 3.28), ("b", 3.32))]
+    assert pairs(fills, pieces) == pairs(fills[::-1], pieces) == [("dear", "a+b")]
+
+
 def test_pieces_add_up_to_the_whole_either_way_round():
     assert pairs([act("fill", 10)], [act("a", 6), act("b", 4)]) == [("fill", "a+b")]
     assert pairs([act("a", 6), act("b", 4)], [act("r", 10)]) == [("a+b", "r")]

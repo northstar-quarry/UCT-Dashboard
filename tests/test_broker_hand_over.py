@@ -409,6 +409,53 @@ def test_a_corrected_number_takes_nothing_from_the_neighbour(broker):
         (first["id"], 30.0, 90, "Flag"), (second["id"], 32.0, 100, None)]
 
 
+def test_a_sale_nobody_had_seen_leaves_the_next_one_its_words(broker):
+    """Two shares sold in the morning were not seen. Booked in the night, they are the ones bought first, and the sale of the afternoon is of
+    the later ones. What was written on that sale stays with it: it went to the morning's, whose purchase had been its own until then."""
+    broker.looks(order("b1", "BUY", 2, 100.06, at(5)))
+    broker.syncs(record("rb1", "BUY", 2, 100.06, at(5)))
+    broker.looks(order("b2", "BUY", 2, 100.18, at(1, "11:30")), order("s2", "SELL", 2, 100.19, at(1, "14:30")))
+    was, = broker.shares()
+    assert (was["entry_price"], was["exit_price"]) == (100.06, 100.19)
+    write_on(was, setup="Flag")
+    broker.syncs(*[record(f"rs1{p}", "SELL", 1, 100.16, at(1, "10:15")) for p in "ab"], record("rb2", "BUY", 2, 100.18, at(1, "11:30")),
+                 record("rs2", "SELL", 2, 100.19, at(1, "14:30")))
+    now = broker.shares()
+    assert [(t["entry_price"], t["exit_price"], t["shares"], t["setup"]) for t in now] == [
+        (100.06, 100.16, 1, None), (100.06, 100.16, 1, None), (100.18, 100.19, 2, "Flag")]
+    assert now[2]["id"] == was["id"]
+
+
+def test_a_sale_nobody_had_seen_takes_the_words_of_the_lot_it_sold(broker):
+    """Two lots bought within minutes, and the sale of the first was not seen. What was written on the first lot went to the second, which is
+    still open and was booked in pieces."""
+    broker.looks(order("b1", "OPEN", 2, 3.08, at(1, "12:46")), order("b2", "OPEN", 2, 3.09, at(1, "12:48")))
+    first, second = broker.options()
+    write_on(first, setup="Flag")
+    broker.syncs(record("r1", "OPEN", 2, 3.08, at(1, "12:46")), *[record(f"r2{p}", "OPEN", 1, 3.09, at(1, "12:48")) for p in "ab"],
+                 record("r3", "CLOSE", 2, 3.11, at(1, "14:52")))
+    now = broker.options()
+    assert [(o["entry_price"], o["qty"], o["status"], o["setup"]) for o in now] == [
+        (3.08, 2, "closed", "Flag"), (3.09, 1, "open", None), (3.09, 1, "open", None)]
+    assert now[0]["id"] == first["id"] and second["id"] in {o["id"] for o in now[1:]}
+
+
+@pytest.mark.parametrize("option", (True, False))
+def test_linked_again_where_the_records_name_the_day_they_settle(broker, option):
+    """The same number every day. The look for new fills knew the day of each trade; the records of the new link name the day after, and
+    every trade was taken for its neighbour."""
+    buys, sells, rows = ("OPEN", "CLOSE", broker.options) if option else ("BUY", "SELL", broker.shares)
+    for ago in (5, 4, 3):
+        broker.looks(order(f"b{ago}", buys, 10, 3.0 + ago, at(ago, "10:30")), order(f"s{ago}", sells, 10, 3.5 + ago, at(ago, "15:00")))
+        broker.syncs(record(f"rb{ago}", buys, 10, 3.0 + ago, day(ago - 1)), record(f"rs{ago}", sells, 10, 3.5 + ago, day(ago - 1)))
+    was = rows()
+    assert [(t["entry_price"], t["trading_day_et"]) for t in was] == [(3.0 + ago, on(ago)) for ago in (5, 4, 3)]
+    for t in was:
+        write_on(t, setup=f"bought at {t['entry_price']}")
+    broker.syncs(*broker.links_again(), full=True)
+    assert [(t["id"], t["entry_price"], t["setup"]) for t in rows()] == [(t["id"], t["entry_price"], f"bought at {t['entry_price']}") for t in was]
+
+
 def test_fills_booked_as_one_are_one_trade_with_what_both_were_given(broker):
     broker.looks(order("b", "BUY", 10, 3.0, at(1, "10:30")), order("s1", "SELL", 6, 5.0, at(1, "15:00")), order("s2", "SELL", 4, 5.0, at(1, "15:00")))
     big, small = broker.shares()
@@ -1171,6 +1218,20 @@ def test_a_database_that_is_busy_in_between_costs_nothing(broker, monkeypatch):
     now, = broker.options()
     assert len(tries) == 2 and (now["id"], now["exit_price"], now["setup"], now["notes"]) == (was["id"], 5.01, "Flag", "the plan")
     assert reviews() == {(now["id"], "held too long")}
+
+
+def test_somebody_else_saving_in_between_stops_no_look(broker, monkeypatch):
+    """What is read and then written in one go is refused as soon as any other member has saved something in between: the look for new fills
+    was lost, and the fills came five minutes later or with the night's sync."""
+    real, saved = activities_store.adapter.extract_symbol, []
+
+    def saves(act):
+        saved.append(run("UPDATE j2_broker_accounts SET brokerage_name = brokerage_name"))
+        return real(act)
+    monkeypatch.setattr(activities_store.adapter, "extract_symbol", saves)
+    assert broker.looks(*_trip("one", 1))["new"] == 2 and saved
+    assert [o["status"] for o in broker.options()] == ["closed"]
+    assert broker.looks(*_trip("one", 1))["new"] == 0
 
 
 def test_a_look_that_waits_does_not_hold_up_the_site(broker, monkeypatch):

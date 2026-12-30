@@ -862,7 +862,7 @@ def bulk_insert_trades(
                 external_id = pt.get("externalId")
                 if external_id is not None:
                     dup = conn.execute(
-                        "SELECT id, fees FROM j2_trades WHERE user_id = ? AND external_id = ?",
+                        "SELECT 1 FROM j2_trades WHERE user_id = ? AND external_id = ?",
                         (user_id, external_id),
                     ).fetchone()
                     if dup is not None:
@@ -870,12 +870,7 @@ def bulk_insert_trades(
                         # never UPDATE the existing row. That is exactly what
                         # preserves a user's manual un-flag (analytics_excluded
                         # = 0) across every re-sync. Do NOT "helpfully" re-stamp
-                        # analytics_excluded here.
-                        # One thing follows the broker's record: the fees. The fills caught on the day name none, and at a broker that
-                        # sends the day alone the record gives the same trade, which kept "no fees" for good (2026-12-30).
-                        fees = round(float(pt.get("fees") or 0), 2) if source == "broker" else 0
-                        if fees and fees != round(float(dup["fees"] or 0), 2):
-                            conn.execute("UPDATE j2_trades SET fees = ? WHERE id = ?", (fees, dup["id"]))
+                        # analytics_excluded here. (A broker's fees do follow: broker/reconstruct.py `_fees_follow`.)
                         skipped += 1
                         continue
 
