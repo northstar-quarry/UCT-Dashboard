@@ -23,6 +23,7 @@ import { publishChartLink } from '../chartLink'
 import ChartDateNav from './ChartDateNav'
 import { WidgetChromeContext } from '../widgetChromeContext'
 import { useChartSingleStockEtfs as useSingleStockEtfs } from '../../../components/chart/restedReaders'
+import { sideAfterDraw } from '../../../components/chart/sideAfterDraw'
 import { singleStockEtfsKey, singleStockEtfsFetcher } from '../../../hooks/singleStockEtfsKey'
 import { useSymbolResource } from '../../../lib/symbolResourceWarm'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
@@ -151,6 +152,7 @@ function abortAfterPaint(ctl, now = false) {
 function LayerSwrConfig({ vis, children }) {
   const value = useMemo(() => ({
     isVisible: () => !boardHiddenNow(vis) && (typeof document === 'undefined' || document.visibilityState !== 'hidden'),
+    use: sideAfterDraw(vis),   // (2026-12-30) while hidden, the header's small reads leave after the drawing (chart/sideAfterDraw.js)
   }), [vis])
   return <SWRConfig value={value}>{children}</SWRConfig>
 }
@@ -1292,7 +1294,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // holdings door and the holdings window, which are the widget's.
   const actionSyms = db.on ? DB_SLOTS.map((i) => db.syms[i] || null) : [sym, null]
   const famKey = (s) => (widgetChrome && s && !String(s).startsWith('$IDX:') ? s : null)
-  const actionLev = [useSingleStockEtfs(famKey(actionSyms[0])).hasFamily, useSingleStockEtfs(famKey(actionSyms[1])).hasFamily]
+  const actionVis = (i) => (db.on ? db.handles[i] : null)   // (the hidden layer's read leaves after its drawing, as the reads inside it do)
+  const actionLev = [useSingleStockEtfs(famKey(actionSyms[0]), actionVis(0)).hasFamily, useSingleStockEtfs(famKey(actionSyms[1]), actionVis(1)).hasFamily]
   const layerActions = DB_SLOTS.map((i) => {
     const s = actionSyms[i]
     const idx = typeof s === 'string' && s.startsWith('$IDX:')
