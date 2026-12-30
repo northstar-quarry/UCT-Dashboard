@@ -3357,6 +3357,29 @@ _WATCH_ROWS = 128
 _WATCH_FIRST = (8, 32)
 _WATCH_BUDGET_S = 0.002
 
+# ⚰️ (2026-12-30) ON ONE CPU, ONE PAUSE IS NOT A CONVOY. Production, one series read ten times in a row, one request at a
+# time, its pages in memory (ORCL and INTC, the all-hours 1h chart: 15m rows): 22 to 27 ms, or 82 to 173 ms. Every thread
+# of a bars-api follower runs on one CPU (`bars_cpu_pin`, mode "process"), so another thread's turn there, or a neighbour's,
+# stops a read for a few milliseconds. One such pause in the read's dozens of batches and it started over in chunks: about
+# four times the work, just when the CPU was wanted by somebody else.
+#
+# A convoy makes EVERY batch slow, a pause makes one. So in such a process a slow batch is asked about, with the few rows
+# behind it: `_WATCH_ASK_ROWS`, fetched ONE BY ONE, so that the question itself never waits in a convoy (the lesson above):
+# about 0.03 ms after a pause; in a convoy the read leaves with the row that takes their sum over `_WATCH_ASK_BUDGET_S`.
+# They came at once: it goes on, and leaves if the next batch is slow again, or once its slow batches add up to
+# `_WATCH_LOST_S` (a convoy with gaps). So a read loses at most that much, and one batch, before it starts over.
+# Everywhere else (web, the worker, bars-api's leader: threads on many CPUs, where a slow batch IS the convoy above) the
+# first slow batch ends the read, as before. The rows are the same either way.
+#
+# Knob: `BARS_READ_ONE_PAUSE` (docs/feature_flags.json). `0`: the first slow batch ends the read in every process.
+_WATCH_ASK_ROWS = 16
+_WATCH_ASK_BUDGET_S = 0.001
+_WATCH_LOST_S = 0.1
+
+
+def _asks_after_a_pause() -> bool:
+    return _cpu_pin.STATE.get("mode") == "process" and os.environ.get("BARS_READ_ONE_PAUSE", "1").strip() != "0"
+
 
 def _packed_default_on() -> bool:
     return os.environ.get("BARS_PACKED_READS", "1").strip() != "0"
@@ -3365,11 +3388,14 @@ def _packed_default_on() -> bool:
 def _rows_while_fast(cur, clock=time.perf_counter) -> list[tuple] | None:
     """Every row of `cur`, or None the moment a FULL watched batch runs over
     `_WATCH_BUDGET_S`. The first row is not timed (it carries the query's own work); the
-    watched batches are `_WATCH_FIRST` in turn, then `_WATCH_ROWS` each."""
+    watched batches are `_WATCH_FIRST` in turn, then `_WATCH_ROWS` each.
+
+    In a process on one CPU that batch may be a pause (above): None only if the rows behind it come slowly too, if the
+    next batch does, or if the slow batches of this read add up to more than `_WATCH_LOST_S`."""
     out = cur.fetchmany(1)
     if not out:
         return out
-    step = 0
+    step, asks, doubted, lost = 0, _asks_after_a_pause(), False, 0.0
     while True:
         size = _WATCH_FIRST[step] if step < len(_WATCH_FIRST) else _WATCH_ROWS
         step += 1
@@ -3378,8 +3404,21 @@ def _rows_while_fast(cur, clock=time.perf_counter) -> list[tuple] | None:
         if not batch:
             return out
         out.extend(batch)
-        if len(batch) == size and clock() - t0 > _WATCH_BUDGET_S:
+        took = clock() - t0 if len(batch) == size else 0.0
+        if took <= _WATCH_BUDGET_S:
+            doubted = False
+            continue
+        lost += took
+        if not asks or doubted or lost > _WATCH_LOST_S:
             return None
+        doubted, t0 = True, clock()
+        for _ in range(_WATCH_ASK_ROWS):
+            row = cur.fetchmany(1)
+            if not row:
+                return out                       # the series ended: nothing left to save
+            out.extend(row)
+            if clock() - t0 > _WATCH_ASK_BUDGET_S:
+                return None
 
 
 def get_bars(ticker: str, tf: str, max_bars: int) -> list[tuple]:
