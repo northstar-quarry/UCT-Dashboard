@@ -2,6 +2,7 @@
 //   U1 not in the frame that draws, but after it                    U2 a key before that: the chart has the keyboard, and hears that key once
 //   U3 a press before that calls it off                             U4 somebody took the keyboard: it stays there, keys too
 //   U5 a button that chose the ticker gives it back, and hears its own keys till then        U6 called off: nothing is left listening
+//   U7 a ticker chosen in another cell meanwhile: the keyboard goes there alone       U8 a key that is no ticker letter stays the page's
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { refocusAfterPaint } from './refocusAfterPaint'
 
@@ -72,5 +73,26 @@ describe('the keyboard goes back after the paint', () => {
     press('m')
     await later()
     expect([focused(), keys, chart.focus.mock.calls.length]).toEqual([document.body, [], 0])
+  })
+
+  it('U7 two cells, one after the other', async () => {
+    const second = document.createElement('div')
+    second.tabIndex = 0
+    document.body.appendChild(second)
+    start()
+    off = refocusAfterPaint(() => second, (e) => { keys.push(`2${e.key}`) })
+    press('m')
+    expect([focused(), keys], 'the letter is the second one\'s').toEqual([second, ['2m']])
+    await later()
+    expect([focused(), chart.focus.mock.calls.length]).toEqual([second, 0])
+  })
+
+  it('U8 Escape, and a letter with Ctrl', async () => {
+    start()
+    press('Escape')
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', ctrlKey: true, bubbles: true }))
+    expect([focused(), keys, reached]).toEqual([document.body, [], ['Escape', 'm']])
+    await later()
+    expect(focused(), 'and the chart still gets the keyboard').toBe(chart)
   })
 })

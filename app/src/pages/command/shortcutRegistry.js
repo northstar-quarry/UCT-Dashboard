@@ -610,6 +610,14 @@ export const SHORTCUTS = Object.freeze([
     target: 'window', capture: false, inEditable: true, repeat: true,
     why: 'Screener chart: step its list.',
   }),
+  // The letters and the dot are the cell's own TICKER_KEY_RE (GridChartCell.jsx). Bound for a frame or two only, from the ticker
+  // chosen until that chart has the keyboard back (pages/charts/grid/refocusAfterPaint.js), and only while nothing holds the keyboard.
+  decl({
+    id: 'multichart.nextTicker',
+    chord: { keys: [...'abcdefghijklmnopqrstuvwxyz.'], fold: true, ctrl: false, meta: false, alt: false },
+    target: 'window', capture: true, inEditable: false, repeat: true,
+    why: 'Multi Chart: the first letter of the next ticker, typed before the chart has the keyboard back.',
+  }),
   decl({
     id: 'multichart.page',
     chord: { keys: ['PageDown', 'PageUp'] },
@@ -891,6 +899,12 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
   ack(['breadth.chartsMeasureKeys', 'breadth.popoverEscape'], 'layer', 'Escape matches both on the Charts tab, and '
     + 'with a toolbar menu open both answer one press: the measure selection clears and the menu closes. Two dismissals '
     + 'of the same gesture, exactly what the two raw listeners did before the migration; neither undoes the other.'),
+  ...['video.playPause', 'video.fullscreen', 'video.mute'].map((id) => ack(['multichart.nextTicker', id], 'propagation',
+    'The bare letter matches both. The cell hears it in the capture phase and stops it, as when its chart has the keyboard.')),
+  ack(['multichart.nextTicker', 'studyReview.card'], 'surface',
+    'A bare letter matches both. The admin study review has no Multi Chart grid.'),
+  ack(['chords:SHIFT_F', 'multichart.nextTicker'], 'focus',
+    'Shift+F matches both. The cell hands the key to its own handler, which answers Shift+F by that same row.'),
   ack(['screener.chartStep', 'video.playPause'], 'propagation',
     'Space matches both. The one bound first answers alone: the chart step stops the press it acts on, and leaves one the '
       + 'video has prevented.'),
