@@ -1,0 +1,604 @@
+"""Discord trade alerts: /entry, /exit, /trades (owner request 2026-12-29).
+
+What these hold down, in the order it matters to a trader:
+the words go out without waiting for the picture; the numbers are right (shorts, inverse
+funds, partial exits); only the trader who posted a trade can touch it; nothing a trader
+types can ping the server.
+
+Driven through the signed route wherever the answer is decided there. Discord itself is
+faked under httpx, so the real request code runs.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+import time
+from fractions import Fraction
+
+import httpx
+import pytest
+
+from api.services import discord_interactions as di
+from api.services import trade_alert_chart as chart
+from api.services import trade_alert_store as store
+from api.services import trade_alerts as ta
+from tests.discord_harness import UT_GUILD, _app_client, _keypair, _post
+
+CONTRIBUTOR, VIP = "1112808703389872188", "1001324657804325046"
+DEV_GUILD = "1524909611054792786"
+MIN5 = 300
+#: A Tuesday, 12:00 ET: a regular session, so every fixture bar is a real one.
+NOON = 1798563600
+
+
+def bars(n=80, last=100.0, end=NOON, step=MIN5):
+    return [{"t": end - (n - 1 - i) * step, "o": last - 1, "h": last + 1, "l": last - 2, "c": last, "v": 1000}
+            for i in range(n)]
+
+
+class FakeDiscord:
+    """Records every request. `script` maps "METHOD" to statuses to answer first, in order."""
+
+    def __init__(self):
+        self.calls, self.script = [], {}
+
+    def __call__(self, _transport, request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "discord.com", f"unexpected request to {request.url.host}"
+        request.read()
+        body, image = {}, False
+        if request.headers.get("content-type", "").startswith("multipart/"):
+            raw = request.content
+            image = b"\x89PNG" in raw
+            body = json.loads(raw.split(b'name="payload_json"\r\n\r\n', 1)[1].split(b"\r\n--", 1)[0])
+        elif request.content:
+            body = json.loads(request.content)
+        status = self.script[request.method].pop(0) if self.script.get(request.method) else 200
+        self.calls.append({"method": request.method, "path": request.url.path, "json": body, "image": image,
+                           "status": status, "auth": request.headers.get("authorization")})
+        return httpx.Response(status, json={"id": "777"} if status < 400 else {"code": 10008}, request=request)
+
+    def of(self, method, image=None):
+        return [c for c in self.calls if c["method"] == method and (image is None or c["image"] == image)]
+
+
+@pytest.fixture()
+def desk(tmp_path, monkeypatch):
+    """The signed route with a private log, a fake Discord and a scripted market."""
+    for var in ("TRADE_ALERT_ROLE_IDS", "TRADE_ALERT_VIEW_ROLE_IDS", "TRADE_ALERT_CHANNEL_IDS", "TRADE_ALERT_PINGS",
+                "DISCORD_RENDER_V2_ENABLED"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("TRADE_ALERTS_DB_PATH", str(tmp_path / "trade_alerts.db"))
+    store.reset_for_tests()
+    ta._warm.clear()
+    sk, pub = _keypair()
+    monkeypatch.setenv("DISCORD_CHART_PUBLIC_KEY", pub)
+    monkeypatch.setattr(ta, "EDIT_RETRY_S", (0, 0, 0))
+    discord = FakeDiscord()
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda self, req: discord(self, req))
+    client, router = _app_client()
+
+    class Desk:
+        prices, bar_calls, quote_calls = {"NVDA": 100.0, "ANTD": 3.74}, [], []
+
+        def send(self, payload):
+            return _post(client, sk, payload).json()
+
+        def entry(self, ticker="NVDA", uid="1", **opts):
+            return self.send(command("entry", uid=uid, ticker=ticker, **opts))
+
+        def exit(self, trade="NVDA", uid="1", **opts):
+            return self.send(command("exit", uid=uid, trade=trade, **opts))
+
+        def press(self, button, uid="1"):
+            return self.send({**base(uid), "type": 3, "data": {"custom_id": button["custom_id"]}})
+
+    d = Desk()
+    d.discord = discord
+
+    def fetch_bars(symbol, tf, n):
+        d.bar_calls.append((symbol, tf))
+        return bars(last=d.prices[symbol]) if d.prices.get(symbol) else None
+
+    def fetch_price(symbol):
+        d.quote_calls.append(symbol)
+        return d.prices.get(symbol)
+    d.fetch_bars = fetch_bars
+    monkeypatch.setattr(router, "fetch_bars", lambda *a: d.fetch_bars(*a))
+    monkeypatch.setattr(ta, "fetch_price", lambda s: fetch_price(s))
+    yield d
+    store.reset_for_tests()
+
+
+def base(uid="1", roles=(CONTRIBUTOR,), guild=UT_GUILD, channel="555"):
+    return {"application_id": "123", "token": "tok", "guild_id": guild, "channel_id": channel,
+            "member": {"user": {"id": uid, "username": f"user{uid}", "global_name": f"Trader {uid}"},
+                       "nick": "TSDR TRADING" if uid == "1" else None, "roles": list(roles), "permissions": "0"}}
+
+
+def command(name, uid="1", roles=(CONTRIBUTOR,), guild=UT_GUILD, channel="555", **opts):
+    return {**base(uid, roles, guild, channel), "type": 2,
+            "data": {"name": name, "options": [{"name": k, "type": 3, "value": v} for k, v in opts.items()]}}
+
+
+def buttons(message):
+    return {b["label"]: b for b in message["components"][0]["components"]}
+
+
+def undo_button(desk):
+    return buttons([c for c in desk.discord.of("POST") if c["json"].get("components")][-1]["json"])["Undo"]
+
+
+def is_private(reply):
+    return reply["type"] == 4 and reply["data"].get("flags") == 64
+
+
+# ── an entry ─────────────────────────────────────────────────────────────────
+
+def test_an_entry_answers_with_the_alert_itself_then_adds_the_chart(desk):
+    reply = desk.entry("nvda")
+    assert reply["type"] == 4 and "flags" not in reply["data"], "the first answer must be the public alert"
+    card = reply["data"]["embeds"][0]
+    assert card["title"] == "Long $NVDA" and card["description"] == "Entry @ $100.00"
+    assert card["author"]["name"] == "TSDR TRADING", "the alert must say who posted it"
+    assert set(buttons(reply["data"])) == {"Trim", "Exit"}
+    edit, = desk.discord.of("PATCH")
+    assert edit["image"] and edit["path"].endswith("/webhooks/123/tok/messages/@original")
+    assert edit["json"]["embeds"][0] == {**card, "image": {"url": "attachment://NVDA_entry.png"}}
+    assert "components" not in edit["json"], "an edit that names components would replace the buttons"
+    assert store.open_trades(UT_GUILD, "1")[0].message_id == "777"
+
+
+def test_the_reference_alert_a_short_through_an_inverse_fund(desk):
+    card = desk.entry("ANT", side="short", via="ANTD", price="$3.74", size="<0.1")["data"]["embeds"][0]
+    assert card["title"] == "Short $ANT via $ANTD"
+    assert card["description"] == "Entry @ $3.74\nPosition size <0.1%"
+    assert card["color"] == ta.RED
+    trade, = store.open_trades(UT_GUILD)
+    assert trade.sign == 1 and trade.pct(3.74 * 1.1) == pytest.approx(10), "ANTD rising makes this short money"
+    assert {s for s, _ in desk.bar_calls} == {"ANTD"}, "the chart is of what was bought"
+
+
+def test_the_words_do_not_wait_for_the_chart(desk):
+    release = threading.Event()
+
+    def slow_bars(symbol, tf, n):
+        assert release.wait(20)
+        return bars()
+
+    async def run():
+        t0 = time.monotonic()
+        response, follow_up = await ta.handle(command("entry", ticker="NVDA"), slow_bars)
+        took = time.monotonic() - t0
+        assert not desk.discord.calls
+        release.set()
+        await follow_up()
+        return response, took
+    response, took = asyncio.run(run())
+    assert response["type"] == 4 and response["data"]["embeds"][0]["title"] == "Long $NVDA"
+    assert took < ta.ANSWER_BUDGET_S / 2, f"the answer took {took:.2f}s with the candles stuck"
+    assert desk.discord.of("PATCH", image=True)
+
+
+def test_a_slow_price_defers_instead_of_missing_discords_deadline(desk, monkeypatch):
+    monkeypatch.setattr(ta, "ANSWER_BUDGET_S", 0.05)
+    monkeypatch.setattr(ta, "fetch_price", lambda s: time.sleep(0.4) or 100.0)
+    assert desk.entry() == {"type": 5}
+    words, picture = desk.discord.of("PATCH")
+    assert words["json"]["embeds"][0]["title"] == "Long $NVDA" and words["json"]["components"]
+    assert picture["image"]
+
+
+def test_a_late_refusal_is_never_public(desk, monkeypatch):
+    monkeypatch.setattr(ta, "ANSWER_BUDGET_S", 0.05)
+    monkeypatch.setattr(ta, "fetch_price", lambda s: time.sleep(0.4))
+    desk.prices.clear()
+    assert desk.entry("NVDA") == {"type": 5}
+    assert [c["method"] for c in desk.discord.calls] == ["DELETE", "POST"]
+    assert desk.discord.calls[1]["json"]["flags"] == 64 and not store.open_trades(UT_GUILD)
+
+
+def test_an_edit_that_overtakes_the_message_is_tried_again(desk):
+    desk.discord.script = {"PATCH": [404, 404]}
+    desk.entry()
+    assert [c["status"] for c in desk.discord.of("PATCH")] == [404, 404, 200]
+    assert store.open_trades(UT_GUILD)[0].message_id == "777"
+
+
+def test_the_alert_stands_when_there_is_no_chart(desk):
+    desk.fetch_bars = lambda *a: None
+    assert desk.entry(price="12")["data"]["embeds"][0]["description"] == "Entry @ $12.00"
+    assert not desk.discord.of("PATCH")
+    assert "no chart for $NVDA" in desk.discord.of("POST")[0]["json"]["content"]
+    assert store.open_trades(UT_GUILD)[0].message_id == "777", "the id is still learned, for Undo and links"
+
+
+def test_a_ticker_with_no_live_quote_uses_its_last_candle(desk, monkeypatch):
+    monkeypatch.setattr(ta, "fetch_price", lambda s: None)
+    assert desk.entry()["data"]["embeds"][0]["description"] == "Entry @ $100.00"
+
+
+def test_no_price_anywhere_posts_nothing(desk):
+    reply = desk.entry("ZZZZ")
+    assert is_private(reply) and "price:12.34" in reply["data"]["content"]
+    assert not store.open_trades(UT_GUILD) and not desk.discord.calls
+
+
+def test_the_ticker_typed_in_the_picker_has_its_data_waiting(desk, monkeypatch):
+    monkeypatch.setattr(ta, "ticker_choices", lambda q: [{"name": "NVDA - Nvidia Corp", "value": "NVDA"}])
+    typing = command("entry")
+    typing["type"] = 4
+    typing["data"]["options"] = [{"name": "ticker", "type": 3, "value": "nvda", "focused": True}]
+    assert desk.send(typing)["data"]["choices"][0]["value"] == "NVDA"
+    for _, future in list(ta._warm.values()):
+        future.result(timeout=10)
+    assert desk.quote_calls == ["NVDA"] and desk.bar_calls == [("NVDA", "5")], "typing the ticker must start the reads"
+    desk.entry("NVDA")
+    assert desk.quote_calls == ["NVDA"] and desk.bar_calls == [("NVDA", "5")], "the command must reuse the head start"
+
+
+@pytest.mark.parametrize("side,stop,ok", [("long", "95", True), ("long", "105", False), ("short", "105", True),
+                                          ("short", "95", False), ("long", "100", False)])
+def test_a_stop_on_the_wrong_side_posts_nothing(desk, side, stop, ok):
+    reply = desk.entry(side=side, stop=stop)
+    assert is_private(reply) is not ok and bool(store.open_trades(UT_GUILD)) is ok
+    if ok:
+        assert reply["data"]["embeds"][0]["description"].endswith(f"Stop ${stop}.00 (-5.0%)")
+
+
+@pytest.mark.parametrize("typed,warned", [("126", True), ("74", True), ("124", False), ("76", False)])
+def test_a_price_far_from_the_market_is_questioned_privately(desk, typed, warned):
+    assert not is_private(desk.entry(price=typed))
+    note, = desk.discord.of("POST")
+    assert note["json"]["flags"] == 64
+    assert ("Check the price" in note["json"]["content"]) is warned
+
+
+# ── exits ────────────────────────────────────────────────────────────────────
+
+def test_an_exit_reports_the_result_and_closes_the_trade(desk):
+    desk.entry(stop="95")
+    desk.prices["NVDA"] = 110.0
+    ta._warm.clear()
+    card = desk.exit("nvda")["data"]["embeds"][0]
+    assert card["title"] == "Exit · Long $NVDA" and card["color"] == ta.GREEN
+    assert card["description"].startswith("Exit @ $110.00 · +10.0% · +2.0R\nEntry @ $100.00 · Held 0m")
+    assert f"https://discord.com/channels/{UT_GUILD}/555/777" in card["description"]
+    assert not store.open_trades(UT_GUILD)
+    assert desk.discord.of("PATCH", image=False)[-1]["json"] == {"components": []}, "a closed trade has no buttons"
+    again = desk.exit()
+    assert is_private(again) and "no open trades" in again["data"]["content"]
+
+
+@pytest.mark.parametrize("side,exit_at,result", [("long", 90, "-10.0%"), ("short", 90, "+10.0%"),
+                                                 ("short", 110, "-10.0%")])
+def test_the_sign_of_the_result(desk, side, exit_at, result):
+    desk.entry(side=side)
+    card = desk.exit(price=str(exit_at))["data"]["embeds"][0]
+    assert f"· {result}" in card["description"]
+    assert card["color"] == (ta.GREEN if result[0] == "+" else ta.RED)
+
+
+def test_thirds_add_up_to_flat_and_the_whole_trade_is_weighed(desk):
+    desk.entry()
+    first = desk.exit(price="103", amount="1/3")["data"]["embeds"][0]
+    assert first["title"] == "Trim 1/3 · Long $NVDA" and "2/3 still on" in first["description"]
+    assert "1/3 still on" in desk.exit(price="106", amount="1/3")["data"]["embeds"][0]["description"]
+    last = desk.exit(price="112", amount="1/3")["data"]["embeds"][0]
+    assert last["title"] == "Exit · Long $NVDA"
+    assert "Whole trade +7.0% over 3 exits" in last["description"]
+    assert not store.open_trades(UT_GUILD), "three thirds must leave nothing open"
+
+
+def test_an_exit_takes_no_more_than_is_left(desk):
+    desk.entry()
+    desk.exit(price="110", amount="3/4")
+    desk.exit(price="100", amount="1/2")
+    trade = store.get(_only_trade_id())
+    assert [f.fraction for f in trade.fills] == [Fraction(3, 4), Fraction(1, 4)]
+    assert trade.closed_at and trade.realized_pct() == pytest.approx(7.5)
+
+
+def _only_trade_id():
+    row, = store._connect().execute("SELECT id FROM trade_alerts").fetchall()
+    return row["id"]
+
+
+def test_two_exits_at_once_close_a_trade_once(desk):
+    desk.entry()
+    trade_id, barrier, results = _only_trade_id(), threading.Barrier(8), []
+
+    def close():
+        barrier.wait()
+        try:
+            results.append(store.exit_trade(trade_id, "1", price=101, fraction=None)[0].closed_at is not None)
+        except store.TradeError:
+            results.append(False)
+    threads = [threading.Thread(target=close) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(results) == [False] * 7 + [True] and len(store.get(trade_id).fills) == 1
+
+
+def test_two_open_trades_in_one_ticker_must_be_picked_from_the_list(desk):
+    desk.entry()
+    desk.entry(price="90")
+    assert "2 open $NVDA trades" in desk.exit()["data"]["content"]
+    older = store.open_trades(UT_GUILD)[-1]
+    assert not is_private(desk.exit(older.id))
+    assert [t.entry for t in store.open_trades(UT_GUILD)] == [90.0]
+
+
+def test_the_exit_list_holds_only_your_own_trades(desk):
+    desk.entry()
+    desk.entry("ANT", uid="2", side="short", via="ANTD")
+    typing = command("exit", uid="2")
+    typing["type"] = 4
+    typing["data"]["options"] = [{"name": "trade", "type": 3, "value": "", "focused": True}]
+    choice, = desk.send(typing)["data"]["choices"]
+    assert choice["name"].startswith("Short ANT via ANTD @ 3.74")
+    assert is_private(desk.exit("NVDA", uid="2")) and len(store.open_trades(UT_GUILD)) == 2
+
+
+# ── buttons ──────────────────────────────────────────────────────────────────
+
+def test_the_buttons_open_a_form_and_the_form_posts_the_trim(desk):
+    entry = desk.entry()["data"]
+    form = desk.send({**base(), "type": 3, "data": {"custom_id": buttons(entry)["Trim"]["custom_id"]},
+                      "message": {"embeds": entry["embeds"]}})
+    assert form["type"] == 9 and form["data"]["title"] == "Trim Long $NVDA"
+    fields = [row["components"][0]["custom_id"] for row in form["data"]["components"]]
+    assert fields == ["amount", "price", "note"]
+    submit = {**base(), "type": 5, "data": {"custom_id": form["data"]["custom_id"], "components": [
+        {"type": 1, "components": [{"type": 4, "custom_id": k, "value": v}]}
+        for k, v in (("amount", ""), ("price", "105"), ("note", "Into strength"))]}}
+    card = desk.send(submit)["data"]["embeds"][0]
+    assert card["title"] == "Trim 1/2 · Long $NVDA", "a blank trim is half, never the whole position"
+    assert "+5.0%" in card["description"] and "Into strength" in card["description"]
+
+
+@pytest.mark.parametrize("label", ["Trim", "Exit"])
+def test_nobody_else_can_use_a_traders_buttons(desk, label):
+    entry = desk.entry()["data"]
+    reply = desk.press(buttons(entry)[label], uid="2")
+    assert is_private(reply) and "Only the trader who posted this" in reply["data"]["content"]
+    forged = {**base("2"), "type": 5, "data": {"components": [], "custom_id":
+              buttons(entry)["Exit"]["custom_id"].replace("|1", "|2")}}
+    assert is_private(desk.send(forged)) and len(store.open_trades(UT_GUILD)) == 1
+
+
+def test_the_log_itself_refuses_another_trader(desk):
+    """The last guard, below the buttons and the lists: nothing changes a trade but its owner."""
+    desk.entry()
+    trade_id = _only_trade_id()
+    with pytest.raises(store.TradeError, match="Only TSDR TRADING"):
+        store.exit_trade(trade_id, "2", price=1, fraction=None)
+    with pytest.raises(store.TradeError):
+        store.undo_entry(trade_id, "2")
+    _, fill = store.exit_trade(trade_id, "1", price=101, fraction=Fraction(1, 2))
+    with pytest.raises(store.TradeError):
+        store.undo_exit(fill.id, "2")
+    assert store.get(trade_id).remaining == Fraction(1, 2)
+
+
+def test_undo_takes_the_entry_down(desk):
+    desk.entry()
+    reply = desk.press(undo_button(desk))
+    assert reply["type"] == 7 and reply["data"]["content"].startswith("Undone.") and reply["data"]["components"] == []
+    gone, = desk.discord.of("DELETE")
+    assert gone["path"].endswith("/webhooks/123/tok/messages/@original")
+    assert not store.open_trades(UT_GUILD)
+
+
+def test_undo_puts_an_exit_back_on(desk):
+    desk.entry()
+    desk.exit()
+    reply = desk.press(undo_button(desk))
+    assert "All of your $NVDA position is on again" in reply["data"]["content"]
+    trade, = store.open_trades(UT_GUILD)
+    assert trade.remaining == 1 and trade.closed_at is None
+    assert set(buttons(desk.discord.of("PATCH", image=False)[-1]["json"])) == {"Trim", "Exit"}
+
+
+def test_an_old_alert_is_taken_down_as_the_bot(desk, monkeypatch):
+    desk.entry()
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "bot-token")
+    later = time.time() + 15 * 60       # Discord's own limit on a reply token, not our constant
+    monkeypatch.setattr(ta.time, "time", lambda: later)
+    desk.press(undo_button(desk))
+    gone, = desk.discord.of("DELETE")
+    assert gone["path"].endswith("/channels/555/messages/777") and gone["auth"] == "Bot bot-token"
+
+
+# ── who, where, and pings ────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("roles,guild,ok", [((CONTRIBUTOR,), UT_GUILD, True), ((VIP,), UT_GUILD, False),
+                                            ((), UT_GUILD, False), ((), DEV_GUILD, True)])
+def test_only_uct_traders_post_alerts(desk, roles, guild, ok):
+    reply = desk.send(command("entry", roles=roles, guild=guild, ticker="NVDA"))
+    assert is_private(reply) is not ok and bool(store.open_trades(guild)) is ok
+
+
+def test_the_trader_roles_can_be_changed_without_a_deploy(desk, monkeypatch):
+    monkeypatch.setenv("TRADE_ALERT_ROLE_IDS", "42")
+    assert is_private(desk.entry())
+    assert not is_private(desk.send(command("entry", roles=("42",), ticker="NVDA")))
+
+
+def test_the_board_is_for_paying_members_and_traders(desk, monkeypatch):
+    desk.entry()
+    desk.entry("ANT", uid="2", side="short", via="ANTD")
+    monkeypatch.setattr(ta, "fetch_prices", lambda symbols: {"NVDA": 110.0})
+    refused = desk.send(command("trades", uid="9", roles=()))
+    assert is_private(refused) and "NVDA" not in json.dumps(refused)
+    board = desk.send(command("trades", uid="9", roles=(VIP,)))
+    assert is_private(board)
+    text = board["data"]["embeds"][0]["description"]
+    assert "**TSDR TRADING**\n[Long $NVDA]" in text and "→ $110.00 · **+10.0%**" in text
+    assert "**Trader 2**\n[Short $ANT via $ANTD]" in text
+
+
+def test_a_full_board_never_cuts_a_line_in_half(desk, monkeypatch):
+    monkeypatch.setattr(ta, "fetch_prices", lambda symbols: {})
+    for i in range(45):
+        store.add(store.Trade(store.new_id(), UT_GUILD, "555", str(i), f"Trader {i}", "", "NVDA", "NVDA", "long", 1,
+                              100.0, None, "", "", time.time(), message_id="1546563720702853280"))
+    text = desk.send(command("trades"))["data"]["embeds"][0]["description"]
+    assert len(text) <= 4096 and ("not shown" in text or "More open trades" in text)
+    assert all(line.count("[") == line.count("](") == line.count(")") for line in text.splitlines())
+
+
+def test_alerts_can_be_kept_to_one_channel(desk, monkeypatch):
+    monkeypatch.setenv("TRADE_ALERT_CHANNEL_IDS", "999,888")
+    reply = desk.entry()
+    assert is_private(reply) and "<#999>" in reply["data"]["content"] and not store.open_trades(UT_GUILD)
+    assert not is_private(desk.send(command("entry", channel="888", ticker="NVDA")))
+
+
+def test_nothing_a_trader_types_can_ping(desk):
+    reply = desk.entry(note="@everyone <@&1216780250286002297> look", size="@here")
+    assert reply["data"]["allowed_mentions"] == {"parse": []} and not reply["data"]["content"]
+    desk.exit(note="@everyone")
+    sent = [c["json"] for c in desk.discord.calls if c["json"].get("content") or c["json"].get("embeds")]
+    assert len(sent) == 4 and all(m["allowed_mentions"] == {"parse": []} for m in sent)
+
+
+def test_a_configured_trader_pings_their_own_role_and_only_that(desk, monkeypatch):
+    monkeypatch.setenv("TRADE_ALERT_PINGS", "1:4321, 2:8765")
+    data = desk.entry(note="@everyone")["data"]
+    assert data["content"] == "<@&4321> Long $NVDA @ $100.00"
+    assert data["allowed_mentions"] == {"parse": [], "roles": ["4321"]}
+    assert not desk.entry(uid="3")["data"]["content"]
+
+
+# ── reading what was typed ───────────────────────────────────────────────────
+
+@pytest.mark.parametrize("typed,value", [("3.74", 3.74), ("$3.74", 3.74), (" 1,234.50 ", 1234.5), (".85", 0.85),
+                                         ("0.0421", 0.0421), ("", None), (None, None)])
+def test_prices_are_read_the_way_people_type_them(typed, value):
+    assert ta.parse_price(typed) == value
+
+
+@pytest.mark.parametrize("typed", ["0", "-5", "abc", "1.2.3", "1,23", "nan", "inf", "1e9", "$"])
+def test_a_price_that_is_not_one_is_refused(typed):
+    with pytest.raises(store.TradeError):
+        ta.parse_price(typed)
+
+
+@pytest.mark.parametrize("typed,value", [("half", Fraction(1, 2)), ("1/3", Fraction(1, 3)), ("25%", Fraction(1, 4)),
+                                         ("50", Fraction(1, 2)), (".5", Fraction(1, 2)), ("100", 1), ("1%", Fraction(1, 100)),
+                                         ("all", None), ("", None), ("Half", Fraction(1, 2))])
+def test_amounts(typed, value):
+    assert ta.parse_fraction(typed) == value
+
+
+@pytest.mark.parametrize("typed", ["0", "150%", "3/2", "1/0", "-1/2", "lots", "1e-999999999", "nan"])
+def test_an_amount_that_is_not_one_is_refused(typed):
+    with pytest.raises(store.TradeError):
+        ta.parse_fraction(typed)
+
+
+def test_tickers():
+    assert ta.parse_ticker("$nvda") == ta.parse_ticker("NVDA - Nvidia Corp") == "NVDA"
+    assert ta.parse_ticker("brk.b") == "BRK.B" and ta.parse_ticker("") is None
+    with pytest.raises(store.TradeError):
+        ta.parse_ticker("not a ticker")
+
+
+def test_the_newest_price_wins():
+    frozen_trade = {"lastTrade": {"p": 600.0, "t": 1_000 * 10**9}, "min": {"c": 601.5, "t": 2_000 * 10**3}}
+    fresh_trade = {"lastTrade": {"p": 3.7412, "t": 3_000 * 10**9}, "min": {"c": 3.70, "t": 2_940 * 10**3}}
+    assert ta.latest_trade(frozen_trade) == 601.5 and ta.latest_trade(fresh_trade) == 3.7412
+    assert ta.latest_trade({}) is None and ta.latest_trade({"lastTrade": {"p": 0}, "min": {}}) is None
+
+
+# ── Discord's limits, and registration ───────────────────────────────────────
+
+def test_custom_ids_fit_and_are_unique():
+    trade = store.Trade(store.new_id(), "1", "2", "9" * 20, "n", "", "NVDA", "NVDA", "long", 1, 1.0, None, "", "", 0.0)
+    ids = [b["custom_id"] for b in ta.entry_buttons(trade)[0]["components"]]
+    ids += [ta.modal(a, trade.id, trade.user_id, "x" * 200)["data"]["custom_id"] for a in ("undoentry",)]
+    assert len(set(ids)) == 3 and max(map(len, ids)) <= 100
+    form = ta.modal("trim", trade.id, trade.user_id, "x" * 200)["data"]
+    assert len(form["title"]) <= 45
+    for row in form["components"]:
+        box = row["components"][0]
+        assert len(box["label"]) <= 45 and len(box["placeholder"]) <= 100
+
+
+def test_the_commands_are_registered_for_our_servers_only():
+    cmds = {c["name"]: c for c in di.build_commands() if c["name"] in ta.COMMANDS}
+    assert set(cmds) == {"entry", "exit", "trades"}
+    for c in cmds.values():
+        assert c["integration_types"] == [0] and c["contexts"] == [0] and len(c["description"]) <= 100
+        options = c.get("options", [])
+        required = [o["required"] for o in options]
+        assert required == sorted(required, reverse=True), "Discord refuses a required option after an optional one"
+        assert all(len(o["description"]) <= 100 for o in options)
+    assert [o["name"] for o in cmds["entry"]["options"] if o["required"]] == ["ticker"]
+    assert [o["name"] for o in cmds["exit"]["options"] if o["required"]] == ["trade"]
+
+
+# ── the picture ──────────────────────────────────────────────────────────────
+
+def spec(**kw):
+    return chart.Spec(**{"symbol": "NVDA", "headline": "Long", "bearish": False, "subtitle": "Dec 29, 2026",
+                         "corner_label": "POSITION SIZE", "corner_value": "5%", "signature": "TSDR TRADING",
+                         "marks": (chart.Mark("Entry", 100.0),), **kw})
+
+
+def pixels(png):
+    import io
+    from PIL import Image
+    return Image.open(io.BytesIO(png)).convert("RGB")
+
+
+def _has(img, color, box):
+    return any(img.getpixel((x, y)) == color for x in range(box[0], box[2]) for y in range(box[1], box[3]))
+
+
+def _rgb(c):
+    from PIL import ImageColor
+    return ImageColor.getrgb(c)[:3] if isinstance(c, str) else tuple(c[:3])
+
+
+def test_the_chart_is_drawn_with_its_entry_tag():
+    x0, y0, x1, y1 = chart.PLOT
+    marked, bare = pixels(chart.render(spec(), bars())), pixels(chart.render(spec(marks=()), bars()))
+    assert marked.size == (1600, 900)
+    tags = (x1 + 5, y0, 1590, y1)
+    assert _has(marked, _rgb(chart.ACCENT), tags) and not _has(bare, _rgb(chart.ACCENT), tags)
+
+
+def test_a_price_off_the_candles_is_still_on_the_chart():
+    x0, y0, x1, y1 = chart.PLOT
+    img = pixels(chart.render(spec(marks=(chart.Mark("Entry", 140.0),)), bars()))
+    assert _has(img, _rgb(chart.ACCENT), (x1 + 5, y0, 1590, y1))
+
+
+@pytest.mark.parametrize("tf,step", [("5", 300), ("15", 900), ("60", 3600), ("D", 86400)])
+def test_every_timeframe_an_exit_can_need_draws(tf, step):
+    old = chart.Mark("Entry", 98.0, NOON - 20 * step)
+    assert chart.render(spec(tf=tf, marks=(old, chart.Mark("Exit", 100.0))), bars(step=step))[:4] == b"\x89PNG"
+
+
+def test_too_few_candles_is_an_error_not_a_blank_picture():
+    with pytest.raises(ValueError):
+        chart.render(spec(), bars(n=2))
+
+
+def test_the_window_reaches_back_to_the_entry():
+    hours = {0.5: "5", 5: "15", 30: "60", 24 * 30: "D"}
+    assert {h: chart.pick_tf(NOON - h * 3600, NOON) for h in hours} == hours
+
+
+def test_sessions():
+    et = {"pre": NOON - 4 * 3600, "regular": NOON, "post": NOON + 5 * 3600}
+    assert {k: chart.session_of(t) for k, t in et.items()} == {k: k for k in et}
+
+
+def test_the_log_is_backed_up_and_never_swept():
+    from api.services import store_backup, store_retention
+    assert any(s.name == "trade_alerts" for s in store_backup.STORES)
+    entry = next(r for r in store_retention.REGISTRY if r.name == "trade_alerts")
+    assert entry.member_data and not entry.prunes

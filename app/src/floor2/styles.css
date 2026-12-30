@@ -523,4 +523,20 @@
   .floorx .nav-item { min-height: var(--tap-min); }
   .floorx .reaction, .floorx .act-btn { position: relative; }
   .floorx .reaction::after, .floorx .act-btn::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translate(-50%, -50%); }
+  /* Phone and iPad UX audit 2026-12-27 (#14), the post's own page. The audit counted the post actions above by their
+     drawn boxes (30 px); they have answered a 44 px finger since the two lines above. What was still under the floor
+     is one tap further in: Back to feed (32 px), the comment sort (24 px) and a comment's action row (Reply, Report
+     and reactions 26 px, the vote arrows 36 px on a phone).
+     Back and the sort keep their drawn size and get the same invisible box (a sort word is at least 44 px wide, so
+     two of them never share a finger).
+     A comment's row becomes a 44 px band and every control answers inside its OWN band, so when the row wraps on a
+     phone the two lines can never take each other's taps: a text button draws no box, so its box is the band; a
+     reaction pill keeps its 26 px and sits 9 px inside the band; the vote arrows keep 36 px on every touch screen
+     and reach the band's edges, and 4 px sideways, which is the gap to the next control. */
+  .floorx .back-btn, .floorx .sort-mini button, .floorx .c-vote button, .floorx .mini-react { position: relative; }
+  .floorx .back-btn::after, .floorx .sort-mini button::after, .floorx .c-vote button::after, .floorx .mini-react::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translate(-50%, -50%); }
+  .floorx .sort-mini button { min-width: var(--tap-min); }
+  .floorx .c-vote button { width: 36px; height: 36px; }
+  .floorx .mini-btn { min-height: var(--tap-min); min-width: var(--tap-min); justify-content: center; }
+  .floorx .mini-react { margin-block: 9px; }
 }

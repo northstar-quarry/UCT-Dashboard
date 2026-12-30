@@ -147,6 +147,8 @@ test('(2026-12-19) whole by ANY of the store\'s proofs: a sealed join, the serve
 test('the chart frames a range press and reads a saved view through them', () => {
   const src = readFileSync('src/components/StockChart.jsx', 'utf8')
   const press = src.slice(src.indexOf('const applyRange = (val, fromPending = false)'), src.indexOf('appliedRangeRef.current = { val, from, to }'))
-  expect(press).toMatch(/const \{ from, to \} = rangeFrame\(\{ lastIdx, windowBars,/)
+  // (2026-12-26) by the one routine its preparation reads too (StockChart rangeFrameFor, rangePrepare.wiring.test.js)
+  expect(press).toMatch(/const _f = rangeFrameFor\(val, _bars\)/)
+  expect(body('rangeFrameFor')).toMatch(/return rangeFrame\(\{ lastIdx, windowBars,/)
   expect(src).toMatch(/const hOK = typeof v\?\.anchorFrac === 'number' && lockWidthOk\(v\?\.width\)/)
 })

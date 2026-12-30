@@ -23,6 +23,7 @@ from api.services import discord_chart_prefs as prefs_mod
 from api.services import discord_interactions as di
 from api.services import discord_reports
 from api.services import discord_tx_news as tx_news
+from api.services import trade_alerts
 from api.services.discord_chart_render import compute_stats, render_chart_png
 
 router = APIRouter()
@@ -758,6 +759,14 @@ async def _dispatch_interaction(request: Request, background: BackgroundTasks):
             return _ephemeral("Discord did not supply a reply token.")
         background.add_task(discord_reports.run_submit_job, app_id, token, interaction)
         return {"type": 5, "data": {"flags": di.EPHEMERAL}}         # a private "thinking" reply; the job fills it in
+    # ── /entry, /exit, /trades and the buttons under a trade alert ─────────────
+    # The answer IS the alert, not a placeholder; the chart follows on the same message. Its work
+    # runs on trade_alerts' own threads, never the shared pool every render job here draws from.
+    if trade_alerts.is_ours(interaction):
+        response, follow_up = await trade_alerts.handle(interaction, fetch_bars)
+        if follow_up is not None:
+            background.add_task(follow_up)
+        return response
     # ── Discord render V2 (docs/discord-render/03-architecture.md) ──────────────
     # Behind DISCORD_RENDER_V2_ENABLED (default OFF). When it answers, the interaction
     # never reaches the pre-V2 branches below; when it returns None (flag off, a
