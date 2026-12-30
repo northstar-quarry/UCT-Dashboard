@@ -11,7 +11,8 @@
 // an inner function using the same name) are left alone. `jsUnknownFields.test.js` lists what `bar`, `bar.session` and
 // `bar.day` hold in the real sandbox and proves none of it is ever named here.
 import { barMembers, taHelpers } from './jsApi'
-import { nearest } from './jsErrorHint'
+import { nearest } from './nearestName'
+import { codeOnly, settingNamesOf } from './programText'
 
 /** The most notes shown at once. */
 export const MAX_FIELD_NOTES = 4
@@ -26,11 +27,7 @@ const MEANT = Object.freeze({
   vwap: 'bar.ta.vwap()', atr: 'bar.ta.atr(14)', rsi: "bar.ta.rsi('close', 14)", sma: "bar.ta.sma('close', 20)", ema: "bar.ta.ema('close', 20)",
 })
 
-/** `source` with every comment, string and template blanked out, each character's place kept. */
-export function codeOnly(source) {
-  return String(source || '').replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`/g,
-    (m) => m.replace(/[^\n]/g, ' '))
-}
+export { codeOnly }
 
 /** The names at the top level of "{value, rows: [{a, b}]}", or null for a helper that answers a plain value. */
 export function fieldsOf(returns) {
@@ -95,6 +92,17 @@ export function unknownFields(source) {
     const near = known || meantOf(name, names)
     add(`bar.${name}`, m.index, `${it}.${name} is not something a bar holds, so it is always empty. `
       + (near ? `Did you mean ${known || `${it}.${near}`}?` : `Type ${it}. to see what it holds.`))
+  }
+
+  // (2026-12-30) bar.input.x where no setting is called x: read as nothing, on every bar
+  const settings = settingNamesOf(source)
+  if (settings) {
+    for (const m of code.matchAll(new RegExp(`(?:^|[^\\w$.])${b}\\s*\\.\\s*input\\s*\\.\\s*([A-Za-z_$][\\w$]*)`, 'g'))) {
+      if (settings.includes(m[1])) continue
+      const near = nearest(m[1], settings)
+      add(`${it}.input.${m[1]}`, m.index + m[0].length - 1, `This program has no setting called ${m[1]}, so ${it}.input.${m[1]} is always empty. `
+        + (near ? `Did you mean ${it}.input.${near}?` : 'Declare it in inputs.'))
+    }
   }
 
   // the fields of what a helper answers, and of bar.day and bar.session
