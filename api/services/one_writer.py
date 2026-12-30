@@ -264,19 +264,48 @@ def eth_served_out(asof: date, tf: str, m: Optional[dict] = None) -> frozenset:
     DOWN ITSELF. `ffseed_served.unpaired` takes an `e` pack only beside such a main pack, so a named `e` pack whose
     main pack is the worker's rows will NOT be taken tonight: its symbols' rows are published as before and bars-api
     stays aligned to the pack devices hold. (By the name alone, this left that series aligned by nothing on a night
-    whose budget did not reach the main pack.)"""
+    whose budget did not reach the main pack.)
+    ⭐ (2026-12-29, review T1 of #6748) EXCEPT WHILE THE EXTENDED BUILD DEVICES HOLD STILL CARRIES BARS-API'S ROWS FOR
+    THAT SERIES AND NO EXTENDED PUBLISH CAN FOLLOW THIS BUILD (`eth_held_served`). The rule above trusts the extended
+    build that follows the main one to be paired with it. A REBUILD of the session's main packs can lose a main pack
+    (the pre-open pass at 01:30 ET: the confirmations of its 15m did not land in time) with no extended build after
+    it: the pass's own extended publish was `too-late`, the builder loop's next turn is past 04:00 ET, or the rebuild
+    was tried and failed. The night's `e` packs then stay, made of bars-api's own rows, and this object would carry
+    the worker's regular-session rows of the same symbols: bars-api would install them UNDER those packs. So they are
+    left out, as before the pairing. What that costs is the other side of the same pair: the main pack of that
+    series is the worker's rows, and for those symbols nothing aligns bars-api to it until the next build."""
     try:
         from api.services import ffseed_eth, ffseed_served
         if tf == "60" or ffseed_served.mode() != "on":
             return frozenset()
         if m is not None and not stood_down((m.get("tfs") or {}).get(tf)):
-            return frozenset()
+            return frozenset(ffseed_eth.pack_symbols(asof)) if eth_held_served(asof, tf, m) else frozenset()
         if not any(ffseed_served.wanted(key) for key in (f"eth/{tf}", *(("eth/60",) if tf == "15" else ()))):
             return frozenset()
         return frozenset(ffseed_eth.pack_symbols(asof))
     except Exception:  # noqa: BLE001 - unknown: nothing is left out, as before
         log.exception("[one-writer] tf %s: the extended packs' symbols could not be read (none is left out)", tf)
         return frozenset()
+
+
+def eth_held_served(asof: date, tf: str, m: dict) -> bool:
+    """(ONE SOURCE, review T1 of #6748) Does the extended build devices HOLD (`ffseed_eth._held`), a build of THIS
+    session, carry bars-api's rows in a pack read from the stored series `tf` (its own `e` pack; for 15 also the 60m,
+    whose hours are the 15m's quarters), with NO extended publish left to follow the main build `m`? One can follow
+    while the session's quiet gap is open (`ffseed_intraday.cannot_run`) and the rebuild after this main build is
+    still due (`ffseed_eth.rebuild_due`: not tried yet in this process, the packs on). The mark is the held
+    manifest's own (`stood_down`), whatever FFSEED_SERVED_PACKS names now. Raises on a manifest it cannot read: the
+    caller leaves nothing out, as before."""
+    from api.services import ffseed_eth, ffseed_intraday
+    held = ffseed_eth._held()
+    if not held or str(held.get("asof") or "") != asof.isoformat():
+        return False
+    entries = held.get("tfs") or {}
+    if not any(stood_down(entries.get(t)) for t in ((tf, "60") if tf == "15" else (tf,))):
+        return False
+    follows = (ffseed_eth.enabled() and not ffseed_intraday.cannot_run(asof, ffseed_eth._wall())
+               and ffseed_eth.rebuild_due(asof, m, held) is not None)
+    return not follows
 
 
 def packed_symbols(m: dict, tf: str, pack_bytes: Callable[[dict, str, str], Optional[bytes]],

@@ -2771,6 +2771,12 @@ def build_and_publish(**kw) -> dict:
         kw.setdefault("served", ffseed_served.begin)
     else:
         kw.setdefault("served", lambda a, b, by_tf: ffseed_served.begin(a, b, by_tf, room_s=float(room)))
+    # (2026-12-29, ffseed_preopen THE PUBLISHES' CLOCK) `waits`: a caller that measures this build is told the seconds it
+    # spent on what is not the build: the served rows' step and the W / M exceptions its manifest waited for
+    waits = kw.pop("waits", None)
+    begin, runs = kw["served"], []
+    if waits is not None and begin is not None:
+        kw["served"] = lambda a, b, by_tf: runs.append(begin(a, b, by_tf)) or runs[-1]
     asof = kw.pop("asof", None) or last_closed_session()
     rebuild = published is not None and published.get("asof") == asof.isoformat()
     first_base = _read_delta_base(asof) if rebuild else None
@@ -2860,6 +2866,8 @@ def build_and_publish(**kw) -> dict:
     wm_first = kw.pop("wm_first", None)
     wm_reserve_s = float(kw.pop("wm_reserve_s", 0.0) or 0.0)
     built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
+    if waits is not None:
+        waits["served_s"] = sum(run.spent_s for run in runs if run is not None)
     # every pack of the build is up: a restart from here on publishes THIS manifest, it builds nothing again
     # (`resume_pending`, from `_nightly`)
     _write_pending(asof, built)
@@ -2897,8 +2905,11 @@ def build_and_publish(**kw) -> dict:
             _write_held(asof, built, published, keep, d_ready)
         if budget > 0:
             from api.services import ffseed_wm_exceptions
+            began = time.time()
             named = ffseed_wm_exceptions.before_publish(built["manifest"], *_wm_dailies(built["manifest"]),
                                                         deadline=time.monotonic() + budget)
+            if waits is not None:
+                waits["wm_s"] = time.time() - began
         if not named:
             why = why or "they could not be built in time or at all: see [ffseed-wm]"
         # ⭐ (2026-12-25) A REBUILD NEVER TAKES W / M AWAY (`hold_due`): devices keep the published build of this
@@ -4223,6 +4234,8 @@ def start_ffseed_builder() -> bool:
     except Exception as e:  # noqa: BLE001
         log.warning("[ffseed] derive peer start failed: %s", e)
     threading.Thread(target=_loop, daemon=True, name="ffseed-builder").start()
+    from api.services import ffseed_served
+    ffseed_served.clock_start()        # (ONE SOURCE, dark) the confirmations of the night's packs begin at their own hour
     log.info("[ffseed] builder started (tfs=%s)", ",".join(publish_tfs()))
     return True
 
