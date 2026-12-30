@@ -5227,6 +5227,17 @@
       ]
     },
     {
+      "key": "uct.shortProof",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Until the server has answered, a kept chart's proof is read as short as it is, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
+      ]
+    },
+    {
       "key": "uct.signedIn.v1",
       "store": "localStorage",
       "scope": "device-local",

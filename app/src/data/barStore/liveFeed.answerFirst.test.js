@@ -37,7 +37,8 @@
 //   (B2), what does not waits on for the answer, LATER_FIRST_MS in all
 //   C1  (red first) never a hole, never a wrong closed candle before the answer; whole with it; C2 the same over random times
 //   C3  the switch `uct.wholeFirst` = 0: one second for both, as before; C4 a daily chart: one second, as before
-//   B27 (red first, 2026-12-30) the same for a name still being typed; the chart that takes it over has the candle with its first look
+//   B27 (red first, 2026-12-30) the same for a name still being typed; the chart that takes it over has the candle with its first look;
+//       B28 its off switch, `uct.shortProof` = 0: with the server's answer, as before; B29 a chart that changes its session goes on
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -49,7 +50,7 @@ import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
 import { ANSWER_FIRST_MS, LATER_FIRST_MS } from './liveFeed'
 import { ACTION } from './types'
-import { LIVE_SOON_KEY, WHOLE_FIRST_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
+import { LIVE_SOON_KEY, SHORT_PROOF_KEY, WHOLE_FIRST_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
 import * as pool from '../../lib/barsStreamManager'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
@@ -173,7 +174,7 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(() => cb(0), 16)); vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
   pool._resetForTests()
 })
-afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.removeItem('barspack.version'); localStorage.removeItem(LIVE_SOON_KEY); localStorage.removeItem(WHOLE_FIRST_KEY); __resetLiveSoonForTests() })
+afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.removeItem('barspack.version'); for (const k of [LIVE_SOON_KEY, SHORT_PROOF_KEY, WHOLE_FIRST_KEY]) localStorage.removeItem(k); __resetLiveSoonForTests() })
 
 /** `sym` was read at `visited`; at `now` a hidden chart takes it again on a busy pool (its last letter was typed), the answer
  *  takes `tail` ms. `look(ms)` is called every 10 ms until the answer, and `at(ms)` runs on. */
@@ -948,27 +949,53 @@ describe('B what waits, and until when', () => {
     w.store.dispose?.()
   })
 
+  // a name being typed: the stream's first frame, THEN the browser's copy, then the chart that takes it over. -> the candle it has at once
+  async function frameBeforeCopy(w, { to, proven, read = true }) {
+    const closed = [CUR - 240, CUR - 180, CUR - 120, CUR - 60].filter((t) => t <= to).map((t) => ({ t, ...CLOSED }))
+    const sym = name(), key = w.key(sym, '1')
+    w.store.watchEarly(key)
+    w.stream.emit(sym, '1', { sym, tf: '1', rev: Date.now(), final: false, t_s: CUR, bar: { t: CUR * 1000, ...forming(), c: 10.17 } })
+    expect(w.store.peek(key)?.developing ?? null, 'a candle alone is no chart').toBe(null)
+    if (read) w.store.registry.dispatch(key, { type: ACTION.IDB_HIT, payload: { bars: closed, saved_at: proven * 1000, verified_through: proven } })
+    w.store.subscribe(key, () => {}, { hidden: true })
+    const got = w.store.peek(key)?.developing ?? null
+    expect(w.store.peek(key).restSeen, 'NON-VACUITY: no answer').toBe(false)
+    await tick(10); await w.answer()
+    expect(w.store.peek(key).developing?.t, 'with the answer').toBe(CUR)
+    expect(faults(w, key, '1')).toMatchObject(WHOLE)
+    return got
+  }
+
   it('B27 (red first) the first frame of a name being typed came before the browser\'s copy was read: the chart has it at once, no answer needed', async () => {
     const w = await copy()
-    const closed = (to) => [CUR - 240, CUR - 180, CUR - 120, CUR - 60].filter((t) => t <= to).map((t) => ({ t, ...CLOSED }))
-    const typed = async ({ to, proven, read = true }) => {
-      const sym = name(), key = w.key(sym, '1')
-      w.store.watchEarly(key)
-      w.stream.emit(sym, '1', { sym, tf: '1', rev: Date.now(), final: false, t_s: CUR, bar: { t: CUR * 1000, ...forming(), c: 10.17 } })
-      expect(w.store.peek(key)?.developing ?? null, 'a candle alone is no chart').toBe(null)
-      if (read) w.store.registry.dispatch(key, { type: ACTION.IDB_HIT, payload: { bars: closed(to), saved_at: proven * 1000, verified_through: proven } })
-      w.store.subscribe(key, () => {}, { hidden: true })
-      const got = w.store.peek(key)?.developing ?? null
-      expect(w.store.peek(key).restSeen, 'NON-VACUITY: no answer').toBe(false)
-      await tick(10); await w.answer()
-      expect(w.store.peek(key).developing?.t, 'with the answer').toBe(CUR)
-      expect(faults(w, key, '1')).toMatchObject(WHOLE)
-      return got
-    }
-    expect(await typed({ to: CUR - 60, proven: CUR + 10 })).toMatchObject({ t: CUR, c: 10.17, src: 'push' })
-    expect(await typed({ to: CUR - 120, proven: CUR - 20 }), 'CONTROL: a minute is missing before it').toBe(null)
-    expect(await typed({ read: false }), 'CONTROL: no copy at all').toBe(null)
+    expect(await frameBeforeCopy(w, { to: CUR - 60, proven: CUR + 10 })).toMatchObject({ t: CUR, c: 10.17, src: 'push' })
+    expect(await frameBeforeCopy(w, { to: CUR - 120, proven: CUR - 20 }), 'CONTROL: a minute is missing before it').toBe(null)
+    expect(await frameBeforeCopy(w, { read: false }), 'CONTROL: no copy at all').toBe(null)
     w.store.dispose?.()
+  })
+
+  it('B28 `uct.shortProof` = 0: such a frame comes with the server\'s answer, as before', async () => {
+    localStorage.setItem(SHORT_PROOF_KEY, '0'); __resetLiveSoonForTests()
+    const w = await copy()
+    expect(await frameBeforeCopy(w, { to: CUR - 60, proven: CUR + 10 })).toBe(null)
+    w.store.dispose?.()
+  })
+
+  it('B29 a hidden chart, answered, changes its session while an early ask holds it too: it goes on, what waits lands, `uct.shortProof` or not', async () => {
+    for (const off of [false, true]) {
+      if (off) localStorage.setItem(SHORT_PROOF_KEY, '0')
+      __resetLiveSoonForTests()
+      const w = await copy()
+      const chart = w.store.subscribe(w.key, () => {}, { hidden: true })
+      w.store.watchEarly(w.key)
+      await tick(10); await w.answer()                         // whole, at 10:04
+      vi.setSystemTime(at(10, 5, 1)); await tick(0)
+      w.send(CUR + 60, { ...forming(), c: 10.31 })
+      expect(w.last().t, 'NON-VACUITY: it waits').toBe(CUR)
+      chart.retune({ session: 'eth' })
+      expect(w.last(), String(off)).toEqual({ t: CUR + 60, c: 10.31 })
+      w.store.dispose?.()
+    }
   })
 
   it('B24 a press on a name whose candle waits: LATER_FIRST_MS from the press, whatever the network does', async () => {

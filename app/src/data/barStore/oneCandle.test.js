@@ -9,7 +9,7 @@
 //   P5 (red first) the switch waits for the server on such a copy, and shows a whole one at once (CONTROL)
 //   P7 (red first, 2026-12-30) the bucket a saved copy's proof ends inside is not vouched for: P7b nor one that closed less than
 //      TAIL_LAG_WINDOW_MS before the proof's end, P7c in an extended view too; P7d what the proof does cover stays covered, and an
-//      answered copy is read as ever; P7e the switch; P7f the reading itself
+//      answered copy is read as ever; P7e the switch; P7f the reading itself; P7g its off switch, `uct.shortProof`
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -19,6 +19,7 @@ import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
 import { initialState, reduce, liveGapStart, provenTo } from './reducer'
 import { ACTION, STATUS, keyOf } from './types'
+import { LIVE_SOON_KEY, SHORT_PROOF_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
 import { memClear } from '../../utils/barsMemCache'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
@@ -299,6 +300,15 @@ describe('a copy saved in the middle of the bucket before the live candle (2026-
     expect([to(et(10, 3)), to(et(10, 5, 3)), to(et(10, 5, 10))]).toEqual([et(10, 0), et(10, 0), et(10, 5)])
     expect([to(et(10, 5, 10), 'unverified'), to(null)]).toEqual([null, null])
     expect(to(et(10, 5, 10), null), 'a saved copy hands over a proof only when its tail was verified (persist)').toBe(et(10, 5))
+  })
+
+  it('P7g `uct.shortProof` = 0, or the early joining off as a whole: every copy is read by its proof as it stands, as before', () => {
+    const P7 = () => both('5', held(rows(5, et(9, 55)), et(10, 3)), et(10, 5)).map((s) => [s.developing?.t, s.liveGapFrom, s.status])
+    for (const key of [SHORT_PROOF_KEY, LIVE_SOON_KEY]) {
+      localStorage.setItem(key, '0'); __resetLiveSoonForTests()
+      try { for (const got of P7()) expect(got, key).toEqual([et(10, 5), null, STATUS.CONTEXT]) } finally { localStorage.removeItem(key); __resetLiveSoonForTests() }
+    }
+    for (const got of P7()) expect(got, 'CONTROL: on').toEqual([et(10, 5), et(10, 0), STATUS.PROVISIONAL])
   })
 })
 

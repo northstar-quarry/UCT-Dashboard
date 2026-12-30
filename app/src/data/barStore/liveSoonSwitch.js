@@ -11,10 +11,16 @@
 // ⭐ (2026-12-30) AND A SECOND ONE, of one rule of it: a live candle that does not follow the chart's copy waits for the server's
 // answer for LATER_FIRST_MS after the press (liveFeed `_atMost`), not only ANSWER_FIRST_MS. ON by default; per browser:
 // localStorage 'uct.wholeFirst' = '0' goes back to ANSWER_FIRST_MS for every candle, from the next page load.
+//
+// ⭐ (2026-12-30) AND A THIRD, of what a copy this browser kept says of itself until the server has answered for it: its proof
+// reaches no further than `provenTo` (reducer `_gapsUnder`), and a live candle that came before the copy was read is looked at
+// again when its chart takes it over (liveFeed attach). ON by default; per browser: localStorage 'uct.shortProof' = '0'. Both ride
+// on the first: with that one off, or killed by the server, they are off.
 import { chartSpeedKilled, cookieKillsChartSpeed } from '../../lib/chartSpeed'
 
 export const LIVE_SOON_KEY = 'uct.liveSoon'
 export const WHOLE_FIRST_KEY = 'uct.wholeFirst'
+export const SHORT_PROOF_KEY = 'uct.shortProof'
 export const KILL_REREAD_MS = 60_000
 
 let _on = null       // this page's answer (null: not read yet)
@@ -41,5 +47,12 @@ export function wholeFirstOn() {
   return _whole
 }
 
+let _short = null    // and for the third
+/** Is the proof of a copy the server has not answered for read as short as it is? Never throws. */
+export function shortProofOn() {
+  if (_short === null) { try { _short = globalThis.localStorage?.getItem(SHORT_PROOF_KEY) !== '0' } catch { _short = true } }
+  return _short && liveSoonOn()
+}
+
 /** Tests: a new page load. */
-export function __resetLiveSoonForTests() { _on = null; _readAt = 0; _whole = null }
+export function __resetLiveSoonForTests() { _on = null; _readAt = 0; _whole = null; _short = null }

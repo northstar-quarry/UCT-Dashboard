@@ -36,7 +36,7 @@ import { realtimeBarsEnabled } from '../../lib/realtimeBarsGate'
 import { isRthBar, computeBarTime } from '../../components/chart/barTime'
 import { ACTION, parseKey, isDateTf, isIntradayTf, DEV_SRC, dateLabelToUnix } from './types'
 import { bucketOf, bucketEnd, liveGapStart, provenTo, tickAdmission } from './reducer'
-import { liveSoonOn, wholeFirstOn } from './liveSoonSwitch'
+import { liveSoonOn, shortProofOn, wholeFirstOn } from './liveSoonSwitch'
 
 /** Client↔exchange clock margin for the fold's volume anchor (one minute). */
 export const FOLD_SKEW_MARGIN_S = 60
@@ -317,7 +317,7 @@ export function createLiveFeed({
    * How long `a` waits from now, whatever the network does: ANSWER_FIRST_MS for a candle that follows its copy (and for a chart
    * with no copy at all), LATER_FIRST_MS for one that does not.
    * ⛔ (2026-12-30) THE SECOND IS LONGER BECAUSE A CHART MAY BE A MOMENT OLD, NOT WRONG. Landed after a second, such a candle was
-   * drawn right behind a copy that lacks the ones before it, or shut its half-formed one as it stood, until the answer came: 69 of
+   * drawn right behind a copy that lacks the ones before it, or shut its half-formed one as it stood, until the answer came: 68 of
    * 365 made-up presses whose answer took 1.1 to 2.6 s; waiting for it, none. (An answer over a second late: 1 to 4 in 100 presses
    * of 2026-12-30.) `uct.wholeFirst` = '0' (liveSoonSwitch): one second for both, as before; and so for a D / W / M bar, whose
    * minutes fold into the bar the copy has.
@@ -567,12 +567,12 @@ export function createLiveFeed({
           pushOnly.delete(key)
         }
       }
-      let a = attached.get(key)
+      let a = attached.get(key), goesOn = shortProofOn()
       if (!a) { a = _attach(key, session, answerDue, early); attached.set(key, a) } else if (!early && !a.charts) {
         // (an early ask alone held it. The chart's own answer is on its way now; and if its copy has left the store meanwhile
         // it starts as any other chart. No answer due: a chart that was here goes on in another session, as on screen: index
         // `_fitLive`)
-        if (!answerDue) a.free = true
+        if (!answerDue) goesOn = a.free = true
         else if (!a.free) { a.due = true; a.strict = !registry.peek(key)?.bars?.length }
         a.opened?.()
         // ⛔ EVERY CHART ASKS A SECOND TIME, ~1 s after the first, BECAUSE ITS STREAM OPENS (network.kick); this one's was asked for
@@ -584,8 +584,9 @@ export function createLiveFeed({
       a.refs++
       if (!early) a.charts++
       // ⛔ (2026-12-30, COIN on 4 of 6 boards) What waits is looked at again, by the rules that hold now: a first frame that came
-      // before the browser's copy was read followed nothing then, and stayed with those that wait until the server's answer
-      _release(a)
+      // before the browser's copy was read followed nothing then, and stayed with those that wait until the server's answer.
+      // (`uct.shortProof` = '0', liveSoonSwitch: only when no answer is due, as before)
+      if (goesOn) _release(a)
       let done = false
       return () => {
         if (done) return

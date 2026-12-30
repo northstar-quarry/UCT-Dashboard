@@ -62,6 +62,7 @@ import { serverPrice } from '../deviceStore/price'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { extBandEnd, sharedSessionKey } from './extBand'
 import { seriesStart, seriesStartWord, sameSeriesStart } from './seriesStart'
+import { shortProofOn } from './liveSoonSwitch'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -399,10 +400,10 @@ export const provenTo = (s) => (s.tailStatus !== TAIL_STATUS_UNPROVEN && finite(
  * forming one is not saved). Taken up again at 10:06, the stream's 10:05 candle landed on it once its answer was over a second late;
  * the 10:00 candle read as vouched for, so nothing was marked, and the chart was drawn without it until the answer came.
  * ⛔ An ANSWERED copy is read as ever (liveGapStart): the stream carries it on from there, and of a thin name every quiet bucket would
- * be a gap, and a request.
+ * be a gap, and a request. (`uct.shortProof` = '0', liveSoonSwitch: every copy is read so.)
  */
 const _gapsUnder = (state, bars, devT) => {
-  const s = state.restSeen ? state : { ...state, verifiedThrough: provenTo(state) }
+  const s = state.restSeen || !shortProofOn() ? state : { ...state, verifiedThrough: provenTo(state) }
   return { liveGapFrom: liveGapStart(s, bars[bars.length - 1].t, devT), extGapFrom: _extGapStart(s, bars, devT) }
 }
 const EXT_GAP_TFS = new Set(['1', '5', '15', '30'])
