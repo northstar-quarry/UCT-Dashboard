@@ -27,6 +27,11 @@ describe('deleting one closed trade', () => {
     h.accounts = []
     expect(from('cut')).toBe(false)
   })
+  it('is offered for an option the broker only listed as held: no record of it comes back', () => {
+    const can = (trade) => renderHook(() => useCanDelete({ id: 1, source: 'broker', accountId: 'live', ...trade })).result.current
+    expect([{ isOption: true, entryEstimated: true }, { isOption: true, entryEstimated: false }, { isOption: true }, { entryEstimated: true }].map(can))
+      .toEqual([true, false, false, false])
+  })
   it('says what stays: the shares still held, for a share trade', () => {
     show()
     expect(screen.getByRole('dialog')).toHaveTextContent('Any NVDA you still hold stays as it is.')

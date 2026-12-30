@@ -27,6 +27,7 @@ import { getTemplate } from './notebookTemplates'
 import { createNoteViaApi } from './noteCreation'
 import { openDailyNote } from './dailyNote'
 import { todayET } from './calendar'
+import { factorText } from '../components/analytics/partWords'
 import { buildAskInsertNode } from './askInsert'
 import { widgetSlotNode } from './widgetEmbedCore'
 import { settleNoteWrite } from './offline/settleNoteWrite'
@@ -153,7 +154,7 @@ function numbersSection(aggregates) {
       ['Win rate', a.win_rate != null ? fmtPct(a.win_rate) : '—'],
       ['Average R', a.avg_r != null ? fmtR(a.avg_r) : '—'],
       ['Net P&L', fmtDollar(a.net_pnl_dollar)],
-      ['Profit factor', a.profit_factor != null ? a.profit_factor.toFixed(2) : '—'],
+      ['Profit factor', factorText(a.profit_factor)],
     ]),
   ]
 }

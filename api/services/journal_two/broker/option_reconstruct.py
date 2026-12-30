@@ -22,11 +22,12 @@ Reuses the calc helpers in options.py so P&L matches the manual options path.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import sqlite3
 import uuid
 from collections import deque
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
@@ -535,6 +536,27 @@ _OPEN_BROKER_OPT_SQL = """
 """
 
 
+#: The broker's list of holdings goes on naming a contract for some days after it has ended here: over a weekend, or until the sale has settled.
+_LIST_LAGS_DAYS = 4
+
+
+def still_listed(conn, user_id: str, j2_account_id: str, held: dict) -> float:
+    """How many of a contract (`_holding_contract`) the broker's list may still name although they have ended here, by their record or by the
+    member ("Close as expired", "Close strategy"): when its last day has passed all of them, before that those that ended these last days.
+
+    Until 2026-12-30 they were added again as held. The member ended them a second time, and their result counted twice for good."""
+    today = timeutil.compute_trading_day_et(_now_iso()) or ""
+    over = str(held["expiration"])[:10] < today
+    since = "" if over else (date.fromisoformat(today) - timedelta(days=_LIST_LAGS_DAYS)).isoformat()
+    ended = [abs(float(r["qty"] or 0)) for r in conn.execute(
+        "SELECT l.qty FROM j2_option_strategies s JOIN j2_option_legs l ON l.strategy_id = s.id WHERE s.user_id = ? AND s.account_id = ? "
+        "AND s.source = 'broker' AND s.status != 'open' AND s.underlying = ? AND l.strike = ? AND l.expiration = ? AND l.contract_type = ? "
+        "AND l.side = ? AND MAX(COALESCE(substr(s.closed_at, 1, 10), ''), COALESCE(substr(s.updated_at, 1, 10), '')) >= ?",
+        (user_id, j2_account_id, held["underlying"], held["strike"], held["expiration"], held["contractType"],
+         "buy" if held["units"] > 0 else "sell", since))]
+    return math.inf if over and ended else sum(ended)
+
+
 def _roll_option_marks(conn, j2_account_id: str, session: str) -> None:
     """Carry each broker strategy's mark into `broker_current_value_prev` when
     the SESSION turns over — run before this sync overwrites the marks.
@@ -644,14 +666,6 @@ def reconcile_option_holdings(
 
         def _delete(row) -> None:
             hand_over.let_go(conn, user_id, row["id"])      # what the member gave it waits for the closed trade
-
-        def _is_over(c) -> bool:
-            """Its last day has passed and it has been ended here, by its record or by the member ("Close as expired"): the broker's
-            list may name it over the weekend, and adding it again asked the member to end it, and count its loss, a second time."""
-            return str(c["expiration"])[:10] < (timeutil.compute_trading_day_et(now) or "") and conn.execute(
-                "SELECT 1 FROM j2_option_strategies s JOIN j2_option_legs l ON l.strategy_id = s.id WHERE s.user_id = ? AND s.account_id = ? "
-                "AND s.source = 'broker' AND s.status != 'open' AND s.underlying = ? AND l.strike = ? AND l.expiration = ? AND l.contract_type = ? "
-                "LIMIT 1", (user_id, j2_account_id, c["underlying"], c["strike"], c["expiration"], c["contractType"])).fetchone() is not None
 
         def _stamp(row, cv) -> None:
             conn.execute(
@@ -824,14 +838,15 @@ def reconcile_option_holdings(
             for r in excess:
                 _delete(r)
                 removed += 1
-            if remaining > 1e-9:
+            # As many as have ended here and may still be on its list: nothing is added. More than those, and the list knows of a purchase.
+            if remaining > 1e-9 and remaining - still_listed(conn, user_id, j2_account_id, c) > 1e-9:
                 # Broker holds MORE than the ledger explains. Top up with a
                 # carried-in lot for the remainder only.
                 if kept_carried is not None:
                     r, kept_qty = kept_carried
                     entry = r["leg_entry"] or c["entry_price"] or 0.0
                     _reseed(r, held_side, kept_qty + remaining, entry, mult, mark, sign)
-                elif not _is_over(c):
+                else:
                     stype = _strategy_type(held_side, c["contractType"])
                     s = {
                         "underlying": c["underlying"], "strike": c["strike"],
@@ -843,8 +858,12 @@ def reconcile_option_holdings(
                         "entry_fee": 0.0, "exit_price": None, "closed_at": None,
                         "status": "open",
                     }
-                    ext = (f"bkoptpos:{broker_account_id}:{c['underlying']}:{c['strike']}:"
-                           f"{c['expiration']}:{c['contractType']}:{held_side}")
+                    base = (f"bkoptpos:{broker_account_id}:{c['underlying']}:{c['strike']}:"
+                            f"{c['expiration']}:{c['contractType']}:{held_side}")
+                    # One that the member closed too early keeps its name, and the broker still holds the contract: this is another row. Under
+                    # the same name it was refused, and with it everything this sync had to say about the account's other options (2026-12-30).
+                    ext = next(e for e in (base, *(f"{base}:{n}" for n in range(2, 100))) if conn.execute(
+                        "SELECT 1 FROM j2_option_strategies WHERE user_id = ? AND external_id = ?", (user_id, e)).fetchone() is None)
                     _insert_strategy(conn, user_id, j2_account_id, s, ext,
                                      multiplier=mult)
                     conn.execute(

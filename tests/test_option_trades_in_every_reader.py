@@ -498,6 +498,7 @@ def test_legs_closed_together_are_graded_as_one_trade_is(conn):  # noqa: F811
     fifty, tenth = {"unit": "$", "value": 50}, {"unit": "%", "value": 10}
     assert in_a_row((40.0, -35.0)) == (1, 0) and in_a_row((-40.0, 35.0)) == (0, 1)
     assert in_a_row((0.1, 0.2, -0.3)) == (0, 0)                                     # 5.5e-17, by the computer
+    assert in_a_row((0.1, 0.2, -0.3), {"unit": "$", "value": 0}) == (0, 0)          # and with a range that says nothing about it
     assert in_a_row((40.0, -35.0), fifty) == (0, 0) and in_a_row((30.0, 30.0), fifty) == (1, 0)
     assert in_a_row((40.0, -25.0), tenth) == (0, 0) and in_a_row((40.0, -15.0), tenth) == (1, 0)      # 10% of $200
 
@@ -550,6 +551,33 @@ def test_the_newest_loss_of_two_option_trades_is_the_newest_moment(conn):  # noq
     for at in ("2026-10-20T15:30:00-04:00", "2026-10-20T18:00:00Z"):              # 3:30 PM and 2 PM in New York
         add_opt(conn, UID, closed_at=at, pnl=-50.0, source="broker", account=aid)
     assert account_results.newest_loss_at(conn, UID, aid) == "2026-10-20T15:30:00-04:00"
+
+
+def test_an_iron_condor_closed_at_a_profit_starts_no_pause(conn):  # noqa: F811
+    """A broker sends it as four trades, and two of them lost: "you took a loss in the last 30 minutes", after a win."""
+    aid = add_account(conn, UID)
+    conn.execute("UPDATE j2_accounts SET cooling_off_minutes_after_loss = 60 WHERE id = ?", (aid,))
+    first = _now(60 * 24 * 3)
+    add_opt(conn, UID, closed_at=first, pnl=-10.0, source="broker", underlying="QQQ", account=aid)
+    today = _now(20)
+    for pnl in (80.0, -30.0, 70.0, -40.0):
+        add_opt(conn, UID, closed_at=today, pnl=pnl, source="broker", account=aid)
+    asked = {"user_id": UID, "account_id": aid}
+    assert account_results.newest_loss_at(conn, UID, aid) == first
+    assert interventions._check_cooling_off_active(conn, **asked) is None
+    week = cda._et_bounds((date.today() - timedelta(days=5)).isoformat(), 8)
+    assert cda._discipline_events(conn, UID, aid, *week)["cooling_off_fires"] == 1
+    # closed at a loss of all four, it does; and so does a share trade that lost, whatever came of the options beside it
+    add_opt(conn, UID, closed_at=today, pnl=-500.0, source="broker", account=aid)
+    assert account_results.newest_loss_at(conn, UID, aid) == today
+    assert "you took a loss" in interventions._check_cooling_off_active(conn, **asked)["message"]
+    assert cda._discipline_events(conn, UID, aid, *week)["cooling_off_fires"] == 2
+    second, latest = add_account(conn, UID, name="Second"), _now(5)
+    add_opt(conn, UID, closed_at=today, pnl=80.0, source="broker", account=second)
+    add_opt(conn, UID, closed_at=today, pnl=-30.0, source="broker", account=second)
+    assert account_results.newest_loss_at(conn, UID, second) is None
+    add_trade(conn, UID, day=latest[:10], exit_iso=latest, pnl=-5.0, account=second)
+    assert account_results.newest_loss_at(conn, UID, second) == latest
 
 
 def test_today_in_the_chat_holds_no_trade_of_yesterday(conn, monkeypatch):  # noqa: F811
@@ -649,6 +677,9 @@ def test_an_option_past_its_last_day_is_held_no_more(conn):  # noqa: F811
     assert voice_briefings_proactive._format_positions(held) == "You're holding: NVDA long put options, SPY calendar options."
     assert voice_briefings_proactive._format_positions([p for p in held if p.get("expired")]) == "You have no open positions."
     assert coach_chat_tools._exec_analyze_correlation(user_id=UID, account_id=aid, args={}, conn=conn)["open_count"] == 2
+    asked = coach_chat_tools._exec_get_open_positions(user_id=UID, account_id=aid, args={}, conn=conn)
+    assert asked["count"] == 2 and {p["symbol"] for p in asked["positions"]} == {"NVDA", "SPY"}
+    assert [p["symbol"] for p in asked["past_their_last_day_and_not_closed_yet"]] == ["TSLA"]
 
 
 @pytest.mark.parametrize("now, over", [("2026-12-18T16:14", False), ("2026-12-18T16:15", True), ("2026-12-19T09:00", True), ("2026-12-17T20:00", False)])
@@ -738,6 +769,28 @@ def test_what_compass_wrote_before_says_that_it_counted_share_trades_alone(conn)
     add_opt(conn, UID, closed_at="2026-12-29T18:00:00Z", account=aid)
     assert told() == ([False, True], True, [None, "share trades only", "share trades only"])
     assert "figures leave out the option trades" in coach_prompts._shares_only({"shares_only": True}) and coach_prompts._shares_only({}) == ""
+    # of all accounts together it left out what was closed in the ones it coaches, and in no other
+    about_all, week = cda.counted_shares_only(conn, UID), {"week_start": "2026-12-14"}
+    assert about_all({"account_id": ALL}, week) is True and cda.counted_shares_only(conn, "u-other")({"account_id": ALL}, week) is False
+    conn.execute("UPDATE j2_accounts SET compass_enabled = 0")
+    conn.commit()
+    assert cda.counted_shares_only(conn, UID)({"account_id": ALL}, week) is False
+
+
+def test_a_review_that_was_forgotten_has_no_focus_and_takes_none(conn):  # noqa: F811
+    from api.services import voice_session_context
+    aid = add_account(conn, UID)
+    conn.execute("INSERT INTO j2_coach_outputs (id, user_id, account_id, output_type, body, summary, metadata, forgotten, created_at) VALUES"
+                 " ('old', ?, ?, 'weekly_review', 'b', 's', ?, 1, ?)", (UID, aid, json.dumps({"week_start": "2026-10-12", "this_weeks_focus": "Trade less"}), _now()))
+    conn.commit()
+    assert voice_session_context._load_weekly_focus(conn, UID, aid) == ""
+    assert coach_chat_tools._set_weekly_focus_execute(user_id=UID, account_id=aid, args={"text": "Wait for the close"}, conn=conn)["ok"]
+    assert voice_session_context._load_weekly_focus(conn, UID, aid) == "Wait for the close"
+    assert "Trade less" in conn.execute("SELECT metadata FROM j2_coach_outputs WHERE id = 'old'").fetchone()[0]
+    # what the focus was written into holds no figures, so nothing is said to be missing from them
+    add_opt(conn, UID, closed_at=_now(), account=aid)
+    [recap] = coach_chat_tools._exec_get_recent_recaps(user_id=UID, account_id=aid, args={}, conn=conn)["recaps"]
+    assert "counted" not in recap
 
 
 def test_a_review_of_before_is_not_quoted_beside_figures_it_did_not_have(conn, monkeypatch):  # noqa: F811
@@ -797,6 +850,12 @@ def test_the_order_of_a_day_is_the_order_of_its_moments(conn):  # noqa: F811
     trades = review_drafts._enrich_trades(conn, UID, review_drafts._fetch_days_trades(conn, UID, aid, "2026-12-14", "2026-12-14"))
     found = leak_finder.find_leaks(trades, baseline=leak_finder.baseline_stats(trades))
     assert [t["result"] for t in trades] == ["Win", "Loss"] and "size_up_after_loss" not in [f["kind"] for f in found]
+    # and the other way round: the loss at 2 PM, the bigger trade at 3:30
+    second = add_account(conn, UID, name="Second")
+    add_trade(conn, UID, day="2026-12-14", exit_iso=LOSS_AT_HALF_PAST_THREE, pnl=500.0, shares=100, r=1.0, symbol="AMD", account=second)
+    add_trade(conn, UID, day="2026-12-14", exit_iso=WIN_AT_TWO, pnl=-100.0, shares=10, r=-1.0, symbol="AMD", account=second)
+    trades = review_drafts._enrich_trades(conn, UID, review_drafts._fetch_days_trades(conn, UID, second, "2026-12-14", "2026-12-14"))
+    assert "size_up_after_loss" in [f["kind"] for f in leak_finder.find_leaks(trades, baseline=leak_finder.baseline_stats(trades))]
 
     def after(outcome):
         return coach_chat_tools._exec_analyze_sequence(user_id=UID, account_id=aid, args={"prior_outcome": outcome, "days": 3650}, conn=conn)["trade_count"]

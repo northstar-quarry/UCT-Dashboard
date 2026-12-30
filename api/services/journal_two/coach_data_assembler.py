@@ -38,6 +38,7 @@ from typing import Any, Callable
 from api.services.auth_db import get_connection
 from api.services.placeholder_stop import is_placeholder_stop
 from api.services.journal_two import accounts as accounts_service, coach_words, option_trades
+from api.services.journal_two.account_results import closed_results, closings
 from api.services.journal_two.coach_scope import is_unified, resolve_account_scope
 from api.services.journal_two.filters import OPTION_SIDE_SQL, close_order
 from api.services.journal_two.timeutil import ET, compute_hour_et, compute_trading_day_et, instant
@@ -178,8 +179,8 @@ def counted_shares_only(conn, user_id: str) -> Callable[[Any, dict], bool]:
             last = first if meta.get("day") else (date.fromisoformat(first) + timedelta(days=6)).isoformat()
         except ValueError:
             return False
-        closed = set().union(*days.values()) if is_unified(row["account_id"]) else days.get(row["account_id"], ())
-        return any(first <= d <= last for d in closed)
+        # of all accounts together: the ones Compass counts, as in its figures
+        return any(first <= d <= last for a in resolve_account_scope(conn, user_id, row["account_id"]) for d in days.get(a, ()))
 
     return left_some_out
 
@@ -452,7 +453,7 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
     - a_plus_taken: trades whose setup is in the user's aPlusSetups list.
     - daily_loss_lockouts: # days where realized P&L within the week
       breached the user's dailyLossLimitPct.
-    - cooling_off_fires: # losing trades in the week (proxy: each loss
+    - cooling_off_fires: # losing closings in the week (proxy: each loss
       is a candidate to trigger cooling-off when the setting is enabled).
     - no_trade_window_blocks: not directly observable from trade data;
       reported as 0 until a future polish introduces a discipline-events
@@ -497,6 +498,12 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
     a_plus_taken = 0
     risk_cap_breaches = 0
     cooling_off_fires = 0
+    if cooling_off_min is not None:
+        # As the pause itself starts (account_results.newest_loss_at): an option trade closed by its date alone names no moment and starts
+        # none, and legs closed with one order took one loss together, or none.
+        first, last = (d.astimezone(ET).date().isoformat() for d in (start, end - timedelta(microseconds=1)))
+        cooling_off_fires = sum(t["result"] == "Loss" and (t["timed"] or not t["option"]) for t in closings(
+            [t for t in closed_results(conn, user_id, account_id, since=first) if t["day"] <= last]))
     # Day → cumulative pnl
     daily_pnl: dict[str, float] = {}
 
@@ -518,9 +525,6 @@ def _discipline_events(conn, user_id, account_id, start, end) -> dict:
                     effective_cap = float(cap_pct) * (a_plus_mult if setup in a_plus_setups else 1.0)
                     if risk_pct > effective_cap:
                         risk_cap_breaches += 1
-        # Cooling-off candidate. An option trade closed by its date alone names no moment, so it starts no pause (newest_loss_at).
-        if cooling_off_min is not None and (r["result"] or "") == "Loss" and ("timed" not in r.keys() or r["timed"]):
-            cooling_off_fires += 1
         # Day P&L bucket
         # The ET trading day (the stamped day, else the exit date's) and the NET result,
         # so a day here is the day the calendar shows.

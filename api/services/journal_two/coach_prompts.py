@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from api.services.journal_two import coach_words
+
 
 # ── SYSTEM PROMPT ─────────────────────────────────────────────────────────────
 #
@@ -562,7 +564,7 @@ def _format_aggregates(agg: dict[str, Any]) -> str:
         f"(net {agg.get('trade_count', 0)} trades)\n"
         f"- Win rate: {_pct(agg.get('win_rate'))}\n"
         f"- Avg R: {average_r(agg)}\n"
-        f"- Profit factor: {agg.get('profit_factor') if agg.get('profit_factor') is not None else '—'}\n"
+        f"- Profit factor: {coach_words.profit_factor(agg.get('profit_factor'))}\n"
         f"- Net P&L: {_signed_money(agg.get('net_pnl_dollar'))}\n"
         f"- Process score avg: {agg.get('process_score_avg') if agg.get('process_score_avg') is not None else '—'}"
     )

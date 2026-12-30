@@ -15,6 +15,7 @@ and corrections heal (Phase 5) build on this.
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 import sqlite3
 import uuid
@@ -662,8 +663,8 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
             try:
                 from api.services.journal_two.broker import option_reconstruct as _optr
                 _optr.reconcile_option_holdings(user_id, ba, raw_option_holdings)
-            except Exception:
-                pass  # best-effort; never break the core sync
+            except Exception:  # best-effort; never break the core sync. Said, because the account's open options stand still until it is cured
+                logging.getLogger("broker_sync").exception("the open options of %s were not brought up to date", broker_account_id)
             # Mirror-drift sentinel: prove the journal now equals the broker
             # payload THIS sync used (position/option/equity parity). The
             # verdict persists for the Sync Trust panel and pages the owner on

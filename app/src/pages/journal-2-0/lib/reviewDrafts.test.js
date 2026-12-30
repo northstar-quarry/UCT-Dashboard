@@ -115,6 +115,10 @@ describe('buildDraftBlocks — structure', () => {
     expect(text).toContain('+0.63R')             // avg_r 0.625
     expect(text).toContain('1.14')               // profit_factor 1.1428...
     expect(text).toContain('2 / 2 / 0')          // wins / losses / breakeven
+    // it is counted up to 5: without a loss it said "5.00", as if it had been measured
+    const without = (profit_factor) => allText(buildDraftBlocks(fixturePayload({ aggregates: { ...fixturePayload().aggregates, profit_factor } })))
+    expect(without(5)).toContain('5.0+')
+    expect(without(null)).not.toContain('5.0+')
     // a losing month keeps its sign
     expect(allText(buildDraftBlocks(MONTHLY()))).toContain('-$617.00')
   })

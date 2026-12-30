@@ -166,6 +166,8 @@ describe('MYH: the record on one stock', () => {
 
     expect(report).toMatchObject({ source: 'Your journal' })
     expect(screen.getByTestId('terminal-myh-method').textContent).toContain('These are your own records, read from your Journal (Default).')
+    // it reads all of them, and the log does not: an account set to "Shares only" has its option trades counted here too
+    expect(screen.getByTestId('terminal-myh-method').textContent).toContain('Closed trades are all of yours in NVDA, stock trades and option trades (the Journal\'s trade log hides')
   })
 
   it('⭐ every number on screen is the Journal\'s own: summaryStats over the Trade Journal tab\'s union, printed its way', async () => {

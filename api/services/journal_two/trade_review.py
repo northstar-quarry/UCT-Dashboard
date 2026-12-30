@@ -15,7 +15,7 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import accounts as accounts_service
-from api.services.journal_two import coach_data_assembler
+from api.services.journal_two import coach_data_assembler, coach_words
 from api.services.journal_two import options as options_service
 from api.services.journal_two import regime as regime_service
 from api.services.journal_two.trade_refs import REVIEWED_TRADE_IS_THERE
@@ -198,7 +198,7 @@ def generate_review(
             f"- Wins/Losses: {setup_agg.get('wins', 0)}/{setup_agg.get('losses', 0)}",
             f"- Avg R: {coach_prompts.average_r(setup_agg)}",
             f"- Net P&L: {coach_prompts._signed_money(setup_agg.get('net_pnl_dollar'))}",
-            f"- Profit factor: {setup_agg.get('profit_factor')}",
+            f"- Profit factor: {coach_words.profit_factor(setup_agg.get('profit_factor'))}",
             "",
         ]
         if profile:

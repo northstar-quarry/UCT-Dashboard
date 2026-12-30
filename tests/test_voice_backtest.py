@@ -70,6 +70,15 @@ def test_no_matching_setup_returns_zero():
     assert out["trade_count"] == 0
 
 
+def test_the_last_day_is_the_day_it_is_in_new_york():
+    """On the evening of May 14 the date in UTC is May 15: "up to today" named tomorrow, and the days before it began a day late."""
+    uid = _user()
+    _ask(uid, [_trade(exit_date="2026-05-13")], days=1)
+    evening = datetime(2026, 5, 15, 1, 30, tzinfo=timezone.utc)
+    out = analyze_setup_in_period(uid, now=evening, days=1)
+    assert (out["trade_count"], out["end_date"]) == (1, "2026-05-14")
+
+
 # ── Stats math ────────────────────────────────────────────────────────────
 
 def test_win_rate_and_avg_r():

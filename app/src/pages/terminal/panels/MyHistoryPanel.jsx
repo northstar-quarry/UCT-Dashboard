@@ -436,8 +436,8 @@ function HistoryBody({ sym: s, code, pick, rawAccount, several, accountNames }) 
 
       <p className={styles.muted} data-testid="terminal-myh-method">
         These are your own records, read from your Journal ({pick.mode === 'one' ? where : 'all your accounts together'}). Closed
-        trades are the ones the Journal&apos;s trade log lists for {s}, stock trades and option trades, and each result is after
-        fees, as it is there. Win rate is wins divided by wins and losses, so breakeven trades are left out. R is a trade&apos;s
+        trades are all of yours in {s}, stock trades and option trades (the Journal&apos;s trade log hides the option trades of an
+        account that is set to &ldquo;Shares only&rdquo;; they count here), and each result is after fees, as it is there. Win rate is wins divided by wins and losses, so breakeven trades are left out. R is a trade&apos;s
         result against the stop you logged, so a stock trade with no stop logged has no R; an option trade has one when you closed
         it in the Journal and its loss was limited. A number from fewer than {count(CONFIDENCE_MIN)} trades is marked a small sample. A sign (+/-) marks every gain and loss, so
         color is never the only signal. Notes are your Notebook notes that carry {s} (as the note&apos;s ticker, in a chart, or

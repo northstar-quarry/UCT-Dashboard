@@ -190,7 +190,9 @@ def _bucket_key(t: dict, dimension: str) -> str | None:
 
 def _exec_get_open_positions(*, user_id, account_id, args, conn=None) -> dict:
     rows = coach_data_assembler._open_positions(conn or get_connection(), user_id, account_id)
-    return {"count": len(rows), "positions": rows}
+    over = [r for r in rows if r.get("expired")]      # held no more: their last day is over, and the member has not ended them yet
+    held = [r for r in rows if not r.get("expired")]
+    return {"count": len(held), "positions": held, **({"past_their_last_day_and_not_closed_yet": over} if over else {})}
 
 
 def _exec_get_trader_profile(*, user_id, account_id, args, conn=None) -> dict:
@@ -595,7 +597,7 @@ def _set_weekly_focus_execute(*, user_id, account_id, args, conn=None) -> dict:
     c = conn or get_connection()
     row = c.execute(
         """SELECT id, metadata FROM j2_coach_outputs
-           WHERE user_id = ? AND account_id = ? AND output_type = 'weekly_review'
+           WHERE user_id = ? AND account_id = ? AND output_type = 'weekly_review' AND forgotten = 0
            ORDER BY created_at DESC LIMIT 1""",
         (user_id, account_id),
     ).fetchone()

@@ -313,7 +313,7 @@ _TRADES_STAMP = (
 _EXCURSIONS_STAMP = "SELECT MAX(computed_at) FROM j2_trade_excursions WHERE user_id = ?"
 _ADHERENCE_STAMP = "SELECT MAX(updated_at) FROM j2_trade_adherence WHERE user_id = ?"
 # 2026-12-30: which trades are linked to a plan. A trade just linked stood as not linked on the cards for up to five minutes.
-_PLAN_LINKS_STAMP = "SELECT trade_ref FROM j2_trade_plan_links WHERE user_id = ? ORDER BY trade_ref"
+_PLAN_LINKS_STAMP = "SELECT trade_ref FROM j2_trade_plan_links WHERE user_id = ? AND source_kind != 'none' ORDER BY trade_ref"
 _ACCOUNTS_STAMP = "SELECT COUNT(*), MAX(updated_at) FROM j2_accounts WHERE user_id = ?"
 _POSITIONS_STAMP = (
     "SELECT COUNT(*), MAX(updated_at), COUNT(closed_at), TOTAL(COALESCE(broker_price, 0)), "

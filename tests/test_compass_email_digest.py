@@ -148,6 +148,15 @@ def test_the_strip_counts_the_trades_of_the_week(db_conn):
                         (f"r-{trade}", acct["id"], trade))
     db_conn.commit()
     assert ed._fetch_week_stats(db_conn, user_id="u_dig", account_id=acct["id"], week_start="2026-05-04")["post_mortems"] == 2
+    # the warnings raised from Monday to Sunday in New York; read from a column that is not there, the e-mail always said 0
+    said = [("2026-05-04T03:59:59.5+00:00", acct["id"]), ("2026-05-04T04:00:00.5+00:00", acct["id"]), ("2026-05-11T03:59:59+00:00", acct["id"]),
+            ("2026-05-11T04:00:00+00:00", acct["id"]), ("2026-05-06T15:00:00+00:00", "_all_"), ("2026-05-06T15:00:00+00:00", "another")]
+    for i, (at, where) in enumerate(said):
+        db_conn.execute("INSERT INTO j2_interventions (id, user_id, account_id, rule, severity, message, fired_at, cooldown_until)"
+                        " VALUES (?, 'u_dig', ?, 'rapid_fire_trading', 'info', 'x', ?, ?)", (f"i{i}", where, at, at))
+    db_conn.commit()
+    week = {where: ed._fetch_week_stats(db_conn, user_id="u_dig", account_id=where, week_start="2026-05-04") for where in (acct["id"], "_all_")}
+    assert [(week[w]["post_mortems"], week[w]["interventions"]) for w in (acct["id"], "_all_")] == [(2, 2), (2, 3)]
     assert ">Average R<" in ed._stat_strip_html(stats)
     assert ">Average R (1 of 4 trades)<" in ed._stat_strip_html({"trade_count": 4, "win_rate": 25.0, "avg_r": 2.0, "r_count": 1})
     assert ">Average R<" in ed._stat_strip_html({"trade_count": 4, "win_rate": 25.0, "avg_r": None, "r_count": 0})

@@ -19,7 +19,7 @@ from api.services import auth_db
 from api.services.journal_two import note_trade_links, trade_attachments, trade_refs, trader_blocks
 from api.services.journal_two import options as options_service
 from api.services.journal_two import trades as trades_service
-from api.services.journal_two.broker import activities_store, connections, option_reconstruct, recent_orders, service, sync
+from api.services.journal_two.broker import activities_store, connections, mirror_check, option_reconstruct, recent_orders, service, sync
 from api.services.journal_two.broker import snaptrade_client as snap
 from api.services.journal_two.db import ensure_schema
 
@@ -146,6 +146,7 @@ def broker(tmp_path, monkeypatch, empty_file):
     monkeypatch.setenv("SNAPTRADE_CLIENT_ID", "cid")
     monkeypatch.setenv("SNAPTRADE_CONSUMER_KEY", "ck")
     monkeypatch.setattr(recent_orders, "_reference_mark", lambda *a: None)       # no question to the market's provider
+    monkeypatch.setattr(mirror_check, "_spawn_alert", lambda *a: None)           # and no word to the owner
     snap.set_limiter(_NoThrottle())
     yield Broker()
     snap.reset()
@@ -451,6 +452,103 @@ def test_closed_as_expired_it_is_not_added_once_more_while_the_broker_still_list
     # another one of that day, which the member has not ended, is still theirs to end
     option_reconstruct.reconcile_option_holdings("u1", broker.ba, [_holding(LAST_DAY), _holding({**LAST_DAY, "strike_price": 210.0})])
     assert sorted((r["strike"], r["status"]) for r in broker.options()) == [(200, "expired"), (210, "open")]
+
+
+# ── ended here, and still in the broker's list ────────────────────────────────
+
+def _lists(broker, *holdings):
+    """What the sync does with the broker's list of holdings: the open options follow it. Returns what the check after it finds wrong."""
+    option_reconstruct.reconcile_option_holdings("u1", broker.ba, list(holdings))
+    return (mirror_check.run_mirror_check("u1", broker.ba, [], list(holdings), None)["detail"] or {}).get("options", [])
+
+
+def _by_hand(trade, days_ago=1, price=5.0):
+    options_service.close_strategy("u1", trade["id"], {"exitPrices": {"0": price}, "exitDate": on(days_ago), "status": "closed"})
+
+
+def _seen(broker):
+    return [(r["status"], r["qty"], r["external_id"].split(":")[0]) for r in broker.options()]
+
+
+@pytest.mark.parametrize("ended", ("by the member", "by its record"))
+def test_ended_while_the_broker_still_lists_it_it_is_not_added_once_more(broker, ended):
+    """The list goes on naming it for some days. Added again as held, it was ended a second time, and its result counted twice for good."""
+    o = _held(broker, CALL)
+    _by_hand(o) if ended == "by the member" else broker.syncs(record("sold", "CLOSE", 2, 5.0, at(1)))
+    for _ in range(2):
+        assert _lists(broker, _holding(CALL)) == [] and _seen(broker) == [("closed", 2, "bkopt")]
+        broker.syncs()
+    # five days later it is still there: the broker holds it, whatever was written here
+    write_on(broker.options()[0], closed_at=at(5), updated_at=at(5))
+    assert _lists(broker, _holding(CALL)) == [] and _seen(broker) == [("closed", 2, "bkopt"), ("open", 2, "bkoptpos")]
+
+
+def test_a_part_sold_adds_nothing_while_the_list_has_the_old_number(broker):
+    broker.syncs(record("open", "OPEN", 5, 3.0, at(9)), record("part", "CLOSE", 2, 5.0, at(1)))
+    assert _lists(broker, _holding(CALL, 5)) == [] and _seen(broker) == [("closed", 2, "bkopt"), ("open", 3, "bkopt")]
+    # one more than that explains: the broker knows of a purchase whose record has not come, and is taken at its word
+    assert _lists(broker, _holding(CALL, 6)) == []
+    assert _seen(broker) == [("closed", 2, "bkopt"), ("open", 3, "bkopt"), ("open", 3, "bkoptpos")]
+    assert _lists(broker, _holding(CALL, 3)) == [] and _seen(broker) == [("closed", 2, "bkopt"), ("open", 3, "bkopt")]
+
+
+def test_what_ended_was_the_other_side_or_another_contract(broker):
+    """Two calls sold these days say nothing about two that are written, about another strike or about another day."""
+    broker.syncs(record("open", "OPEN", 2, 3.0, at(9)), record("sold", "CLOSE", 2, 5.0, at(1)))
+    others = _holding(CALL, -2), _holding({**CALL, "strike_price": 210.0}), _holding({**CALL, "expiration_date": on(-70)}), _holding({**CALL, "option_type": "PUT"})
+    assert _lists(broker, *others) == [] and _seen(broker).count(("open", 2, "bkoptpos")) == 4
+
+
+def test_one_that_was_ended_too_early_does_not_stop_the_others(broker):
+    """The broker holds it after all, and its name was taken: every sync gave up on all open options of the account, and said nothing."""
+    other = _holding({**CALL, "strike_price": 210.0})
+    _lists(broker, _holding(CALL), other)
+    for again in (1, 2):
+        o = next(r for r in broker.options() if r["strike"] == 200 and r["status"] == "open")
+        _by_hand(o, days_ago=0)
+        assert _lists(broker, _holding(CALL), {**other, "price": 6.0}) == []
+        assert [r["status"] for r in broker.options() if r["strike"] == 200] == ["closed"] * again
+        write_on(o, closed_at=at(6), updated_at=at(6))
+        assert _lists(broker, _holding(CALL), {**other, "price": 6.0 + again}) == []
+        now = broker.options()
+        assert sorted(r["status"] for r in now if r["strike"] == 200) == ["closed"] * again + ["open"]
+        assert [r["broker_current_value"] for r in now if r["strike"] == 210] == [1200.0 + 200 * again]
+    assert len({r["external_id"] for r in broker.options()}) == 4
+
+
+@pytest.mark.parametrize("booked", (1, 4))
+def test_first_seen_in_the_list_and_ended_by_hand_it_becomes_the_one_its_records_tell(broker, booked):
+    """Nobody knew when it was bought. Its records came later, and it stood there twice."""
+    _lists(broker, _holding(CALL))
+    o, = broker.options()
+    write_on(o, setup="Flag", notes="the plan", entry_date=at(5))                 # first seen five days ago
+    _by_hand(o, days_ago=1)
+    review(o)
+    broker.syncs(*_trip("other", 2, what=record, contract={**CALL, "strike_price": 210.0}))
+    assert o["id"] in {r["id"] for r in broker.options()}                          # records of something else do not take it away
+    broker.syncs(record("open", "OPEN", 2, 3.0, at(30)), record("sold", "CLOSE", 2, 5.1, at(booked)))
+    now, = [r for r in broker.options() if r["strike"] == 200]
+    assert (now["id"], now["status"], now["setup"], now["notes"]) == (o["id"], "closed", "Flag", "the plan") and now["external_id"].startswith("bkopt:")
+    assert reviews() == {(o["id"], "held too long")}
+
+
+def test_one_bought_after_it_was_first_seen_is_another_trade(broker):
+    _lists(broker, _holding(CALL))
+    o, = broker.options()
+    write_on(o, entry_date=at(5))
+    _by_hand(o, days_ago=3)
+    broker.syncs(*_trip("next", 2, what=record))
+    assert _seen(broker) == [("closed", 2, "bkoptpos"), ("closed", 2, "bkopt")]
+
+
+def test_one_the_list_brought_can_be_deleted_once_it_has_ended(broker):
+    """No record of it comes back with the next sync, so nothing is in the way; the broker still holding it, it is open again."""
+    _lists(broker, _holding(CALL))
+    o, = broker.options()
+    _by_hand(o, days_ago=0)
+    assert options_service.delete_strategy("u1", o["id"]) is True and broker.options() == []
+    _lists(broker, _holding(CALL))
+    assert _seen(broker) == [("open", 2, "bkoptpos")]
 
 
 def test_a_fill_the_broker_never_booked_goes_and_what_was_written_waits_a_while(broker):

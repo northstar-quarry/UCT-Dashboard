@@ -16,7 +16,7 @@ import pytest
 from api.services.journal_two import account_results, accounts, analytics, metrics_registry, option_trades, playbook_stats, setup_stats, trade_log
 from api.services.journal_two.filters import FilterSpec, close_order
 from api.services.journal_two.widget_engine import plan, sources
-from tests.test_closed_trades_count_options import RUN_NOW, _fresh_state, drill, raw  # noqa: F401 -- `_fresh_state` runs by itself
+from tests.test_closed_trades_count_options import RUN_NOW, _fresh_state, drill, look, raw  # noqa: F401 -- `_fresh_state` runs by itself
 from tests.test_widget_options_source import add_opt
 from tests.test_widget_sources import NOW, TODAY, UID, add_account, add_trade, conn  # noqa: F401 -- `conn` is a fixture used by name
 
@@ -266,6 +266,40 @@ def test_a_trade_linked_to_its_plan_or_left_out_is_so_on_the_cards_at_once(conn)
         conn.commit()
         seen.append(wrun.data_stamp(conn, UID, "closed_trades"))
     assert len(set(seen)) == len(seen)
+
+
+def test_a_trade_said_to_have_had_no_plan_is_not_linked_to_one(conn):  # noqa: F811
+    """"This trade had no plan" is kept among the links, and the card counted it as linked to a trading plan."""
+    from api.services.journal_two.widget_engine import run as wrun
+    for ref, kind in ((add_trade(conn, UID, day="2026-10-20", pnl=30.0), "note"), (add_trade(conn, UID, day="2026-10-20", pnl=4.0), "none"),
+                      (add_trade(conn, UID, day="2026-10-20", pnl=5.0), None)):
+        if kind:
+            conn.execute("INSERT INTO j2_trade_plan_links (user_id, trade_ref, symbol, source_kind, match_tier, plan_json, matched_at)"
+                         " VALUES (?, ?, 'NVDA', ?, 'exact', '{}', ?)", (UID, f"id:{ref}", kind, NOW))
+    conn.commit()
+
+    def net(linked):
+        asked = raw(("net_pnl", "trades"), filters=[{"field": "plan_linked", "op": "is", "values": [linked]}])
+        return [c.value for c in look(conn, asked)[1].total.cells]
+    assert (net(True), net(False)) == ([30.0, 1], [9.0, 2])
+    before = wrun.data_stamp(conn, UID, "closed_trades")
+    conn.execute("UPDATE j2_trade_plan_links SET source_kind = 'none' WHERE source_kind = 'note'")
+    conn.commit()
+    assert wrun.data_stamp(conn, UID, "closed_trades") != before and net(True)[1] == 0
+
+
+@pytest.mark.parametrize("first", ("Win", "Loss"))
+def test_two_ways_to_write_an_afternoon_leave_one_order_on_the_setups_too(conn, first):  # noqa: F811
+    """2 PM in New York as "19:00Z", 3:30 PM as "15:30-05:00": by their text the later one came first, and the last results of a setup stood
+    the wrong way round."""
+    aid = add_account(conn, UID)
+    then = {"Win": "Loss", "Loss": "Win"}[first]
+    for result, at in ((then, "2026-12-14T15:30:00-05:00"), (first, "2026-12-14T19:00:00Z")):
+        add_trade(conn, UID, day="2026-12-14", exit_iso=at, pnl=10.0 if result == "Win" else -10.0, setup="Flag", account=aid)
+    letters = [first[0], then[0]]
+    [card] = playbook_stats.get_playbook_stats(UID, account_id=aid, conn=conn)
+    assert card["lastFive"] == setup_stats.get_setup_stats(UID, aid, "Flag", conn=conn)["lastFive"] == letters
+    assert [r["result"] for r in metrics_registry._fetch_rows(conn, UID, account_id=aid, spec=FilterSpec())] == [first, then]
 
 
 def test_a_stocks_research_page_counts_the_option_trades_the_log_lists(conn):  # noqa: F811

@@ -80,11 +80,21 @@ def _shares_apart(o: dict, n: dict, made) -> tuple | None:
             _seconds(o["exit_date"], n["exit_date"]) + _seconds(o["entry_date"], n["entry_date"]))
 
 
+def _from_the_list(t: dict) -> bool:
+    """First seen in the broker's list of holdings: when it was opened the list does not say, its row has the day it was first seen."""
+    return str(t.get("external_id") or "").startswith("bkoptpos:")
+
+
 def _options_apart(o: dict, n: dict) -> tuple | None:
     """Two option trades of one contract and side: that ended the same way on one New York day (0), that were opened on one New York day,
     whatever became of them since (0 for one that was still open, 1), or both dated up to two days otherwise at the same prices (2)."""
     held, holds = o["status"] == "open", n["status"] == "open"
     opened, ended = _days(_day(o["entry_date"]), _day(n["entry_date"])), _days(_ended(o), _ended(n))
+    if _from_the_list(o):
+        seen, bought = _day(o["entry_date"]), _day(n["entry_date"])
+        if seen is None or bought is None or bought > seen:
+            return None
+        opened = 0
     near = _prices(o, n, "leg_entry", "leg_exit"), _seconds(o["closed_at"], n["closed_at"]) + _seconds(o["entry_date"], n["entry_date"])
     if o["status"] == n["status"] and ended == 0:
         return (0, opened or 0, *near)
@@ -241,8 +251,9 @@ def _settle(conn, user_id: str, stale: list[dict], waiting: list[dict], news: li
 
     def _stays(t: dict) -> bool:
         """The member kept this trade when an earlier link to the broker was cut. The new link's first answer may be empty or short, so
-        only one it knows better takes the trade away: one of the same kind that ended that day (of an open option: any)."""
-        return (t["created_at"] or "") < since and (same(t) not in contracts if t.get("status") == "open" else (same(t), _ended(t)) not in endings)
+        only one it knows better takes the trade away: one of the same kind that ended that day (of an open option: any). One from the
+        broker's list of holdings that the member ended goes only when its own records take its place."""
+        return _from_the_list(t) or (t["created_at"] or "") < since and (same(t) not in contracts if t.get("status") == "open" else (same(t), _ended(t)) not in endings)
 
     gone = [t for t in stale if t["id"] in replaced or not _stays(t)]
     for t in gone:
@@ -290,7 +301,9 @@ def _nothing_to_do(user_id: str, j2_account_id: str, table: str, desired, made, 
     owned = conn is None
     conn = conn or get_connection()
     try:
-        if made and conn.execute("SELECT 1 FROM j2_broker_trades_aside WHERE user_id = ? AND account_id = ? LIMIT 1", (user_id, j2_account_id)).fetchone():
+        if made and any(conn.execute(f"SELECT 1 FROM {other} LIMIT 1", (user_id, j2_account_id)).fetchone() for other in (
+                "j2_broker_trades_aside WHERE user_id = ? AND account_id = ?",
+                f"{table} WHERE user_id = ? AND account_id = ? AND external_id LIKE 'bkoptpos:%'")):
             return False
         return not any(made or (r["created_at"] or "") >= since for r in conn.execute(
             f"SELECT external_id, created_at FROM {table} WHERE user_id = ? AND account_id = ? AND source = 'broker' AND external_id IS NOT NULL "
@@ -336,14 +349,15 @@ def _contract(t: dict) -> tuple:
 
 def options(user_id: str, j2_account_id: str, desired: set, made: set, since: str = "", conn: sqlite3.Connection | None = None) -> int:
     """`shares` for option trades. Only a trade THIS rebuild made can take another's place: one of the same contract that was there before
-    is another trade. Trades read from the broker's list of holdings ('bkoptpos:') are option_reconstruct's."""
+    is another trade. Open ones read from the broker's list of holdings ('bkoptpos:') are option_reconstruct's; of one that the member has
+    ended since, the record may still come."""
     if _nothing_to_do(user_id, j2_account_id, "j2_option_strategies", desired, made, since, conn):
         return 0
 
     def work(conn):
         rows = [dict(r) for r in conn.execute(
             _OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' AND s.external_id IS NOT NULL "
-            "AND s.external_id NOT LIKE 'bkoptpos:%' ORDER BY s.entry_date, s.id", (user_id, j2_account_id))]
+            "AND NOT (s.external_id LIKE 'bkoptpos:%' AND s.status = 'open') ORDER BY s.entry_date, s.id", (user_id, j2_account_id))]
         stale, waiting = [r for r in rows if r["external_id"] not in desired], _waiting(conn, user_id, j2_account_id, options=True)
         news = [r for r in rows if r["external_id"] in made and r["external_id"] in desired]
         gone, files, found = _settle(conn, user_id, stale, waiting, news, [r for r in rows if r["external_id"] in desired], since,

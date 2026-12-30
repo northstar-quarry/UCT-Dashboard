@@ -306,7 +306,7 @@ def _llm_verdict(
         f"- Wins/Losses: {setup_agg.get('wins', 0)}/{setup_agg.get('losses', 0)}",
         f"- Avg R: {coach_prompts.average_r(setup_agg)}",
         f"- Net P&L: {coach_prompts._signed_money(setup_agg.get('net_pnl_dollar'))}",
-        f"- Profit factor: {setup_agg.get('profit_factor')}",
+        f"- Profit factor: {coach_words.profit_factor(setup_agg.get('profit_factor'))}",
         "",
     ]
     if arcs:

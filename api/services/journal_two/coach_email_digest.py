@@ -171,8 +171,8 @@ def _fetch_week_stats(conn, *, user_id: str, account_id: str, week_start: str) -
         "post_mortems": 0,
         "interventions": 0,
     }
+    from api.services.journal_two import coach_data_assembler
     try:
-        from api.services.journal_two import coach_data_assembler
         data = coach_data_assembler.assemble_week(
             user_id=user_id, account_id=account_id,
             week_start=week_start, conn=conn,
@@ -189,14 +189,18 @@ def _fetch_week_stats(conn, *, user_id: str, account_id: str, week_start: str) -
         _log.warning("[compass_email_digest] aggregate fetch failed: %s", e)
 
     week_end = (date.fromisoformat(week_start) + timedelta(days=6)).isoformat()
+    # The e-mail of all accounts together counts what was written and warned in each of them (and the warnings about all of them, which are
+    # filed under its own name). It asked for its own name alone, and always said 0.
+    ids = list({*coach_data_assembler.resolve_account_scope(conn, user_id, account_id), account_id})
+    mine, among = [user_id, *ids], f"user_id = ? AND account_id IN ({','.join('?' * len(ids))})"
     try:
         row = conn.execute(
             f"""SELECT COUNT(*) AS n FROM j2_trade_reviews r
-                WHERE user_id = ? AND account_id = ?
+                WHERE {among}
                   AND forgotten = 0
                   AND DATE(created_at) BETWEEN ? AND ?
                   AND {REVIEWED_TRADE_IS_THERE}""",
-            (user_id, account_id, week_start, week_end),
+            (*mine, week_start, week_end),
         ).fetchone()
         if row:
             out["post_mortems"] = int(row["n"] or 0)
@@ -204,12 +208,10 @@ def _fetch_week_stats(conn, *, user_id: str, account_id: str, week_start: str) -
         pass
 
     try:
-        row = conn.execute(
-            """SELECT COUNT(*) AS n FROM j2_interventions
-                WHERE user_id = ? AND account_id = ?
-                  AND DATE(created_at) BETWEEN ? AND ?""",
-            (user_id, account_id, week_start, week_end),
-        ).fetchone()
+        # `fired_at`: asked for "created_at", which this table does not have, every e-mail said "0 Interventions" (2026-12-30)
+        first, last = coach_data_assembler._et_bounds(week_start, 7)
+        row = conn.execute(f"SELECT COUNT(*) AS n FROM j2_interventions WHERE {among} AND fired_at >= ? AND fired_at < ?",
+                           (*mine, first.isoformat(), last.isoformat())).fetchone()
         if row:
             out["interventions"] = int(row["n"] or 0)
     except Exception:

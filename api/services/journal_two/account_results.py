@@ -145,14 +145,25 @@ def newest_loss_at(conn: sqlite3.Connection, user_id: str, account_id: str) -> s
     """When the account's newest losing trade was closed, shares or options (the stored moment), or None.
 
     An option trade closed by hand has only its date and is stored at noon: a loss of 9:45 held the pause until after noon, and one
-    of 2 PM started none. It names no moment, so it is passed over, as every rule about times does (`options.exit_is_date_only`)."""
+    of 2 PM started none. It names no moment, so it is passed over, as every rule about times does (`options.exit_is_date_only`).
+
+    Legs closed with one order are one trade here too (`closings`): an iron condor closed at a profit has two losing legs, and the member was
+    told "you took a loss" and kept from the next trade (2026-12-30). Looked for on the last five days that lost: no pause is longer."""
     mine = (user_id, account_id)
     # By the moment, not by the text: a broker's stamp keeps its own offset. Of a loss at 3:30 PM in New York ("...15:30:00-04:00") and one at
     # 2 PM ("...18:00:00Z") the text says the second is newer, and the pause was over 90 minutes early (2026-12-30).
     share = next((r["exit_date"] for r in conn.execute("SELECT exit_date FROM j2_trades WHERE user_id = ? AND account_id = ? AND result = 'Loss' "
                                                        + MONEY_INCLUDED_SQL + " ORDER BY julianday(exit_date) DESC LIMIT 1", mine)), None)
-    option = next((r["closed_at"] for r in conn.execute(
-        "SELECT status, closed_at FROM j2_option_strategies"
-        " WHERE user_id = ? AND account_id = ? AND result = 'Loss' AND status != 'open' ORDER BY julianday(closed_at) DESC", mine)
-        if not exit_is_date_only(r)), None)
-    return max((at for at in (share, option) if at), key=instant, default=None)
+    days: list[str] = []
+    for r in conn.execute("SELECT status, closed_at FROM j2_option_strategies"
+                          " WHERE user_id = ? AND account_id = ? AND result = 'Loss' AND status != 'open' ORDER BY julianday(closed_at) DESC", mine):
+        if exit_is_date_only(r) or (day := compute_trading_day_et(r["closed_at"])) in days:
+            continue
+        if (share and instant(r["closed_at"]) < instant(share)) or len(days) == 5:
+            break
+        days.append(day)
+        lost = [c["closed_at"] for c in closings([t for t in closed_results(conn, *mine, since=day, money=True) if t["day"] == day and t["timed"]])
+                if c["option"] and c["result"] == "Loss"]
+        if lost:
+            return max([*lost, *([share] if share else [])], key=instant)
+    return share

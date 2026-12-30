@@ -275,6 +275,7 @@ export function optionClosedToRow(s) {
     shares: face.contracts,
     entryPrice: face.entryPrice,              // premium per contract
     entryDate: s.entryDate,
+    entryEstimated: s.entryEstimated === true, // first seen in the broker's list of holdings (hooks/useCanDelete.js)
     exitPrice: face.exitPrice,                // exit premium per contract
     exitDate: s.closedAt,
     pnlDollar: s.pnlDollar,

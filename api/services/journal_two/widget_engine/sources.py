@@ -498,7 +498,7 @@ def _closed_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict]) -> lis
         conn, "SELECT trade_ref, adherence_pct, total_rules FROM j2_trade_adherence"
               " WHERE user_id = ? AND trade_ref IN", user_id, filter(None, refs))}
     linked = {r["trade_ref"] for r in _in_chunks(
-        conn, "SELECT trade_ref FROM j2_trade_plan_links WHERE user_id = ? AND trade_ref IN",
+        conn, "SELECT trade_ref FROM j2_trade_plan_links WHERE source_kind != 'none' AND user_id = ? AND trade_ref IN",
         user_id, filter(None, refs))}
     names = _account_names(conn, user_id)
     out: list[dict] = []

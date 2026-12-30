@@ -20,7 +20,8 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 
-from api.services.journal_two.timeutil import compute_trading_day_et
+from api.services.journal_two import coach_words
+from api.services.journal_two.timeutil import ET, compute_trading_day_et
 
 _log = logging.getLogger(__name__)
 
@@ -102,9 +103,10 @@ def analyze_setup_in_period(
     does not expose it.
     """
     # Date range
+    # the day it is in New York, as the trades are read (`_closed_trades`): in the evening the date in UTC is tomorrow's
     end_iso = (
         _parse_date(end_date)
-        or (now or datetime.now(timezone.utc)).date().isoformat()
+        or (now or datetime.now(timezone.utc)).astimezone(ET).date().isoformat()
     )
     if start_date:
         start_iso = _parse_date(start_date) or end_iso
@@ -190,7 +192,7 @@ def analyze_setup_in_period(
         said.append(f"avg R {avg_r:+.2f}" + (f" over the {r_count} that have an R" if r_count < n else ""))
     said.append(f"{round(agg['net_pnl_dollar'])} dollars after fees")
     if factor is not None:      # 5 stands for 5 and all above, also for wins without a loss
-        said.append("profit factor 5 or more" if factor >= 5 else f"profit factor {factor:.2f}")
+        said.append(f"profit factor {coach_words.profit_factor(factor)}")
     narration = f"{setup_label}{regime_clause} from {start_iso} to {end_iso}: {', '.join(said)}."
 
     return {

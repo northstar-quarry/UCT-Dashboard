@@ -102,8 +102,9 @@ def rename(user_id: str, was: str, now: str, conn: sqlite3.Connection) -> bool:
 
 
 def comes_back(user_id: str, row, conn: sqlite3.Connection) -> bool:
-    """Would the next sync bring this trade back, were it deleted? One that a broker sent, while its account is linked to that broker."""
-    return row["source"] == "broker" and conn.execute(
+    """Would the next sync bring this trade back, were it deleted? One that a broker sent, while its account is linked to that broker. Not
+    one that was read from the broker's list of holdings: that comes back only while the broker holds it, as an open one."""
+    return row["source"] == "broker" and not str(row["external_id"] or "").startswith("bkoptpos:") and conn.execute(
         "SELECT 1 FROM j2_broker_accounts WHERE user_id = ? AND j2_account_id = ? AND status != 'disabled' LIMIT 1",
         (user_id, row["account_id"])).fetchone() is not None
 

@@ -123,7 +123,7 @@ def _load_weekly_focus(conn, user_id: str, account_id: str) -> str:
     try:
         row = conn.execute(
             """SELECT metadata FROM j2_coach_outputs
-               WHERE user_id = ? AND account_id = ? AND output_type = 'weekly_review'
+               WHERE user_id = ? AND account_id = ? AND output_type = 'weekly_review' AND forgotten = 0
                ORDER BY created_at DESC LIMIT 1""",
             (user_id, account_id),
         ).fetchone()

@@ -226,7 +226,9 @@ def _run(user_id, broker_account, raw_positions, raw_option_holdings,
                     ).fetchone()
                     pinned = (memo is not None
                               and abs(abs(jq) - float(memo["min_held"])) <= 1e-6)
-                    if pinned:
+                    # The list still names some that have ended here (option_reconstruct.still_listed): the journal is ahead of it.
+                    ahead = units - jq
+                    if pinned or (ahead * units > 0 and abs(ahead) <= _optr.still_listed(conn, user_id, j2_account_id, c) + 1e-6):
                         continue
                     opt_mismatches.append(
                         f"{key[0]} {key[1]} {key[2]}: journal {jq} vs broker {units} contracts")

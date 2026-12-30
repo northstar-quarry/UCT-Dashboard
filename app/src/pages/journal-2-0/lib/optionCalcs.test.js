@@ -35,6 +35,9 @@ describe('an ended option trade in the trade log', () => {
     expect(money(ENDED)).toEqual([300, 2.6, 297.4])
     expect(money({ ...ENDED, fees: 0, exitFees: 0 })).toEqual([297.4, null, 297.4])
   })
+  it('says whether the broker only listed it as held, which decides whether it can be deleted', () => {
+    expect([{}, { entryEstimated: true }, { entryEstimated: false }].map((more) => optionClosedToRow({ ...ENDED, ...more }).entryEstimated)).toEqual([false, true, false])
+  })
   it('a result nobody knows stays unknown, before fees as after them', () => {
     expect(money({ ...ENDED, pnlDollar: null })).toEqual([null, 2.6, null])
   })
