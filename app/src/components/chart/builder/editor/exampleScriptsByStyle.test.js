@@ -96,7 +96,13 @@ describe('what each shows', () => {
     expect(flips.size).toBeGreaterThan(3)
     let up = true
     for (let i = 15; i < DAILY.length; i++) {
-      if (flips.has(i)) { expect(up ? DAILY[i].c < r.columns.stop[i - 1] : DAILY[i].c > r.columns.stop[i - 1]).toBe(true); up = !up; continue }
+      if (flips.has(i)) {
+        expect(r.columns.stop[i]).toBeNaN()                 // the line stops on the bar that hit it, and starts again on the other side
+        if (!flips.has(i - 1)) expect(up ? DAILY[i].c < r.columns.stop[i - 1] : DAILY[i].c > r.columns.stop[i - 1]).toBe(true)
+        up = !up
+        continue
+      }
+      if (flips.has(i - 1)) { expect((DAILY[i].c - r.columns.stop[i]) * (up ? 1 : -1)).toBeGreaterThan(0); continue }
       expect((r.columns.stop[i] - r.columns.stop[i - 1]) * (up ? 1 : -1)).toBeGreaterThanOrEqual(-1e-9)
     }
   })

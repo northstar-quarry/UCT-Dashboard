@@ -184,7 +184,7 @@ export const EXAMPLE_SCRIPTS_BY_STYLE = Object.freeze([
     } else {
       s.stop = s.up ? Math.max(s.stop, bar.close - away) : Math.min(s.stop, bar.close + away)     // it only ever moves closer
     }
-    return { stop: { value: s.stop, color: s.up ? '#26a69a' : '#ef5350' }, flip, risk: Math.abs(bar.close / s.stop - 1) * 100 }
+    return { stop: flip ? null : { value: s.stop, color: s.up ? '#26a69a' : '#ef5350' }, flip, risk: Math.abs(bar.close / s.stop - 1) * 100 }
   },
 })`,
   },
@@ -681,8 +681,8 @@ export const EXAMPLE_SCRIPTS_BY_STYLE = Object.freeze([
   pane: 'own',
   inputs: {
     look: { type: 'int', default: 500, min: 50, max: 2000, label: 'Bars counted' },
-    columns: { type: 'int', default: 41, min: 9, max: 99, label: 'Columns' },
-    wide: { type: 'int', default: 3, min: 1, max: 10, label: 'Bars wide, each column' },
+    columns: { type: 'int', default: 25, min: 9, max: 99, label: 'Columns' },
+    wide: { type: 'int', default: 2, min: 1, max: 10, label: 'Bars wide, each column' },
   },
   data: [], symbols: [], timeframes: [],
   outputs: {
@@ -720,7 +720,7 @@ export const EXAMPLE_SCRIPTS_BY_STYLE = Object.freeze([
     index: { type: 'symbol', default: 'SPY', label: 'Against' },
     instead: { type: 'symbol', default: 'QQQ', label: 'On that symbol itself, against' },
     dots: { type: 'int', default: 120, min: 20, max: 250, label: 'Bars shown' },
-    wide: { type: 'int', default: 120, min: 40, max: 300, label: 'Width, in bars' },
+    wide: { type: 'int', default: 50, min: 20, max: 300, label: 'Width, in bars' },
   },
   data: [], symbols: [], timeframes: [],
   outputs: {
