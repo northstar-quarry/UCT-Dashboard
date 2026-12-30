@@ -991,7 +991,8 @@ def undo_named() -> Optional[dict]:
                 json.dump(done, f, sort_keys=True)
             os.replace(path + ".tmp", path)
         except Exception as e:             # noqa: BLE001 - the next start does it again, and finds nothing left
-            _log.warning("[hole-fill] undo by name: not written down (%s)", type(e).__name__)
+            _log.warning("[hole-fill] the undo by name was not written down (%s): the next start looks again",
+                         type(e).__name__)
     out["stays_out"] = sorted(stays_out())
     _log.warning("[hole-fill] undo by name%s: %s", "" if out["undone"] else ", nothing done",
                  json.dumps(out, sort_keys=True))

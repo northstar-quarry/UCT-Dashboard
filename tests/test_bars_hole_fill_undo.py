@@ -99,6 +99,7 @@ def test_N2_a_later_start_with_the_same_value_does_nothing_and_says_so(filled, m
     late = {"t": _gap_rows()[0]["t"], "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0, "v": 9}
     bars_sqlite.put_bars("AAA", "60", [late])
     now = _stored("AAA")
+    caplog.clear()
     with caplog.at_level(logging.WARNING):
         assert _start(monkeypatch, "one:AAA", run="four") == ["look", "sweep"]
     assert _said(caplog) == [("[hole-fill] undo by name, nothing done", {
