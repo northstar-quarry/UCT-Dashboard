@@ -49,6 +49,7 @@ export function createSaveLine({ hold = () => null, shown = () => false, spare =
     const end = () => { stats.saved += 1; running.delete(e); _next() }
     return p.then(end, end)
   }
+  /** A save has ended: fill the free places. (A place stays free only while everything that waits is of a series now running.) */
   function _next() {
     while (running.size < runMax) {
       const free = waiting.filter((e) => !_busy(e.key))
@@ -84,14 +85,13 @@ export function createSaveLine({ hold = () => null, shown = () => false, spare =
      *  otherwise it waits (or takes the waiting one's place) and null comes back: the caller goes on, holding nothing for it. */
     put(key, rows, run) {
       const e = { key, n: rows.length, first: rows[0]?.t, seq: ++seq, run }
-      if (running.size < runMax && !waiting.length && !_busy(key)) return _run(e)
+      if (running.size < runMax && !_busy(key)) return _run(e)
       stats.waited += 1
       const covered = (w) => w.key === key && !(w.first < e.first)
       const i = waiting.findIndex(covered)
       if (i >= 0) { waiting[i] = e; stats.replaced += 1 } else waiting.push(e)
       waiting = waiting.filter((w) => w === e || !covered(w))
       _letGo()
-      _next()                                 // (a place may be free: only a save of the same series was running)
       return null
     },
     /** Everything waiting starts now, whatever runs (the page is going away). Resolves when those have ended. */

@@ -225,8 +225,11 @@ test('(2026-12-30, lib/leftWork.js; red first) the kept timeframe\'s load ends a
     const { o } = captured.seeds[0]
     expect(o?.own, 'joined like a typed ticker\'s rows, not like a background load').toBe(true)
     expect(o.signal.aborted).toBe(false)
-    act(() => { ctl.setOpts(optsFor('60')) })                    // the timeframe pressed is the one being loaded
+    // 4h is drawn from the 60m rows being loaded, and keeps nothing itself (its next ones: 60m, the same rows, and D)
+    const n = captured.seeds.length
+    act(() => { ctl.setOpts(optsFor('240')) })
     act(() => { vi.advanceTimersByTime(LEFT_GRACE_MS * 3) })
+    expect(captured.seeds.length, 'NON-VACUITY: no other load holds the ticker').toBe(n)
     expect(o.signal.aborted, 'a timeframe press ended the load it is about to need').toBe(false)
     rerender(<Wrap initialOpts={optsFor('D')} sym="AMD" />)
     for (let i = 0; i < 100 && captured.props.sym !== 'AMD'; i++) act(() => { vi.advanceTimersByTime(50) })   // (useSymbolHandoff)
