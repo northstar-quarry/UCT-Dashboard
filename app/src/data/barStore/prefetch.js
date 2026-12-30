@@ -64,6 +64,7 @@ import { drawnWithLookback, pageWindowLookback } from './windowLookback'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
 import { DAILY_POLL_MS, barsCountFor } from './network'
+import { appHeldVouch } from './heldVouchSwitch'
 import { legacyBars } from './adapter'
 import { fullBarsFor, firstPaintBarsFor, RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
 import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../../utils/historyPrepend'
@@ -89,6 +90,8 @@ import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
 import { packsSkipped } from '../../lib/lightPacks'
 import { prefetchTickerMeta as _defaultTickerMeta } from '../../hooks/useTickerMeta'
+import { quoteAhead as _defaultQuoteAhead } from '../../hooks/livePriceStore'
+import { msSincePressure } from './serverPressure'
 import {
   _packStillIngesting, URGENT_MAX_PER_CALL, GRID_WARM_TFS, listPrewarmDisabled, _typedCachePaints,
   tellSymbolWarmers, TYPED_REASK_MS, scanTracing, scanTrace,
@@ -129,6 +132,16 @@ export const CANDIDATE_POOL_K = 2   // (2026-11-28, the lead's budget: at most t
 /** (2026-12-14) The switch tails asked ahead (`tailAhead`) in flight at once, every lane together: a typed exact ticker's
  *  linked charts (a board's group is 2-4 charts), a hovered row, the list's next rows. */
 export const TAIL_AHEAD_MAX = 4
+/** (2026-12-30) The bars asked for a name the text is only likely on its way to (`tailAhead`, lane 'guess'): at most this many
+ *  reads in any GUESS_QUIET_MS, and none for that long after the server refused this page for asking too fast (a 429). */
+export const GUESS_READS_MAX = 40
+export const GUESS_QUIET_MS = 60_000
+/** (2026-12-29) `liveAhead`: a name on the live stream ahead of its chart leaves it this long after it was last told... */
+export const EARLY_LIVE_MS = 5000
+/** ...and at most this many of its charts are there (a board's linked group is 2-4). */
+export const EARLY_LIVE_MAX_KEYS = 4
+/** ...and a ticker the text is most likely only passing through (AA on the way to AAPL) goes on it once the text held this long. */
+export const EARLY_PASSING_MS = 160
 /** (2026-12-14) The keys one `keepTails` call keeps warm: the shown symbol's other intraday timeframes (1, 5, 15, 30, 60). */
 export const KEEP_TAILS_MAX = 5
 /** (2026-12-14) `keepTails` asks a key's tail this long after its bucket rolled at the earliest (jittered up to
@@ -217,6 +230,7 @@ export function viewKeyFor(sym, tf, { showExtended = false, window = null } = {}
  * @param {object} [o]
  * @param {object} [o.store]   createBarStore() instance (default: the app's one store)
  * @param {(sym:string) => void} [o.tickerMeta]  company-meta warm (legacy side effect)
+ * @param {(sym:string) => void} [o.quoteAhead]  the header's quote of the likeliest typed name (`tailAhead`)
  * @param {() => boolean} [o.packIngesting]
  * @param {() => boolean} [o.extended]  the view's session (utils/viewSession, the one owner)
  * @param {() => number} [o.now]
@@ -511,6 +525,7 @@ function _dailySeedable(sym) {
 export function createPrefetch(o = {}) {
   const S = () => o.store ?? getBarStore()
   const tickerMeta = o.tickerMeta ?? _defaultTickerMeta
+  const quoteAhead = o.quoteAhead ?? ((sym) => _defaultQuoteAhead(sym))
   // (may the daily pack still be on its way, so that a ticker it lacks says nothing? On a browser it never reaches, always)
   const packIngesting = o.packIngesting ?? (() => packsSkipped() || _packStillIngesting())
   const extended = o.extended ?? viewShowExtended
@@ -536,6 +551,11 @@ export function createPrefetch(o = {}) {
   /** key → Set of the waiters `watch` holds for it: woken once more when `ensure` notes the key's answer (see watch). */
   const watchers = new Map()
   const _wakeWatchers = (key) => { const set = watchers.get(key); if (set) for (const fn of [...set]) fn() }
+  /** ⭐ (2026-12-29, `uct.press.vouch`) WHO SAYS THAT NOTHING TRADED SINCE A HELD COPY (heldVouch.js: the rule), or null: off. */
+  const vouch = (o.heldVouch ?? appHeldVouch)({
+    peek: (key) => S().peek(key), keys: () => S().registry.keys(), answeredAt: (key) => S().network?.lastAnsweredAt?.(key) ?? null,
+    wake: _wakeWatchers, now, visible, source: o.deviceSource ?? deviceSource,
+  })
   /** key → number of prepares running (they own the key's request; see header). */
   const preparing = new Map()
   /** Deferred prefetch batch: key → {priority, depth} (flushed on a microtask). */
@@ -570,6 +590,7 @@ export function createPrefetch(o = {}) {
     }
   }
   const intentTimers = new Map()
+  let intentSym = null   // the row the pointer came to last
   /** The neighbour holds keeping rows ahead now (`keep`): they share NEIGHBOR_KEEP_TOTAL. */
   const keepers = new Set()
   const _keepShare = () => Math.min(NEIGHBOR_KEEP_AHEAD, Math.floor(NEIGHBOR_KEEP_TOTAL / Math.max(1, keepers.size)))
@@ -590,6 +611,7 @@ export function createPrefetch(o = {}) {
     return at != null && steady() - at < SHORT_FULL_TTL_MS ? 0 : full
   }
   let typed = null   // { key, ctl, kept }
+  const guessReads = []   // when each read of a guessed name left, newest last (`_guessMay`)
   /** key -> { ctl, lane, sym }: the switch tails asked ahead in flight (`tailAhead`, at most TAIL_AHEAD_MAX) */
   const aheadTails = new Map()
   let typedGen = 0   // (review of #4848, L1) bumped by every new typed slot: a deferred tell scheduled under an older one is superseded
@@ -802,6 +824,7 @@ export function createPrefetch(o = {}) {
       if (isIntradayTf(s.tf ?? parseKey(key)?.tf)) _noteFull(key)   // every request asks a full window
       // ...and a waiter reads the rules that key on this answer (`_behindClock`) only from here on: wake it (see watch)
       _wakeWatchers(key)
+      vouch?.landed(key)
     }
     return s
   }
@@ -1130,7 +1153,7 @@ export function createPrefetch(o = {}) {
   }
   /** The switch's own answer, still `n` buckets behind (or, outside the session, any answer proved through the close): is it
    *  the name not printing (painted as it is), see below. */
-  function _ownGrace(key, s, n, showExtended) {
+  function _ownGrace(key, s, n, showExtended, witnessed = true) {
     // ⭐ (2026-12-08, the warm click on a quiet name after the close: WLCOW, GUAC, HACQU, IRAB... 40-90 ms each, every build)
     // OUTSIDE THE SESSION A PROOF THROUGH THE CLOSE THAT LANDED AFTER IT IS THE NAME NOT PRINTING, WHOEVER ASKED AND HOWEVER
     // LONG AGO. The view's frontier stands still at the close until the next session opens, so nothing the server could add
@@ -1140,6 +1163,12 @@ export function createPrefetch(o = {}) {
     // evening (edgeSettled 'closed', useBarSnapshotBars): the one rule both read, _closedSettled. In the session the rule
     // below is unchanged.
     if (_closedSettled(s, _viewExt(key, showExtended))) return true
+    // ⭐ (2026-12-29, `uct.press.vouch`, heldVouch.js) IN THE SESSION, A WITNESS THAT NOTHING TRADED SINCE IS THE NAME NOT PRINTING
+    // TOO: the device's copy of today, or the server's proof through the newest closed bucket, whoever asked for it, landed
+    // TAIL_LAG_WINDOW_MS or more after that bucket's end. The reason written below for "own ask only" is an answer that came
+    // back a few seconds after a boundary, still short; the 8 s after the roll measured at the landing removes that case, as
+    // `_closedSettled` already does after the close.
+    if (witnessed && vouch?.witness(key, s, _viewExt(key, showExtended))) return true
     const a = asked.get(key)
     // ⛔ (review of #2619, MEDIUM-1, and its re-review (A)) THE GRACE IS THE SWITCH'S OWN, BY CONSTRUCTION: only an answer to
     // an ask marked `own` (prepareForDisplay's and askForDisplay's, at `visible` rank) starts it. Any other ask made a few
@@ -1306,6 +1335,20 @@ export function createPrefetch(o = {}) {
   function _justAnswered(key) {
     const a = asked.get(key)
     return !!(a?.answered && steady() - a.at < BEHIND_RECHECK_MS)
+  }
+
+  /** (2026-12-29, heldVouch.js) Who says that nothing traded since the held copy of (sym, tf): 'device' | 'server' | null. A
+   *  timeframe press reads it. `ending`: only when that word is what ends a switch's wait (the copy is behind the clock and
+   *  no other rule says the name did not print): the switch's record names it. Asks nothing. */
+  function vouchedBy(sym, tf, { showExtended, viewWindow = null, ending = false } = {}) {
+    const key = vouch && isNativeTf(tf) && isIntradayTf(tf) ? viewKeyFor(sym, tf, { showExtended: extOf(showExtended), window: viewWindow }) : null
+    const s = key ? S().peek(key) : null
+    if (!s) return null
+    if (ending) {
+      const n = _bucketsBehind(key, s, showExtended)
+      if (n < 1 || _ownGrace(key, s, n, showExtended, false)) return null
+    }
+    return vouch.witness(key, s, _viewExt(key, showExtended))
   }
 
   // ── the handoff ─────────────────────────────────────────────────────────────
@@ -2397,6 +2440,18 @@ export function createPrefetch(o = {}) {
    * ⛔ BOUNDED: a newer name on a `lane` abandons that lane's older names (`abort`: the request is dropped unless the
    *    prepare already joined it; network fetchOnce ref-counts its waiters), `signal` abandons it too, and at most
    *    TAIL_AHEAD_MAX run at once. Resolves true when it asked and the answer landed, else false. Never rejects.
+   * ⭐ (2026-12-29) THE NAME THE TEXT IS MOST LIKELY ON ITS WAY TO asks on a lane of its own, 'guess' (ChartPane handleTypedLocal):
+   *    a letter or two before the text IS that ticker, so on a 1m chart, whose copy is nearly always a candle behind, the answer
+   *    (~190 ms) is there at Enter. Its tails never take a slot from a ticker the text is.
+   *    (2026-12-30) ...and its header's quote with it, at every timeframe and hour (hooks/livePriceStore `quoteAhead`).
+   * ⭐⭐ (2026-12-30, 141 typed presses, a 5m and a 60m chart) ...AND ITS FIRST ROWS WHEN NOTHING HERE WOULD PAINT. The picture was
+   *    late when a chart's first read landed after Enter: 1 of 36 within 60 ms (p50 190), 97 of 105 when it had landed before.
+   *    The typed warm asks a name this browser never opened once the text has HELD, one to three letters later. Here the same
+   *    read, by its own two rules (`_warmTypedIntraday`: an answer that paints, or a local copy that covers the view, asks
+   *    nothing), its frame's lake pieces with it, at any hour (so does the tail of a copy that is behind). The typed warm and
+   *    Enter join it or find it held: a right guess adds no request. ⛔ It paints nothing and names nothing. Only a ticker of the
+   *    symbol list, at most GUESS_READS_MAX reads in GUESS_QUIET_MS (the tails included), none that long after a 429; one refused
+   *    itself leaves no mark on its name (network `forgetRound`).
    * ⛔ (2026-12-14, B3b) `once` (internal, never through the facade): a once-per-row-per-bucket record the ask is CLAIMED
    *    in (`_claimBucket`), shared with the caller's own re-ask. The urgent next-row warm passes `nextReasked`, so this
    *    tail and `_reaskNext` together ask a next row at most once per bucket: a re-ask that FAILED in this bucket (no
@@ -2407,14 +2462,20 @@ export function createPrefetch(o = {}) {
    */
   function tailAhead(sym, tf, { showExtended, viewWindow = null, lane = null, priority = 'visible', signal = null } = {}, once = null, press = false) {
     if (!sym || !tf || viewWindow) return Promise.resolve(false)
+    if (lane === 'guess' && !S().live?.earlyOn?.()) return Promise.resolve(false)   // (its switch off: nothing asked for a guess, as before it)
+    if (lane) liveAhead(sym, tf, { showExtended, lane })
     const T = String(sym).trim().toUpperCase()
+    const guess = lane === 'guess'
+    if (guess) { try { quoteAhead(T) } catch { /* a warm never breaks search */ } }
     // a newer name on this lane: the older names' tails are no longer wanted
     if (lane) for (const [k, e] of [...aheadTails]) if (e.lane === lane && e.sym !== T) { aheadTails.delete(k); e.ctl.abort() }
     const key = keyFor(T, tf, { showExtended })
     const p = key ? parseKey(key) : null
     if (!p || p.window || !isIntradayTf(p.tf) || signal?.aborted) return Promise.resolve(false)
-    if (!sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return Promise.resolve(false)
-    if (aheadTails.has(key) || preparing.get(key) || aheadTails.size >= TAIL_AHEAD_MAX) return Promise.resolve(false)
+    const runs = sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))
+    if (!runs && !guess) return Promise.resolve(false)
+    const out = guess ? aheadTails.size : [...aheadTails.values()].filter((e) => e.lane !== 'guess').length
+    if (aheadTails.has(key) || preparing.get(key) || out >= TAIL_AHEAD_MAX) return Promise.resolve(false)
     const ctl = new AbortController()
     const mine = { ctl, lane, sym: T }
     aheadTails.set(key, mine)
@@ -2423,15 +2484,114 @@ export function createPrefetch(o = {}) {
     // (an entry already holding rows is judged as it is, and one that exists without rows is being read by its caller, the
     // typed warm or the key press's device prime: that read is waited for, HYDRATE_WAIT_MS at most, never made twice)
     const held = S().peek(key)
-    const read = held?.bars?.length ? Promise.resolve(held) : held ? _untilRows(key, HYDRATE_WAIT_MS, ctl.signal) : _hydrate(key)
+    // (a guess is mostly a name with no copy: its wait is over when that read is, rows or not; an entry nobody reads is read)
+    const reading = guess && held && !held.bars?.length ? S().persist?.reading?.(key) ?? null : null
+    const read = held?.bars?.length ? Promise.resolve(held)
+      : reading ? Promise.race([_untilRows(key, HYDRATE_WAIT_MS, ctl.signal), reading.then(() => S().peek(key))])
+        : held && !guess ? _untilRows(key, HYDRATE_WAIT_MS, ctl.signal) : _hydrate(key)
     return read.then((h) => {
       const s = S().peek(key) || h
-      if (!live() || !s?.bars?.length || _answeredThisBucket(key, p.tf)) return false
+      if (!live()) return false
+      if (guess && !(s?.bars?.length && _behindClock(key, s, showExtended))) return _firstRows(T, tf, key, s, { showExtended, priority, signal: ctl.signal })
+      if (!s?.bars?.length || _answeredThisBucket(key, p.tf)) return false
       if (!_behindClock(key, s, showExtended) && !(press && _pressHolds(key, s, showExtended))) return false
       if (once && !_claimBucket(once, key, p.tf)) return false
-      return ensure(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended), beside: true })
+      if (guess && !_guessMay()) return false
+      return (guess ? _guessAsk : ensure)(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended), beside: true })
         .then((s1) => !ctl.signal.aborted && !!s1?.restSeen && !s1.error)
     }).catch(() => false).finally(() => { if (aheadTails.get(key) === mine) aheadTails.delete(key) })
+  }
+  /** May a guess read bars now (GUESS_READS_MAX, a 429)? Yes counts as one. */
+  function _guessMay() {
+    const t = steady()
+    while (guessReads.length && t - guessReads[0] >= GUESS_QUIET_MS) guessReads.shift()
+    if (guessReads.length >= GUESS_READS_MAX || msSincePressure() < GUESS_QUIET_MS) return false
+    guessReads.push(t)
+    return true
+  }
+  /** (`tailAhead`, lane 'guess') The read the typed warm makes once the text has held, made now, for `key` with no copy or one that
+   *  is not behind. True once its rows are in. */
+  function _firstRows(T, tf, key, s, { showExtended, priority, signal }) {
+    const paints = !!s && ((s.restSeen && HANDOFF_PAINTS.includes(s.status))
+      || (_localPaints(s, fetchTf(String(tf)), showExtended) && _viewRows(s, key, extOf(showExtended)) >= COVER_ROWS))
+    if (paints || isKnownTicker(T) !== true || _justAnswered(key) || !_guessMay()) return false
+    const frame = _linkedFrame(T, key, [tf], showExtended)
+    _primeFrame(key, frame, signal)
+    return _guessAsk(key, { until: DISPLAYABLE, priority, local: false, signal, _s0: s || {}, session: session(showExtended) }).then((s1) => {
+      if (!s1?.restSeen || s1.error) return false
+      if (S().lakePending?.(key)) _joinLake(key, signal, frame)
+      return true
+    })
+  }
+  /** A guess's read of `key`. Refused for asking too fast (a 429), it leaves no mark on the name: the typed ticker's own tail is
+   *  asked all the same (`_answeredThisBucket`), and its read has every round (network `forgetRound`). */
+  function _guessAsk(key, opts) {
+    const before = asked.get(key)
+    const answer = ensure(key, opts)
+    const mine = asked.get(key)
+    return answer.then((s) => {
+      if (S().network?.tailEnd?.(key) === 'limited') {
+        if (mine && asked.get(key) === mine) { if (before) asked.set(key, before); else asked.delete(key) }
+        S().network.forgetRound?.(key)
+      }
+      return s
+    })
+  }
+  /** lane -> { sym, offs: key -> release, timer }: the name each lane has on the live stream ahead of its charts (`liveAhead`) */
+  const earlyLive = new Map()
+  function _endEarly(lane) {
+    const e = earlyLive.get(lane)
+    if (!e) return
+    earlyLive.delete(lane)
+    clearTimer(e.timer)
+    for (const off of e.offs.values()) { try { off?.() } catch { /* ignore */ } }
+  }
+  /**
+   * ⭐⭐ (2026-12-29, live: a typed ticker's candle was right 67 ms after the press at p50, 308 at p90: its pair left with the hidden
+   * layer, ~80 ms before Enter, and a connection and its first price take ~150-200) THE CHART A MEMBER IS ABOUT TO OPEN GOES ON
+   * THE LIVE STREAM NOW, on the key its switch will read (the store's `watchEarly`): whatever a lane asks the tail of
+   * (`tailAhead`: the ticker being typed as soon as it is the likeliest one, the text once it is a ticker), and the list row the
+   * pointer rests on or presses (prefetchBarOnIntent). The press then finds the current candle there.
+   * ⛔ IT PAINTS NOTHING AND ASKS NO BARS. One name a lane: a newer one lets the older go, and a name nobody opened goes
+   *    EARLY_LIVE_MS after it was last told. Only while its view's session runs, only an intraday key, never a window at a date.
+   * ⛔ A TICKER THE TEXT IS ONLY PASSING THROUGH TAKES NO CONNECTION (AA and AAP on the way to AAPL, each a ticker; three
+   *    connections in two seconds are all the pool gives, lib/streamRebuildDelay): it goes on the stream once the text held
+   *    EARLY_PASSING_MS, while the 'guess' lane has the likelier name there from the first letter that tells it.
+   */
+  function liveAhead(sym, tf, { showExtended, lane = 'typed' } = {}) {
+    const T = String(sym || '').trim().toUpperCase()
+    if (!T || !tf) return
+    if (lane === 'guess') _endPassing()                         // (told with every text: the older one's ticker is passed)
+    if (earlyLive.has(lane) && earlyLive.get(lane).sym !== T) _endEarly(lane)
+    const key = keyFor(T, tf, { showExtended })
+    const p = key ? parseKey(key) : null
+    if (!p || p.window || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return
+    if (lane === 'typed' && earlyLive.has('guess') && earlyLive.get('guess').sym !== T) {
+      if (passing?.sym !== T) {
+        _endPassing()
+        passing = { sym: T, asks: new Map(), timer: setTimer(() => {
+          const q = passing
+          passing = null
+          for (const [k, ext] of q.asks) _goEarly(q.sym, k, ext, 'typed')
+        }, EARLY_PASSING_MS) }
+      }
+      passing.asks.set(key, showExtended)
+      return
+    }
+    _goEarly(T, key, showExtended, lane)
+  }
+  /** the ticker the text is passing through, until the text held: { sym, asks: key -> showExtended, timer } (`liveAhead`) */
+  let passing = null
+  function _endPassing() {
+    if (passing) clearTimer(passing.timer)
+    passing = null
+  }
+  function _goEarly(T, key, showExtended, lane) {
+    let e = earlyLive.get(lane)
+    if (!e) { e = { sym: T, offs: new Map(), timer: null }; earlyLive.set(lane, e) }
+    if (!e.offs.has(key) && e.offs.size < EARLY_LIVE_MAX_KEYS) e.offs.set(key, S().watchEarly?.(key, { session: session(showExtended) }))
+    if (e.timer != null) clearTimer(e.timer)
+    e.timer = setTimer(() => _endEarly(lane), EARLY_LIVE_MS)
   }
   /** `key`'s entry once it holds rows (any change of it: a read landing), at most `ms`, or until `signal`: as it stands then. */
   function _untilRows(key, ms, signal) {
@@ -3928,6 +4088,7 @@ export function createPrefetch(o = {}) {
     if (!sym || !tf) return
     const key = keyFor(sym, tf)
     if (!key) return
+    const T = intentSym = String(sym).trim().toUpperCase()
     const ms = Math.max(0, Number(delay) || 0)
     // ⭐⭐ (2026-12-16, the live-market sweep of 12-16: 58 of 97 late row clicks were the normal switch, their row's request
     // leaving at the click; the row's hover warm is due 120 ms after the pointer entered, the press came 60 ms after it and
@@ -3947,6 +4108,7 @@ export function createPrefetch(o = {}) {
     intentTimers.set(key, mine)
     mine.t = setTimer(() => {
       if (intentTimers.get(key) === mine) intentTimers.delete(key)
+      if (intentSym === T) liveAhead(T, tf, { lane: 'hover' })   // (never a row the pointer only crossed)
       tellSymbolWarmers([sym], tf, { priority: true })
       // the pointer rests on the row: its deep history from now too (a no-op off the lake), and its
       // whole depth joins the answer, so the click paints the whole chart at once
@@ -3956,7 +4118,8 @@ export function createPrefetch(o = {}) {
       // ⭐ (2026-12-14) ...and, while a session runs, the switch's own tail of a copy behind the clock (tailAhead), once the
       // warm has settled: a held copy (the warm asks nothing for it) or one the warm read and its legacy rule let paint (one
       // bucket short) is asked now, not at the click. Nothing for a copy that paints, off hours, or a D/W/M key.
-      const tailAfter = (w) => { Promise.resolve(w).then(() => tailAhead(sym, tf, { lane: 'hover', priority: 'urgent' })).catch(() => {}) }
+      // (2026-12-29) ...and the pointer is still on it: a cold row's late answer took the lane back from the row it is on now
+      const tailAfter = (w) => { Promise.resolve(w).then(() => { if (intentSym === T) return tailAhead(sym, tf, { lane: 'hover', priority: 'urgent' }) }).catch(() => {}) }
       if (depthOnly) { tailAfter(held ? null : Promise.resolve(prefetch([key], { priority: 'urgent' })).catch(() => {})); return }
       // (2026-12-04) ...and where it does, the pieces that view draws (`_frameBars`, the switch's own bound), not the
       // whole depth: the prime was every piece back to 20,000 bars, pinned for the page, for each row the pointer crossed
@@ -4439,7 +4602,7 @@ export function createPrefetch(o = {}) {
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
-    releaseRefusedCopy, tailAhead, keepTails, tailWarmed,
+    releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed, vouchedBy,
     settledRows,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
@@ -4510,6 +4673,7 @@ export function tailAhead(sym, tf, opts = {}) { return _f().tailAhead(sym, tf, o
 export function keepTails(sym, tfs, opts = {}) { return _f().keepTails(sym, tfs, opts) }
 /** (2026-12-14) a tail asked ahead proved the copy current in this bucket (createPrefetch `tailWarmed`): the press paints it */
 export function tailWarmed(sym, tf, opts = {}) { return _f().tailWarmed(sym, tf, opts) }
+export function vouchedBy(sym, tf, opts = {}) { return _f().vouchedBy(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
 export function savedHold(sym, tf, opts = {}) { return _f().savedHold(sym, tf, opts) }
 export function heldPaints(sym, tf, opts = {}) { return _f().heldPaints(sym, tf, opts) }

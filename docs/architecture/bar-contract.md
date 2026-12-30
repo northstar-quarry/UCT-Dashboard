@@ -483,7 +483,9 @@ wall clock. A hop between two of them is only as good as the offset between thos
 measurement corrects the browser by NTP and reports a cross-pod hop as "includes clock skew".
 They are instruments, never revisions; no client logic may depend on them. A measurement
 EXCLUDES replayed frames: the subscribe snapshot (no `rev`) and the closed finals a (re)connect
-sends at once are old bars delivered now, not latency.
+sends at once are old bars delivered now, not latency. The snapshot is the running candle and, for a `v=2` chart that
+joins within `STREAM_JUST_CLOSED_S` (10; 0 = off) of a close, the candle that just closed before it: REST has its last
+minute only 1.4-4.2 s after the close (2026-12-30).
 Consistency with REST:
 - `cache_key`/`grid` equal REST's for the same (ticker, tf, session) — a client routes a
   frame to the same store entry.

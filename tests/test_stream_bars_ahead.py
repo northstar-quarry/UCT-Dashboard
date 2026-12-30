@@ -193,8 +193,8 @@ def _stream(fake, script, bars="AAPL:1", ahead="MSFT:1"):
     return asyncio.run(go())
 
 
-def test_ahead_developing_frames_go_at_most_once_a_second_the_charts_every_one(fake):
-    assert stream.AHEAD_INTERVAL_S == 1.0
+def test_ahead_developing_frames_go_at_most_four_times_a_second_the_charts_every_one(fake):
+    assert stream.AHEAD_INTERVAL_S == 0.25                     # (2026-12-29: an arrow key's price is at most that old)
 
     async def script(f, got):
         for i in range(16):                                    # 1.6 s of a forming minute, a frame every 100 ms
@@ -207,10 +207,10 @@ def test_ahead_developing_frames_go_at_most_once_a_second_the_charts_every_one(f
     chart = [g for g in got if g[1] == "AAPL"]
     ahead = [g for g in got if g[1] == "MSFT"]
     assert len(chart) == 16, len(chart)
-    assert 2 <= len(ahead) <= 3, [round(g[0] - ahead[0][0], 2) for g in ahead]
+    assert 4 <= len(ahead) <= 8, [round(g[0] - ahead[0][0], 2) for g in ahead]
     assert ahead[0][3] == 20                                   # the first frame at once
     gaps = [b[0] - a[0] for a, b in zip(ahead, ahead[1:])]
-    assert all(g >= 0.95 for g in gaps), gaps
+    assert all(g >= 0.2 for g in gaps), gaps
     assert ahead[-1][3] >= 33                                  # the newest value, never an old one
 
 
@@ -219,7 +219,7 @@ def test_ahead_finals_and_a_new_buckets_first_frame_go_at_once(fake):
         q = f.queues[("MSFT", "1")]
         q.put_nowait(_frame("MSFT", "1", 60_000, 20))
         await asyncio.sleep(0.4)
-        q.put_nowait(_frame("MSFT", "1", 60_000, 21))           # held: inside the second
+        q.put_nowait(_frame("MSFT", "1", 60_000, 21))           # held: its bucket's final is right behind it
         t0 = asyncio.get_running_loop().time()
         q.put_nowait(_frame("MSFT", "1", 60_000, 22, final=True))
         q.put_nowait(_frame("MSFT", "1", 120_000, 30))
