@@ -260,10 +260,20 @@ def _symbols_in(params: Any) -> int:
 
 #: kinds whose ctx also carries the caller's role (the study layer's admin-only rail); every other kind's ctx is unchanged
 ROLE_CTX_PREFIXES = ("catalog.", "study.")
+#: kinds whose ctx also says whether posts from X may be in the answer (api/services/x_posts.py: False for a request from
+#: the iPhone, iPad or Android app). They are the kinds that read the stores a post can be in: the news store
+#: (`news.company`, and `research.company`, which composes it) and the catalyst board's count of posts. Every other
+#: kind's ctx is unchanged. tests/test_x_posts_server.py holds this list against the Agent's server code, by file.
+X_POSTS_CTX_KINDS = ("news.company", "research.company", "catalysts.board")
 
 
-def read(kind: str, params: Any = None, *, user_id: Any, turn_id: str, purpose: str = "answer", role: Any = None) -> dict:
-    """One gateway read -> a validated DataEnvelope. Never raises for a bad request or a source error."""
+def read(kind: str, params: Any = None, *, user_id: Any, turn_id: str, purpose: str = "answer", role: Any = None,
+         x_posts: bool = True) -> dict:
+    """One gateway read -> a validated DataEnvelope. Never raises for a bad request or a source error.
+
+    `x_posts`: the route's answer to x_posts.x_posts_allowed(request), passed as a plain argument. False = the read is
+    for the iPhone, iPad or Android app and no post from X may be in it. A caller with no request behind it (a
+    scheduled job, a test) leaves it out: that is not a phone app."""
     params = params if isinstance(params, dict) else {}
     if not data_enabled():
         return env.refused(kind, params, "the Agent data gateway is off (UCT_AGENT_DATA)")
@@ -309,6 +319,8 @@ def read(kind: str, params: Any = None, *, user_id: Any, turn_id: str, purpose: 
         ctx = {"user_id": user_id, "turn_id": turn_id, "purpose": purpose}
         if kind.startswith(ROLE_CTX_PREFIXES):
             ctx["role"] = role
+        if kind in X_POSTS_CTX_KINDS:
+            ctx["x_posts"] = bool(x_posts)
         out = k.fn(params, ctx)
     except Exception as e:  # noqa: BLE001 — a source failure is an honest "unavailable", never a crash
         log.warning("uct_agent.data kind=%s failed: %s", kind, type(e).__name__)

@@ -231,6 +231,11 @@ members at the next deploy. That makes the phone a release target for EVERY chan
    `tests/test_x_posts_surfaces.py` fails by file name otherwise, and lists the surfaces still open (`STILL_OPEN`).
    ⛔ A plain rule in code: never a server setting, a flag or any switch (App Store 2.3.1; that test refuses one).
    Browser and desktop app: unchanged.
+   **The server has the same rule for the answers a model writes:** `x_posts_allowed(request)`
+   (`api/services/x_posts.py`; it reads the `UCTApp/ios|android/<semver>` marker in the `User-Agent` header, nothing
+   else). The route that holds the request asks it once and passes `x_posts=` down as a plain argument; a read told
+   `False` leaves the posts out (UCT Agent's `/api/agent/data`, AI Search's ask, stream and deep report).
+   `tests/test_x_posts_server.py` holds each read, and refuses a switch there too.
 
 ## Project Overview
 
