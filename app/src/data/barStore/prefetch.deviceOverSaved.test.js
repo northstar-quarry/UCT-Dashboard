@@ -416,7 +416,8 @@ describe('an answered copy of another day (savedHold)', () => {
     expect(hold(early), 'overnight').toBe('behind')
     early.store.dispose()
   })
-  it('FS8 CONTROL the same chart after midnight, its session whole; on Saturday; the same day; one the stream kept going', async () => {
+  // (2026-12-30: until then a copy of the same day was never asked the clock: prefetch.extHour.test.js EH5)
+  it('FS8 CONTROL the same chart after midnight, its session whole; on Saturday; the same day in the hour it was answered; one the stream kept going', async () => {
     const w = await answered(NIGHT, hours(THU, 4, 17), '60', true)   // (answered after the close: its last trade was at 17:xx)
     vi.setSystemTime(Date.UTC(2026, 10, 20, 6, 0))             // Fri 01:00 ET
     expect(hold(w), 'after midnight').toBe(null)
@@ -427,8 +428,10 @@ describe('an answered copy of another day (savedHold)', () => {
     expect(hold(fri), 'Saturday').toBe(null)
     fri.store.dispose()
     const same = await answered(Date.UTC(2026, 10, 20, 15, 10), hours(FRI, 4, 9), '60', true)     // Fri 10:10 ET
+    vi.setSystemTime(Date.UTC(2026, 10, 20, 15, 55))           // Fri 10:55 ET
+    expect(hold(same), 'the same hour').toBe(null)
     vi.setSystemTime(Date.UTC(2026, 10, 20, 18, 5))            // Fri 13:05 ET
-    expect(hold(same), 'the same day').toBe(null)
+    expect(hold(same), 'three hours closed since').toBe('behind')
     same.store.dispose()
     const kept = await answered(NIGHT, hours(THU, 4, 19), '60', true)
     vi.setSystemTime(Date.UTC(2026, 10, 20, 16, 1, 30))

@@ -15,6 +15,9 @@ export { pageCommandRows } from './pageCommands'
 export { emptyStateRows, EMPTY_GROUPS } from './searchEmpty'
 export { AlertForm, BellButton, StarButton } from './SearchRowActions'
 export { inputToRowActions, paletteTab } from './paletteRowKeys'
+// (2026-12-30) CoinGecko's credit for the result rows' prices: here, with the quotes, so it costs the palette's own
+// chunk (on every page) one line.
+export { default as CoinGeckoCredit, listCreditSource } from '../attribution/CoinGeckoCredit'
 
 // The Popular list's names, so a local row (Recent, the member's lists, Popular) carries one before the server answers.
 rememberNames(POPULAR_RESULTS)

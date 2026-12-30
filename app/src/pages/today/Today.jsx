@@ -29,6 +29,8 @@ import MoversSidebar from '../../components/MoversSidebar'
 import CatalystTable from '../../components/tiles/CatalystTable'
 import Sheet from '../../components/mobile/Sheet'
 import UIcon from '../../components/ui/UIcon'
+import CoinGeckoCredit, { listCreditSource } from '../../components/attribution/CoinGeckoCredit'
+import { isPairShaped } from '../../lib/pairShape'
 import ErrorState from '../../components/ErrorState'
 import useSessionState from '../dashboard/useSessionState'
 import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
@@ -193,7 +195,12 @@ function QuoteRows({ syms, empty }) {
   const navigate = useNavigate()
   const { prices, staleSymbols } = useRealtimePrices(syms)
   if (!syms.length) return <p className={styles.muted}>{empty}</p>
+  // (2026-12-30) CoinGecko's plan wants its credit visible beside its price, and a finger has no hover: one small line
+  // under the rows while one of them shows a CoinGecko price. A list that names a coin holds the line's height from the
+  // start, so the credit arriving with the first quote moves nothing under the card.
+  const credit = listCreditSource(syms, prices)
   return (
+    <>
     <ul className={styles.list}>
       {syms.map((s) => {
         const q = prices?.[s]
@@ -213,6 +220,10 @@ function QuoteRows({ syms, empty }) {
         )
       })}
     </ul>
+    {(credit || syms.some(isPairShaped)) && (
+      <div className={styles.credit} data-today-credit=""><CoinGeckoCredit source={credit} /></div>
+    )}
+    </>
   )
 }
 

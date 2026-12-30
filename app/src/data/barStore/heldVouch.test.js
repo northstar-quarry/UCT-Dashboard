@@ -4,7 +4,7 @@
 // (testing/quietMarket), so no rail writes the two sides' rows apart.
 //   W1 each witness, in every session a chart shows: the regular one; extended hours before the open, in the session and after
 //      the close; 1m, 5m, 15m, 60m and the extended 60m (the clock's hours). CONTROL: without the word the switch waits.
-//   W2 the extended 60m: a switch never waited there; a timeframe press did (`edgeSettled` says nothing), and has the word now
+//   W2 the extended 60m, where `edgeSettled` says nothing. CONTROL: without the word the switch waits (since 2026-12-30)
 //   D* what the device's word must say          S* what the server's proof must be        N* where nobody may speak
 //   A* when the device is asked, and what       T* two tabs
 //   L* a live candle on the copy (the stream's frame can land before the tail's answer) proves nothing about the closed ones
@@ -147,7 +147,7 @@ describe.each(CHARTS)('W1 %s: a name quiet since before the page read it', (_, e
 
 describe.each(HOURS)('W2 60m with extended hours, %s (the clock\'s hours)', (_, last, answered, pressed, proved) => {
   const trades = { QQ: quietSince(...last, [4, 0]) }
-  it('a switch shows it as before; a timeframe press has a witness where edgeSettled says nothing', async () => {
+  it('a switch and a timeframe press have a witness where edgeSettled says nothing', async () => {
     for (const [mode, read, at] of [['device', answered, et(FRI, ...pressed)], ['server', proved, et(FRI, ...proved) + 45]]) {
       const w = world({ mode, ext: true, trades })
       await w.answered('QQ', '60', et(FRI, ...read))
@@ -155,7 +155,8 @@ describe.each(HOURS)('W2 60m with extended hours, %s (the clock\'s hours)', (_, 
       if (mode === 'device') await w.minute(Math.floor(at / 60) * 60)
       await w.go(at)
       expect([w.shows('QQ', '60'), w.pf.edgeSettled('QQ_60e', { showExtended: true }), w.who('QQ', '60')]).toEqual([true, null, mode])
-      expect(w.pf.vouchedBy('QQ', '60', { showExtended: true, ending: true }), 'no switch waited for it').toBe(null)
+      // (the server's proof ends that wait without this switch too: prefetch `_hoursKnownEmpty`)
+      expect(w.pf.vouchedBy('QQ', '60', { showExtended: true, ending: true }), 'the word is what ends its wait').toBe(mode === 'device' ? mode : null)
     }
   })
   it('an hour that did trade since the copy was read: nobody vouches', async () => {

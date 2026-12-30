@@ -173,6 +173,12 @@ export function typedNextFor(sym) {
   const t = _typedNext.get(String(sym || '').toUpperCase())
   return t && Date.now() - t.at <= TYPED_NEXT_MS ? t.sym : null
 }
+/** Is `sym` a typed next symbol of any chart now (never one a list row named)? */
+export function isTypedNext(sym) {
+  const s = String(sym || '').toUpperCase()
+  for (const t of _typedNext.values()) if (t.sym === s && t.row !== true && Date.now() - t.at <= TYPED_NEXT_MS) return true
+  return false
+}
 /** When the typed next symbol standing for the charts on `sym` was published (Date.now() ms), or null when none stands.
  *  It stands until this + TYPED_NEXT_MS. */
 export function typedNextAt(sym) {

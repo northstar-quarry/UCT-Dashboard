@@ -55,6 +55,10 @@ const SWITCH_MAX_HOLDS = 64
 const SWITCH_MAX_DS_ROWS = 64
 const SWITCH_MAX_SCR_ROWS = 16
 const SWITCH_MAX_REST_ROWS = 8
+/** (2026-12-29) `ethp` rows [from, regular session, n0 .. n10] (lib/switchSpeed SWITCH_ETHP: 3 x 2) */
+const SWITCH_MAX_ETHP_ROWS = 6
+/** (2026-12-30) `live` rows [trigger, regular session, what, n0 .. n10] (lib/switchSpeed SWITCH_LIVE: 6 x 2 x 4) */
+const SWITCH_MAX_LIVE_ROWS = 48
 /** ⛔ (review of #6721) THE STATES A SERVER FROM BEFORE 2026-12-29 KNOWS: the first SWITCH_DS_BASE names of
  *  lib/switchSpeed SWITCH_DS (api/services/perf_beacon.py SWITCH_DS_BASE holds the same number, pinned equal). A `ds` row
  *  of a state outside a server's list refuses the WHOLE report, and by then this page has forgotten those counts: in the
@@ -62,7 +66,7 @@ const SWITCH_MAX_REST_ROWS = 8
  *  does not know, so the rows of every later state ride under their own key, `dsx`. A literal, not an import. */
 const SWITCH_DS_BASE = 20
 /** In this order they give way when a switches report would pass MAX_BODY_BYTES: the cells are the report. */
-const SWITCH_OPTIONAL_PARTS = ['ds', 'dsx', 'scr', 'rest']
+const SWITCH_OPTIONAL_PARTS = ['ds', 'dsx', 'scr', 'rest', 'ethp', 'live']
 const SWITCH_MAX_INT = 100000
 
 /** The body cap the server holds (api/services/perf_beacon.py MAX_BODY_BYTES): an interactions report is fitted under it. */
@@ -199,9 +203,10 @@ export function switchesField(raw) {
     counters.push(v)
   }
   const out = { v: raw.v, cells, counters }
-  // (2026-12-29, optional) the same samples split by device-store state and by screen: whole numbers only, or the
-  // report is not sent; absent when the instrument hands none over
-  for (const [part, maxRows] of [['ds', SWITCH_MAX_DS_ROWS], ['scr', SWITCH_MAX_SCR_ROWS], ['rest', SWITCH_MAX_REST_ROWS]]) {
+  // (2026-12-29, optional) the same samples split by device-store state, by screen and by how the chart had been waiting,
+  // and the extended charts' by what they were drawn from, and (2026-12-30) the moving charts' picture and current candle: whole
+  // numbers only, or the report is not sent; absent when the instrument hands none over
+  for (const [part, maxRows] of [['ds', SWITCH_MAX_DS_ROWS], ['scr', SWITCH_MAX_SCR_ROWS], ['rest', SWITCH_MAX_REST_ROWS], ['ethp', SWITCH_MAX_ETHP_ROWS], ['live', SWITCH_MAX_LIVE_ROWS]]) {
     if (raw[part] === undefined) continue
     const rows = wholeRows(raw[part], maxRows)
     if (!rows) return undefined

@@ -1,0 +1,69 @@
+// IS A D / W / M ANSWER THE PAGE HOLDS FROM BEFORE THE LAST CLOSE? (fresh.answeredDayBehind, 2026-12-30, pressSwitch `dayReturn`)
+import { describe, it, expect } from 'vitest'
+import { answeredDayBehind, inRegularSession } from './fresh'
+
+const et = (iso, hh, mm = 0, ss = 0) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10), hh + 5, mm, ss)   // ms, EST
+const FRI = '2026-11-20', SAT = '2026-11-21', SUN = '2026-11-22', MON = '2026-11-23', WED = '2026-11-25', THANKS = '2026-11-26', HALF = '2026-11-27'
+
+describe('AD1 an answer read in the session, and the moment it is looked at', () => {
+  it.each([
+    // [read, looked at, behind]
+    ['in the session, half an hour later: nothing waits there', [FRI, 10, 32], [FRI, 11, 6], false],
+    ['the last second of the session', [FRI, 15, 40], [FRI, 15, 59, 59], false],
+    ['the close', [FRI, 15, 40], [FRI, 16], true],
+    ['an hour after it', [FRI, 15, 40], [FRI, 17, 5], true],
+    ['read a second before the close was settled', [FRI, 16, 4, 59], [FRI, 17, 5], true],
+    ['read when it was settled', [FRI, 16, 5], [FRI, 17, 5], false],
+    ['Saturday', [FRI, 15, 40], [SAT, 10], true],
+    ['Saturday, read in the evening', [FRI, 18], [SAT, 10], false],
+    ['Sunday', [FRI, 15, 40], [SUN, 21], true],
+    ['Monday before the open', [FRI, 15, 40], [MON, 8], true],
+    ['Monday before the open, read on Friday evening', [FRI, 18], [MON, 9, 29, 59], false],
+    ['Monday in the session, read before Friday\'s close: the first second', [FRI, 15, 40], [MON, 9, 30], true],
+    ['...an hour and a half later', [FRI, 15, 40], [MON, 11, 0, 30], true],
+    ['...the last second', [FRI, 16, 4, 59], [MON, 15, 59, 59], true],
+    ['Monday in the session, read on Friday evening', [FRI, 16, 5], [MON, 11], false],
+    ['Monday in the session, read before its open', [MON, 8], [MON, 11], false],
+    ['the day after Thanksgiving in its session, read on Wednesday before the close', [WED, 15, 40], [HALF, 10], true],
+    ['Monday evening, read on Friday evening', [FRI, 18], [MON, 17], true],
+    ['Thanksgiving, read the day before', [WED, 15, 40], [THANKS, 12], true],
+    ['Thanksgiving, read the evening before', [WED, 16, 30], [THANKS, 12], false],
+    ['a half day, ten minutes after its 13:00 close', [HALF, 12, 50], [HALF, 13, 10], true],
+    ['a half day, read after it', [HALF, 13, 6], [HALF, 15], false],
+  ])('%s', (_, read, at, want) => { expect(answeredDayBehind(et(...read), et(...at))).toBe(want) })
+})
+
+describe('AD2 the five minutes in which the close may still move', () => {
+  it('an answer is good for 90 seconds there, and a warm asks nothing until one would settle it', () => {
+    const read = et(FRI, 16, 0, 30)
+    const at = (ss, o) => answeredDayBehind(read, read + ss * 1000, o)
+    expect([at(0), at(90), at(91), at(200)]).toEqual([false, false, true, true])
+    expect([at(91, { ahead: true }), at(200, { ahead: true })]).toEqual([false, false])
+    expect(answeredDayBehind(read, et(FRI, 16, 5), { ahead: true }), 'from the settled close on').toBe(true)
+  })
+})
+
+describe('AD2b in the session a warm asks what the switch asks', () => {
+  it('for an answer from before the close before it', () => {
+    expect([answeredDayBehind(et(FRI, 15, 40), et(MON, 10), { ahead: true }), answeredDayBehind(et(MON, 9, 31), et(MON, 10), { ahead: true })]).toEqual([true, false])
+  })
+})
+
+describe('AD3 one answer is enough, and an unknown time is not questioned', () => {
+  it('a press a minute from Friday 15:50 to Monday\'s open asks four times, the last at 16:05', () => {
+    const asked = []
+    for (let at = et(FRI, 15, 50), read = at; at < et(MON, 9, 30); at += 60_000) if (answeredDayBehind(read, at)) { asked.push(new Date(at - 5 * 3_600_000).toISOString().slice(0, 16)); read = at }
+    expect(asked).toEqual(['16:00', '16:02', '16:04', '16:05'].map((x) => `${FRI}T${x}`))
+  })
+  it('at every minute of ten days an answer of that very moment is not behind', () => {
+    let session = 0
+    for (let t = et(FRI, 9); t < et(FRI, 9) + 10 * 86_400_000; t += 60_000) {
+      if (inRegularSession(t)) session++
+      expect(answeredDayBehind(t, t), new Date(t).toISOString()).toBe(false)
+    }
+    expect(session, 'NON-VACUITY: sessions were walked').toBeGreaterThan(1500)
+  })
+  it('no time of the answer, or no clock: no', () => {
+    for (const x of [null, undefined, NaN]) expect([answeredDayBehind(x, et(FRI, 17)), answeredDayBehind(x, et(FRI, 16, 2)), answeredDayBehind(et(FRI, 15), x)], String(x)).toEqual([false, false, false])
+  })
+})

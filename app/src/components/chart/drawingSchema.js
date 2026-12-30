@@ -7,7 +7,8 @@
  *   point = { time,          DISPLAY epoch: 'YYYY-MM-DD' on D/W/M, ET-shifted
  *                            epoch seconds intraday. NOT true UTC.
  *             price,         candle price scale
- *             futureBars?,   whole bars past the last candle (cap 500)
+ *             futureBars?,   whole bars past `time`, the last candle when it was placed (cap 500)
+ *             futureTf?,     the timeframe those bars were counted on (absent on points from before 2026-12-29)
  *             paneRelY? }    fraction of TOTAL canvas height, for points below
  *                            the price pane
  *

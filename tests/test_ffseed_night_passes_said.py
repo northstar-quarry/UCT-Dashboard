@@ -7,7 +7,8 @@ The worker's night passes run only while `bars_vendor_check._must_stop` is false
   N1 at 20:17 ET of a trading day the armed ones are named, with the hour and the hours they may run in (the REAL gate)
   N2 one that is off, or already ran for the night, is not named; nothing to name, no line
   N3 inside the hours a pass still owed is named too (it was refused or failed), and the line does not blame the clock
-  N4 every pass `_nightly` looks at that asks that gate is in the list, and the line comes after the last of them
+  N4 every pass `_nightly` looks at that asks that gate is in the list, and the line comes after the last of them, judged by
+     the hour read before the first (a build that looks at 20:29 and says so at 20:31 still blames the clock)
 """
 import importlib
 import inspect
@@ -99,5 +100,6 @@ def test_N4_every_pass_behind_that_gate_is_in_the_list():
             asked.append(name)
     assert len(asked) >= 6, "NON-VACUITY"
     assert set(asked) <= {p[1] for p in ffseed._NIGHT_PASSES}
-    at_ = src.index("_passes_not_run(asof)")
-    assert all(src.index(f"{n}.before_build(asof)") < at_ for n in asked) and at_ < src.index("build_and_publish(")
+    look = [src.index(f"{n}.before_build(asof)") for n in asked]
+    at_ = src.index("_passes_not_run(asof, now=looked)")
+    assert src.index("looked = datetime.now(ET)") < min(look) and max(look) < at_ < src.index("build_and_publish(")

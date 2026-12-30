@@ -7,7 +7,9 @@ carries the access payload (it rides `_set_chart_speed_cookie`, so tests/test_ch
 such route); ethSwitch.js reads it once per page load (app/src/data/deviceStore/ethSwitch.test.js).
 
 ON polarity, the opposite of the two kills beside it:
-    unset / 0 / anything not listed  -> OFF, the cookie cleared
+    unset / anything not listed      -> OFF, the cookie cleared
+    0 / false / no / off             -> OFF, SAID OUT LOUD (2026-12-30): cookie `uct_eth_packs=0`, on the price poll too, so
+                                        a page left open stops as well (ethSwitch.js `ethSwitchOffNow`)
     1 / true / yes / on              -> every browser, cookie `uct_eth_packs=100`
     N%  (1% .. 100%)                 -> that share of browsers, cookie `uct_eth_packs=N` (each browser decides by a number
                                         it drew once and keeps for itself; the server sends everyone the same cookie)
@@ -16,10 +18,10 @@ What each test proves:
   * polarity: unset is OFF and the default literal is pinned; only the listed spellings switch anything on; a bare number
     (25, not 25%) is OFF, so a typo can never mean "everyone".
   * read PER REQUEST: a flip reaches the running process's next answer.
-  * the cookie: readable, site-wide, long-lived when on, carrying the share; a deletion when off.
+  * the cookie: readable, site-wide, long-lived when on, carrying the share; 0 when said off; a deletion when not on.
   * it rides /me beside the payload's readout, both ways, and never changes the two kill cookies' own wire.
-  * it NEVER rides the live-prices poll, on or off (it is not a kill: it would be a Set-Cookie on every poll for as long as
-    the packs are on), and it is not in `_kill_cookie_values`, which that poll reads.
+  * a share NEVER rides the live-prices poll (it is not a kill: it would be a Set-Cookie on every poll for as long as the
+    packs are on), and it is not in `_kill_cookie_values`, which that poll reads; the OFF said out loud is on every poll.
   * it never raises, and a switch that cannot be read writes nothing and costs neither kill its cookie.
   * the cookie's name is one fact in two files: pinned equal to ethSwitch.js's ETH_PACKS_COOKIE.
 """
@@ -142,9 +144,9 @@ def test_on_sets_a_readable_site_wide_cookie_carrying_the_share(auth, value, sha
     assert ("secure" in attrs) is bool(auth.COOKIE_SECURE), c
 
 
-@pytest.mark.parametrize("value", [None, "0", "off", "25", "0%", "101%", "junk"])
-def test_off_CLEARS_the_cookie(auth, value):
-    """Switching it off must take the packs away from a browser that holds the cookie."""
+@pytest.mark.parametrize("value", [None, "", "25", "0%", "101%", "junk"])
+def test_not_on_CLEARS_the_cookie(auth, value):
+    """Unset, or a value nobody knows, must take the packs away from a browser that holds the cookie."""
     _set(value)
     r = Response()
     auth._set_chart_speed_cookie(r)
@@ -155,6 +157,23 @@ def test_off_CLEARS_the_cookie(auth, value):
     assert "path=/;" in low or low.endswith("path=/"), "a deletion must name the path the set used"
 
 
+@pytest.mark.parametrize("value", ["0", "false", "no", "off", " OFF ", "False"])
+def test_OFF_said_out_loud_sets_the_cookie_to_0(auth, value):
+    """(2026-12-30) 0 reaches a page that is open (ethSwitch.js `ethSwitchOffNow` looks for exactly this word), and a new
+    page reads it as off. The same attributes as the share's: the one overwrites the other."""
+    _set(value)
+    r = Response()
+    auth._set_chart_speed_cookie(r)
+    [c] = _cookies(r)
+    assert c.startswith("uct_eth_packs=0;"), c
+    _set("10%")
+    share = Response()
+    auth._set_chart_speed_cookie(share)
+    [s] = _cookies(share)
+    assert c.split(";", 1)[1] == s.split(";", 1)[1]
+    assert _share(auth, value) == 0
+
+
 #: (CHART_SPEED_ENABLED, DEVICE_STORE_ENABLED, ETH_PACKS_ENABLED) -> what the auth path must write, in this order:
 #: (uct_chart_speed, uct_device_store, uct_eth_packs); None = a deletion.
 AUTH_WIRE = [
@@ -163,7 +182,8 @@ AUTH_WIRE = [
     (None, None, "10%", None, None, "10"),
     ("0", None, "1", "0", None, "100"),
     (None, "purge", "25%", None, "purge", "25"),
-    ("off", "0", "0", "0", "0", None),
+    ("off", "0", "0", "0", "0", "0"),
+    (None, None, "off", None, None, "0"),
     ("1", "1", "25", None, None, None),
 ]
 
@@ -196,22 +216,22 @@ def test_me_sets_the_cookie_beside_its_payload(auth, a_member, monkeypatch):
         body = auth.me(r, a_member)
         assert body["eth_packs_share"] == share
         [c] = _cookies(r)
-        if share:
+        if share or value == "0":
             assert c.startswith(f"uct_eth_packs={share};")
         else:
             assert "max-age=0" in c.lower()
 
 
-# -- never on the live-prices poll -------------------------------------------------------------------
+# -- on the live-prices poll: the OFF said out loud, and nothing else ----------------------------------
 
-def test_it_is_not_one_of_the_kill_cookies_the_price_poll_writes(auth):
+def test_a_share_is_not_one_of_the_kill_cookies_the_price_poll_writes(auth):
     """`_kill_cookie_values` is what api/routers/live_prices.py writes on every poll while a kill is in force. The packs'
     switch must not be in it: ON is its normal state, so it would be a Set-Cookie on every price poll of every member."""
-    for value in (None, "1", "10%"):
+    for value in (None, "1", "10%", "0"):
         _set(value)
         names = [name for name, _ in auth._kill_cookie_values()]
         assert names == [auth.CHART_SPEED_COOKIE, auth.DEVICE_STORE_COOKIE]
-    for value in ("1", "10%"):
+    for value in (None, "1", "10%", "25", "junk"):
         _set(value)
         r = Response()
         auth.set_kill_cookies_when_killed(r)
@@ -223,10 +243,10 @@ def test_it_is_not_one_of_the_kill_cookies_the_price_poll_writes(auth):
         _set(None, "DEVICE_STORE_ENABLED")
 
 
-@pytest.mark.parametrize("value", [None, "1", "10%", "0"])
-def test_the_live_prices_answer_never_carries_it(auth, monkeypatch, value):
-    """The route itself, with the poll's whole-request cache answering (no vendor call): no `uct_eth_packs` header, on or
-    off, with a kill in force or not."""
+@pytest.mark.parametrize("value", [None, "1", "10%", "25", "0", "off"])
+def test_the_live_prices_answer_carries_the_OFF_alone(auth, monkeypatch, value):
+    """The route itself, with the poll's whole-request cache answering (no vendor call): no `uct_eth_packs` header while it is
+    unset or on, with a kill in force or not; said OFF, the very cookie the auth path writes, on every answer."""
     from api.middleware.auth_middleware import get_current_user
     from api.routers import live_prices as lp
     from api.services.cache import TTLCache
@@ -244,7 +264,11 @@ def test_the_live_prices_answer_never_carries_it(auth, monkeypatch, value):
         r = client.get("/api/live-prices", params={"tickers": "AAPL"})
         assert r.status_code == 200 and r.json()["AAPL"]["price"] == 101.5
         got = r.headers.get_list("set-cookie")
-        assert not [h for h in got if h.startswith("uct_eth_packs")], got
+        r = Response()
+        auth._set_eth_packs_cookie(r)
+        want = r.headers.getlist("set-cookie") if value in ("0", "off") else []
+        assert [h for h in got if h.startswith("uct_eth_packs")] == want, got
+        assert len(want) == (value in ("0", "off"))
         assert len([h for h in got if h.startswith("uct_device_store=0;")]) == (1 if device else 0), got
 
 
@@ -279,6 +303,20 @@ def test_an_unreadable_switch_writes_nothing_and_costs_neither_kill(auth, monkey
     got = r.headers.getlist("set-cookie")
     assert [h.split("=", 1)[0] for h in got] == [auth.CHART_SPEED_COOKIE, auth.DEVICE_STORE_COOKIE], got
     assert got[0].startswith("uct_chart_speed=0;") and got[1].startswith("uct_device_store=purge;")
+
+
+def test_an_unreadable_OFF_never_costs_a_price_nor_the_kills(auth, monkeypatch):
+    """The poll's own reader: a failure there writes nothing of this switch, and both kills are on the answer."""
+    def boom():
+        raise RuntimeError("env unreadable")
+
+    _set("0")
+    _set("0", "CHART_SPEED_ENABLED")
+    _set("purge", "DEVICE_STORE_ENABLED")
+    monkeypatch.setattr(auth, "_eth_packs_stopped", boom)
+    r = Response()
+    auth.set_kill_cookies_when_killed(r)    # must not raise
+    assert [h.split(";")[0] for h in r.headers.getlist("set-cookie")] == ["uct_chart_speed=0", "uct_device_store=purge"]
 
 
 def test_a_kill_that_fails_to_write_does_not_lose_the_switch(auth):

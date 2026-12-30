@@ -5,14 +5,16 @@
 //      last print 15:57, the close 16:00) paints at the press, no wait for the answer
 //   E2 the same copy with a proof short of the close holds for the answer, exactly as before (H1 of the tfSwitch rail)
 //   E3 no proof at all: holds for the answer, as before
+//   (at the end) an index name: the server says nothing of its tail, only when its source was read
 // The proof rules themselves (half day, extended close, Monday pre-market, the stream's continuity, a reconnect):
 // data/barStore/prefetch.edgeSettled.test.js.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
 import { intradayBarCurrentness, CURRENTNESS } from '../../utils/marketSession'
 import { fakeCandle, fakePrices } from '../../data/barStore/testing/fakeFeeds'
+import { __setPressIndexClockForTests } from './pressSwitch'
 
 const S = vi.hoisted(() => ({ store: null }))
 vi.mock('../../data/barStore/index', async (orig) => {
@@ -27,15 +29,16 @@ vi.mock('../../data/barStore/prefetch', async (orig) => {
 })
 const { useBarSnapshotBars } = await import('./useBarSnapshotBars')
 
-const SYM = 'SIMN'
+let SYM = 'SIMN'
 const utc = (d, h, m, s = 0) => Date.UTC(2026, 10, d, h, m, s)          // Nov 2026 is EST (UTC-5)
 const OPEN = (d) => utc(d, 14, 30) / 1000
 const CLOSE13 = utc(13, 21, 0) / 1000                                      // Fri 11-13 16:00 ET
 // the proof a Saturday answer carries for a regular view: the live stream's watermark through the extended close
 const WATERMARK = utc(14, 1, 0) / 1000                                    // Fri 11-13 20:00 ET
 const PRESS = utc(14, 16, 0)                                               // Sat 11-14 11:00 ET
-const K1 = keyOf({ sym: SYM, tf: '1' })
-const K5 = keyOf({ sym: SYM, tf: '5' })
+let K1, K5
+const name = (sym) => { SYM = sym; K1 = keyOf({ sym, tf: '1' }); K5 = keyOf({ sym, tf: '5' }) }
+name('SIMN')
 
 /** Friday's rows of `tf` minutes from the open through `lastMin` minutes after it (a thin tail stops short of the close). */
 function friday(tf, lastMin, verifiedThrough) {
@@ -51,7 +54,7 @@ const NO_IO = {
   memPutMonotonic: () => {}, idbPutMonotonic: async () => {}, idbPutHistory: async () => {},
 }
 
-function world(vt1, { local = false, noK1 = false, landedAt = null } = {}) {
+function world(vt1, { local = false, noK1 = false, landedAt = null, index = null } = {}) {
   const request = vi.fn((url) => new Promise((resolve) => {
     const tf = Number(/[?&]tf=(\w+)/.exec(url)?.[1])
     setTimeout(() => resolve(friday(tf, tf === 1 ? 387 : 385, CLOSE13)), 3_000)   // the answer, 3 s after it is asked
@@ -72,7 +75,7 @@ function world(vt1, { local = false, noK1 = false, landedAt = null } = {}) {
     // (review of #4348, F3) the store records when the answer that set the proof LANDED (reducer `verifiedAt`): `landedAt`
     // dispatches it then (default: now, Saturday morning)
     if (landedAt != null) vi.setSystemTime(landedAt * 1000)
-    store.registry.dispatch(K1, { type: 'rest-full', key: K1, gen: 0, payload: friday(1, 387, vt1) })   // 1m: last print 15:57
+    store.registry.dispatch(K1, { type: 'rest-full', key: K1, gen: 0, payload: { ...friday(1, index ? 389 : 387, vt1), ...index } })   // 1m: last print 15:57
     // (...and its status read again on Saturday morning, as the registry's tick does)
     if (landedAt != null) { vi.setSystemTime(utc(14, 15, 0)); store.registry.tick() }
   }
@@ -205,5 +208,19 @@ describe('a timeframe press onto a closed session\'s edge', () => {
     world(null)
     const { at } = await press()
     expect(at().hold).toBe(true)
+  })
+})
+
+describe('an index: no proof and no word on its tail, only when the server read its source (pressSwitch `indexClock`)', () => {
+  beforeAll(() => name('SPX'))
+  afterAll(() => name('SIMN'))
+  it.each([['at 17:00: painted at the press', utc(13, 22, 0), true, false], ['a minute after the close: held for the answer', utc(13, 21, 1), true, true], ['at 17:00, the switch off: held, as before', utc(13, 22, 0), false, true]])('read %s', async (_, readAt, on, hold) => {
+    __setPressIndexClockForTests(on)
+    try {
+      world(null, { index: { tail_status: null, series_rev: null, history_rev: null, refreshed_at: readAt / 1000 } })
+      const f = (await press()).at()
+      expect(f.hold).toBe(hold)
+      if (!hold) expect(f.bars?.at(-1)?.t).toBe(OPEN(13) + 389 * 60)
+    } finally { __setPressIndexClockForTests(null) }
   })
 })

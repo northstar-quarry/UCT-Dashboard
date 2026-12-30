@@ -18,6 +18,7 @@
 // would stop nothing (the name and sector are read by the pane AND by the chart; the
 // leveraged family by the widget AND by its control).
 import { useRestGate } from '../../lib/symbolPace'
+import { sideAfterDraw } from './sideAfterDraw'
 import useTickerMeta from '../../hooks/useTickerMeta'
 import { tickerMetaKey } from '../../hooks/tickerMetaKey'
 import useTickerIpo from '../../hooks/useTickerIpo'
@@ -53,9 +54,10 @@ export function useChartDelisted(sym) {
   return useDelisted(sym, useRestGate(delistedKey(sym)))
 }
 
-/** The leveraged / inverse family (`useSingleStockEtfs`). */
-export function useChartSingleStockEtfs(sym) {
-  return useSingleStockEtfs(sym, useRestGate(singleStockEtfsKey(sym)))
+/** The leveraged / inverse family (`useSingleStockEtfs`). `vis`: the layer it is read FOR, where the reader sits outside it
+ *  (ChartWidget's menu rows): a hidden layer's read leaves after its drawing (chart/sideAfterDraw.js). */
+export function useChartSingleStockEtfs(sym, vis = null) {
+  return useSingleStockEtfs(sym, useRestGate(singleStockEtfsKey(sym)), vis ? sideAfterDraw(vis) : undefined)
 }
 
 /** The header's rating, market cap and next earnings (`useFundamentalSnapshot`). */

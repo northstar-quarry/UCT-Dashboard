@@ -10,6 +10,10 @@
 //   P6 the whole-array rules are unchanged (same array; same bars in another array; another length with need 0)
 import { describe, it, expect } from 'vitest'
 import { flipDecision, barsCurrentFor } from './doubleBuffer'
+import { __setPressSamePictureForTests, __setPressSamePictureWideForTests } from './pressSwitch'
+
+// (the rules by whole array alone: what chart/samePicture says after them is in its own tests)
+__setPressSamePictureForTests(false); __setPressSamePictureWideForTests(false)
 
 const bar = (t, c = 10) => Object.freeze({ t, o: c, h: c + 1, l: c - 1, c, v: 100 })
 const rows = (from, to) => Object.freeze(Array.from({ length: to - from }, (_, i) => bar(from + i)))

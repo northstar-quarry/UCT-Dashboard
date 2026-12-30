@@ -213,7 +213,7 @@
 .senderLine { display: flex; align-items: baseline; gap: 7px; margin: 2px 0 4px 4px; }
 .senderRight { margin: 2px 4px 4px 0; }
 .senderLine .sender { margin: 0; }
-.stamp { font-size: 10.5px; font-weight: 500; color: var(--text-muted); opacity: .85; animation: fadeIn 300ms 120ms both; }
+.stamp { font-size: 10.5px; font-weight: 500; color: var(--text-muted); animation: fadeIn 300ms 120ms both; }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 .typing { display: flex; gap: 4px; padding: 12px 14px; }
 .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); animation: dot 1s infinite ease-in-out; }
@@ -232,7 +232,7 @@
 .quickReply:focus-visible { outline: none; border-color: var(--ut-gold); box-shadow: 0 0 0 3px var(--ut-gold-dim, rgba(201,168,76,.2)); }
 @media (prefers-reduced-motion: reduce) { .bubble, .stamp, .quick, .typing i { animation: none; } }
 
-.hint { margin-top: 6px; text-align: center; font-size: 10.5px; color: var(--text-muted); opacity: .8; letter-spacing: .1px; }
+.hint { margin-top: 6px; text-align: center; font-size: 10.5px; color: var(--text-muted); letter-spacing: .1px; }
 
 /* Contact row: avatar with a live "online" dot, name over status, actions on the right. */
 .contact {

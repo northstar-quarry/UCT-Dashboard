@@ -23,6 +23,10 @@ import {
 } from './doubleBuffer'
 import * as nf from './neighborFrames'
 import { __resetChartSpeedForTests } from '../../lib/chartSpeed'
+import { __setPressSamePictureForTests, __setPressSamePictureWideForTests } from './pressSwitch'
+
+// (the rules by whole array alone: what chart/samePicture says after them is in its own tests)
+__setPressSamePictureForTests(false); __setPressSamePictureWideForTests(false)
 
 const settings = { a: 1 }
 const bars = Object.freeze([1, 2, 3])

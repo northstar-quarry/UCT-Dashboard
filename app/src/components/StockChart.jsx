@@ -6,8 +6,9 @@ import { openExternal } from '../lib/openExternal'
 import './chart/engine/jsLane/install.js'
 import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
-import { anchorHistoryDone, anchorGapProved } from './chart/anchorHistory'
+import { anchorHistoryDone, anchorGapProved, anchorInGap } from './chart/anchorHistory'
 import DateLoadingNote from './chart/DateLoadingNote'
+import DateNote from './chart/DateNote'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { createLegendInk } from './chart/engine/legendInk.js'
@@ -20,8 +21,9 @@ import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
 import { useWidgetChoice, useStoredMoved, useLayerHand, useLayerOpen } from './chart/widgetChoices'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
-import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
+import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel, etDateOf } from './chart/barTime'
 import { chartReportItem, markersCarryAmounts, pickReportBar, withReportRow } from './chart/barReport'
+import { closeDayOf } from './chart/candleDay'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
 import ChartMarginArrows from './chart/ChartMarginArrows'
@@ -34,6 +36,7 @@ import { createPortal } from 'react-dom'
 import isModalOpen from '../utils/modalOpen'
 import { uid } from '../utils/uid'
 import { anchorsForDrawing, boundIdFor, positionLevelDirection } from './chart/drawingAlertAnchors'
+import { futureFields } from './chart/drawingTimeBase'
 import useBoundDrawingAlerts from './chart/useBoundDrawingAlerts'
 // Marks the frames this chart renders INSTEAD of a chart, so anything that
 // rasterizes it as durable evidence (the journal embed's self-archive) refuses
@@ -168,7 +171,7 @@ import { scanLink } from '../pages/screener/scanLink'
 import { createSessionShadingPrimitive, computeSessionBands } from './chart/sessionShadingPrimitive'
 import { createSwingLabelsPrimitive } from './chart/swingLabelsPrimitive'
 import { createLevelZonesPrimitive } from './chart/levelZonesPrimitive'
-import { createPrevDayLevelsPrimitive, computePrevDayLevels, buildPrevDayLines } from './chart/prevDayLevelsPrimitive'
+import { createPrevDayLines, prevDayOpenMin } from './chart/prevDayLevelsPrimitive'
 import { detectSwingPivots, sensitivityToParams } from './chart/swingPivots'
 import { createBinder } from './chart/engine/binder'
 import { wrapSeriesForBarColours, reapplyBarColours } from './chart/engine/barColours'
@@ -2084,6 +2087,7 @@ import ScreenshotPopover from './chart/ScreenshotPopover'
 import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle, chartNeverBindsKey } from './chart/keyboardShortcuts'
 import { RANGE_OPTS, RANGE_REST_MS } from './chart/rangeOptions'
 import { prepareFrameConflation } from './chart/prepareFrame'
+import { rangeSpan, rangeSpanAt, rangeStartMs } from './chart/rangeSpan'
 import { afterPaint } from '../utils/afterPaint'
 // (2026-12-28) a range press that cannot widen the view says so, on a line of its own that never renders the chart
 import { covers, rangeAlreadyWidest, rangeAsked, ORIGIN_READ_WAIT_MS, ORIGIN_STALL_MS, RANGE_OLDER_READS, RANGE_READ_WAIT_MS } from './chart/rangeNav'
@@ -2173,7 +2177,7 @@ import { resampleForSpec } from '../utils/resampleBars'
 import { momentOfBars } from './chart/chartMoment'
 import { VISIBLE_SETTLE_MS } from './chart/engine/visibleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
-import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
+import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, askDays as storeAskDays, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
 import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS, rangeWindowHold, rangeWindowReady, RANGE_WINDOW_HOLD_MS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
@@ -10341,6 +10345,9 @@ function StockChartBody({
   const _panesStand = useCallback(() => {
     try { const h = paneStackHeightPx(chartRef.current); return h > 0 && paneLayoutRef.current?.chartHeight === h } catch { return false }
   }, [])
+  // ...are its previous day's lines the finished ones? (Still missing, for older rows are on their way: no.)
+  const _prevDayStands = useCallback(() => pdlCtlRef.current?.stands() === true, [])
+  const _prevDayLate = useCallback((cb) => pdlCtlRef.current?.late(cb) === true, [])   // (doubleBuffer noteSwapLines)
   // ...how many of its newest rows does the library hold at least: the render window this load was given, and the one a view
   // `span` bars wide is given (null: it holds every row)
   const _heldRows = useCallback((span) => {
@@ -13394,6 +13401,25 @@ function StockChartBody({
     try { wmCtrlRef.current.setOptions({ lines: _watermarkLinesOf(_metaNowRef.current().watermarkMeta) }) } catch { /* the next pass */ }
   }, [watermarkName, watermarkSector, watermarkIndustry])  // eslint-disable-line react-hooks/exhaustive-deps -- the names are what changed; the rest is this render's
 
+  // The previous day's lines: this chart's rows, and is there anything older than them? `whole`: the store's proof (a first page
+  // of a listing on its second day begins at no session's first minute), for the rows this chart was handed: the same first one.
+  const _prevDaySource = () => {
+    const window = _anchorViewWindow, ext = !!showExtended
+    return {
+      id: `${sym}|${resolvedTf}|${ext}`,
+      bars: () => __heavy.committed._big.ohlcData,
+      dayShift: _ovDayShiftRef.current,
+      openMin: prevDayOpenMin({ extended: ext, aroundTheClock: roundTheClock || !sessionClampApplies(sym) }),
+      whole: () => {
+        if (!BARSTORE) return intradayDeepLoaded({ store: false, barCount, fullTarget: _fullTarget, validating: !!isValidating, rows: __heavy.committed.bars?.length || 0 })
+        const first = __heavy.committed.bars?.[0]?.t
+        return first != null && storeHoldsWholeSeries(sym, resolvedTf, { showExtended: ext, viewWindow: window })
+          && getBarStore().peek(storeViewKeyFor(sym, resolvedTf, { showExtended: ext, window }))?.bars?.[0]?.t === first
+      },
+      watch: (cb) => (BARSTORE ? getBarStore().network?.subscribeSettled?.(storeViewKeyFor(sym, resolvedTf, { showExtended: ext, window }), cb) : null),
+    }
+  }
+
   // ── Chart update — reuses chart instance, swaps data via setData() ─────────
   const updateChart = useCallback(() => {
     if (!containerRef.current) return
@@ -13729,7 +13755,7 @@ function StockChartBody({
     }
     const _reportLayer = !layerPaint ? null : (() => {
       const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
-        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: typeof __heavy.committed.bars?.[0]?.t === 'string' ? _drawingsFromDate : _drawingsFrom, labelRows: _labelRows, heldRows: _heldRows, panesStand: _panesStand }
+        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: typeof __heavy.committed.bars?.[0]?.t === 'string' ? _drawingsFromDate : _drawingsFrom, labelRows: _labelRows, heldRows: _heldRows, panesStand: _panesStand, prevDayStands: _prevDayStands, prevDayLate: _prevDayLate }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
       return () => {
         // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:
@@ -16316,7 +16342,7 @@ function StockChartBody({
     // extends to the current candle (redrawn every frame → grows as bars form).
     // Off (empty draw-list) on D/W/M or when all three are disabled.
     if (candleSeriesRef.current) {
-      if (!pdlCtlRef.current) pdlCtlRef.current = createPrevDayLevelsPrimitive()
+      if (!pdlCtlRef.current) pdlCtlRef.current = createPrevDayLines()
       if (!pdlAttachedRef.current) {
         try {
           candleSeriesRef.current.attachPrimitive(pdlCtlRef.current.primitive)
@@ -16326,12 +16352,8 @@ function StockChartBody({
       const pdl = cs.prevDayLevels
       const pdlIntraday = ['1', '5', '15', '30', '60'].includes(resolvedTf)
       const pdlOn = pdlIntraday && pdl && (pdl.high?.enabled || pdl.low?.enabled || pdl.close?.enabled)
-      if (pdlOn) {
-        const lv = computePrevDayLevels(__heavy.committed._big.ohlcData, _ovDayShiftRef.current)
-        pdlCtlRef.current.setLines(buildPrevDayLines(lv, pdl), lv?.endTime)
-      } else {
-        pdlCtlRef.current.setLines([], null)
-      }
+      // (2026-12-30: only from a whole session, prevDayLevelsPrimitive; the lines may come late, they never move)
+      pdlCtlRef.current.draw(pdlOn ? pdl : null, _prevDaySource())
     }
 
     // ── Session breaks + Pre-market high & low (Chart Settings, owner 11-15; sessionMarks.js) ──
@@ -17000,6 +17022,8 @@ function StockChartBody({
     if (_layoutRanRef.current === updateChart) return
     updateChart()
   }, [updateChart])
+  // (the store's word that nothing older exists can come with the same rows, and no pass runs then: a state read, else nothing)
+  useEffect(() => { if (pdlCtlRef.current?.state() === 'open') pdlCtlRef.current.recheck(_prevDaySource()) })
 
   // ⭐ (B3, 2026-11-28) A TIMEFRAME HOLD THAT ENDS WITH NOTHING TO PAINT CLEARS THE OLD FRAME. While a switch holds, the
   // hook hands the chart no bars and updateChart keeps the previous timeframe's series; at the bound (or a terminal
@@ -19765,7 +19789,7 @@ function StockChartBody({
       const lastIdx = arr.length - 1
       if (rounded > lastIdx) {
         const t = arr[lastIdx]?.t
-        return t == null ? null : { time: t, price, futureBars: Math.min(500, rounded - lastIdx) }
+        return t == null ? null : { time: t, price, ...futureFields(Math.min(500, rounded - lastIdx), resolvedTf) }
       }
       const idx = Math.max(0, rounded)
       const t = arr[idx]?.t
@@ -19854,7 +19878,7 @@ function StockChartBody({
     return () => { el.removeEventListener('pointerdown', onDown); end() }
     // addDrawing is read via addDrawingRef (stable) so a mid-drag re-render can't
     // tear this down; cs.drawingDefaults is memoized so it won't churn on ticks.
-  }, [chartReady, showDrawingTools, activeTool, frozen, canvasTheme, cs.drawingDefaults])
+  }, [chartReady, showDrawingTools, activeTool, frozen, canvasTheme, cs.drawingDefaults, resolvedTf])
 
   // ── Track deliberate user view interaction ────────────────────────────────
   // LWC exposes no "the user panned" event (its range-change subscription fires
@@ -21039,15 +21063,24 @@ function StockChartBody({
       // Prefer the currently-hovered bar (from crosshair tracking). Falls
       // back to coordinateToLogical if crosshair hasn't fired yet (edge
       // case: user right-clicks immediately without moving the mouse).
-      let closest = hoveredBarRef.current
+      // ⛔ (2026-12-29) Off the rows the canvas draws, with their real prices. ⚰️ It was every row: with extended hours hidden
+      // the blank space beside the newest candle named one of days earlier, and "Add to Portfolio" took its price and day.
+      const drawnRows = __heavy.committed.sessionAppliedBars || []
+      const pointed = hoveredBarRef.current
+      let closest = pointed
+      if (pointed && (cs.heikinAshi || pointed.c == null)) {   // (Heikin Ashi draws averages, a line or an area only the close)
+        const real = drawnRows.find((r) => (typeof r.t === 'number' ? r.t : Date.parse(`${r.t}T00:00:00Z`) / 1000) === pointed.t)
+        if (real) closest = { t: pointed.t, o: real.o, h: real.h, l: real.l, c: real.c }
+      }
       if (!closest) {
         let logical = null
         try { logical = chart.timeScale().coordinateToLogical(px) } catch { return }
         if (logical == null) return
-        const idx = Math.max(0, Math.min(__heavy.committed.bars.length - 1, Math.round(logical)))
-        closest = __heavy.committed.bars[idx]
+        closest = drawnRows[Math.max(0, Math.min(drawnRows.length - 1, Math.round(logical)))]
       }
       if (!closest) return
+      let barDay = null                                        // the trading day its close is from
+      try { barDay = closeDayOf(closest.t, resolvedTf, etDateOf(serverNow() / 1000)) } catch { /* (the menu still opens) */ }
 
       // Only block the browser default menu once we know we have a bar.
       e?.preventDefault?.()
@@ -21175,6 +21208,7 @@ function StockChartBody({
         onBarContextMenu({
           sym,   // the ticker `clickPrice` and `bar` belong to
           bar: closest,
+          barDay,
           reportItem,
           clientX,
           clientY,
@@ -21196,7 +21230,7 @@ function StockChartBody({
           // Location-aware: true when the click's price sits within the nearest
           // bar's high–low (i.e. on a candle) vs blank plot space.
           onCandle: (() => {
-            const b = closest
+            const b = pointed || closest   // (as drawn)
             return !!(b && Number.isFinite(clickPrice) && Number.isFinite(b.l) && Number.isFinite(b.h) && clickPrice >= b.l && clickPrice <= b.h)
           })(),
           resetView: () => {
@@ -21245,6 +21279,7 @@ function StockChartBody({
             sym,
             tf: resolvedTf,
             bar: closest,
+            barDay,
             clientX,
             clientY,
             getScreenshotBlob,
@@ -22093,6 +22128,7 @@ function StockChartBody({
           sessionShadeAttachedRef.current = false
           sessionShadeVolAttachedRef.current = false
           sessionBreaksAttachedRef.current = false  // the session-breaks primitive goes with the chart
+          pdlCtlRef.current?.rest()                 // …the previous day's lines wait for no more rows
           pmLineRefs.current = []                   // …and so do the PM high/low price lines
           pmLinesKeyRef.current = ''
           lastShadeBandsVolRef.current = null
@@ -22556,24 +22592,16 @@ function StockChartBody({
     const held = _originRowsAsDrawn()
     const last = _originRows().at(-1)?.t
     if (!held.first || last == null) return false
-    const [a, b] = [_dateToMs(held.first.t ?? held.first.time), _dateToMs(last)]
-    return [...vals].every((v) => covers(held.n, _askedOf(_spanOf(v, a, b, held.n))))
+    const clock = _rangeClock()
+    return [...vals].every((v) => covers(held.n, _askedOf(rangeSpanAt(v, held.first.t ?? held.first.time, last, held.n, clock))))
   }
-  /** The lookback span of `val` in bars, at the rows' own density, and the newest row's index: { lastIdx, windowBars }, or null. */
-  const rangeSpanOf = (val, _bars) => {
-    if (!chartRef.current || !_bars || _bars.length < 2 || val === 'origin') return null
-    return _spanOf(val, _dateToMs(_bars[0].t), _dateToMs(_bars[_bars.length - 1].t), _bars.length)
-  }
-  const _spanOf = (val, firstMs, lastMs, n) => {
-    const lastIdx = n - 1
-    if (!(n > 1) || !Number.isFinite(lastMs) || !Number.isFinite(firstMs) || lastMs <= firstMs) return null
-    const d = new Date(lastMs)
-    const cutoffMs = val === 'ytd'
-      ? Date.UTC(d.getUTCFullYear(), 0, 1)
-      : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - val, d.getUTCDate())
-    const msPerBar = (lastMs - firstMs) / lastIdx
-    const windowBars = msPerBar > 0 ? (lastMs - cutoffMs) / msPerBar : lastIdx
-    return windowBars >= 1 ? { lastIdx, windowBars } : null
+  /** The bars `val` asks for on these rows, back from the newest (chart/rangeSpan): { lastIdx, windowBars, from }, or null. */
+  const rangeSpanOf = (val, _bars) => (chartRef.current && _bars ? rangeSpan(val, _bars, _rangeClock()) : null)
+  /** What a range is counted by on this chart (rangeSpan): its timeframe, and today's ET day, or the day a replay stands at. */
+  const _rangeClock = () => {
+    const today = etDateLabel(serverNow() / 1000)
+    const cut = replayCutoffRef.current ? String(replayCutoffRef.current).slice(0, 10) : null
+    return { tf: resolvedTf, intraday: isIntraday, today: cut && cut < today ? cut : today }
   }
   // ⚡ (2026-12-04, production, the test account's board: a 1Y / 5Y press on a 5m or 60m chart spent 33-160 ms of its click
   // handing the library the 9,000-20,000 older candles of the wider view, every series re-set, 64-96 ms press to pixels)
@@ -22795,12 +22823,7 @@ function StockChartBody({
         }
       } catch { _complete = false }
       _wholeDrawn = _complete
-      const _last = _rows.length ? _dateToMs(_rows[_rows.length - 1].t) : NaN
-      let _cut = NaN
-      if (Number.isFinite(_last) && val !== 'origin') {
-        const d0 = new Date(_last)
-        _cut = val === 'ytd' ? Date.UTC(d0.getUTCFullYear(), 0, 1) : Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() - val, d0.getUTCDate())
-      }
+      const _cut = _rows.length ? rangeStartMs(val, _rows[_rows.length - 1].t, _rangeClock()) : NaN
       const _loadedRows0 = _rows.length
       const _deepLoaded0 = isIntraday
         ? intradayDeepLoaded({ store: BARSTORE, barCount, fullTarget: _fullTarget, validating: !!isValidating, rows: _loadedRows0 })
@@ -22865,11 +22888,8 @@ function StockChartBody({
       const ts = chartRef.current?.timeScale()
       const _bars = __heavy.committed.filteredBars
       if (!ts || !_bars || _bars.length < 2) return
-      const lastMs = _dateToMs(_bars[_bars.length - 1].t)
-      if (!Number.isFinite(lastMs)) return
       const lastIdx = _bars.length - 1
-      const firstMs = _dateToMs(_bars[0].t)
-      if (!Number.isFinite(firstMs) || lastMs <= firstMs) return
+      if (!rangeSpanOf(val, _bars)) return   // (never under MIN_RANGE_BARS: no button is dead around New Year)
       // Anchor the LEFT edge to the cutoff DATE, not to the first bar. For a
       // short-history ticker whose IPO is INSIDE the lookback (SPCX/DRAM on 3M,
       // 6M, …) the cutoff sits before bar 0, so `from` goes negative → the bars
@@ -23268,15 +23288,31 @@ function StockChartBody({
   // (2026-12-22) ...and a date before the symbol's CURRENT LISTING (its final first-trade day, `_firstTradeDate`): a reused
   // symbol's intraday rows from before it are the last before the date, and its days start at the listing (anchorGapProved)
   const _listedMs = _firstTradeDate ? _dateToMs(_firstTradeDate) : null
-  const _anchorGap = !!_gapBar && !barsOverridePending && (!!barsOverride || (BARSTORE && !isValidating)) && anchorGapProved({
-    dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
-    ownRows: barsOverride ? __heavy.filteredBars : null,
+  // (2026-12-30) both proofs are functions, asked again by the note itself until they hold (chart/DateNote): a read on its way is looked up
+  // when asked, because one whose answer changes no bar ends without a render, and a render during it called the history unfinished for good
+  // ⛔ they outlive this render (the note keeps the newest), so they take times and flags from it, never its bars: a closure over the bars
+  // keeps the last ticker's data alive after a switch (StockChart.closureChains)
+  const _hostBarsIn = !!barsOverride
+  const _firstDrawnMs = _dateToMs(filteredBars?.[0]?.t)
+  const _gapMs = _dateToMs(_gapBar?.t)
+  const _reading = () => {
+    if (_hostBarsIn || !BARSTORE) return !!isValidating
+    try { return getBarStore().network.inflight(storeViewKeyFor(sym, resolvedTf, { showExtended, window: _anchorViewWindow })) > 0 } catch { return !!isValidating }
+  }
+  // the series held is proved whole AND its first bar is the one drawn (rows that landed and are not drawn yet: not this first bar)
+  const _wholeShown = () => _storeWholeNow() && _dateToMs(_originRows()[0]?.t) === _firstDrawnMs
+  const _inGap = !!_gapBar && !barsOverridePending && anchorInGap(_dateToMs(anchorDate), _gapMs, resolvedTf)
+  // (a host's own bars are all here: judged now, once)
+  const _hostGap = _inGap && _hostBarsIn && anchorGapProved({
+    dateMs: _dateToMs(anchorDate), barMs: _gapMs, tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs, ownRows: __heavy.filteredBars })
+  const _anchorGapNow = () => _hostGap || (_inGap && !_hostBarsIn && BARSTORE && !_reading() && anchorGapProved({
+    dateMs: _dateToMs(anchorDate), barMs: _gapMs, tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
     settledRows: (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow, pastWindow: true } : {}) } catch { return null } },
-  })
-  const _gapBeforeListing = _anchorGap && Number.isFinite(_listedMs) && _listedMs > _dateToMs(anchorDate)
-  const _anchorHistoryDone = anchorHistoryDone({
-    anchorEarliest: !!anchorEarliest, hasOverride: !!barsOverride, overridePending: !!barsOverridePending, intraday: !!isIntraday,
-    validating: !!isValidating, fetchDepth, fullTarget: _fullTarget, store: !!BARSTORE, deepPending: () => storeDeepPending(sym, resolvedTf),
+  }))
+  const _gapBeforeListing = _inGap && Number.isFinite(_listedMs) && _listedMs > _dateToMs(anchorDate)
+  const _anchorHistoryDoneNow = () => anchorHistoryDone({
+    anchorEarliest: !!anchorEarliest, hasOverride: _hostBarsIn, overridePending: !!barsOverridePending, intraday: !!isIntraday,
+    validating: _reading(), fetchDepth, fullTarget: _fullTarget, store: !!BARSTORE, deepPending: () => storeDeepPending(sym, resolvedTf), whole: _wholeShown,
   })
 
   return (
@@ -23285,14 +23321,16 @@ function StockChartBody({
       data-bar-tail={typeof _renderedTailT === 'number' ? _renderedTailT : undefined}
       data-report-amounts={j2.markers.length > 0 || markersCarryAmounts(markers) ? '' : undefined}
       data-live-badge={liveBadge}>
-      {_anchorGap && (
-        <div className={styles.replayBadge} role="status" data-view-date-note="">
+      {_inGap && (
+        // (the symbol's days are the proof on intraday; no daily chart on the page: asked, only for a date that needs them)
+        <DateNote key={`gap|${sym}|${resolvedTf}|${anchorDate}|${_gapBar.t}`} className={styles.replayBadge} proved={_anchorGapNow}
+          ask={isIntraday && BARSTORE && !barsOverride ? () => storeAskDays(sym) : null}>
           {/* (review of #6008, F1) before the current listing: the listing named and what the rows shown are, never an issuer
               (a final `first_trade_date` can be the vendor's list_date: a reused symbol, or the same company listed again) */}
           {_gapBeforeListing
             ? `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}. ${sym}'s current listing began ${_mdy(_firstTradeDate)}; shown: earlier rows under the symbol, to ${_mdy(_gapBar.t)}`
             : `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
-        </div>
+        </DateNote>
       )}
       {/* (2026-12-28) a date whose bars are not in hand after 200 ms says so, over the chart it leaves; then the loading cover */}
       {_tfSwitchHold && _anchorBox && !showSkeleton && (
@@ -23300,17 +23338,14 @@ function StockChartBody({
           {`Loading ${tfWatermarkLabel(resolvedTf)} history to ${_mdy(anchorDate)}…`}
         </DateLoadingNote>
       )}
-      {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (
-        // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown
-        <div className={styles.replayBadge} role="status" data-view-date-note="">
+      {anchorEarliest && filteredBars?.length > 0 && (
+        // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown.
+        // `loading` (review of #2947, M2): its history is still loading: the earliest bars HELD are not the earliest it has
+        <DateNote key={`first|${sym}|${resolvedTf}|${anchorDate}|${filteredBars[0].t}`} className={styles.replayBadge} proved={_anchorHistoryDoneNow}
+          loading={`Loading ${tfWatermarkLabel(resolvedTf)} history to ${_mdy(anchorDate)}…`}>
           {`No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the earliest, ${_mdy(filteredBars[0].t)}`}
-        </div>
-      ) : (
-        // (review of #2947, M2) its history is still loading: the earliest bars HELD are not the earliest it has
-        <div className={styles.replayBadge} role="status" data-view-date-loading="">
-          {`Loading ${tfWatermarkLabel(resolvedTf)} history to ${_mdy(anchorDate)}…`}
-        </div>
-      ))}
+        </DateNote>
+      )}
       {/* Owner 2026-11-11: the top-right status pill (● LIVE / UPDATING / DELAYED / NO DATA /
           RECONNECTING / STALE) and the "↻ Bar corrected" flash are intentionally NOT rendered.
           The currentness state stays exposed as data-bar-currentness / data-bar-tail /
@@ -25924,6 +25959,7 @@ function StockChartBody({
       {showSavedDrawings && !showDrawingTools && !cs.hideDrawings && bars?.length > 0 && drawings.length > 0 && (
         <div style={overlayWrapStyle({ zIndex: 4, pointerEvents: 'none' })}>
           <ChartDrawingOverlay
+            tf={resolvedTf}
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
             volumeSeriesRef={volumeSeriesRef}
@@ -25950,6 +25986,7 @@ function StockChartBody({
               fast switch" (an unmount→remount replays the .toolbar opacity fade-in). */}
           {overlayBars?.length > 0 && (
           <ChartDrawingOverlay
+            tf={resolvedTf}
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
             volumeSeriesRef={volumeSeriesRef}
@@ -26150,6 +26187,7 @@ function StockChartBody({
           })}
         >
           <ChartDrawingOverlay
+            tf={resolvedTf}
             readOnly={!annotationsEditable}
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
@@ -26247,6 +26285,7 @@ function StockChartBody({
       {staticAnnotations != null && staticAnnotations.length > 0 && bars?.length > 0 && (!indexPaneSymbol || overlayBounds) && (
         <div style={overlayWrapStyle({ zIndex: 4, pointerEvents: 'none' })}>
           <ChartDrawingOverlay
+            tf={resolvedTf}
             readOnly
             chartRef={chartRef}
             seriesRef={candleSeriesRef}
@@ -26279,6 +26318,7 @@ function StockChartBody({
         && (indexAnnotationsEditable || indexAnnotations.length > 0) && (
         <div style={indexOverlayWrapStyle({ zIndex: 4, pointerEvents: indexAnnotationsEditable ? 'auto' : 'none' })}>
           <ChartDrawingOverlay
+            tf={resolvedTf}
             readOnly={!indexAnnotationsEditable}
             chartRef={chartRef}
             seriesRef={indexPaneSeriesRef}
