@@ -22,12 +22,14 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
 - `/exit` takes a line too: `nvda half 3.10`, `nvda 145c 1/3 into strength`.
 - **A stop** is a price, `LOD` or `HOD` (the regular session's low or high at that moment, on an option its stock's), or on
   shares a distance (`3%`). That holds wherever a stop is typed. Before the open there is no low of the day, and it says so.
+  The vendor's own low and high run up to two minutes behind, so the last four minutes are read second by second (`fetch_day`).
 - **The chart's timeframe** is `daily`, `1h`, `30m`, `15m` or `5m` (`hourly`, `30 min chart` and the like too), anywhere in
   the line. Unsaid, it is the one that trader chose last, in any server; Daily until they have chosen one. The read-back
   shows it. Under every private receipt (entry, add, exit) four buttons draw that alert's chart again in another one, with
   no new ping, and that choice is remembered too. Edit has it as a box. An exit or a redraw nobody chose a timeframe for goes one or
   more sizes up when the trade is too old to fit (`pick_tf`). Before the open the daily chart gets a flat candle for
   today at the price now. "held the daily 20ema" stays a note; `weekly chart` on its own is refused.
+  Next to a comment it is still the chart ("half 30m into strength", "into strength 30m"); "held 30m" is not.
 - **Post first, finish after.** The private receipt of an entry offers what the alert does not say yet: a setup and a size
   to pick, the trader's own first, and Set a stop. Each pick redraws the alert. Redraws of one alert run one at a time from
   the log, so two quick picks end with both on the picture.
@@ -53,7 +55,10 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   the ticker, because the prices on it are the stock's. The list is shaded green for a long or a gain and red for a short or a loss. On an exit, a faint box
   marks the trade from entry to exit.
 - **`/trades`** groups the open trades by who posted them (by Discord account, never by name): yours first, then whoever
-  traded last. A menu under it shows one person's. When it is too much for one message, the first people are shown in
+  traded last. It is a message for the whole channel where alerts are posted (`TRADE_ALERT_CHANNEL_IDS`,
+  `TRADE_ALERT_MEMBER_CHANNEL_IDS`, the dev server), when who asks may write there; anywhere else only they see it, because
+  open trades are paid content and other channels may be free ones. Never list a channel there that free members can see.
+  A menu under it shows one person's: whoever asked turns the shared board, anybody else gets a private copy. When it is too much for one message, the first people are shown in
   full and everyone else keeps a line with their tickers, so nobody with a trade on is missing.
 - Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size.
 
@@ -61,15 +66,16 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
 
 - In those channels every member who can see them may use `/entry` and `/exit`. Anywhere else they are pointed there.
 - Their card says **Member trade** where a trader's has the brand, and the text says `Name · Member`. It never pings.
-- `/trades` stays the traders' board, for whoever could see it before. A member also sees their own trades there, and
-  nobody else's.
+- `/trades` stays the traders' board, for whoever could see it before. A member also sees their own trades, and no other
+  member's: in a private note under a shared board, first on a private one.
 - A member can post 10 entries (adds included) in 24 hours (`MEMBER_POSTS`). Exits and edits are never limited.
 - A UCT trader posting there is still a trader: the usual card, and their ping if they have one.
 
 ## What the bot says by itself
 
 - **A stop is reached.** Every 10 seconds in the regular session (early closes included) one vendor call prices the stocks
-  that have a stop. The trader gets one private message per stop, with Exit now, Exit at my price, Move my stop and Still
+  that have a stop. The bid and ask decide, so it is told within about ten seconds; a touch too short to be seen that way
+  is told when that minute's candle comes, up to a minute and a half later. The trader gets one private message per stop, with Exit now, Exit at my price, Move my stop and Still
   in. Nothing is posted or closed until they press. An option's stop is watched on its stock. A stop reached before the open
   or after the close is told at the next open, if the price is still there.
 - **After the close.** Five minutes after the bell, one private message to each trader with something still on: expired

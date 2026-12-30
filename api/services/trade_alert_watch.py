@@ -4,8 +4,10 @@ A stop: while the market is open, every TICK_S seconds, one vendor call prices e
 trade has a stop on (an option's stop is a price of its stock). The trader is written to once when it is
 reached. Nobody is taken out of a trade by this: the trader presses a button, or does nothing.
 
-* A stop is judged on the vendor's candles, never on a single last trade: a late or odd-lot print is in
-  the last trade and not in the candles.
+* A stop is judged on the bid and ask and on the vendor's candles, never on a single last trade: a late or
+  odd-lot print is in the last trade and not in those. The bid and ask are the fast half: a minute's candle
+  comes when the minute is over, up to a minute and a half late (measured 2026-12-30). It is reached when the
+  whole market is there: for a long nobody asks more than the stop, for a short nobody bids less.
 * The current minute's range counts only when that minute began after the stop was set, and the day's
   range only once it has been seen clear of the stop, so a low from before the trade is never called a
   hit. The day's range is what catches a touch between two looks.
@@ -44,21 +46,14 @@ AFTER_BELL_S = 60
 NOTE_AFTER_S, NOTE_UNTIL_S = 5 * 60, 4 * 3600
 #: Discord refused or was down: how long before the same message is tried again.
 RETRY_S = 300
+SPREAD_MAX = 0.01                   # a bid and an ask further apart than this say little; the candles decide
 #: Discord cuts an embed's text at 4,096.
 ROOM = 3900
 
 _retry: dict[str, float] = {}
 _started, _start_lock = False, threading.Lock()
 
-
-def session(now: float) -> tuple[float, float] | None:
-    """(open, close) of today's regular session, or None on a day without one."""
-    day = dt.datetime.fromtimestamp(now, cal.ET)
-    if not cal.is_trading_day(day.date()):
-        return None
-    midnight = day.replace(hour=0, minute=0, second=0, microsecond=0)
-    opens, closes = cal.RTH_OPEN_MIN, cal.rth_close_min(int(day.strftime("%Y%m%d")))
-    return tuple(midnight.replace(hour=m // 60, minute=m % 60).timestamp() for m in (opens, closes))
+session = ta.session
 
 
 # ── the stop ─────────────────────────────────────────────────────────────────
@@ -72,6 +67,14 @@ def _number(v) -> float | None:
     return float(v) if isinstance(v, (int, float)) and v > 0 else None
 
 
+def standing(snap: dict, since: float, until: float) -> tuple[float, float] | None:
+    """The bid and the ask, when they were given in that time and are close enough to be a price."""
+    q = snap.get("lastQuote") or {}
+    bid, ask = _number(q.get("p")), _number(q.get("P"))
+    given = float(q.get("t") or 0) / 1e9
+    return (bid, ask) if bid and ask and since <= given < until and bid <= ask <= bid * (1 + SPREAD_MAX) else None
+
+
 def look(trade: Trade, snap: dict, opened: float, closed: float) -> tuple[float | None, bool]:
     """(the price to tell the trader when their stop has been reached, whether the day's range is clear of it)."""
     minute, day, below = snap.get("min") or {}, snap.get("day") or {}, stop_is_below(trade)
@@ -80,6 +83,9 @@ def look(trade: Trade, snap: dict, opened: float, closed: float) -> tuple[float 
         price = _number(price)
         return price is not None and (price <= trade.stop if below else price >= trade.stop)
     far = "l" if below else "h"
+    market = standing(snap, max(opened, trade.stop_at or trade.opened_at), closed)
+    if market and reached(market[1] if below else market[0]):
+        return round(sum(market) / 2, 4), False
     began = float(minute.get("t") or 0) / 1e3
     last = _number(minute.get("c")) if opened <= began < closed else None
     hit = last is not None and (reached(last) or began >= (trade.stop_at or trade.opened_at) and reached(minute.get(far)))

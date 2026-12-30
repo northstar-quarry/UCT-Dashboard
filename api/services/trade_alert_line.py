@@ -79,6 +79,9 @@ _TF = r"daily|hourly|1[\s-]?(?:d|day|h|hr|hour)|(?:60|30|15|5)[\s-]?(?:m|mins?|m
 _CHARTS = r"(?:charts?|time\s?frame|tf|candles)"
 _CHART = re.compile(rf"(?<![\w.$/-])(?:({_TF}|day|hour|d|h)\s+{_CHARTS}|({_TF}))(?![\w/-])", re.I)
 _NO_CHART = re.compile(rf"(?<![\w.$/-])(weekly|monthly|week|month|w|\d+[\s-]?[a-z]+)\s+{_CHARTS}\b", re.I)
+_INTO = re.compile(r"[\s,;–—-]*into\b", re.I)
+_HOW_LONG = frozenset("""held hold holding waited took lasted for in after within over under last first next past every about
+  the this that a an on off of from to by below above""".split())
 _A_NUMBER = re.compile(r"[@$<>~]*\d[\d,]*(?:\.\d+)?%?[cp]?|[@$]*\.\d+%?|\d+(?:/\d+)+", re.I)
 
 _TICKER = re.compile(r"\$?[A-Za-z]{1,6}(?:[./-][A-Za-z]{1,2})?$")
@@ -249,15 +252,36 @@ def chart_code(said: str) -> str:
 CHART_WORDS = {"D": "daily chart", "60": "1 hour chart", "30": "30 min chart", "15": "15 min chart", "5": "5 min chart"}
 
 
+def _beside(free: str, m: re.Match) -> tuple[str, str]:
+    """The words before and after what was found, up to the next thing already read."""
+    return free[:m.start()].rpartition(GONE)[2], free[m.end():].partition(GONE)[0]
+
+
+def _clear(words: list[str], filler) -> bool:
+    """Whether no sentence starts here: only small words, up to a number."""
+    for word in words:
+        if _A_NUMBER.fullmatch(word.strip(",;:()")):
+            break
+        if _bare(word) and _bare(word) not in filler:
+            return False
+    return True
+
+
 def _alone(free: str, m: re.Match, filler) -> bool:
     """Whether what was found is no part of a sentence: only numbers and small words are next to it."""
-    for words in (free[:m.start()].rpartition(GONE)[2].split()[::-1], free[m.end():].partition(GONE)[0].split()):
-        for word in words:
-            if _A_NUMBER.fullmatch(word.strip(",;:()")):
-                break
-            if _bare(word) and _bare(word) not in filler:
-                return False
-    return True
+    before, after = _beside(free, m)
+    return _clear(before.split()[::-1], filler) and _clear(after.split(), filler)
+
+
+def _by_a_comment(free: str, m: re.Match, filler) -> bool:
+    """A timeframe right before or after a comment: "half 30m into strength", "into strength 30m". Not "held 30m"
+    or "on the 5m". A bare "daily" ends many comments ("strong daily"), so that one needs a comma."""
+    before, after = _beside(free, m)
+    if _INTO.match(after):
+        return _clear(before.split()[::-1], filler)
+    if not before.strip() or not _clear(after.split(), filler):
+        return False
+    return before.rstrip()[-1] in ",;-–—" or m[0][0].isdigit() and _bare(before.split()[-1]) not in _HOW_LONG
 
 
 def _chart(r: _Reader, out: Line, filler) -> str:
@@ -267,7 +291,7 @@ def _chart(r: _Reader, out: Line, filler) -> str:
     for start, end in r.kept:
         free = free[:start] + r.text[start:end] + free[end:]
     for m in _CHART.finditer(free):
-        if _alone(free, m, filler):
+        if _alone(free, m, filler) or _by_a_comment(free, m, filler):
             r.take(*m.span())
             r.kept = [k for k in r.kept if k[1] <= m.start() or k[0] >= m.end()]
         elif m[1]:

@@ -62,6 +62,7 @@ PREFIX = "ta"                       # custom_id: ta|<action>|<row id>|<trader's 
 ANSWER_BUDGET_S = 1.6               # Discord allows 3 s for the first answer, transport included
 BARS_WAIT_S = 12.0
 BARS_TTL_S, QUOTE_TTL_S = 15.0, 2.5
+TAIL_S = 240                        # this much of the day's low and high is read second by second
 CHART_BARS = 160                    # visible candles plus plenty of lead-in for the average
 #: Discord creates the message from our answer; an edit can overtake that by a few
 #: milliseconds and is told 404. Waits between tries, in seconds.
@@ -87,6 +88,7 @@ DEFAULT_ROLE_IDS = frozenset({"1000761575910674432", "1112808703389872188"})
 DEFAULT_VIEW_ROLE_IDS = frozenset({"1001324657804325046"})
 #: The private dev server has none of those roles; everyone in it is staff.
 STAFF_GUILDS = frozenset({"1524909611054792786"})
+SEND_MESSAGES_BIT = 1 << 11
 
 #: The firm's setup names, as the Model Book's Setup Library has them (setupCatalog.js; a test holds
 #: this list to it). A trader can also type any other name, and is offered it from then on.
@@ -348,18 +350,47 @@ def fetch_price(symbol: str) -> float | None:
         return None
 
 
+def session(now: float) -> tuple[float, float] | None:
+    """(open, close) of today's regular session, or None on a day without one."""
+    day = dt.datetime.fromtimestamp(now, cal.ET)
+    if not cal.is_trading_day(day.date()):
+        return None
+    midnight = day.replace(hour=0, minute=0, second=0, microsecond=0)
+    opens, closes = cal.RTH_OPEN_MIN, cal.rth_close_min(int(day.strftime("%Y%m%d")))
+    return tuple(midnight.replace(hour=m // 60, minute=m % 60).timestamp() for m in (opens, closes))
+
+
+def _newest_seconds(client, symbol: str, now: float) -> list[dict]:
+    """The session's last minutes, second by second. They only help: [] when they cannot be read."""
+    today = session(now)
+    if not today or not today[0] <= now < today[1] + TAIL_S:
+        return []
+    start, end = int(max(today[0], now - TAIL_S) * 1000), int(min(now, today[1]) * 1000) - 1
+    try:
+        return client.get_rest_json(f"/v2/aggs/ticker/{symbol}/range/1/second/{start}/{end}?adjusted=true&sort=asc&limit=500",
+                                    timeout=2.0).get("results") or []
+    except Exception as e:  # noqa: BLE001 — the day's own low and high are still there
+        log.info("[trade-alert] no last seconds for %s: %s", symbol, type(e).__name__)
+        return []
+
+
 def fetch_day(symbol: str) -> tuple[float, float] | None:
-    """The low and high of today's regular session so far. None before it opens, and for an index."""
+    """The low and high of today's regular session so far. None before it opens, and for an index. The vendor's
+    day runs up to two minutes behind (measured 2026-12-30), so the newest seconds are read as well."""
     if symbol in opt.INDICES:
         return None
     from api.services import massive
     try:
         day = (massive._get_client().get_quote(symbol).value or {}).get("day") or {}
         low, high = float(day.get("l") or 0), float(day.get("h") or 0)
+        now = time.time()
+        newest = _newest_seconds(massive._get_client(), symbol, now)
     except Exception as e:  # noqa: BLE001 — the trader is asked for a price instead
         log.info("[trade-alert] no day range for %s: %s", symbol, type(e).__name__)
         return None
-    return (low, high) if low > 0 and high > 0 else None
+    if low <= 0 or high <= 0:               # the first minute has no candle yet, but its seconds are all there
+        return (min(r["l"] for r in newest), max(r["h"] for r in newest)) if newest and now - session(now)[0] < TAIL_S else None
+    return min([low, *(r["l"] for r in newest)]), max([high, *(r["h"] for r in newest)])
 
 
 def fetch_prices(symbols: list[str]) -> dict[str, float]:
@@ -1620,15 +1651,37 @@ def _long_board(people: dict[str, list[Trade]], priced: set, prices: dict, now: 
 ALL = "all"
 
 
-def make_board(interaction: dict, who: str = ALL) -> Answer:
-    """The UCT traders' open trades, for whoever may see those. A member's own come first, and only to them.
-    `who` is one person picked under it."""
+def board_is_shared(interaction: dict) -> bool:
+    """Whether /trades answers the whole channel. Open trades are paid content, so only where alerts are posted (channels
+    just members can see), and only for someone who may write there. Anywhere else the board is theirs alone."""
+    listed = {x.partition(":")[0].strip() for x in (os.environ.get("TRADE_ALERT_CHANNEL_IDS") or "").split(",")}
+    here = (str(interaction.get("channel_id") or "") in listed - {""} or member_place(interaction)
+            or str(interaction.get("guild_id") or "") in STAFF_GUILDS)
+    may = str((interaction.get("member") or {}).get("permissions") or "0")
+    return here and may.isdigit() and bool(int(may) & (di.ADMINISTRATOR_BIT | SEND_MESSAGES_BIT))
+
+
+def make_board(interaction: dict, who: str = ALL, shared: bool = False) -> Answer:
+    """The UCT traders' open trades, for whoever may see those. `who` is one person picked under it. A member's own
+    trades are only for them: first on a private board, in a private note under a shared one."""
     uid, all_ = trader(interaction)[0], store.open_trades(str(interaction.get("guild_id") or ""))
     desk = [t for t in all_ if not t.member] if can_view(interaction) else []
-    rows = [t for t in all_ if t.member and t.user_id == uid] + desk
+    own = [t for t in all_ if t.member and t.user_id == uid]
+    shared = shared and bool(desk)
+    rows = desk if shared else own + desk
     if not rows:
         none = private("Nobody has an open trade right now." if can_view(interaction) else "You have no open trade.")
         return replace(none, data={**none.data, "embeds": [], "components": []})
+    ans = _board(rows, uid, who)
+    if not shared:
+        return ans
+    del ans.data["flags"]
+    if own:
+        ans.after = lambda app_id, token: _call("POST", f"/webhooks/{app_id}/{token}", json=_board(own, uid, ALL).data)
+    return ans
+
+
+def _board(rows: list[Trade], uid: str, who: str) -> Answer:
     people = _people(rows, uid)
     who = who if who in people else ALL
     asked = {who: people[who]} if who != ALL else people
@@ -1639,7 +1692,8 @@ def make_board(interaction: dict, who: str = ALL) -> Answer:
         text = _long_board(asked, {t.id for t in priced}, prices, now)
     title = f"Open trades · {len(rows)}" if who == ALL else f"Open trades · {people[who][0].user_name}"
     ans = private("")
-    ans.data["embeds"] = [{"title": title, "description": text, "color": GREY}]
+    at = dt.datetime.fromtimestamp(now, chart.ET).strftime("%I:%M %p").lstrip("0")
+    ans.data["embeds"] = [{"title": title, "description": text, "color": GREY, "footer": {"text": f"Prices at {at} ET"}}]
     ans.data["components"] = people_menu(people, uid, who) if len(people) > 1 else []
     return ans
 
@@ -1929,7 +1983,9 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
     if itype == 2 and data.get("name") == TRADES:
         if not can_view(interaction) and not member_place(interaction):
             return refuse("The open trades board is for VIP members.")
-        return await answer(lambda: make_board(interaction), app_id, token, DEFER_PRIVATE)
+        shared = board_is_shared(interaction)
+        return await answer(lambda: make_board(interaction, shared=shared), app_id, token,
+                            DEFER_PUBLIC if shared else DEFER_PRIVATE)
     if itype == 2:
         if not may_post(interaction):
             there = sorted(_ids("TRADE_ALERT_MEMBER_CHANNEL_IDS"))
@@ -1950,14 +2006,20 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
     if len(parts) != 4:
         return refuse("That button is no longer in use.")
     _, action, row_id, owner = parts
+    picked = str((data.get("values") or [""])[0])
+    if itype == 3 and re.fullmatch(r"board\d", action):       # make_board shows only what its presser may see
+        if uid != owner:                    # the board is whoever asked for it's to change; this is a copy of their own
+            return await answer(lambda: make_board(interaction, picked), app_id, token, DEFER_PRIVATE)
+        shared = not int((interaction.get("message") or {}).get("flags") or 0) & di.EPHEMERAL
+        return await answer(lambda: replace(make_board(interaction, picked, shared), kind="update", after=None), app_id, token,
+                            DEFER_UPDATE)
     if uid != owner:
         return refuse("Only the trader who posted this can use these buttons.")
     if action == "add" and not may_post(interaction):
         return refuse("Trade alerts are posted by UCT traders. You can still exit what you have on.")
     by_message, trade = from_our_dm(interaction), None
     if itype == 3 and action == "close":            # picked from the end-of-day list
-        action, row_id = "exit", str((data.get("values") or [""])[0])
-    picked = str((data.get("values") or [""])[0])
+        action, row_id = "exit", picked
     if itype == 3 and action in ("tagsetup", "tagsize") and picked != OTHER:
         return await answer(lambda: make_tag(interaction, row_id, uid, action[3:], picked, bars_fn, now), app_id, token,
                             DEFER_UPDATE)
@@ -1975,8 +2037,6 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
             return {"type": 7, "data": {"content": text, "embeds": [], "components": []}}, None
         return await answer(lambda: replace(private(text), after=lambda *_: _drop_nag(interaction)), app_id, token,
                             DEFER_PRIVATE)
-    if itype == 3 and re.fullmatch(r"board\d", action):       # make_board shows only what its presser may see
-        return await answer(lambda: replace(make_board(interaction, picked), kind="update"), app_id, token, DEFER_UPDATE)
     if itype == 3 and (tapped := re.fullmatch(r"(tf|atf|xtf)(D|60|30|5)", action)):
         kind = next(k for k, v in _TF_ACTION.items() if v == tapped[1])
         return await answer(lambda: make_chart(interaction, kind, tapped[2], row_id, uid, bars_fn, now), app_id, token,
