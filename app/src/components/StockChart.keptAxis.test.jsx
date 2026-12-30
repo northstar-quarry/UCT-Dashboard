@@ -83,18 +83,20 @@ beforeEach(async () => {
 }, 90_000)
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-const widths = () => S.charts.map((c) => c.priceScale('right').width())
-const priceOf = (i) => { const c = [...S.live.values()].filter((x) => x.kind === 'candle' && x.chart === S.charts[i]).at(-1); return c?.s.data().at(-1)?.close ?? null }
+// the charts on the page as they stand there (the library is asked for each when its bars are in: a ticker seen before comes first)
+const charts = () => S.charts.filter((c) => c.chartElement().isConnected)
+  .sort((a, b) => (a.chartElement().compareDocumentPosition(b.chartElement()) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+const widths = () => charts().map((c) => c.priceScale('right').width())
+const priceOf = (i) => { const c = [...S.live.values()].filter((x) => x.kind === 'candle' && x.chart === charts()[i]).at(-1); return c?.s.data().at(-1)?.close ?? null }
 const near = (i, sym) => { const p = priceOf(i); return p != null && Math.abs(p / PRICE[sym] - 1) < 0.05 }
 
 /** A board of charts up and at rest. `S.told[i]`: every width the library was given for chart i since. */
 async function open(syms, { kept = true } = {}) {
-  S.charts.length = 0
   const view = render(<Board syms={syms} kept={kept} />)
-  expect(await until(() => S.charts.length === syms.length && syms.every((s, i) => near(i, s)), 20_000), `up: ${syms}`).toBe(true)
+  expect(await until(() => charts().length === syms.length && syms.every((s, i) => near(i, s)), 20_000), `up: ${syms}`).toBe(true)
   await wait(1200)
-  S.told = S.charts.map(() => [])
-  S.charts.forEach((c, i) => {
+  S.told = syms.map(() => [])
+  charts().forEach((c, i) => {
     const set = c.applyOptions.bind(c)
     c.applyOptions = (o) => { const w = o?.rightPriceScale?.minimumWidth; if (w !== undefined) S.told[i].push(w); return set(o) }
   })
@@ -148,7 +150,7 @@ describe('three charts with one price-axis width', () => {
   it('K4 the widest one is taken away: the others shrink', async () => {
     const want = await widthOf(['LOWA', 'LOWB'])
     const b = await open(['LOWA', 'LOWB', 'WIDEA'])
-    const [a, c] = S.charts
+    const [a, c] = charts()
     await b.to(['LOWA', 'LOWB'])
     expect([a, c].map((x) => x.priceScale('right').width())).toEqual([want, want])
     expect(rendered()).toEqual([])
