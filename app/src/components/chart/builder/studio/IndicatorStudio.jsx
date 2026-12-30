@@ -623,7 +623,7 @@ function StudioBody({
   const sigKeys = useMemo(() => signalKeys(state.working, rb.outputs), [state.working, rb])
   const fire = useMemo(() => (compute && state.working && bars && sigKeys.length
     ? countFires(compute, state.working, bars, { keys: sigKeys, tf, symbol: sym }) : null), [compute, state.working, bars, sigKeys, tf, sym])
-  // ⭐ (2026-12-09) "Why did it fire?" (a formula) / "Inspect a bar" (a Pine script): the editor's readers, here (`DockInsight.jsx`)
+  // ⭐ (2026-12-09) "Why did it fire?" (a formula, a program) / "Inspect a bar" (a Pine script): the editor's readers, here (`DockInsight.jsx`)
   const insight = insightLane({ working: state.working, workingScript: conv.workingScript })
   // counts of readings already seen on this chart, by their words (a flip's previous reading keeps its count)
   const knownCounts = useRef(new Map())
@@ -1363,6 +1363,10 @@ function StudioBody({
       </div>
       {insight === 'formula' && (
         <DockInsight lane="formula" definition={previewDefinition || state.working} bars={bars} tf={tf} sym={sym}
+          className={styles.insight} buttonClassName={styles.linkBtn} />
+      )}
+      {insight === 'script' && (
+        <DockInsight lane="script" source={state.working.compute.source} look={conv.lookScript} bars={bars} tf={tf}
           className={styles.insight} buttonClassName={styles.linkBtn} />
       )}
       {codeOpen && (

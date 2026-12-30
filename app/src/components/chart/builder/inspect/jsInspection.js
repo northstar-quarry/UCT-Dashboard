@@ -187,7 +187,7 @@ export async function lookInside(source, chart, { maxBars = CHECK_BARS, defId = 
       ...(Number.isInteger(o && o.offset) && o.offset ? { offset: o.offset } : {}),
       ...(typeof (o && o.price) === 'number' && Number.isFinite(o.price) ? { price: o.price } : {}),
     }))
-    return { ok: true, bars, outputs, columns: r.columns, named: seen.named || {}, logs: seen.logs || {},
+    return { ok: true, bars, outputs, columns: r.columns, alerts: r.alerts || {}, named: seen.named || {}, logs: seen.logs || {},
       logsDropped: seen.logsDropped || 0, notes: fed ? fed.notes : unsuppliedOf(r.meta, source), fed: !!fed }
   } catch (e) {
     const seen = (e && e.inspect) || {}
