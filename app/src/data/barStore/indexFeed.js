@@ -17,7 +17,7 @@
 import { isIntradayTf } from './types'
 import { sessionClampApplies } from './extendedSession'
 import { barsBehindFrontier, closedSessionCloseUnix, sessionRunningAt } from '../../utils/marketSession'
-import { etMinuteOfDay, rthCloseMinuteOf } from '../../components/chart/barTime'
+import { etMinuteOfDay, isRthBar, rthCloseMinuteOf } from '../../components/chart/barTime'
 import { pressIndexClockOn } from '../../components/chart/pressSwitch'
 
 /** How long the server answers an index from the copy it holds, seconds (api/index_bars.py `_TTL`; indexFeed.test.js reads that file). */
@@ -34,16 +34,22 @@ const newestOf = (s) => Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ??
  * chart); `sessionOpen(ms, ext)`: today's open, once it has passed. All read the caller's clock.
  */
 export function createIndexFeed({ now, startOf, endOf, clockHours, sessionOpen }) {
+  /** Does the newest regular-hours candle held start where one of this chart starts? (VIX's 1h bars were the clock's hours until the server made them from
+   *  09:30, api/index_bars.py `_vix_hours`: such a copy is not judged.) */
+  const onItsHours = (s, p) => {
+    for (let i = s.bars.length - 1; i >= 0; i--) { const t = s.bars[i].t; if (isRthBar(t)) return startOf(t, p) === t }
+    return true
+  }
+
   /** The server's own answer held for an index: { at: when its source was read, late } (unix s, s), else null (the switch off, a copy no answer
    *  confirmed, a name the server judges, a window, an error, a correction on its way). */
   function copy(s, p) {
     if (s?.refreshedAt == null || !s.restSeen || !s.bars.length || s.verifiedThrough != null || s.tailStatus != null) return null
     if (s.error != null || s.needsFull || s.pendingHistoryRev != null || !p || p.window || !isIntradayTf(p.tf)) return null
     if (!sessionClampApplies(p.sym) || !pressIndexClockOn()) return null
-    const late = INDEX_LATE_S[p.sym] ?? 0
-    // (⛔ not a 1h chart counted on other hours than its candles are made on: the extended one with `extHour` off, and VIX's regular one)
-    if (Number(p.tf) >= 60 && !clockHours(p) && (p.grid === 'clock' || late)) return null
-    return { at: s.refreshedAt, late }
+    // (⛔ not a 1h chart counted on other hours than its candles are made on: the extended one with `extHour` off, and `onItsHours`)
+    if (Number(p.tf) >= 60 && !clockHours(p) && (p.grid === 'clock' || !onItsHours(s, p))) return null
+    return { at: s.refreshedAt, late: INDEX_LATE_S[p.sym] ?? 0 }
   }
 
   function same(ix, s, p, ext) {
