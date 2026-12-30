@@ -162,6 +162,8 @@ def test_L3_those_left_before_their_candle_came_may_all_have_been_late():
     assert of({"b0": 9, "b9": 1}, {"b0": 10}) == 45.0                    # however fast their pictures were
     assert of({"b5": 1, "b6": 1}, {"b10": 2}) == 25.0                    # 50 to 60 ms is within 60, 60 to 100 is not
     assert of({}, {"b1": 1}) == 0.0 and of({}, {}) is None
+    day = {"live:typed:candle:rth:b0": 3, "live:typed:picture:rth:b0": 3, "live:typed:quiet:rth:b0": 8, "live:typed:left:rth:b0": 1}
+    assert fd._live_of(day)["rth"]["all"]["floor_60_pct"] == 75.0        # (those with none to wait for are no part of it)
 
 
 def test_L3_presses_that_all_had_none_to_wait_for_or_were_left(store):
