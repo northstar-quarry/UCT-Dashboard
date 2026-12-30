@@ -48976,6 +48976,171 @@
     "NVDA",
     "SOXL"
    ]
+  },
+  {
+   "id": "cloud/52812297748-1/LIVE-m5h1-typed",
+   "at": "2026-12-30T18:29:37+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "AMD",
+    "META",
+    "AAPL",
+    "PLTR",
+    "QQQ",
+    "MU",
+    "COIN",
+    "HOOD",
+    "AVGO",
+    "MSFT"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "AMD",
+    "META",
+    "AAPL",
+    "PLTR",
+    "QQQ",
+    "MU",
+    "COIN",
+    "HOOD",
+    "AVGO",
+    "MSFT"
+   ]
+  },
+  {
+   "id": "cloud/52812297748-1/LIVE-m1-typed",
+   "at": "2026-12-30T18:29:37+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "AMD",
+    "META",
+    "AAPL",
+    "PLTR",
+    "QQQ",
+    "MU",
+    "COIN",
+    "HOOD",
+    "AVGO",
+    "MSFT"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "AMD",
+    "META",
+    "AAPL",
+    "PLTR",
+    "QQQ",
+    "MU",
+    "COIN",
+    "HOOD",
+    "AVGO",
+    "MSFT"
+   ]
+  },
+  {
+   "id": "cloud/52812297748-1/LIVE-m5h1-typed-ext",
+   "at": "2026-12-30T18:29:37+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "AMD",
+    "META",
+    "AAPL",
+    "PLTR",
+    "QQQ",
+    "MU",
+    "COIN",
+    "HOOD",
+    "AVGO",
+    "MSFT"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "AMD",
+    "META",
+    "AAPL",
+    "PLTR",
+    "QQQ",
+    "MU",
+    "COIN",
+    "HOOD",
+    "AVGO",
+    "MSFT"
+   ]
+  },
+  {
+   "id": "cloud/52812297748-1/LIVE-m5h1-tf",
+   "at": "2026-12-30T18:29:37+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "AMD",
+    "META",
+    "AAPL",
+    "PLTR",
+    "QQQ",
+    "MU",
+    "COIN",
+    "HOOD",
+    "AVGO",
+    "MSFT"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "AMD",
+    "META",
+    "AAPL",
+    "PLTR",
+    "QQQ",
+    "MU",
+    "COIN",
+    "HOOD",
+    "AVGO",
+    "MSFT"
+   ]
+  },
+  {
+   "id": "cloud/52812297748-1/LIVE-m5h1-click",
+   "at": "2026-12-30T18:29:37+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "AMD",
+    "META",
+    "AAPL",
+    "PLTR",
+    "QQQ",
+    "MU",
+    "COIN",
+    "HOOD",
+    "AVGO",
+    "MSFT"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "AMD",
+    "META",
+    "AAPL",
+    "PLTR",
+    "QQQ",
+    "MU",
+    "COIN",
+    "HOOD",
+    "AVGO",
+    "MSFT"
+   ]
   }
  ]
 }
