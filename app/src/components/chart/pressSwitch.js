@@ -32,6 +32,10 @@
 //     A 5m to 1h copy whose first regular-session bar is the one the device's pack names, of a symbol listed that day, paints
 //     at once however few rows it holds, also when its rows are the server's (data/barStore/persist heldFromListing).
 //     ⭐ ON FOR EVERYONE since 2026-12-30, under the server's kill, as the early fit.
+//   AN INDEX'S COPY IS JUDGED BY WHEN THE SERVER READ IT   localStorage 'uct.press.indexClock'   build VITE_PRESS_INDEX_CLOCK
+//     (2026-12-30) The server says nothing of the tail of SPX, NDX, RUT, DJX or VIX, so outside regular hours every press on one asked
+//     again, and VIX, 15 minutes late at its source, could show a candle still being made as finished. The answer's own `refreshed_at`
+//     settles both (data/barStore/indexFeed.js). ⭐ ON FOR EVERYONE, under the server's kill, as the early fit.
 //   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
 //     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
 //     (chart/samePicture, asked by doubleBuffer flipDecision). ⭐ ON FOR EVERYONE since 2026-12-30, with the early fit's ways back:
@@ -187,6 +191,26 @@ export function pressWholeNameOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressWholeNameForTests(v) { _wholeName = v === null || v === undefined ? null : !!v }
+
+export const PRESS_INDEX_CLOCK_KEY = 'uct.press.indexClock'
+
+let _buildIndexClock
+try { _buildIndexClock = import.meta.env.VITE_PRESS_INDEX_CLOCK } catch { _buildIndexClock = undefined }
+
+function _storedIndexClock() {
+  try { return globalThis.localStorage?.getItem(PRESS_INDEX_CLOCK_KEY) ?? null } catch { return null }
+}
+
+let _indexClock = null
+/** Is an index name's held copy judged by when the server read its source (data/barStore/indexFeed.js)? On unless the browser or the
+ *  build turned it off; never under the server's kill (chartSpeedKilled). */
+export function pressIndexClockOn() {
+  if (chartSpeedKilled()) return false
+  if (_indexClock === null) _indexClock = resolvePressSwitchOn({ stored: _storedIndexClock(), buildConst: _buildIndexClock })
+  return _indexClock
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressIndexClockForTests(v) { _indexClock = v === null || v === undefined ? null : !!v }
 
 export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
 

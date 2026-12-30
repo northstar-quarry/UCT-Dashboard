@@ -22,6 +22,7 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
   pressQuietDaily, PRESS_QUIET_DAILY_KEY, __setPressQuietDailyForTests,
   pressDayMarkOn, PRESS_DAY_MARK_KEY, __setPressDayMarkForTests,
   pressLeftWorkOn, PRESS_LEFT_WORK_KEY, __setPressLeftWorkForTests,
+  pressIndexClockOn, PRESS_INDEX_CLOCK_KEY, __setPressIndexClockForTests,
   pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests,
   pressOwnDrawOn, PRESS_OWN_DRAW_KEY, __setPressOwnDrawForTests } from './pressSwitch'
 
@@ -32,6 +33,7 @@ const SWITCHES = [
   ['extHour', PRESS_EXT_HOUR_KEY, 'uct.press.extHour', pressExtHourOn, __setPressExtHourForTests, true],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests, false],
   ['wholeName', PRESS_WHOLE_NAME_KEY, 'uct.press.wholeName', pressWholeNameOn, __setPressWholeNameForTests, true],
+  ['indexClock', PRESS_INDEX_CLOCK_KEY, 'uct.press.indexClock', pressIndexClockOn, __setPressIndexClockForTests, true],
   ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, true],
   ['quietDaily', PRESS_QUIET_DAILY_KEY, 'uct.press.quietDaily', () => pressQuietDaily() !== 'off', __setPressQuietDailyForTests, false],
   ['dayMark', PRESS_DAY_MARK_KEY, 'uct.press.dayMark', pressDayMarkOn, __setPressDayMarkForTests, true],
@@ -187,6 +189,7 @@ describe('the press switches', () => {
   it.each([
     ['the regular-hours view', PRESS_SAME_PICTURE_KEY, pressSamePictureOn, __setPressSamePictureForTests],
     ['the extended view and D / W / M', PRESS_SAME_PICTURE_WIDE_KEY, pressSamePictureWideOn, __setPressSamePictureWideForTests],
+    ['indexClock', PRESS_INDEX_CLOCK_KEY, pressIndexClockOn, __setPressIndexClockForTests],
     ['a hover\'s own drawing', PRESS_OWN_DRAW_KEY, pressOwnDrawOn, __setPressOwnDrawForTests],
     ['wholeName', PRESS_WHOLE_NAME_KEY, pressWholeNameOn, __setPressWholeNameForTests],
     ['work for tickers left', PRESS_LEFT_WORK_KEY, pressLeftWorkOn, __setPressLeftWorkForTests],

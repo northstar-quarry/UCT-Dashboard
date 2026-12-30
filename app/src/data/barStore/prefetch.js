@@ -64,6 +64,7 @@ import { drawnWithLookback, pageWindowLookback } from './windowLookback'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
 import { sessionClampApplies } from './extendedSession'
+import { createIndexFeed } from './indexFeed'
 import { DAILY_POLL_MS, barsCountFor } from './network'
 import { appHeldVouch } from './heldVouchSwitch'
 import { legacyBars } from './adapter'
@@ -578,6 +579,8 @@ export function createPrefetch(o = {}) {
   /** key → Set of the waiters `watch` holds for it: woken once more when `ensure` notes the key's answer (see watch). */
   const watchers = new Map()
   const _wakeWatchers = (key) => { const set = watchers.get(key); if (set) for (const fn of [...set]) fn() }
+  /** (2026-12-30, pressSwitch `indexClock`) an index name's copy, judged by when the server read its source (indexFeed.js) */
+  const idx = createIndexFeed({ now, startOf: _startOf, endOf: _endOf, clockHours: _gridOf, sessionOpen: _sessionOpenUnix })
   /** ⭐ (2026-12-29, `uct.press.vouch`) WHO SAYS THAT NOTHING TRADED SINCE A HELD COPY (heldVouch.js: the rule), or null: off. */
   const vouch = (o.heldVouch ?? appHeldVouch)({
     peek: (key) => S().peek(key), keys: () => S().registry.keys(), answeredAt: (key) => S().network?.lastAnsweredAt?.(key) ?? null,
@@ -936,6 +939,8 @@ export function createPrefetch(o = {}) {
     if (!p || p.window || !isIntradayTf(p.tf)) return 0
     const ext = session(showExtended) === 'eth'
     if (ext && Number(p.tf) >= 60 && !_gridOf(p)) return 0
+    const ix = idx.copy(s, p)
+    if (ix) return idx.behind(ix, s, p, ext)
     // the DEVELOPING row counts too: at a bucket roll the just-closed bucket is still the forming row until its
     // seal lands, and a copy holding it holds the frontier (a copy whose forming row is OLDER is still behind).
     // ⛔ ...ONLY A COPY READ AFTER THAT BUCKET CLOSED (live session 2026-11-24, 6 of 146 presses). A copy read BEFORE the
@@ -1141,8 +1146,10 @@ export function createPrefetch(o = {}) {
     if (!p || p.window || !isIntradayTf(p.tf)) return null
     const s = S().peek(key)
     if (!s?.bars?.length || _deviceRows(s)) return null
-    const ext = _viewExt(key, showExtended)
-    if (!sessionRunningAt(Math.floor(now() / 1000), ext)) return _closedSettled(s, ext) ? 'closed' : null
+    const ext = _viewExt(key, showExtended), run = sessionRunningAt(Math.floor(now() / 1000), ext)
+    const ix = idx.copy(s, p)   // (an index: the server would answer with this very copy, or its day is over)
+    if (ix && (idx.same(ix, s, p, ext) || idx.done(ix, s, p, ext))) return run ? 'live' : 'closed'
+    if (!run) return _closedSettled(s, ext) ? 'closed' : null
     if (ext && Number(p.tf) >= 60 && !_gridOf(p)) return null
     const live = _pushState(key, showExtended)
     if (!live) return null
@@ -1194,6 +1201,8 @@ export function createPrefetch(o = {}) {
    */
   function _hoursKnownEmpty(key, s, showExtended) {
     const p = parseKey(key)
+    const ix = idx.copy(s, p)   // (every intraday chart of an index, not the 1h alone: by when the server read it)
+    if (ix) return idx.done(ix, s, p, _viewExt(key, showExtended))
     if (!p || !_gridOf(p) || !s?.restSeen || s.error || s.needsFull || s.pendingHistoryRev != null || s.tailStatus === 'unverified') return false
     const opened = _sessionOpenUnix(now(), true)   // (today's 04:00, once it has passed)
     if (s.verifiedThrough != null) {
@@ -2421,7 +2430,8 @@ export function createPrefetch(o = {}) {
       if (at == null) return null
       const today = etDateOf(Math.floor(at / 1000)) === etDateOf(Math.floor(now() / 1000))
       const asks = _gridOf(p) || pressExtHourMode() === 'all'
-      if (today && !(asks && at < _proofRollMs(key, p, showExtended) + TAIL_LAG_WINDOW_MS)) return null
+      // (an index's answer can be read from its source before it was sent, or come from a source that is late: always asked)
+      if (today && !(asks && (at < _proofRollMs(key, p, showExtended) + TAIL_LAG_WINDOW_MS || idx.copy(s, p)))) return null
       return _behindClock(key, s, showExtended) ? 'behind' : null
     }
     if (!HANDOFF_PAINTS.includes(s.status) && !_localPaints(s, p.tf, showExtended)) return 'stale'

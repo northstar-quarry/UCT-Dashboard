@@ -156,6 +156,7 @@ export const DEV_SRC = Object.freeze({ SERVER: 'server', PUSH: 'push', TICK: 'ti
  * @property {Developing|null} developing
  * @property {number|null} completeThrough  unix s END of the newest sealed bucket
  * @property {number|null} verifiedThrough  P1 verified_through (null on legacy answers)
+ * @property {number|null} refreshedAt      the newest answer's `refreshed_at` (unix s): when the server read an index's source (intraday; else null)
  * @property {number|null} seriesRev        P1 series_rev
  * @property {number|null} historyRev       P1 history_rev
  * @property {string|null} cacheKey         P1 cache_key (server-issued)
