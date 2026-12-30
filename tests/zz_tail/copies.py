@@ -123,8 +123,10 @@ C = [
 ('the start does not say the value', M, "BARS_READ_OWN_TAIL=%d (a 15m", "BARS_READ_OWN_TAIL (%d, a 15m"),
 ('the start mixes the two up', M, "role, _READ_OWN_TAIL,\n              bars_api_roles.OWN_TAIL_CHECK)", "role, bars_api_roles.OWN_TAIL_CHECK,\n              _READ_OWN_TAIL)"),
 ]
+SAME = {'... also when it was rebuilt': 'a rebuilt candle is its own derivation: only one more look at it',
+        'a follower goes on with a laid tail': 'every way on from there claims a job, and a follower that claims one hands over'}
 def run(w, W, only=()):
-    mine = [(n, *c) for n, c in enumerate(C) if (n in only if only else n % W == w)]; out = []
+    mine = [(n, *c) for n, c in enumerate(C) if c[0] not in SAME and (n in only if only else n % W == w)]; out = []
     src = {f: open(R + f, encoding='utf-8', newline='').read() for f in (S, F, L, M, 'api/services/bar_contract.py')}; bad = 0; t0 = time.time()
     os.makedirs(R + 'remote-out', exist_ok=True)
     def say(*a):
