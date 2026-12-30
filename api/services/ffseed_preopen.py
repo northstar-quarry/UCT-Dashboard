@@ -746,11 +746,12 @@ def _publish_main(asof: date, wm_reserve_s: float = 0.0) -> dict:
     more = {}
     room = max(0.0, intraday.gap_end(asof) - time.time() - OPEN_MARGIN_S - float(wm_reserve_s or 0)
                - publish_s("main") - wm_s())
-    if ffseed_left_out.mode() != "off":
-        # (2026-12-30, review R1 of #6858) THE LEFT-OUT NAMES' READS. `reserve_s` holds nothing for them: they get, up to
-        # their own budget, what is left beside what it held for the served rows' step, and that step gets the rest. A name
-        # they do not reach keeps the night's record.
-        more["left_out_room_s"] = min(ffseed_left_out.budget_s(), max(0.0, room - served_s()))
+    asks = ffseed_left_out.armed_s()
+    if asks is not None:
+        # (2026-12-30, review R1 of #6858) THE LEFT-OUT NAMES' READS, and the short copies' behind them. `reserve_s` holds
+        # nothing for them: they get, up to their own budgets, what is left beside what it held for the served rows' step,
+        # and that step gets the rest. A left-out name they do not reach keeps the night's record, a short copy the worker's.
+        more["left_out_room_s"] = min(asks, max(0.0, room - served_s()))
     if ffseed_served.mode() != "off":
         more["served_room_s"] = room - more.get("left_out_room_s", 0.0)
     t0, waits = time.time(), {}

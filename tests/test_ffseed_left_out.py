@@ -53,6 +53,7 @@ def _offline(monkeypatch, tmp_path):
     monkeypatch.setattr(sv, "_http_get", _no_door)
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     for k in ("FFSEED_LEFT_OUT", "FFSEED_LEFT_OUT_BUDGET_S", "FFSEED_LEFT_OUT_MAX", "FFSEED_LEFT_OUT_PACKS", "FFSEED_SERVED",
+              "FFSEED_SHORT_COPIES",
               "FFSEED_SERVED_PACE", "FFSEED_DEPTH_5", "FFSEED_DEPTH_15", "FFSEED_DEPTH_D"):
         monkeypatch.delenv(k, raising=False)
 
