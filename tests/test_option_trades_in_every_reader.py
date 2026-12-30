@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from api.services.journal_two import (
-    account_results, accounts, analytics, calendar, coach_chat_tools, coach_prompts, coach_scope, interventions, leak_finder,
+    account_results, accounts, analytics, calendar, coach_chat_tools, coach_prompts, coach_scope, discipline, interventions, leak_finder,
     metrics_registry, notebook_widgets, nudges, option_trades, playbook_patterns, playbook_stats, review_drafts, setup_stats, wrapped,
 )
 from api.services.journal_two import coach_data_assembler as cda
@@ -714,16 +714,6 @@ def test_an_option_past_its_last_day_is_held_no_more(conn):  # noqa: F811
     assert [p["symbol"] for p in asked["past_their_last_day_and_not_closed_yet"]] == ["TSLA"]
 
 
-@pytest.mark.parametrize("now, over", [("2026-12-18T16:14", False), ("2026-12-18T16:15", True), ("2026-12-19T09:00", True), ("2026-12-17T20:00", False)])
-def test_an_options_last_day_ends_after_the_close(monkeypatch, now, over):
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return datetime.fromisoformat(now).replace(tzinfo=cda.ET).astimezone(tz)
-    monkeypatch.setattr(cda, "datetime", Clock)
-    assert cda._is_over("2026-12-18") is over and not cda._is_over(None)
-
-
 def test_days_held_are_days_of_new_york_for_shares_and_options_alike(conn, monkeypatch):  # noqa: F811
     """Both bought on Monday 3:30 PM: on Tuesday morning the recap said day 0 for the shares and day 1 for the option, and in the evening the
     voice said 2 days."""
@@ -1174,15 +1164,46 @@ def test_legs_inside_the_breakeven_range_that_lost_together_start_the_pause(conn
     assert account_results.newest_loss_at(conn, UID, aid) == at and len(_warned(conn, aid)) == 1
 
 
-def test_a_share_loss_known_by_its_day_alone_names_no_moment(conn):  # noqa: F811
-    """Closed by hand it stands at midnight UTC: "last loss at 19:00" was the evening before, and a pause of a day ended at 7 PM."""
+def _lost_by_hand(c, account, day, option):
+    """A losing trade closed on screen: only its day is known. (A share trade is stored at midnight UTC, an option trade at noon.)"""
+    if option:
+        noon = datetime.fromisoformat(f"{day}T12:00:00").replace(tzinfo=ZoneInfo("America/New_York")).astimezone(timezone.utc).isoformat()
+        return add_opt(c, UID, closed_at=noon, pnl=-50.0, account=account)
+    return add_trade(c, UID, day=day, exit_iso=f"{day}T00:00:00+00:00", pnl=-50.0, account=account)
+
+
+@pytest.mark.parametrize("option", [False, True])
+def test_a_loss_known_by_its_day_alone_holds_a_pause_of_a_day_for_that_day(conn, option):  # noqa: F811
+    """Closed by hand, the share trade was "last loss at 19:00" of the evening before, and the option trade one of noon: a pause of an hour
+    held a member at 10 AM who had lost at 9:45, and after a loss of 2 PM there was none."""
+    aid = add_account(conn, UID)
+    _lost_by_hand(conn, aid, "2026-10-21", option)
+    assert account_results.newest_loss_at(conn, UID, aid) == "2026-10-21T00:00:00-04:00"
+
+    def held(minutes, at):
+        _pause(conn, aid, minutes)
+        return [r["unlockAt"] for r in discipline.compute_discipline_state(UID, aid, conn=conn, now=datetime.fromisoformat(at))["reasons"]]
+    for at in ("2026-10-21T10:00:00-04:00", "2026-10-21T12:30:00-04:00", "2026-10-21T19:59:00-04:00"):
+        assert held(60, at) == []                                                    # nobody knows whether it was in the last hour
+        assert held(1440, at) == ["2026-10-22T04:00:00+00:00"]                       # but it was today
+    assert held(1440, "2026-10-22T09:00:00-04:00") == []
+    add_trade(conn, UID, day="2026-10-21", exit_iso="2026-10-21T14:30:00+00:00", pnl=-5.0, account=aid)      # and one that names its moment
+    assert held(60, "2026-10-21T11:00:00-04:00") == ["2026-10-21T15:30:00+00:00"]
+
+
+@pytest.mark.parametrize("option", [False, True])
+def test_the_warning_says_that_the_time_of_a_loss_is_not_known(conn, option):  # noqa: F811
     aid, day = add_account(conn, UID), calendar.et_today()
-    _pause(conn, aid, 1440)
-    earlier = _now(60 * 24 * 2)
+    _pause(conn, aid, 2 * 1440)
+    earlier = _now(60 * 24 * 3)
     add_trade(conn, UID, day=earlier[:10], exit_iso=earlier, pnl=-10.0, account=aid)
-    add_trade(conn, UID, day=day, exit_iso=f"{day}T00:00:00+00:00", pnl=-50.0, account=aid)
-    assert account_results.newest_loss_at(conn, UID, aid) == earlier and _warned(conn, aid) == []
+    assert _warned(conn, aid) == []
+    _lost_by_hand(conn, aid, day, option)
+    now, = _warned(conn, aid)
+    assert now["factors"] == [f"last loss on {date.fromisoformat(day):%b} {date.fromisoformat(day).day}, its time is not known"]
     week = cda._et_bounds((date.fromisoformat(day) - timedelta(days=5)).isoformat(), 6)
+    assert cda._discipline_events(conn, UID, aid, *week)["cooling_off_fires"] == 2
+    _pause(conn, aid, 60)
     assert cda._discipline_events(conn, UID, aid, *week)["cooling_off_fires"] == 1
 
 

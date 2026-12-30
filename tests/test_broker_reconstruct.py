@@ -351,15 +351,16 @@ def test_one_official_trade_is_the_heir_of_one(env, voided):
     assert (now["id"], now["setup"]) == (was[1 - voided]["id"], ("First", "Second")[1 - voided])
 
 
-@pytest.mark.parametrize("other", ({"strike_price": 210}, {"expiration_date": "2026-07-17"}, {"option_type": "PUT"}, {"units": 1}))
-def test_a_trade_of_another_contract_or_number_is_never_the_heir(env, other):
-    def trip(ids, units, **contract):
-        acts = [_opt(ids + "1", "BUY_TO_OPEN", units, 3.0, "2026-04-10T14:00:00Z"), _opt(ids + "2", "SELL_TO_CLOSE", units, 4.0, "2026-04-10T15:00:00Z")]
+@pytest.mark.parametrize("other", ({"strike_price": 210}, {"expiration_date": "2026-07-17"}, {"option_type": "PUT"}, {"units": 1, "price": 3.4}))
+def test_a_trade_of_another_contract_or_order_is_never_the_heir(env, other):
+    """(The same purchase with another number is the broker's correction of it: tests/test_broker_hand_over.py.)"""
+    def trip(ids, units=2, price=3.0, **contract):
+        acts = [_opt(ids + "1", "BUY_TO_OPEN", units, price, "2026-04-10T14:00:00Z"), _opt(ids + "2", "SELL_TO_CLOSE", units, 4.0, "2026-04-10T15:00:00Z")]
         return [{**a, "option_symbol": {**a["option_symbol"], **contract}} for a in acts]
-    _run(env, trip("i", 2))
+    _run(env, trip("i"))
     was, = _options()
     _exec("UPDATE j2_option_strategies SET setup='Mine' WHERE id=?", (was["id"],))
-    _run(env, trip("a", other.get("units", 2), **{k: v for k, v in other.items() if k != "units"}))
+    _run(env, trip("a", **other))
     now, = _options()
     assert now["id"] != was["id"] and now["setup"] is None
 

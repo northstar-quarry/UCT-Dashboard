@@ -22,7 +22,7 @@ from typing import Any
 from api.services.auth_db import get_connection
 from api.services.journal_two import accounts as accounts_service
 from api.services.journal_two import coach_words
-from api.services.journal_two.account_results import closed_in_the_last_hour, closed_results, losses_in_a_row, newest_loss_at
+from api.services.journal_two.account_results import closed_in_the_last_hour, closed_results, losses_in_a_row, newest_loss, newest_loss_at
 from api.services.journal_two.calendar import et_today
 from api.services.journal_two.coach_scope import is_unified, resolve_account_scope
 from api.services.journal_two.timeutil import ET, instant
@@ -183,11 +183,10 @@ def _check_cooling_off_active(conn, *, user_id, account_id) -> dict | None:
     if cooling_min is None or int(cooling_min) <= 0:
         return None
     # The lock's own rule for the newest loss (discipline), an option trade's too.
-    at = newest_loss_at(conn, user_id, account_id)
-    try:
-        lost = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
-    except ValueError:
+    newest = newest_loss(conn, user_id, account_id)
+    if newest is None:
         return None
+    lost = datetime.fromisoformat(str(newest["lost_at"]).replace("Z", "+00:00"))
     lost = lost if lost.tzinfo else lost.replace(tzinfo=timezone.utc)
     if lost < datetime.now(timezone.utc) - timedelta(minutes=int(cooling_min)):
         return None
@@ -196,7 +195,7 @@ def _check_cooling_off_active(conn, *, user_id, account_id) -> dict | None:
     return {
         "severity": "warning",
         "message": f"Cooling-off active — you took a loss in the last {cooling_min} minutes. Pause before the next entry.",
-        "factors": [f"last loss at {lost.astimezone(ET):%H:%M} New York time"],
+        "factors": [f"last loss at {lost.astimezone(ET):%H:%M} New York time" if newest["timed"] else f"last loss on {lost:%b} {lost.day}, its time is not known"],
     }
 
 

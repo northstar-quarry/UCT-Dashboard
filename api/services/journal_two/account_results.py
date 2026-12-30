@@ -9,7 +9,7 @@ said +$1,246, and the loss limit never saw an option's loss, a fee, or a trade l
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from api.services.journal_two import option_trades
@@ -141,32 +141,46 @@ def day_net(conn: sqlite3.Connection, user_id: str, account_id: str, day: str) -
     return sum(r["net"] for r in closed_results(conn, user_id, account_id, since=day, money=True) if r["day"] == day)
 
 
-def newest_loss_at(conn: sqlite3.Connection, user_id: str, account_id: str) -> str | None:
-    """When the account's newest losing trade was closed, shares or options (the stored moment), or None.
+def newest_loss(conn: sqlite3.Connection, user_id: str, account_id: str) -> dict[str, Any] | None:
+    """The account's newest losing trade, shares or options, as `closed_results` tells it, for the pause after a loss; or None. `lost_at` is
+    the moment from which the pause counts.
 
-    A trade closed by hand has only its date. An option trade is stored at noon: a loss of 9:45 held the pause until after noon, and one of
-    2 PM started none. A share trade is stored at midnight UTC: "last loss at 19:00" was the evening before (2026-12-30). Such a one names
-    no moment, so it is passed over, as every rule about times does (`closed_results`, `timed`).
+    Of a trade closed by hand, and of some brokers' trades, only the day is known. It was closed when that day began in New York at the
+    earliest, and from then on the pause counts: one that is as long as a day holds for the day of such a loss, and a short one never keeps
+    a member from writing down in the evening what they lost in the morning. (Until 2026-12-30 it counted from the hour such a trade is
+    stored at. An option trade stands at noon: a loss of 9:45 held the pause until after noon, and one of 2 PM started none. A share trade
+    stands at midnight UTC, and "last loss at 19:00" was the evening before.)
 
     Legs closed with one order are one trade here too (`closings`): an iron condor closed at a profit has two losing legs, and the member was
     told "you took a loss" and kept from the next trade (2026-12-30). Looked for on the last five days with an option trade that cost money,
     whatever its grade: two legs that each lost less than the breakeven range are a loss together. No pause is longer."""
-    mine = (user_id, account_id)
-    # By the moment, not by the text: a broker's stamp keeps its own offset. Of a loss at 3:30 PM in New York ("...15:30:00-04:00") and one at
-    # 2 PM ("...18:00:00Z") the text says the second is newer, and the pause was over 90 minutes early (2026-12-30).
-    share = next((r["exit_date"] for r in conn.execute("SELECT exit_date FROM j2_trades WHERE user_id = ? AND account_id = ? AND result = 'Loss' "
-                                                       + MONEY_INCLUDED_SQL + " ORDER BY julianday(exit_date) DESC", mine)
-                  if compute_hour_et(r["exit_date"]) is not None), None)
-    days: list[str] = []
-    for r in conn.execute("SELECT status, closed_at FROM j2_option_strategies"
-                          " WHERE user_id = ? AND account_id = ? AND pnl_dollar < 0 AND status != 'open' ORDER BY julianday(closed_at) DESC", mine):
-        if exit_is_date_only(r) or (day := compute_trading_day_et(r["closed_at"])) in days:
-            continue
-        if (share and instant(r["closed_at"]) < instant(share)) or len(days) == 5:
-            break
-        days.append(day)
-        lost = [c["closed_at"] for c in closings([t for t in closed_results(conn, *mine, since=day, money=True) if t["day"] == day and t["timed"]])
-                if c["option"] and c["result"] == "Loss"]
+    def days(table: str, closed: str, which: str, most: int) -> set[str]:
+        found: set[str] = set()
+        for r in conn.execute(f"SELECT trading_day_et AS day, {closed} AS closed_at FROM {table} WHERE user_id = ? AND account_id = ? AND {which}"
+                              f" ORDER BY COALESCE(trading_day_et, substr({closed}, 1, 10)) DESC", (user_id, account_id)):
+            if day := r["day"] or compute_trading_day_et(r["closed_at"]):
+                found.add(day)
+            if len(found) == most:
+                break
+        return found
+
+    # a later day's loss is the later one, and of one day the one with the later moment. (The text of two stamps does not say which is later:
+    # a broker's keeps its own offset, and the pause was over 90 minutes early.)
+    for day in sorted(days("j2_trades", "exit_date", "result = 'Loss' " + MONEY_INCLUDED_SQL, 1)
+                      | days("j2_option_strategies", "closed_at", "pnl_dollar < 0 AND status != 'open'", 5), reverse=True):
+        lost = [{**t, "lost_at": t["closed_at"] if t["timed"] else datetime.combine(date.fromisoformat(day), time(), ET).isoformat()}
+                for t in closings([t for t in closed_results(conn, user_id, account_id, since=day, money=True) if t["day"] == day])
+                if t["result"] == "Loss"]
         if lost:
-            return max([*lost, *([share] if share else [])], key=instant)
-    return share
+            return max(lost, key=lambda t: instant(t["lost_at"]))
+    return None
+
+
+def newest_loss_at(conn: sqlite3.Connection, user_id: str, account_id: str) -> str | None:
+    """From when on the pause after the account's newest loss counts (`newest_loss`), or None."""
+    return (newest_loss(conn, user_id, account_id) or {}).get("lost_at")
+
+
+def starts_pause(t: dict[str, Any], minutes: float) -> bool:
+    """Was there a pause of so many minutes after this trade (`newest_loss`)? After a loss known by its day alone: when it is as long as a day."""
+    return t["result"] == "Loss" and (t["timed"] or minutes >= 24 * 60)
