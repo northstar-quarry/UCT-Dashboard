@@ -20,6 +20,7 @@ import {
   useBoardHidden, useNestedBoardVisibility,
 } from './boardVisibility'
 import { boardLayerProps } from './boardLayer'
+import { __setPressKeptClipForTests } from './pressSwitch'
 import { useBarSnapshot } from '../../data/barStore/useBarSnapshot'
 import { createBarStore } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
@@ -173,7 +174,16 @@ describe('the double-buffered row handle API', () => {
     expect(hidden['aria-hidden']).toBe(true)
     expect(boardLayerProps(true, 'front').className).not.toMatch(/front/)
     expect(boardLayerProps(true, undefined, { keepLayout: true }).className).toBe(boardLayerProps(true).className)
+    // (2026-12-30) between the hidden and the shown layer the hidden class is the ONLY difference, with the clip both layers
+    // always carry (pressSwitch pressKeptClipOn: on for everyone) and without it, where a shown layer is the plain one
+    for (const on of [true, false]) {
+      __setPressKeptClipForTests(on)
+      const [h, f] = [true, false].map((hid) => boardLayerProps(hid, 'front', { keepLayout: true }).className.split(' '))
+      expect(h.filter((c) => !/slotLayerHidden/.test(c)), `kept clip ${on}`).toEqual(f)
+      expect(h.length - f.length, `kept clip ${on}`).toBe(1)
+    }
     expect(boardLayerProps(false, 'front', { keepLayout: true })).toEqual(boardLayerProps(false, 'front'))
+    __setPressKeptClipForTests(null)
   })
 })
 

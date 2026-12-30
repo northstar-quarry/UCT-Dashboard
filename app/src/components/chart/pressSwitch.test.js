@@ -9,10 +9,13 @@
 //   S3 the test override forces it, and null reads the key again
 //   S4 each switch reads its OWN key: one turned on turns no other on
 //   S8 the server's kill (CHART_SPEED_ENABLED=0, the cookie it writes) turns `uct.press.samePicture`, `samePictureWide` and `ownDraw` off over their own '1'
-import { describe, it, expect, afterEach } from 'vitest'
+//   S9 (2026-12-30) the kept clip is on for everyone by the same rule, and the kill turns it off over its own '1'
+//   S10 each switch reads its own build constant (VITE_PRESS_...), and no other
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { __resetChartSpeedForTests, CHART_SPEED_COOKIE, DEVICE_STORE_COOKIE } from '../../lib/chartSpeed'
 import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests,
   pressEarlyFitOn, PRESS_EARLY_FIT_KEY, __setPressEarlyFitForTests,
+  pressKeptClipOn, PRESS_KEPT_CLIP_KEY, __setPressKeptClipForTests,
   pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
   pressSamePictureOn, PRESS_SAME_PICTURE_KEY, __setPressSamePictureForTests,
   pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests,
@@ -22,6 +25,7 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
 const SWITCHES = [
   ['freshen', PRESS_FRESHEN_KEY, 'uct.press.freshen', pressFreshenOn, __setPressFreshenForTests, false],
   ['earlyFit', PRESS_EARLY_FIT_KEY, 'uct.press.earlyFit', pressEarlyFitOn, __setPressEarlyFitForTests, true],
+  ['keptClip', PRESS_KEPT_CLIP_KEY, 'uct.press.keptClip', pressKeptClipOn, __setPressKeptClipForTests, true],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests, false],
   ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, false],
   ['samePictureWide', PRESS_SAME_PICTURE_WIDE_KEY, 'uct.press.samePictureWide', pressSamePictureWideOn, __setPressSamePictureWideForTests, false],
@@ -107,6 +111,35 @@ describe('the press switches', () => {
     // CONTROL: the other rule is unchanged (off unless asked)
     expect(resolvePressSwitch()).toBe(false)
     expect(resolvePressSwitch({ stored: null, buildConst: '' })).toBe(false)
+  })
+
+  it('S10 each switch reads its OWN build constant, and that alone turns its default round', async () => {
+    const BUILD = { freshen: ['VITE_PRESS_FRESHEN', 'pressFreshenOn'], earlyFit: ['VITE_PRESS_EARLY_FIT', 'pressEarlyFitOn'], wholeCopy: ['VITE_PRESS_WHOLE_COPY', 'pressWholeCopyOn'],
+      samePicture: ['VITE_PRESS_SAME_PICTURE', 'pressSamePictureOn'], samePictureWide: ['VITE_PRESS_SAME_PICTURE_WIDE', 'pressSamePictureWideOn'],
+      ownDraw: ['VITE_PRESS_OWN_DRAW', 'pressOwnDrawOn'], keptClip: ['VITE_PRESS_KEPT_CLIP', 'pressKeptClipOn'] }
+    expect(Object.keys(BUILD).sort(), 'a switch of the table has no row here').toEqual(SWITCHES.map(([name]) => name).sort())
+    for (const [name, , , , , byDefault] of SWITCHES) {
+      vi.stubEnv(BUILD[name][0], byDefault ? '0' : '1')
+      vi.resetModules()   // (the constant is read when the module loads, as in a build)
+      try {
+        const m = await import('./pressSwitch')
+        for (const [other, , , , , d] of SWITCHES) expect(m[BUILD[other][1]](), `${BUILD[name][0]} set: ${other}`).toBe(other === name ? !byDefault : d)
+      } finally { vi.unstubAllEnvs(); vi.resetModules() }
+    }
+  })
+
+  it('S9 the kept clip is on with no key; 0 turns it off in this browser; the kill of the server turns it off over a stored 1', () => {
+    expect(pressKeptClipOn(), 'off for a browser that set nothing').toBe(true)
+    localStorage.setItem(PRESS_KEPT_CLIP_KEY, '0')
+    reload()
+    expect(pressKeptClipOn(), 'the browser could not turn it off').toBe(false)
+    localStorage.setItem(PRESS_KEPT_CLIP_KEY, '1')
+    cookie(CHART_SPEED_COOKIE, '0')
+    reload()
+    expect(pressKeptClipOn(), 'the kill did not win').toBe(false)
+    cookie(CHART_SPEED_COOKIE, null)
+    reload()
+    expect(pressKeptClipOn(), 'the kill was lifted').toBe(true)
   })
 
   it('S6 the early fit is on with no key; 0 turns it off in this browser; the freshen is still off unless asked', () => {

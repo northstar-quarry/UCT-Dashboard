@@ -2,6 +2,7 @@
 // (ChartsWorkspace) and a chart slot (the double-buffered row). Spread it on the layer's wrapper element.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import styles from './boardLayer.module.css'
+import { pressKeptClipOn } from './pressSwitch'
 import { noteBoardInput } from './boardVisibility'
 import { registerShortcuts } from '../../pages/command/shortcutRegistry'
 import { afterPaint } from '../../utils/afterPaint'
@@ -14,7 +15,10 @@ import { afterPaint } from '../../utils/afterPaint'
  *  rebuilds the layout tree of an element whose `display` changes, so each zoomed-out flip relaid out both panes
  *  (~50 ms of style, layout and paint in the frame that showed the press, the cloud rig's profiles of 2026-11-28).
  *  Not for a kept board: its shown slot is `display: contents`, which a hidden layer cannot keep. */
-export function boardLayerProps(hidden, shownClassName, { keepLayout = false } = {}) {
+export function boardLayerProps(hidden, shownClass, { keepLayout = false } = {}) {
+  // (2026-12-29, `uct.press.keptClip`) both layers of a chart slot always carry a clip, wide open on the one shown, and a flip
+  // changes only its value: a clip that comes and goes makes Blink build the paint properties of both charts anew
+  const shownClassName = keepLayout && shownClass && pressKeptClipOn() ? `${shownClass} ${styles.slotLayerClip}` : shownClass
   if (!hidden) return { className: shownClassName, inert: false, 'aria-hidden': undefined }
   // ⚡⚡ (2026-12-01) THE CHART SLOT'S FLIP TOGGLES ONE CLASS OF ONE NON-INHERITED PROPERTY: `.slotLayerHidden`, a clip.
   // Any INHERITED property toggled on a layer (visibility, pointer-events, the `inert` of #3259) makes Blink restyle
