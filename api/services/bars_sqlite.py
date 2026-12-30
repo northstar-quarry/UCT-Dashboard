@@ -3346,17 +3346,18 @@ def ts_bounds(ticker: str, tf: str) -> tuple[int, int] | None:
     return (lo, hi) if hi is not None else None
 
 
-def count_from(ticker: str, tf: str, from_ts: int, limit: int | None = None) -> int:
+def count_from(ticker: str, tf: str, from_ts: int, limit: int | None = None, without_night: bool = False) -> int:
     """How many stored (ticker, tf) rows have ts >= from_ts: one index range, no row read (bars_rth_window). `limit`:
-    counted no further than that many."""
+    counted no further than that many. `without_night`: only those `get_bars_without_night` reads (intraday)."""
+    day = f" AND {_NOT_NIGHT}" if without_night else ""
     if limit is not None:
         row = _conn().execute(
-            "SELECT COUNT(*) FROM (SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? LIMIT ?)",
+            f"SELECT COUNT(*) FROM (SELECT 1 FROM ohlcv WHERE ticker=? AND tf=? AND ts>=?{day} LIMIT ?)",
             (ticker.upper(), tf, int(from_ts), max(0, int(limit))),
         ).fetchone()
         return int(row[0]) if row and row[0] is not None else 0
     row = _conn().execute(
-        "SELECT COUNT(*) FROM ohlcv WHERE ticker=? AND tf=? AND ts>=?",
+        f"SELECT COUNT(*) FROM ohlcv WHERE ticker=? AND tf=? AND ts>=?{day}",
         (ticker.upper(), tf, int(from_ts)),
     ).fetchone()
     return int(row[0]) if row and row[0] is not None else 0
