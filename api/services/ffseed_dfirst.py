@@ -156,7 +156,7 @@ def final_pass_refusal(st: Optional[dict]) -> Optional[str]:
 
 
 def _strip(entry: dict) -> dict:
-    return {k: v for k, v in entry.items() if k != "chain"}
+    return {k: v for k, v in entry.items() if k not in ("chain", "day_ok")}     # (a list of that build's pack: ffseed_day_ok)
 
 
 def _evening_entry(new: dict, b: str, held: Optional[dict], held_build: str, sp) -> dict:

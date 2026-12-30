@@ -159,6 +159,9 @@ ARG VITE_PRESS_SAME_PICTURE_WIDE
 # (2026-12-29) unset = OFF; "1" = the long frame a hover's own hidden charts make does not hold the server's answer back past
 # the click, on a board of up to three charts (app/src/components/chart/pressBoard.js; docs/feature_flags.json)
 ARG VITE_PRESS_OWN_DRAW
+# (2026-12-29, the dates lane) unset = OFF; "1" = during the session, the daily chart of a ticker that has not traded today is shown
+# from the device's copy when a second witness agrees (app/src/data/barStore/quietDaily.js; docs/feature_flags.json)
+ARG VITE_PRESS_QUIET_DAILY
 ARG VITE_REACT_PROFILING
 ARG VITE_REALTIME_BARS
 ARG VITE_RS_SPLIT_ENABLED
@@ -199,6 +202,7 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_PRESS_EARLY_FIT=$VITE_PRESS_EARLY_FIT \
     VITE_PRESS_FRESHEN=$VITE_PRESS_FRESHEN \
     VITE_PRESS_OWN_DRAW=$VITE_PRESS_OWN_DRAW \
+    VITE_PRESS_QUIET_DAILY=$VITE_PRESS_QUIET_DAILY \
     VITE_PRESS_SAME_PICTURE=$VITE_PRESS_SAME_PICTURE \
     VITE_PRESS_SAME_PICTURE_WIDE=$VITE_PRESS_SAME_PICTURE_WIDE \
     VITE_PRESS_WHOLE_COPY=$VITE_PRESS_WHOLE_COPY \

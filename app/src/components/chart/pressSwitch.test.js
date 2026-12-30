@@ -9,14 +9,18 @@
 //   S3 the test override forces it, and null reads the key again
 //   S4 each switch reads its OWN key: one turned on turns no other on
 //   S8 the server's kill (CHART_SPEED_ENABLED=0, the cookie it writes) turns `uct.press.samePicture`, `samePictureWide`, `ownDraw` and `wholeName` off over their own '1'
+//   S9 the quiet daily has two rules: '1' (or the build) the word and a witness, 'word' this browser only
+//   S10 the day mark: on by itself; the server's kill turns it off over a '1', at the page's load or when it is seen on the open page
 import { describe, it, expect, afterEach } from 'vitest'
-import { __resetChartSpeedForTests, CHART_SPEED_COOKIE, DEVICE_STORE_COOKIE } from '../../lib/chartSpeed'
+import { __resetChartSpeedForTests, CHART_SPEED_COOKIE, DEVICE_STORE_COOKIE, deviceStoreKilledNow } from '../../lib/chartSpeed'
 import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests,
   pressEarlyFitOn, PRESS_EARLY_FIT_KEY, __setPressEarlyFitForTests,
   pressExtHourOn, pressExtHourMode, resolvePressExtHour, PRESS_EXT_HOUR_KEY, __setPressExtHourForTests,
   pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
   pressWholeNameOn, PRESS_WHOLE_NAME_KEY, __setPressWholeNameForTests,
   pressSamePictureOn, PRESS_SAME_PICTURE_KEY, __setPressSamePictureForTests,
+  pressQuietDaily, PRESS_QUIET_DAILY_KEY, __setPressQuietDailyForTests,
+  pressDayMarkOn, PRESS_DAY_MARK_KEY, __setPressDayMarkForTests,
   pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests,
   pressOwnDrawOn, PRESS_OWN_DRAW_KEY, __setPressOwnDrawForTests } from './pressSwitch'
 
@@ -28,6 +32,8 @@ const SWITCHES = [
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests, false],
   ['wholeName', PRESS_WHOLE_NAME_KEY, 'uct.press.wholeName', pressWholeNameOn, __setPressWholeNameForTests, true],
   ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, true],
+  ['quietDaily', PRESS_QUIET_DAILY_KEY, 'uct.press.quietDaily', () => pressQuietDaily() !== 'off', __setPressQuietDailyForTests, false],
+  ['dayMark', PRESS_DAY_MARK_KEY, 'uct.press.dayMark', pressDayMarkOn, __setPressDayMarkForTests, true],
   ['samePictureWide', PRESS_SAME_PICTURE_WIDE_KEY, 'uct.press.samePictureWide', pressSamePictureWideOn, __setPressSamePictureWideForTests, false],
   ['ownDraw', PRESS_OWN_DRAW_KEY, 'uct.press.ownDraw', pressOwnDrawOn, __setPressOwnDrawForTests, false],
 ]
@@ -192,5 +198,24 @@ describe('the press switches', () => {
       expect(on()).toBe(false)
     } finally { document.cookie = `${CHART_SPEED_COOKIE}=; max-age=0; path=/`; page() }
     expect(on(), 'the kill lifted: the browser\'s own choice again').toBe(true)
+  })
+
+  it('S9 the quiet daily: off, the word and a witness, the word alone', () => {
+    const read = (v) => { localStorage.removeItem(PRESS_QUIET_DAILY_KEY); if (v != null) localStorage.setItem(PRESS_QUIET_DAILY_KEY, v); __setPressQuietDailyForTests(null); return pressQuietDaily() }
+    expect([null, '0', '1', 'word', 'yes'].map(read)).toEqual(['off', 'off', 'two', 'word', 'off'])
+  })
+
+  it("S10 the day mark: the server's kill turns it off over a '1', and on the open page once it is seen", () => {
+    localStorage.setItem(PRESS_DAY_MARK_KEY, '1')
+    expect(pressDayMarkOn(), 'NON-VACUITY: on at the load').toBe(true)
+    cookie(CHART_SPEED_COOKIE, '0')
+    expect(pressDayMarkOn(), 'the cookie was read again by the switch itself').toBe(true)
+    expect(deviceStoreKilledNow(), "the device client's beat reads it").toBe(true)
+    expect(pressDayMarkOn(), 'the open page').toBe(false)
+    reload()
+    expect(pressDayMarkOn(), 'the next page load').toBe(false)
+    cookie(CHART_SPEED_COOKIE, null)
+    reload()
+    expect(pressDayMarkOn()).toBe(true)
   })
 })

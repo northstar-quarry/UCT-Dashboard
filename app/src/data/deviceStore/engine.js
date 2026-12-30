@@ -329,6 +329,17 @@ function _splitsOfFile(j) {
  * a list of another session fails closed.
  */
 const _entrySplits = (entry) => (entry?.splits === undefined ? undefined : _splitsOf({ splits: entry.splits }))
+/**
+ * ⭐ (2026-12-29) THE DAILY MARK `day_ok` (api/services/ffseed_day_ok.py). About 950 copies of a night's D packs end before
+ * the pack's own session: the ticker did not trade in it. The manifest's D entry names those whose newest row the SERVER
+ * holds too, asked once the packs were out: such a copy IS the server's whole daily, and the daily paint takes it
+ * (fresh.deviceDayProven). The list is kept with the generation it names, and in its marker: a Set of the pack's own
+ * spellings, or null (no list, or anything but a list of names: the copy waits for the server's answer, as ever).
+ */
+function _dayOkOf(entry) {
+  const a = entry?.day_ok
+  return Array.isArray(a) && a.length && a.every((s) => typeof s === 'string' && s) ? new Set(a) : null
+}
 const _sameSplits = (a, b) => a === b || (!!a && !!b && a.session === b.session && a.symbols.size === b.symbols.size && [...a.symbols].every((s) => b.symbols.has(s)))
 
 /**
@@ -531,7 +542,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         // (2026-12-18) the generation's own split list, kept in its marker; a marker without one (written before packs
         // kept a list) leaves it undefined: the engine-wide list then decides, as it did (_spOf)
         const sp = Object.prototype.hasOwnProperty.call(ok, 'splits') ? _splitsOfFile(ok.splits) : undefined
-        _install(tf, { gen, build: ok.build, handle: h, index, bytes: ok.bytes, src: _srcOf(ok), via: ok.via === 'delta' ? 'delta' : 'full', proven: ok.proven === true, splits: sp })
+        _install(tf, { gen, build: ok.build, handle: h, index, bytes: ok.bytes, src: _srcOf(ok), via: ok.via === 'delta' ? 'delta' : 'full', proven: ok.proven === true, splits: sp, dayOk: _dayOkOf({ day_ok: ok.dayOk }) })
         h = null
         return
       } catch { /* unreadable: the next older generation */ } finally { if (h) h.close() }
@@ -625,6 +636,19 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     try {
       const ok = await _readJson(okName(tf, cur.gen))
       if (ok && ok.build === cur.build) await _writeJson(okName(tf, cur.gen), { ...ok, splits: _splitsFile(sp) })
+    } catch { /* memory holds it; the next manifest read marks it again */ }
+  }
+  /** (2026-12-29) A held generation takes the daily mark's list of the manifest's entry it IS (_dayOkOf): the list comes some
+   *  20 minutes after the packs (each ticker is asked for once they are out), is told again over a weekend, and goes when
+   *  the entry carries none. Another build's manifest never touches it. */
+  async function _noteDayOk(tf, cur, entry) {
+    const next = _dayOkOf(entry)
+    const was = cur?.dayOk ?? null
+    if (!cur || cur.build !== entry.build || was === next || (was && next && was.size === next.size && [...next].every((s) => was.has(s)))) return
+    cur.dayOk = next
+    try {
+      const { dayOk: _old, ...ok } = await _readJson(okName(tf, cur.gen))
+      if (ok.build === cur.build) await _writeJson(okName(tf, cur.gen), { ...ok, ...(next ? { dayOk: [...next] } : {}) })
     } catch { /* memory holds it; the next manifest read marks it again */ }
   }
   /** The key `sym` is held under in L ('BRK-B' or its 'BRK.B' spelling), or null. */
@@ -765,6 +789,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (rthWhole) seed.rthWhole = true
     if (rthListed) seed.rthListed = true
     if (Number.isSafeInteger(seriesFrom)) seed.seriesFrom = seriesFrom
+    // ⭐ (2026-12-29) THE DAILY MARK (_dayOkOf): the server's whole daily through `asof`, a day this ticker did not trade.
+    // ⛔ ONLY WITH THE PACK'S OWN ROWS: today's row makes a copy of its own (_append), which carries none; a seed whose basis
+    // the server's row disputes loses it (prev-close, below).
+    if (L.dayOk?.has(S)) seed.dayOk = asof
     if (PACK_TFS.includes(String(tf))) {
       seed.pack = true
       seed.asof = asof
@@ -784,6 +812,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // (the same session, on the seed's basis), the basis moved overnight (a split the vendor listed late): the
     // post-split row is never joined to pre-split history; the copy stays the seed, and the server answers.
     if (add.prevClose != null && seed.c.length && _closeMismatch({ c: add.prevClose }, { c: seed.c[seed.c.length - 1] })) {
+      delete seed.dayOk
       return { out: seed, why: 'seed-only:prev-close' }
     }
     const out = add.cols ? _append(seed, add.cols) : seed
@@ -1623,7 +1652,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const tf = _checkEntry(entry)
     await api.open()
     const cur = live.get(tf)
-    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); await _noteSplits(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
+    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); await _noteSplits(tf, cur, entry); await _noteDayOk(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
     // ⭐ (2026-12-23) THE CHAIN: the night's D delta is from the EVENING build (api/services/ffseed_dfirst.py); a device still on
     // the build before takes the evening entry first, by ITS delta, then this one by its own. One step, never a full pack
     // of the step: a step whose delta cannot apply here is not taken, and the entry goes on as before (its full pack).
@@ -1842,8 +1871,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       // 4. commit, exactly like a download: marker, swap, the older generations removed
       const src = { sha256: entry.sha256, bytes: entry.bytes }
       const sp = _entrySplits(entry)
-      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: null, bytes: size, src, via: 'delta', base: dt.base, delta: { sha256: d.sha256, bytes: d.bytes }, ...(_provenOf(entry) ? { proven: true } : {}), ...(sp !== undefined ? { splits: _splitsFile(sp) } : {}) })
-      _install(tf, { gen, build: entry.build, handle: h, index, bytes: size, src, via: 'delta', proven: _provenOf(entry), splits: sp })
+      const dayOk = _dayOkOf(entry)
+      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: null, bytes: size, src, via: 'delta', base: dt.base, delta: { sha256: d.sha256, bytes: d.bytes }, ...(_provenOf(entry) ? { proven: true } : {}), ...(sp !== undefined ? { splits: _splitsFile(sp) } : {}), ...(dayOk ? { dayOk: [...dayOk] } : {}) })
+      _install(tf, { gen, build: entry.build, handle: h, index, bytes: size, src, via: 'delta', proven: _provenOf(entry), splits: sp, dayOk })
       committed = true
       h = null
     } catch (e) {
@@ -1861,7 +1891,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const tf = _checkEntry(entry)
     await api.open()
     const cur = live.get(tf)
-    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); await _noteSplits(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
+    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); await _noteSplits(tf, cur, entry); await _noteDayOk(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
 
     const gens = _scan(await io.list()).get(tf) ?? new Map()
     // A partial download of THIS file (a reload mid-ingest) resumes; any other uncommitted generation
@@ -1987,8 +2017,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       }
       // (2026-12-18) the generation keeps its manifest's split list in its marker (a reload reads it before any manifest)
       const sp = _entrySplits(entry)
-      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: entry.sha256, bytes: entry.bytes, ...(_provenOf(entry) ? { proven: true } : {}), ...(sp !== undefined ? { splits: _splitsFile(sp) } : {}) })
-      _install(tf, { gen, build: entry.build, handle: h, index, bytes: entry.bytes, src: { sha256: entry.sha256, bytes: entry.bytes }, via: 'full', proven: _provenOf(entry), splits: sp })
+      const dayOk = _dayOkOf(entry)
+      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: entry.sha256, bytes: entry.bytes, ...(_provenOf(entry) ? { proven: true } : {}), ...(sp !== undefined ? { splits: _splitsFile(sp) } : {}), ...(dayOk ? { dayOk: [...dayOk] } : {}) })
+      _install(tf, { gen, build: entry.build, handle: h, index, bytes: entry.bytes, src: { sha256: entry.sha256, bytes: entry.bytes }, via: 'full', proven: _provenOf(entry), splits: sp, dayOk })
       h = null
       try { await io.remove(progName(tf, gen)) } catch { /* harmless */ }
       for (const g of gens.keys()) if (g !== gen) await _removeGen(tf, g)

@@ -120,31 +120,45 @@ class ScanData:
         market = [d for d in self.ids if _ticker(d) not in self.per_symbol.tickers]
         self.market, refused = ast_data_supply.supply(market, [{"t": 20000103}], tf=tf, sweep=True) if market else ({}, {})
         self.market_why = next(iter(refused.values()), None)
+        self._series: dict = {}
 
     def columns(self, sym: str, rows: list) -> tuple:
         """``({id: [value|None per bar]}, None)`` or ``(None, (code, sentence))``: one read not in hand, or withheld on
         the scan's own bar (a late feed, a copy older than the bar), and the symbol is not computed, as in a formula
         scan; the script would read the hole as a value and answer "no"."""
+        out, vouched, why = self.placed(sym, rows)
+        if why is not None:
+            return None, why
+        for did in self.ids:
+            if not vouched[did] or not vouched[did][-1]:
+                late = ast_data_supply.late_sentence(self._series.get(_ticker(did)), rows)
+                return None, (ast_data_supply.UNAVAILABLE, late or "`%s` holds no value UCT can vouch for on this scan's session" % did)
+        return out, None
+
+    def placed(self, sym: str, rows: list) -> tuple:
+        """``({id: [value|None per bar]}, {id: [vouched per bar]}, None)`` or ``(None, None, (code, sentence))``: each read
+        on EVERY one of these bars. ``vouched`` is False on a bar UCT cannot say what the read held (a late feed, a bar
+        before the record begins): there a program that reads it has no answer, whatever it returns (a backtest)."""
         if not self.ids:
-            return {}, None
+            return {}, {}, None
         if self.market_why is not None:
-            return None, self.market_why
+            return None, None, self.market_why
         from api.services import ast_interpret
         got, why = self.per_symbol.for_symbol(sym, rows) if self.per_symbol else ({}, None)
         if why is not None:
-            return None, why
-        opts = {"tf": self.tf, "symbols": {**self.market, **got}, "semantics": 2}
+            return None, None, why
+        self._series = {**self.market, **got}
+        opts = {"tf": self.tf, "symbols": self._series, "semantics": 2}
         out: dict = {}
+        vouched: dict = {}
         for did in self.ids:
             read = {"type": "sym", "value": _ticker(did), "args": [{"type": "series", "name": "close"}]}
             # a comparison answers 0 on a bar the series says holds no value, and nothing on a withheld one
             asked = ast_interpret.interpret({"type": "op", "name": ">", "args": [read, {"type": "num", "value": 0}]},
                                             rows, opts=opts)
-            if not asked or not _number(asked[-1]):
-                late = ast_data_supply.late_sentence(opts["symbols"].get(_ticker(did)), rows)
-                return None, (ast_data_supply.UNAVAILABLE, late or "`%s` holds no value UCT can vouch for on this scan's session" % did)
+            vouched[did] = [_number(v) for v in asked or []]
             out[did] = [v if _number(v) else None for v in ast_interpret.interpret(read, rows, opts=opts)]
-        return out, None
+        return out, vouched, None
 
     def summary(self) -> dict:
         return self.per_symbol.summary()
