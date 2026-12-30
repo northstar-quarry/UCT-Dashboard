@@ -19,7 +19,8 @@
   D12 a failure in the lines is printed and costs the digest nothing
   D13 the lines hold only names from perf_beacon's fixed lists, fixed words and numbers
   D14 today's line is not asked for while the beacon store's one-time rebuild runs, and is said on the next beat
-(The presses by device, 2026-12-30: tests/test_chart_field_digest_presses.py; here they are the line NO_PRESSES.)
+(The presses by device, 2026-12-30: tests/test_chart_field_digest_presses.py; here they are the line NO_PRESSES. The prepared
+chart, 2026-12-30: tests/test_chart_field_digest_prepared.py; here NO_PREPARED and TODAY_PREPARED.)
 (The screens themselves, 2026-12-29: tests/test_perf_beacon_screen.py S4, S5; the extended-hours copies' bit:
 tests/test_perf_beacon_eth_cohort.py.)
 """
@@ -222,6 +223,8 @@ TODAY_REST = "[field-digest] today so far 2026-12-10 15:00 ET by waiting chart: 
 
 #: the presses by device when the store holds none
 NO_PRESSES = "[field-digest] 2026-11-28 to 2026-12-11 presses by cores and memory: none recorded"
+NO_PREPARED = {d: f"[field-digest] {d} prepared chart shown, per chart: none recorded" for d in WEEK}
+TODAY_PREPARED = "[field-digest] today so far 2026-12-10 15:00 ET prepared chart shown, per chart: none recorded"
 
 
 def _said(capsys, holding=""):
@@ -251,13 +254,14 @@ def test_D7_off_prints_nothing_and_a_digested_day_prints_its_share_then_its_brea
     assert fd.step(now=MON_NOON) == WEEK
     said = _said(capsys)
     assert said.index(SHARE_LINE) == 3 and [s[15:25] for s in said[:5]] == WEEK, "the five share lines come first, as before"
-    assert [s for s in said if s.startswith("[field-digest] 2026-12-10 ")] == [fd.PREFIX + s for s in DAY_LINES]
-    assert [s for s in said if s.startswith("[field-digest] 2026-12-09 ")] == [EMPTY_DAY], "a day with no switch: one line"
+    assert [s for s in said if s.startswith("[field-digest] 2026-12-10 ")] == [*(fd.PREFIX + s for s in DAY_LINES), NO_PREPARED["2026-12-10"]]
+    assert [s for s in said if s.startswith("[field-digest] 2026-12-09 ")] == [EMPTY_DAY, NO_PREPARED["2026-12-09"]], "a day with no switch: one line"
     assert not any("said once per deploy" in s for s in said), "the days this beat digested are not said twice"
-    assert said[-3:] == ["[field-digest] today so far 2026-12-14 12:00 ET: no switches; by store: none; by session: none;"
+    assert said[-9:] == ["[field-digest] today so far 2026-12-14 12:00 ET: no switches; by store: none; by session: none;"
                          " by eth copies: none; by screen: none", "[field-digest] today so far 2026-12-14 12:00 ET by waiting chart: none",
-                         NO_PRESSES]
-    assert len(said) == 5 + 4 + 11 + 2 + 1 and all(len(s) <= fd.MAX_LINE for s in said)
+                         "[field-digest] today so far 2026-12-14 12:00 ET prepared chart shown, per chart: none recorded",
+                         NO_PRESSES, *NO_PREPARED.values()]
+    assert len(said) == 5 + 4 + 11 + 3 + 1 + 5 and all(len(s) <= fd.MAX_LINE for s in said)
 
 
 def test_D8_stored_days_are_said_once_per_deploy_by_one_process(store, monkeypatch, capsys):
@@ -273,8 +277,8 @@ def test_D8_stored_days_are_said_once_per_deploy_by_one_process(store, monkeypat
     assert fd.step(now=MON_NOON + 600) == []
     said = _said(capsys)
     assert said[0] == "[field-digest] stored days, said once per deploy: 2026-12-07 to 2026-12-11 (5 of 5 stored)"
-    assert [s for s in said if s.startswith("[field-digest] 2026-12-10 ")] == [fd.PREFIX + s for s in DAY_LINES]
-    assert len(said) == 1 + 4 + 11, "nothing else: the hour's line was said by the deploy before"
+    assert [s for s in said if s.startswith("[field-digest] 2026-12-10 ")] == [*(fd.PREFIX + s for s in DAY_LINES), NO_PREPARED["2026-12-10"]]
+    assert len(said) == 1 + 4 + 11 + 5 and said[-5:] == [*NO_PREPARED.values()], "nothing else: the hour's line was said by the deploy before"
     # a later beat of that process, then another process of the same deploy (its own memory, the same DATA_DIR): silent
     fd.step(now=MON_NOON + 1200)
     monkeypatch.setattr(fd, "_claimed", set())
@@ -282,6 +286,7 @@ def test_D8_stored_days_are_said_once_per_deploy_by_one_process(store, monkeypat
     assert _said(capsys) == []
     assert sorted(p.name for p in tmp.glob("*" + fd.MARK_SUFFIX)) == [
         "chart_field_digest.json.deploy.deploy-b.said", "chart_field_digest.json.hour.2026-12-14T12.said",
+        "chart_field_digest.json.prepared-deploy.deploy-b.said", "chart_field_digest.json.prepared.2026-12-11.said",
         "chart_field_digest.json.presses.2026-12-11.said"]
     # a folder that takes no mark: each process says it once, from its own memory
     monkeypatch.setenv("DATA_DIR", str(tmp / "absent"))
@@ -307,13 +312,13 @@ def test_D10_today_so_far_once_per_clock_hour_while_the_session_is_open(store, m
     _seed()                                                       # Thursday 12-10, 15:00 ET
     monkeypatch.setenv(fd.FLAG, "1")
     fd.step(now=THU)
-    assert _said(capsys, "today so far") == [TODAY_LINE, TODAY_REST]
+    assert _said(capsys, "today so far") == [TODAY_LINE, TODAY_REST, TODAY_PREPARED]
     fd.step(now=THU + 600)                                        # the same hour: this process again,
     monkeypatch.setattr(fd, "_claimed", set())
     fd.step(now=THU + 1200)                                       # and another process
     assert _said(capsys, "today so far") == []
     fd.step(now=THU + 3600)                                       # 16:00 ET, the hour after the close: the whole session
-    assert _said(capsys, "today so far") == [s.replace("15:00 ET", "16:00 ET") for s in (TODAY_LINE, TODAY_REST)]
+    assert _said(capsys, "today so far") == [s.replace("15:00 ET", "16:00 ET") for s in (TODAY_LINE, TODAY_REST, TODAY_PREPARED)]
     fd.step(now=THU + 2 * 3600)                                   # 17:00 ET
     fd.step(now=SAT)                                              # no session
     assert _said(capsys, "today so far") == []
@@ -334,8 +339,8 @@ def test_D12_a_failing_line_is_printed_and_costs_the_digest_nothing(store, monke
     assert fd.step(now=MON_NOON) == WEEK
     assert fd.stored()["2026-12-10"]["under_60_pct"] == 80.0 and len(cha.list_recent()) == 1
     said = _said(capsys)
-    assert SHARE_LINE in said and said[-2:] == [
-        "[field-digest] breakdown lines failed (non-fatal): ZeroDivisionError", NO_PRESSES], "...nor the presses after it"
+    assert SHARE_LINE in said and said[-7:] == [
+        "[field-digest] breakdown lines failed (non-fatal): ZeroDivisionError", NO_PRESSES, *NO_PREPARED.values()], "...nor what is said after it"
 
 
 def test_D13_the_lines_hold_only_fixed_names_and_numbers(store):
@@ -363,4 +368,4 @@ def test_D14_todays_line_waits_out_the_beacon_stores_rebuild(store, monkeypatch,
     assert _said(capsys, "today so far") == [] and not list(store[0].glob("*.hour.*")), "not said, and the hour not taken"
     pb._migrating.clear()
     fd.step(now=THU + 600)                               # the next beat, the same hour
-    assert _said(capsys, "today so far") == [s.replace("15:00 ET", "15:10 ET") for s in (TODAY_LINE, TODAY_REST)]
+    assert _said(capsys, "today so far") == [s.replace("15:00 ET", "15:10 ET") for s in (TODAY_LINE, TODAY_REST, TODAY_PREPARED)]
