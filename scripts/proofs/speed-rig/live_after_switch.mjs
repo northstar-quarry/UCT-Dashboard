@@ -52,13 +52,22 @@ export const STREAM_LOG_JS = `(${streamLog.toString()})()`
 const CHARTS = ['flip-chart', 'flip-chart-2']
 const same = (a, b) => a != null && b != null && Math.abs(a - b) < 1e-6
 
+/** A timeframe press's first frame with the other timeframe's candles: the ticker stays, so it is told by the newest candle's time (it
+ *  moved by something else than one candle of the old timeframe) or by how many candles there are. */
+function otherTimeframe(c, old, fromTf) {
+  if (!old) return true
+  const by = c.nb[0] - old.nb[0]
+  return (by !== 0 && by !== Number(fromTf) * 60) || (c.ni != null && old.ni != null && Math.abs(c.ni - old.ni) > 2)
+}
+
 /** One press, one chart. `log`: the run's stream log so far (every press's rows, in order); `tf`: the chart's minutes. */
 export function readPress(p, chart, tf, log) {
   const at = (f) => f.c && f.c[chart]
   const frames = p.frames.filter(at)
   const pre = frames.filter((f) => f.t < p.key).pop()
   const old = pre && at(pre).nb
-  const shownF = frames.find((f) => f.t >= p.key && at(f).hs === p.sym && at(f).nb && !(old && at(f).nb[0] === old[0] && same(at(f).nb[1], old[1])))
+  const shownF = p.dir === 'tf' ? frames.find((f) => f.t >= p.key && at(f).nb && otherTimeframe(at(f), old && at(pre), p.fromTf))
+    : frames.find((f) => f.t >= p.key && at(f).hs === p.sym && at(f).nb && !(old && at(f).nb[0] === old[0] && same(at(f).nb[1], old[1])))
   if (!shownF) return { sym: p.sym, chart, tf, why: 'the new symbol was never shown' }
   const bars = log.filter((r) => r[2] === 'bar' && r[3] === p.sym && r[4] === tf && !r[7])
   const end = frames[frames.length - 1].t
@@ -92,6 +101,7 @@ export function readRun(presses, tfs) {
   const rows = []; const log = []
   for (const p of presses) {
     log.push(...(p.stream || []))
+    if (p.dir === 'tf') { if (Number(p.tf) > 0) rows.push(readPress(p, CHARTS[0], String(p.tf), log)); continue }   // (one chart's press)
     CHARTS.forEach((c, i) => { if (tfs[i]) rows.push(readPress(p, c, tfs[i], log)) })
   }
   return rows
@@ -173,6 +183,12 @@ function selfCheck() {
   g.stream.push([1380, 1, 'bar', 'SPY', '5', T * 1000, 9, 0], [1400.4, 1, 'close'], [1600, 2, 'bar', 'SPY', '5', T * 1000, 9, 0], [9000, 2, 'bar', 'SPY', '5', T * 1000, 9, 0])
   if (JSON.stringify(regroupGaps([g])) !== '{"pairs":1,"p50":220,"p90":220,"max":220}') throw new Error(`self-check: gaps ${JSON.stringify(regroupGaps([g]))}`)
   if (JSON.stringify(atRest([g])) !== '{"seconds":3,"opened":0}') throw new Error(`self-check: rest ${JSON.stringify(atRest([g]))}`)
+  // a timeframe press: the ticker and the price stay, the newest candle's start goes back ten minutes; a new 5m candle is not the 15m chart
+  const tfPress = { sym: 'QQQ', dir: 'tf', fromTf: '5', tf: '15', key: 1000,
+    frames: [fr(990, 'QQQ', [T + 600, 50]), fr(1010, 'QQQ', [T + 900, 50]), fr(1040, 'QQQ', [T, 50]), fr(1200, 'QQQ', [T, 51])],
+    stream: [[900, 3, 'new', 'QQQ:15', ''], [980, 3, 'open'], [1190, 3, 'bar', 'QQQ', '15', T * 1000, 51, 0]] }
+  const t = readRun([tfPress], ['5', '60'])
+  if (t.length !== 1 || t[0].tf !== '15' || t[0].shown !== 40 || t[0].current !== 200) throw new Error(`self-check: a timeframe press ${JSON.stringify(t)}`)
   const own = press(1550); own.frames = own.frames.slice(0, 2)
   if (!readRun([own], ['5'])[0].why) throw new Error('self-check: the old chart read as the new one')
   console.log('live_after_switch: ok')
@@ -194,7 +210,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const pace = presses.length > 1 ? Math.round((presses[presses.length - 1].key - presses[0].key) / (presses.length - 1)) : null
       console.log('  connections', JSON.stringify(connections(presses)), '| ms a press', pace)
       console.log('  regroup gaps', JSON.stringify(regroupGaps(presses)), '| opening one costs', JSON.stringify(openCost(presses)), '| at rest', JSON.stringify(atRest(presses)))
-      for (const tf of TFS[board] || []) console.log(`  ${tf}m`, JSON.stringify(summary(rows.filter((r) => r.tf === tf))))
+      for (const tf of [...new Set([...(TFS[board] || []), ...rows.map((r) => r.tf)])]) console.log(`  ${tf}m`, JSON.stringify(summary(rows.filter((r) => r.tf === tf))))
       if (process.argv.includes('--rows')) for (const r of rows) console.log('   ', JSON.stringify(r))
     }
   }

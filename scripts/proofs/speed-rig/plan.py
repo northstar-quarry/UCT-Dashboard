@@ -141,6 +141,10 @@ def live_passes() -> list[dict]:
     add("typed-slow", "m5h1", [*typed, "--cpu-throttle=3"], 3, 12, "typed")
     for board, sfx, ms in (("m5h1", "", 1000), ("m5h1", "-fast", 500), ("m1", "-scan", 200)):
         add(f"arrows{sfx}", board, ["--pattern=down", "--flips=12", f"--dwell={ms}", "--jump-in-dwell=1"], 13, 0, "arrows")
+    # (2026-12-30) the timeframe buttons of the 5m chart, by a hand's mouse: a timeframe new to the ticker and back to 5m, on three rows
+    tfs = ["--pattern=tf", "--tf-syms=3", "--tf-seq=15,5,60,5,30,5,1,5", "--tf-back=1", "--tf-mouse=1", "--dwell=2500"]
+    add("tf", "m5h1", tfs, 3, 0, "tf")
+    add("tf-ext", "m5h1", [*tfs, "--ext-hours=1"], 3, 0, "tf")
     add("rest", "four", ["--pattern=typed", "--dwell=60000", *FC], 3, 1, "typed")
     # scratch (2026-12-30): right after the open, two browsers side by side on one account, each four passes of 12 names after one another
     for i, (board, frm) in enumerate((("m5h1", 0), ("m5h1", 12), ("m1", 0), ("m1", 12))):
