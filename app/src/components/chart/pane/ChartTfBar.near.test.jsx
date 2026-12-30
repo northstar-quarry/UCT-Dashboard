@@ -8,6 +8,7 @@
 //   N5 (red first) on to the next button: named again; the row left and entered anew: from the start
 //   N6 (red first) a timeframe in the More timeframes menu, rested on or pressed: that one
 //   N7 a host that does not ask: no handler, and the buttons work as ever; the row gone: its wait is over
+//   N8 (red first) a chart too narrow for its buttons: the menu's timeframes with those on the row, from a button and from the arrow
 import React from 'react'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { cleanup, render, fireEvent } from '@testing-library/react'
@@ -103,5 +104,22 @@ describe('ChartTfBar: the mouse on the timeframe buttons', () => {
     const gone = row()
     gone.over('15m'); gone.unmount(); vi.advanceTimersByTime(5000)
     expect(gone.onTfsNear).not.toHaveBeenCalled()
+  })
+
+  it('N8 (red first) too narrow for its buttons, the others in the menu: they are named with the row, from a button and from the arrow', () => {
+    const r = row({ showMenu: true, visibleTfs: [['5', '5m'], ['D', '1D']] })
+    const all = ['5', 'D', '1', '15', '30', '60']
+    r.over('1D'); vi.advanceTimersByTime(TFS_NEAR_MS)
+    expect(r.onTfsNear.mock.calls).toEqual([[all]])
+    r.leave(); r.onTfsNear.mockClear()
+    const arrow = r.container.querySelector('button[aria-label="More timeframes"]')
+    fireEvent.pointerOver(arrow, { pointerType: 'mouse', bubbles: true })
+    vi.advanceTimersByTime(TFS_NEAR_MS - 1)
+    expect(r.onTfsNear).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(r.onTfsNear.mock.calls).toEqual([[all]])
+    r.leave(); r.onTfsNear.mockClear()
+    fireEvent.pointerDown(arrow, { pointerType: 'mouse', button: 0, bubbles: true })
+    expect(r.onTfsNear.mock.calls, 'the arrow pressed sooner').toEqual([[all]])
   })
 })
