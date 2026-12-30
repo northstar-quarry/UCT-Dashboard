@@ -725,7 +725,7 @@ def reconcile_option_holdings(
         return sum(_signed_qty(r) for r in rows if not _is_carried(r) and named_as_open([broker_account_id], r))
 
     try:
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
         _roll_option_marks(conn, j2_account_id, timeutil.session_day_et(_now_iso()))
         # Current held contracts → {key: contract w/ signed units}.
         held: dict[tuple, dict] = {}

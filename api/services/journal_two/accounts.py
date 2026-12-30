@@ -914,7 +914,7 @@ def delete_account(
                 )
 
         try:
-            conn.execute("BEGIN")
+            conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
             if purge:
                 _purge_account_scoped_data(conn, user_id, account_id)
             _drop_broker_mapping(conn, user_id, account_id)
@@ -957,7 +957,7 @@ def move_all_to(
                 raise AccountValidationError(f"account {acc_id} not found")
 
         try:
-            conn.execute("BEGIN")
+            conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
             pos, tr = _held(conn, user_id, source_id)
             for table in ("j2_positions", "j2_trades", "j2_option_strategies",
                           "j2_trade_reviews", "j2_verdicts", "j2_notes"):

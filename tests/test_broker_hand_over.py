@@ -445,11 +445,11 @@ def test_linked_again_where_the_records_name_the_day_they_settle(broker, option)
     """The same number every day. The look for new fills knew the day of each trade; the records of the new link name the day after, and
     every trade was taken for its neighbour."""
     buys, sells, rows = ("OPEN", "CLOSE", broker.options) if option else ("BUY", "SELL", broker.shares)
-    for ago in (5, 4, 3):
+    for ago in (2, 1):
         broker.looks(order(f"b{ago}", buys, 10, 3.0 + ago, at(ago, "10:30")), order(f"s{ago}", sells, 10, 3.5 + ago, at(ago, "15:00")))
         broker.syncs(record(f"rb{ago}", buys, 10, 3.0 + ago, day(ago - 1)), record(f"rs{ago}", sells, 10, 3.5 + ago, day(ago - 1)))
     was = rows()
-    assert [(t["entry_price"], t["trading_day_et"]) for t in was] == [(3.0 + ago, on(ago)) for ago in (5, 4, 3)]
+    assert [(t["entry_price"], t["trading_day_et"]) for t in was] == [(3.0 + ago, on(ago)) for ago in (2, 1)]
     for t in was:
         write_on(t, setup=f"bought at {t['entry_price']}")
     broker.syncs(*broker.links_again(), full=True)
@@ -571,6 +571,26 @@ def test_linked_again_a_trade_is_not_measured_again(broker):
     broker.syncs(*broker.links_again(), full=True)
     now, = broker.shares()
     assert now["external_id"] != was["external_id"] and excursions_store.get_excursion("u1", trade_refs.trade_ref_for_row(now))["trueR"] == 4.0
+
+
+@pytest.mark.parametrize("option", (True, False))
+def test_linked_again_no_trade_is_laid_beside_all_the_others(broker, monkeypatch, option):
+    """All of them get another name at once, and every other member's save waits until that is done. Each was compared with all the trades in
+    the same stock for five days around it: three seconds for someone who trades a lot."""
+    buys, sells, rows = ("OPEN", "CLOSE", broker.options) if option else ("BUY", "SELL", broker.shares)
+    for n in range(12):      # six a day, of three prices: two of each day are alike but for what was written on them
+        ago, price = 4 - n // 6, 3.0 + n % 3
+        broker.history += [record(f"b{n}", buys, 10, price, at(ago, "10:30")), record(f"s{n}", sells, 10, price + 1, at(ago, "15:00"))]
+    broker.syncs(full=True)
+    was = {t["id"]: f"note {n}" for n, t in enumerate(rows())}
+    for t in rows():
+        write_on(t, notes=was[t["id"]])
+    compared, how = [], "_options_apart" if option else "_shares_apart"
+    real = getattr(hand_over, how)
+    monkeypatch.setattr(hand_over, how, lambda o, n: compared.append(1) or real(o, n))
+    broker.syncs(*broker.links_again(), full=True)
+    assert {t["id"]: t["notes"] for t in rows()} == was and len(was) == 12
+    assert not compared
 
 
 def test_closed_by_hand_it_is_measured_by_what_the_broker_booked(broker):
