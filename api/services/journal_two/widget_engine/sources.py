@@ -45,7 +45,7 @@ from api.services.journal_two import routine_days, sample_marker, timeutil, trac
 from api.services.journal_two import routines as j2_routines
 from api.services.journal_two import trackers as j2_trackers
 from api.services.journal_two import calendar as j2_calendar
-from api.services.journal_two.filters import _DAY, OPTION_SIDE_SQL, analytics_included_sql
+from api.services.journal_two.filters import _DAY, OPTION_SIDE_SQL, analytics_included_sql, close_order
 from api.services.journal_two.notebook_widgets import _num
 from api.services.journal_two.option_names import STRATEGY_LABELS
 from api.services.journal_two.trade_refs import trade_ref_for_row
@@ -330,21 +330,24 @@ def _r_bucket(r: Any) -> str | None:
 
 
 QUARTILES = ("Q1 (smallest)", "Q2", "Q3", "Q4 (largest)")
-#: The Journal workspace (2026-12-08): where a trade sits in the run of trades the widget read.
-#: All three are worked out over the rows of ONE scan, in exit order, so a range or a filter
-#: changes what "the trade before" is: it is the trade before it among the trades shown.
+SIZE_FIELD = "size_quartile"
+#: The Journal workspace (2026-12-08): where a trade stands among the member's trades. Since 2026-12-30 these three are facts of the
+#: trade, read off ALL the trades the statistics count in the account the card reads (`place_in_run`), whatever the card filters and
+#: whatever range it shows. Read off one scan, a card and the list behind it could disagree: "4 or more trades" said 2 under "Long only"
+#: and opened an empty list, because the board reads every trade and the list only the long ones.
+RUN_FIELDS = ("prior_result", "day_order", "day_load")
 PRIOR_RESULTS = ("After a win", "After a loss", "After a breakeven")
 DAY_ORDERS = ("First trade of the day", "Later trades")
 DAY_LOADS = ("1 trade that day", "2 to 3 trades", "4 or more trades")
 
 
-def _sequence(rows: list[dict]) -> None:
-    """Set `prior_result`, `day_order` and `day_load` on each row, in place."""
+def _sequence(rows: list[dict], before: str | None = None) -> None:
+    """Set `prior_result`, `day_order` and `day_load` on each row, in place. `before`: how the trade before them all ended."""
     per_day: dict = {}
     for r in rows:
         per_day[r.get("day")] = per_day.get(r.get("day"), 0) + 1
     seen: set = set()
-    prev = None
+    prev = before
     # As the streaks go (`measures._ordered`): by day, then by moment. One whose day is not known comes last.
     for r in sorted(rows, key=lambda x: (x.get("day") is None, x.get("day") or "", x["id"])):
         r["prior_result"] = (None if prev is None else
@@ -563,17 +566,84 @@ def _closed_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict]) -> lis
 
 
 def _placed(rows: list[dict]) -> list[dict]:
-    """What only the whole list decides, in place: the streak order (the exit instant, then the newest-first position reversed), the size
-    quartile and the run of trades. Asked once, of shares and option trades together: asked of each kind apart, "the trade before" an
-    option trade would be the option trade before it."""
+    """The streak order of shares and option trades together, in place: the exit instant, then the newest-first position reversed. Where
+    a trade stands among the others is worked out only for a card that reads it (`place_in_run`, `shown`)."""
     n = len(rows)
     for i, r in enumerate(rows):
         r["id"] = _sort_key(r.pop("_exit"), n - i)
         del r["_entry"], r["_ref"]
-    for row, q in zip(rows, _quartiles([r.pop("_size") for r in rows])):
-        row["size_quartile"] = q
-    _sequence(rows)
+        r.update(dict.fromkeys((SIZE_FIELD, *RUN_FIELDS)))
     return rows
+
+
+def reads_run(plan: dict) -> bool:
+    """Does the plan ask where a trade stands in the member's run of trades?"""
+    return any(_reads(plan, k) for k in RUN_FIELDS)
+
+
+def place_in_run(conn: sqlite3.Connection, user_id: str, acc: str | None, rows: list[dict]) -> None:
+    """Set the `RUN_FIELDS` of each row, in place: the trade before it, first or later that day, how busy that day was, among all the
+    trades the statistics count in `acc` (None: every account), shares and option trades in the one order. A trade left out of the
+    statistics stands nowhere: it has none.
+
+    What decides it are the whole days the rows fall on, and the last trade before them: no more is read."""
+    first = min((r["day"] for r in rows if r["day"]), default=None)
+    if first is None:
+        return
+    mine, params = (" AND t.account_id = ?", (user_id, first, acc)) if acc else ("", (user_id, first))
+    shares = _dicts(conn.execute(
+        f"SELECT t.id, t.source, t.external_id, t.entry_date, t.exit_date, t.result, {_DAY} AS trading_day_et FROM j2_trades t"
+        f" WHERE t.user_id = ? {analytics_included_sql('t')} AND {_DAY} >= ?{mine} ORDER BY {close_order('t.')}", params))
+    wcompile.check_deadline()
+    run = [{"id": i, "of": (True, t["strategy_id"]) if option_trades.is_option(t) else (False, t["id"]), "day": t["trading_day_et"],
+            "result": t["result"]}
+           for i, t in enumerate(option_trades.with_options(shares, option_trades.closed(conn, user_id, account_id=acc, since=first)))]
+    wcompile.check_deadline()
+    earlier = ResolvedRange(None, wcompile._shift(first, -1), 1, "", "")
+    last = scan_closed(conn, {"filters": []}, {"accountId": acc}, earlier, user_id).rows
+    _sequence(run, last[0]["result"] if last else None)
+    by_trade = {r["of"]: r for r in run}
+    for r in rows:
+        stands = by_trade.get((r["is_option"], r["_tid"])) or {}
+        r.update({k: stands.get(k) for k in RUN_FIELDS})
+
+
+def _rank_sizes(rows: list[dict], plan: dict, check: Callable[[], None] | None) -> None:
+    """Set each row's size quartile, in place: its quarter among the trades that pass every other filter of the plan."""
+    from api.services.journal_two.widget_engine import aggregate
+    others = {**plan, "filters": [f for f in plan.get("filters") or [] if not _filter_reads(plan, f, SIZE_FIELD)]}
+    ranked = [r for r in aggregate.apply_filters(rows, others, CLOSED, check=check) if not r.get("flagged")]
+    for r in rows:
+        r[SIZE_FIELD] = None
+    for r, q in zip(ranked, _quartiles([r["_size"] for r in ranked])):
+        r[SIZE_FIELD] = q
+
+
+def shown(rows: list[dict], plan: dict, last_n: int | None, *, check: Callable[[], None] | None = None) -> tuple[list[dict], bool]:
+    """The trades of ONE card out of `rows` (its range, newest first), and whether `last_n` were found.
+
+    `last_n`: the newest N that pass every filter; a flagged row (list view) is shown but does not use up one of the N. A card that asks
+    for the size quartile gets it over its own trades: a quarter of the trades it shows, not of the days another card made the board read.
+    Every card and every list behind a number comes through here, so the two hold the same trades."""
+    from api.services.journal_two.widget_engine import aggregate
+    sized = _reads(plan, SIZE_FIELD)
+    asked_first = sized and any(_filter_reads(plan, f, SIZE_FIELD) for f in plan.get("filters") or [])
+    if sized:
+        rows = [dict(r) for r in rows]                      # its own copies: the board's other cards rank other trades
+    if sized and (asked_first or last_n is None):
+        _rank_sizes(rows, plan, check)
+    if last_n is None:
+        return rows, True
+    out, n = [], 0
+    for r in aggregate.apply_filters(rows, plan, CLOSED, check=check):
+        if n >= last_n:
+            break
+        out.append(r)
+        if not r.get("flagged"):
+            n += 1
+    if sized and not asked_first:
+        _rank_sizes(out, plan, check)
+    return out, n >= last_n
 
 
 def _closed_options(conn: sqlite3.Connection, plan: dict, settings: dict | None, rng: ResolvedRange,
@@ -631,21 +701,10 @@ def scan_closed(conn: sqlite3.Connection, plan: dict, settings: dict | None,
     after = wcompile.last_n_after_filters(CLOSED, plan, rng)
     # "the last N trades" are the newest N of both kinds: the share scan stopped at its own N
     rows = _placed(rows[:wcompile.scan_limit(rng) if rng.last_n is not None and not after else wcompile.SCAN_ROWS])
-    capped = rng.last_n is None and over
-    if after:
-        # Keep the newest N rows that pass every filter; a flagged row (list view) is shown
-        # but does not use up one of the N.
-        from api.services.journal_two.widget_engine import aggregate
-        kept = aggregate.apply_filters(rows, plan, CLOSED, check=wcompile.check_deadline)
-        out, n = [], 0
-        for r in kept:
-            if n >= int(rng.last_n):
-                break
-            out.append(r)
-            if not r.get("flagged"):
-                n += 1
-        rows = out
-        capped = over and n < int(rng.last_n)
+    if reads_run(plan):
+        place_in_run(conn, user_id, acc, rows)
+    rows, found = shown(rows, plan, int(rng.last_n) if after else None, check=wcompile.check_deadline)
+    capped = over and not found if after else over and rng.last_n is None
     return Scan("closed_trades", rows, capped, rows[-1]["day"] if rows else None, len(rows), acc)
 
 
@@ -745,6 +804,17 @@ def scan_positions(conn: sqlite3.Connection, plan: dict, settings: dict | None,
     # The estimated-entry footnote is the aggregator's: it counts only the positions that
     # survive every filter (fix round 1, Minor 1).
     return Scan("open_positions", rows, capped, None, len(rows), acc)
+
+
+def _filter_reads(plan: dict, f: dict, key: str) -> bool:
+    """Does this filter of the plan ask for `key`, itself or through a formula that names it?"""
+    return f.get("field") == key or any(f.get("field") == FORMULA_PREFIX + str(x.get("id")) and key in str(x.get("expr"))
+                                        for x in plan.get("formulas") or [] if isinstance(x, dict))
+
+
+def _reads(plan: dict, key: str) -> bool:
+    """`_uses`, or a formula that names `key`."""
+    return _uses(plan, key) or any(key in str(x.get("expr")) for x in plan.get("formulas") or [] if isinstance(x, dict))
 
 
 def _uses(plan: dict, key: str) -> bool:

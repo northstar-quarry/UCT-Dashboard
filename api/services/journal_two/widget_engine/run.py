@@ -41,7 +41,7 @@ import time
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator, Literal
+from typing import Any, Callable, Iterable, Iterator, Literal
 
 from api.services import auth_db, daily_counters, placeholder_stop
 from api.services.cache import TTLCache
@@ -796,11 +796,10 @@ def _sample_closed(book: dict) -> list[dict]:
         row["hold_bucket"] = wsources._hold_bucket(row["hold_days"])
         row["r_bucket"] = wsources._r_bucket(r)
         out.append(row)
-    for row, q in zip(out, wsources._quartiles([r.pop("_size") for r in out])):
-        row["size_quartile"] = q
-    # The same run-of-trades fields as the real scan (1e33cf0675: prior_result, day_order, day_load), else a new
-    # member's sample card split by "The trade before" read "no earlier trade" on every row.
-    wsources._sequence(out)
+        row.update(dict.fromkeys((wsources.SIZE_FIELD, *wsources.RUN_FIELDS)))
+    # The same run-of-trades fields as a member's own trades (`sources.place_in_run`), else a new member's sample card
+    # split by "The trade before" read "no earlier trade" on every row.
+    wsources._sequence([r for r in out if not r["flagged"]])
     return out
 
 
@@ -940,17 +939,10 @@ def _narrow(source_key: str, base: wsources.Scan, plan: dict, rng: wplan.Resolve
             rows = [r for r in rows if not r.get("flagged")]
         if rng.last_n is not None:
             rows = [r for r in rows if isinstance(r.get("day"), str) and r["day"][:10] <= rng.to_day]
-            kept = waggregate.apply_filters(rows, plan, wsources.CLOSED, check=check)
-            out, n = [], 0
-            for r in kept:                                  # newest first: keep the newest N
-                if n >= int(rng.last_n):
-                    break
-                out.append(r)
-                if not r.get("flagged"):
-                    n += 1
-            rows, capped = out, base.capped and n < int(rng.last_n)
+            rows, found = wsources.shown(rows, plan, int(rng.last_n), check=check)
+            capped = base.capped and not found
         else:
-            rows = [r for r in rows if _in_range(r.get("day"), rng)]
+            rows, _ = wsources.shown([r for r in rows if _in_range(r.get("day"), rng)], plan, None, check=check)
             capped = base.capped and (rng.from_day is None or base.earliest_day is None
                                       or rng.from_day <= base.earliest_day)
         return wsources.Scan(source_key, rows, capped, rows[-1]["day"] if rows else None,
@@ -977,6 +969,14 @@ def _narrow(source_key: str, base: wsources.Scan, plan: dict, rng: wplan.Resolve
     capped = base.capped and (lo <= (base.earliest_day or lo))
     return wsources.Scan(source_key, rows, capped, rows[-1]["day"] if rows else None, len(rows),
                          None, list(base.footnotes) if whole else [], list(base.notices))
+
+
+def _place(conn: sqlite3.Connection, user_id: str, acc: str | None, cover: wsources.Scan, plans: Iterable[dict]) -> wsources.Scan:
+    """`cover`, each trade standing where it stands among ALL the member's trades (`sources.place_in_run`) when one of the `plans` cut
+    from it asks for that: the days a board happens to cover do not decide it."""
+    if cover.source == "closed_trades" and any(wsources.reads_run(p) for p in plans):
+        wsources.place_in_run(conn, user_id, acc, cover.rows)
+    return cover
 
 
 def _sample_scan(source_key: str) -> wsources.Scan:
@@ -1316,9 +1316,9 @@ def run_examples(user_id: str, ids: list[str], *, allowed: Callable[[dict], bool
                                           else _goal_target(conn, user_id, None, period))
                     if not sample:
                         for s in per_src:
-                            covers[s] = wsources.scan(conn, _cover_plan(s), {"accountId": None},
-                                                      _cover_range(per_src[s], today), user_id,
-                                                      today=today)
+                            covers[s] = _place(conn, user_id, None, wsources.scan(
+                                conn, _cover_plan(s), {"accountId": None}, _cover_range(per_src[s], today), user_id,
+                                today=today), (p for sid, p in items if p["source"] == s))
                     for sid, p in items:
                         if sid not in own:
                             continue
@@ -1523,8 +1523,9 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
                                             else _goal_target(conn, user_id, acc, period))
                         if not sample:
                             for ck, rngs in per_cover.items():
-                                covers[ck] = wsources.scan(conn, _cover_plan(ck[0]), {"accountId": ck[1]},
-                                                           _cover_range(rngs, today), user_id, today=today)
+                                covers[ck] = _place(conn, user_id, ck[1], wsources.scan(
+                                    conn, _cover_plan(ck[0]), {"accountId": ck[1]}, _cover_range(rngs, today), user_id,
+                                    today=today), (m for _k, m, acc, _n, _own in items if (m["source"], acc) == ck))
                         for k, m, acc, _n, own in items:
                             if not own:
                                 continue
