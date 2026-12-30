@@ -287,6 +287,7 @@ def test_a_publish_that_did_not_read_the_whole_lake_sends_nothing(raw, tmp_path,
              ("a witness would lose a period", Bucket(keys, more), False), ("the index cannot be read", Bucket(keys, down=True), False)]
     for why, s3, ok in cases:
         monkeypatch.setattr(PUB, "s3_client_from_env", lambda s3=s3: s3)
+        monkeypatch.setattr(PUB, "index_client_from_env", lambda s3=s3: s3)
         code = PUB.main(["--from", str(a), "--upload", "--bucket", "x", "--prefix", "hist/"])
         assert (code == 0) == ok, why
         assert bool(s3.sent) == ok, why

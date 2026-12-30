@@ -19,8 +19,10 @@ ranged read of the pack's tail returns without the pieces. So one run:
   5. refreshes the split reference from the vendor (the last copy in R2 when that fails);
   6. builds every symbol's index from the rebuilt packs (read and CHECKED, as daily.py does) and every
      other pack's trailer (read from R2), stamps the splits, applies the ticker events (identity.py), and
-     uploads the rebuilt packs first, the indexes last (publish.upload). ⛔ A pack it did not rebuild is
-     NEVER uploaded: only a trailer of it is on the runner;
+     uploads the rebuilt packs first, the indexes last (publish.send). ⛔ A pack it did not rebuild is
+     NEVER uploaded: only a trailer of it is on the runner. ⛔ A plan with no new day and no hole is not published on
+     a weekday between 09:15 and 16:05 New York, as on the PC (daily.py, "NOT IN MARKET HOURS"): asked before the
+     build and again before the packs. POSTPONED writes nothing, so the ledger names the same days to the next run;
   7. reads SPY's live index back: its newest 1m bar must reach the newest folded day, or the run fails;
   8. only then writes the ledger and `<prefix>state/runner.json` back to R2, then the day digests of the days it
      folded (`state/digests/<day>.json.gz`, day_digest.py: the arbiter's per-day digest for bars-api's parity pass).
@@ -47,6 +49,7 @@ URL with a credential, or a price.
     python tools/history_lake/cloud_daily.py --work /tmp/lake --bucket uct-bars-snapshots --prefix hist/
     python tools/history_lake/cloud_daily.py ... --check-only        # the lag check alone
     python tools/history_lake/cloud_daily.py ... --dry-run           # plan and print, change nothing
+    python tools/history_lake/cloud_daily.py ... --force-publish     # in market hours too, though no day is new
 """
 from __future__ import annotations
 
@@ -65,7 +68,8 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import daily  # noqa: E402  (script-mode imports, as build.py / publish.py do)
+import bucketing  # noqa: E402  (script-mode imports, as build.py / publish.py do)
+import daily  # noqa: E402
 import identity  # noqa: E402
 import lake_state  # noqa: E402
 import pack  # noqa: E402
@@ -265,11 +269,13 @@ LEASE_TTL_S = 4 * 3600
 def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_only: bool = False,
         jobs: int = 4, today: Optional[_dt.date] = None, r2=None, vend=None,
         builder: Callable[[Path, Path, List[str], int], int] = _build,
-        splits_fn: Optional[Callable[[], list]] = None, holder: Optional[str] = None) -> int:
-    """One refresh. `r2` / `vend` (S3 clients), `builder` and `splits_fn` are parameters so the rails
-    can drive a whole run against stand-ins; production passes none of them."""
+        splits_fn: Optional[Callable[[], list]] = None, holder: Optional[str] = None,
+        force_publish: bool = False, now: Callable[[], float] = time.time) -> int:
+    """One refresh. `r2` / `vend` (S3 clients), `builder`, `splits_fn` and `now` are parameters so the rails
+    can drive a whole run against stand-ins; production passes none of them (a stand-in `r2` takes the index puts too)."""
     work = Path(work)
     today = today or _dt.datetime.now(_dt.timezone.utc).date()
+    index_r2 = r2 or publish.index_client_from_env()
     r2 = r2 or r2_client()
     vend = vend or vendor_client()
     splits_fn = splits_fn or (lambda: fetch_splits(os.environ["MASSIVE_API_KEY"]))
@@ -332,8 +338,19 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
             code, msg = check_lag(r2, bucket, prefix, sizes.keys(), today)
             log(f"[lake-cloud] SKIPPED, nothing published: {e}; the PC's next run writes a matching one. {msg}")
             return code
-        return _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, sizes, days, today, keys=keys,
-                                 jobs=jobs, builder=builder, splits_fn=splits_fn, ref=ref)
+        # no new day: not in market hours (daily._work, the same rule, asked under the lease)
+        urgent = bool(plan["new"] or plan["holes"] or unproven or force_publish) or state.publish_open()
+        try:
+            if not urgent and bucketing.in_market_hours(now(), daily.PUBLISH_LEAD_S):
+                raise lake_state.Postponed("before the build")
+            return _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, sizes, days, today, keys=keys,
+                                     jobs=jobs, builder=builder, splits_fn=splits_fn, ref=ref, index_r2=index_r2,
+                                     hold=None if urgent else lambda: bucketing.in_market_hours(now()))
+        except lake_state.Postponed as e:
+            code, msg = check_lag(r2, bucket, prefix, sizes.keys(), today)
+            log(f"[lake-cloud] POSTPONED ({e}): no new day, and a repeat is not published in market hours; {len(days)} "
+                f"days wait for the next run outside them. {msg}")
+            return code
     except lake_state.LeaseBusy as e:
         log(f"[lake-cloud] REFUSED to publish: {e}")
         return EXIT_FAILED
@@ -345,7 +362,7 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
 
 
 def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, sizes, days, today, *, keys,
-                      jobs, builder, splits_fn, ref=None) -> int:
+                      jobs, builder, splits_fn, index_r2, ref=None, hold=None) -> int:
     tree = work / "tree"
     raw = work / "raw"
     (tree / "packs").mkdir(parents=True, exist_ok=True)
@@ -416,18 +433,12 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     st = identity.apply(indexes, identity_plans(indexes, events, state, log, ref=ref))
     log(f"identity: {st['cut']} cut, {st['stitched']} stitched")
 
-    def put_file(key, path, ctype):
-        r2.upload_file(str(path), bucket, key, ExtraArgs={"ContentType": ctype})
-
-    def put_bytes(key, data, ctype):
-        r2.put_object(Bucket=bucket, Key=key, Body=data, ContentType=ctype)
-
     publish.refuse_lost_history(r2, bucket, prefix, [(s, p) for s, p, _entries in per_pack], indexes)
-    state.renew(LEASE_TTL_S)          # fail closed: never publish on a lease that expired or changed hands
     # ⛔ ONLY the packs this run rebuilt are in `local`: a pack read by its trailer is never sent.
     force = {f"{prefix}{pack.pack_relpath(s, p)}" for (s, p) in local}
-    publish.upload(local, indexes, put_file, put_bytes, prefix=prefix, jobs=16, force=force, log=log,
-                   before_indexes=lambda: state.renew(LEASE_TTL_S))
+    # `renew` fails closed: never publish on a lease that expired or changed hands (before the packs, and the indexes)
+    publish.send(r2, index_r2, bucket, prefix, local, indexes, force=force, log=log, state=state,
+                 renew=lambda: state.renew(LEASE_TTL_S), hold=hold)
 
     # 7. verify, 8. only then record
     doc = get_json(r2, bucket, f"{prefix}v1/index/s-{daily.REFERENCE_SYMBOL}.json")
@@ -530,12 +541,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--check-only", action="store_true")
+    ap.add_argument("--force-publish", action="store_true",
+                    help="publish in market hours too, though no day is new (09:15-16:05 New York, weekdays)")
     ap.add_argument("--compare", type=int, metavar="N", help="prove equivalence with the live indexes (no writes)")
     a = ap.parse_args(argv)
     try:
         if a.compare is not None:
             return compare_live(a.work, a.bucket, a.prefix, sample=a.compare)
-        return run(a.work, a.bucket, a.prefix, dry_run=a.dry_run, check_only=a.check_only, jobs=a.jobs)
+        return run(a.work, a.bucket, a.prefix, dry_run=a.dry_run, check_only=a.check_only, jobs=a.jobs,
+                   force_publish=a.force_publish)
     except Exception as e:  # noqa: BLE001
         # ⛔ THE LOG IS PUBLIC. An exception's text can carry a vendor row (a symbol and its prices); only its
         # type and where it was raised are printed, never its message or a traceback.

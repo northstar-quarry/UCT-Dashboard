@@ -261,6 +261,7 @@ def test_a_publish_from_a_tree_without_the_old_years_keeps_them_in_every_index(t
     old = {k: v for k, v in r2.objects.items() if "/packs/" in k and k not in mine}
     assert old and mine, "the fixture must split the lake into years this PC has and years it lacks"
     monkeypatch.setattr(PUB, "s3_client_from_env", lambda: r2)
+    monkeypatch.setattr(PUB, "index_client_from_env", lambda: r2)
     argv = ["--from", str(pc), "--no-check", "--upload", "--bucket", "b", "--prefix", PREFIX]
 
     assert PUB.main(argv) == 2, "a publish that did not read the old years must be refused"
