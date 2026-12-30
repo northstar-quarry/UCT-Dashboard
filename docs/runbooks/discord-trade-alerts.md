@@ -82,7 +82,7 @@ After changing a command's options, register that command again in each server t
 | `TRADE_ALERT_VIEW_ROLE_IDS` | VIP (and anyone who may post) may open `/trades` | role ids; `*` = everyone |
 | `TRADE_ALERT_CHANNEL_IDS` | traders may post in any channel | channel ids; anywhere else they are pointed to these (the dev server is exempt) |
 | `TRADE_ALERT_MEMBER_CHANNEL_IDS` | members cannot post | channel ids where every member can post their own trades |
-| `TRADE_ALERT_PINGS` | nobody is pinged | `traderUserId:roleId,...`: the role notified by that trader's alerts |
+| `TRADE_ALERT_PINGS` | nobody is pinged | `traderUserId:roleId,...`: the role notified by that trader's alerts (never by a member's, nor on the dev server) |
 | `TRADE_ALERT_WATCH` | stops are watched and the note is sent | `off` stops both; `DISCORD_BOT_TOKEN` unset does too |
 | `TRADE_ALERTS_DB_PATH` | `/data/trade_alerts.db` | another file (tests) |
 

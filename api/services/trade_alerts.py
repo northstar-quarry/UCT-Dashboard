@@ -152,12 +152,14 @@ def channel_refusal(interaction: dict) -> str | None:
     return f"Trade alerts go in {' or '.join(f'<#{c}>' for c in raw[:6])}."
 
 
-def ping_role(user_id: str) -> str | None:
+def ping_role(trade: Trade) -> str | None:
     """The role to notify for this trader's alerts, from TRADE_ALERT_PINGS ("userid:roleid,…").
-    Unset, nobody is ever pinged."""
+    Unset, nobody is ever pinged; nor by a member's trade, nor by a test on the dev server."""
+    if trade.member or trade.guild_id in STAFF_GUILDS:
+        return None
     for pair in _ids("TRADE_ALERT_PINGS"):
         who, _, role = pair.partition(":")
-        if who.strip() == user_id and role.strip().isdigit():
+        if who.strip() == trade.user_id and role.strip().isdigit():
             return role.strip()
     return None
 
@@ -890,10 +892,10 @@ def _receipt(app_id: str, token: str, text: str, action: str, row_id: str, uid: 
                 "components": rows or _row(_button("Undo", action, row_id, uid, 4))})
 
 
-def _publish(embed: dict, words: str, uid: str, components: list | None) -> dict:
+def _publish(embed: dict, words: str, trade: Trade, components: list | None) -> dict:
     """The public alert. Text a trader typed can never ping: only the one role configured for
     them may be mentioned, and only in this first send (an edit never notifies)."""
-    role = ping_role(uid)
+    role = ping_role(trade)
     data = {"content": f"<@&{role}> {words}" if role else "", "embeds": [embed],
             "allowed_mentions": {"parse": [], "roles": [role]} if role else di.NO_MENTIONS}
     if components:
@@ -1155,7 +1157,7 @@ def _add_answer(held: Trade, uid: str, bars_fn: Callable, now: float, *, price: 
     tf = chart.pick_tf(trade.opened_at, now)
     candles(trade.instrument, tf, bars_fn)
     embed = add_embed(trade, more)
-    data = _publish(embed, f"{embed['title']} @ {money(trade, price)}, average {cost(trade)}", uid,
+    data = _publish(embed, f"{embed['title']} @ {money(trade, price)}, average {cost(trade)}", trade,
                     add_buttons(trade))
 
     def late() -> tuple[dict, chart.Spec]:
@@ -1198,7 +1200,7 @@ def _still_open(trade_id: str) -> Trade:
 
 
 def _entry_message(trade: Trade) -> dict:
-    return _publish(entry_embed(trade), f"{headline(trade)} @ {money(trade, trade.entry)}", trade.user_id,
+    return _publish(entry_embed(trade), f"{headline(trade)} @ {money(trade, trade.entry)}", trade,
                     entry_buttons(trade))
 
 
@@ -1356,7 +1358,7 @@ def make_exit(interaction: dict, bars_fn: Callable, now: float, *, trade_ref, pr
     if not by_message:
         trade = replace(trade, avatar_url=avatar)
     embed = exit_embed(trade, fill)
-    data = _publish(embed, f"{embed['title']} @ {money(trade, at)}, {fmt_pct(trade.pct(at))}", uid, None)
+    data = _publish(embed, f"{embed['title']} @ {money(trade, at)}, {fmt_pct(trade.pct(at))}", trade, None)
 
     def late() -> tuple[dict, chart.Spec]:
         sold = fill
