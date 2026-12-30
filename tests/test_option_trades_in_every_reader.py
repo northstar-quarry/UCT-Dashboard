@@ -812,13 +812,13 @@ def test_a_bigger_trade_beside_a_loss_of_unknown_hour_is_no_sizing_up(conn):  # 
     aid = add_account(conn, UID)
     for day, stored, pnl, shares in (("2026-12-10", None, 50.0, 10), ("2026-12-11", None, 50.0, 10),
                                      ("2026-12-14", "2026-12-14T00:00:00+00:00", -100.0, 10), ("2026-12-14", None, 80.0, 100)):
-        add_trade(conn, UID, day=day, exit_iso=stored, hour=None if stored else 13, pnl=pnl, shares=shares, account=aid)
+        add_trade(conn, UID, day=day, exit_iso=stored, hour=None if stored else 13, pnl=pnl, shares=shares, r=1.0, account=aid)
 
     def kinds():
         trades = review_drafts._enrich_trades(conn, UID, review_drafts._fetch_days_trades(conn, UID, aid, "2026-12-07", "2026-12-20"))
         return [f["kind"] for f in leak_finder.find_leaks(trades, baseline=leak_finder.baseline_stats(trades))]
     assert "size_up_after_loss" not in kinds()                    # that loss may have come after it
-    add_trade(conn, UID, day="2026-12-15", pnl=80.0, shares=100, account=aid)
+    add_trade(conn, UID, day="2026-12-15", pnl=80.0, shares=100, r=1.0, account=aid)
     add_trade(conn, UID, day="2026-12-14", exit_iso="2026-12-14T20:30:00Z", hour=15, pnl=-90.0, shares=10, account=aid)
     assert "size_up_after_loss" in kinds()                        # the day before it ended with one
 
@@ -863,7 +863,7 @@ def test_a_verdict_and_a_trade_review_are_told_the_dollars_and_what_the_average_
         conn.execute("UPDATE j2_option_strategies SET setup = NULL")
     conn.commit()
     verdict, review = _Heard(), _Heard()
-    pre_trade_verdict._llm_verdict(user_id=UID, account_id=aid, conn=conn, client=verdict,
+    pre_trade_verdict._llm_verdict(user_id=UID, account_id=aid, conn=conn, client=verdict, risk_pct=None,
                                    params={"symbol": "NVDA", "side": "Long", "shares": 1, "entry_price": 100.0, "stop_price": 99.0, "setup": setup})
     trade_review.generate_review(user_id=UID, account_id=aid, trade_id=reviewed, client=review, conn=conn)
     for sent in (verdict.sent, review.sent):

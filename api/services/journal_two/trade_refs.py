@@ -65,6 +65,23 @@ def orphaned_refs(user_id: str, refs: list[str], conn: sqlite3.Connection) -> li
     return [r for r in refs if not ref_is_live(user_id, r, conn)]
 
 
+def forget(user_id: str, row, conn: sqlite3.Connection) -> list[str]:
+    """The member deleted this trade: what was kept beside it goes with it (its screenshots, the plan it was matched with, the rules
+    ticked for it, its best and worst price). Left behind, the plan of a trade typed in by mistake stayed "acted on" and off the Setups
+    board, and its screenshots asked for another trade for good.
+
+    A broker's trade keeps all of it: the next sync brings the trade back, and it finds them again. Commits nothing; returns the
+    screenshots' file names, to be removed once the caller has committed (`trade_attachments.remove_files`)."""
+    ref = trade_ref_for_row(row)
+    if not ref.startswith("id:"):
+        return []
+    files = [r["filename"] for r in conn.execute(
+        "SELECT filename FROM j2_trade_attachments WHERE user_id = ? AND trade_ref = ?", (user_id, ref)).fetchall()]
+    for table in ("j2_trade_attachments", "j2_trade_plan_links", "j2_trade_plan_misses", "j2_trade_adherence", "j2_trade_excursions"):
+        conn.execute(f"DELETE FROM {table} WHERE user_id = ? AND trade_ref = ?", (user_id, ref))
+    return files
+
+
 def resolve_option_strategy_by_ref(user_id: str, ref: str, conn: sqlite3.Connection):
     """The option-strategy twin of `resolve_trade_by_ref` — same id:/ext:
     parsing, same generic identity scheme (an option strategy can carry

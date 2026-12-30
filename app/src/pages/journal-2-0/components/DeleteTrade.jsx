@@ -33,6 +33,6 @@ export default function DeleteTrade({ trade, onGone, onClose }) {
   }
   return (
     <ConfirmModal title={`Delete this ${trade.symbol} trade?`} confirmLabel="Delete trade" onConfirm={remove} onClose={onClose}
-      body="This takes the trade, and what you wrote on it, out of your journal and out of every number. It can’t be undone." />
+      body={`This takes the trade, with its notes${trade.isOption ? '' : ' and screenshots'}, out of your journal and out of every number. It can’t be undone.`} />
   )
 }

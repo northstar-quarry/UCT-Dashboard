@@ -39,7 +39,7 @@ from api.services.journal_two.timeutil import (
     compute_trading_day_et,
     compute_hour_et,
 )
-from api.services.journal_two.trade_refs import trade_ref_for_row
+from api.services.journal_two.trade_refs import forget, trade_ref_for_row
 from api.services.journal_two import excursions_store
 
 # Strict 24-hour HH:MM (e.g. '09:45', '14:30'). Rejects '9:5', '25:00', '10:60'.
@@ -665,16 +665,19 @@ def delete_trade(
     trade_id: str,
     conn: sqlite3.Connection | None = None,
 ) -> bool:
-    """Hard-delete a single Trade. Returns True if deleted."""
+    """Hard-delete a single Trade with what was kept beside it (`trade_refs.forget`). Returns True if deleted."""
+    from api.services.journal_two import trade_attachments
     owned_conn = conn is None
     conn = conn or get_connection()
     try:
-        cursor = conn.execute(
-            "DELETE FROM j2_trades WHERE id = ? AND user_id = ?",
-            (trade_id, user_id),
-        )
+        row = conn.execute("SELECT id, external_id, source FROM j2_trades WHERE id = ? AND user_id = ?", (trade_id, user_id)).fetchone()
+        if row is None:
+            return False
+        conn.execute("DELETE FROM j2_trades WHERE id = ? AND user_id = ?", (trade_id, user_id))
+        pictures = forget(user_id, row, conn)
         conn.commit()
-        return cursor.rowcount > 0
+        trade_attachments.remove_files(user_id, trade_ref_for_row(row), pictures)
+        return True
     finally:
         if owned_conn:
             conn.close()

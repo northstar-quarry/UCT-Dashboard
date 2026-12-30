@@ -42,6 +42,17 @@ def _rename(c, table: str, old: str, new: str) -> None:
     c.commit()
 
 
+def test_a_charts_outcome_is_the_trade_closed_last(conn):  # noqa: F811
+    """One broker writes 3:45 PM in New York as 15:45-04:00, another as 19:45 UTC: by the text the trade of 3:30 PM came after it."""
+    from api.services.journal_two import visual_playbook
+    first = add_trade(conn, UID, day="2026-10-21", exit_iso="2026-10-21T19:30:00+00:00")
+    last = add_trade(conn, UID, day="2026-10-21", exit_iso="2026-10-21T15:45:00-04:00")
+    conn.executemany("INSERT INTO j2_trade_plan_links (user_id, trade_ref, symbol, source_kind, match_tier, note_id, plan_json, matched_at)"
+                     " VALUES (?, ?, 'NVDA', 'note', 'x', 'n1', '{}', 'x')", [(UID, f"id:{first}"), (UID, f"id:{last}")])
+    conn.commit()
+    assert [t["id"] for t in visual_playbook.linked_trades(conn, UID, ["n1"])[("n1", "NVDA")]] == [last, first]
+
+
 def test_sql_python_and_the_page_put_the_same_six_trades_in_one_order(conn):  # noqa: F811
     """The same six as in lib/tradeLog.test.js, which wants them newest first."""
     aid = add_account(conn, UID)

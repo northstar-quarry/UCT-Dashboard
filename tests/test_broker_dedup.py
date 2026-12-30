@@ -89,6 +89,18 @@ def test_scan_idempotent(env):
     assert _flag_count() == 1  # no duplicate flags
 
 
+def test_a_pair_that_lost_one_side_is_not_counted_as_to_sort_out(env):
+    """The list leaves it out, so "1 to sort out" stood over an empty list for good."""
+    from api.services.journal_two import trades
+    from api.services.journal_two.broker import service
+    _ins("manual1", source=None)
+    _ins("broker1", source="broker")
+    dedup.scan_for_duplicates("u1")
+    assert (service.status("u1")["dupFlagsPending"], len(dedup.list_flags("u1"))) == (1, 1)
+    assert trades.delete_trade("u1", "manual1") is True
+    assert (service.status("u1")["dupFlagsPending"], len(dedup.list_flags("u1"))) == (0, 0)
+
+
 def test_merge_keeps_broker_folds_notes(env):
     _ins("manual1", source=None, setup="VCP", notes="my thesis")
     _ins("broker1", source="broker", setup=None, notes=None)

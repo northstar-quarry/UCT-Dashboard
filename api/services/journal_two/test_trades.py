@@ -582,6 +582,28 @@ def test_delete_trade_user_isolation(db_conn):
     assert svc.delete_trade("u1", t["id"], conn=db_conn) is False
 
 
+def test_a_deleted_trade_takes_what_was_kept_beside_it(db_conn):
+    """Left behind, the plan of a trade typed in by mistake stayed "acted on" and off the Setups board, and its screenshots asked for
+    another trade for good. A broker's trade comes back with the next sync, and finds all of it again."""
+    from api.services.journal_two import trades as svc
+
+    mine, broker, theirs = (svc.create_trade_manual(u, _valid_manual_payload(), SETTINGS_STD, conn=db_conn)["id"] for u in ("u1", "u1", "u2"))
+    db_conn.execute("UPDATE j2_trades SET source = 'broker', external_id = 'bk:1' WHERE id = ?", (broker,))
+    refs = [("u1", f"id:{mine}"), ("u1", "ext:bk:1"), ("u2", f"id:{theirs}")]
+    beside = {
+        "j2_trade_attachments": "(id, filename, created_at, user_id, trade_ref) VALUES (hex(randomblob(8)), 'a.png', 'x', ?, ?)",
+        "j2_trade_plan_links": "(symbol, source_kind, match_tier, plan_json, matched_at, user_id, trade_ref) VALUES ('NVDA', 'note', 'x', '{}', 'x', ?, ?)",
+        "j2_trade_plan_misses": "(stamp, checked_at, user_id, trade_ref) VALUES ('x', 'x', ?, ?)",
+        "j2_trade_adherence": "(updated_at, user_id, trade_ref) VALUES ('x', ?, ?)",
+        "j2_trade_excursions": "(computed_at, user_id, trade_ref) VALUES ('x', ?, ?)",
+    }
+    for table, columns in beside.items():
+        db_conn.executemany(f"INSERT INTO {table} {columns}", refs)
+    assert svc.delete_trade("u1", mine, conn=db_conn) and svc.delete_trade("u1", broker, conn=db_conn)
+    for table in beside:
+        assert {tuple(r) for r in db_conn.execute(f"SELECT user_id, trade_ref FROM {table}")} == set(refs[1:]), table
+
+
 def test_delete_all_trades_only_affects_requesting_user(db_conn):
     from api.services.journal_two import trades as svc
 

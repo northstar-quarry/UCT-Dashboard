@@ -153,17 +153,17 @@ def delete_trade_attachment(user_id: str, attachment_id: str) -> bool:
     finally:
         conn.close()
 
-    # Best-effort file removal — a missing file must never raise.
-    try:
-        path = (
-            _ATTACHMENT_ROOT / row["user_id"] / "trades"
-            / _ref_dir(row["trade_ref"]) / row["filename"]
-        )
-        if path.exists():
-            path.unlink()
-    except OSError:
-        pass
+    remove_files(row["user_id"], row["trade_ref"], [row["filename"]])
     return True
+
+
+def remove_files(user_id: str, trade_ref: str, filenames: list[str]) -> None:
+    """The files of screenshots whose rows are deleted. Best effort: a missing file must never raise."""
+    for name in filenames:
+        try:
+            (_ATTACHMENT_ROOT / user_id / "trades" / _ref_dir(trade_ref) / name).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def relocate_ref_dir(user_id: str, old_ref: str, new_ref: str) -> int:

@@ -86,6 +86,22 @@ async def test_delete_removes_row_and_file(env):
     assert ta.delete_trade_attachment("u1", out["id"]) is False
 
 
+async def test_the_pictures_of_a_deleted_trade_are_deleted_with_it(env):
+    from api.services import auth_db
+    from api.services.journal_two import trades
+    conn = auth_db.get_connection()
+    conn.execute("INSERT INTO j2_trades (id, user_id, position_id, symbol, side, shares, entry_price, entry_date, exit_price, exit_date,"
+                 " pnl_dollar, pnl_percent, hold_days, result, context_at_entry, created_at)"
+                 " VALUES ('t1', 'u1', 'p', 'NVDA', 'Long', 1, 1, 'x', 1, 'x', 0, 0, 0, 'BE', '{}', 'x')")
+    conn.commit()
+    conn.close()
+    kept = await env.save_trade_attachment("u1", "id:t2", _FakeUpload(_PNG, "b.png", "image/png"))
+    await env.save_trade_attachment("u1", "id:t1", _FakeUpload(_PNG, "a.png", "image/png"))
+    assert trades.delete_trade("u1", "t1") is True
+    assert env.list_trade_attachments("u1", "id:t1") == []
+    assert [f.name for f in env._ATTACHMENT_ROOT.rglob("*.png")] == [f"{kept['id']}.png"]
+
+
 async def test_delete_scoped_to_owner(env):
     ta = env
     out = await ta.save_trade_attachment("u1", "id:t1", _FakeUpload(_PNG, "x.png", "image/png"))

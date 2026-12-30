@@ -648,9 +648,13 @@ def status(user_id: str) -> dict[str, Any]:
         for ba in accounts:
             ba["warming"] = ba.get("warming", False)
             ba["accountName"] = names.get(ba.get("j2AccountId"))
+        # Of pairs that are both still there, as `dedup.list_flags` lists them: one side can be deleted, and a full resync gives the
+        # broker's trades new ids. Counted without that, "1 to sort out" stood over an empty list for good.
         dup_pending = conn.execute(
-            "SELECT COUNT(*) AS n FROM j2_broker_dup_flags "
-            "WHERE user_id = ? AND status = 'pending'",
+            "SELECT COUNT(*) AS n FROM j2_broker_dup_flags f "
+            "JOIN j2_trades m ON m.id = f.manual_trade_id AND m.user_id = f.user_id "
+            "JOIN j2_trades b ON b.id = f.broker_trade_id AND b.user_id = f.user_id "
+            "WHERE f.user_id = ? AND f.status = 'pending'",
             (user_id,),
         ).fetchone()["n"]
         # Per-broker operational health (cache-only; refreshes in background).
