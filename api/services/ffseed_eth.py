@@ -31,6 +31,7 @@ each symbol by `read_part`.
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import logging
 import os
@@ -64,6 +65,10 @@ CUT_SHARE = 0.02
 MAX_CHILDREN = 6
 #: How long past the deadline a child may take to write what it read.
 CHILD_GRACE_S = 45
+#: The server's pages these packs are made with, imported by this name in `read_part`. ⛔ Not a plain import: bars-api imports
+#: this file but builds no pack, and its watch list (`tools/bars_api_closure.py`) follows every import. With one, each
+#: change of a pack's file would restart bars-api.
+OLDER = "api.services.ffseed_eth_older"
 #: No delta is begun later than this into the UPLOADS (they and the deltas stay under about six minutes). ⛔ (2026-12-29)
 #: Counted from the uploads' start, not from the publish's: counted from before the reads (200 to 300 s on the worker,
 #: 507 to 1,058 s for the whole build on 12-24 / 12-25) the window was over before the first pack was uploaded, so the
@@ -424,7 +429,8 @@ def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=
     records are made with; the answer then has `older`: {timeframe: {a page's session: [the symbols made with one]}}.
     ⛔ A record of the worker's rows that show a declared split unapplied is in no pack (`ffseed.unapplied_splits`, the main
     build's own guard since 2026-12-13; these packs had none until 2026-12-30): counted as `basis`."""
-    from api.services import bars_fetch, ffseed_eth_older, ffseed_intraday
+    from api.services import bars_fetch, ffseed_intraday
+    ffseed_eth_older = importlib.import_module(OLDER)
     if complete is None:
         complete = ffseed_intraday.known_complete(asof)
         quiet = quiet or ffseed_intraday.quiet_day(asof, complete=complete)
