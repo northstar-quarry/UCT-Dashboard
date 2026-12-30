@@ -1882,6 +1882,7 @@ export function createPrefetch(o = {}) {
     const reg = S().registry
     try { reg?.acquire?.(key, { display: true }) } catch { /* no registry: nothing to pin */ }
     let due = null
+    let give = null
     let short = () => false
     try {
       const date = isDateTf(normTf(tf) ?? fetchTf(String(tf)))
@@ -1903,7 +1904,7 @@ export function createPrefetch(o = {}) {
       // read: a saved copy is never overtaken). See _lakeAlone / _joined.
       // ⭐⭐ (2026-12-04, production: a click on a 5m + 60m board made ~80-95 /api/hist requests, most for symbols the
       // member had already left) ...ONLY WHERE THE FIRST FRAME NEEDS IT. A view its first tail page covers with room to
-      // spare (`_depthOnly`: a 60m regular-hours view draws 600 rows, its page holds 1,138) is committed on that page
+      // spare (`_depthOnly`: an extended 5m view draws 600 rows, its page holds 960) is committed on that page
       // (hooks/useSymbolHandoff paintsWholeNow: rows >= need), and the lake's 20,000 - 50,000 bars are scroll-back the
       // shown chart reads once the member stays (network `_deferShown`). Its load here starts only when the rows that
       // land are SHORT of the view after all (`join`: a young listing, where only the lake's settle says nothing more
@@ -1918,10 +1919,17 @@ export function createPrefetch(o = {}) {
       // before the report. The rest of the depth is the shown chart's, once the member stays (network `_payShown`).
       const frame = date ? null : { bars: _frameBars(key, showExtended, need), short }
       due = !date && _depthOnly(key, showExtended, need) ? _lakeDue(key, hyd, signal, frame) : null
-      const lake = date ? Promise.resolve(false) : due ? due.promise : _lakeLoad(key, hyd, signal, frame)
-      /** the lake load a report waits for (bounded, `_joined`): none for a depth-only view whose rows cover it */
+      // ⭐⭐ (2026-12-30, production, 41 names) ...AND THE REPORT WAITS FOR IT ONLY WHERE THE ROWS THAT LANDED ARE SHORT OF THE VIEW, as the
+      // switch's own rule paints them (paintsWholeNow: rows >= need). A page is short for a liquid name (468 of 5m's 1,152 rows are
+      // regular); one that trades little outside regular hours holds 600 drawn rows and more in it (32 of 33 mid and small names
+      // at 5m, 21 at 1h), and each cold switch to one waited for a load that only added scroll-back. That load is given up at the
+      // report (`give`, finally): nothing joins under the picture just painted, and the depth stays the shown chart's own.
+      give = !date && !due && need > 0 ? new AbortController() : null
+      if (give && signal) { if (signal.aborted) give.abort(); else signal.addEventListener?.('abort', () => give.abort(), { once: true }) }
+      const lake = date ? Promise.resolve(false) : due ? due.promise : _lakeLoad(key, hyd, give ? give.signal : signal, frame)
+      /** the lake load a report waits for (bounded, `_joined`): none for a view its rows cover */
       // ⭐ (2026-12-14) ...and none for a copy proved the name's whole series (_joined): a depth-only view's load is not even begun
-      const join = due ? () => (short() && !_wholeSeries(key) ? due.start() : null) : () => lake
+      const join = due ? () => (short() && !_wholeSeries(key) ? due.start() : null) : () => (give && !short() ? null : lake)
       // ⛔ (2026-12-09) A COPY SHORT OF THE VIEW NOT PROVED THE WHOLE SERIES (_wholeSeries: a saved copy, a delta over one, a
       // full answer with no `series_from`) is asked for IN FULL, beside the lake's join: a `since=` delta adds the newest rows and
       // never covers the view, and the switch commits a short copy only on that proof (useSymbolHandoff
@@ -2040,6 +2048,7 @@ export function createPrefetch(o = {}) {
       return 'error'
     } finally {
       due?.end()
+      if (!short()) give?.abort()
       _release(key)
       // ⭐ (review of #2935, D-1) the target stays pinned from this report until its chart subscribes (registry
       // holdUntilShown: bounded in time and count), so no other key's landing can drop it between prepare and commit;
@@ -2121,7 +2130,7 @@ export function createPrefetch(o = {}) {
 
   /** The store bars the newest lake pieces must hold for a first frame of `need` view rows of `key` (network.lakeSeed
    *  `bars`): the view's rows, grossed up by the regular session's share of the day where the view draws only that part
-   *  of a key both sessions share (`_viewRows`; barsBackfill RTH_VISIBLE_FRACTION, the page's own rule), plus ONE
+   *  of the key's rows (`_viewRows`; barsBackfill RTH_VISIBLE_FRACTION, the page's own rule), plus ONE
    *  extended session of the timeframe (04:00-20:00 ET: 192 bars on 5m): the lake is published a session behind, so its
    *  newest rows start a session back, and a half day carries a smaller regular share than the fraction. 0 (the whole
    *  depth, as before) for a caller naming no need, and for a key the lake does not paint. A bound at or past the lake's
@@ -2130,18 +2139,21 @@ export function createPrefetch(o = {}) {
     const p = key ? parseKey(key) : null
     const period = p && !p.window && isIntradayTf(p.tf) ? PERIOD_SEC[String(p.tf)] : 0
     if (!period || !(need > 0)) return 0
-    const whole = extOf(showExtended) || p.session != null
-    return Math.ceil(whole ? need : need / RTH_VISIBLE_FRACTION) + Math.ceil(FRAME_MARGIN_SEC / period)
+    // ⛔ (2026-12-30, the cloud rig: a typed ticker's 1h chart in regular hours) `_viewRows`' OWN RULE (`_rthView`): the 1h key names
+    // its session and holds whole days all the same (production: 470 of the 1,138 rows of a page are regular). Counted whole, the
+    // bound was 616 rows, the 1,138 held were past it, nothing was read, and the view still short had Enter wait for the whole depth
+    const part = _rthView(p, extOf(showExtended))
+    return Math.ceil(part ? need / RTH_VISIBLE_FRACTION : need) + Math.ceil(FRAME_MARGIN_SEC / period)
   }
 
   /** The rows of `key`'s first tail page a view draws, when the series holds that many: the page the network asks
-   *  (barsCountFor), of which a regular-hours view of a key both sessions share draws only the regular-session share
+   *  (barsCountFor), of which a regular-hours view draws only the regular-session share
    *  (`_viewRows`). 0 for a key the lake does not paint (D/W/M, a window). */
   function _tailViewRows(key, showExtended) {
     const p = key ? parseKey(key) : null
     if (!p || p.window || !isIntradayTf(p.tf)) return 0
     const page = barsCountFor(key, { session: session(showExtended) })
-    return extOf(showExtended) || p.session != null ? page : Math.floor(page * RTH_VISIBLE_FRACTION)
+    return _rthView(p, extOf(showExtended)) ? Math.floor(page * RTH_VISIBLE_FRACTION) : page
   }
   /** Is the lake's depth of `key` only scroll-back for a view that draws `need` rows: its first tail page covers the
    *  view with room to spare (strictly more: a page of exactly `need` rows is one short the moment a bar is missing)?
