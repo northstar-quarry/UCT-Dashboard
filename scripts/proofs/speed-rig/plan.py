@@ -153,6 +153,7 @@ def live_passes() -> list[dict]:
         add(f"share{i + 1}-ext", "m5h1", [*typed, "--ext-hours=1"], 3, 12, "typed")
         for p in out[-3:]:
             p["from"] = frm
+    add("share3-ext", "m5h1", [*typed, "--ext-hours=1", "--not-before=2026-12-30T13:20:20Z", "--not-after=2026-12-30T13:52:00Z"], 3, 12, "typed")   # the first twelve, before the open
     files["h1m30"] = "h1m30-board"
     add("indexclose", "h1m30", ["--pattern=typed", "--dwell=8000", *FC, "--ext-hours=1", "--more-charts=SPX:60,SPX:30,AAPL:5", "--after-paint=1",
                                 "--not-before=2026-12-30T13:20:20Z", "--stand-until=2026-12-30T14:02:40Z"], 3, 1, "typed")
