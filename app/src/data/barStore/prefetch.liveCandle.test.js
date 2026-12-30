@@ -79,7 +79,9 @@ describe('where a chart stands with its running candle', () => {
     quiet = true
     const p = page(), off = p.show()
     await p.run(20); await server.drain(); await p.run(400)
+    questions.length = 0
     expect(p.at()).toBe(OPENED)
+    expect([questions.length > 0, questions.every((look) => look === true)], 'the pool keeps nothing of these').toEqual([true, true])
     await p.run(3000)
     tradeMs = Date.now() - 40
     es[0].say(`${p.sym}:5`)
