@@ -59,8 +59,8 @@
     ["cci(len)", "number", "on hlc3"],
     ["mfi(len = 14)", "number", "on hlc3"],
     ["obv()", "number", ""],
-    ["vwap(src = 'hlc3', anchor = 'D')", "number", "anchor 'D' (New York session), 'W', 'M', 'Q', 'Y', or an event name; null before the first anchor"],
-    ["vwapBands(src = 'hlc3', anchor = 'D', mult = 1)", "{vwap, upper, lower}", "volume-weighted deviation bands"],
+    ["vwap(src = 'hlc3', anchor = 'D')", "number", "anchor 'D' (New York session), 'RTH' (from the 09:30 open; null outside the regular session), 'W', 'M', 'Q', 'Y', or an event name; null before the first anchor"],
+    ["vwapBands(src = 'hlc3', anchor = 'D', mult = 1)", "{vwap, upper, lower}", "volume-weighted deviation bands; anchor as in vwap, 'RTH' included"],
     ["avwap(index, src = 'hlc3')", "number", "VWAP from bar index (anchor bar's bar.index, may be earlier than when found) to this bar"],
     ["cum(src)", "number", "running total from the first bar"],
     ["sumSince(event, src)", "number", "total since the event last fired, that bar included"],
@@ -112,9 +112,9 @@
   "bar": [
     ["day", "{open, high, low, close, prevOpen, prevHigh, prevLow, prevClose, date, prevDate, isToday, tag}", "this New York regular session so far and the last finished one (daily: this bar and the one before)"],
     ["pct(part, whole)", "number", "part / whole * 100"],
-    ["fmt(value, format)", "text", "a number as a table or a label shows it: format 'price', 'pct', 'signedPct' (a result: +0.17%, -0.54%, 0.00%), 'shares', 'big'; a value there is none of reads n/a"],
+    ["fmt(value, format)", "text", "a number as a table or a label shows it: format 'price', 'pct', 'signedPct' (a result: +0.17%, -0.54%, 0.00%), 'shares', 'big', 'money' ($32,010, $12.50); a value there is none of reads n/a"],
     ["size({account, riskPct, stop, entry = close, side = 'long', cap = true})", "number", "whole shares that lose riskPct% of account at the stop, never more than account / entry shares (cap: false lifts that); when the cap binds, the table and reply say the count is capped by the account"],
-    ["rows(id, position, [[label, value, format]], {header, label, value, up, down, size, bg, border})", "id", "a two-column table drawn once after the last bar; format 'price', 'pct', 'signedPct', 'shares', 'big'; null reads n/a; header ['Metric', 'Value'] is a title row; label, value, up, down are colours"],
+    ["rows(id, position, [[label, value, format]], {header, label, value, up, down, size, bg, border})", "id", "a two-column table drawn once after the last bar; format 'price', 'pct', 'signedPct', 'shares', 'big', 'money' ($32,010, -$1,250); null reads n/a; header ['Metric', 'Value'] is a title row; label, value, up, down are colours"],
     ["inSession(spec, tz)", "true | false", "inside a session window: '0930-1600', '1800-0200' (past midnight), '0930-1600:23456' (days, 1 is Sunday); tz New York unless 'UTC' / 'UTC+1'"],
     ["earnings()", "{reported, barsSince, daysSince, gap}", "EVERY earnings report, needs data: ['EV-FRD-D0']; reported true on the session each report is known, which IS its reaction day: a report before the open lands on its own session, one after the close on the next session (placed by the time it went public), so never shift it a day; barsSince 0 there, null before the first; gap = that session's opening gap %"],
     ["ticker", "text", "the symbol of the chart this runs on, upper case ('AAPL'); '' where the run has none"]

@@ -115,4 +115,4 @@ def test_CONTROL_a_line_at_price_is_on_scale():
 def test_THE_RULES_every_lane_reads_clutter_and_number_formats():
     for lane in ("formula", "js", "script"):
         text = rules.text(lane)
-        assert rules.CLUTTER_RULE in text and rules.NUMBER_FORMAT_RULE in text
+        assert rules.CLUTTER_RULE in text and rules.number_format_rule(lane) in text

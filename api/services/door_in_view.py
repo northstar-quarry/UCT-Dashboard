@@ -38,6 +38,8 @@ import json
 import logging
 import math
 import os
+import pathlib
+from functools import lru_cache
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
@@ -63,6 +65,15 @@ CANDLES_KEEP = 0.5
 SCALE_INNER = 1.0
 #: ...and what the scale then holds is padded by this share of itself above and below, for the margins themselves
 VIEW_PAD = 0.15
+#: ⭐⭐ (2026-12-25, engine 155: "one level, drawn two ways, was on the scale one way and off it the other") A FLAT DRAWING
+#: NEAR PRICE JOINS THE SCALE AS A PLOTTED LINE DOES, whatever that leaves the candles: within the chart's own
+#: `nearPriceBands(candles).level` (`drawingAnchor.js`, THE ONE AUTHORITY there for what joins the scale). The door does not
+#: restate that rule: `near_price_bands` runs the chart's own function in QuickJS, as the check runs the chart's prelude.
+#: Stored facts it answers: a level 1.3% under the candles was said to be "below the prices on screen" beside a
+#: chart that showed it. ``DOOR_IN_VIEW_LEVEL_BAND=off``: the candles' share alone decides, as before.
+LEVEL_BAND_ENV = "DOOR_IN_VIEW_LEVEL_BAND"
+DRAWING_ANCHOR_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
+                       / "drawingAnchor.js")
 #: SOME OF IT OFF SCREEN is said only when the drawings off the prices are at least this share of the drawings on the
 #: newest bars (one stray zone among forty is not worth a sentence), and their prices are named one by one up to this many
 SOME_OFF_SHARE = 0.25
@@ -295,15 +306,46 @@ def _day(bars: Sequence[Mapping[str, Any]], i: Any) -> Optional[str]:
     return dsv._said_on(dsv.session_date(bars, i), bars)
 
 
+def level_band_on() -> bool:
+    return (os.environ.get(LEVEL_BAND_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+@lru_cache(maxsize=1)
+def _anchor_source() -> str:
+    return DRAWING_ANCHOR_PATH.read_text(encoding="utf-8")
+
+
+def near_price_bands(low: float, high: float) -> Optional[Dict[str, Dict[str, float]]]:
+    """The chart's own ``nearPriceBands({min: low, max: high})`` (`drawingAnchor.js`): ``{level, line, riding}``, each
+    ``{min, max}``; None when the candles give no range or the chart's code cannot be run here. Never raises."""
+    try:
+        import quickjs
+        ctx = quickjs.Context()
+        ctx.set_memory_limit(16 * 1024 * 1024)
+        ctx.set_time_limit(1)
+        ctx.module(_anchor_source() + "\nglobalThis.__uctNearPriceBands = nearPriceBands;\n")
+        got = json.loads(ctx.eval("JSON.stringify(__uctNearPriceBands(%s))" % json.dumps({"min": low, "max": high})))
+        return got if isinstance(got, dict) else None
+    except Exception:                                  # noqa: BLE001
+        logger.debug("[in-view] the chart's nearPriceBands did not run", exc_info=True)
+        return None
+
+
+def _a_level(s: Sequence[Any]) -> bool:
+    """Is this span one price all along it, and not a path (the chart judges a path whole, never by a flat stretch)?"""
+    return s[0] == s[1] and (len(s) < 3 or s[2] != "polyline")
+
+
 def price_band(view: Sequence[Mapping[str, Any]],
-               spans: Sequence[Tuple[float, float]] = ()) -> Optional[Tuple[float, float, float, float]]:
+               spans: Sequence[Tuple[Any, ...]] = ()) -> Optional[Tuple[float, float, float, float]]:
     """⭐⭐ THE ONE PLACE THAT SAYS WHICH PRICES ARE ON SCREEN: ``(low, high, band_low, band_high)`` for the window's bars
     and the price spans (``(lo, hi)``) of the drawings over them. ``low`` / ``high`` are the candles' own range; a
     drawing wholly outside ``band_low`` .. ``band_high`` is off screen.
 
     THE RULE is the chart's (`drawingAnchor.js::drawingsRangeWithRoom`): the scale starts as the candles' range; the
     drawings are taken nearest to the candles first, and one joins the scale unless that would leave the candles less
-    than `CANDLES_KEEP` of the pane, in which case it is left out WHOLE. The band is what the scale then holds, padded by
+    than `CANDLES_KEEP` of the pane, in which case it is left out WHOLE; a flat one inside the chart's own level band
+    (`near_price_bands`) joins whatever it leaves them. A span is ``(lo, hi)`` or ``(lo, hi, kind)``. The band is what the scale then holds, padded by
     `VIEW_PAD` for its margins. Said conservatively (`SCALE_INNER`, a window wider than the screen's): when the chart's
     rule changes, this function and those constants are what change, and nothing else in this module. None when the
     bars give no range."""
@@ -312,12 +354,21 @@ def price_band(view: Sequence[Mapping[str, Any]],
         if not (math.isfinite(low) and math.isfinite(high) and high > low):
             return None
         span = high - low
+        level = None
+        if level_band_on():
+            bands = near_price_bands(low, high)
+            if not bands or not isinstance(bands.get("level"), Mapping):
+                return None                            # the chart's rule could not be read: nothing is said
+            level = (float(bands["level"]["min"]), float(bands["level"]["max"]))
         near = lambda s: max(0.0, s[0] - high, low - s[1])      # noqa: E731 -- from the candles to its nearest price
         far = lambda s: max(0.0, s[1] - high, low - s[0])       # noqa: E731 -- ...and to its furthest
         held_lo, held_hi = low, high
         for s in sorted(spans, key=lambda s: (near(s), far(s))):
             lo, hi = min(held_lo, s[0]), max(held_hi, s[1])
             grows = lo < held_lo or hi > held_hi
+            if level is not None and _a_level(s) and level[0] <= s[0] <= level[1]:
+                held_lo, held_hi = lo, hi              # a level near price joins as the chart joins it
+                continue
             if not grows or span * SCALE_INNER / (hi - lo) >= CANDLES_KEEP:
                 held_lo, held_hi = lo, hi
         pad = VIEW_PAD * (held_hi - held_lo)
@@ -405,8 +456,8 @@ def fact(tf: Any, bars: Sequence[Mapping[str, Any]], meta: Any, columns: Any, dr
         # ⭐ the scale's room is shared by the drawings on screen, and which those are depends on how many bars the
         # screen holds: the band is read with every drawing over the wide window AND with only the ones on the bars on
         # screen for certain, and a drawing is off the prices only when it is outside BOTH
-        band, band_sure = (price_band(view, [(o[1], o[2]) for o in over]),
-                           price_band(view, [(o[1], o[2]) for o in over if o[3]]))
+        band, band_sure = (price_band(view, [(o[1], o[2], o[0]) for o in over]),
+                           price_band(view, [(o[1], o[2], o[0]) for o in over if o[3]]))
         if band is None or band_sure is None:
             return None
         low, high = band[0], band[1]
