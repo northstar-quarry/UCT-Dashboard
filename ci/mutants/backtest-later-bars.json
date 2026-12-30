@@ -62,7 +62,7 @@
       "file": "app/src/components/chart/engine/proofBadges.js",
       "from": "  if (ahead) {",
       "to": "  if (false) {",
-      "rail": "npx vitest run src/components/chart/engine/proofBadges.usedAhead.test.js",
+      "rail": "cd app && npx vitest run src/components/chart/engine/proofBadges.usedAhead.test.js --maxWorkers=2",
       "expectRed": "withheld"
     },
     {
@@ -71,7 +71,7 @@
       "file": "app/src/components/chart/engine/proofBadges.js",
       "from": "      if (inner) return inner\n",
       "to": "",
-      "rail": "npx vitest run src/components/chart/engine/proofBadges.usedAhead.test.js",
+      "rail": "cd app && npx vitest run src/components/chart/engine/proofBadges.usedAhead.test.js --maxWorkers=2",
       "expectRed": "inside"
     }
   ]

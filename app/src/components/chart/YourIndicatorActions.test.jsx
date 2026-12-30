@@ -161,6 +161,10 @@ describe('the doors on a member’s own indicator', () => {
     expect(rule('.resRowOwn .resActions')).toMatch(/flex-wrap:\s*wrap/)        // and it wraps when narrow
     expect(rule('.resRowOwn')).not.toMatch(/flex-wrap/)                         // the row itself stays one line
     expect(rule('.resRowOwn .resMain')).not.toMatch(/flex:\s*1 1 0\b/)
+    // ⛔ on a phone (2026-12-30) the "On chart" corner takes no room from the doors: beside it they had 178px, three lines
+    const phone = [...css.matchAll(/@media \(max-width: 620px\) \{((?:[^{}]*\{[^{}]*\})*)/g)].map((m) => m[1]).join('')
+    expect(phone).toMatch(/\.resRowOwn \.resAdd, \.resRowOwn \.resActive \{[^}]*position:\s*absolute/)
+    expect(phone).toMatch(/\.resRowOwn \.resAction \{[^}]*height:\s*34px/)
     // CONTROL: the reader sees a real rule, and a rule that is not there is null
     expect(rule('.resActions')).toMatch(/display:\s*flex/)
     expect(rule('.noSuchRule')).toBeNull()
@@ -383,15 +387,33 @@ describe('"Use as a screener column" and "Set an alert" on a row of Your indicat
     expect(screen.getByTestId('your-indicator-column')).toBeTruthy()
   })
 
-  it('the doors read in three runs: change it, use it, keep it', () => {
+  const board = (ui) => render(<WorkspaceContext.Provider value={{ showIndicatorOnBoard: () => PIN_ADDED }}>{ui}</WorkspaceContext.Provider>)
+  const shown = () => [...screen.getByTestId('your-indicator-actions').querySelectorAll('button')].filter((b) => !b.closest('[hidden]')).map((b) => b.getAttribute('data-testid'))
+  const LINE = ['your-indicator-modify', 'your-indicator-edit', 'your-indicator-alert', 'your-indicator-run', 'your-indicator-share', 'your-indicator-more']
+  const REST = ['your-indicator-copy', 'your-indicator-column', 'your-indicator-board', 'your-indicator-board-table', 'manage']
+
+  it('⭐ one line: the doors used every day, and More opens the rest in place', () => {
     tablesIo.list = [{ def_id: 'u_0123456789ab' }]
-    render(
-      <WorkspaceContext.Provider value={{ showIndicatorOnBoard: () => PIN_ADDED }}>
-        <YourIndicatorActions def={STORED} doors={doors({ setAlert: () => true })} />
-      </WorkspaceContext.Provider>)
-    expect(order()).toEqual(['your-indicator-modify', 'your-indicator-edit', 'your-indicator-copy',
-      'your-indicator-run', 'your-indicator-column', 'your-indicator-alert', 'your-indicator-board', 'your-indicator-board-table',
-      'your-indicator-share'])
+    const row = vi.fn()
+    board(<div onClick={row}><YourIndicatorActions def={STORED} doors={doors({ setAlert: () => true })}>
+      <button type="button" data-testid="manage">Delete</button></YourIndicatorActions></div>)
+    expect(shown()).toEqual(LINE)
+    expect(order()).toEqual([...LINE, ...REST])
+    const more = screen.getByRole('button', { name: 'More for My indicator' })
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(more)
+    expect(shown()).toEqual([...LINE, ...REST])
+    expect(screen.getByTestId('your-indicator-rest').style.flex).toBe('1 1 100%')       // a line of its own
+    expect(more.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Less for My indicator' }))
+    expect(shown()).toEqual(LINE)
+    expect(row).not.toHaveBeenCalled()
+  })
+
+  it('CONTROL: a draft has too few doors to fold: no More, and nothing is hidden', () => {
+    render(<YourIndicatorActions def={{ ...STORED, id: 'draft' }} doors={doors()} />)
+    expect(screen.queryByTestId('your-indicator-more')).toBeNull()
+    expect(shown()).toEqual(['your-indicator-modify', 'your-indicator-copy'])
   })
 })
 

@@ -17,7 +17,7 @@
       "file": "app/src/components/chart/builder/editor/jsUnknownFields.js",
       "from": "['day', 'session']",
       "to": "['day']",
-      "rail": "npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsUnknownFields.test.js --maxWorkers=2",
       "expectRed": "straight off the call"
     }
   ]

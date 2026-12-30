@@ -288,7 +288,7 @@ import { movePane, movePaneTo } from './engine/paneOrder'
 import { panePartsOf, hiddenPanesOf, partInstanceId, expandPaneKeys, PANE_PART_LABELS } from './engine/paneParts'
 import { moveSeriesWithinPane, moveSeriesTo, canMoveSeries } from './engine/paneSeriesOrder'
 import { safeCssColour } from './engine/objectColour'
-import { tagRestatesName } from './shortTag'
+import { tagRestatesName, tagIsOwnName } from './shortTag'
 import YourIndicatorActions, { nameOfDefinition } from './YourIndicatorActions'
 import YourIndicatorManage from './YourIndicatorManage'
 import { isStoredIndicator } from './builder/ownIndicator'
@@ -4286,7 +4286,8 @@ export default function ChartSettingsIndicators({
                 literally a run of the name's words (`shortTag.js`); any other tag
                 (RSI, a ticker, a population, a type) is visible text and stays in
                 the name -- WCAG 2.5.3 Label in Name. */}
-            {!isEcon && (
+            {/* (2026-12-30) a saved indicator has no short name of its own, so its tag was its name again */}
+            {!isEcon && !tagIsOwnName(row, row.chip || row.shortName) && (
               <span className={styles.resShort} aria-hidden={tagRestatesName(row.name, row.chip || row.shortName) ? 'true' : undefined}>
                 {row.chip || row.shortName}
               </span>
