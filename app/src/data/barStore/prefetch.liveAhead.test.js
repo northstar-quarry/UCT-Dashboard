@@ -191,6 +191,7 @@ describe('the chart opens', () => {
     expect(real(key).developing, 'NON-VACUITY: answered, its frames land').toMatchObject({ t: CUR + 300, c: 6 })
     let gone = true
     w.store.registry.peek = (k) => (gone && k === key ? undefined : real(k))
+    await w.run(10)                                            // (a frame of its own: the store drops one no newer than the last)
     w.frame(A, '5', CUR + 300, 7)
     expect(real(key).developing.c).toBe(6)
     const off = w.store.subscribe(key, () => {}, { session: 'rth' })   // it opens while the copy is away

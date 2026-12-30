@@ -487,23 +487,25 @@ describe('B what waits, and until when', () => {
   })
 
   it('B11 (red first) an answer refused for a new history is none: the later candle waits for the full read behind it', async () => {
-    let mode = 'ok'
-    const w = await copy({ modeFor: () => mode })
-    mode = 'rev:2'                                             // (at the open the gap fills raise it)
-    w.store.subscribe(w.key, () => {}, { hidden: true })
-    w.send(CUR, { ...forming(), c: 10.17 })
-    await tick(10); await w.answer()
-    expect(w.store.peek(w.key)).toMatchObject({ needsFull: true, invalidatedFor: 'history_rev' })
-    expect(w.last().t).toBe(CUR - 60)
-    w.send(CUR, { ...forming(), c: 10.18 })
-    expect(w.last().t).toBe(CUR - 60)
-    await w.serve(50)                                          // the full read
-    expect(w.store.peek(w.key).needsFull).toBe(false)
-    expect(w.last().t).toBe(CUR)
-    expect(faults(w, w.key, '1')).toMatchObject({ missing: [], wrong: [], lacks: [] })
-    w.send(CUR, { ...forming(), c: 10.19 })
-    expect(w.last()).toEqual({ t: CUR, c: 10.19 })
-    w.store.dispose?.()
+    for (const o of [{ hidden: true }, {}]) {                    // a hidden chart, one on screen
+      let mode = 'ok'
+      const w = await copy({ modeFor: () => mode })
+      mode = 'rev:2'                                           // (at the open the gap fills raise it)
+      w.store.subscribe(w.key, () => {}, o)
+      w.send(CUR, { ...forming(), c: 10.17 })
+      await tick(10); await w.answer()
+      expect(w.store.peek(w.key)).toMatchObject({ needsFull: true, invalidatedFor: 'history_rev' })
+      expect(w.last().t).toBe(CUR - 60)
+      w.send(CUR, { ...forming(), c: 10.18 })
+      expect(w.last().t).toBe(CUR - 60)
+      await w.serve(50)                                        // the full read
+      expect(w.store.peek(w.key).needsFull).toBe(false)
+      expect(w.last().t).toBe(CUR)
+      expect(faults(w, w.key, '1')).toMatchObject({ missing: [], wrong: [], lacks: [] })
+      w.send(CUR, { ...forming(), c: 10.19 })
+      expect(w.last()).toEqual({ t: CUR, c: 10.19 })
+      w.store.dispose?.()
+    }
   })
 
   it('B12 (red first) a press on a hidden chart whose answer does not come waits ANSWER_FIRST_MS from the press', async () => {
@@ -663,6 +665,7 @@ describe('B what waits, and until when', () => {
       w.stream.st.live.set(`${w.sym}:1`, at(10, 3, 30))
       w.store[hold](w.key)
       const running = (c) => { w.send(CUR + 60, { ...forming(), c }); return [w.last().t, w.store.live.pushLiveSince(w.key)] }
+      w.send(CUR - 180, CLOSED, true)                          // (one the copy has already: it says nothing of the two)
       expect(running(10.17), hold).toEqual([CUR - 120, null])
       w.send(CUR - 120, CLOSED, true)
       expect(running(10.18), hold).toEqual([CUR - 120, null])
@@ -781,6 +784,7 @@ describe('B what waits, and until when', () => {
     w.send(CUR + 120, { ...forming(), c: 10.21 })
     expect(w.last().t).toBe(CUR + 60)
     expect(w.store.live.pushLiveSince(w.key)).toBe(null)
+    w.send(CUR + 120, { ...forming(), c: 10.215 })             // (its own later candle, as the row's before it)
     await tick(10); await w.answer()
     expect(w.last().t).toBe(CUR + 120)
     expect(faults(w, w.key, '1')).toMatchObject(WHOLE)
