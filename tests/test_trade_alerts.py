@@ -11,6 +11,7 @@ faked under httpx, so the real request code runs.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import threading
 import time
@@ -110,6 +111,7 @@ def desk(tmp_path, monkeypatch):
     monkeypatch.setattr(ta, "fetch_day", lambda s: d.days.get(s))
     d.faces = []
     monkeypatch.setattr(ta, "fetch_face", lambda url: d.faces.append(url) or face_png())
+    monkeypatch.setattr(ta, "fetch_logo", lambda symbol: logo_png())
     yield d
     store.reset_for_tests()
 
@@ -119,6 +121,14 @@ def face_png(color=(90, 120, 250), size=128):
     from PIL import Image
     out = io.BytesIO()
     Image.new("RGB", (size, size), color).save(out, "PNG")
+    return out.getvalue()
+
+
+def logo_png(color=(200, 60, 160, 255), size=128):
+    import io
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("RGBA", (size, size), color).save(out, "PNG")
     return out.getvalue()
 
 
@@ -579,18 +589,19 @@ def test_the_commands_are_registered_for_our_servers_only():
 
 # ── the picture ──────────────────────────────────────────────────────────────
 
-FACTS = (chart.Fact("Entry", "$100.00"), chart.Fact("Size", "5%", "of account"), chart.Fact("Stop", ""),
-         chart.Fact("Risk", ""), chart.Fact("Setup", ""), chart.Fact("Time", "9:30 AM", "ET"))
+FACTS = (chart.Fact("Stop", "", wide=1.1), chart.Fact("Size", "5%", wide=0.75), chart.Fact("Risk", "", wide=0.9),
+         chart.Fact("Setup", "", wide=1.4))
 
 
 def with_fact(i, value, hint=""):
-    return {"facts": tuple(chart.Fact(f.label, value, hint) if n == i else f for n, f in enumerate(FACTS))}
+    return {"facts": tuple(dataclasses.replace(f, value=value, hint=hint) if n == i else f for n, f in enumerate(FACTS))}
 
 
-def row(i):
-    """The place of one label in the list: two across, three down."""
-    left, top = i % 2 * chart.W // 2, chart.FACTS_Y + i // 2 * chart.ROW_H
-    return left, top, left + chart.W // 2, top + chart.ROW_H + 10
+def box(i, facts=FACTS):
+    """The place of one labelled box in the row, in card pixels."""
+    share = (chart.W - 2 * chart.M - 16 * (len(facts) - 1)) / sum(f.wide for f in facts)
+    left = chart.M + sum(share * f.wide + 16 for f in facts[:i])
+    return left, chart.FACTS_Y, left + share * facts[i].wide + 1, chart.FACTS_Y + chart.FACT_H + 1
 
 
 def spec(**kw):
@@ -620,14 +631,13 @@ def within(box, place):
     ({"headline": "$145 call · Jan 15"}, (300, chart.BAR_H, chart.W, chart.FACTS_Y)),
     ({"number": "$100.00"}, (chart.W // 2, chart.BAR_H, chart.W, chart.PLOT[1])),
     ({"number": "+9.9%", "beside": "+5.3R"}, (chart.W // 2, chart.BAR_H, chart.W, chart.PLOT[1])),
-    (with_fact(0, "$101.00"), row(0)),
-    (with_fact(1, "25%", "of account"), row(1)),
-    (with_fact(2, "$95.00", "5.0% away"), row(2)),
-    (with_fact(3, "0.25%", "of account"), row(3)),
-    (with_fact(4, "Launchpad"), row(4)),
-    (with_fact(5, "12:59 PM", "ET"), row(5)),
-    (with_fact(1, "5%", "of my book"), row(1)),
-    ({"mood": chart.UP}, (0, chart.FACTS_Y, chart.W, chart.H)),
+    (with_fact(0, "$95.00", "5.0% away"), box(0)),
+    (with_fact(1, "25%"), box(1)),
+    (with_fact(1, "5%", "new"), box(1)),
+    (with_fact(2, "0.25%", "at most"), box(2)),
+    (with_fact(3, "Launchpad"), box(3)),
+    ({"tone": chart.UP}, (300, chart.BAR_H, chart.W // 2, chart.PLOT[1])),
+    ({"logo": logo_png()}, (chart.M, chart.BAR_H, chart.W // 2, chart.PLOT[1])),
     ({"marks": (chart.Mark("Entry", 100.0), chart.Mark("Stop", 95.0, color=chart.DOWN))},
      (0, chart.PLOT[1], chart.W, chart.FACTS_Y)),
     ({"face": face_png()}, (chart.W - chart.M - chart.FACE, 0, chart.W - chart.M, chart.BAR_H)),
@@ -640,33 +650,197 @@ def test_everything_has_its_own_place_on_the_card(change, place):
 
 def test_the_setup_on_the_card_is_the_one_given():
     """Its label alone is not enough: two setups must give two pictures."""
-    assert within(changed(spec(**with_fact(4, "Launchpad")), spec(**with_fact(4, "Bull Flag"))), row(4))
+    assert within(changed(spec(**with_fact(3, "Launchpad")), spec(**with_fact(3, "Bull Flag"))), box(3))
 
 
-def test_the_list_is_shaded_by_which_way_it_went():
-    """Green for a long or a gain, red for a short or a loss, white for neither."""
-    def shade(mood):
-        return pixels(chart.render(spec(mood=mood), bars())).getpixel((8, chart.H - 8))
-    (gr, gg, gb), (rr, rg, rb) = shade(chart.UP), shade(chart.DOWN)
-    assert gg > gr and gg > gb and rr > rg and rr > rb and shade(None) == chart.PANEL
-    assert min(gr, gg, gb, rr, rg, rb) > 200, "a tint, so the words on it stay easy to read"
+def colors(card, place):
+    """Every colour in one part of a card, and how many pixels of it."""
+    return {c: n for n, c in pixels(chart.render(card, bars())).crop(tuple(map(int, place))).getcolors(1 << 20)}
+
+
+@pytest.mark.parametrize("tone", [chart.UP, chart.DOWN], ids=["long", "short"])
+def test_the_side_is_a_tag_in_its_colour_and_a_contract_is_plain_black(tone):
+    title = (0, chart.BAR_H, chart.W, chart.PLOT[1])
+    seen = colors(spec(tone=tone), title)
+    assert seen[chart._tint(tone)] > 4000 and tone in seen
+    plain = colors(spec(headline="$145 call · Jan 15"), title)
+    assert not {chart.UP, chart.DOWN, chart._tint(chart.UP), chart._tint(chart.DOWN)} & set(plain)
+
+
+def test_the_boxes_are_grey_whichever_way_the_trade_goes():
+    """The owner's pick (2026-12-30): colour only where it means something, never the whole row."""
+    row = (0, chart.FACTS_Y, chart.W, chart.H)
+    for mood in (chart.UP, chart.DOWN):
+        assert colors(spec(mood=mood, tone=mood, boxed=True), row) == colors(spec(), row)
+    assert colors(spec(), row)[chart.BOX] > 100_000
+
+
+def test_every_word_on_the_card_is_easy_to_read():
+    """4.5 to 1 at least, the style's own rule, for each colour of words on each ground it is drawn on."""
+    def light(color):
+        r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (c / 255 for c in color))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    def contrast(a, b):
+        low, high = sorted((light(a), light(b)))
+        return (high + 0.05) / (low + 0.05)
+    tags = [(c, chart._tint(c)) for c in (chart.UP, chart.DOWN, chart.MUTED)]
+    page = [(c, chart.BG) for c in (chart.INK, chart.MUTED, chart.UP, chart.DOWN)]
+    boxes = [(c, chart.BOX) for c in (chart.INK, chart.MUTED, chart.DOWN)]
+    assert {pair: round(contrast(*pair), 2) for pair in tags + page + boxes if contrast(*pair) < 4.5} == {}
+
+
+def test_the_entry_has_the_one_touch_of_gold():
+    b = bars()
+    entry = chart.Mark("Entry", 100.0, b[-1]["t"])
+    done = (dataclasses.replace(entry, at=b[-20]["t"]), chart.Mark("Exit", 101.0, b[-3]["t"], chart.UP, line=False))
+    for card in (spec(marks=(entry,)), spec(marks=done, mood=chart.UP, boxed=True)):
+        assert 150 < colors(card, (0, 0, chart.W, chart.H))[chart.GOLD] < 400, "one dot"
+    assert chart.GOLD not in colors(spec(), (0, 0, chart.W, chart.H)), "no candle of its own, no dot"
+
+
+def test_a_new_trades_levels_are_light_and_a_finished_ones_start_at_its_entry():
+    b = bars()
+    at = chart.Mark("Entry", 140.0, b[-20]["t"])
+    y0, y1 = chart.PLOT[1], chart.PLOT[3]
+    def ink_at_the_left(card):
+        img = pixels(chart.render(card, b))
+        return {img.getpixel((chart.M + 3, y)) for y in range(y0, y1)}
+    light = chart._blend(chart.BG, chart.INK, 0.45)
+    new, done = ink_at_the_left(spec(marks=(at,))), ink_at_the_left(spec(marks=(at,), boxed=True))
+    assert light in new and chart.INK not in new, "it crosses the chart, light enough to read the candles through"
+    assert light not in done and chart.INK not in done
+
+
+# ── the company's logo ───────────────────────────────────────────────────────
+
+def test_the_logo_is_a_circle_before_the_ticker():
+    img = pixels(chart.render(spec(logo=logo_png()), bars()))
+    left, top = chart.M, chart.NAME_Y - 80
+    assert img.getpixel((left + chart.LOGO // 2, top + chart.LOGO // 2)) == (200, 60, 160)
+    assert img.getpixel((left + 3, top + 3)) == chart.BG
+
+
+@pytest.mark.parametrize("junk", [b"not a picture", logo_png()[:60], logo_png(size=1100), logo_png((255, 255, 255, 255)),
+                                  logo_png((0, 0, 0, 0))], ids=["junk", "cut short", "huge", "blank", "see-through"])
+def test_a_logo_that_cannot_be_used_leaves_the_ticker_alone(junk):
+    assert changed(spec(logo=junk), spec()) is None
+
+
+def test_a_wide_mark_with_no_background_is_whole_inside_the_circle():
+    import io
+    from PIL import Image
+    mark = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+    mark.paste((20, 60, 200, 255), (0, 80, 200, 120))
+    out = io.BytesIO()
+    mark.save(out, "PNG")
+    img = pixels(chart.render(spec(logo=out.getvalue()), bars()))
+    y = chart.NAME_Y - 80 + chart.LOGO // 2
+    blue = [x for x in range(chart.M, chart.M + chart.LOGO) if img.getpixel((x, y)) == (20, 60, 200)]
+    assert blue and blue[0] > chart.M + 4 and blue[-1] < chart.M + chart.LOGO - 5
+    assert blue[-1] - blue[0] > chart.LOGO * 0.8, "and as big as fits"
+
+
+def test_a_mark_that_reaches_the_corners_of_its_own_background_is_not_cut():
+    """A square logo with words out to its edges: the ground goes on to the circle's edge, the words stay inside."""
+    import io
+    from PIL import Image
+    ground, words = (0, 40, 120), (250, 220, 40)
+    mark = Image.new("RGB", (200, 200), ground)
+    for corner in ((4, 4), (176, 4), (4, 176), (176, 176)):
+        mark.paste(words, (*corner, corner[0] + 20, corner[1] + 20))
+    out = io.BytesIO()
+    mark.save(out, "PNG")
+    logo = chart._logo(out.getvalue())
+    solid = [(x, y) for x in range(chart.LOGO) for y in range(chart.LOGO)
+             if logo.getpixel((x, y))[0] > 180 and logo.getpixel((x, y))[2] < 120]
+    assert len(solid) > 40 and all(logo.getpixel(at)[3] == 255 for at in solid)
+    parts = {(x < chart.LOGO / 2, y < chart.LOGO / 2) for x, y in solid}
+    assert len(parts) == 4, "all four corners of the mark are there"
+    edge = logo.getpixel((chart.LOGO // 2, 4))[:3]
+    assert max(abs(a - b) for a, b in zip(edge, ground)) < 8, "no white ring between the ground and the edge"
+
+
+def test_an_index_and_a_fund_that_shorts_a_stock_have_no_logo(monkeypatch):
+    """The site's own file for SPX is another company's mark, and a fund's is its issuer's."""
+    asked = []
+    monkeypatch.setattr(ta, "fetch_logo", lambda symbol: asked.append(symbol) or b"png")
+    ta._warm.clear()
+
+    def one(ticker, instrument):
+        return ta.logo(store.Trade(id="a", guild_id="1", channel_id="2", user_id="1", user_name="T", avatar_url="",
+                                   ticker=ticker, instrument=instrument, side="long", sign=1, entry=1.0, stop=None,
+                                   size="", note="", opened_at=0))
+    assert one("SPX", "SPX") is None and one("ANT", "ANTD") is None and not asked
+    assert one("NVDA", "NVDA").result(5) == b"png" and asked == ["NVDA"]
+
+
+def test_a_long_setup_is_two_readable_lines_and_stays_in_its_box():
+    exit_facts = tuple(chart.Fact(k, "$1.00") for k in ("Entry", "Exit", "Held")) + (
+        chart.Fact("Size", "5%", wide=0.75), chart.Fact("Setup", "", wide=1.4))
+
+    def card(words):
+        return spec(facts=exit_facts[:4] + (dataclasses.replace(exit_facts[4], value=words),))
+    left, top, right, bottom = box(4, exit_facts)
+    where = changed(card(" "), card("Failed H&S / Rounded Top"))
+    assert within(where, (left + 20, top + 52, right - 18, bottom - 4))
+    assert where[3] - where[1] > 50, "two lines"
+    for name in ("Launchpad", "Bull Flag"):
+        one = changed(card(" "), card(name))
+        assert one[3] - one[1] < 50, "a name that fits stays on one"
+
+
+@pytest.mark.parametrize("setup", [s.split(" (")[0] for s in ta.SETUPS])
+def test_no_setup_on_the_list_is_ever_cut_short(setup):
+    from PIL import Image, ImageDraw
+    d = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+    room = (chart.W - 2 * chart.M - 4 * 16) / (3 + 0.75 + 1.4) * 1.4 - 44       # an exit's box, the narrowest
+    assert chart._halves(d, "Failed H&S / Rounded Top") == ("Failed H&S /", "Rounded Top"), "broken where the lines are even"
+    whole = d.textlength(setup, font=chart._font("Bold", 40)) <= room
+    assert whole or all(d.textlength(x, font=chart._font("Bold", 26)) <= room for x in chart._halves(d, setup))
+
+
+def test_the_logo_is_the_one_the_site_keeps(monkeypatch):
+    from api.services import ticker_logos
+    answer, asked = {"NVDA": ("hit", b"png")}, []
+    monkeypatch.setattr(ticker_logos, "lookup", lambda s: answer.get(s, ("miss", None)))
+    monkeypatch.setattr(ticker_logos, "schedule_resolve", asked.append)
+    assert ta.fetch_logo("NVDA") == b"png" and not asked
+    assert ta.fetch_logo("ZZZZ") is None and asked == ["ZZZZ"], "found for the next card"
+
+
+def test_a_logo_that_is_slow_or_fails_never_costs_the_chart(desk, monkeypatch):
+    here = threading.Event()
+    monkeypatch.setattr(ta, "LOGO_WAIT_S", 0.05)
+    monkeypatch.setattr(ta, "fetch_logo", lambda symbol: here.wait(20) or None)
+    desk.entry()
+    assert desk.discord.of("PATCH", image=True) and not here.is_set(), "the card went out while the logo was on its way"
+    here.set()
+    ta._warm.clear()
+    monkeypatch.setattr(ta, "fetch_logo", lambda symbol: 1 / 0)
+    desk.exit()
+    assert len(desk.discord.of("PATCH", image=True)) == 2
 
 
 def test_the_risk_multiple_is_drawn_beside_the_number():
     plain, both = spec(number="+9.9%"), spec(number="+9.9%", beside="+5.3R")
-    box = changed(plain, both)
-    assert box and box[2] < chart.W - chart.M - 200, "beside the number, never over it"
+    where = changed(plain, both)
+    assert where and where[2] < chart.W - chart.M - 200, "beside the number, never over it"
 
 
 def test_words_too_long_for_their_place_are_cut_short():
     """Forty wide capitals fit no size we would draw, so they end in "…" and stay out of their neighbours."""
-    setup = changed(spec(**with_fact(4, " ")), spec(**with_fact(4, "W" * 40)))
-    label_end = chart.M + chart._font("Medium", 44).getlength("Setup")
-    assert label_end + 16 < setup[0] and setup[2] <= chart.W // 2
+    left, top, right, bottom = box(3)
+    setup = changed(spec(**with_fact(3, " ")), spec(**with_fact(3, "W" * 40)))
+    assert within(setup, (left + 20, top, right - 20, bottom))
+    hint = changed(spec(**with_fact(2, "1%")), spec(**with_fact(2, "1%", "W" * 40)))
+    assert within(hint, (box(2)[0] + 22 + chart._font("SemiBold", 34).getlength("Risk") + 8, top, box(2)[2] - 20, bottom))
     name = changed(spec(signature="W" * 32), spec(signature="W" + " " * 30))
     assert name[0] > 560, "the brand's own place"
     head = changed(spec(headline="W" * 60, number="$100.00"), spec(headline="W", number="$100.00"))
     assert head[2] < chart.W - chart.M - 400, "the number's own place"
+    tag = changed(spec(headline="W" * 60, number="$100.00", tone=chart.UP), spec(headline="W", number="$100.00", tone=chart.UP))
+    assert tag[2] < chart.W - chart.M - 400
 
 
 @pytest.mark.parametrize("marks", [(), (chart.Mark("Exit", 100.0, NOON, chart.UP, line=False),)], ids=["none", "one"])
@@ -693,9 +867,9 @@ def test_the_price_scale_uses_round_prices_inside_the_chart(lo, hi):
 
 
 def test_the_chart_is_above_the_labels():
-    """The owner's order: the chart on top, the labels along the bottom, all three rows on the card."""
+    """The owner's order: the chart on top, the labelled boxes along the bottom, whole, with air under them."""
     assert chart.BAR_H < chart.NAME_Y < chart.PLOT[1] < chart.PLOT[3] < chart.FACTS_Y < chart.H
-    assert chart.FACTS_Y + 3 * chart.ROW_H < chart.H and chart.W / chart.H >= 4 / 3, "Discord's box is 400 x 300"
+    assert chart.PLOT[3] + 50 < chart.FACTS_Y and chart.FACTS_Y + chart.FACT_H + 24 < chart.H and chart.W / chart.H >= 4 / 3, "Discord's box is 400 x 300"
 
 
 @pytest.mark.parametrize("junk", [b"", b"not a picture", face_png()[:60], face_png(size=1100)],
@@ -710,7 +884,7 @@ def test_the_picture_is_cut_to_a_circle():
     img = pixels(chart.render(spec(face=face_png()), bars()))
     left, top = chart.W - chart.M - chart.FACE, (chart.BAR_H - chart.FACE) // 2
     assert img.getpixel((left + chart.FACE // 2, top + chart.FACE // 2)) == (90, 120, 250)
-    assert img.getpixel((left + 2, top + 2)) == chart.PANEL
+    assert img.getpixel((left + 2, top + 2)) == chart.BG
 
 
 def test_an_exit_boxes_the_trade_from_entry_to_exit():
@@ -719,8 +893,8 @@ def test_an_exit_boxes_the_trade_from_entry_to_exit():
     from PIL import ImageChops
     def draw(mood):
         return pixels(chart.render(spec(marks=marks, mood=mood, boxed=True), bars())).crop((0, 0, chart.W, chart.FACTS_Y))
-    box = ImageChops.difference(draw(None), draw(chart.UP)).getbbox()
-    assert within(box, (chart.W // 10, chart.PLOT[1], chart.W * 9 // 10, chart.PLOT[3]))
+    shaded = ImageChops.difference(draw(None), draw(chart.UP)).getbbox()
+    assert within(shaded, (chart.W // 10, chart.PLOT[1], chart.W * 9 // 10, chart.PLOT[3]))
 
 
 def test_a_short_trade_is_drawn_close_up():
@@ -745,7 +919,7 @@ def test_the_traders_own_picture_is_on_the_entry_and_the_exit(desk, monkeypatch)
     assert [s.boxed for s in drawn] == [False, True], "an entry has no trade to box yet"
 
 
-def test_the_card_says_the_side_the_number_and_the_time(desk, monkeypatch):
+def test_the_card_says_the_side_and_the_number_and_nothing_twice(desk, monkeypatch):
     drawn, real = [], chart.render
     monkeypatch.setattr(chart, "render", lambda s, b: drawn.append(s) or real(s, b))
     desk.entry(stop="95")
@@ -753,18 +927,12 @@ def test_the_card_says_the_side_the_number_and_the_time(desk, monkeypatch):
     ta._warm.clear()
     desk.exit()
     inn, out = drawn
-    assert (inn.number, inn.mood, out.number, out.mood) == ("$100.00", chart.UP, "-10.0%", chart.DOWN)
+    assert (inn.number, inn.tone, out.number, out.mood) == ("$100.00", chart.UP, "-10.0%", chart.DOWN)
     assert out.number_tone == chart.DOWN and inn.number_tone == chart.INK
-    assert [f.label for f in inn.facts] == ["Entry", "Size", "Stop", "Risk", "Setup", "Time"]
-    assert [f.label for f in out.facts] == ["Entry", "Exit", "Held", "Size", "Setup", "Time"]
+    assert [f.label for f in inn.facts] == ["Stop", "Size", "Risk", "Setup"], "the price is the big number"
+    assert [f.label for f in out.facts] == ["Entry", "Exit", "Held", "Size", "Setup"]
+    assert inn.marks[0].at and inn.logo == logo_png(), "a new entry has its dot, and the company its logo"
     assert (inn.beside, out.beside) == ("", "-2.0R"), "the result in units of risk, when there was a stop"
-
-
-def test_the_time_on_the_card_is_eastern():
-    import datetime as dt
-    at = dt.datetime(2026, 12, 29, 14, 5, tzinfo=dt.timezone.utc).timestamp()
-    fact = ta._time_fact(at)
-    assert (fact.label, fact.value, fact.hint) == ("Time", "9:05 AM", "ET")
 
 
 @pytest.mark.parametrize("seconds,words", [(20, "0m"), (3600, "1h"), (9900, "2h 45m"), (8 * 86400, "8d"), (8 * 86400 + 7200, "8d 2h")])
@@ -822,19 +990,20 @@ def test_the_brand_is_on_every_card():
     assert img.size == (chart.W, chart.H)
     corner = img.crop((0, 0, chart.W // 2, chart.BAR_H - 2))
     from PIL import Image
-    left, _, right, _ = ImageChops.difference(corner, Image.new("RGB", corner.size, chart.PANEL)).getbbox()
+    left, _, right, _ = ImageChops.difference(corner, Image.new("RGB", corner.size, chart.BG)).getbbox()
     assert left < 60 and right > 400, "the compass and the name"
 
 
 def test_a_fact_nobody_gave_says_so():
-    assert within(changed(spec(), spec(**with_fact(2, " "))), row(2)), "an empty place must be labelled Not set, not left bare"
+    assert within(changed(spec(), spec(**with_fact(0, " "))), box(0)), "an empty place must be labelled Not set, not left bare"
 
 
 def test_a_price_off_the_candles_is_still_on_the_chart():
     far, none = spec(marks=(chart.Mark("Entry", 140.0),)), spec(marks=())
     img = pixels(chart.render(far, bars()))
     x0, y0, x1, y1 = chart.PLOT
-    row = [y for y in range(y0 - 2, y1 + 2) if img.getpixel((x0 + 5, y)) == chart.INK]
+    level = chart._blend(chart.BG, chart.INK, 0.45)
+    row = [y for y in range(y0 - 2, y1 + 2) if img.getpixel((x0 + 5, y)) == level]
     assert row and changed(far, none), "the entry's level must be drawn inside the chart"
 
 

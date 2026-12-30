@@ -63,6 +63,7 @@ class Contract:
     bid: float = 0.0
     ask: float = 0.0
     last: float = 0.0       # today's last trade, 0 without one
+    quoted: float = 0.0     # when that bid and ask were given
     verified: bool = True   # False: built from what the trader typed, the vendor did not answer
 
     @property
@@ -276,7 +277,7 @@ def _contracts(rows, now: float) -> list[Contract]:
         if key in out and len(read_occ(out[key].occ)[0]) >= len(root):
             continue
         out[key] = Contract(occ, strike, cp, expiry, _number(quote.get("bid")), _number(quote.get("ask")),
-                            _number(trade.get("price")) if fresh else 0.0)
+                            _number(trade.get("price")) if fresh else 0.0, _number(quote.get("last_updated")) / 1e9)
     return [out[k] for k in sorted(out)]
 
 

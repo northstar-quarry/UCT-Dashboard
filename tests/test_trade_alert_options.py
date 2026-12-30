@@ -134,8 +134,7 @@ def test_an_option_entry_posts_the_option_and_draws_the_stock(desk, vendor, monk
     spec, = drawn
     assert spec.symbol == "NVDA" and spec.headline == "$145 call · Jan 15"
     assert [(m.label, m.price) for m in spec.marks] == [("NVDA", 140.0)], "the level on the stock's chart is the stock's, and says so"
-    assert [(f.label, f.value) for f in spec.facts] == [("Entry", "$2.35"), ("Size", "1%"), ("Stop", ""), ("Risk", "1%"),
-                                                      ("Setup", ""), ("Time", spec.facts[5].value)]
+    assert [(f.label, f.value) for f in spec.facts] == [("Stop", ""), ("Size", "1%"), ("Risk", "1%"), ("Setup", "")]
     assert spec.number == "$2.35", "the big number is what was paid for the option"
     assert desk.discord.of("PATCH", image=True) and {s for s, _ in desk.bar_calls} == {"NVDA"}
 
@@ -155,7 +154,7 @@ def test_the_weekly_of_a_holiday_week_is_the_thursday(desk, vendor):            
     ({"contract": "145c 1/16"}, "The closest: Dec 31, Jan 8, Jan 15."), ({"contract": "146c 1/15"}, "no $146 call"),
     ({"contract": "145c 1/15", "side": "short"}, "Leave `side` out"), ({"contract": "145c 1/15", "via": "NVDL"}, "not both"),
     ({"contract": "145c 1/15", "price": "140"}, "looks like the stock's price"),
-    ({"contract": "145c 1/15", "stop": "1.50"}, "a price of the stock"), ({"contract": "145c 1/15", "stop": "142"}, "wrong side"),
+    ({"contract": "145c 1/15", "stop": "3"}, "does not fit NVDA"), ({"contract": "145c 1/15", "stop": "142"}, "wrong side"),
     ({"contract": "140p 1/15", "stop": "138"}, "wrong side")])
 def test_a_contract_that_does_not_add_up_posts_nothing(desk, vendor, opts, says):                  # noqa: F811
     reply = desk.entry(**opts)
@@ -350,7 +349,7 @@ def test_a_setup_is_on_the_words_the_picture_and_the_exit(desk, vendor, monkeypa
     monkeypatch.setattr(chart, "render", lambda spec, b: drawn.append(spec) or real(spec, b))
     assert "Setup: U&R (Undercut & Rally)" in card(desk.entry(setup="u&r"))["description"]
     desk.exit()
-    assert [(s.facts[4].label, s.facts[4].value) for s in drawn] == [("Setup", "U&R")] * 2
+    assert [(s.facts[-1].label, s.facts[-1].value) for s in drawn] == [("Setup", "U&R")] * 2
 
 
 def test_the_picker_offers_a_traders_own_setups_first(desk, vendor):                               # noqa: F811
@@ -419,29 +418,29 @@ def trade(**kw):
     ({}, ("", ""), ("", "")),
     ({"size": "5%"}, ("", ""), ("", "")),
     ({"stop": 96.0}, ("$96.00", "4.0% away"), ("4.0%", "to the stop")),
-    ({"stop": 96.0, "size": "5%"}, ("$96.00", "4.0% away"), ("0.20%", "of account")),
-    ({"stop": 90.0, "size": "25%"}, ("$90.00", "10.0% away"), ("2.5%", "of account")),
-    ({"stop": 96.0, "size": "<0.1%"}, ("$96.00", "4.0% away"), ("<0.01%", "of account")),
-    ({"stop": 96.0, "size": "<5%"}, ("$96.00", "4.0% away"), ("<0.20%", "of account")),
+    ({"stop": 96.0, "size": "5%"}, ("$96.00", "4.0% away"), ("0.20%", "")),
+    ({"stop": 90.0, "size": "25%"}, ("$90.00", "10.0% away"), ("2.5%", "")),
+    ({"stop": 96.0, "size": "<0.1%"}, ("$96.00", "4.0% away"), ("<0.01%", "")),
+    ({"stop": 96.0, "size": "<5%"}, ("$96.00", "4.0% away"), ("<0.20%", "")),
     ({"stop": 96.0, "size": "half"}, ("$96.00", "4.0% away"), ("4.0%", "to the stop")),
-    ({"stop": 104.0, "size": "5%", "side": "short", "sign": -1}, ("$104.00", "4.0% away"), ("0.20%", "of account")),
+    ({"stop": 104.0, "size": "5%", "side": "short", "sign": -1}, ("$104.00", "4.0% away"), ("0.20%", "")),
     ({"contract": "O:NVDA270115C00145000", "size": "1%", "stop": 138.0}, ("$138.00", "stock price"), ("1%", "at most")),
 ])
 def test_stop_and_risk_on_the_card(kw, stop, risk):
     facts = {f.label: (f.value, f.hint) for f in ta.entry_facts(trade(**kw))}
-    assert list(facts) == ["Entry", "Size", "Stop", "Risk", "Setup", "Time"], "the same six places every time"
+    assert list(facts) == ["Stop", "Size", "Risk", "Setup"], "the same four places every time"
     assert (facts["Stop"], facts["Risk"]) == (stop, risk)
 
 
-@pytest.mark.parametrize("kw,tone,mood", [
-    ({}, chart.UP, chart.UP),
-    ({"side": "short", "sign": -1}, chart.DOWN, chart.DOWN),
-    ({"contract": "O:NVDA270115C00145000"}, chart.INK, chart.UP),
-    ({"contract": "O:NVDA270115P00145000", "side": "short", "sign": -1}, chart.INK, chart.DOWN),
+@pytest.mark.parametrize("kw,tone,words", [
+    ({}, chart.UP, "Long"),
+    ({"side": "short", "sign": -1}, chart.DOWN, "Short"),
+    ({"contract": "O:NVDA270115C00145000"}, chart.INK, "$145 call"),
+    ({"contract": "O:NVDA270115P00145000", "side": "short", "sign": -1}, chart.INK, "$145 put"),
 ])
-def test_an_option_is_named_in_black_and_the_shading_says_which_way(kw, tone, mood):
+def test_an_option_is_named_in_black_and_its_name_says_which_way(kw, tone, words):
     spec = ta.entry_chart(trade(under_entry=140.0, **kw))
-    assert (spec.tone, spec.mood) == (tone, mood)
+    assert spec.tone == tone and spec.headline.startswith(words)
 
 
 def test_two_processes_can_upgrade_the_log_at_once(tmp_path, monkeypatch):
