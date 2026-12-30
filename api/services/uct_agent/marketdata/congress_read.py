@@ -29,8 +29,8 @@ clause").
 ⚰️ That was the class when this kind was written: T-44 is owner-authorized LA (2026-11-29); this kind stays isolated
 until its own per-source PR under ADR-005's amendment.
 The underlying reports are public, but 5 U.S.C. 13107 limits the commercial use of congressional financial
-disclosure reports, and no register row has cleared that, for members or for a model provider. Shown to the member only; the capability is local-only, and the
-kind is to stay dark until that is cleared.
+disclosure reports, and no register row has cleared that, for members or for a model provider. The owner, told both, chose
+on 2026-12-29 to serve it to members (MD-1 §4.23). Shown to the member only; the capability is local-only.
 """
 from __future__ import annotations
 

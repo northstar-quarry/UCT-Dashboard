@@ -230,7 +230,7 @@ describe('source: ONE writer — the popover and UCT Agent share runPeriodSort; 
     expect(src).toMatch(/run: runPeriodSort, dock: handleDockPeriodSort/)
     expect(src).toMatch(/r\.run\(a\.start, a\.end, !!a\.replay, a\.group \|\| null, null, a\.markStart \|\| 'off'\)/)
     expect(src).toMatch(/const id = `w-periodsort-\$\{Date\.now\(\)\}`[\s\S]{0,1600}?return id\n {2}\}, \[scheduleSave, groupSymsStore\]\)/)
-    expect(src).toMatch(/onDock=\{\(\) => handleDockPeriodSort\(periodSortPanel\.start, periodSortPanel\.end, periodSortPanel\.group\)\}/)
+    expect(src).toMatch(/onDock=\{\(color, look\) => handleDockPeriodSort\(periodSortPanel\.start, periodSortPanel\.end, periodSortPanel\.group, color, look\)\}/)
   })
 })
 

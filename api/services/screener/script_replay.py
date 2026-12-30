@@ -13,16 +13,23 @@ past bar than it did that day: the lane measures it on these bars and refuses it
 
 REFUSED BY NAME, NEVER AN EMPTY RECEIPT (a refusal that reads as "the screen never matched" is the defect):
   * a program that is not a screen: the scan's own sentence (`script:replay-screen`);
-  * one that reads another symbol or UCT data (`script:replay-reads`): both are read as of TODAY by the lanes that
-    supply them, so on a past window they would line up nothing, or today's figure;
+  * one that reads UCT data (`script:replay-reads`): it is read as of TODAY by the lane that supplies it, so on a past
+    window it would line up nothing, or today's figure;
+  * one whose benchmark holds no bar in the window at all (`script:replay-benchmark`);
   * a plot holding a number that is not 0 / 1 (`script:replay-condition`);
   * a run a symbol's bars stop (the lane's own guard, with the symbol);
   * more work than the budget (`script:replay-budget`): a backtest has no partial answer.
+
+A BENCHMARK IS READ OVER THE SAME PAST BARS (2026-12-29). A screen may read the sweep's declared benchmarks (SPY, QQQ, the
+sector funds; the scan's own door refuses any other symbol), and "stronger than SPY" is the first thing a screen is
+backtested for. The benchmark's bars come from the backtest's own reader up to the same end, never the store's newest
+(`alert_user_series.symbol_supply`). A day the stock traded and the benchmark has no bar of is NO ANSWER, counted as not
+computable: handed no value a program answers "no", which would be tallied as a day the screen did not match.
 """
 from __future__ import annotations
 
 import time
-from typing import Any, Callable, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 from api.services import scan_definition
 from api.services.screener import scan_script
@@ -31,6 +38,7 @@ GUARD_SCREEN = "script:replay-screen"
 GUARD_READS = "script:replay-reads"
 GUARD_CONDITION = "script:replay-condition"
 GUARD_BUDGET = "script:replay-budget"
+GUARD_BENCHMARK = "script:replay-benchmark"
 
 #: The bars read before the window so the program's own state (an average, a running count) is warm by its first bar:
 #: a trading year, which a 200-bar average fits inside. A program has no tree to measure a lookback from, so the lead is
@@ -59,18 +67,10 @@ class ReplayRefused(Exception):
 
 def spec(definition: Any) -> dict:
     """``{"handle", "plot"}`` of a program a backtest can replay, or ``ReplayRefused``. Pure: it runs nothing."""
-    from api.services import script_server_lane as ssl
     try:
         screen = scan_script.script_scan_spec(definition)
     except scan_definition.ScanRefused as exc:
         raise ReplayRefused(GUARD_SCREEN, f"a backtest replays a screen, and this is not one: {exc}") from exc
-    symbols = list(ssl.script_reads(definition)[0])
-    if symbols:
-        raise ReplayRefused(
-            GUARD_READS,
-            "this JavaScript indicator reads %s. Another symbol's bars are read as of today, so on a window in the past "
-            "they would not line up with the bars being replayed. Nothing is replayed; the same indicator works as a "
-            "saved scan and on a chart." % ", ".join(symbols))
     data = scan_script.data_ids(definition)
     if data:
         raise ReplayRefused(
@@ -97,14 +97,35 @@ class Replay:
     per bar (``None`` where the program answered nothing), or ``ReplayRefused``."""
 
     def __init__(self, definition: Mapping[str, Any], handle: str, plot: str, tf: str, *,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 benchmark_bars: Optional[Callable[[str], Sequence[Mapping[str, Any]]]] = None,
+                 window: Optional[tuple] = None, clock: Callable[[], float] = time.monotonic) -> None:
+        """``benchmark_bars``: the backtest's own reader of a benchmark's bars up to the window's end; ``window``: its
+        first and last session (``20240102``), asked only of a program that reads a benchmark."""
         from api.services import alert_user_series as aus
+        from api.services import script_server_lane as ssl
         self.plot, self.tf, self._clock = plot, tf, clock
         self._fn = aus._make_script_value_fn(handle, plot, definition)
         self.spent = 0.0
         self.symbols = 0
+        #: each benchmark it reads -> its bars, oldest first, keyed as the store keys them (read once for the replay)
+        self._bench: Dict[str, list] = {}
+        for name in ssl.script_reads(definition)[0]:
+            held = [{**b, "t": store_key(b.get("t"))}
+                    for b in ((benchmark_bars(aus.store_ticker(name)) if benchmark_bars else None) or [])]
+            if not any(window is None or window[0] <= b["t"] <= window[1] for b in held if isinstance(b["t"], int)):
+                raise ReplayRefused(
+                    GUARD_BENCHMARK,
+                    f"this JavaScript indicator reads {name}, and this server holds no daily bar of {name} in the window "
+                    "being replayed, so nothing could be compared with it. Nothing is replayed.")
+            self._bench[aus.store_ticker(name)] = held
+        self._bench_days = [{b["t"] for b in held} for held in self._bench.values()]
+
+    def _benchmark(self, ticker: str, oldest: Any) -> list:
+        """One benchmark's bars from ``oldest`` (the stock's first bar) on: what the program reads beside its own."""
+        return [b for b in self._bench.get(ticker, []) if not isinstance(oldest, int) or b["t"] >= oldest]
 
     def column(self, sym: str, bars: Sequence[Mapping[str, Any]]) -> List[Optional[float]]:
+        from api.services import alert_user_series as aus
         from api.services import script_server_lane as ssl
         if not bars:
             return []
@@ -117,7 +138,8 @@ class Replay:
         rows = [{**b, "t": store_key(b.get("t"))} for b in bars]
         began = self._clock()
         try:
-            column = list(self._fn.column(rows, None, self.tf, sym))
+            with aus.symbol_supply(lambda ticker: self._benchmark(ticker, rows[0]["t"])):
+                column = list(self._fn.column(rows, None, self.tf, sym))
         except ssl.ScriptRefused as exc:
             raise ReplayRefused(exc.guard, f"on {sym}: {exc.sentence}") from exc
         except AssertionError as exc:
@@ -131,4 +153,5 @@ class Replay:
                 f"plot `{self.plot}` is not a true / false condition (it holds {odd!r} on {sym}). A backtest replays a "
                 "screen: return a comparison, like `bar.close > average`.")
         self.symbols += 1
-        return column
+        # a day the stock traded and a benchmark did not is no answer (the module's header), whatever the program said
+        return [v if all(r["t"] in days for days in self._bench_days) else None for r, v in zip(rows, column)]

@@ -138,7 +138,8 @@ PROD_ISOLATED_KINDS = ("breadth.current,ratings,rs.leadership,analyst.actions,hi
                        "ipo.lockups,cot.byTrader,estimates.history,analyst.ratings,company.segments,stock.failsToDeliver,"
                        "company.deals,"
                        "insider.market,market.history,econ.latest,market.liquidity,market.oil,market.analogs,"
-                       "options.straddleHistory,options.positioning,filings.feed,market.deals,market.setupStudy,market.periodChange")
+                       "options.straddleHistory,options.positioning,filings.feed,market.deals,market.setupStudy,market.periodChange,"
+                       "congress.trades")   # the owner's own yes, 2026-12-29 (MD-1 §4.23)
 PROD_KINDS_BEFORE_ISOLATED = ("instrument.resolve,quote,quotes,bars.daily,fundamentals,earnings,news.company,themes,screen.run,"
                               "screen.count,screen.saved,cot.positioning,history.eventStudy")
 PROD_KINDS = PROD_KINDS_BEFORE_ISOLATED + "," + PROD_ISOLATED_KINDS
@@ -184,7 +185,7 @@ def test_production_kind_list_serves_the_armed_kinds_and_keeps_the_excluded_dark
     _production(monkeypatch)
     names = set(_all())
     armed, armed_iso = PROD_KINDS.split(","), PROD_ISOLATED_KINDS.split(",")
-    assert len(armed) == len(set(armed)) == 77 and len(armed_iso) == 64    # 13 model-visible + 64 isolated
+    assert len(armed) == len(set(armed)) == 78 and len(armed_iso) == 65    # 13 model-visible + 65 isolated
     assert set(armed) <= names and set(PROD_EXCLUDED) <= names     # no typo: every name is a registered kind
     assert not set(PROD_EXCLUDED) & set(armed)
     assert len(set(PROD_WAVES_13_14)) == 12 and set(PROD_WAVES_13_14) <= set(armed_iso)

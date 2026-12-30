@@ -32,7 +32,8 @@ export const PROD_KINDS = ['instrument.resolve', 'quote', 'quotes', 'bars.daily'
   'estimates.revisionBreadth', 'options.ivRankLeaders', 'ipo.lockups', 'cot.byTrader', 'estimates.history',
   'analyst.ratings', 'company.segments', 'stock.failsToDeliver', 'company.deals',
   'insider.market', 'market.history', 'econ.latest', 'market.liquidity', 'market.oil', 'market.analogs',
-  'options.straddleHistory', 'options.positioning', 'filings.feed', 'market.deals', 'market.setupStudy', 'market.periodChange']
+  'options.straddleHistory', 'options.positioning', 'filings.feed', 'market.deals', 'market.setupStudy', 'market.periodChange',
+  'congress.trades']   // the owner's own yes, 2026-12-29 (MD-1 §4.23)
 
 // The twelve kinds of terminal data waves 13 and 14: switched back on 2026-12-29 by the owner ("I want anything and everything live for everyone"); off 2026-11-28 to 2026-12-29, until #3157 fixed wave 14's routing.
 export const WAVES_13_14 = ['insider.market', 'market.history', 'econ.latest', 'market.liquidity', 'market.oil', 'market.analogs',
@@ -47,7 +48,7 @@ const EXCLUDED = ['earnings.callSearch', 'earnings.callThemes', 'fed.watch', 'ca
 // what only the excluded kinds register (stays unregistered with PROD_KINDS)
 const DARK_ONLY = ['news.movers', 'playbook.explain', 'playbook.record', 'playbook.setup', 'research.ask', 'stock.callSearch',
   'stock.callThemes', 'stock.fomcWatch', 'stock.longRunLeaders', 'stock.sectorPerformance']
-const ISOLATED_SERVED = 64   // 52, and the twelve of waves 13 and 14 since 2026-12-29
+const ISOLATED_SERVED = 65   // 52, and the twelve of waves 13 and 14 and congress.trades since 2026-12-29
 
 registerBuiltins()
 const UNGATED = new Set(allCapabilityNames())
@@ -72,7 +73,7 @@ describe("production's data kinds (armed 2026-11-24)", () => {
     expect(gated).toContain('history.afterEvent')
     expect(gated).toContain('cot.positioning')
     for (const n of DARK_ONLY) expect(gated, n).not.toContain(n)
-    for (const n of WAVES_13_14_CAPS) expect(gated, n).toContain(n)
+    for (const n of [...WAVES_13_14_CAPS, 'stock.congressTrades']) expect(gated, n).toContain(n)
     expect(describeMatch('describe this setup')).not.toBeNull()
     expect(afterEventMatch('how has NVDA behaved after 5%+ gaps?')).not.toBeNull()
     expect(researchMatch('why is NVDA down today')).toBeNull()
@@ -111,7 +112,7 @@ describe("production's data kinds (armed 2026-11-24)", () => {
 })
 
 const GATED_EXPECTED = ['chart.describeSetup', 'cot.positioning', 'history.afterEvent', 'rs.compare', 'stock.analystActions',
-  'stock.auctionCalendar', 'stock.companyDeals', 'stock.companyRecord', 'stock.confluenceBoard',
+  'stock.auctionCalendar', 'stock.companyDeals', 'stock.companyRecord', 'stock.confluenceBoard', 'stock.congressTrades',
   'stock.consensusRating', 'stock.dailyBars', 'stock.darkPoolLevels', 'stock.daysLikeToday',
   'stock.dealsMarket', 'stock.dilutionWatch', 'stock.dividendsCalendar', 'stock.earningsReactions',
   'stock.earningsSeason', 'stock.economyBoard', 'stock.edgarFeed', 'stock.estimatesBreadth',

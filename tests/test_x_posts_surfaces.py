@@ -12,7 +12,7 @@ A source file under app/src whose CODE (comments taken out) names
   * a feed that carries posts among other rows: /api/news-catalysts (the curated wire), /api/company-news and
     /api/research/news-desk (the store's `social` rows), the mention series' /polarity (its X posts), the Notebook's
     /api/j2/research-capture/tweets, the hook useNewsCatalysts, and the UCT Agent's gateway read of the news store
-    (readData('news.company', ...))
+    (readData('news.company', ...)), and the member's alert feed /api/alerts?limit=... (an alert about a post)
 
 must import app/src/lib/xPosts.js, or be listed below with its reason:
 
@@ -48,7 +48,7 @@ READS = (
     ("a posts hook", re.compile(r"\b(?:useTweetFeed|useTickerTweets|useBatchTweetCounts|useTapeFeed)\b")),
     ("a feed that carries posts", re.compile(
         r"/api/news-catalysts\b|/api/company-news\b|/api/research/news-desk\b|mention-series/\S*?/polarity\b"
-        r"|/api/j2/research-capture/tweets\b|\buseNewsCatalysts\b|readData\(\s*['\"]news\.company['\"]")),
+        r"|/api/alerts\?limit\b|/api/j2/research-capture/tweets\b|\buseNewsCatalysts\b|readData\(\s*['\"]news\.company['\"]")),
 )
 RULE_IMPORT = re.compile(r"""from\s+['"](?:\.{1,2}/)+(?:lib/)?xPosts['"]""")
 
@@ -66,6 +66,11 @@ EXEMPT: dict[str, str] = {
         "(api/services/x_posts.py at /api/agent/data), so the app still gets the headlines from news outlets and "
         "filings; tests/test_x_posts_server.py holds that read, and test_the_server_holds_the_gateway_news_read "
         "below fails if it stops",
+    "app/src/pages/journal-2-0/components/notebook/NoticesBox.jsx":
+        "it lists only the four note notices (lib/notices.js matches their types), never an alert about a post",
+    **{path: "every row it lists, counts or pops goes through isMutedRow (alerts2/inboxKinds.js), which asks the rule"
+       for path in ("app/src/components/AlertBell.jsx", "app/src/alerts2/WorkspaceBell.jsx",
+                    "app/src/alerts2/AlertPopHost.jsx")},
 }
 
 #: path -> the surface that STILL shows posts from X inside the app, and why it was left. Not a permission.
@@ -207,6 +212,8 @@ def test_the_surfaces_known_to_draw_posts_all_ask_the_rule():
         "app/src/pages/charts/widgets/DockNews.jsx", "app/src/pages/charts/widgets/dockPrefetch.js",
         "app/src/pages/charts/widgets/NewsWidget.jsx", "app/src/hooks/useNewsCatalysts.js",
         "app/src/pages/charts/widgets/captures/newsCapture.js", "app/src/agent/capabilities/news.js",
+        # the alert feed, where an alert can be about a post
+        "app/src/alerts2/inboxKinds.js", "app/src/pages/today/Today.jsx",
     ):
         assert path in files, path
         assert asks_the_rule(files[path]), f"{path} no longer imports lib/xPosts"
@@ -287,6 +294,7 @@ def test_rail_refuses_a_new_reader_that_ignores_the_rule():
         ("useSWR(`/api/research/news-desk/${sym}`)", "a feed that carries posts"),
         ("const u = `/api/research/mention-series/${encodeURIComponent(s)}/polarity`", "a feed that carries posts"),
         ("call('/api/j2/research-capture/tweets/recent')", "a feed that carries posts"),
+        ("useSWR(['/api/alerts?limit=20', userId])", "a feed that carries posts"),
         ("const { events } = useNewsCatalysts(sym)", "a feed that carries posts"),
         ("const env = await readData('news.company', { symbol: sym, limit: 3 }, { purpose: 'answer', turnId })",
          "a feed that carries posts"),

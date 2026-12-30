@@ -203,11 +203,91 @@ def test_with_no_window_stated_the_widest_one_is_derived_and_the_program_is_repl
     assert body["symbols_tested"] == 2 and body["signals"] > 0
 
 
+# --- a benchmark, over the same past bars (2026-12-29) -------------------------------------------
+
+def _spy(change, skip=()):
+    return [(r[0], px, px + 1, px - 1, px, 5.0) for i, r in enumerate(TAPES["AAA"]) if r[0] not in skip
+            for px in [change(i, r[4])]]
+
+
+def _bench_app(monkeypatch, spy):
+    client = _app(monkeypatch, row(doc(SPY_SRC, symbols=["SPY"])))
+    monkeypatch.setitem(TAPES, "SPY", spy)
+    # the store's NEWEST bars of SPY, which a replay must never read
+    from api.services import local_bars
+    monkeypatch.setattr(local_bars, "read_bars", lambda *a: pytest.fail("the newest bars of the store were read"))
+    return client
+
+
+def test_a_program_that_reads_a_benchmark_is_replayed_on_the_benchmarks_own_past_bars(monkeypatch):
+    runs = Runs(monkeypatch)
+    level = 19.9
+    r = _post(_bench_app(monkeypatch, _spy(lambda i, px: level)))
+    assert r.status_code == 200, r.text[:400]
+    body = r.json()
+    closes = [b["c"] for c in runs.calls if c["ticker"] in ("AAA", "BBB") for b in c["bars"] if _in_window(b["t"])]
+    want = sum(c > level for c in closes)
+    assert 20 < want < len(closes) - 20                                       # the fixture tells a yes from a no
+    assert body["signals"] == want and body["coverage"]["bars_answered"] == len(closes)
+    # CONTROL: it is the benchmark that decides
+    from api.services.cache import cache
+    cache.delete_prefix("screen_backtest::")
+    other = _post(_bench_app(monkeypatch, _spy(lambda i, px: 19.1))).json()["signals"]
+    assert other == sum(c > 19.1 for c in closes) != want
+
+
+def test_a_day_the_benchmark_has_no_bar_of_is_not_computable_never_a_no(monkeypatch):
+    whole = _post(_bench_app(monkeypatch, _spy(lambda i, px: 19.9))).json()["coverage"]
+    from api.services.cache import cache
+    cache.delete_prefix("screen_backtest::")
+    gone = {20240201, 20240202, 20240205}
+    cov = _post(_bench_app(monkeypatch, _spy(lambda i, px: 19.9, skip=gone))).json()["coverage"]
+    assert cov["bars_answered"] == whole["bars_answered"] - 2 * len(gone)
+    assert cov["bars_not_computable"] == whole["bars_not_computable"] + 2 * len(gone)
+
+
+def test_a_weekly_read_of_a_benchmark_is_built_from_the_same_past_bars(monkeypatch):
+    runs = Runs(monkeypatch)
+    source = SPY_SRC.replace("'close')", "'close', 'W')").replace("['SPY'],", "['SPY'], timeframes: ['W'],")
+    weekly = doc(source, symbols=["SPY"], timeframes=["W"])
+    client = _bench_app(monkeypatch, _spy(lambda i, px: 19.1 if (i // 15) % 2 else 20.1))
+    monkeypatch.setattr(defs, "get", lambda user_id, def_id, version=None: row(weekly))
+    body = _post(client).json()
+    replayed = [c for c in runs.calls if c["ticker"] in ("AAA", "BBB")]
+    held = [{"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in TAPES["SPY"]]
+    monkeypatch.setattr(aus, "_symbol_bars", lambda ticker, tf, want: list(held))   # the alert lane, handed SPY whole
+    want = sum(v == 1.0 for c in list(replayed) for b, v in zip(*_lane_column(weekly, c["bars"])) if _in_window(b["t"]))
+    assert body["signals"] == want and 20 < want < body["coverage"]["bars_answered"] - 20
+
+
+@pytest.mark.parametrize("spy", [[], [(20230103, 1.0, 1.0, 1.0, 1.0, 1.0)]])
+def test_a_benchmark_with_no_bar_in_the_window_refuses_the_backtest_by_name(monkeypatch, spy):
+    runs = Runs(monkeypatch)
+    r = _post(_bench_app(monkeypatch, spy))
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"].startswith(script_replay.GUARD_BENCHMARK + ": ") and "reads SPY" in r.json()["detail"]
+    assert runs.calls == []
+
+
+def test_the_supply_is_the_replays_alone_and_ends_with_it(monkeypatch):
+    from api.services import local_bars
+    asked = []
+    monkeypatch.setattr(local_bars, "read_bars", lambda t, tf, want: asked.append(t) or [{"t": 1, "c": 1.0}])
+    monkeypatch.setattr(aus, "_SYMBOL_CACHE", {})
+    with aus.symbol_supply(lambda t: [{"t": 2, "c": t}]):
+        assert aus._symbol_bars("BRK.B", "D", 9) == [{"t": 2, "c": "BRK-B"}]
+    assert asked == [] and aus._SYMBOL_CACHE == {}                            # nothing of it is left for an alert to read
+    with pytest.raises(RuntimeError):
+        with aus.symbol_supply(lambda t: []):
+            raise RuntimeError("a run that stops")
+    assert aus._symbol_bars("SPY", "D", 9) == [{"t": 1, "c": 1.0}] and asked == ["SPY"]
+
+
 # --- the refusals: 409 by name, never a 400, never an empty receipt ------------------------------
 
 @pytest.mark.parametrize("document,guard,says", [
     (doc(TWO_SRC, plots=("a", "b")), script_replay.GUARD_SCREEN, "returns 2"),
-    (doc(SPY_SRC, symbols=["SPY"]), script_replay.GUARD_READS, "reads SPY"),
+    (doc(SPY_SRC.replace("SPY", "TSLA"), symbols=["TSLA"]), script_replay.GUARD_SCREEN, "reads TSLA"),
     (doc(data=["EV-FSI-D0"]), script_replay.GUARD_SCREEN, "UCT data"),          # a read no scan has either
 ])
 def test_a_program_that_cannot_be_replayed_is_refused_at_the_door_by_name_and_runs_nothing(monkeypatch, document, guard, says):

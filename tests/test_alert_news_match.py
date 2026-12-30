@@ -182,7 +182,7 @@ async def test_the_route_is_every_members_own_and_dark_aware(monkeypatch):
     listed = (await call(m, method="get")).json()
     assert [p["params"]["keywords"] for p in listed["predicates"]] == [["halted"]]
     assert listed["limits"] == {"rules": nm.MAX_RULES_PER_USER, "tickers": nm.MAX_TICKERS,
-                                "keywords": nm.MAX_KEYWORDS, "per_hour": None}
+                                "keywords": nm.MAX_KEYWORDS, "tweets": False, "per_hour": None}
     assert listed["cooldown"]["checking"] is True
     # another member neither sees it nor can remove it
     pid = "/" + ok.json()["predicate_id"]
@@ -191,7 +191,11 @@ async def test_the_route_is_every_members_own_and_dark_aware(monkeypatch):
     assert (await call(m, method="delete", path=pid)).json()["suspended"] is True
     assert (await call(m, method="get")).json()["predicates"] == []
     monkeypatch.setenv("ALERT_QUEUE_CAPS_ENABLED", "1")
-    assert (await call(m, method="get")).json()["limits"]["per_hour"] == 12
+    monkeypatch.setenv(nm.TWEETS_FLAG, "1")
+    limits = (await call(m, method="get")).json()["limits"]
+    assert limits["per_hour"] == 12 and limits["tweets"] is True
+    assert (await call(m, json={**body, "tweets": False})).status_code == 200
+    assert (await call(m, method="get")).json()["predicates"][0]["params"]["tweets"] is False
     monkeypatch.setenv(nm.FLAG, "0")
     assert (await call(m, json=body)).status_code == 404
 
@@ -307,6 +311,33 @@ def test_an_older_rule_keeps_its_identity():
     plain = nm.clean_params(["NVDA"], None)
     assert "watchlists" not in plain
     assert nm.rule_id(plain) != nm.rule_id(nm.clean_params(["NVDA"], None, watchlists=True))
+
+
+def test_an_alert_can_be_headlines_only(store, follows):
+    plain, only = nm.clean_params(["NVDA"], None), nm.clean_params(["NVDA"], None, tweets=False)
+    assert "tweets" not in plain and only["tweets"] is False and nm.rule_id(plain) != nm.rule_id(only)
+    nm.register_predicate_for_user("u1", tickers=["NVDA"], tweets=False)
+    assert _tweet(store) == []
+    nm.evaluate_headline(H("SYNTHETIC NVDA", ["NVDA"]))
+    assert [s["user_id"] for s in store["sent"]] == ["u1"]
+
+
+def test_a_tweets_email_and_push_say_what_it_is_and_the_phone_apps_get_nothing(monkeypatch, tmp_path, follows):
+    """Posts from X are not shown in the phone apps (app/src/lib/xPosts.js): no notice and no icon count there."""
+    _feed_fixture(monkeypatch, tmp_path)
+    from api.services import app_push, push_fanout
+    mails, sent = [], []
+    monkeypatch.setattr(_wls_mod, "_get_user_email", lambda uid: "member@example.com")
+    monkeypatch.setattr(_wls_mod, "send_email", lambda to, subject, html, *a, **k: mails.append(html) or True)
+    monkeypatch.setattr(push_fanout, "dispatch", lambda uid, title, body, **k: sent.append((body, k.get("phones", True))))
+    nm.register_predicate_for_user("u9", tickers=["AMD"])
+    nm.on_tweet(T("SYNTHETIC tweet words", tid="77"), ("AMD",), None)
+    nm._POOL.submit(lambda: None).result(timeout=10)
+    assert "A new post on X names AMD." in mails[0] and "SYNTHETIC" not in mails[0] and "it is in your alert bell." in mails[0]
+    assert len(sent) == 1 and sent[0][1] is False and "SYNTHETIC" not in sent[0][0]
+    assert app_push.unread_alert_count("u9") == 0
+    nm.evaluate_headline(H("SYNTHETIC AMD headline", ["AMD"]))
+    assert sent[1][1] is True and app_push.unread_alert_count("u9") == 1
 
 
 def test_a_watchlist_rule_fires_for_the_members_own_stocks_only(store, follows):

@@ -30,6 +30,7 @@
     "stock.companyDeals": [{ "text": "mergers involving NVDA" }],
     "stock.companyRecord": [{ "text": "NVDA government contracts" }],
     "stock.confluenceBoard": [{ "text": "what is bullish on the confluence board" }],
+    "stock.congressTrades": [{ "text": "latest congressional trades" }],
     "stock.consensusRating": [{ "text": "price target for NVDA" }],
     "stock.darkPoolLevels": [{ "text": "dark pool levels on NVDA" }],
     "stock.daysLikeToday": [{ "text": "days like today" }],

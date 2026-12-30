@@ -35,7 +35,7 @@ const readJson = (f) => JSON.parse(fs.readFileSync(path.join(HERE, f), 'utf8'))
 const catalog = await registerCatalog(ALL_KINDS)
 // production's server-gated set (agentProdKinds.test.js GATED_EXPECTED, armed 2026-11-24; waves 13 and 14 since 2026-12-29) — for the report only
 const PROD_GATED = new Set(['chart.describeSetup', 'cot.positioning', 'history.afterEvent', 'rs.compare', 'stock.analystActions',
-  'stock.auctionCalendar', 'stock.companyDeals', 'stock.companyRecord', 'stock.confluenceBoard',
+  'stock.auctionCalendar', 'stock.companyDeals', 'stock.companyRecord', 'stock.confluenceBoard', 'stock.congressTrades',
   'stock.consensusRating', 'stock.dailyBars', 'stock.darkPoolLevels', 'stock.daysLikeToday',
   'stock.dealsMarket', 'stock.dilutionWatch', 'stock.dividendsCalendar', 'stock.earningsReactions',
   'stock.earningsSeason', 'stock.economyBoard', 'stock.edgarFeed', 'stock.estimatesBreadth',

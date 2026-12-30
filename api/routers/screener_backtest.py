@@ -680,9 +680,15 @@ class _ScriptReplay:
     ``column_for`` the program's plot on those bars. A refusal raises the mapped ``HTTPException``: a backtest has no
     partial answer."""
 
-    def __init__(self, sc: dict, tf: str, read_bars, want: int):
+    def __init__(self, sc: dict, tf: str, read_bars, want: int, window: tuple):
         self.read_bars, self.want = read_bars, want
-        self.replay = script_replay.Replay(sc["doc"], sc["handle"], sc["plot"], tf)
+        try:
+            # a benchmark it reads: this door's own reader, so the same store, the same far end and the same cleaning as
+            # the stocks'; as deep as one read goes, since a thinly traded stock's bars reach further back than SPY's
+            self.replay = script_replay.Replay(sc["doc"], sc["handle"], sc["plot"], tf, window=window,
+                                               benchmark_bars=lambda t: read_bars(t, MAX_BARS_PER_SYMBOL))
+        except script_replay.ReplayRefused as exc:
+            raise _refuse_script(exc) from exc
 
     def bars_for(self, sym: str) -> list:
         return self.read_bars(sym, self.want)
@@ -1063,7 +1069,7 @@ def _run_engine(tree: dict, symbols: list[str], *, start: int, end: int,
     replay = _RuntimeReplay(runtime, symbols, tf, read_bars, want) if runtime is not None else None
     # (2026-12-29) a JavaScript indicator: the same one engine call, its column from the program's own run
     if script is not None:
-        replay = _ScriptReplay(script, tf, read_bars, want)
+        replay = _ScriptReplay(script, tf, read_bars, want, (start, end))
     receipt = engine.run_backtest(
         tree, symbols, _iso(start), _iso(end),
         bars_for=(replay.bars_for if replay else (lambda sym: read_bars(sym, want))),

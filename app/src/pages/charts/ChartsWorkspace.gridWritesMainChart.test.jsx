@@ -72,7 +72,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   setPref.mockReset()
   grid.props = null
-  localStorage.clear()
+  localStorage.clear(); sessionStorage.clear()
   __resetPrefsSessionForTests()
   publishPrefsUser('A')
   mockPrefs = { charts_workspace_layout: BOARD(), chart_settings: JSON.stringify({ textSize: 13 }) }

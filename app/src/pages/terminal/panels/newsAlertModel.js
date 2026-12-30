@@ -1,4 +1,4 @@
-// UNEWS news alerts: be told the moment a headline names a stock or says a word, the pure half
+// UNEWS news alerts: be told the moment a headline (or a post on X) names a stock or says a word, the pure half
 // (no React and no imports, so an agent capability can reuse it). The screen is NewsAlerts.jsx.
 //
 // Three routes in api/routers/alert_taxonomy.py over api/services/alert_taxonomy/news_match.py.
@@ -6,9 +6,9 @@
 // GATE   signed in (401), the same audience as the wire. Switched off on the server: 404.
 //
 //   GET /api/alerts/taxonomy/news-match
-//     { predicates: [{ id, params: { tickers, keywords, mode, watchlists? }, ... }],
-//       limits: { rules, tickers, keywords, per_hour | null }, cooldown: { checking, sentence } }
-//   POST /api/alerts/taxonomy/news-match   body { tickers, keywords, mode, watchlists }
+//     { predicates: [{ id, params: { tickers, keywords, mode, watchlists?, tweets? }, ... }],
+//       limits: { rules, tickers, keywords, tweets, per_hour | null }, cooldown: { checking, sentence } }
+//   POST /api/alerts/taxonomy/news-match   body { tickers, keywords, mode, watchlists, tweets }
 //     200 { predicate_id }, the same alert twice is ok; 400 { detail } says why not
 //   DELETE /api/alerts/taxonomy/news-match/{id}   200, or 404 when it is already gone
 //
@@ -16,6 +16,8 @@
 // a word or phrase of 3 to 60 characters in it. `mode` 'all' needs a stock AND a word.
 // WHERE IT GOES: the headline itself only to the alert bell. The email and the phone notice say
 // what matched and link back; they never quote the headline (news_match.outside_words).
+// POSTS ON X: `limits.tweets` says whether the server watches the followed accounts too; an alert with `tweets: false`
+// is headlines only. The phone apps show no posts (lib/xPosts), so there an alert about one is neither listed nor sent.
 
 export const NEWS_ALERTS_URL = '/api/alerts/taxonomy/news-match'
 export const newsAlertRemoveUrl = (id) => `${NEWS_ALERTS_URL}/${encodeURIComponent(id)}`
@@ -44,6 +46,7 @@ export function ruleOf(params) {
     keywords: uniq((Array.isArray(p.keywords) ? p.keywords : []).map(cleanWord).filter(Boolean)).sort(),
     mode: p.mode === 'all' ? 'all' : 'any',
     watchlists: p.watchlists === true,
+    tweets: p.tweets !== false,
   }
 }
 
@@ -62,10 +65,14 @@ export function newsAlertsRead(body) {
     alerts: body.predicates.filter((p) => isObj(p) && p.id).map((p) => ({ id: text(p.id), rule: ruleOf(p.params) })),
     limits: { rules: whole(l.rules), tickers: whole(l.tickers), keywords: whole(l.keywords), perHour: whole(l.per_hour) },
     checking: body.cooldown?.checking !== false,
+    posts: l.tweets === true,
   }
 }
 
 const orList = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`)
+
+/** Pure: what this alert listens to, in words. `posts`: this screen may speak of posts on X. */
+export const ruleSource = (raw, posts) => (posts && ruleOf(raw).tweets ? 'headline or post on X' : 'headline')
 
 /** Pure: an alert in words, after "A headline that": `names NVDA and says "guidance"`. */
 export function ruleWords(raw) {
@@ -95,7 +102,7 @@ export function quickRule({ sym = null, query = '' } = {}) {
  * Pure: the form's two boxes as a rule, or why not.
  *   { rule } | { problem }   `problem` is the sentence to show; nothing is sent.
  */
-export function formRule({ stocks = '', words = '', watchlists = false, both = false }, limits = {}) {
+export function formRule({ stocks = '', words = '', watchlists = false, both = false, tweets = true }, limits = {}) {
   const tickers = uniq(text(stocks).split(/[\s,;]+/).map(cleanTicker).filter(Boolean))
   const keywords = uniq(text(words).split(/[,;\n]+/).map(cleanWord).filter(Boolean))
   const bad = tickers.find((t) => !TICKER.test(t))
@@ -107,7 +114,7 @@ export function formRule({ stocks = '', words = '', watchlists = false, both = f
   if (limits.keywords && keywords.length > limits.keywords) return { problem: `One alert holds at most ${limits.keywords} words. Make a second alert for the rest.` }
   const needBoth = both && (tickers.length > 0 || watchlists) && keywords.length > 0
   if (both && !needBoth) return { problem: 'To need both, give a stock and a word.' }
-  return { rule: ruleOf({ tickers, keywords, watchlists, mode: needBoth ? 'all' : 'any' }) }
+  return { rule: ruleOf({ tickers, keywords, watchlists, tweets, mode: needBoth ? 'all' : 'any' }) }
 }
 
 /** Pure: is there room for one more? A sentence when there is not. */
@@ -117,10 +124,11 @@ export function fullText(view) {
 }
 
 /** Pure: how a member is told, from the server's own limits. */
-export function howTold(view) {
+export function howTold(view, posts = false) {
   if (!view.checking) return 'News alerts are paused on the server right now. Yours are kept.'
   const cap = view.limits.perHour
-  return 'A match rings your alert bell as the headline arrives. An email or a phone notice, if you have them on, says what matched and links here.'
+  return 'A match rings your alert bell as it arrives. An email or a phone notice, if you have them on, says what matched and links back to UCT.'
+    + (posts ? ' Posts on X are from the accounts UCT follows; the UCT phone app does not show them or send a notice about them.' : '')
     + (cap ? ` At most ${cap} are sent in an hour; the rest are not.` : '')
 }
 
