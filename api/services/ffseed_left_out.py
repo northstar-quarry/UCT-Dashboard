@@ -70,7 +70,7 @@ LEFT_OUT_MODE_FLAGS = {"FFSEED_LEFT_OUT": ("0", ("0", "dry", "1", "lake"))}
 
 COVER_ROWS = 600                    # the regular rows a held copy needs to be painted at once (the client's COVER_ROWS)
 BUDGET_S = 1500                     # the longest these reads may take in one build, in all (FFSEED_LEFT_OUT_BUDGET_S): the
-#                                     704 intraday names of 2026-12-29 took 1,200 s, read from outside at night
+#                                     835 intraday names of 2026-12-29 took 1,200 s, read from outside at night
 NAMES_MAX = 1500                    # the names asked in one build, in all (FFSEED_LEFT_OUT_MAX)
 VENDOR_PACE = 2.0                   # reads a second that made bars-api ask the vendor, at most
 AGAIN_S = (4.0, 30.0)               # an answer that is not settled is read again this much later, twice at most
