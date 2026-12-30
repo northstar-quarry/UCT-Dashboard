@@ -48,12 +48,23 @@ ONE_SIZE, ANOTHER_YEAR = 1.35, 2.0
 #: A spin-off is told from a vendor's count by the last quarter before it and the first after, each within so many days; one
 #: under this is no more than what a company buys back in a quarter.
 QUARTERS, TOLD = 130, 1.04
+#: Two such numbers, one a quarter after the other, are on the same shares within this, and nearer than to any others.
+BEGINS = 1.35
+#: The least spin-off such a step is taken for: Vishay's was 1.11, and its step 1.12, for the shares it bought back.
+SPUN = 1.2
 
 LEVELS = ("price", "base_pivot_px", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close", "live_base_close_1w",
           "live_base_close_1m", "live_base_close_3m", "live_base_close_6m", "live_base_close_1y", "live_base_prev_open",
           "live_base_prev_high", "live_base_prev_low", "avg_body", "avg_range")
 VOLUMES = ("avg_volume_10d", "avg_volume_30d", "avg_volume_50d", "min_volume_3d_prior", "live_base_min_volume_3d")
 COUNT = "shares_outstanding"
+#: What the lists have wrong of a few large companies' splits, by their own announcements: (the declared ones, the filings'),
+#: {TICKER: {day: the split, or None where there was none}}. Motorola made one share of seven the day it spun off its phones,
+#: Honeywell one of two with its aerospace business; Vodafone's six for eleven came with a payment; what Xerox gave out were
+#: warrants, one for two shares; ArcelorMittal had one split and not two, and Jacobs none in 2017.
+KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2014-10-02": None}, "J": {"2017-02-15": None}},
+         {"MSI": {"2011-01-04": 1 / 7, "2008-01-29": None}, "HON": {"2026-06-29": 0.5}, "XRX": {"2026-02-09": None},
+          "MT": {"2017-05-26": None}})
 #: What a company files for each share, and their number: the column that rests on it, and the store's series.
 SERIES = {COUNT: "shares_outstanding", "eps_ttm": "eps_diluted_ttm", "dividend_yield": "dividends_per_share_ttm"}
 
@@ -156,7 +167,15 @@ def filed_lists(names, whose: dict) -> dict:
             conn.close()
     except Exception as e:                                             # noqa: BLE001
         raise asof_archive.StoreUnavailable(f"the filings' split lists could not be read: {e}") from e
-    return {t: splits for t, splits in out.items() if splits}
+    return announced({t: splits for t, splits in out.items() if splits}, names, 1)
+
+
+def announced(lists: dict, names, which: int) -> dict:
+    """`lists`, the declared ones (`which` 0) or the filings' (1), with what is KNOWN of `names`. Each keeps its other splits, and
+    a declared list that could not be read stays unknown."""
+    return {**lists, **{t: sorted([s for s in lists.get(t) or () if s[0] not in KNOWN[which][t]]
+                                  + [(day, ratio) for day, ratio in KNOWN[which][t].items() if ratio])
+                        for t in names if t in KNOWN[which] and (which or lists.get(t) is not None)}}
 
 
 def _after(splits, session: int) -> list:
@@ -210,15 +229,39 @@ def _as_filled_in(metrics, session: int, filings):
     return by if spun else None
 
 
-def filed(metrics, session: int, filings) -> dict:
+def _where_its_own_begin(metrics, session: int, declared, filings, k: float):
+    """The same, where only one of the lists has a split since the company's own numbers begin: those hold the filings', and by
+    the step from the other vendor's last to its first those of the years before do too (Genesis Energy, ITT and Jacobs: none),
+    or they hold the declared ones (FuelCell Energy: 29.5, for the 1-for-30 of 2024). AT&T's hold the spin-off of 2022, which
+    neither list has: `k`, what the price paid was of the chart's. None: no such split, or the step says neither."""
+    from . import fmp_history
+    points = [p for p in (metrics or {}).get(SERIES[COUNT]) or () if p[1] > 0]
+    last = next((p for p in reversed(points) if p[3] == fmp_history.METHOD), None)
+    first = next((p for p in points if p[3] != fmp_history.METHOD), None)          # the other's end where they begin
+    if not (last and first):
+        return None
+    step, by = last[1] / first[1], math.prod(_after(declared, session))
+    apart = between(declared, filings, int(last[2].replace("-", "")))[0]
+    if _near(apart, 1.0, 1.0 + SAME):
+        return by * k if k > SPUN and _near(step, k, 1.0 + 2 * SAME) else None
+    within = min(BEGINS, max(apart, 1.0 / apart) ** 0.5)
+    if _near(step, 1.0, within):
+        return by * apart
+    return by if _near(step * apart, 1.0, within) else None
+
+
+def filed(metrics, session: int, filings, declared=None, k: float = 1.0) -> dict:
     """{column: the company's own number on the shares of the day}, put back by the splits it was put on today's by, where the
-    number in force that day is the filings store's, or where it is known what another vendor's was put there by."""
+    number in force that day is the filings store's, or where it is known what another vendor's was put there by. `declared`:
+    the declared list, None for a receipt, whose filings count the shares at home; `k`: the price paid over the chart's."""
     from api.services import group_stats_calc
     from api.services.fundamentals_pit import asof
 
     from . import fmp_history
     day, out = datetime.date(session // 10000, session // 100 % 100, session % 100), {}
     factor, others = math.prod(_after(filings, session)), _as_filled_in(metrics, session, filings)
+    if others is None and declared is not None:
+        others = _where_its_own_begin(metrics, session, declared, filings, k)
     ref = asof.close_utc(day).timestamp()
     for c, series in SERIES.items():
         points = [p for p in (metrics or {}).get(series) or () if float(p[0]) <= ref][-1:]

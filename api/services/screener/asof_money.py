@@ -28,7 +28,9 @@ A rebuilt day is corrected here as it is read, by what the Screener knows of the
     today's count is within a third for nine in ten companies a year back, and within a half to twice for nine in ten large
     ones in 2018. ⛔ Not for a small company years back: a count since grown tenfold makes a giant of it. The rebuild itself does
     better: it goes by the company's nearest counts before and after the day (`share_counts`), so few days are left to this.
-    A fund's size is known on our own nights alone, and is given the same way for the last year (FUNDS_FROM).
+    A fund's size is known on our own nights alone, and is given the same way for the last year (FUNDS_FROM). Where a rebuilt day
+    has one of a closed-end fund, it is let be unless it is a hundred times today's: three of them stood among the ten largest
+    companies of September 2015, their shares filed in thousands (Eaton Vance Senior Floating-Rate at $503 billion).
 The rebuild leaves out what rests on a slip in a filing (`misfiled`, `impossible`).
 A night's own rows (kept since 2026-12-04) had the ratios right and printed home currency per share as dollars. The build
 stores `reporting_currency` since `listed_share` settles that: a session holding the column is right as it is.
@@ -100,8 +102,8 @@ FUNDS_FROM = 20251201
 
 #: Receipts whose rebuilt days count only a part of them (a class, or home shares for receipts, by the companies' own reports):
 #: {ticker: the part of today's count under which that day's is such a one}.
-PART = {**dict.fromkeys(("ASX", "BBVA", "BCH", "CHT", "CIG", "EH", "FMS", "GGB", "GMAB", "IBN", "ITUB", "KEP", "KT", "NOAH", "NWG", "PBR",
-                         "SKM", "TAL", "UGP", "UL", "VOD", "WDH", "XPEV"), 0.67), **dict.fromkeys(("BHP", "MSC", "TCOM", "TEO"), 0.3)}
+PART = {**dict.fromkeys(("ASX", "BCH", "CHT", "CIG", "EH", "FMS", "GGB", "GMAB", "IBN", "ITUB", "KEP", "KT", "MUFG", "NOAH", "NWG", "PBR",
+                         "SKM", "SMFG", "TAL", "UGP", "UL", "VOD", "WDH", "XPEV"), 0.67), "BBVA": 0.6, **dict.fromkeys(("BHP", "MSC", "TCOM", "TEO"), 0.3)}
 #: What large companies' own reports say of years the dataset has nothing of, {ticker: [(day, number on today's shares)]}: Lloyds
 #: before and after its rescue (four shares a receipt), Praxair, whose chart is Linde's now, Takeda before Shire (half a share).
 REPORTED = {"LYG": [(20081231, 5.973e9 / 4), (20091231, 63.775e9 / 4)], "TAK": [(20190107, 794.7e6 * 2)],
@@ -159,6 +161,11 @@ def stands_in(session: int, known: dict) -> bool:
 
 def _ordinal(session: int) -> int:
     return datetime.date(session // 10000, session // 100 % 100, session % 100).toordinal()
+
+
+def by_profit(eps, profit) -> float:
+    """How many shares a year's profit and its earnings per share make of a company, 0.0 where they don't tell."""
+    return profit / eps if profit and eps and abs(eps) >= NO_EARNINGS else 0.0
 
 
 def may_be(count: float, known: dict) -> bool:
@@ -307,8 +314,8 @@ def misfiled(said: dict, price, own, before: tuple, other=None) -> set:
     eps, profit, count = said.get("eps_diluted_ttm"), said.get("net_income_ttm"), said.get("shares_outstanding")
     out, (now, then, grown), (known, off) = set(), before, (own, MISFILED) if own else other or (None, MISFILED)
     if count is not None:
-        by_profit = profit / eps if profit and eps and abs(eps) >= NO_EARNINGS else 0.0
-        sides = _near(by_profit, count, ANOTHER) and known and abs(math.log(by_profit / count)) < abs(math.log(by_profit / known))
+        earned = by_profit(eps, profit)
+        sides = _near(earned, count, ANOTHER) and known and abs(math.log(earned / count)) < abs(math.log(earned / known))
         if count / now < FEWEST or known and not _near(count, known, off) and not sides:
             out |= OF_THE_COUNT - set(SIZED) | {"shares_chg_1y"} | (set() if own else set(SIZED))
             count = 0.0
@@ -409,13 +416,15 @@ def corrections(session: int, sess, statics: dict, closes) -> dict:
     known = [statics.get(t) or {} for t in sess.tickers]
     with np.errstate(all="ignore"):
         apart = np.abs(np.log(price * count / cap))
-        times = cap / price / np.array([FUND not in k and k.get(SHARES) or np.nan for k in known])
+        times = cap / price / np.array([k.get(SHARES) or np.nan for k in known])
         thousands = ps < IN_THOUSANDS if isinstance(ps, np.ndarray) else np.zeros(len(known), dtype=bool)
     odd = {}
     for t, k, gap, x, low in zip(sess.tickers, known, apart.tolist(), times.tolist(), thousands.tolist()):
         if not x > 0:
             continue
         own = not gap >= 0.01                                               # also where no count was kept
+        if FUND in k and x <= MISFILED:
+            continue
         # as traded, so a later reverse split looks the same: the chart's price of that day is on today's shares
         if (t in PART or own and x > 1.0) if RECEIPT in k else \
                 (x > MISFILED / 10 or low or t in UNCOUNTED) if own else gap > math.log(TOO_SMALL / ONE_SPLIT):
@@ -434,15 +443,15 @@ def _declared(tickers: list) -> dict:
 
     from api.services import declared_splits
 
-    from . import asof_scan, snapshot_db
+    from . import asof_scan, asof_traded, snapshot_db
     if not tickers:
         return {}
     try:
         with closing(sqlite3.connect(f"file:{snapshot_db.get_db_path()}?mode=ro", uri=True, timeout=30)) as c:
             raw = asof_scan._one_step(c, f"SELECT json_group_array(json_array(ticker, splits)) FROM {declared_splits.TABLE} "
                                          "WHERE ticker IN (SELECT value FROM json_each(?))", (json.dumps(tickers),))
-        return {t: sorted((int(day.replace("-", "")), ratio) for day, ratio in declared_splits._clean(json.loads(held)))
-                for t, held in json.loads(raw or "[]")}
+        lists = asof_traded.announced({t: declared_splits._clean(json.loads(held)) for t, held in json.loads(raw or "[]")}, tickers, 0)
+        return {t: sorted((int(day.replace("-", "")), ratio) for day, ratio in held) for t, held in lists.items()}
     except (sqlite3.Error, ValueError):
         return {}
 

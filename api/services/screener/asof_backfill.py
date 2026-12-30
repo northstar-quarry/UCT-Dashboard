@@ -422,11 +422,13 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
         here = [s for s in sessions if t in rows[s] or t in more.get(s, ())]
         got = asof_traded.paid_on(here, days, line, closes, t, by_day, bool((statics.get(t) or {}).get("is_etf")))
         others = _others(t, here, by_day, read, mcaps.get(t), fund.get(t), statics.get(t) or {}, splits.get(t))
+        home = (statics.get(t) or {}).get("security_type") == "ADR"                  # its filings count the shares at home
         for s in here:
             f, lists = split_factor(splits.get(t), s), asof_traded.between(splits.get(t), filings.get(t), s)
             off = s in got and asof_traded.differs(got[s], by_day[s] * f)
             stray = asof_traded.strayed(stored.get((t, s)), by_day[s])
-            ours = asof_traded.filed(fund.get(t), s, filings.get(t)) if off or stray or abs(lists[0] - 1.0) > asof_traded.SAME else {}
+            ours = asof_traded.filed(fund.get(t), s, filings.get(t), None if home else splits.get(t), got[s] / (by_day[s] * f) if off else 1.0) \
+                if off or stray or abs(lists[0] - 1.0) > asof_traded.SAME else {}
             if off or stray or ours:
                 paid.setdefault(s, {})[t] = (got[s] if off else None, lists, ours, stray and (stray * f, asof_traded.by_itself(fund.get(t), s)))
             size, was = asof_mcap.value_at(mcaps.get(t), s), stored.get((t, s))
@@ -502,12 +504,15 @@ def _others(t: str, sessions: list, by_day: dict, read, caps, metrics, facts: di
 
 def _uncounted(session: int, close: float, metrics, facts: dict, other, slipped: bool) -> dict:
     """What rests on a company's market value (`asof_money.SIZED`), by its `_others`, on a day neither the dataset has one nor a
-    filing its number of shares: none, or a slip, or one from before it sold many more."""
+    filing its number of shares: none, or a slip, or one from before it sold many more. ⛔ QXO truly had a 1,700th of today's in
+    2021, as the software dealer it was: its profit and its earnings per share say so."""
     if not other:
         return {}
     (n, _off, traded), filed = other, _in_force(metrics, session)
-    if filed and not slipped and asof_money.may_be(filed, _known(facts)) and not asof_money.outgrown(filed, n, close, traded):
-        return {}
+    if filed and not slipped and not asof_money.outgrown(filed, n, close, traded):
+        earned = asof_money.by_profit(*(_in_force(metrics, session, c) for c in ("eps_diluted_ttm", "net_income_ttm")))
+        if asof_money.may_be(filed, _known(facts)) or asof_money._near(earned, filed, asof_money.ANOTHER):
+            return {}
     got = fund_columns(metrics, close, session, mcap=close * n)
     return {c: got[c] for c in asof_money.SIZED if got.get(c) is not None}
 
@@ -716,7 +721,7 @@ def _split_lists(universe: list) -> dict:
     try:
         declared_splits.ensure_schema(conn)
         reader = declared_splits.DeclaredSplits(conn, budget=None, persist=True)
-        out = {t: reader(t) for t in universe}
+        out = asof_traded.announced({t: reader(t) for t in universe}, universe, 0)
     finally:
         conn.close()
     known = sum(1 for v in out.values() if v is not None)

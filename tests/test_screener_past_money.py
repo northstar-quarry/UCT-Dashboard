@@ -161,6 +161,20 @@ def test_m3_a_value_whose_count_was_not_kept_is_checked_all_the_same():
     assert got["TSM"]["market_cap"] == pytest.approx(180.0 * 5.186 * B)
 
 
+def test_m3_a_closed_end_fund_a_thousand_times_its_size():
+    """Eaton Vance Senior Floating-Rate stood second of all companies in September 2015, Advent Convertible third. Any other fund is
+    let be: one of a thousandth of today's shares has truly grown so, one with a size of its own may have it from where it is right."""
+    rows = {"EFR": filed(13.64, 36.89 * B, 1.0, 5 * B), "AVK": filed(14.34, 23.58 * B, 1.0, 5 * B), "SHRUNK": filed(20.0, 2.9 * B, 1.0, 5 * B),
+            "GREW": filed(20.0, 3e4, 1.0, 5 * B), "OTHER": filed(20.0, 3e7, 1.0, 5 * B, value=2e8)}
+    prices = lambda tickers, sessions: {(t, s): rows[t]["price"] for t in tickers for s in sessions}
+    today = {t: {"_fund": 1, "_shares": n} for t, n in (("EFR", 29.34e6), ("AVK", 44.15e6), ("SHRUNK", 3e7), ("GREW", 3e7), ("OTHER", 3e7))}
+    got = read(rows, with_closes=prices, statics=today)
+    assert got["EFR"]["market_cap"] == pytest.approx(13.64 * 36.89e6) and got["EFR"]["pb"] is None and got["EFR"]["pe_ttm"] == pytest.approx(rows["EFR"]["pe_ttm"])
+    assert got["AVK"]["market_cap"] == pytest.approx(14.34 * 23.58e6)
+    for t in ("SHRUNK", "GREW", "OTHER"):
+        assert got[t] == pytest.approx(rows[t])
+
+
 def test_m4_a_later_split_is_no_wrong_count():
     got = read()
     assert got["RSP"]["market_cap"] == pytest.approx(1 * B) and not blanks(got["RSP"])
@@ -532,6 +546,11 @@ def test_m19_a_number_of_shares_its_neighbours_contradict(who, filing, other, wr
         assert asof_money.misfiled(filing, 40.0, filing["shares_outstanding"], AS_NOW, other) == set()
 
 
+def test_m19_what_a_years_profit_makes_of_the_shares():
+    assert asof_money.by_profit(0.5, 3e5) == asof_money.by_profit(-0.5, -3e5) == 6e5 and asof_money.by_profit(-0.5, 3e5) < 0
+    assert asof_money.by_profit(1e-7, 3e5) == asof_money.by_profit(None, 3e5) == asof_money.by_profit(0.5, None) == 0.0      # rounded to nothing; unknown
+
+
 def test_m19_how_far_off_its_neighbours_a_filed_number_may_be():
     twice = [(day("2023-01-02"), 100.0), (day("2024-01-02"), 100.0)]
     known = {asof_money.SHARES: 130.0}
@@ -684,9 +703,11 @@ def test_m17_a_few_numbers_come_from_the_companies_reports():
     assert on("X", 20080616, lloyds) == 14.5e9
 
 
-@pytest.mark.parametrize("ticker, part, whole", [("BHP", 0.117, 0.58), ("CHT", 0.51, 1.25), ("BCH", 0.513, 0.8), ("DEO", 0.0, 0.01)])
+@pytest.mark.parametrize("ticker, part, whole", [("BHP", 0.117, 0.58), ("CHT", 0.51, 1.25), ("BCH", 0.513, 0.8), ("DEO", 0.0, 0.01),
+                                                 ("SMFG", 0.218, 0.9), ("BBVA", 0.59, 0.632), ("MUFG", 0.464, 0.93)])
 def test_m17_receipts_the_dataset_has_a_part_of(ticker, part, whole):
-    """BHP from September 2020 to March 2022, Chunghwa until 2008, Banco de Chile until 2018."""
+    """BHP from September 2020 to March 2022, Chunghwa until 2008, Banco de Chile until 2018; Sumitomo Mitsui's home shares, of which one
+    was five receipts until 2024. BBVA had 3.39 billion shares in June 2006, and has 5.36 billion. Mitsubishi UFJ's in 2006."""
     known = {asof_money.SHARES: 1000.0, asof_money.RECEIPT: 1}
     assert asof_money.recounted(ticker, whole * 1000.0 * 30.0, (30.0,), known) is None
     assert not part or asof_money.recounted(ticker, part * 1000.0 * 30.0, (30.0,), known) == pytest.approx(30_000.0)
@@ -842,12 +863,14 @@ def test_m12_the_declared_splits_are_read_in_one_step(tmp_path, monkeypatch):
         c.execute("CREATE TABLE declared_split_lists (ticker TEXT PRIMARY KEY, splits TEXT NOT NULL, fetched_at REAL NOT NULL)")
         c.executemany("INSERT INTO declared_split_lists VALUES (?,?,1.0)", [
             ("SNDK", json.dumps([["2026-11-20", 8.0]])), ("DHR", "[]"), ("OTHER", json.dumps([["2020-01-02", 2.0]])),
+            ("VOD", json.dumps([["2006-07-31", 0.875]])),
             ("MRK", json.dumps([["2021-06-03", 1.048], ["1999-02-17", 2.0], ["1988-05-26", 3.0]]))])
     steps = []
     real = asof_scan._one_step
     monkeypatch.setattr(asof_scan, "_one_step", lambda *a: steps.append(1) or real(*a))
-    assert asof_money._declared(["SNDK", "DHR", "MRK", "NEVER"]) == {
-        "SNDK": [(20261120, 8.0)], "DHR": [], "MRK": [(19880526, 3.0), (19990217, 2.0)]}    # a spin-off is no split; NEVER: not asked for
+    assert asof_money._declared(["SNDK", "DHR", "MRK", "NEVER", "VOD", "MSI"]) == {
+        "SNDK": [(20261120, 8.0)], "DHR": [], "MRK": [(19880526, 3.0), (19990217, 2.0)],    # a spin-off is no split; NEVER: not asked for
+        "VOD": [(20060731, 0.875), (20140224, 6 / 11)]}                                     # `asof_traded.KNOWN`
     assert steps == [1] and asof_money._declared([]) == {}
 
 

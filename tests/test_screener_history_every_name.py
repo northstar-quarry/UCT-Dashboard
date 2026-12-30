@@ -387,6 +387,24 @@ def test_a_stored_price_is_as_traded_and_judged_so(market, monkeypatch):
     assert row["price"] == pytest.approx(10 * market.series["OLDA"][DAYS.index(S1)]["c"], rel=1e-5)
 
 
+def test_whose_splits_an_old_number_holds_is_told_by_both_lists(market, monkeypatch):
+    """`asof_traded.filed` gets the declared list and what the price paid was of the chart's: for a stock. A receipt's filings
+    count the shares at home, and OLDA's, whose lists and prices agree, is not asked about."""
+    kinds = {"OLDA": "Stock", "OLDB": "Stock", "NEWC": "ADR", "FUND": "ETF", "LATE": "Stock"}
+    h.publish(NIGHT, {t: {"price": 1.0, "security_type": k, "ipo_date": "2001-01-02"} for t, k in kinds.items()}, "nightly")
+    monkeypatch.setattr(B, "_split_lists", lambda names: {t: [("2030-01-02", 4.0)] if t in ("LATE", "NEWC") else [] for t in names})
+    market.paid.update(LATE=6.0, NEWC=4.0)
+    market.filings_list.update(OLDB=[("2030-01-02", 2.0)], LATE=[("2030-01-02", 4.0)])
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda t, by=None: {x: {"who": x} for x in t})
+    monkeypatch.setattr(B, "fund_columns", lambda metrics, price, s, mcap=None: {})
+    asked = {}
+    monkeypatch.setattr(asof_traded, "filed", lambda metrics, s, filings, declared="none given", k=None: asked.setdefault(
+        (metrics or {}).get("who"), (filings, declared, k)) and {})
+    market.run()
+    assert asked.pop("LATE") == ([("2030-01-02", 4.0)], [("2030-01-02", 4.0)], pytest.approx(1.5))
+    assert asked == {"OLDB": ([("2030-01-02", 2.0)], [], 1.0), "NEWC": (None, None, 1.0)}
+
+
 def test_a_name_the_chart_has_lost_keeps_its_row(market, monkeypatch):
     market.as_it_was(monkeypatch)
     market.series.pop("OLDB")
@@ -732,6 +750,19 @@ def test_a_large_companys_number_that_is_none_goes_by_the_nearest():
         datetime.datetime(2024, 5, 10, tzinfo=datetime.timezone.utc).timestamp(), 2e10, "2024-03-31", "instant"]]}
     told = lambda facts: B._uncounted(20240614, 10.0, metrics, facts, (1e9, math.inf, 1e8), False)
     assert told(facts)["market_cap"] == pytest.approx(1e10) and told({**facts, "size": 9e9}) == {}
+
+
+@pytest.mark.parametrize("profit, eps, slipped, stays", [
+    (300_081.0, 0.498, False, True), (300_081.0, 0.498, True, False),       # as filed; a slip all the same
+    (3e6, 0.498, False, False), (300_081.0, None, False, False), (-300_081.0, 0.498, False, False),
+])
+def test_a_large_company_that_was_a_small_one_by_its_profit(profit, eps, slipped, stays):
+    """QXO in June 2019: 562,594 of today's shares, where it has 1.04 billion now."""
+    at = datetime.datetime(2024, 5, 10, tzinfo=datetime.timezone.utc).timestamp()
+    metrics = {c: [[at, v, "2024-03-31", "instant"]] for c, v in (("shares_outstanding", 562_594.0), ("net_income_ttm", profit), ("eps_diluted_ttm", eps)) if v}
+    facts = {"size": 1.118e10, "count": 1.04e9, "counted": NIGHT, "security_type": "Stock"}
+    got = B._uncounted(20240614, 21.28, metrics, facts, (1.04e9, math.inf, 5e4), slipped)
+    assert got == {} if stays else got["market_cap"] == pytest.approx(1.04e9 * 21.28)
 
 
 def test_a_number_of_shares_its_neighbours_contradict_is_on_no_day(market, monkeypatch):

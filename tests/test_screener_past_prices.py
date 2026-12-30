@@ -320,20 +320,47 @@ def test_p7_the_splits_the_filings_were_put_back_by(monkeypatch, tmp_path):
     con.execute("CREATE TABLE split_event (ticker TEXT, ex_date TEXT, ratio REAL, source TEXT, source_ref TEXT, first_seen_at INTEGER)")
     con.executemany("INSERT INTO split_event VALUES (?,?,?,?,'',0)", [
         ("BRK.B", "2010-01-21", 50.0, "massive"), ("GE", "2021-08-02", 0.125, "massive"), ("GE", "2023-01-04", 1.281, "massive"),
-        ("GE", "2024-04-02", 9.0, "guess"), ("XYZ", "2020-01-02", 2.0, "massive"), ("XYZ", "2020-01-02", 3.0, "massive")])
+        ("GE", "2024-04-02", 9.0, "guess"), ("XYZ", "2020-01-02", 2.0, "massive"), ("XYZ", "2020-01-02", 3.0, "massive"),
+        ("XRX", "2017-06-15", 0.25, "massive"), ("XRX", "2026-02-09", 1.5, "massive")])
     con.commit()
     con.close()
     monkeypatch.setattr(v5_prod, "paths", lambda r=None: {"live_db": path})
     monkeypatch.setattr(store, "security", lambda conn, cik: {"tickers": {7: ["BRK.A", "BRK.B"], 8: ["XYZ"]}[cik]})
-    got = FILED_LISTS(["BRK-A", "BRK-B", "GE", "XYZ", "NONE"], {"BRK-A": 7, "BRK-B": 7, "XYZ": 8})
+    got = FILED_LISTS(["BRK-A", "BRK-B", "GE", "XYZ", "NONE", "XRX", "HON"], {"BRK-A": 7, "BRK-B": 7, "XYZ": 8})
     # both shares by the company's one list; GE has no company there: by its ticker; where the store's list contradicts itself
     # it has put no number back, and the names stay with what the ticker says
     assert got == {"BRK-A": [("2010-01-21", 50.0)], "BRK-B": [("2010-01-21", 50.0)], "GE": [("2021-08-02", 0.125), ("2023-01-04", 1.281)],
-                   "XYZ": [("2020-01-02", 2.0), ("2020-01-02", 3.0)]}
+                   "XYZ": [("2020-01-02", 2.0), ("2020-01-02", 3.0)], "XRX": [("2017-06-15", 0.25)], "HON": [("2026-06-29", 0.5)]}
     assert derive.company_ledger(sqlite3.connect(path), 8)[0] is None
 
 
 FILED_LISTS = T.filed_lists
+
+
+def test_p7_what_the_lists_have_wrong_of_a_split():
+    """Motorola's and Honeywell's are in no list, ArcelorMittal's is twice in one, Xerox's was none and Jacobs's of 2017 neither."""
+    names = ["MSI", "VOD", "MT", "J", "HON", "AAPL", "XRX"]
+    declared = {"MSI": [("2000-06-02", 3.0)], "VOD": [("2006-07-31", 0.875)], "MT": [("2017-05-22", 1 / 3), ("2014-10-02", 14.0)],
+                "J": [("2017-02-15", 2.0), ("2007-03-16", 2.0)], "HON": [("1997-09-16", 2.0)], "AAPL": [("2020-08-31", 4.0)], "XRX": []}
+    assert T.announced(declared, names, 0) == {
+        "MSI": [("2000-06-02", 3.0), ("2011-01-04", 1 / 7)], "VOD": [("2006-07-31", 0.875), ("2014-02-24", 6 / 11)], "MT": [("2017-05-22", 1 / 3)],
+        "J": [("2007-03-16", 2.0)], "HON": [("1997-09-16", 2.0)], "AAPL": [("2020-08-31", 4.0)], "XRX": []}
+    filings = {"MSI": [("2008-01-29", 0.5)], "MT": [("2017-05-22", 1 / 3), ("2017-05-26", 1 / 3)], "HON": [("2025-10-30", 1.061), ("2031-01-02", 2.0)],
+               "XRX": [("2017-06-15", 0.25), ("2026-02-09", 1.5)]}
+    assert T.announced(filings, names, 1) == {
+        "MSI": [("2011-01-04", 1 / 7)], "MT": [("2017-05-22", 1 / 3)], "HON": [("2025-10-30", 1.061), ("2026-06-29", 0.5), ("2031-01-02", 2.0)],
+        "XRX": [("2017-06-15", 0.25)]}
+    assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
+    assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)
+
+
+def test_p7_the_declared_lists_are_read_with_them(monkeypatch, tmp_path):
+    from api.services import declared_splits
+    from api.services.screener import snapshot_db
+    monkeypatch.setattr(snapshot_db, "get_db_path", lambda: str(tmp_path / "s.db"))
+    held = {"J": [("2017-02-15", 2.0), ("2007-03-16", 2.0)], "AAPL": [("2020-08-31", 4.0)], "NONE": None}
+    monkeypatch.setattr(declared_splits, "DeclaredSplits", lambda conn, budget, persist: held.get)
+    assert B._split_lists(list(held)) == {"J": [("2007-03-16", 2.0)], "AAPL": [("2020-08-31", 4.0)], "NONE": None}
 
 
 def test_p7_a_filed_number_is_put_back_by_them():
@@ -366,6 +393,7 @@ def test_p8_a_spin_off_another_vendor_took_for_a_split(counts, splits, by):
     metrics = {"shares_outstanding": _quarters(*counts), "eps_diluted_ttm": _quarters(12.83e-6, 12.83e-6, how="fmp")}
     got = T.filed(metrics, 20100615, splits)
     assert got == ({} if by is None else {"shares_outstanding": pytest.approx(counts[0] * 1e6 / by), "eps_ttm": pytest.approx(12.83 * by)})
+    assert T.filed(metrics, 20100615, splits, []) == got                # what it shows itself goes first
     if by is None:                                                     # the store's own numbers go by its own list all the same
         own = T.filed({"shares_outstanding": _quarters(*counts, how="instant")}, 20100615, splits)
         assert own == {"shares_outstanding": pytest.approx(counts[0] * 1e6 / math.prod(r for d, r in splits if d > "2010-06-15"))}
@@ -375,6 +403,39 @@ def test_p8_only_that_vendors_own_step_counts():
     """The company's own numbers around the spin-off say nothing of what another vendor did to those of before."""
     mixed = [*_quarters(691.0, 690.0), *_quarters(691.0, 690.0, 689.0, 691.0, how="instant")[2:]]
     assert T.filed({"shares_outstanding": mixed}, 20100615, [("2010-11-04", 1.319)]) == {}
+
+
+FUEL, GENESIS = [("2015-12-04", 1 / 12), ("2019-05-09", 1 / 12)], [("2011-04-12", 10.0)]
+
+
+@pytest.mark.parametrize("last, first, declared, filings, k, by", [
+    (0.9, 0.0305, FUEL, [*FUEL, ("2024-11-11", 1 / 30)], 1 / 30, 1 / 144),           # FuelCell Energy: its last merger is not in them
+    (39.45, 43.93, GENESIS, None, 0.047, 1.0),                                      # Genesis Energy: no such split; they never held it
+    (92.0, 91.8, [], [("2011-10-31", 0.5)], 3.016, 0.5),                            # ITT: the declared list lacks one
+    (92.0, 91.8, [("2010-07-01", 3.0)], [("2010-07-01", 3.0), ("2011-10-31", 0.5)], 3.016, 1.5),      # and one while they were the other's
+    (92.0, 91.8, [("2010-01-05", 3.0)], [("2011-10-31", 0.5)], 3.016, 0.5),         # one from before that day is in them
+    (7818.2, 5909.0, [], [], 1.324, 1.324),                                         # AT&T: a spin-off neither list has
+    (7818.2, 5909.0, [("2010-07-01", 2.0)], [("2010-07-01", 2.0)], 1.324, 2.648),
+    (7818.2, 5909.0, [], [], 1.0, None), (7818.2, 5909.0, [], [], 1.36, None),      # it has bought back a quarter; it is not of that
+    (7818.2, 5909.0, [], [("2012-01-03", 1.324)], 1.324, None),                     # one of the lists has it: then the step is to be none
+    (186.6, 166.8, [], [], 1.1116, None),                                           # Vishay: it bought back as much
+    (55.3, 109.4, [], [], 0.5, None),                                               # Cedar Fair: another company's, that took its name
+    (12.5, 91.8, [], [("2011-10-31", 0.5)], 3.016, None),                           # neither: it sold many more in the quarter
+    (92.0, 80.0, [], [("2011-10-31", 1.25)], 1.0, None), (92.0, 85.0, [], [("2011-10-31", 1.25)], 1.0, 1.25),      # half way there; nearer
+    (92.0, 115.0, [], [("2011-10-31", 1.25)], 1.0, 1.0),
+    (183.0, 91.8, [], [("2011-10-31", 1 / 30)], 1.0, None),                         # nor this, however far apart the two are
+    (92.0, 91.8, None, [("2011-10-31", 0.5)], 3.016, None),                         # a receipt
+    (92.0, None, [], [("2011-10-31", 0.5)], 3.016, None),                           # it has filed none itself
+])
+def test_p9_whose_splits_another_vendors_numbers_hold(last, first, declared, filings, k, by):
+    """The step where the company's own numbers begin, which hold the filings' splits, tells it."""
+    counts = [*_quarters(100.0, last), *(_quarters(1e-6, 1e-6, first, 1e-6, how="instant")[2:] if first else [])]
+    metrics = {"shares_outstanding": counts, "eps_diluted_ttm": _quarters(12.83e-6, 12.83e-6)}
+    got = T.filed(metrics, 20100615, filings, declared, k)
+    assert got == ({} if by is None else {"shares_outstanding": pytest.approx(1e8 / by), "eps_ttm": pytest.approx(12.83 * by)})
+    if by is not None:                                                                              # a day its own number is in force
+        own = T.filed(metrics, 20101215, filings, declared, k)
+        assert own["shares_outstanding"] == pytest.approx(first * 1e6 / math.prod(r for d, r in filings or () if d > "2010-12-15"))
 
 
 def test_p8_a_quarter_long_before_it_tells_nothing():
