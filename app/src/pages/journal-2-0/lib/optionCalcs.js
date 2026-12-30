@@ -94,22 +94,24 @@ export function computeMaxRisk(strategyType, legs, netEntry) {
 }
 
 /**
- * Days until the first leg expires, counted in New York days: 0 on its last day, when it still
- * trades. null if any leg's expiration is malformed. (It was counted in hours from midnight UTC, so
- * from 7 AM New York an option was "expired" on the day it could still be sold.)
+ * Days until the next leg expires, counted in New York days: 0 on its last day, when it still
+ * trades, and negative once the last leg is over too. null if any leg's expiration is malformed.
+ * (It was counted in hours from midnight UTC, so from 7 AM New York an option was "expired" on the
+ * day it could still be sold. And a calendar was "expired" with its near leg: the Journal offered to
+ * close it at zero while the far one was worth something. Until 2026-12-30.)
  */
 export function computeDaysToExpiration(legs, asOf = new Date()) {
   if (!Array.isArray(legs) || legs.length === 0) return null
   const today = Date.parse(todayET(asOf))
-  let min = Infinity
+  const all = []
   for (const leg of legs) {
     if (!leg.expiration || typeof leg.expiration !== 'string') return null
     const exp = new Date(`${leg.expiration}T00:00:00Z`)
     if (Number.isNaN(exp.getTime())) return null
-    const days = Math.round((exp.getTime() - today) / 86_400_000)
-    if (days < min) min = days
+    all.push(Math.round((exp.getTime() - today) / 86_400_000))
   }
-  return min === Infinity ? null : min
+  const ahead = all.filter((days) => days >= 0)
+  return ahead.length ? Math.min(...ahead) : Math.max(...all)
 }
 
 /**

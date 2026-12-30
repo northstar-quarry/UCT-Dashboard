@@ -117,10 +117,11 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
   const [expiredShut, setExpiredShut] = useState(false)
   const markExpired = async (expired) => {
     try {
-      await sendJson('/api/j2/options/mark-expired-batch', 'POST', { strategyIds: expired.map((o) => o.id) })
+      const { marked = expired.length } = (await sendJson('/api/j2/options/mark-expired-batch', 'POST', { strategyIds: expired.map((o) => o.id) })) ?? {}
       await refreshOptions()
       invalidateJournal(mutate)
-      say(expired.length === 1 ? 'Closed as expired' : `${expired.length} options closed as expired`, 'success')
+      if (marked < expired.length) say(marked ? `${marked} of ${expired.length} options closed as expired. The others could not be closed.` : 'Those options could not be closed. Nothing was changed.', 'error')
+      else say(expired.length === 1 ? 'Closed as expired' : `${expired.length} options closed as expired`, 'success')
     } catch (e) {
       console.error('[options] mark-expired-batch failed', e)
       say('Those options could not be closed. Nothing was changed.', 'error')

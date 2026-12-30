@@ -153,14 +153,19 @@ def newest_loss(conn: sqlite3.Connection, user_id: str, account_id: str) -> dict
 
     Legs closed with one order are one trade here too (`closings`): an iron condor closed at a profit has two losing legs, and the member was
     told "you took a loss" and kept from the next trade (2026-12-30). Looked for on the last five days with an option trade that cost money,
-    whatever its grade: two legs that each lost less than the breakeven range are a loss together. No pause is longer."""
+    whatever its grade: two legs that each lost less than the breakeven range are a loss together. No pause is longer.
+
+    A closing day that has not come yet (a wrong year typed, a calendar closed as expired while its far leg still ran) starts no pause: it
+    would have kept the account shut until then (2026-12-30)."""
+    today = datetime.now(ET).date().isoformat()
+
     def days(table: str, closed: str, which: str, most: int) -> set[str]:
         found: set[str] = set()
         for r in conn.execute(f"SELECT trading_day_et AS day, {closed} AS closed_at FROM {table} WHERE user_id = ? AND account_id = ? AND {which}"
                               f" ORDER BY COALESCE(trading_day_et, substr({closed}, 1, 10)) DESC", (user_id, account_id)):
             if day := r["day"] or compute_trading_day_et(r["closed_at"]):
                 found.add(day)
-            if len(found) == most:
+            if sum(d <= today for d in found) == most:
                 break
         return found
 
@@ -170,7 +175,7 @@ def newest_loss(conn: sqlite3.Connection, user_id: str, account_id: str) -> dict
                       | days("j2_option_strategies", "closed_at", "pnl_dollar < 0 AND status != 'open'", 5), reverse=True):
         lost = [{**t, "lost_at": t["closed_at"] if t["timed"] else datetime.combine(date.fromisoformat(day), time(), ET).isoformat()}
                 for t in closings([t for t in closed_results(conn, user_id, account_id, since=day, money=True) if t["day"] == day])
-                if t["result"] == "Loss"]
+                if t["result"] == "Loss" and (t["timed"] or day <= today)]
         if lost:
             return max(lost, key=lambda t: instant(t["lost_at"]))
     return None

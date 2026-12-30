@@ -246,6 +246,7 @@ def _generate_weekly_review_inner(
            AND account_id  = ?
            AND output_type = 'weekly_review'
            AND forgotten   = 0
+           AND body       != ''   -- a focus set before the first review is a row without one, and took its place (until 2026-12-30)
            AND json_extract(metadata, '$.week_start') = ?
          LIMIT 1
         """,
@@ -368,7 +369,8 @@ def _generate_weekly_review_inner(
 # ---------------------------------------------------------------------------
 
 def list_weekly_reviews(user_id: str, account_id: str, *, conn=None) -> list[dict]:
-    """Return all non-forgotten weekly reviews for *account_id*, newest first."""
+    """Return all non-forgotten weekly reviews for *account_id*, newest first. A focus set before any review is a row of that kind without
+    a text, and no review."""
     _conn, _should_close = _get_conn(conn)
     try:
         rows = _conn.execute(
@@ -379,6 +381,7 @@ def list_weekly_reviews(user_id: str, account_id: str, *, conn=None) -> list[dic
                AND account_id  = ?
                AND output_type = 'weekly_review'
                AND forgotten   = 0
+               AND body       != ''
              ORDER BY created_at DESC
             """,
             (user_id, account_id),
