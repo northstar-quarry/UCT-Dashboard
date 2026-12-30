@@ -140,6 +140,12 @@ def _rest_of_it(o: dict, n: dict) -> tuple | None:
     return gap if gap and o["status"] == n["status"] == "open" and (_same_moment(o["entry_date"], n["entry_date"]) or not all(clocks)) else None
 
 
+def _one_again(_step, parts: list[dict], _whole: list[dict]) -> bool:
+    """Parts of one purchase that are one trade by now: one was sold and one still held, until a sale that nobody had seen took its place in the
+    order, and this one ended both. What was written on either is about this trade. (Until 2026-12-30 only the sold part's was kept.)"""
+    return len(parts) > 1
+
+
 def _twin(o: dict, n: dict) -> tuple | None:
     """The same trade once more, and both were there. Until 2026-12-30 the look read the fills of the day before again, after their records
     had come, and for some hours each trade stood there twice. Any other trade that was there before is another trade."""
@@ -148,6 +154,14 @@ def _twin(o: dict, n: dict) -> tuple | None:
             or _days(_day(o["entry_date"]), _day(n["entry_date"])) or not _same_prices(o, n, *prices)):
         return None
     return 0, 0, _prices(o, n, *prices), _seconds(o["entry_date"], n["entry_date"])
+
+
+def _left_of_two(o: dict, n: dict) -> tuple | None:
+    """One like it in everything was there beside it, and nothing is written on that one: two parts of one sale, both out of one purchase, until
+    an older purchase that was booked late got one of them. What was written stays with the one that is left."""
+    gap = None if _written_on(n) else _twin(o, n)
+    return gap if gap and gap[2] < 0.005 and all(_same_moment(o[c], n[c]) or not all(timeutil.compute_hour_et(t[c]) is not None for t in (o, n))
+                                                 for c in ("entry_date", "closed_at")) else None
 
 
 def _any_size(_t: dict) -> float:
@@ -267,7 +281,7 @@ def _stood_for(o: dict, n: dict, seen: float | None = None) -> tuple | None:
         return None
     (bought, by_then), first = moment(n["entry_date"]), seen is None
     if first:
-        seen = _instant(o["entry_date"]) if timeutil.compute_hour_et(o["entry_date"]) is not None else timeutil.day_span(o["entry_date"])[1]
+        seen = _first_seen(o)
     if bought > seen or not math.isfinite(by_then):
         return None
     certain = by_then <= seen
@@ -279,6 +293,24 @@ def _stood_for(o: dict, n: dict, seen: float | None = None) -> tuple | None:
     if first and not certain and not o.get("explained") and another_purchase(o, n):
         return None
     return (0 if certain else 1) + (0 if _same_prices(o, n, "leg_entry") else 2), 0, *_options_near(o, n)
+
+
+def _first_seen(row: dict) -> float:
+    """When a list named it for the first time, at the latest."""
+    return _instant(row["entry_date"]) if timeutil.compute_hour_et(row["entry_date"]) is not None else timeutil.day_span(row["entry_date"])[1]
+
+
+def _stood_for_until_ended(o: dict, n: dict) -> tuple | None:
+    """`_stood_for` of a row from the list that the member has ended since: no list says any more what it stood for. The records tell of its
+    purchases, whenever they were made until a list last named more of it."""
+    if o["status"] == "open":
+        return None
+    return _stood_for({**o, "status": "open"}, n, _instant(o["listed_more_at"]) if o.get("listed_more_at") else None)
+
+
+def _at_its_average(_step, rows: list[dict], ts: list[dict]) -> bool:
+    """All of them together cost on average what the row did."""
+    return fill_match.same_price(_average(ts), rows[0]["leg_entry"] or 0)
 
 
 def _surely_stood_for(o: dict, n: dict) -> tuple | None:
@@ -483,8 +515,11 @@ def _worth_the_same(conn, olds: list[dict], news: list[dict]) -> None:
 def _options_take(conn, user_id: str, olds: list[dict], news: list[dict], linked_at: str) -> list[tuple[str, str]]:
     _end_too(conn, user_id, olds, news)
     _worth_the_same(conn, olds, news)
-    # the part that is still open stays the trade it was; otherwise the largest
-    given, heir = _heir(conn, user_id, olds, news, lambda n: (n["status"] == "open", _size(n)))
+    # the part that is still open stays the trade it was; otherwise the largest. Of what a row from the broker's list stood for, a purchase made
+    # before it was first seen: with a later list the row had more of them
+    def rank(n):
+        return all(moment(n["entry_date"])[1] <= _first_seen(o) for o in olds if _from_the_list(o)), n["status"] == "open", _size(n)
+    given, heir = _heir(conn, user_id, olds, news, rank)
     for n in news:
         has = given if n is heir or n["made"] else _given([n, given], first=n)
         conn.execute("UPDATE j2_option_strategies SET id = ?, created_at = ?, setup = ?, notes = ?, linked_playbook_id = ? WHERE id = ?",
@@ -601,16 +636,18 @@ def _settle(conn, user_id: str, stale: list[dict], waiting: list[dict], news: li
             table: str, same, exactly, take, at=lambda t: None, around=lambda t: (None,)) -> tuple[int, list[tuple[str, str]], list]:
     """(how many went, the names whose files have to move, what was matched). `news`: what the broker's records hold now. `rules`: (may
     only trades made by this rebuild take the place, or only others; the number compared; how near two are; how to read the old ones, given
-    what is left of both), each asked about what the ones before it left over. Of two equally near the one that was stored first is taken
-    (the lists come in that order; by their ids it was one or the other). Before all of them, two that agree in `exactly`, everything the
-    first rule compares: nothing is nearer, and a broker linked again gives every trade another name."""
+    what is left of both; a last word on what was found), each asked about what the ones before it left over. Of two equally near the one
+    that was stored first is taken (the lists come in that order; by their ids it was one or the other). Before all of them, two that agree
+    in `exactly`, everything the first rule compares: nothing is nearer, and a broker linked again gives every trade another name."""
     olds, alike = sorted(stale + waiting, key=lambda t: not _written_on(t)), _by(exactly, (n for n in news if n["made"]))
     twins = {key: iter(ts) for key, ts in alike.items()}
     found = [([o], [n]) for o in olds for n in [next(twins.get(exactly(o), iter(())), None)] if n]
     used = {t["id"] for pair in found for side in pair for t in side}
-    for made, size, apart, *read in rules:
+    for made, size, apart, *more in rules:
         there, here = [o for o in olds if o["id"] not in used], [n for n in news if n["made"] == made and n["id"] not in used]
-        for pair in fill_match.matches(read[0](there, here) if read else there, here, same=same, size=size, apart=apart, at=at, around=around):
+        read, *fits = more or (None,)
+        for pair in fill_match.matches(read(there, here) if read else there, here, same=same, size=size, apart=apart, at=at, around=around,
+                                       **({"fits": fits[0]} if fits else {})):
             found.append(pair)
             used.update(t["id"] for side in pair for t in side)
     replaced = {o["id"] for them, _heirs in found for o in them}
@@ -736,8 +773,10 @@ def options(user_id: str, j2_account_id: str, desired: set, new: dict[str, dict]
     def settle(conn, stale, waiting, news):
         gone, files, found = _settle(
             conn, user_id, stale, waiting, news, since,
-            ((True, _size, _round_trip), (True, _any_size, _round_trip), (True, _size, _one_lot), (True, _any_size, _rest_of_it),
-             (True, _size, _options_apart), (True, _size, _one_opening), (True, _any_size, _options_corrected),
+            ((True, _size, _round_trip), (True, _size, _one_lot, None, _one_again), (True, _any_size, _round_trip), (True, _size, _one_lot),
+             (True, _any_size, _rest_of_it),
+             (False, _size, _left_of_two), (True, _size, _options_apart), (True, _size, _one_opening), (True, _any_size, _options_corrected),
+             (True, _size, _stood_for_until_ended, None, _at_its_average),
              (False, _size, _twin), (False, _any_size, _twin),
              (True, _size, _surely_stood_for), (True, _any_size, _stood_for_fewer)),
             table="j2_option_strategies", same=_contract, take=_options_take,
@@ -775,6 +814,59 @@ def _average(ts: list[dict]) -> float:
     return sum(_size(t) * float(t["leg_entry"] or 0) for t in ts) / sum(map(_size, ts))
 
 
+def _among(conn, o: dict, ids, size: Callable, apart: Callable, fits: Callable = lambda *_found: True):
+    """The trades among these that stand for the row `o`: ([o], [them]) or None."""
+    return next(iter(fill_match.matches([o], [{**t, "made": False} for t in _option_rows(conn, list(ids))], same=_contract, size=size, apart=apart,
+                                        fits=fits)), None)
+
+
+def stood_for(conn, carried_id: str, told: list[str], before: list[str], explained: bool = False):
+    """What a row from the broker's list stood for, as far as number and price leave no doubt: one of the trades `told` of since, or several
+    that are as many together at its average price. A list that was behind named with them some that had ended `before` the row was there."""
+    o = {**_option_rows(conn, [carried_id])[0], "explained": explained}
+    found = _among(conn, o, told, _size, _surely_stood_for)
+    if not found:
+        found = _among(conn, o, [*told, *before], _size, _stood_for, _at_its_average)
+        found = found and (found[0], [t for t in found[1] if t["id"] in told] or found[1])
+    return found
+
+
+def _certain_in_time(o: dict, n: dict) -> tuple | None:
+    """`_stood_for`, of one that was surely bought by then, whatever its price."""
+    gap = _stood_for(o, n)
+    return gap if gap and gap[0] in (0, 2) else None
+
+
+def _makes_room(conn, user_id: str, o: dict, found) -> None:
+    """The row `o` from the broker's list goes. What the member wrote on it goes to what was `found` to stand for it, or waits."""
+    conn.execute("DELETE FROM j2_option_legs WHERE strategy_id = ?", (o["id"],))
+    conn.execute("DELETE FROM j2_option_strategies WHERE id = ?", (o["id"],))
+    if not found:
+        _set_aside(conn, user_id, o)
+    elif _written_on(o) or _is_named(conn, user_id, o):
+        conn.execute("PRAGMA defer_foreign_keys = ON")
+        _options_take(conn, user_id, *found, "")
+
+
+def told_in_part(conn, user_id: str, carried_id: str, told: list[str], fewer: float, left_at: float | None) -> bool:
+    """A list names so many `fewer` of a row first seen in one before it, and the records have `told` of as many since, surely bought by
+    then: those were part of it. The rest cost `left_at` each. At what the row's price leaves for them, or when the part has ended, the row
+    is what it was, only smaller, and the part has its setup like every part of a trade. Otherwise what is left is another row: some that were
+    sold and are still on the list, or were bought since. Then the part takes its place, with all that was written on it. Did it go?"""
+    o = _option_rows(conn, [carried_id])[0]
+    found = _among(conn, {**o, "leg_qty": fewer}, told, _size, _certain_in_time)
+    if not found:
+        return False
+    part = found[1]
+    rest = (_size(o) * float(o["leg_entry"] or 0) - _average(part) * fewer) / (_size(o) - fewer)
+    if all(n["status"] != "open" for n in part) or (left_at is not None and fill_match.same_price(rest, left_at)):
+        conn.executemany("UPDATE j2_option_strategies SET setup = COALESCE(NULLIF(setup, ''), ?), linked_playbook_id = COALESCE(linked_playbook_id, ?) "
+                         "WHERE id = ?", [(o["setup"], o["linked_playbook_id"], n["id"]) for n in part])
+        return False
+    _makes_room(conn, user_id, o, ([o], part))
+    return True
+
+
 def from_holdings(conn, user_id: str, carried_id: str, told: list[str], *, named: tuple | list = (), stays: bool = False,
                   before: tuple | list = (), explained: bool = False) -> bool:
     """The broker's list says that a row first seen in it stands for nothing any more: the trade it stood for takes its place, with what the
@@ -782,30 +874,23 @@ def from_holdings(conn, user_id: str, carried_id: str, told: list[str], *, named
     was, and are other purchases. (Until 2026-12-30 all of them got its setup, and the largest its id.) Except when a list had named more
     of it later (`listed_more_at`): then the first purchase may be `named` beside the row, which went on standing for the second.
 
-    A list that was behind named with the new ones some that had ended `before` the row was there: together they are as many as the row, at
-    its average price. `explained`: with what is `told` the list has nothing that we do not know. `stays`: it says nothing of the kind, the
-    option has run out: only a trade of so many takes the row's place, or as many at its price. Did it go?"""
+    `before`: see `stood_for`. `explained`: the list has nothing that we do not know. Then no other record will come for the row, and a
+    purchase surely made by the day it was first seen comes before the rest, also one `named` beside it since: the row had stood for that
+    one, and went on for some that were sold or newly bought. `stays`: the list says nothing of the kind, the option has run out: only a
+    trade of so many takes the row's place, or as many at its price. Did it go?"""
     o = {**_option_rows(conn, [carried_id])[0], "explained": explained}
 
-    def of(ids, size, apart, fits=lambda *_found: True):
-        return next(iter(fill_match.matches([o], [{**t, "made": False} for t in _option_rows(conn, list(ids))], same=_contract, size=size, apart=apart,
-                                            fits=fits)), None)
+    def of(ids, size, apart):
+        return _among(conn, o, ids, size, apart)
 
     more = _instant(o["listed_more_at"]) if o.get("listed_more_at") else None
-    found = of(told, _size, _surely_stood_for)
-    if not found:
-        found = of([*told, *before], _size, _stood_for, lambda _step, _row, ts: fill_match.same_price(_average(ts), o["leg_entry"] or 0))
-        found = found and (found[0], [t for t in found[1] if t["id"] in told] or found[1])
+    found = stood_for(conn, carried_id, told, [*before], explained)
+    if explained and not found:
+        found = of(told, _any_size, _certain_in_time) or of(named, _any_size, _certain_in_time)
     found = found or of(told, _size, _stood_for) or of(told, _any_size, _stood_for_fewer) or (None if stays else of(told, _any_size, _stood_for))
     if stays and not found and not (more and of(told, _size, lambda o, n: _stood_for(o, n, more))):
         return False
     if more and not found:
         found = of(named, _any_size, lambda o, n: (gap := _stood_for(o, n)) and gap[0] < 2 and gap or None)
-    conn.execute("DELETE FROM j2_option_legs WHERE strategy_id = ?", (carried_id,))
-    conn.execute("DELETE FROM j2_option_strategies WHERE id = ?", (carried_id,))
-    if not found:
-        _set_aside(conn, user_id, o)
-    elif _written_on(o) or _is_named(conn, user_id, o):
-        conn.execute("PRAGMA defer_foreign_keys = ON")
-        _options_take(conn, user_id, *found, "")
+    _makes_room(conn, user_id, o, found)
     return True

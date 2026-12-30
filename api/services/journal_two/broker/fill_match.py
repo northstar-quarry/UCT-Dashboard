@@ -200,12 +200,15 @@ def _apart(fill: Fill, record: Fill) -> tuple | None:
 _VERY_SAME = 3
 
 
+#: and these are of the fill's own day
+_ON_ITS_DAY = (0, 1, 4, 7)
+
+
 def _one_order(step: int, fills: list[Fill], records: list[Fill]) -> bool:
-    """Dated a day or two later and at another price, it is another order, unless its pieces cost on average what the order did. (An order of
-    the next day that nobody had seen, booked before yesterday's, took the place of yesterday's fill: a purchase was missing until its own
-    record came.)"""
+    """Dated a day or two later, it is this order only at the very price of it, all pieces together. (An order of the next day that nobody had
+    seen, booked before yesterday's, took the place of yesterday's fill, three cents apart: a trade was missing until its own record came.)"""
     paid = [sum(f.size * f.price for f in side) / (sum(f.size for f in side) or 1) for side in (fills, records)]
-    return step <= 7 or same_price(*paid)
+    return step in _ON_ITS_DAY or same_cent(*paid)
 
 
 def records_of(fills: list[Fill], records: list[Fill], *, very_same: bool = False) -> list[tuple[list[Fill], list[Fill]]]:

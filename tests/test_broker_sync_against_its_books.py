@@ -85,6 +85,7 @@ class Books:
         self.orders, self.held = [], Counter()
         self.missed, self.booked, self.told = set(), set(), set()
         self.ended, self.guessed = set(), set()      # sales the member put down by hand; and of these, as the end of the newest lot alone
+        self.whole = set()      # and as the end of all that was held, while an order of it was still unknown
         self.words = {}      # a text the member wrote -> (what, bought, sold) of the trade it stands on
         self.on_listed = {}  # one they wrote on a row from the broker's list -> (what, when that row was first seen)
         self.listed_ended = set()      # the sales they put down as the end of such a row
@@ -185,6 +186,7 @@ class Books:
             if sum(r.units for r in rows) == last.units:
                 if any(self.orders[n].what == what for n in self.missed - self.told - {last.n}):
                     self.guessed.add(last.n)
+                    self.whole.add(last.n)
                 else:
                     self.told.add(last.n)
                     self.ended.add(last.n)
@@ -238,11 +240,17 @@ class Books:
         return str(r.row["external_id"]).startswith("bkoptpos:")
 
     def agree(self, step, at_last=False):
+        # All that was held has ended: once every order before it is known, there was nothing to guess.
+        for n in [*self.guessed & self.whole]:
+            if not any(o.what == self.orders[n].what and o.n not in self.told for o in self.orders[:n]):
+                self.guessed.remove(n)
+                self.told.add(n)
+                self.ended.add(n)
         # What the member puts down is no record: a later sale takes the purchases that were sold with it, until the broker has booked it.
         # And the lot they took for the sold one is not the one the broker's books take.
         apart = {self.orders[n].what for n in self.ended - self.booked if any(o.what == self.orders[n].what for o in self.orders[n + 1:])} | {
             self.orders[n].what for n in self.guessed - self.booked} | {
-            self.orders[n].what for n in self.listed_ended if any(o.what == self.orders[n].what and o.n not in self.booked for o in self.orders[:n + 1])}
+            self.orders[n].what for n in self.listed_ended if any(o.what == self.orders[n].what and o.n not in self.booked for o in self.orders[:n])}
         closed, held = defaultdict(lambda: [0, 0.0]), Counter()
         rows = [r for r in self.rows() if r.what not in apart]
         for r in rows:
@@ -304,9 +312,9 @@ class Books:
 MISSES = {(0.0, 0.0): "every fill seen", (0.3, 0.0): "some sales missed", (0.3, 0.7): "some purchases missed too"}
 #: of the hundreds that were run, the ones that had found the most
 SEEDS = {"every fill seen": (3, 6, 19, 57), "some sales missed": (3, 6, 19, 57),
-         "some purchases missed too": (0, 3, 6, 9, 18, 19, 38, 43, 44, 57, 128, 142, 155, 180, 206, 210, 211)}
+         "some purchases missed too": (0, 3, 6, 9, 18, 19, 38, 43, 44, 57, 116, 128, 142, 155, 180, 206, 210, 211, 264, 286, 298, 301, 342, 349, 355)}
 #: and some of them for a member who writes options
-WRITTEN = {"every fill seen": (3, 57), "some sales missed": (6, 19), "some purchases missed too": (0, 57, 142, 211)}
+WRITTEN = {"every fill seen": (3, 57), "some sales missed": (6, 19), "some purchases missed too": (0, 57, 142, 211, 286)}
 
 
 #: of an order that nobody saw, and that comes under the day it settles, nobody can say on which day it was

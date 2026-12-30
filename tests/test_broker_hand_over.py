@@ -1164,7 +1164,7 @@ def test_the_records_of_a_part_leave_the_row_for_the_rest(broker):
     broker.syncs(*_trip("part", 1, what=record))
     assert [(o["status"], o["qty"], o["id"] == row["id"]) for o in broker.options()] == [("closed", 2, False), ("open", 4, True)]
     _lists(broker, _holding(CALL, 2))
-    assert [(o["status"], o["qty"], o["setup"]) for o in broker.options()] == [("closed", 2, None), ("open", 2, "Flag")]
+    assert [(o["status"], o["qty"], o["setup"], o["id"] == row["id"]) for o in broker.options()] == [("closed", 2, "Flag", False), ("open", 2, "Flag", True)]
 
 
 def test_booked_as_more_than_the_list_still_had_it_is_that_trade(broker):
@@ -1277,6 +1277,58 @@ def test_what_only_the_list_knows_was_bought_at_what_makes_its_average(broker):
         assert _held_and_ended(broker) == [(1.0, 2, "open"), (*own, "open")]
     _lists(broker, _holding(CALL, 3, 0.5))      # no price makes that average: a broker may reckon it in another way
     assert _held_and_ended(broker) == [(1.0, 2, "open"), (2.25, 1, "open")]
+
+
+@pytest.mark.parametrize("write", (lambda ago, clock: at(ago, clock), lambda ago, clock: day(ago)), ids=("with the time", "with the day alone"))
+def test_the_sale_of_the_next_day_some_cents_dearer_is_not_the_record_of_yesterdays(broker, write):
+    """Nobody had seen it, and it was booked first: yesterday's sale was gone from the results until its own record came."""
+    broker.syncs(record("b", "BUY", 3, 100.02, write(9, "14:55")))
+    broker.looks(order("one", "SELL", 1, 100.11, at(3, "14:18")))
+    sold, = broker.shares()
+    write_on(sold, setup="Flag")
+    broker.syncs(record("two", "SELL", 1, 100.14, write(2, "14:08")))
+    assert [(t["exit_price"], t["shares"], t["setup"]) for t in broker.shares()] == [(100.11, 1, "Flag"), (100.14, 1, None)]
+    broker.syncs(record("r-one", "SELL", 1, 100.11, write(3, "14:18")))
+    assert [(t["exit_price"], t["shares"], t["setup"]) for t in broker.shares()] == [(100.11, 1, "Flag"), (100.14, 1, None)]
+    assert broker.shares()[0]["id"] == sold["id"]
+
+
+def test_of_two_parts_of_one_sale_the_words_stay_with_the_one_that_is_left(broker):
+    """Both out of one purchase. An older one was booked a night later and had its share of the sale: what was written went there."""
+    broker.syncs(record("b", "OPEN", 3, 3.03, day(3)), record("s1", "CLOSE", 1, 3.30, day(3)), record("s2", "CLOSE", 1, 3.30, day(3)))
+    for o in broker.options():
+        if o["status"] != "open":
+            write_on(o, setup="Flag", notes="the plan")
+            break
+    broker.syncs(record("older", "OPEN", 1, 3.00, day(4)))
+    assert _held_and_ended(broker, "setup", "notes") == [(3.00, 1, "closed", None, None), (3.03, 1, "closed", "Flag", "the plan"), (3.03, 2, "open", None, None)]
+
+
+@pytest.mark.parametrize("write", (lambda ago, clock: at(ago, clock), lambda ago, clock: day(ago)), ids=("with the time", "with the day alone"))
+@pytest.mark.parametrize("how, price", (("expired", 0.0), ("closed", 5.0)))
+def test_a_row_from_the_list_that_the_member_ended_becomes_the_purchases_it_stood_for(broker, write, how, price):
+    """One was bought before the list named it first, two on the next day. The three stood open beside the row that had ended, and counted
+    once more; and what was written went to the two."""
+    row = _row(broker, units=1, average=3.18, seen=at(6, "20:30"), notes="the plan")
+    _lists(broker, _holding(CALL, 3, 3.20))
+    run("UPDATE j2_option_strategies SET listed_more_at = ?", at(5, "20:30"))
+    options_service.close_strategy("u1", row["id"], {"exitPrices": {"0": price}, "exitDate": on(4), "status": how})
+    lost = broker.options()[0]["pnl_dollar"]
+    broker.syncs(record("one", "OPEN", 1, 3.18, write(6, "14:07")), record("two", "OPEN", 2, 3.21, write(5, "15:44")))
+    for _ in range(2):
+        assert _held_and_ended(broker, "exit_price", "notes") == [(3.18, 1, how, price, "the plan"), (3.21, 2, how, price, None)]
+        assert round(sum(o["pnl_dollar"] for o in broker.options()), 2) == round(lost, 2)
+        assert broker.options()[0]["id"] == row["id"]
+        broker.syncs()
+
+
+def test_other_purchases_do_not_end_with_a_row_that_the_member_ended(broker):
+    """Three as well, but two were made since it was first seen, and they did not cost what the row did: another list may say what they are."""
+    row = _row(broker, units=1, average=3.18, seen=at(6, "20:30"), notes="the plan")
+    _lists(broker, _holding(CALL, 3, 3.20))
+    options_service.close_strategy("u1", row["id"], {"exitPrices": {"0": 5.0}, "exitDate": on(4), "status": "closed"})
+    broker.syncs(record("one", "OPEN", 1, 3.10, at(6)), record("two", "OPEN", 2, 3.15, at(5)))
+    assert _held_and_ended(broker, "notes") == [(3.10, 1, "open", None), (3.15, 2, "open", None), (3.20, 3, "closed", "the plan")]
 
 
 @pytest.mark.parametrize("units", (2, 1))
@@ -1880,6 +1932,77 @@ def test_who_leaves_waits_for_whoever_is_writing_and_holds_up_nobody(broker, lea
         return await leaving
     lock.acquire()
     assert asyncio.run(both()) and connections.list_broker_accounts("u1") == []
+
+
+def test_the_sold_and_the_held_part_of_a_lot_become_one_trade_again(broker):
+    """A sale that nobody had seen takes the contracts bought first, and the one after it ends the whole second lot."""
+    broker.syncs(record("b1", "OPEN", 2, 3.0, at(6)), record("b2", "OPEN", 2, 3.1, at(5)), record("s", "CLOSE", 3, 3.5, at(1, "11:00")))
+    held, = [o for o in broker.options() if o["status"] == "open"]
+    write_on(held, notes="sell the rest at 5")
+    write_on(next(o for o in broker.options() if o["entry_price"] == 3.1 and o["status"] == "closed"), setup="Flag")
+    review(held)
+    broker.syncs(record("x", "CLOSE", 1, 3.4, at(1, "09:45")))
+    assert [(o["qty"], o["entry_price"], o["exit_price"], o["setup"], o["notes"]) for o in broker.options()] == [
+        (1, 3.0, 3.4, None, None), (1, 3.0, 3.5, None, None), (2, 3.1, 3.5, "Flag", "sell the rest at 5")]
+    assert reviews() == {(broker.options()[-1]["id"], "held too long")}
+
+
+# ── a row from the list whose number says too little ──────────────────────────
+
+def _open(broker):
+    """The open options: whether the row from the list has the id, where each comes from, its number and price, and what is written on it."""
+    return [(o["external_id"].split(":")[0], o["qty"], round(o["entry_price"], 2), o["setup"], o["notes"]) for o in broker.options() if o["status"] == "open"]
+
+
+def test_as_many_as_the_list_names_may_be_chance(broker):
+    """Three were sold and are still on the list. It had known of a purchase before the records did, and now they have told of it: the row
+    beside it is one too many, although the number is the list's. Its average price says so."""
+    broker.syncs(record("a", "OPEN", 3, 3.0, at(6)), record("a1", "CLOSE", 1, 3.2, at(2, "12:00")))
+    row = _row(broker, units=5, average=3.064, seen=at(1, "20:00"), notes="the plan")
+    assert _open(broker) == [("bkopt", 2, 3.0, None, None), ("bkoptpos", 3, 3.11, None, "the plan")]
+    broker.syncs(record("a2", "CLOSE", 2, 3.3, at(1, "21:00")), record("m", "OPEN", 2, 3.16, at(2)))
+    _lists(broker, _holding(CALL, 5, 3.064))
+    assert _open(broker) == [("bkopt", 2, 3.16, None, "the plan")]
+    assert [o["status"] for o in broker.options() if o["id"] == row["id"]] == ["open"]
+
+
+@pytest.mark.parametrize("average, left", (
+    (3.02, [("bkopt", 2, 3.04, "Flag", None), ("bkoptpos", 2, 3.0, "Flag", "the plan")]),
+    (3.12, [("bkopt", 2, 3.04, "Flag", "the plan"), ("bkoptpos", 2, 3.2, None, None)])))
+def test_what_is_left_of_a_row_is_the_old_one_when_its_price_says_so(broker, average, left):
+    """The records tell of two of the four that the list had. The other two are the ones it had, or two that were bought since."""
+    row = _row(broker, units=4, average=3.02, seen=at(2, "20:00"), setup="Flag", notes="the plan")
+    review(row)
+    broker.syncs(record("m", "OPEN", 2, 3.04, at(3)))
+    _lists(broker, _holding(CALL, 4, average))
+    assert sorted(_open(broker)) == left
+    stays, = [o for o in broker.options() if o["notes"]]
+    assert stays["id"] == row["id"] and reviews() == {(row["id"], "held too long")}
+
+
+def test_the_row_was_for_a_purchase_named_beside_it_since(broker):
+    """It went on for one that was sold and one that was bought later. When the records have told of everything the list names, the words are
+    not those of the later one."""
+    broker.syncs(record("a", "OPEN", 1, 3.0, at(6)), record("a1", "CLOSE", 1, 3.2, at(2, "12:00")))
+    _row(broker, units=3, average=(3.0 + 2 * 3.16) / 3, seen=at(2, "20:00"), notes="the plan")
+    broker.syncs(record("m", "OPEN", 2, 3.16, at(3)))
+    _lists(broker, _holding(CALL, 4, (3.0 + 2 * 3.16 + 3.3) / 4))
+    assert sorted(_open(broker)) == [("bkopt", 2, 3.16, None, None), ("bkoptpos", 2, 3.15, None, "the plan")]
+    broker.syncs(record("n", "OPEN", 1, 3.3, at(1)))
+    _lists(broker, _holding(CALL, 3, (2 * 3.16 + 3.3) / 3))
+    assert sorted(_open(broker)) == [("bkopt", 1, 3.3, None, None), ("bkopt", 2, 3.16, None, "the plan")]
+
+
+def test_a_purchase_of_the_next_day_is_not_the_rows_when_others_are_all_it_had(broker):
+    """The day alone may be the day it settled. The new one was taken for a part of the row, and went with it: the list, made that morning,
+    did not name it yet."""
+    row = _row(broker, units=3, average=3.02, seen=at(2, "20:30"), notes="the plan")
+    broker.syncs(record("a", "OPEN", 2, 3.03, day(4)), record("b", "OPEN", 1, 3.0, day(3)), record("c", "CLOSE", 3, 3.5, day(2)),
+                 record("n", "OPEN", 1, 3.06, day(1)))
+    run("UPDATE j2_broker_accounts SET holdings_synced_at = ?", at(1, "09:00"))
+    assert _lists(broker) == []
+    assert _open(broker) == [("bkopt", 1, 3.06, None, None)]
+    assert [(o["status"], o["notes"]) for o in broker.options() if o["id"] == row["id"]] == [("closed", "the plan")]
 
 
 # ── a trade that was deleted ──────────────────────────────────────────────────
