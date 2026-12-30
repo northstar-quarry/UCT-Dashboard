@@ -266,7 +266,7 @@ class Books:
 #: of a sale that nobody saw, and that comes under the day it settles, nobody can say on which day it was
 @pytest.mark.parametrize("dates, misses", [(dates, misses) for dates in DATES for misses in (0.0, 0.3) if dates != SETTLED or not misses],
                          ids=lambda v: v if isinstance(v, str) else "some sales missed" if v else "every fill seen")
-@pytest.mark.parametrize("seed", range(20))
+@pytest.mark.parametrize("seed", (3, 6, 19, 57))      # of the ninety that were run, the ones that had found the most
 def test_after_every_step_the_journal_holds_what_the_broker_books(broker, monkeypatch, seed, misses, dates):  # noqa: F811
     for module in (activities_store, balances, connections, dedup, hand_over, option_reconstruct, options_service, recent_orders, sync, timeutil,
                    trades_service):
