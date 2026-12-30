@@ -1,0 +1,168 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) The grip that moves a price set on the chart, and the trade planner example.",
+  "mutants": [
+    {
+      "id": "DP-1",
+      "mutant": "a drag writes on every move",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "    live.value = value\n    live.moved = true\n    e.currentTarget.setAttribute('data-moving', '')\n    place()\n  }\n  const onPointerUp",
+      "to": "    live.value = value\n    live.moved = true\n    onSetRef.current(live.instanceId, live.key, value)\n    place()\n  }\n  const onPointerUp",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH2"
+    },
+    {
+      "id": "DP-2",
+      "mutant": "a press that barely moves writes",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "const MOVED_PX = 3",
+      "to": "const MOVED_PX = 0",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH3"
+    },
+    {
+      "id": "DP-3",
+      "mutant": "Escape keeps the moved price",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "      e.preventDefault(); e.stopPropagation()\n      letGo(false)",
+      "to": "      e.preventDefault(); e.stopPropagation()\n      letGo(true)",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH4"
+    },
+    {
+      "id": "DP-4",
+      "mutant": "a drag the browser takes away is written",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "const onPointerCancel = (e) => { if (liveRef.current?.pointer === e.pointerId) letGo(false) }",
+      "to": "const onPointerCancel = (e) => { if (liveRef.current?.pointer === e.pointerId) letGo(true) }",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH4"
+    },
+    {
+      "id": "DP-5",
+      "mutant": "a drag leaves the pane",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "Math.max(0, Math.min(height, e.clientY + live.grab))",
+      "to": "e.clientY + live.grab",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH5"
+    },
+    {
+      "id": "DP-6",
+      "mutant": "another finger moves it",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "if (!live || live.keys || live.pointer !== e.pointerId) return",
+      "to": "if (!live || live.keys) return",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH5"
+    },
+    {
+      "id": "DP-7",
+      "mutant": "the chart hears the arrow keys",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "    // the chart's own arrow keys (the next ticker) are not for a grip that is being moved\n    e.preventDefault(); e.stopPropagation()",
+      "to": "    e.preventDefault()",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH6"
+    },
+    {
+      "id": "DP-8",
+      "mutant": "each arrow press writes",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "const onKeyUp = (e) => { if (liveRef.current?.keys && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) letGo(true) }",
+      "to": "const onKeyUp = () => {}",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH6"
+    },
+    {
+      "id": "DP-9",
+      "mutant": "close prices cover each other",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "const col = taken.filter((t) => Math.abs(t - y) < PITCH).length",
+      "to": "const col = 0",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH7"
+    },
+    {
+      "id": "DP-10",
+      "mutant": "a redraw takes the keyboard off the grip",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "if (typeof y !== 'number' || !Number.isFinite(y)) continue",
+      "to": "if (typeof y !== 'number' || !Number.isFinite(y)) { el.style.display = 'none'; continue }",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH9"
+    },
+    {
+      "id": "DP-11",
+      "mutant": "a grip off the pane loses the keyboard",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "if (el.ownerDocument.activeElement === el) el.style.opacity = '0'\n        else el.style.display = 'none'",
+      "to": "el.style.display = 'none'",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH9"
+    },
+    {
+      "id": "DP-12",
+      "mutant": "undo while it is held",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "if (!liveRef.current) onUndo(",
+      "to": "onUndo(",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH10"
+    },
+    {
+      "id": "DP-13",
+      "mutant": "a hidden indicator keeps its grips",
+      "file": "app/src/components/chart/pinePick.js",
+      "from": "if (!live || live.hidden === true || !shownOf(live)) continue",
+      "to": "if (!live || !shownOf(live)) continue",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH8"
+    },
+    {
+      "id": "DP-14",
+      "mutant": "an indicator off this timeframe keeps its grips",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "      (inst) => isVisibleOnTimeframe(inst, resolvedTf))",
+      "to": "      () => true)",
+      "rail": "cd app && npx vitest run src/components/StockChart.pinePick.test.jsx --maxWorkers=2",
+      "expectRed": "PC2"
+    },
+    {
+      "id": "DP-15",
+      "mutant": "a read-only chart offers the grips",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "const placedPrices = showDrawingTools && !frozen",
+      "to": "const placedPrices = !frozen",
+      "rail": "cd app && npx vitest run src/components/StockChart.pinePick.test.jsx --maxWorkers=2",
+      "expectRed": "PC2"
+    },
+    {
+      "id": "DP-16",
+      "mutant": "a grip stands in the way of the click being asked for",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "&& !pinePickArmed && !rsPickArmed && (\n        <div style={overlayWrapStyle({ zIndex: 5",
+      "to": "&& !rsPickArmed && (\n        <div style={overlayWrapStyle({ zIndex: 5",
+      "rail": "cd app && npx vitest run src/components/StockChart.pinePick.test.jsx --maxWorkers=2",
+      "expectRed": "PC2"
+    },
+    {
+      "id": "DP-17",
+      "mutant": "the planner's size ignores the largest position",
+      "file": "app/src/components/chart/builder/editor/exampleScripts.js",
+      "from": "Math.floor(Math.min(account * risk / 100 / per, account * most / 100 / entry))",
+      "to": "Math.floor(account * risk / 100 / per)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScripts.test.js --maxWorkers=2",
+      "expectRed": "EX13"
+    },
+    {
+      "id": "DP-18",
+      "mutant": "a short's reward reads as a loss",
+      "file": "app/src/components/chart/builder/editor/exampleScripts.js",
+      "from": "(target - entry) * Math.sign(entry - stop)",
+      "to": "(target - entry)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScripts.test.js --maxWorkers=2",
+      "expectRed": "EX13"
+    }
+  ]
+}
