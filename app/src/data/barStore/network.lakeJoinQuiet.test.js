@@ -14,6 +14,8 @@
 //   Q4 (red first) a caller that starts WAITING on a load held by the quiet time ends the wait at once
 //   Q5 (red first) the member keeps pressing: the join lands at the bound, not never
 //   Q6 CONTROL: the rows are dispatched ONCE, all of them
+//   Q8 (red first, 2026-12-30) a first frame's pieces of a name no chart holds wait for no pause in the typing; Q8b CONTROL
+//      one a chart holds does, and so does the whole depth
 // All prices are synthetic.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
@@ -161,6 +163,36 @@ describe('a background lake join is a task of its own, in input-quiet time', () 
       w.clock.press = Date.now()
     }
     expect(w.rows(), 'held for as long as the member presses').toBe(LAKE.length)
+  })
+
+  it('Q8 (red first) a first frame\'s pieces of a name no chart holds join as soon as their rows are built, between two letters', async () => {
+    for (const typedWarm of [false, true]) {
+      const w = await world()
+      w.net.lakeSeed(w.key, { bars: 600, ...(typedWarm ? { signal: new AbortController().signal } : {}) })
+      await vi.advanceTimersByTimeAsync(0)
+      w.clock.press = w.clock.input = Date.now()
+      await w.arrive()
+      expect(w.rows(), 'joined inside the task its rows arrived in').toBe(TAIL.length)
+      await vi.advanceTimersByTimeAsync(10)
+      expect(w.rows(), typedWarm ? 'the typed warm\'s' : 'a warm\'s').toBe(LAKE.length)
+      expect(w.lakeDispatches().length).toBe(1)
+    }
+  })
+
+  it('Q8b CONTROL one a chart holds waits for the quiet time, and so does the whole depth of a name no chart holds', async () => {
+    for (const [says, start, opts] of [['on a chart', true, { bars: 600 }], ['the whole depth', false, { signal: new AbortController().signal }]]) {
+      const w = await world()
+      if (start) { w.net.start(w.key); await vi.advanceTimersByTimeAsync(0) }
+      w.net.lakeSeed(w.key, opts)
+      await vi.advanceTimersByTimeAsync(0)
+      w.clock.press = w.clock.input = Date.now()
+      await w.arrive()
+      await vi.advanceTimersByTimeAsync(TYPED_JOIN_QUIET_MS - 10)
+      expect(w.rows(), says).toBe(TAIL.length)
+      await vi.advanceTimersByTimeAsync(40)
+      expect(w.rows(), says).toBe(LAKE.length)
+      if (start) w.net.stop(w.key)
+    }
   })
 
   it('Q6 CONTROL: the rows are dispatched once, all of them', async () => {

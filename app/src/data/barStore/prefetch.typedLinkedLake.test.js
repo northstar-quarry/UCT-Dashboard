@@ -12,7 +12,7 @@
 //      the join (the typed signal no longer aborts a load someone waits on)
 //   L7 typed start -> aborted -> a later awaited caller starts a NEW load at once and gets the join
 //   L9 (2026-12-10) ...and only the pieces a first frame draws: never the whole depth, which Enter would wait for
-//   L8 (review of #3254) no typed join lands within TYPED_JOIN_QUIET_MS of a keystroke (a text input); an awaited caller
+//   L8 (review of #3254) no typed join a chart would redraw for lands within TYPED_JOIN_QUIET_MS of a keystroke (a text input; L8b: a first frame's of a name no chart holds does); an awaited caller
 //      takes it at once
 // Through the real store and facade, against the fake bars server and a fake lake.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -266,12 +266,14 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     expect(lake.calls.filter((c) => c.key === k30).length).toBe(2)  // its own load, not the aborted one
   })
 
-  it('L8 no typed join lands within TYPED_JOIN_QUIET_MS of a keystroke; an awaited caller takes it at once', async () => {
+  it('L8 no typed join a chart would redraw for lands within TYPED_JOIN_QUIET_MS of a keystroke; an awaited caller takes it at once', async () => {
     const lake = lakeOf()
     const w = await boot({ lake })
     const k30 = w.k('REAL', '30')
     await holdAnswered(w, [w.k('REAL', 'D'), k30])
     const key = () => window.dispatchEvent(new Event('input'))
+    w.store.network.start(k30, { hidden: true })                    // (a hidden layer draws it: a join redraws that chart)
+    await w.server.drain(); await tick(20)
     key()                                                           // the member is typing
     w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['30'] })
     await tick(120); key()                                          // ...and types on
@@ -279,14 +281,30 @@ describe('a typed ticker\'s linked intraday keys get their lake depth before Ent
     expect(w.store.lakePending(k30)).toBe(true)                     // loaded, decoded: not joined while typing
     await tick(60)
     expect(w.store.lakePending(k30)).toBe(false)                    // joined once the input was quiet
+    w.store.network.stop(k30)
     // an awaited caller (the press) does not wait for quiet
     const k5 = w.k('REAL', '5')
     await holdAnswered(w, [k5])
+    w.store.network.start(k5, { hidden: true }); await w.server.drain(); await tick(20)
     key()
     w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['5'] })
     await tick(5)
     const awaited = w.store.lakeSeed(k5, { awaited: true, bars: 2000 })
     await tick(20)
     await expect(awaited).resolves.toBe('join')
+  })
+
+  // (2026-12-30) the join L8 was written for was a whole depth's (21 - 29 ms); a first frame's takes about 1 ms (network.lakeSeed)
+  it('L8b (red first) a name no chart holds: its first frame joins between two letters, for a typist who never pauses', async () => {
+    const lake = lakeOf()
+    const w = await boot({ lake })
+    const k30 = w.k('REAL', '30')
+    await holdAnswered(w, [w.k('REAL', 'D'), k30])
+    const key = () => window.dispatchEvent(new Event('input'))
+    key()
+    w.pf.warmTypedSymbol('REAL', 'D', { alsoTfs: ['30'] })
+    await tick(60)
+    expect(w.store.lakePending(k30)).toBe(false)
+    expect(lake.calls.filter((c) => c.key === k30).map((c) => c.bars > 600), 'NON-VACUITY: a first frame\'s').toEqual([true])
   })
 })
