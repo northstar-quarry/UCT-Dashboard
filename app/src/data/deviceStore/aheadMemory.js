@@ -35,6 +35,8 @@ export function createAheadMemory({ ask, holds, mayAsk, keyOf, now, setTimer, cl
   let next = null                // the newest text's ask, not sent yet
   let out = 0                    // messages without an answer
   let timer = null
+  const drops = new Map()        // timeframe → how often a new build took its files over (`drop`)
+  const _drops = (tf) => drops.get(String(tf)) || 0
 
   const _empty = () => { mem.clear(); keep = new Set(); next = null }
   function _sweepLater() {
@@ -54,10 +56,13 @@ export function createAheadMemory({ ask, holds, mayAsk, keyOf, now, setTimer, cl
     }
     out = parts.length
     for (const p of parts) {
+      const build = _drops(p.tf)
       let answer
       try { answer = Promise.resolve(ask(p)) } catch { answer = Promise.resolve(null) }
       answer.then((res) => {
-        if (!Array.isArray(res)) return
+        // ⛔ A NEW BUILD TOOK OVER WHILE THE WORKER READ (it gives the thread back between two copies: workerCore _manyAhead): the first of
+        // these copies may be the old build's, and its `drop` is over. None is kept.
+        if (!Array.isArray(res) || _drops(p.tf) !== build) return
         res.forEach((cols, i) => {
           const k = keyOf(p.syms[i], p.tf)
           if (cols?.t?.length && keep.has(k) && !holds(k)) mem.set(k, { cols: Object.freeze(cols), at: now() })
@@ -96,7 +101,10 @@ export function createAheadMemory({ ask, holds, mayAsk, keyOf, now, setTimer, cl
       if (!chosen) _empty()
     },
     /** A new build's files: the copies of these timeframes are the old ones. */
-    drop(tfs) { for (const k of [...mem.keys()]) if (tfs.includes(k.slice(0, k.indexOf('|')))) mem.delete(k) },
+    drop(tfs) {
+      for (const tf of tfs) drops.set(String(tf), _drops(tf) + 1)
+      for (const k of [...mem.keys()]) if (tfs.includes(k.slice(0, k.indexOf('|')))) mem.delete(k)
+    },
     pump,
     /** All of it, now (the client is disposed). */
     clear() {

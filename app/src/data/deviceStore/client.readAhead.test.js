@@ -12,6 +12,7 @@
 //   RA6 a name already held is not read again; at most AHEAD_KEYS_MAX copies a text
 //   RA8 a copy picked seconds after it landed is as old as it is: it leaves the cache with the others of its age
 //   RA7 a new build's files, and a disposed client, leave none of them; an unanswered ask is given up
+//   RA9 a new build takes over while an ask is out: its answer is thrown away, for that timeframe only; the next ask is kept
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createDeviceClient } from './client'
 import { AHEAD_TTL_MS, AHEAD_KEYS_MAX, AHEAD_TIMEOUT_MS } from './aheadMemory'
@@ -130,6 +131,21 @@ describe('RA the typed text\'s completions in the page\'s memory', () => {
     expect(c.peekBars('NVDA', '5'), 'CONTROL: 9.9 s old').not.toBe(null)
     vi.advanceTimersByTime(200)
     expect(c.peekBars('NVDA', '5'), '10.1 s old').toBe(null)
+  })
+
+  it('RA9 an answer asked before a new build came is not kept', async () => {
+    const { w, c, answer } = boot()
+    c.readAhead([{ syms: ['NVDA', 'NVO'], tf: '5' }, { syms: ['NVDA', 'NVO'], tf: '60' }])
+    w.onmessage({ data: { type: 'event', event: { type: 'gen', tf: '5' } } })
+    await answer(0); await answer(1)
+    expect([c.peekBars('NVDA', '5'), c.peekBars('NVDA', '60') != null], 'only the new build\'s timeframe').toEqual([null, true])
+    c.readAhead([{ syms: ['NVDA', 'NVO'], tf: '5' }]); await answer(2)
+    expect(c.peekBars('NVDA', '5'), 'asked after it').not.toBe(null)
+    // the daily pack's: its week and month are cut from it (client _drop)
+    c.readAhead([{ syms: ['NVDA'], tf: 'W' }])
+    w.onmessage({ data: { type: 'event', event: { type: 'gen', tf: 'D' } } })
+    await answer(3)
+    expect(c.peekBars('NVDA', 'W')).toBe(null)
   })
 
   it('RA7 a new build, a disposed client: none left; an ask without an answer is given up', async () => {
