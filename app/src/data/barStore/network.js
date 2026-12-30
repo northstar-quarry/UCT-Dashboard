@@ -3222,8 +3222,11 @@ export function createNetwork({
           }
           lakeFailed.delete(key)
           // (`bars`) a first frame's pieces are not the depth: still due, unless the lake holds nothing older than them
-          if (bounded && !complete) return
+          // ⛔ (2026-12-30) ...which only a load beside the server's ANSWER can say. One that ended before it settled the depth
+          // and proved nothing (`lakeComplete`, below: `restSeen`), and a settled key is not loaded again (above): a young
+          // name's whole series stayed unproven, and Enter read it all once more (0.2 - 0.5 s)
           const cur = registry.peek(key)
+          if (bounded && !(complete && cur?.restSeen)) return
           const held = cur?.bars.length
           if (held == null) return          // nothing to join into: still due when the key is built
           // Before a server answer a settle never LOWERS the depth an earlier load reached (review of
