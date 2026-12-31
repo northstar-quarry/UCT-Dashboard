@@ -87,7 +87,7 @@ async function press(c, { on = true, answered = false, price = null, days, older
   if (provisional) {   // (the chart reads the snapshot's status; the rule reads the entry)
     const base = S.store, seen = new WeakMap()
     const as = (s) => { if (!s?.bars?.length) return s; if (!seen.has(s)) seen.set(s, { ...s, status: 'provisional' }); return seen.get(s) }
-    S.store = Object.create(base, { getSnapshot: { value: (k) => (k.startsWith(`${SYM}_${c.to}`) ? as(base.getSnapshot(k)) : base.getSnapshot(k)) } })
+    S.store = Object.create(base, { getBaseSnapshot: { value: (k) => (k === viewKeyFor(SYM, c.to, { showExtended: c.ext }) ? as(base.getBaseSnapshot(k)) : base.getBaseSnapshot(k)) } })
   }
   if (olderDue) S.store = Object.create(S.store, { lakePending: { value: () => true } })
   const key = viewKeyFor(SYM, c.to, { showExtended: c.ext })
@@ -203,5 +203,6 @@ describe('around that press', () => {
   it('QC7 a copy the chart would draw without its last candle is held, never shown short and completed after', async () => {
     const a = await press(REG, { provisional: true })
     expect(a.at()).toEqual({ held: true, last: null })
+    expect(a.h.result.current._staleContext?.length, 'NON-VACUITY: the chart had those rows to draw').toBeGreaterThan(20)
   })
 })
