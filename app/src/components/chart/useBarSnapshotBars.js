@@ -679,9 +679,11 @@ export function useBarSnapshotBars({
   // ⭐ (B3, 2026-11-28) EVERY timeframe press of one symbol, not only D / W / M -> intraday: intraday -> D on a cold D
   // key, intraday -> W / M, and a CUSTOM timeframe (`_customBars` is null until its native base key loads) handed the
   // chart nothing too, and the empty arm cleared it (StockChart.tfSwitchFromDaily C4-C7).
+  // (2026-12-31) ...and while the entry holds an error: it is this chart's only once its own request was answered (`_snapError`)
+  const _wakeAnswered = _isTfSwitch || _fromOtherTf || !!snap?.error
   const _answered = useSyncExternalStore(
-    useCallback((cb) => (key && (_isTfSwitch || _fromOtherTf) ? store.network.subscribeAnswered(key, cb) : () => {}),
-      [store, key, _isTfSwitch, _fromOtherTf]),
+    useCallback((cb) => (key && _wakeAnswered ? store.network.subscribeAnswered(key, cb) : () => {}),
+      [store, key, _wakeAnswered]),
     () => (key ? store.network.answered(key) : false),
     () => false,
   )
@@ -1279,14 +1281,21 @@ export function useBarSnapshotBars({
       ...(newestBarUnconfirmedOf(snap) ? { newest_bar_unconfirmed: true } : {}),
     }
   }, [snap, _emptyWindowNote, _foreignVerdict, _viewDrawsNone, _replayPastEnd])  // eslint-disable-line react-hooks/exhaustive-deps
+  // ⛔ (2026-12-31) AN ERROR FROM BEFORE THIS CHART ASKED IS NOT ITS OWN. A warm of the next name that failed while the chart server was
+  // restarting left its error on the entry, and so did a chart shown then and left: opened minutes later, the chart said "Failed to
+  // load chart for TSLA" until its own answer came. The error the entry held when this chart came to it is not said before that.
+  const _foundErrorRef = useRef(null)
+  if (_foundErrorRef.current?.key !== key) _foundErrorRef.current = { key, error: snap?.error ?? null }
+  const _foundError = _foundErrorRef.current.error
   const _snapError = useMemo(() => {
     const e = snap?.error
     if (!e || e === 'no_data') return undefined
+    if (!_answered && _foundError === e) return undefined
     const err = new Error(String(e))
     err.warming = e === 'warming'
     err.status = /^\d{3}$/.test(String(e)) ? Number(e) : null
     return err
-  }, [snap?.error])
+  }, [snap?.error, _answered, _foundError])
   const error = useMemo(() => {
     if (!_cutGaveUp) return _snapError
     const err = new Error('history_short')
