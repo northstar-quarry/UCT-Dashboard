@@ -1,0 +1,212 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "I03",
+   "mutant": "zero kept",
+   "file": "api/services/index_live.py",
+   "from": "p is None or p <= 0 or t is None",
+   "to": "p is None or p < 0 or t is None",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I07",
+   "mutant": "the same price again kept",
+   "file": "api/services/index_live.py",
+   "from": "if t < before or (t == before and p == was):",
+   "to": "if t < before:",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I11",
+   "mutant": "far after a pause too",
+   "file": "api/services/index_live.py",
+   "from": "if pause <= 60 and abs(p / was - 1) > far",
+   "to": "if abs(p / was - 1) > far",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I15",
+   "mutant": "no low",
+   "file": "api/services/index_live.py",
+   "from": "last[2:5] = max(last[2], p), min(last[3], p), p",
+   "to": "last[2:5] = max(last[2], p), last[3], p",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I19",
+   "mutant": "a gap inside a minute",
+   "file": "api/services/index_live.py",
+   "from": "if m[0] + m[5] - at > gap or m[7] > gap:",
+   "to": "if m[0] + m[5] - at > gap:",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I23",
+   "mutant": "VIX without its own gap",
+   "file": "api/services/index_live.py",
+   "from": "GAP_S = {\"^VIX\": 35.0}",
+   "to": "GAP_S = {}",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I27",
+   "mutant": "an unknown value is on",
+   "file": "api/services/index_live.py",
+   "from": "\"watch\" if said == \"watch\" else \"off\"",
+   "to": "\"watch\" if said == \"watch\" else \"off\" if said in (\"\", \"0\") else \"on\"",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I31",
+   "mutant": "gone at the close",
+   "file": "api/services/index_live.py",
+   "from": "now >= session[1] + AFTER_CLOSE_S",
+   "to": "now >= session[1]",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I35",
+   "mutant": "the newest is never finished",
+   "file": "api/services/index_live.py",
+   "from": "if whole and saved < end + late:",
+   "to": "if whole:",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I39",
+   "mutant": "withheld whatever the prices say",
+   "file": "api/services/index_live.py",
+   "from": "if saved < end <= now and not (whole and end - until <= gap):",
+   "to": "if saved < end <= now:",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I43",
+   "mutant": "an old price closes the newest",
+   "file": "api/services/index_live.py",
+   "from": "close = made[\"c\"] if until >= min(saved, end) - MAX_AGE_S else newest[\"c\"]",
+   "to": "close = made[\"c\"]",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I47",
+   "mutant": "current whatever its age",
+   "file": "api/services/index_live.py",
+   "from": "\"live\": now < closes and now - at <= gap}",
+   "to": "\"live\": now < closes}",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I51",
+   "mutant": "a candle with a hole counts",
+   "file": "api/services/index_live.py",
+   "from": "if _covered(mine, b[\"t\"], gap) and b[\"t\"] + 300 - mine[-1][0] - mine[-1][6] <= gap:",
+   "to": "if mine:",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I55",
+   "mutant": "a market that stands still proves nothing",
+   "file": "api/services/index_live.py",
+   "from": "good = away <= max(moved / 2, sum(max(0.02 / divisor, p[2] * 1e-4) for p in pairs))",
+   "to": "good = away < moved / 2",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I59",
+   "mutant": "who asks reads the file too",
+   "file": "api/services/index_live.py",
+   "from": "if not _state[\"asking\"]:\n        _read()",
+   "to": "if True:\n        _read()",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I63",
+   "mutant": "the proof is not carried on",
+   "file": "api/services/index_live.py",
+   "from": "            _proven.update(data[\"proven\"])\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I67",
+   "mutant": "as fast after failures",
+   "file": "api/services/index_live.py",
+   "from": "return min(SLOWEST_S, TICK_S * 2 ** min(_state[\"failed\"], 3))",
+   "to": "return TICK_S",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I71",
+   "mutant": "a row of another kind",
+   "file": "api/services/index_live.py",
+   "from": "if isinstance(r, dict) and r.get(\"symbol\") in ASKED]",
+   "to": "if r.get(\"symbol\") in ASKED]",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I75",
+   "mutant": "says nothing",
+   "file": "api/services/index_live.py",
+   "from": "        _say(now)\n    return max",
+   "to": "        pass\n    return max",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I79",
+   "mutant": "the ETF gets it",
+   "file": "api/index_bars.py",
+   "from": "and info.get(\"proxy\") is not True:",
+   "to": "and True:",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I83",
+   "mutant": "a fault costs the chart",
+   "file": "api/index_bars.py",
+   "from": "        except Exception as e:  # noqa: BLE001 - never a chart lost to its live price",
+   "to": "        except KeyError as e:",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I87",
+   "mutant": "no first candle",
+   "file": "api/index_bars.py",
+   "from": "\"provisional_from\": live[\"from\"],",
+   "to": "",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  },
+  {
+   "id": "I91",
+   "mutant": "the pairs' refusal mark",
+   "file": "api/services/fmp_client.py",
+   "from": "timeout=timeout, forbidden_scope=_INDEX_QUOTE_SCOPE)",
+   "to": "timeout=timeout)",
+   "rail": "python -m pytest tests/test_index_live.py -q -x -p no:cacheprovider",
+   "expectRed": "FAILED tests/test_index_live.py"
+  }
+ ]
+}
