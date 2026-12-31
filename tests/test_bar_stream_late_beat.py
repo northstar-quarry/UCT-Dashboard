@@ -74,7 +74,8 @@ def _beats(monkeypatch, caplog, holds, minutes, level=logging.INFO):
         t.cancel()
     with caplog.at_level(level):
         asyncio.run(go())
-    return [r.getMessage() for r in caplog.records if "[bar_stream]" in r.getMessage()]
+    # (a stall watch another test left running writes its own line, with the stacks: "stalled 3.1s so far")
+    return [m for m in (r.getMessage() for r in caplog.records) if "[bar_stream]" in m and "so far" not in m]
 
 
 def test_l2_one_line_a_minute_for_the_latest_beat(monkeypatch, caplog):
