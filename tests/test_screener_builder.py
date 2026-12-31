@@ -664,6 +664,7 @@ def test_a_company_the_size_source_does_not_know_tonight_keeps_its_share_count(t
 @pytest.mark.parametrize("why, expected", [
     ("a split it has not taken in", 25.0), ("only an older night had it", 25.0), ("a fund", 250.0), ("the row is stale", 250.0),
     ("the splits cannot be read", 250.0), ("a split that is no split", 250.0), ("no night before it", 250.0),
+    ("the night before had the new count already", 250.0),
     ("too old a night had it", 250.0), ("the nights cannot be read", 250.0), ("that night has no close here", 250.0)])
 def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatch, why, expected):
     """🔴 Magic Empire stood at $11 million on 2026-12-17 and at $780 million on the 18th, after 1 for 100 (`listed_share.counted`)."""
@@ -696,13 +697,16 @@ def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatc
         nights.update({before: 0.0, older[b.NIGHTS_BEFORE - 1]: 25.0})
     elif why == "that night has no close here":
         nights = {since: 250.0, 19990104: 25.0}
+    elif why == "the night before had the new count already":                       # at its old price of $8: worth $200 million, not 20
+        nights.update({before: (20.0, 8.0, 10.0 * M_), older[0]: (200.0, 8.0, 10.0 * M_)})
 
     def load(session):
         opened.append(session)
         if why == "the nights cannot be read":
             raise OSError("bucket down")
-        return asof_archive.Session(asof_archive.encode_session(
-            session, {t: {"market_cap": nights[session] * M_ or None, "price": 1.0} for t in ("AAA", "BF-B", "DDD")}, "nightly"))
+        cap, price, printed = nights[session] if isinstance(nights[session], tuple) else (nights[session], 1.0, None)
+        return asof_archive.Session(asof_archive.encode_session(session, {
+            t: {"market_cap": cap * M_ or None, "price": price, "shares_outstanding": printed} for t in ("AAA", "BF-B", "DDD")}, "nightly"))
 
     monkeypatch.setattr(asof_archive, "load", load)
     monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(nights))
@@ -725,7 +729,8 @@ def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatc
     assert len(asked) == (0 if why in ("a fund", "the row is stale") else 1)
     assert opened == 2 * {"a split it has not taken in": [before], "only an older night had it": [before, older[0]],
                           "too old a night had it": [before, *older[:b.NIGHTS_BEFORE - 1]], "the nights cannot be read": [before],
-                          "that night has no close here": [19990104]}.get(why, [])
+                          "that night has no close here": [19990104],
+                          "the night before had the new count already": [before, older[0]]}.get(why, [])
     for first, last in asked:
         assert last <= datetime.date.today().isoformat()
         assert (datetime.date.fromisoformat(last) - datetime.date.fromisoformat(first)).days == b.SPLIT_DAYS

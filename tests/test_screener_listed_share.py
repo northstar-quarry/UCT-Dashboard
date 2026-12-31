@@ -494,7 +494,6 @@ PUT_RIGHT = [
     ("COOT", 999.94, 0.84, 0.88, [("2026-12-18", 0.0125)], 12.49922, 12.49925),
     ("TDTH", 113.5465, 11.13, 0.6355, [("2026-12-28", 0.01)], 1.1355, 1.135465),        # both others counted something else
     ("ZCMD", 64.44, 4.44, 0.0002, [("2026-10-02", 0.5), ("2026-12-14", 0.012048)], 0.7764, 0.776373),
-    ("GMHS", 15.4707, 4.9, 7.6716, [("2026-12-14", 0.1)], 1.54707, 1.54707),       # its owners' own class is not printed
     ("POM", 35.97, 6.34, 8.59, [("2026-06-22", 0.0556), ("2026-10-21", 0.3)], 10.7898, 10.791),    # took the first in already
     ("LATE", 100.0, 5.0, 60.0, [("2026-10-21", 0.1), ("2026-12-21", 0.5)], 5.0, 5.0),              # took neither
     ("UNFOLLOWED", 55.06, 2.19, None, [("2026-12-23", 0.04)], 2.2025, 2.2024),
@@ -505,6 +504,7 @@ PUT_RIGHT = [
     ("AMRO", 1188.84, 953.33, 29.0459, [], None, 29.721),                          # Australia's forty interests of a share
 ]
 LEFT_ALONE = [
+    ("GMHS", 15.4707, 4.9, 7.6716, [("2026-12-14", 0.1)], 8.452),       # neither count of its nights is its own: 8.5 million by its reports
     ("GOOGL", 12153.0, 5820.0, 12153.0, [], None),                      # every class, and FMP says so
     ("SDHC", 50.81, 8.36, 8.37, [], None),                              # insiders' class, which FMP leaves out as well
     ("UHAL", 194.0, 19.21, 173.66, [("2026-12-01", 0.1)], 194.0),
@@ -533,6 +533,33 @@ LEFT_ALONE = [
     ("AMRO", 60.0, 28.85, 29.05, [], None),
     ("AMRO", 1188.84, 953.33, None, [], None),
 ]
+
+
+#: (the stock, its size on a night before a split, its price, the printed count, that night's close of tonight's shares, whether
+#: the count was the one of after the split already), sizes and counts in millions
+NIGHTS_BEFORE = [
+    ("VWAV", 0.009401, 0.0085, 113.4, 1.7, True),             # 1 for 200 on December 7
+    ("ABTS", 0.013477, 0.0834, 19.55, 1.8348, True),
+    ("VRAX", 0.1121, 0.3335, 1.34, 1.334, True),              # 1 for 4: by a quarter of the printed one
+    ("GMHS", 6.977, 0.451, 49.0, 4.51, True),                 # a third of the printed one, or three times: both alike
+    ("TWO CLASSES", 20.0, 8.0, 10.0, 80.0, True),
+    ("TWO CLASSES", 200.0, 8.0, 10.0, 80.0, False),
+    ("TDTH", 10.3285, 9.1, 1113.0, 9.1, False),               # its price had the split in it as well
+    ("TDTH", 9.1857, 0.0809, 1113.0, 8.09, False),            # a tenth of the printed one, which counts something else
+    ("COOT", 11.299, 0.0113, 67.11, 0.904, False),
+    ("AZI", 5.4149, 0.0815, 66.35, 4.075, False),
+    ("SNDK", 16.0, 160.0, 0.148, 20.0, False),                # eight for one, not taken in
+    ("SNDK", 128.0, 160.0, 0.1, 20.0, True),
+    ("A FIFTH MORE", 12.0, 10.0, 1.4, 8.4, False),            # too small a step to tell
+    ("NO COUNT", 0.0094, 0.0085, None, 1.7, False),
+    ("NO PRICE", 0.0094, None, 113.4, 1.7, False),
+    ("NO CLOSE", 0.0094, 0.0085, 113.4, None, False),
+]
+
+
+@pytest.mark.parametrize("sym, size, price, printed, close, is_early", NIGHTS_BEFORE)
+def test_a_night_that_had_the_split_in_its_count_alone_says_nothing(sym, size, price, printed, close, is_early):
+    assert ls.early(size * M, price, printed and printed * M, close) is is_early
 
 
 def _before(splits, night):

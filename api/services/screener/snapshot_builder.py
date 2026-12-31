@@ -362,8 +362,12 @@ def size_since(known, bars):
     if not known or not bars:
         return None
     session, cap = known
-    then = next((b["c"] for b in reversed(bars) if int(b["t"]) == session), None)
+    then = _close_of(session, bars)
     return cap * bars[-1]["c"] / then if then else None
+
+
+def _close_of(session, bars):
+    return next((b["c"] for b in reversed(bars) if int(b["t"]) == session), None)
 
 
 #: How many days back a split is looked for that a company's share count may not have taken in: two reports.
@@ -373,15 +377,15 @@ NIGHTS_BEFORE = 5
 
 
 def _size_before(ticker, day, bars):
-    """A company's market value on the last night kept before `day` (YYYY-MM-DD), moved by its price since (`size_since`). Never
-    raises: without it the size is the source's, as it was."""
+    """A company's market value on the last night kept before `day` (YYYY-MM-DD) that had one of its own count
+    (`listed_share.early`), moved by its price since (`size_since`). Never raises: without it the size is the source's, as it was."""
     try:
-        from . import asof_archive
+        from . import asof_archive, listed_share
         first = int(day.replace("-", ""))
         for session in sorted((s for s in asof_archive.kept_sessions() if s < first), reverse=True)[:NIGHTS_BEFORE]:
             night = asof_archive.load(session)
             cap = night.value("market_cap", ticker) if night else None
-            if cap:
+            if cap and not listed_share.early(cap, night.value("price", ticker), night.value("shares_outstanding", ticker), _close_of(session, bars)):
                 return size_since((session, cap), bars)
     except Exception as e:  # noqa: BLE001
         log.warning("[screener] %s: the nights before its split are unreadable: %s: %s", ticker, type(e).__name__, e)

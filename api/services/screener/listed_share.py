@@ -258,6 +258,15 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
     return shares * price if twice or at_home else market_cap
 
 
+def early(market_cap: float, price: Optional[float], shares: Optional[float], close: Optional[float]) -> bool:
+    """Whether a night before a split had the count of after it beside its price of before it: VisionWave at $9,400 for $1.9
+    million, the night before its 1 for 200. Such a night is no word on what the company was worth. Its price had not taken
+    the split in (`close`: that night's, of tonight's shares), and its count was off the printed one of that night
+    (`shares`) by the split rather than by itself; where both fit alike (Gamehaus) the night does not count either."""
+    split, n = _over(price, close), _over(_over(market_cap, price), shares)
+    return bool(split and n) and not _within(split, SAME_COUNT) and _off(n / split) <= _off(n)
+
+
 def settle(sym: str, row: dict, market_cap: Optional[float] = None, bars=None) -> dict:
     """The bulk columns of one stock in dollars of its listed share. `row`: the columns as FMP's fields say them, with
     their fields under `CARRIER`; `market_cap`: the company's value the Screener shows beside them; `bars`: our daily bars,
