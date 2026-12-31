@@ -41,6 +41,8 @@ def _env_and_state(monkeypatch):
         monkeypatch.delenv(v, raising=False)
     names = ("_active", "_active_channels", "_sub_owners", "_pending_subscribe", "_pending_unsubscribe")
     saved = {n: copy.deepcopy(getattr(bs, n)) for n in names}
+    for n in names:
+        getattr(bs, n).clear()             # (2026-12-30) whatever another test file left subscribed is not on this tape
     saved_running = bs._running
     yield
     for n in names:
@@ -432,6 +434,46 @@ def test_prices_are_coalesced_and_only_changes_are_sent():
         assert len(prices_in(conn, "ZZA")) == n
         await conn.close()
         await asyncio.wait_for(task, 2)
+    asyncio.run(go())
+
+
+def test_a_changed_tickers_price_is_looked_up_once_for_all_chart_servers():
+    """(2026-12-30) The lookup walks three hours of minutes; it was made once for each chart server that holds the ticker."""
+    rig, full = Rig(), frozenset({"AM", "A", "T"})
+
+    async def go():
+        lists = {"edge-1": ("ZZA", "ZZB"), "edge-2": ("ZZA",), "edge-3": ("ZZB",), "edge-4": ("ZZA",)}
+        conns, tasks = {}, []
+        for cid, syms in lists.items():
+            conns[cid] = FakeConn([hello(cid), desired(1, {"quotes": {s: full for s in syms}})])
+            tasks.append(await run_until(conns[cid], rig.srv, lambda c=cid: rig.rt._client_view.get(c, (0, 0))[1]))
+        asked = []
+        real = rig.rt.bc.get_last_price
+        rig.rt.bc.get_last_price = lambda s: asked.append(s) or real(s)
+
+        def got(sym):
+            return {cid: [p["price"] for p in prices_in(conn, sym)] for cid, conn in conns.items()}
+        rig.trade("ZZA", T0 + 1000, 10.5)
+        rig.rt.before_flush()                                  # (no await in between: this is the one that handles it)
+        assert asked == ["ZZA"]
+        await until(lambda: all(got("ZZA")[c] for c in ("edge-1", "edge-2", "edge-4")))
+        rig.trade("ZZA", T0 + 1100, 10.5, 0)                   # one more trade...
+        rig.trade("ZZB", T0 + 1100, 20.0)
+        rig.rt.before_flush()
+        assert sorted(asked[1:]) == ["ZZA", "ZZB"]
+        await until(lambda: all(got("ZZB")[c] for c in ("edge-1", "edge-3")))
+        before = got("ZZA")
+        asked.clear()
+        rig.rt._price_dirty |= {"ZZA", "ZZC"}                  # an event that moved nothing, and a ticker nobody holds any more
+        rig.rt.before_flush()
+        assert asked == ["ZZA"]
+        await asyncio.sleep(0.05)
+        assert got("ZZA") == before, "nobody is told the same twice"
+        assert got("ZZA")["edge-3"] == [] and got("ZZB") == {"edge-1": [20.0], "edge-2": [], "edge-3": [20.0], "edge-4": []}
+        assert got("ZZA")["edge-1"] == got("ZZA")["edge-2"] == got("ZZA")["edge-4"] and got("ZZA")["edge-1"][0] == 10.5
+        for conn in conns.values():
+            await conn.close()
+        await asyncio.wait_for(asyncio.gather(*tasks), 5)
     asyncio.run(go())
 
 
