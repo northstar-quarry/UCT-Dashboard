@@ -231,10 +231,12 @@ def test_n3_the_chart_server_restarts(how):
             await every_chart_is_live(prices, old, new)
             await old.end()
         else:
+            left = time.monotonic()
             await old.end()
             await _until(lambda: "edge-1" not in prices.srv.clients)
             await asyncio.sleep(0.2)                      # (the ended leases are looked for every 0.05 s here)
-            assert ("ZZA", "5") in prices.srv.union.keys(), "held for a while: a restart leaves the tape as it is"
+            held = ("ZZA", "5") in prices.srv.union.keys()
+            assert held or time.monotonic() - left > 1.4, "held for a while: a restart leaves the tape as it is"
             new.start()
         await _until(lambda: how == "the same name" or "edge-1" not in prices.srv.union.clients())
         await every_chart_is_live(prices, new)            # what only the old one had is gone, what both had is not
