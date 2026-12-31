@@ -86,7 +86,7 @@ describe('what cannot be matched is said, never hidden', () => {
       z.read.indicators = [{ ...ma('sma', 21, '#112233'), certain: false }, { ...ind('not_available', [], '#445566', 'own'), label: 'Zanger Volume Ratio' }]
     }))
     expect(out.missing).toContain('Zanger Volume Ratio')
-    expect(out.items.find((i) => i.label === 'SMA 21').guess).toBe(true)
+    expect(out.items.find((i) => i.name === 'SMA 21').guess).toBe(true)
   })
   it('a broken answer still builds a chart and throws nothing', () => {
     expect(templateFromPicture({}).settings.chartType).toBe('candles')

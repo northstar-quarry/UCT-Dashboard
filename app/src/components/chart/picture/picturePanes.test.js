@@ -112,7 +112,7 @@ describe('an indicator UCT has no built-in for', () => {
     expect([out.missing, out.unmatched]).toEqual([[], []])
     expect([resolveDisplayTarget(cloud, out.settings), resolveDisplayTarget(wave, out.settings)]).toEqual(['price', 'pane'])
     expect(out.settings.paneSizes[wave.instanceId]).toBeCloseTo(1 / 3, 3)
-    expect(out.items.filter((i) => i.guess).map((i) => i.label)).toEqual(expect.arrayContaining(['Trend Cloud', 'Signal Wave']))
+    expect(out.items.filter((i) => i.guess).map((i) => i.name)).toEqual(expect.arrayContaining(['Trend Cloud', 'Signal Wave']))
   })
 })
 

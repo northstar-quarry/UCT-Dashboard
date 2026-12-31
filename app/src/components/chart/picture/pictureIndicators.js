@@ -48,6 +48,20 @@ export async function buildIndicators(file, unmatched, signal) {
   return built
 }
 
+const previewId = (index) => `u_picture-${index}`
+/** The rebuilt ones, drawable on this page before they are saved (the window's preview). `hideIndicators` takes them off
+ *  again: one that was not kept must never be offered on the member's own charts. */
+export function showIndicators(built) {
+  return Object.fromEntries(Object.entries(built).map(([index, b]) => {
+    const id = previewId(index)
+    const { installed } = registry.installUserDefinitions([{ ...b.definition, id }])
+    return [index, installed.length ? { ...b, previewId: id } : b]
+  }))
+}
+export function hideIndicators(built) {
+  for (const b of Object.values(built || {})) if (b.previewId) registry.uninstallUserDefinition(b.previewId)
+}
+
 /** Save each as the member's own indicator and put it in this page's registry. `{ custom, failed }`: `custom` is what
  *  `templateFromPicture` places, `failed` the reason nothing more was saved. */
 export async function keepIndicators(built) {

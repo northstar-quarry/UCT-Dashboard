@@ -15244,7 +15244,7 @@ function StockChartBody({
       // when the target scale OR the bar style changes. The ref stores a composite
       // key (was just the scale id) — only ever compared for equality.
       // (`blank`, 2026-12-27: a scale keeps its last numbers when its bars go, so a coin's empty pane read "4 0 -4")
-      const volSeriesKey = `${volScaleId}|${volBarStyle}|${_tvVolOverlay ? 'tv' : ''}|${blankVolume ? 'blank' : ''}`
+      const volSeriesKey = `${volScaleId}|${volBarStyle}|${_tvVolOverlay ? (cs.volume?.fullColor === true ? 'tvfull' : 'tv') : ''}|${blankVolume ? 'blank' : ''}`
       if (volumeSeriesRef.current && volumeSeparatePaneRef.current !== volSeriesKey) {
         try { chart.removeSeries(volumeSeriesRef.current) } catch {}
         volumeSeriesRef.current = null
@@ -15294,7 +15294,8 @@ function StockChartBody({
           : chart.addSeries(HistogramSeries, volOpts, _volCreateIndex)
         // Overlay bars are drawn at reduced opacity. ONE place for every writer — the full
         // setData here and every live writer's `update()` go through this series object.
-        if (_tvVolOverlay) dimVolumeSeries(vs)
+        // a template made from a picture carries the colors as drawn there, already faded or not
+        if (_tvVolOverlay && cs.volume?.fullColor !== true) dimVolumeSeries(vs)
         volumeSeriesRef.current = vs
         volumeSeparatePaneRef.current = volSeriesKey
         lastAppliedVolPctRef.current = null  // fresh pane → force the height (re)apply below

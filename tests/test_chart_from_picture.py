@@ -388,3 +388,52 @@ def test_a_lines_thickness_is_measured_with_its_soft_edges(width):
     pic = pixels.Picture(big.resize((1000, 600), Image.BOX))
     assert abs(pic.line_thickness("#ff9800", (), (0, 0, 1000, 600)) - width) <= 0.3
     assert pic.line_thickness("#2962ff", (), (0, 0, 1000, 600)) is None
+
+
+# ── a change in the member's own words ──
+
+CHANGE = {"said": "Removed EMA 2", "settings": [], "lines": [{"number": 1, "remove": True}]}
+
+
+def change(client, words="get rid of the EMA 2", now=None, **kw):
+    return svc.change_chart(words=words, now={"lines": [{"number": 1, "name": "EMA 2"}]} if now is None else now,
+                            user_id="u1", client=client, **kw)
+
+
+def test_a_change_is_words_only_and_never_uses_up_a_members_pictures(ledger, monkeypatch):
+    c = Client(CHANGE, usage=(4000, 200))
+    out = change(c)
+    assert out["ok"] and out["said"] == "Removed EMA 2" and out["lines"][0]["remove"] and 0 < out["cost_usd"] < 0.02
+    sent = c.sent[0]
+    assert isinstance(sent["messages"][0]["content"], str) and "EMA 2" in sent["messages"][0]["content"]
+    assert "tool_choice" not in sent and "thinking" not in sent
+    monkeypatch.setattr(svc, "MAX_PER_HOUR", 1)
+    assert change(c)["ok"] and read(Client())["ok"]
+
+
+@pytest.mark.parametrize("words,now", [("", None), ("   ", None), (None, None), ("grid off", {"x": "y" * 9000})])
+def test_nothing_to_change_or_far_too_much_costs_nothing(ledger, words, now):
+    c = Client(CHANGE)
+    assert change(c, words, now)["ok"] is False and c.sent == []
+
+
+def test_changes_have_their_own_hour_and_a_failed_one_is_a_sentence(ledger, monkeypatch):
+    assert change(Client(CHANGE, stop="max_tokens"))["gate"] == "chart-picture:change-busy"
+    monkeypatch.setattr(svc, "CHANGES_PER_HOUR", 1)
+    assert change(Client(CHANGE))["gate"] == "chart-picture:hourly-changes"
+
+
+def test_the_change_schema_is_closed_and_its_words_fit_the_reserved_worst_case():
+    for node in _objects(svc._change_schema()):
+        assert node["additionalProperties"] is False and set(node["required"]) == set(node["properties"])
+    assert len(svc.change_prompt()) / 2.5 < svc.PROMPT_TOKENS_WORST // 2
+
+
+def test_the_change_door_hides_the_cost_from_a_member(monkeypatch):
+    from api.routers import chart_picture as door
+    seen = {}
+    monkeypatch.setattr(door.svc, "change_chart", lambda **kw: seen.update(kw) or {**CHANGE, "ok": True, "cost_usd": 0.01, "ms": 5, "model": "m"})
+    for role, model, shown in (("member", None, False), ("admin", "claude-haiku-5-5", True)):
+        client, _ = _app(monkeypatch, role)
+        r = client.post("/api/chart-picture/change", json={"words": "no grid", "now": {"lines": []}, "model": "claude-haiku-5-5"})
+        assert r.status_code == 200 and seen["model"] == model and ("cost_usd" in r.json()) is shown
