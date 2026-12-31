@@ -93,7 +93,7 @@ import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, rthWalk } from '../../components/chart/barTime'
-import { pressExtHourOn, pressExtHourMode, pressDayReturnOn, pressTurnOn } from '../../components/chart/pressSwitch'
+import { pressExtHourOn, pressExtHourMode, pressDayReturnOn, pressTurnOn, pressOffHoursOn } from '../../components/chart/pressSwitch'
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
@@ -486,6 +486,8 @@ export const TURN_HELD_MS = 2500
 export const TURN_DRAWN_MS = TURN_HELD_MS + 500
 /** Entry fields that say more is amiss than one bar: a repair due, a gap, local rows kept (heldVouch's list, less the forming candle). */
 const TURN_REFUSES = Object.freeze(['needsFull', 'error', 'pendingHistoryRev', 'stagedRise', 'liveGapFrom', 'extGapFrom', 'localHoleFrom', 'keptFrom'])
+/** ...for a copy no server has answered (`_deviceSettled`): `needsFull` is true on every one of them; a repair due is named by `invalidatedFor`. */
+const JOINED_REFUSES = Object.freeze(['error', 'pendingHistoryRev', 'stagedRise', 'liveGapFrom', 'extGapFrom', 'localHoleFrom', 'keptFrom', 'awaitingClosed', 'priceDispute'])
 /** The no-trade watermark's `since` must precede the first missing bucket's open by this much (review of #4354, N1). */
 export const PROOF_EDGE_GUARD_MS = 1000
 /** (review of #2721, LOW) How often a hold re-checks its rows ahead on the push stream: released when the page turns hidden
@@ -1278,6 +1280,22 @@ export function createPrefetch(o = {}) {
     return close != null && provenThroughClose(s, close) && _closeProofLanded(s, close * 1000)
   }
   /**
+   * ⭐ (2026-12-31, `uct.press.offHours`) A DEVICE COPY THE HISTORY FILES JOINED KEEPS ITS OWN PROOF WHILE THE VIEW'S SESSION IS CLOSED. The
+   * device says up to which minute its copy is complete, and a switch shows the copy on that word whatever its newest candle: the name did not
+   * trade after it. Once the lake's older candles had joined it, the same candles were counted short of the close, and a switch waited for the
+   * server to say them again (the run of 12-31, names whose last trade was hours before the close: LQ 2.2 s, YHNAU 1.5, MVAL 0.9, ALDFU 0.5).
+   * Only while the device rule itself passes the copy (`_deviceRefusal`: complete through that close, both sessions for an extended view, no
+   * kill), nothing is amiss on the entry, and its newest candle is the device's own: a lake row (`lk`) or a saved one (a `rev`) after it, or in
+   * its place, says that the device's copy lacked something. A server answer on the entry ends it: its own proof is read above.
+   */
+  function _deviceSettled(s, showExtended) {
+    if (!_deviceRows(s) || !pressOffHoursOn() || JOINED_REFUSES.some((f) => s[f] != null && s[f] !== false)) return false
+    if (s.invalidatedFor != null && s.invalidatedFor !== 'device_newer') return false   // (...: the device's newer copy took a saved one's place)
+    if (sessionRunningAt(Math.floor(now() / 1000), _viewExt(s.key, showExtended)) || _deviceRefusal(s, showExtended)) return false
+    const last = s.bars[s.bars.length - 1]
+    return !!last && last.src === 'local' && last.lk !== true && last.rev == null
+  }
+  /**
    * ⭐ (2026-12-30, review of #6909) THE HOURS THE COPY LACKS ARE KNOWN TO BE EMPTY, WHOEVER ASKED: the extended 1h chart only
    * (`_gridOf`). Outside regular hours many names have an hour without a trade; held to the switch's own answer of the last
    * BEHIND_RECHECK_MS, every press on one asked again for as long as that hour was the newest. One answer an hour is enough:
@@ -1316,7 +1334,7 @@ export function createPrefetch(o = {}) {
     // next-row warm re-answers it without `own`), although the chart's own paint rule reads the same proof as settled all
     // evening (edgeSettled 'closed', useBarSnapshotBars): the one rule both read, _closedSettled. In the session the rule
     // below is unchanged.
-    if (_closedSettled(s, _viewExt(key, showExtended)) || _hoursKnownEmpty(key, s, showExtended)) return true
+    if (_closedSettled(s, _viewExt(key, showExtended)) || _deviceSettled(s, showExtended) || _hoursKnownEmpty(key, s, showExtended)) return true
     // ⭐ (2026-12-29, `uct.press.vouch`, heldVouch.js) IN THE SESSION, A WITNESS THAT NOTHING TRADED SINCE IS THE NAME NOT PRINTING
     // TOO: the device's copy of today, or the server's proof through the newest closed bucket, whoever asked for it, landed
     // TAIL_LAG_WINDOW_MS or more after that bucket's end. The reason written below for "own ask only" is an answer that came
