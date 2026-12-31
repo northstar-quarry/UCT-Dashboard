@@ -152,7 +152,7 @@ describe('a swap to a chart that drew an older answer, the stream having gone on
     const r = await press(true)
     expect(r.shown).toMatchObject({ close: r.OLD.c, volume: r.OLD.v, set: 0 })
     expect(r.end).toMatchObject({ close: r.LIVE.c, volume: r.LIVE.v })
-    expect(moved(r.atSwap, r.after).length, 'NON-VACUITY: the drawing says so').toBeGreaterThan(lines(moved(r.atSwap, r.after)).length)
+    expect(r.atSwap, 'NON-VACUITY: the drawing says so').not.toEqual(first.atSwap)
     expect([r.after, r.next], 'the same picture as with it, from the catch-up on').toEqual([first.after, first.next])
   }, 90_000)
 })
