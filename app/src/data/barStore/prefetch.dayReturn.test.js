@@ -6,6 +6,7 @@
 //   DR3 ahead of the press: the rows ahead, a typed name and its linked charts, and a hover ask it once after the close is settled, not before
 //   DR4 never held for it: a request that failed, a wait that ran out, breadth, a crypto pair, a chart at a date
 //   DR5 off, and under the server's kill: every rule as before
+//   DR6 an index's day is final 45 minutes after the close (its last correction comes at 30 to 36), a stock's 5: on a normal day and on a half day
 // (the rule's hours: data/deviceStore/fresh.answeredDay.test.js; the real chart: components/StockChart.dayReturn.test.jsx)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
@@ -17,7 +18,7 @@ import { et } from './testing/quietMarket'
 import { LAST_DAY as FRI, dailyAnswer } from './testing/dailyMarket'
 import { memClear } from '../../utils/barsMemCache'
 import { __resetChartSpeedForTests } from '../../lib/chartSpeed'
-import { __setPressDayReturnForTests } from '../../components/chart/pressSwitch'
+import { __setPressDayReturnForTests, __setPressIndexClockForTests } from '../../components/chart/pressSwitch'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -26,7 +27,7 @@ const KILL = 'uct_chart_speed'
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers() })
-afterEach(() => { vi.useRealTimers(); __setPressDayReturnForTests(null); document.cookie = `${KILL}=; Max-Age=0; path=/`; __resetChartSpeedForTests() })
+afterEach(() => { vi.useRealTimers(); __setPressDayReturnForTests(null); __setPressIndexClockForTests(null); document.cookie = `${KILL}=; Max-Age=0; path=/`; __resetChartSpeedForTests() })
 
 /** One page, open since `start` (unix s). */
 function world(start) {
@@ -112,14 +113,14 @@ describe('DR2 the switch asks the server again, once', () => {
   })
 })
 
+const AHEAD = [
+  ['a warm', (w, sym = 'QQ') => w.pf.prefetch([w.key(sym, 'D')], { priority: 'urgent' })],
+  ['the rows ahead', (w, sym = 'QQ') => { const hold = w.pf.createNeighborHold(); hold.set(['AAA', sym], 'D', { deep: [sym] }) }],
+  ['a typed name', (w, sym = 'QQ') => w.pf.warmTypedSymbol(sym, 'D')],
+  ['a typed name\'s prepare', (w, sym = 'QQ') => w.pf.prepareTypedDaily(sym, 'D')],
+  ['a hover', (w, sym = 'QQ') => w.pf.prefetchBarOnIntent(sym, 'D')],
+]
 describe('DR3 ahead of the press', () => {
-  const AHEAD = [
-    ['a warm', (w) => w.pf.prefetch([w.key('QQ', 'D')], { priority: 'urgent' })],
-    ['the rows ahead', (w) => { const hold = w.pf.createNeighborHold(); hold.set(['AAA', 'QQ'], 'D', { deep: ['QQ'] }) }],
-    ['a typed name', (w) => w.pf.warmTypedSymbol('QQ', 'D')],
-    ['a typed name\'s prepare', (w) => w.pf.prepareTypedDaily('QQ', 'D')],
-    ['a hover', (w) => w.pf.prefetchBarOnIntent('QQ', 'D')],
-  ]
   it.each(AHEAD)('%s: once after the close is settled, and the press finds the day', async (_, ask) => {
     const w = world(et(FRI, 15, 39))
     await w.read([['QQ', 'D']], et(FRI, 15, 40))
@@ -204,6 +205,51 @@ describe('DR4 what is shown as it was', () => {
     R.dispatch(key, { type: ACTION.IDB_HIT, key, gen: R.getSnapshot(key).gen, payload: { sym: 'QQ', bars: [{ t: '2026-11-13', o: 1, h: 1, l: 1, c: 1, v: 1 }], saved_at: Date.now() } })
     expect([w.held('QQ', 'W').restSeen, w.held('QQ', 'W').bars.length], 'NON-VACUITY: a saved copy is held').toEqual([false, 1])
     expect(w.refused('QQ', 'W')).toEqual(SHOWN)
+  })
+})
+
+describe('DR6 an index\'s day is final 45 minutes after the close, a stock\'s 5', () => {
+  const LIMIT = { SPX: 45, QQ: 5 }
+  const DAYS = [['a normal day', FRI, 16], ['a half day', '2026-11-27', 13]]
+  it.each(DAYS.flatMap((d) => NAMES.map((n) => [...n, ...d])))('%s %s, %s: read a minute before the limit it is asked again, read at it not', async (sym, tf, _, day, close) => {
+    for (const [min, want] of [[LIMIT[sym] - 1, HELD], [LIMIT[sym], SHOWN]]) {
+      const w = world(et(day, close, 1))
+      await w.read([[sym, tf]], et(day, close, min))
+      await w.go(et(day, close + 2))
+      expect(w.refused(sym, tf), `read ${min} minutes after the close`).toEqual(want)
+    }
+  })
+  it.each(['D', 'W', 'M'])('SPX %s read at 16:20 and pressed at 17:05: one ask brings the corrected day, and it is shown until the next session ends', async (tf) => {
+    const w = world(et(FRI, 16, 19))
+    await w.read([['SPX', tf]], et(FRI, 16, 20))
+    const was = w.close('SPX', tf), corrected = dailyAnswer('SPX', tf, et(FRI, 17, 5)).bars.at(-1).c
+    expect(was, 'NON-VACUITY: it is corrected after the read').not.toBe(corrected)
+    await w.go(et(FRI, 17, 5))
+    expect(w.refused('SPX', tf)).toEqual(HELD)
+    expect(await w.during(() => w.pf.askForDisplay('SPX', tf))).toContain(`SPX ${tf}`)
+    expect(w.close('SPX', tf)).toBe(corrected)
+    for (const at of [et(FRI, 17, 6), et(SAT, 10), et(MON, 8), et(MON, 12)]) { await w.go(at); expect(w.refused('SPX', tf), new Date(at * 1000).toISOString()).toEqual(SHOWN) }
+  })
+  it.each(AHEAD)('%s asks for it in those 45 minutes too, so the press finds it; for a stock once, after its five', async (_, ask) => {
+    const w = world(et(FRI, 15, 39))
+    await w.read([['SPX', 'D'], ['QQ', 'D']], et(FRI, 15, 40))
+    const asks = async (sym) => { w.asked.length = 0; ask(w, sym); await w.step(DATE_NEIGHBOR_DEEP_MS + 1500); return w.asked.includes(`${sym} D`) }
+    for (const [min, stock] of [[20, true], [22, false], [44, false], [46, false]]) {
+      await w.go(et(FRI, 16, min))
+      expect([await asks('SPX'), w.refused('SPX', 'D')], `16:${min}`).toEqual([true, SHOWN])
+      expect([await asks('QQ'), w.refused('QQ', 'D')], `16:${min}, a stock`).toEqual([stock, SHOWN])
+    }
+    // (an index's rows carry no revision: a way that joins the older days too asks for those once more, whatever the hour)
+    await w.go(et(FRI, 16, 50))
+    await asks('SPX')
+    for (const at of [et(FRI, 16, 53), et(FRI, 17, 30), et(SAT, 10)]) { await w.go(at); expect([await asks('SPX'), w.refused('SPX', 'D')], new Date(at * 1000).toISOString()).toEqual([false, SHOWN]) }
+  })
+  it('the index clock off: an index is as a stock', async () => {
+    __setPressIndexClockForTests(false)
+    const w = world(et(FRI, 16, 1))
+    await w.read([['SPX', 'D']], et(FRI, 16, 6))
+    await w.go(et(FRI, 17, 5))
+    expect(w.refused('SPX', 'D')).toEqual(SHOWN)
   })
 })
 

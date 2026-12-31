@@ -16,8 +16,8 @@
 // ⛔ INDEX_LATE_S IS FOR SPEED, NEVER FOR RIGHTNESS: a late name that is not in it is asked again whenever the server would read again.
 import { isIntradayTf } from './types'
 import { sessionClampApplies } from './extendedSession'
-import { barsBehindFrontier, closedSessionCloseUnix, sessionRunningAt } from '../../utils/marketSession'
-import { etMinuteOfDay, rthCloseMinuteOf } from '../../components/chart/barTime'
+import { barsBehindFrontier, closedSessionCloseUnix, sessionRunningAt, DAILY_CLOSE_SETTLE_MS } from '../../utils/marketSession'
+import { etMinuteOfDay, isRthBar, rthCloseMinuteOf } from '../../components/chart/barTime'
 import { pressIndexClockOn } from '../../components/chart/pressSwitch'
 
 /** How long the server answers an index from the copy it holds, seconds (api/index_bars.py `_TTL`; indexFeed.test.js reads that file). */
@@ -26,6 +26,16 @@ export const INDEX_KEPT_S = Object.freeze({ 1: 120, 5: 300, 15: 300, 30: 300, 60
 export const INDEX_LATE_S = Object.freeze({ VIX: 900 })
 /** DONE, seconds after the regular close: 15 minutes late and 2 to spare; with extended hours 15 more, for VIX, which trades to 16:15. */
 const DONE_S = Object.freeze({ rth: 1020, eth: 1920 })
+/** The names the server serves as an index (api/index_bars.py INDEX_MAP; indexFeed.test.js reads that file). */
+export const INDEX_NAMES = Object.freeze(new Set(['SPX', 'NDX', 'RUT', 'DJX', 'XSP', 'XND', 'VIX']))
+const INDEX_DAY_SETTLE_MS = 45 * 60_000
+/**
+ * How long after the regular close the candle of the day (the week, the month) of `sym` may still change, ms: a stock's 5 minutes, an index's 45. The server
+ * builds an index's candle from its five-minute bars and takes the source's own row 30 minutes after the close (api/index_bars.py SETTLED_AFTER_CLOSE_S, the
+ * next of its rounds, five minutes apart). On 12-30 five of five were corrected then, SPX from 7331.52 to 7334.10, the last 31.2 minutes after the close, and
+ * an answer read before that was shown as it was at a later press. (⛔ Not covered: the source later still. The server reads it again 2 to 6 hours after the close.)
+ */
+export const daySettleMs = (sym) => (INDEX_NAMES.has(sym) && pressIndexClockOn() ? INDEX_DAY_SETTLE_MS : DAILY_CLOSE_SETTLE_MS)
 /** The newest candle held, the forming one included. */
 const newestOf = (s) => Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ?? -Infinity)
 
@@ -34,16 +44,22 @@ const newestOf = (s) => Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ??
  * chart); `sessionOpen(ms, ext)`: today's open, once it has passed. All read the caller's clock.
  */
 export function createIndexFeed({ now, startOf, endOf, clockHours, sessionOpen }) {
+  /** Does the newest regular-hours candle held start where one of this chart starts? (VIX's 1h bars were the clock's hours until the server made them from
+   *  09:30, api/index_bars.py `_vix_hours`: such a copy is not judged.) */
+  const onItsHours = (s, p) => {
+    for (let i = s.bars.length - 1; i >= 0; i--) { const t = s.bars[i].t; if (isRthBar(t)) return startOf(t, p) === t }
+    return true
+  }
+
   /** The server's own answer held for an index: { at: when its source was read, late } (unix s, s), else null (the switch off, a copy no answer
    *  confirmed, a name the server judges, a window, an error, a correction on its way). */
   function copy(s, p) {
     if (s?.refreshedAt == null || !s.restSeen || !s.bars.length || s.verifiedThrough != null || s.tailStatus != null) return null
     if (s.error != null || s.needsFull || s.pendingHistoryRev != null || !p || p.window || !isIntradayTf(p.tf)) return null
     if (!sessionClampApplies(p.sym) || !pressIndexClockOn()) return null
-    const late = INDEX_LATE_S[p.sym] ?? 0
-    // (⛔ not a 1h chart counted on other hours than its candles are made on: the extended one with `extHour` off, and VIX's regular one)
-    if (Number(p.tf) >= 60 && !clockHours(p) && (p.grid === 'clock' || late)) return null
-    return { at: s.refreshedAt, late }
+    // (⛔ not a 1h chart counted on other hours than its candles are made on: the extended one with `extHour` off, and `onItsHours`)
+    if (Number(p.tf) >= 60 && !clockHours(p) && (p.grid === 'clock' || !onItsHours(s, p))) return null
+    return { at: s.refreshedAt, late: INDEX_LATE_S[p.sym] ?? 0 }
   }
 
   function same(ix, s, p, ext) {

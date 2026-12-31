@@ -8,9 +8,9 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createIndexFeed, INDEX_KEPT_S, INDEX_LATE_S } from './indexFeed'
+import { createIndexFeed, daySettleMs, INDEX_KEPT_S, INDEX_LATE_S, INDEX_NAMES } from './indexFeed'
 import { parseKey, keyOf } from './types'
-import { bucketStartUnix } from '../../components/chart/barTime'
+import { bucketStartUnix, isRthBar } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { et, steady, rowsOf } from './testing/quietMarket'
 import { __setPressIndexClockForTests } from '../../components/chart/pressSwitch'
@@ -31,8 +31,8 @@ const feed = createIndexFeed({
   sessionOpen: (ms, ext) => [THU, FRI, MON].map((d) => (ext ? et(d, 4) : et(d, 9, 30))).filter((t) => t <= ms / 1000 && ms / 1000 < t + 20 * 3600).at(-1) ?? null,
 })
 const keyOn = (sym, tf, ext) => parseKey(keyOf({ sym, tf, session: ext ? 'eth' : 'rth' }))
-/** The rows its source has at `at` in this view. */
-const rowsAt = (sym, tf, ext, at) => rowsOf(NAMES[sym].trades, ext && tf === '60' ? '60e' : tf, { upto: at - NAMES[sym].late, rth: !ext })
+/** The rows its source has at `at`: VIX's early and late ones in the regular-hours answer too, as the server sends them. */
+const rowsAt = (sym, tf, ext, at) => rowsOf(NAMES[sym].trades, ext && tf === '60' ? '60e' : tf, { upto: at - NAMES[sym].late, rth: false })
 /** The copy the store holds of an answer sent at `sent` from what the server read at `read` (api/index_bars.py: a candle forming then and over since is
  *  withheld; bar_contract.py: one still open is `developing`). */
 function held(sym, tf, ext, read, sent) {
@@ -43,10 +43,10 @@ function held(sym, tf, ext, read, sent) {
   return { bars, developing, refreshedAt: read, restSeen: true, verifiedThrough: null, tailStatus: null, error: null, needsFull: false, pendingHistoryRev: null }
 }
 const feed0 = { endOf: (t, p) => bucketEndUnix(t, p.tf, gridOf(p)) }
-/** The candles the source has finished at `at`, and the copy `s` lacks or holds half-made. */
+/** The candles this view draws that the source has finished at `at`, and the copy `s` lacks or holds half-made. */
 function wrong(sym, tf, ext, s, at) {
   const p = keyOn(sym, tf, ext), have = new Map([...s.bars, ...(s.developing ? [s.developing] : [])].map((b) => [b.t, b]))
-  return rowsAt(sym, tf, ext, at).filter((b) => feed0.endOf(b.t, p) <= at - NAMES[sym].late)
+  return rowsAt(sym, tf, ext, at).filter((b) => (ext || isRthBar(b.t)) && feed0.endOf(b.t, p) <= at - NAMES[sym].late)
     .filter((b) => { const h = have.get(b.t); return !h || h.c !== b.c || h.h !== b.h || h.l !== b.l || h.v !== b.v })
 }
 const newest = (s) => (s.developing ?? s.bars.at(-1)).t
@@ -77,9 +77,20 @@ it('IF1 the server answers from the copy it holds as long as this says (api/inde
   for (const [tf, s] of Object.entries(INDEX_KEPT_S)) expect([tf, Number(new RegExp(`"${tf}":\\s*(\\d+)`).exec(said)[1])]).toEqual([tf, s])
 })
 
+it('IF1b a day is final 45 minutes after the close for the names the server serves as an index, later than its own last correction; 5 for any other', () => {
+  const py = readFileSync(path.resolve(process.cwd(), '../api/index_bars.py'), 'utf8')
+  const names = [.../^INDEX_MAP = \{([\s\S]*?)^\}/m.exec(py)[1].matchAll(/^\s+"([A-Z]+)":/gm)].map((m) => m[1])
+  expect([...(INDEX_NAMES ?? [])].sort()).toEqual(names.sort())
+  expect(names.map(daySettleMs)).toEqual(names.map(() => 45 * 60_000))
+  expect(['SPY', 'AAPL', 'VIXY', 'BRK.B'].map(daySettleMs)).toEqual([1, 1, 1, 1].map(() => 5 * 60_000))
+  const again = Number(/^SETTLED_AFTER_CLOSE_S = (\d+) \* 60\b/m.exec(py)[1])
+  expect(daySettleMs('SPX') / 60_000 - again, 'minutes left for the server to have read its source').toBeGreaterThanOrEqual(10)
+  __setPressIndexClockForTests(false)
+  expect(daySettleMs('SPX'), 'the index clock off').toBe(5 * 60_000)
+})
+
 describe.each(Object.keys(NAMES))('%s', (sym) => {
-  const views = VIEWS.filter(([tf, ext]) => !(sym === 'VIX' && tf === '60' && !ext))
-  it.each(views)('IF2, IF3 %s minutes, extended hours %s', (tf, ext) => {
+  it.each(VIEWS)('IF2, IF3 %s minutes, extended hours %s', (tf, ext) => {
     let shown = 0, asked = 0, idle = 0, same = 0
     for (const { s, p, ix, at, read, when } of looks(sym, tf, ext, 700, 7919 * Number(tf) + (ext ? 1 : 0))) {
       const n = feed.behind(ix, s, p, ext), bad = wrong(sym, tf, ext, s, at)
@@ -93,7 +104,7 @@ describe.each(Object.keys(NAMES))('%s', (sym) => {
     }
     expect([shown > 20, asked > 20, same > 10], `NON-VACUITY: ${shown} shown, ${same} of them the server's own copy, ${asked} asked, ${idle} for what it had`).toEqual([true, true, true])
   })
-  it.each(views)('IF4 %s minutes, extended hours %s: a day that is over', (tf, ext) => {
+  it.each(VIEWS)('IF4 %s minutes, extended hours %s: a day that is over', (tf, ext) => {
     const p = keyOn(sym, tf, ext)
     const open = ext && sym === 'VIX' ? et(FRI, 4, 15) : et(FRI, 9, 30)
     let first = null
@@ -122,10 +133,14 @@ it('IF5 not judged: the switch off, a name the server judges, an answer without 
   for (const o of [{ refreshedAt: null }, { verifiedThrough: 1 }, { tailStatus: 'current' }, { tailStatus: 'unverified' }, { restSeen: false }, { error: 'x' }, { needsFull: true }, { pendingHistoryRev: 3 }, { bars: [] }]) {
     expect(feed.copy({ ...s, ...o }, p), JSON.stringify(o).slice(0, 40)).toBe(null)
   }
-  for (const [k, why] of [[keyOn('BTCUSD', '5', true), 'a coin'], [keyOn('SPX', 'D', false), 'a day'], [{ ...p, window: 'x' }, 'a window'], [keyOn('VIX', '60', false), 'VIX by the regular hour: its source makes clock hours'], [null, 'no key']]) {
+  for (const [k, why] of [[keyOn('BTCUSD', '5', true), 'a coin'], [keyOn('SPX', 'D', false), 'a day'], [{ ...p, window: 'x' }, 'a window'], [null, 'no key']]) {
     expect(feed.copy(s, k), why).toBe(null)
   }
-  expect(feed.copy(s, keyOn('SPX', '60', false)), 'SPX by the regular hour').not.toBe(null)
+  // (VIX's 1h bars were the clock's hours until 2026-12-31, and may be again after a way back of the server: judged by the copy's own candles)
+  for (const sym of ['SPX', 'VIX']) {
+    const k = keyOn(sym, '60', false), at = et(FRI, 10, 59), of = (slot) => ({ ...held(sym, '60', false, at, at), bars: rowsOf(NAMES[sym].trades, slot, { upto: et(FRI, 9) }) })
+    expect([feed.copy(of('60'), k) !== null, feed.copy(of('60e'), k)], `${sym} by the regular hour: its hours from the open, the clock's hours`).toEqual([true, null])
+  }
   __setPressIndexClockForTests(false)
   expect(feed.copy(s, p)).toBe(null)
 })
