@@ -16,7 +16,7 @@
 
 import { shotScale, SHOT_STYLE_PROPS, boardBackground } from '../workspaceShot'
 import { renameIds, freezeSubgrids } from '../../breadth/today/todayCapture'
-import { FRAME, brandLine, cardShadow, edgeOn, faint, frameStyles, inkOn, isDark, make, pageBehind, pictureStamp, set, sharerOf, sharerTag, topLine, LINE_MARK, upDownOf } from './pictureFrame'
+import { DRAWN, FRAME, brandLine, cardShadow, edgeOn, faint, frameSize, frameStyles, inkOn, isDark, make, pageBehind, pictureStamp, placeFrame, set, sharerOf, sharerTag, topLine, LINE_MARK, upDownOf } from './pictureFrame'
 
 const BLANK_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 const STYLE_PROPS = Object.freeze([...SHOT_STYLE_PROPS, 'content', 'zoom'])
@@ -221,7 +221,6 @@ function tableRow(doc, live, columns) {
       c.querySelectorAll('button').forEach((b) => b.remove())
       set(c, { padding: 0, margin: 0, height: 'auto', width: 'auto', 'max-width': '100%', 'min-width': 0, 'justify-content': col.kind === 'num' ? 'flex-end' : 'flex-start', 'text-align': col.kind === 'num' ? 'right' : 'left', 'font-size': col.kind === 'sym' ? '14px' : '13.5px', 'line-height': '20px', animation: 'none', transition: 'none', 'box-shadow': 'none', 'border-radius': 0, background: 'transparent' }, true)
       if (col.kind === 'num') c.querySelectorAll('*').forEach((n) => { if (n.tagName === 'SPAN') set(n, { 'min-width': 0, padding: 0, 'text-align': 'right' }, true) })
-      if (inner.hasAttribute('data-stale') && col.kind === 'num') set(c, { opacity: 0.45 }, true)
       if (col.kind === 'sym') {
         c.querySelectorAll('[data-company-logo]').forEach((l) => {
           if (l.parentElement.closest('[data-company-logo]')) return
@@ -311,9 +310,9 @@ function plainCard(doc, live, look, mount, title) {
   const fixed = !!live.querySelector('canvas')
   const r = live.getBoundingClientRect()
   dropControls(copy, title)
-  const box = make(doc, 'div', { width: `${Math.max(fixed ? 0 : 380, fixed ? 0 : look.min, Math.ceil(r.width))}px`, position: 'relative', overflow: 'hidden' })
+  const box = make(doc, 'div', { width: `${Math.max(fixed ? 0 : 380, fixed ? 0 : look.min, Math.ceil(r.width / look.zoom))}px`, position: 'relative', overflow: 'hidden' })
   set(copy, { position: 'relative', inset: 'auto', width: '100%', margin: 0, border: 0, 'border-radius': 0, 'box-shadow': 'none' })
-  if (fixed) set(box, { height: `${Math.ceil(r.height)}px` })
+  if (fixed) set(box, { height: `${Math.ceil(r.height / look.zoom)}px` })
   else {
     set(copy, { height: 'auto', 'min-height': 0, 'max-height': 'none', overflow: 'visible' })
     open.forEach((n) => {
@@ -367,7 +366,7 @@ function chartCard(doc, live, look, mount) {
     const p = n.parentElement
     if (p && p !== copy && [...p.children].every((k) => k.style.visibility === 'hidden' || !holds(k))) set(p, { visibility: 'hidden' }, true)
   })
-  set(copy, { position: 'relative', inset: 'auto', width: `${Math.round(r.width)}px`, height: `${Math.round(r.height - headH)}px`, margin: 0, border: 0, 'border-radius': 0, 'box-shadow': 'none' })
+  set(copy, { position: 'relative', inset: 'auto', width: `${Math.round(r.width / look.zoom)}px`, height: `${Math.round((r.height - headH) / look.zoom)}px`, margin: 0, border: 0, 'border-radius': 0, 'box-shadow': 'none' })
   mount(copy)
 }
 
@@ -427,7 +426,7 @@ export async function takeWidgetPicture({ root, body, source = null, label = 'Wi
     const { strip, root: markRoot } = brandLine(doc, { label, stamp: pictureStamp(now), dark: behind.dark })
     roots.push(markRoot)
     holder.appendChild(strip)
-    ;(src?.host?.parentElement || body).appendChild(holder)
+    look.zoom = placeFrame(holder, src?.host?.parentElement || body)
     // the title and the bottom line may need more room than the content: the content then fills the card
     look.min = Math.ceil(holder.getBoundingClientRect().width) - 2 * FRAME - 30
     const mount = (el) => card.appendChild(el)
@@ -437,15 +436,14 @@ export async function takeWidgetPicture({ root, body, source = null, label = 'Wi
     else plainCard(doc, paints, look, mount, title)
     renameIds(card)
 
-    const r = holder.getBoundingClientRect()
-    const width = Math.ceil(r.width), height = Math.ceil(r.height)
+    const { width, height } = frameSize(holder)
     if (!(width > 0 && height > 0)) throw new Error('the picture has no size')
     const scale = shotScale(width, height)
     const t2 = performance.now()
     const blob = await lib.domToBlob(holder, {
       type: 'image/png', width, height, scale, dpi: 96 * scale, backgroundColor: page,
       includeStyleProperties: STYLE_PROPS, timeout: 10000, fetch: { placeholderImage: BLANK_PNG }, fetchFn: fetchOnce,
-      style: { position: 'static', left: '0', zIndex: 'auto' },
+      style: DRAWN,
     })
     if (import.meta.env?.DEV) console.debug(`[widget-shot] ${type}: rows ${Math.round(t1 - t0)} ms, layout ${Math.round(t2 - t1)} ms, picture ${Math.round(performance.now() - t2)} ms; ${holder.querySelectorAll('*').length} elements, ${width}x${height}`)
     if (!blob?.size) throw new Error('empty picture')

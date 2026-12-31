@@ -724,12 +724,23 @@ def _probe_data_columns(ids: Any, n: int) -> Dict[str, List[Optional[float]]]:
             out[str(i)] = [None if j < PROBE_DATA_BLANK else round(100.0 + 10.0 * math.sin((j // 5) / 3.0 + k), 4)
                            for j in range(n)]
         out.update(_probe_options(n) if OPTIONS_READ in out else {})
+        out.update(_probe_pictures(list(out), n))
         return out
     except Exception:                              # noqa: BLE001
         return {}
 
 
 OPTIONS_READ = "EV-FOS-D0"                      # ``script_server_lane.OPTIONS_READ``: what ``bar.options()`` reads
+
+
+def _probe_pictures(ids: List[str], n: int) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-31) Made congress trades, segments and calls for a program that reads them: never a company's own words."""
+    from datetime import datetime, timezone
+
+    from api.services import chart_pictures
+    from api.services import script_server_lane as ssl
+    newest = datetime.fromtimestamp(1_700_000_000 + (n - 1) * 86400, tz=timezone.utc).date()
+    return {ssl.now_key(i): chart_pictures.probe(chart_pictures.READS[i][0], newest) for i in ids if i in chart_pictures.READS}
 
 
 def _probe_options(n: int) -> Dict[str, List[Optional[float]]]:

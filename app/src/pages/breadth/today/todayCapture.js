@@ -8,7 +8,7 @@
 //
 // ⛔ LAZY: loaded with import('./todayCapture') when a capture opens; modern-screenshot comes with it.
 
-import { brandLine, cardShadow, edgeOn, frameStyles, inkOn, isDark, pageBehind, pictureStamp, set, sharerOf, sharerTag, upDownOf } from '../../charts/share/pictureFrame'
+import { DRAWN, brandLine, cardShadow, edgeOn, frameSize, frameStyles, inkOn, isDark, pageBehind, pictureStamp, placeFrame, set, sharerOf, sharerTag, upDownOf, zoomIn } from '../../charts/share/pictureFrame'
 import { shotScale, SHOT_STYLE_PROPS, boardBackground, copyPng, downloadBlob } from '../../charts/workspaceShot'
 
 export { copyPng, downloadBlob }
@@ -132,9 +132,11 @@ function placeSharer(clone, tag, holder) {
  */
 export function buildCardClone(el, { brand = true, now = new Date(), fit = false, sharer = null, cs = n => getComputedStyle(n) } = {}) {
   const rect = el.getBoundingClientRect()
+  const parent = el.parentElement || document.body
+  const zoom = zoomIn(parent)
   const clone = cleanClone(freezeSubgrids(el, el.cloneNode(true)))
-  clone.style.width = `${Math.ceil(rect.width)}px`
-  clone.style.height = fit ? 'auto' : `${Math.ceil(rect.height)}px`
+  clone.style.width = `${Math.ceil(rect.width / zoom)}px`
+  clone.style.height = fit ? 'auto' : `${Math.ceil(rect.height / zoom)}px`
   let flat = false
   let surface = ''
   try {
@@ -168,7 +170,7 @@ export function buildCardClone(el, { brand = true, now = new Date(), fit = false
     markRoot = line.root
     holder.appendChild(line.strip)
   }
-  ;(el.parentElement || document.body).appendChild(holder)
+  placeFrame(holder, parent)
   if (sharer) placeSharer(clone, sharerTag(document, sharer, inkOn(isDark(surfaceNow))), holder)
   return { holder, background: bg, markRoot }
 }
@@ -181,14 +183,12 @@ export async function captureCard(el, { filename = 'uct-breadth-card.png', fit =
   const sharer = await asked
   const { holder, background, markRoot } = buildCardClone(el, { fit, sharer })
   try {
-    const r = holder.getBoundingClientRect()
-    const width = Math.ceil(r.width)
-    const height = Math.ceil(r.height)
+    const { width, height } = frameSize(holder)
     if (!(width > 0 && height > 0)) throw new Error('the card has no size')
     // at least twice the pixels, so it stays crisp in a chat or on a phone
     const scale = Math.max(2, shotScale(width, height))
     const blob = await lib.domToBlob(holder, {
-      type: 'image/png', width, height, scale, dpi: 96 * scale, backgroundColor: background, style: { position: 'static', left: '0', zIndex: 'auto' },
+      type: 'image/png', width, height, scale, dpi: 96 * scale, backgroundColor: background, style: DRAWN,
       includeStyleProperties: STYLE_PROPS, timeout: 10000, fetch: { placeholderImage: BLANK_PNG },
     })
     if (!blob || !blob.size) throw new Error('empty capture')

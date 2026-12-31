@@ -58,6 +58,33 @@ export function upDownOf(el) {
   return { up: read('up', 'gain') || 'var(--gain)', down: read('down', 'loss') || 'var(--loss)' }
 }
 
+/** How much `parent` shrinks or enlarges what is put in it (Widget settings, Text size: Small is CSS `zoom: 0.9`). Measured,
+ *  so it is right in every browser. ⛔ A picture is drawn at its own size: under a zoom a box is MEASURED zoomed and drawn
+ *  whole, and the right and bottom tenth of it was cut off (owner 2026-12-31, a member on Text size Small). */
+export function zoomIn(parent) {
+  const probe = make(parent.ownerDocument, 'div', { position: 'absolute', visibility: 'hidden', width: '1000px', height: 0, 'min-width': '1000px', 'max-width': 'none', padding: 0, border: 0 })
+  parent.appendChild(probe)
+  const z = probe.getBoundingClientRect().width / 1000
+  probe.remove()
+  return z > 0.2 && z < 5 && Math.abs(z - 1) > 0.002 ? z : 1
+}
+
+/** Put the frame in `parent` (its widget's colors reach it there) with the parent's zoom undone. → that zoom */
+export function placeFrame(holder, parent) {
+  const z = zoomIn(parent)
+  if (z !== 1) set(holder, { zoom: 1 / z })
+  parent.appendChild(holder)
+  return z
+}
+
+/** The placed frame's size in whole pixels. (Undoing a zoom leaves a hair over: that is not another pixel.) */
+export function frameSize(holder) {
+  const r = holder.getBoundingClientRect()
+  return { width: Math.ceil(r.width - 0.02), height: Math.ceil(r.height - 0.02) }
+}
+/** What the copy that is drawn wears in place of its off-screen spot and its undone zoom. */
+export const DRAWN = Object.freeze({ position: 'static', left: '0', zIndex: 'auto', zoom: '1' })
+
 /** The frame's own styles: the page, with the widget's up color faint in one corner and its down color in the other. A
  *  deep color reads weaker than a bright one at one strength, so it is given a little more. */
 export function frameStyles({ bg, dark }, { up, down }) {
