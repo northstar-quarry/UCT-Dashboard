@@ -63,6 +63,9 @@ export function shareRow(p, { prices, today, prefer = false }) {
   }
 }
 
+/** The day an option was opened, or null: of one that was only seen in the broker's list, nobody knows since when it was held. */
+const openedOn = (s) => (s.entryEstimated ? null : String(s.entryDate || '').slice(0, 10) || null)
+
 /** An open option strategy as a row. It has no stop, no R and no chart of its own: a press opens its stock. */
 export function optionRow(s, { marks, today }) {
   const o = optionToRow(s, marks)
@@ -75,7 +78,7 @@ export function optionRow(s, { marks, today }) {
   }
   return {
     id: s.id, kind: 'option', raw: s, accountId: s.accountId, broker: s.source === 'broker', sym: s.underlying, name: o.symbol, dir, side: dir > 0 ? 'Long' : 'Short',
-    qty: o.shares, avg: o.entryPrice, px: o.optCurrent, stop: null, opened: String(s.entryDate || '').slice(0, 10) || null,
+    qty: o.shares, avg: o.entryPrice, px: o.optCurrent, stop: null, opened: openedOn(s),
     value: o.optMarketValue, pnl: o.optPnlDollar, cost: Math.abs(s.netEntry || 0), pct: o.optPnlPercent == null ? null : o.optPnlPercent * 100, day, chg: null, sdist: null, r: null, risk: null,
     setup: s.setup || '', notes: s.notes || '',
   }
@@ -87,7 +90,7 @@ export function doneTrade(t, kind = 'share') {
     const f = strategyFace(t)
     const day = tradeDay(t.closedAt)
     const pnl = fin(t.pnlDollar) ? t.pnlDollar : null
-    return { id: `o${t.id}`, kind, accountId: t.accountId, sym: t.underlying, name: f.symbol, dir: f.long ? 1 : -1, qty: f.contracts, en: f.entryPrice, ex: f.exitPrice, opened: String(t.entryDate || '').slice(0, 10), closed: day, pnl, pct: pnl != null && t.netEntry ? pnl / Math.abs(t.netEntry) * 100 : null }
+    return { id: `o${t.id}`, kind, accountId: t.accountId, sym: t.underlying, name: f.symbol, dir: f.long ? 1 : -1, qty: f.contracts, en: f.entryPrice, ex: f.exitPrice, opened: openedOn(t), closed: day, pnl, pct: pnl != null && t.netEntry ? pnl / Math.abs(t.netEntry) * 100 : null }
   }
   return { id: t.id, kind, accountId: t.accountId, sym: t.symbol, name: t.symbol, dir: t.side === 'Short' ? -1 : 1, qty: t.shares, en: t.entryPrice, ex: t.exitPrice, opened: tradeDay(t.entryDate), closed: tradeDay(t.exitDate), pnl: netOf(t), pct: t.entryPrice ? (t.side === 'Short' ? -1 : 1) * (t.exitPrice - t.entryPrice) / t.entryPrice * 100 : null }
 }

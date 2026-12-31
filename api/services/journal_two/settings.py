@@ -452,21 +452,17 @@ def get_settings(user_id: str, conn: sqlite3.Connection | None = None) -> dict[s
         if row is not None:
             return _row_to_settings(row)
 
-        # First read: seed defaults and return.
+        # First read: seed defaults. A member's very first visit asks several times at once, and more than one request gets here: until
+        # 2026-12-31 the second to write found the first one's row in its way and answered with a server error. The row that is there counts.
         now = _now_iso()
-        new_id = str(uuid.uuid4())
         conn.execute(
-            "INSERT INTO j2_settings (id, user_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            (new_id, user_id, json.dumps(default_settings_data()), now, now),
+            "INSERT OR IGNORE INTO j2_settings (id, user_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (str(uuid.uuid4()), user_id, json.dumps(default_settings_data()), now, now),
         )
         conn.commit()
-        return {
-            "id": new_id,
-            "userId": user_id,
-            **default_settings_data(),
-            "createdAt": now,
-            "updatedAt": now,
-        }
+        return _row_to_settings(conn.execute(
+            "SELECT id, user_id, data, created_at, updated_at FROM j2_settings WHERE user_id = ?", (user_id,),
+        ).fetchone())
     finally:
         if owned_conn:
             conn.close()
@@ -497,17 +493,19 @@ def upsert_settings(
         validated[_accounts.ACCOUNT_SIZE_SET_KEY] = _accounts.marked_after_write(
             prior, validated["accountSize"], touched=_accounts.size_touched(payload))
         if row is None:
-            new_id = str(uuid.uuid4())
+            # The row may have come in the meantime (`get_settings`): what is saved here goes into it.
             conn.execute(
-                "INSERT INTO j2_settings (id, user_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-                (new_id, user_id, json.dumps(validated), now, now),
+                "INSERT INTO j2_settings (id, user_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+                (str(uuid.uuid4()), user_id, json.dumps(validated), now, now),
             )
             conn.commit()
+            row = conn.execute("SELECT id, created_at FROM j2_settings WHERE user_id = ?", (user_id,)).fetchone()
             return {
-                "id": new_id,
+                "id": row["id"],
                 "userId": user_id,
                 **validated,
-                "createdAt": now,
+                "createdAt": row["created_at"],
                 "updatedAt": now,
             }
 

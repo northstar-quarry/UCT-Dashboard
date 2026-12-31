@@ -1,7 +1,7 @@
 """
 Journal 2.0 — per-setup performance stats (Phase C).
 
-Pure read against j2_trades. Returns a flat record showing the user's
+Pure read of the finished trades, shares and options (`option_trades`). Returns a flat record showing the user's
 historical performance on a given setup name within a single account.
 Used by the SetupStatsPanel at trade-entry time as live coaching.
 """
@@ -12,7 +12,8 @@ import sqlite3
 from typing import Any
 
 from api.services.auth_db import get_connection
-from api.services.journal_two.filters import FilterSpec, trades_where
+from api.services.journal_two import option_trades
+from api.services.journal_two.filters import FilterSpec, close_order, trades_where
 
 
 _RESULT_LETTER = {"Win": "W", "Loss": "L", "BE": "B"}
@@ -38,20 +39,24 @@ def get_setup_stats(
     conn = conn or get_connection()
     try:
         sql = (
-            "SELECT result, pnl_dollar, fees, r_multiple, exit_date FROM j2_trades "
-            " WHERE user_id = ? AND account_id = ? AND setup = ?"
+            "SELECT setup, result, pnl_dollar, fees, r_multiple, entry_date, exit_date, trading_day_et, id, external_id, source FROM j2_trades "
+            " WHERE user_id = ? AND account_id = ?"
             # One definition (journal_two.measures): a trade left out of the statistics is left
             # out of these too, and a result is net of its fees.
             "   AND (analytics_excluded IS NULL OR analytics_excluded = 0)"
         )
-        params: list[Any] = [user_id, account_id, setup]
+        params: list[Any] = [user_id, account_id]
         if spec is not None:
             frag, filter_params = trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True)
             if frag:
                 sql += " " + frag
                 params.extend(filter_params)
-        sql += " ORDER BY exit_date ASC"
-        rows = conn.execute(sql, params).fetchall()
+        sql += f" ORDER BY {close_order()}"
+        rows = option_trades.with_options(
+            conn.execute(sql, params).fetchall(),
+            option_trades.closed(conn, user_id, account_id=account_id, spec=spec),
+            last_n=spec.last_n if spec else None)
+        rows = [r for r in rows if r["setup"] == setup]
 
         if not rows:
             return _empty(setup)
@@ -64,7 +69,7 @@ def get_setup_stats(
 
         rs = [float(r["r_multiple"]) for r in rows if r["r_multiple"] is not None]
         avg_r = (sum(rs) / len(rs)) if rs else None
-        total_r = sum(rs) if rs else 0.0
+        total_r = round(sum(rs), 4) if rs else None        # none of them has an R (option trades a broker imported): no total either
 
         total_pnl = sum(float(r["pnl_dollar"] or 0) - float(r["fees"] or 0) for r in rows)
 
@@ -78,7 +83,7 @@ def get_setup_stats(
             "beCount": bes,
             "winRate": win_rate,
             "avgR": avg_r,
-            "totalR": round(total_r, 4),
+            "totalR": total_r,
             "totalPnlDollar": round(total_pnl, 2),
             "lastFive": last_five,
         }

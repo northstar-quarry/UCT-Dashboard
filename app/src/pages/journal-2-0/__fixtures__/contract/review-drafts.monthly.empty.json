@@ -11,9 +11,9 @@
       "bes": 0,
       "losses": 0,
       "net_pnl_dollar": 0.0,
-      "net_pnl_pct": 0.0,
       "process_score_avg": null,
       "profit_factor": null,
+      "r_count": 0,
       "trade_count": 0,
       "win_rate": null,
       "wins": 0
@@ -91,6 +91,7 @@
       "resurfaced": [],
       "reviews": []
     },
+    "optionTrades": 0,
     "period": "monthly",
     "range": {
       "end": "2026-09-30",

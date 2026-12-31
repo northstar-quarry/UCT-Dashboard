@@ -12,6 +12,9 @@ Each scenario applies sector/style-aware deltas. For tickers without
 sector info, defaults to the regime delta.
 
 Returns per-position expected P&L + portfolio totals.
+
+Share positions only. What an option trade makes of such a move depends on its strikes, its expiry and its price, which these flat moves
+know nothing of: open option trades are left out, and the answer says how many.
 """
 
 import logging
@@ -98,9 +101,16 @@ def stress_test(user_id: str, scenario: str) -> dict[str, Any]:
         _log.warning("stress_test data pull failed: %s", e)
         return {"error": f"data pull failed: {e}"}
 
+    options = sum(1 for p in positions if p.get("option") and not p.get("expired"))
+    positions = [p for p in positions if not p.get("option")]
+    left_out = {} if not options else {
+        "option_trades_left_out": options,
+        "note": (f"{options} open option trade{' is' if options == 1 else 's are'} not in these figures: what "
+                 f"{'it' if options == 1 else 'they'} would gain or lose in such a move is not known here."),
+    }
     if not positions:
         return {"scenario": scenario, "position_count": 0,
-                "total_expected_pnl": 0, "positions": []}
+                "total_expected_pnl": None if options else 0, "positions": [], **left_out}
 
     rows = []
     total_pnl = 0.0
@@ -136,4 +146,5 @@ def stress_test(user_id: str, scenario: str) -> dict[str, Any]:
                                  if total_exposure else 0.0,
         "positions": rows,
         "available_scenarios": list(SCENARIO_IDS),
+        **left_out,
     }

@@ -179,7 +179,9 @@ def _documents_for_symbols(
 def _trade_position_summary(user_id: str, symbols: list[str], conn: sqlite3.Connection) -> dict[str, Any]:
     """Counts only (checkpoint decision 22) -- never an execution ledger.
     Positions/trades carry their OWN `symbol` column directly; no note
-    traversal needed for this summary."""
+    traversal needed for this summary. Option trades count, as in the trade
+    log this part links to (2026-12-30: a stock traded in options alone had
+    no "Your trades" at all)."""
     if not symbols:
         return {"openPositions": 0, "closedTrades": 0}
     ph = ",".join("?" * len(symbols))
@@ -191,9 +193,14 @@ def _trade_position_summary(user_id: str, symbols: list[str], conn: sqlite3.Conn
         f"SELECT COUNT(*) AS c FROM j2_trades WHERE user_id = ? AND symbol IN ({ph})",
         (user_id, *symbols),
     ).fetchone()
+    options = conn.execute(
+        "SELECT COALESCE(SUM(status = 'open'), 0) AS held, COALESCE(SUM(status != 'open'), 0) AS ended"
+        f"  FROM j2_option_strategies WHERE user_id = ? AND underlying IN ({ph})",
+        (user_id, *symbols),
+    ).fetchone()
     return {
-        "openPositions": int(open_row["c"] or 0) if open_row else 0,
-        "closedTrades": int(closed_row["c"] or 0) if closed_row else 0,
+        "openPositions": (int(open_row["c"] or 0) if open_row else 0) + int(options["held"]),
+        "closedTrades": (int(closed_row["c"] or 0) if closed_row else 0) + int(options["ended"]),
     }
 
 

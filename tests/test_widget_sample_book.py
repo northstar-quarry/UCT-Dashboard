@@ -172,8 +172,11 @@ def _same(a, b) -> bool:
 
 def test_closed_rows_match_a_real_scan_of_the_same_trades(conn):
     _seed_book(conn)
-    real = {r["_tid"]: r for r in _real(conn, "closed_trades", view={"type": "list"}).rows}
+    rows = _real(conn, "closed_trades", view={"type": "list"}).rows
+    sources.place_in_run(conn, UID, None, rows)        # as for a card that asks where a trade stands: the book's rows always say it
+    real = {r["_tid"]: r for r in rows}
     mine = {r["_tid"]: r for r in run.sample_rows("closed_trades")}
+    assert {r["prior_result"] for r in rows} == {None, *sources.PRIOR_RESULTS} and {r["day_load"] for r in rows if r["flagged"]} == {None}
     assert len(mine) == 120 and set(real) == set(mine)
     diffs = [(tid, k, mine[tid][k], real[tid][k]) for tid in mine for k in real[tid]
              if k not in _NOT_SEEDED and not _same(mine[tid][k], real[tid][k])]

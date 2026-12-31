@@ -854,6 +854,19 @@ def test_tilt_estimated_entries_only_sentence(S):
         "Tilt check needs real entry times; your entries are estimated."]
 
 
+def test_an_option_that_was_only_listed_has_no_entry_time(S):
+    """It carries the moment it was first seen in the broker's list: taken for its entry, it was a trade opened minutes after a loss."""
+    with _conn() as c:
+        sid = strategy(c, A, pnl=50, entry_iso="2026-10-20T14:00:00Z", closed_iso="2026-10-20T15:00:00Z", day="2026-10-20")
+        c.commit()
+    assert "entry times" not in " ".join(S.my_tilt_check(A, {}, FRI_R)["lines"])
+    with _conn() as c:
+        c.execute("UPDATE j2_option_strategies SET external_id = 'bkoptpos:x' WHERE id = ?", (sid,))
+        c.commit()
+    assert S.my_tilt_check(A, {}, FRI_R)["lines"] == [
+        "Tilt check needs real entry times; your entries are estimated."]
+
+
 def test_room_left_reads_today_from_the_trading_days_scan(S):
     """Saturday: the session today is counted on is Friday, and a trade stamped on the weekend
     folds onto it, exactly as the trading-days scan folds it (the one authority)."""

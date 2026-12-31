@@ -155,6 +155,8 @@ function Basics({ of, settings }) {
   const size = kept != null && /* privacy: drawn in data-private (privately) */ usd(kept)
   const sizeHint = form.accountSize.trim() ? null : settings?.accountSizeIsDefault === true ? `Not set: ${size} is used until you fill it in.` : size && `Left empty, it stays ${size}.`
   const breakeven = Number(form.breakevenValue)
+  const wasNear = settings?.breakevenRange
+  const nearChanged = breakeven !== Number(wasNear?.value ?? 0) || (breakeven > 0 && form.breakevenUnit !== (wasNear?.unit ?? '$'))
   const near = form.breakevenUnit === '$' ? `$${/* privacy: a setting, not a result */ form.breakevenValue}` : `${form.breakevenValue}%`
   return (
     <>
@@ -162,7 +164,7 @@ function Basics({ of, settings }) {
         <FormRow long>
           <NumberSetting of={{ ...of, set: (patch) => set({ ...patch, sizeTouched: true }) }} name="accountSize" label="Account size" money privately
             placeholder={settings?.accountSizeIsDefault === true ? 'Not set' : undefined} hint={sizeHint || 'Position sizes and risk are worked out from it.'} />
-          <ChoiceField label="This account trades" value={form.tradingMode} options={TRADES} onChange={(v) => set({ tradingMode: v })} hint="What you leave out is hidden, never deleted." />
+          <ChoiceField label="This account trades" value={form.tradingMode} options={TRADES} onChange={(v) => set({ tradingMode: v })} hint="What you leave out is hidden from your lists, never deleted. It still counts in your results." />
         </FormRow>
       </Part>
       <Part title="When you log a position">
@@ -181,7 +183,7 @@ function Basics({ of, settings }) {
         <FormRow long>
           <ChoiceField label="A sale closes" value={form.positionClosing} options={CLOSINGS} onChange={(v) => set({ positionClosing: v })} hint="If you bought one symbol more than once." />
           <NumberWithUnit of={of} name="breakevenValue" unit="breakevenUnit" label="Counts as breakeven"
-            hint={breakeven > 0 ? `Within ${near} either way: neither a win nor a loss.` : 'Off: every trade is a win or a loss.'} />
+            hint={(breakeven > 0 ? `Within ${near} either way: neither a win nor a loss.` : 'Off: every trade is a win or a loss.') + (nearChanged ? ' Trades already closed keep their result.' : '')} />
         </FormRow>
       </Part>
       <Part title="Coach and community">

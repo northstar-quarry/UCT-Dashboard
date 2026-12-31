@@ -120,6 +120,28 @@ def test_a_5k_trade_run_with_five_formulas_stays_under_a_generous_ceiling(conn, 
     assert statistics.median(totals) < RUN_CEILING_S, totals
 
 
+def test_five_thousand_option_trades_beside_the_shares_stay_under_it_too(conn, monkeypatch):
+    """Both kinds are closed trades (2026-12-30): the scan reads two tables and keeps the newest 5,000 of both together."""
+    monkeypatch.setattr(nw, "_POOL", nw.BoundedPool(nw.WIDGET_POOL_WORKERS, "wlat10k",
+                                                    reserve=nw.WIDGET_POOL_RESERVE))
+    _seed(conn, 5000)
+    conn.executemany(
+        """INSERT INTO j2_option_strategies (id, user_id, underlying, strategy_type, direction, net_entry, fees, exit_fees, entry_date,
+               setup, status, closed_at, pnl_dollar, r_multiple, result, created_at, updated_at, trading_day_et)
+           VALUES (?, ?, 'SPY', 'long_call', 'bullish', 100, 0.5, 0.5, ?, 'Flag', 'closed', ?, ?, 0.5, 'Win', 'x', 'x', ?)""",
+        [(str(uuid.uuid4()), UID, f"{day}T14:00:00Z", f"{day}T18:30:00Z", float(i % 50) + 1, day)
+         for i in range(5000) for day in [f"2026-{(i % 9) + 1:02d}-{(i % 28) + 1:02d}"]])
+    conn.commit()
+    totals = []
+    for _ in range(3):
+        run._reset_state()
+        t0 = time.perf_counter()
+        out = run.run_plan(UID, _plan(), {}, lane="run", now=NOW)
+        totals.append(time.perf_counter() - t0)
+    assert out["count"] == 5000 and out["capped"] is True
+    assert statistics.median(totals) < RUN_CEILING_S, totals
+
+
 @pytest.mark.skipif(os.environ.get("UCT_WIDGET_50K") != "1",
                     reason="seeding 50,000 trades is slow; set UCT_WIDGET_50K=1 to measure")
 def test_run_50k_trades_with_five_formulas_under_budget(conn, monkeypatch, capsys):

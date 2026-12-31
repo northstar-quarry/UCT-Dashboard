@@ -39,7 +39,7 @@ describe('a window opened from inside a card', () => {
 })
 
 describe('a widget with nothing in it', () => {
-  const EMPTY = 'No closed share trades in this range. Widen the range, or log a trade.'
+  const EMPTY = 'No closed trades in this range. Widen the range, or log a trade.'
   const card = (over = {}) => ({ payload: { view: 'number', sourceKey: 'closed_trades', empty: EMPTY, measures: [], rows: [], scope: {}, ...over } })
   it('says "log a trade" once, and that is the link', () => {
     const { container } = render(<EngineWidget card={card()} />)

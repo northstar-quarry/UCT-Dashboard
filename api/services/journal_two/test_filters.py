@@ -320,7 +320,7 @@ def _board_db():
     conn.row_factory = sqlite3.Row
     conn.execute(
         "CREATE TABLE j2_trades (id TEXT, user_id TEXT, account_id TEXT, symbol TEXT, side TEXT, setup TEXT,"
-        " exit_date TEXT, trading_day_et TEXT, mistake_tags TEXT, emotion_tags TEXT, analytics_excluded INTEGER)")
+        " entry_date TEXT, exit_date TEXT, trading_day_et TEXT, mistake_tags TEXT, emotion_tags TEXT, analytics_excluded INTEGER, source TEXT, external_id TEXT)")
     rows = [
         ("a", "u", "x", "NVDA", "2026-12-01", '["Chased"]', '["Calm"]', 0),
         ("b", "u", "x", "NVDA", "2026-12-02", '["Chased"]', '["FOMO"]', 0),
@@ -329,8 +329,8 @@ def _board_db():
         ("e", "other", "x", "AMD", "2026-12-05", None, None, 0),
     ]
     for i, u, a, s, d, m, e, ex in rows:
-        conn.execute("INSERT INTO j2_trades VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                     (i, u, a, s, "Long", None, f"{d}T20:00:00+00:00", d, m, e, ex))
+        conn.execute("INSERT INTO j2_trades VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)",
+                     (i, u, a, s, "Long", None, f"{d}T15:00:00+00:00", f"{d}T20:00:00+00:00", d, m, e, ex))
     return conn
 
 

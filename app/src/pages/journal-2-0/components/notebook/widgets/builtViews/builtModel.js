@@ -24,8 +24,6 @@ export const ADD_STOPS_HREF = '/journal/trades?seg=closed'
 export const ADD_STOPS_HINT = 'Add stops to see R for more trades'
 /** An empty closed-trades widget's door (spec 5.9). */
 export const LOG_TRADE_HREF = '/journal/trades'
-/** A drilled trade opens on its own page (ruling R-30: the equity trade route, App.jsx `/journal-2-0/trade/:id`). */
-export const tradeHref = (id) => `/journal-2-0/trade/${encodeURIComponent(String(id))}`
 
 const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const finite = (v) => typeof v === 'number' && Number.isFinite(v)
@@ -67,14 +65,15 @@ export function countNoun(unit, n) {
 export const unitWord = (unit) => (unit === 'decisive' ? 'trades' : countNoun(unit, 2))
 
 /** The count line under one total figure: "from 47 trades", or, when the measure is known on fewer rows than the
- *  widget read (`coverage[i-1].have < total`), "from 9 of 47 trades" (an R measure adds "(38 have no stop)").
+ *  widget read (`coverage[i-1].have < total`), "from 9 of 47 trades" (an R measure adds "(38 have no R)": a share trade without
+ *  a stop, an option trade without a limit to its loss).
  *  `hint` is the coverage hint the server sent (the "Add stops" door), or null. Never a guessed count. */
 export function countText(value, i, measure, coverage) {
   const cov = Array.isArray(coverage) ? coverage[i - 1] : null
   const hint = isRecord(cov) && typeof cov.hint === 'string' && cov.hint ? cov.hint : null
   if (isRecord(cov) && finite(cov.have) && finite(cov.total) && cov.have < cov.total) {
     const gap = cov.total - cov.have
-    const tail = (measure?.fmt === 'r' || measure?.fmt === 'r_plain') && !FROM_PATH.has(measure?.key) ? ` (${gap} ${gap === 1 ? 'has' : 'have'} no stop)` : ''
+    const tail = (measure?.fmt === 'r' || measure?.fmt === 'r_plain') && !FROM_PATH.has(measure?.key) ? ` (${gap} ${gap === 1 ? 'has' : 'have'} no R)` : ''
     return { text: `from ${cov.have} of ${cov.total} ${countNoun(measure?.unit, cov.total)}${tail}`, hint }
   }
   const n = isRecord(value) ? value[`n${i}`] : null
@@ -412,6 +411,7 @@ export function tableModelOf(raw) {
       return {
         key: `r${i}`,
         flagged: r.flagged === true,
+        option: r.option === true,
         label, label2, values,
         ...(cum ? { day, dd: finite(r.dd1) ? r.dd1 : null } : {}),
         drill: total ? {} : drillCellOf(view, rawList[i]),

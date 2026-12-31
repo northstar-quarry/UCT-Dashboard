@@ -12,6 +12,7 @@ describe('the words along an axis', () => {
   it('name their font themselves, on every axis', () => {
     const { result } = renderHook(() => useKit())
     for (const axis of ['category', 'money', 'count', 'share']) expect(result.current[axis].axisLabel.fontFamily).toBe(CHART_FONT_FAMILY)
+    expect(result.current.category.axisLabel.lineHeight).toBeGreaterThan(result.current.category.axisLabel.fontSize)      // a month over its year
   })
 
   it('the room for amounts grows with the longest, whichever side of zero it is on', () => {

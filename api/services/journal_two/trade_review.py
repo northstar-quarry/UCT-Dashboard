@@ -15,9 +15,10 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import accounts as accounts_service
-from api.services.journal_two import coach_data_assembler
+from api.services.journal_two import coach_data_assembler, coach_words
 from api.services.journal_two import options as options_service
 from api.services.journal_two import regime as regime_service
+from api.services.journal_two.trade_refs import REVIEWED_TRADE_IS_THERE
 from api.services.placeholder_stop import is_placeholder_stop
 
 
@@ -108,7 +109,9 @@ def _option_trade(conn, strategy_id: str, user_id: str) -> tuple[dict, list[str]
     s = options_service.get_strategy(user_id, strategy_id, conn=conn)
     if s is None or s["status"] == "open":
         return None
-    opened, closed = (s["entryDate"] or "")[:10], (s["closedAt"] or "")[:10]
+    # One that was only ever seen in the broker's list of holdings carries the day it was first seen there. Compass was told that it had
+    # been opened then and held for that long, and quoted it (until 2026-12-30).
+    opened, closed = "" if s["entryEstimated"] else (s["entryDate"] or "")[:10], (s["closedAt"] or "")[:10]
     try:
         held = (datetime.fromisoformat(closed) - datetime.fromisoformat(opened)).days
     except ValueError:
@@ -119,13 +122,13 @@ def _option_trade(conn, strategy_id: str, user_id: str) -> tuple[dict, list[str]
         f"- Option strategy: {s['strategyType'].replace('_', ' ')} ({s['direction']})",
         *(f"- Leg: {'bought' if leg['side'] == 'buy' else 'sold'} {leg['qty']} x {leg['strike']:g} {leg['contractType']} "
           f"expiring {leg['expiration']}, opened at {leg['entryPrice']}, ended at {leg['exitPrice']}" for leg in s["legs"]),
-        f"- Opened: {opened}, {'paid' if debit else 'received'} {_money(s['netEntry'])}",
+        f"- Opened: {opened or 'before the broker was connected, the day is not known'}, {'paid' if debit else 'received'} {_money(s['netEntry'])}",
         f"- Ended: {closed}, {s['status']}",
         f"- Setup: {s['setup'] or '(unspecified)'}",
         f"- Result: {s['result']}",
         f"- R-multiple: {s['rMultiple']}",
         f"- $P&L after fees: {s['pnlDollar']}",
-        f"- Hold days: {held}",
+        f"- Hold days: {'not known' if held is None else held}",
         f"- Trader's notes: {s['notes'] or '(none)'}",
     ]
     return {"setup": s["setup"], "regime": None}, lines
@@ -175,7 +178,7 @@ def generate_review(
         start = end - timedelta(days=90)
         recent_trades = coach_data_assembler._trades_in_range(_conn, user_id, account_id, start, end)
         setup_name = trade.get("setup")
-        setup_trades = [t for t in recent_trades if t.get("setup") == setup_name] if setup_name else []
+        setup_trades = [t for t in recent_trades if t.get("setup") == setup_name] if setup_name else recent_trades
         setup_agg = coach_data_assembler._aggregate_trades(setup_trades)
 
         # Trader profile
@@ -192,11 +195,12 @@ def generate_review(
             "## The trade",
             *about,
             "",
-            f"## Setup performance over last 90 days ({setup_name or 'all'}{', share trades only' if option else ''})",
+            f"## Setup performance over last 90 days ({setup_name or 'all'})",
             f"- Trades: {setup_agg.get('trade_count', 0)}",
             f"- Wins/Losses: {setup_agg.get('wins', 0)}/{setup_agg.get('losses', 0)}",
-            f"- Avg R: {setup_agg.get('avg_r')}",
-            f"- Profit factor: {setup_agg.get('profit_factor')}",
+            f"- Avg R: {coach_prompts.average_r(setup_agg)}",
+            f"- Net P&L: {coach_prompts._signed_money(setup_agg.get('net_pnl_dollar'))}",
+            f"- Profit factor: {coach_words.profit_factor(setup_agg.get('profit_factor'))}",
             "",
         ]
         if profile:
@@ -243,13 +247,14 @@ def generate_review(
 
 
 def list_reviews(*, user_id: str, account_id: str, limit: int = 50, trade_id: str | None = None, conn=None) -> dict:
-    """The latest reviews of an account; with `trade_id` the one of that trade, whichever account it was written in."""
+    """The latest reviews of an account; with `trade_id` the one of that trade, whichever account it was written in. One of a trade that
+    was deleted since is not listed: the voice read it out as "your latest review"."""
     _conn, _close = _get_conn(conn)
     try:
         rows = _conn.execute(
             f"""SELECT id, body, summary, metadata, feedback, created_at, trade_id
-               FROM j2_trade_reviews
-               WHERE user_id = ? AND {'trade_id' if trade_id else 'account_id'} = ? AND forgotten = 0
+               FROM j2_trade_reviews r
+               WHERE user_id = ? AND {'trade_id' if trade_id else 'account_id'} = ? AND forgotten = 0 AND {REVIEWED_TRADE_IS_THERE}
                ORDER BY created_at DESC LIMIT ?""",
             (user_id, trade_id or account_id, limit),
         ).fetchall()

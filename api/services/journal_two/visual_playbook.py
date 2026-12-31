@@ -30,7 +30,7 @@ from api.services.journal_two import chart_blocks, entry_context, playbook_stats
 from api.services.journal_two import regime as regime_service
 from api.services.journal_two import sample_marker
 from api.services.journal_two import tech_fingerprint as tfp
-from api.services.journal_two.timeutil import compute_trading_day_et
+from api.services.journal_two.timeutil import compute_trading_day_et, instant
 from api.services.journal_two.trade_refs import resolve_trade_by_ref, trade_ref_for_row
 
 
@@ -242,7 +242,7 @@ def linked_trades(conn: sqlite3.Connection, user_id: str,
             key = (ln["note_id"], (ln["symbol"] or "").upper())
             out.setdefault(key, []).append(t)
     for rows in out.values():
-        rows.sort(key=lambda t: (t["exit_date"] or "", t["id"]), reverse=True)
+        rows.sort(key=lambda t: (instant(t["exit_date"]), t["id"]), reverse=True)      # the newest gives the chart its outcome
     return out
 
 
@@ -274,7 +274,7 @@ def _slice_stats(cards: list[dict], rows_by_ref: dict[str, sqlite3.Row]) -> dict
                 continue                      # left out of statistics by the member: in no number
             if t["tradeRef"] not in refs:
                 refs.append(t["tradeRef"])
-    rows = sorted((rows_by_ref[r] for r in refs), key=lambda t: t["exit_date"] or "")
+    rows = sorted((rows_by_ref[r] for r in refs), key=lambda t: instant(t["exit_date"]))
     n = len(rows)
     out: dict[str, Any] = {"charts": len(cards), "trades": n, "unlinkedCharts":
                            sum(1 for c in cards if not c["trades"]), **_sample(n)}

@@ -9,13 +9,13 @@ vi.mock('echarts-for-react', () => ({ default: ({ option }) => { drawn.charts.pu
 vi.mock('./EquityChart', () => ({ default: ({ tradeCount }) => <div>Equity of {tradeCount}</div> }))
 vi.mock('./TaxCenterSection', () => ({ default: () => <div>Tax mounted</div> }))
 vi.mock('./TrackRecordShareCard', () => ({ default: () => <div>Track record mounted</div> }))
-import AnalyticsSection, { OptionsFold } from './AnalyticsSection'
+import AnalyticsSection from './AnalyticsSection'
 
 const JOURNAL = join(process.cwd(), 'src/pages/journal-2-0')
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => ({ hour, pnl: hour === 10 ? 200 : hour === 15 ? -50 : 0, tradeCount: hour === 10 ? 4 : hour === 15 ? 1 : 0 }))
 const A = {
-  tradeCount: 42, strategyCount: 0, equity: {},
+  tradeCount: 5, strategyCount: 0, equity: {},
   performance: {
     byDay: [{ date: '2026-08-03', pnl: 10 }], byWeek: [{ weekStart: '2026-08-03', pnl: 10 }],
     byMonth: [{ month: '2025-12', pnl: -20 }, { month: '2026-01', pnl: 10500 }, { month: '2026-02', pnl: 30 }], byYear: [{ year: 2026, pnl: 10540 }],
@@ -52,7 +52,7 @@ const table = (name) => within(screen.getByRole('table', { name })).getAllByRole
 describe('AnalyticsSection', () => {
   it('the equity line, and each other part behind one row; none of them is mounted before it is opened', () => {
     open()
-    expect(screen.getByText('Equity of 42')).toBeInTheDocument()
+    expect(screen.getByText('Equity of 5')).toBeInTheDocument()
     expect(rows()).toEqual(['Results over time', 'Long and short, sizes and streaks', 'Win rate over time', 'Tax center', 'Public track record'])
     expect(screen.queryByTestId('echart')).toBeNull()
     expect(document.body.textContent).not.toMatch(/mounted/)
@@ -129,6 +129,15 @@ describe('AnalyticsSection', () => {
   })
 })
 
+describe('the hours', () => {
+  it.each([[5, null], [6, '1 trade has no time of exit and is not in the hours.'], [7, '2 trades have no time of exit and are not in the hours.']])('a trade whose close is known only by its day is counted beside them, never put at midnight: %i trades, 5 with an hour', (tradeCount, words) => {
+    open({ tradeCount })
+    show('Results over time')
+    expect(chart('P&L by hour of the day')).toBeInTheDocument()
+    expect(screen.queryByText(/no time of exit/)?.textContent ?? null).toBe(words)
+  })
+})
+
 describe('the options row', () => {
   it('is there only for a member with option strategies, with how many and what they came to', () => {
     open().unmount()
@@ -144,7 +153,8 @@ describe('the options row', () => {
   })
 
   it('opens with its figures, the strategies by their names, and what each kind came to', () => {
-    render(<OptionsFold analytics={{ ...A, ...OPTIONS }} defaultOpen />)
+    open(OPTIONS)
+    show('Options')
     expect(screen.getByText('+$1,200.00', { selector: 'dd' })).toHaveAttribute('data-private')
     expect(table('Options by strategy').map((r) => r[0])).toEqual(['Put credit spreadToo few to judge', 'Some new kindToo few to judge'])
     expect(table('Credit and debit structures').map((r) => r[0])).toEqual(['Credit structuresToo few to judge', 'Debit structuresToo few to judge'])
@@ -153,7 +163,8 @@ describe('the options row', () => {
   })
 
   it('days held against the result: whole words at both ends of the axis, and what a dot is', () => {
-    render(<OptionsFold analytics={{ ...A, ...OPTIONS }} defaultOpen />)
+    open(OPTIONS)
+    show('Options')
     const { xAxis, tooltip } = drawn.charts.at(-1)
     expect(xAxis.axisLabel).toMatchObject({ alignMinLabel: 'left', alignMaxLabel: 'right' })
     expect([1, 30].map(xAxis.axisLabel.formatter)).toEqual(['1 day', '30 days'])

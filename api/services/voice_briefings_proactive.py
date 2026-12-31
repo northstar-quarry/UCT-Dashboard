@@ -106,13 +106,14 @@ def speakable(text: Any) -> str:
 
 
 def _format_positions(positions: list[dict]) -> str:
+    positions = [p for p in positions if not p.get("expired")]      # an option past its last day is held no more
     if not positions:
         return "You have no open positions."
     parts = []
     for p in positions[:5]:
         sym = (p.get("symbol") or "?").upper()
-        side = (p.get("side") or "LONG").upper()
-        parts.append(f"{sym} {side}")
+        # Of an option trade its kind, never its side: a put that was bought is "Long" and earns when the stock falls.
+        parts.append(f"{sym} {p['option'].lower()} options" if p.get("option") else f"{sym} {(p.get('side') or 'LONG').upper()}")
     summary = ", ".join(parts)
     if len(positions) > 5:
         summary += f", and {len(positions) - 5} more"

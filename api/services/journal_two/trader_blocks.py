@@ -988,12 +988,12 @@ def recent_closed_trades(user_id: str, limit: int = 20) -> list[dict]:
 
 def _review_trade_id(conn, user_id: str, key: str) -> str | None:
     """A review key is a trade's stable ref (`id:` / `ext:`) or, as Task 2's `tradeId` param, its row id.
-    A ref must BE that trade's stable ref: a broker row's ref is `ext:`, never `id:<a uuid a resync
-    reissues>`."""
-    from api.services.journal_two.trade_refs import resolve_trade_by_ref, trade_ref_for_row
+    A ref must BE that trade's stable ref, or have been it (trade_refs.rename): a broker row's ref is
+    `ext:`, never `id:<a uuid a resync reissues>`."""
+    from api.services.journal_two.trade_refs import called_now, resolve_trade_by_ref, trade_ref_for_row
     if key.startswith(("id:", "ext:")):
         row = resolve_trade_by_ref(user_id, key, conn)
-        return row["id"] if row is not None and trade_ref_for_row(row) == key else None
+        return row["id"] if row is not None and trade_ref_for_row(row) in (key, called_now(user_id, key, conn)) else None
     return key
 
 

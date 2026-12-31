@@ -821,6 +821,8 @@ export const summaryStats = (trades) => {
   const totalPnl = trades.reduce((s, t) => s + t.pnlDollar, 0)
   const mean = (arr, sel) =>
     arr.length === 0 ? null : arr.reduce((s, x) => s + sel(x), 0) / arr.length
+  // Of an option that a broker only listed nobody knows since when it was held: it was averaged in as 0 days (until 2026-12-30).
+  const held = trades.filter((t) => Number.isFinite(t.holdDays))
 
   const winSum = wins.reduce((s, t) => s + t.pnlDollar, 0)
   const lossSum = losses.reduce((s, t) => s + t.pnlDollar, 0)
@@ -866,7 +868,8 @@ export const summaryStats = (trades) => {
     totalPnl,
     largestWin: trades.length === 0 ? 0 : Math.max(...trades.map((t) => t.pnlDollar)),
     largestLoss: trades.length === 0 ? 0 : Math.min(...trades.map((t) => t.pnlDollar)),
-    avgHold: mean(trades, (t) => t.holdDays),
+    avgHold: mean(held, (t) => t.holdDays),
+    holdCount: held.length,
     maxConsecWins,
     maxConsecLosses,
   }
