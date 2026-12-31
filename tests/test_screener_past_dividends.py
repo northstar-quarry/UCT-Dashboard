@@ -181,6 +181,13 @@ def test_d4_a_spin_off_within_a_hole_is_placed_by_the_filings():
     assert year(20121130, first, second, filed=lambda session: None) == pytest.approx(1.092)
     # `second` and `filed` are on today's shares, twice as many
     assert year(20121130, first, [(q, d / 2) for q, d in second], [("2016-12-31", 2.0)], filed=lambda s: (filed(s) or 0) / 2) == pytest.approx(0.364, rel=2e-3)
+    # a run asks the company's own filings, where they are in dollars and for the listed share: a receipt's are neither
+    stamp = lambda q: datetime.datetime.combine(V._date(q) + datetime.timedelta(days=50), datetime.time(21), datetime.timezone.utc).timestamp()
+    said = [[stamp(q), sum(paid[x] for x in quarters[i - 3:i + 1]), V._date(q).isoformat(), "x"] for i, q in enumerate(quarters) if i > 2]
+    fund = {t: {fmp_history.PAID: [list(r) for r in second], "dividends_per_share_ttm": said} for t in ("ITT", "PAPER")}
+    statics = {"ITT": {"country": "US", "security_type": "Stock", asof_money.SETTLED: "USD"}, "PAPER": {"country": "US", "security_type": "ADR"}}
+    got = B._given({20121130: list(statics)}, statics, {}, dict.fromkeys(statics, 20060103), dict.fromkeys(statics, first), fund)[20121130]
+    assert got == {"ITT": (pytest.approx(0.364, rel=2e-3), True), "PAPER": (pytest.approx(1.092), False)}
 
 
 def test_d4_one_paid_in_another_currency_is_known_from_the_second():
@@ -236,6 +243,9 @@ def test_d5_two_companies_that_pay_at_the_same_time(monkeypatch):
     record = {"SAN": quarters((127, 427, 727, 1027), 0.17), "BSAC": chilean}
     assert got("BSAC", days_of(chilean)) == got("BSAC", (20090421, 20100420)) == chilean                 # half of them do
     assert got("BSAC", (20090421,)) == record["SAN"] + chilean[-1:]
+    statics = {"BSAC": {"country": "CL", "security_type": "ADR"}}                           # the same in a run
+    given = lambda *second: B._given({20101231: ["BSAC"]}, statics, {}, {"BSAC": 20060103}, record, {"BSAC": {fmp_history.PAID: [list(r[:2]) for r in second]}})
+    assert given(*chilean) == {20101231: {"BSAC": (pytest.approx(2.8), False)}} and given() == {20101231: {"BSAC": (pytest.approx(0.68), False)}}
     # one company under both, each with holes: the one after the other
     record = {"B": pay((20190530, 0.04), (20190830, 0.05), (20250530, 0.15)), "GOLD": pay((20190228, 0.03), (20190529, 0.04))}
     assert got("B", (20190228, 20190530, 20190830)) == pay((20190228, 0.03), (20190529, 0.04), (20190830, 0.05), (20250530, 0.15))
@@ -252,7 +262,9 @@ def test_d5_a_former_owners_payments_under_the_ticker(monkeypatch):
     listed = [[20140528, 2.0], [20190627, 0.301], [20190926, 0.3], [20220330, 0.4], [20220930, 0.35]]
     assert V.its_own("RBC", listed, record) == [listed[0], *listed[3:]]                     # another amount, or another day, is another payment
     assert V.whose("RBC", record, 20060103, listed)[0] == pay((20140528, 2.0), (20220929, 9.0), (20230330, None))
-    assert V.its_own("RRX", listed, record) == listed == V.its_own("OLD", listed, record) and V.its_own("RBC", None, {}) == []
+    assert V.its_own("RRX", listed, record) == listed and V.its_own("RBC", None, {}) == []
+    assert V.its_own("ABC", regal, {"XYZ": regal}) == regal                                 # it took over none: both rows are one company's
+    assert V.whose("RBC", record, 20220926, listed)[1] == [r for r in record["RBC"] if r[0] < 20220926]       # the days of the old owner
     fund = [[20230801, 0.1], [20251219, 0.11]]
     assert V.its_own("CALY", [[20200526, 0.01], *fund, [20260401, 0.02]], {}) == [[20200526, 0.01], [20260401, 0.02]]
     # and on a rebuilt day, though nothing it paid is known: none
