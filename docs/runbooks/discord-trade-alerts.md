@@ -61,15 +61,17 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   joins that trade. The card shows the new average. 2% added to 5% is 2/5 of the money, so the shares depend on the
   price; when a size is missing or in words, each buy counts as the same number of shares and the card says "if equal
   shares". An exit already posted keeps its result. R stays measured in the first stop, not a raised one.
-- The card is the UCT Signature Style on white (owner's pick, 2026-12-30). Top to bottom: brand and trader (with their
-  Discord picture, or their initial when it cannot be loaded); the company's logo, the ticker, the side as a small green
-  or red tag (an option is named in plain black) and one big number (the price paid, or the result on an exit, with the R
-  multiple beside it when there was a stop); the chart with volume and price tags; then one row of grey boxes. An entry
-  has stop, size, risk and setup; an add has average, size, stop and setup; an exit has entry, exit, held, size and setup;
-  an update has entry, now, stop, still on and held.
-  The price paid is the big number, so an entry has no box for it. On an option's chart the price tags carry the ticker,
-  because the prices on it are the stock's. A gold dot marks the entry. On an exit, a faint green or red box marks the trade
-  from entry to exit.
+- The card is the UCT Signature Style on white (owner, 2026-12-30). Top to bottom: the company's logo, the ticker and what
+  was done, with the trader and their Discord picture across from it (their initial when it cannot be loaded); one big
+  number (the price paid, or the result, with the R multiple beside it when there was a stop), with the brand across
+  from it; the chart with volume and price tags; then one line of facts. An entry has stop, size, risk and setup; an
+  add has average, size, stop and setup; an exit has size and setup; an update has its stop, and its size or how much is
+  still on. An option's exit and update start with its own two prices, because the tags on its chart carry the
+  ticker and the stock's prices. What was not given is left out, except a stop: "Stop not set". With no
+  facts at all (a quick exit) the chart takes their place. Neither the picture nor the words above it say when it was posted
+  or how long the trade was held (owner, 2026-12-30): Discord shows the time, and `/trades` how long each has been on.
+  "Long" is green, "Short" red, an option's name black. A gold dot marks where the trade began, and on an exit or an update
+  a dotted line leads from it to the price now. A line that is too long loses its small grey words first, then gets smaller.
 - The logo is the site's own (`ticker_logos`). One the site does not have yet is looked up for the next card; a card never
   waits more than 0.2 s for it (`LOGO_WAIT_S`) and goes out without it. An index, and a fund used to short a stock, have
   none: what the logo source returns for those is often another company's mark.
@@ -87,8 +89,8 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   more than 1% (10% for an option) is measured at the market's instead, and the page marks it. The alert keeps what was
   typed. Alerts from before 2026-12-30 have no market price and count as typed. Not handled: a stock split while a trade
   is on (its percentages are then wrong on the board, the exit card and the record).
-- Risk on the card is position size x distance to the stop, as a share of the account. For an option it is its size,
-  unless its stop is a price of the option.
+- Risk on the card is position size x distance to the stop, as a share of the account, so it needs both. An option can lose
+  its whole size, which the card says already: it has a risk of its own only when its stop is a price of the option.
 
 ## Members in the main chat (off until `TRADE_ALERT_MEMBER_CHANNEL_IDS` is set)
 
