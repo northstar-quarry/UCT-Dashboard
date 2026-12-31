@@ -50958,6 +50958,63 @@
     "PFE",
     "JPM"
    ]
+  },
+  {
+   "id": "cloud/53052856261-1/LIVE-m5h1-click-ext",
+   "at": "2026-12-31T23:16:34+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "SPY",
+    "QQQ",
+    "IWM",
+    "AVGO",
+    "COIN",
+    "HOOD",
+    "MRVL",
+    "ORCL",
+    "CRM",
+    "UBER",
+    "NFLX",
+    "JPM",
+    "LLY",
+    "COST",
+    "PFE"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "SPY",
+    "QQQ",
+    "IWM",
+    "AVGO",
+    "COIN",
+    "HOOD",
+    "MRVL",
+    "ORCL",
+    "CRM",
+    "UBER",
+    "NFLX",
+    "JPM",
+    "LLY",
+    "COST",
+    "PFE"
+   ]
   }
  ]
 }
