@@ -31,8 +31,10 @@
 //   L27 (red first) the press: the name chosen stays, the others leave at once; another symbol prepared meanwhile changes nothing
 //   L28 (red first) chosen before the text held: its chart waits for rows, so it goes on the stream at the press; one that paints asks itself
 //   L29 (red first) a name told beside an older one becomes the likeliest: it is on already, and is there before the older one goes
-//   L30 (red first) a text is typed: the row the pointer rested on gives its room to it
+//   L30 (red first) a text is typed: the row the pointer rested on gives its room to it where it takes both connections, and stays where one
 //   L31 (red first) a text that is no ticker (QQ) lets go the ticker the letter before was (Q); one the text still is stays, told or not
+//   L38 (red first) the charts go to a ticker in the press's own task, which asks no rows (`switchedTo`): whatever was asked for others leaves,
+//       but for the row under the pointer
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -104,16 +106,23 @@ describe('the chart about to open is on the live stream', () => {
     expect(w.on()).toEqual([`${B}:5`, `${B}:60`, `${C}:5`].sort())
   })
 
-  it('L30 (red first) a text is typed: the row the pointer rested on leaves; its own ticker is not asked again', () => {
+  it('L30 (red first) a text is typed: the row the pointer rested on leaves where it takes both connections; its own ticker is not asked again', () => {
+    const tell = (w, s, tfs, lane, showExtended) => { for (const tf of tfs) w.pf.liveAhead(s, tf, { showExtended, lane }) }
+    const both = (s) => [`${s}:5`, `${s}:60`]
     for (const lane of ['typed', 'guess']) {
       const w = boot(), [ROW, T] = [w.nm(), w.nm()], asked = [], plain = w.stream.subscribe
       w.stream.subscribe = (sym, tf, cbs) => { asked.push(sym); return plain(sym, tf, cbs) }
-      w.pf.liveAhead(ROW, '5', { showExtended: false, lane: 'hover' })
-      w.pf.liveAhead(T, '5', { showExtended: false, lane })
-      expect(w.on(), lane).toEqual([`${T}:5`])
-      w.pf.liveAhead(ROW, '5', { showExtended: false, lane: 'hover' }); asked.length = 0
-      w.pf.liveAhead(ROW, '5', { showExtended: false, lane })
-      expect([w.on(), asked], `${lane}: the very ticker of that row`).toEqual([[`${ROW}:5`], []])
+      tell(w, ROW, ['5', '60'], 'hover', true); tell(w, T, ['5', '60'], lane, true)
+      expect(w.on(), lane).toEqual(both(T))
+      tell(w, ROW, ['5', '60'], 'hover', true); asked.length = 0
+      tell(w, ROW, ['5', '60'], lane, true)
+      expect([w.on().filter((k) => k.startsWith(ROW)), asked], `${lane}: the very ticker of that row`).toEqual([both(ROW), []])
+      // one connection is enough: the regular session, or no 1h chart beside another one
+      for (const [tfs, ext] of [[['5', '60'], false], [['5', '15'], true], [['60'], true]]) {
+        const v = boot(), [R, S] = [w.nm(), w.nm()], on = (s) => tfs.filter((tf) => v.stream.subsOf(`${s}:${tf}`).length)
+        tell(v, R, tfs, 'hover', ext); tell(v, S, tfs, lane, ext)
+        expect([on(R), on(S)], `${lane}: ${tfs} ${ext ? 'extended' : 'regular'}`).toEqual([tfs, tfs])
+      }
     }
   })
 
@@ -434,6 +443,33 @@ describe('the tickers a typed text may be', () => {
     const u = boot(), pairs = () => ['5', '15', '60'].filter((tf) => u.stream.subsOf(`${DIA}:${tf}`).length)
     is(u, DIA, ['15']); tell(u, DIA, [DIS])                     // the likeliest one is the text itself: every chart it was told for keeps it
     expect(pairs()).toEqual(['5', '15', '60'])
+  })
+
+  it('L38 (red first) the charts go to a ticker in the press\'s own task: whatever was asked for another one leaves at once', async () => {
+    const w = boot(), [BAC, BA, BABA, ROW, OLD, X] = [w.nm(), w.nm(), w.nm(), w.nm(), w.nm(), w.nm()]
+    const row = (s) => { for (const tf of ['5', '60']) w.pf.liveAhead(s, tf, { showExtended: false, lane: 'hover' }) }
+    tell(w, BAC, [BA, BABA]); row(ROW)
+    w.pf.tfsAhead(OLD, ['5', '15'], { showExtended: false })    // (the timeframe buttons of the ticker on show)
+    row(ROW)
+    expect(w.on(), 'NON-VACUITY').toEqual(both(BAC, BA, BABA, ROW))
+    w.pf.switchedTo(BA.toLowerCase())
+    expect(w.on(), 'the row under the pointer stays').toEqual(both(BA, ROW))
+    row(ROW); w.pf.switchedTo(ROW)
+    expect(w.on(), 'a row').toEqual(both(ROW))
+    tell(w, BAC, []); is(w, X); await w.run(40)                 // X, typed on the way to BAC, waits for its text to hold
+    w.pf.switchedTo(OLD); await w.run(EARLY_PASSING_MS)
+    expect(w.on(), 'neither was chosen: X never goes').toEqual(both(ROW))
+    tell(w, BAC, []); is(w, X); await w.run(40)
+    w.pf.switchedTo(X); await w.run(EARLY_PASSING_MS)
+    expect(w.on(), 'it is the one chosen: it goes as soon as it would have').toEqual(both(ROW, X))
+    expect(() => { w.pf.switchedTo(null); w.pf.switchedTo('') }).not.toThrow()
+    expect(w.on(), 'no ticker: nothing changes').toEqual(both(ROW, X))
+    is(w, OLD); expect(w.on(), 'a ticker told alone').toEqual(both(OLD, ROW))
+    w.pf.switchedTo(BA)
+    expect(w.on(), 'leaves too').toEqual(both(ROW))
+    w.pf.tfsAhead(BA, ['5', '15'], { showExtended: false }); expect(w.on(), 'the timeframe buttons').toEqual([`${BA}:15`, `${BA}:5`])
+    w.pf.switchedTo(X)
+    expect(w.on(), 'and what was asked for them').toEqual([])
   })
 
   it('L29 (red first) a name told beside an older one becomes the likeliest: it stays on, and nothing is let go before what stays is told', async () => {
