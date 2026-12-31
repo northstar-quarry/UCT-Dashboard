@@ -129,9 +129,9 @@ def row_of(conn: sqlite3.Connection, user_id: str, broker_account: dict, symbol:
         goes(conn, other)
     row, closed = (there or [None])[0], [r for r in reversed(rows) if r["closed_at"] is not None]
     if row is None:
-        row = next((r for r in closed if r["external_id"].startswith(_GONE) and _goes_on(r, bought, average)), None)
+        row = next((r for r in closed if r["external_id"].startswith(_GONE) and _goes_on(r, bought, average, held is not None)), None)
     if row is None and (moved_away(conn, user_id, broker_account["id"], symbol, side, bought) or any(
-            _not_known_yet(conn, r, bought, average) for r in closed if r["external_id"].startswith(_NAMES))):
+            _not_known_yet(conn, r, bought, average, held is not None) for r in closed if r["external_id"].startswith(_NAMES))):
         return None, True
     free_name(conn, user_id, called, but=row and row["id"])
     if row is not None and (row["external_id"] != called or row["closed_at"] is not None):
@@ -154,16 +154,18 @@ def free_name(conn: sqlite3.Connection, user_id: str, called: str, but: str | No
                  "AND id IS NOT ?", (user_id, called, but))
 
 
-def _goes_on(row: dict, bought: str | None, average: float | None) -> bool:
-    """The broker named it no more, and names it again: is it the same holding? It was bought before it was gone. Where the books do not know
-    the purchase, the average price says so."""
-    if bought:
+def _goes_on(row: dict, bought: str | None, average: float | None, sure: bool) -> bool:
+    """The broker named it no more, and names it again within weeks: is it the same holding? It was bought before it was gone. The average price
+    says so where the books do not know the purchase, or are not `sure`, as they have another number than the list: shares that were moved to
+    another broker, or sold without a record, stay in them for good."""
+    if timeutil.instant(row["closed_at"]) <= (datetime.now(timezone.utc) - timedelta(days=_WAITS_DAYS)).timestamp():
+        return False
+    if bought and sure:
         return bought == row["entry_date"] or before(bought, row["closed_at"])
-    return (average is not None and fill_match.same_price(average, row["entry_price"])
-            and timeutil.instant(row["closed_at"]) > (datetime.now(timezone.utc) - timedelta(days=_WAITS_DAYS)).timestamp())
+    return average is not None and fill_match.same_price(average, row["entry_price"])
 
 
-def _not_known_yet(conn: sqlite3.Connection, row: dict, bought: str | None, average: float | None) -> bool:
+def _not_known_yet(conn: sqlite3.Connection, row: dict, bought: str | None, average: float | None, sure: bool) -> bool:
     """The member closed it by hand some days ago at most, and what the broker still lists is just that: the same purchase, or the same price. (Not
     both: the broker's average may have the fee in it, or be the one of all that was ever bought, where ours is of what is left.)"""
     sold = conn.execute("SELECT MAX(exit_date) FROM j2_trades WHERE user_id = ? AND position_id = ?", (row["user_id"], row["id"])).fetchone()[0] or row["closed_at"]
@@ -171,7 +173,7 @@ def _not_known_yet(conn: sqlite3.Connection, row: dict, bought: str | None, aver
     today = fill_match.ordinal(timeutil.compute_trading_day_et(datetime.now(timezone.utc).isoformat()))
     if day is None or today - day > hand_over.LIST_LAGS_DAYS or (bought and bought != row["entry_date"] and not before(bought, sold)):
         return False
-    return bought == row["entry_date"] or average is None or fill_match.same_price(average, row["entry_price"])
+    return (sure and bought == row["entry_date"]) or average is None or fill_match.same_price(average, row["entry_price"])
 
 
 def goes(conn: sqlite3.Connection, row: dict, sold: str | None = None) -> None:

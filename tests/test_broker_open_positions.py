@@ -260,6 +260,27 @@ def test_the_next_purchase_is_another_position(desk):
     assert sold(desk) == [(10, 220.0, *WRITTEN), (5, 230.0, None, None, 221.0)]
 
 
+@pytest.mark.parametrize("back", (45, 3), ids=("next month", "some days later"))
+def test_moved_to_another_broker_and_bought_again_here(desk, back):
+    """Ten with a plan leave the broker's list, and no record says how: they stay in the books for good. Then five are bought here. They had the plan and the
+    stop of the ten."""
+    night(desk, 51, record("b", "BUY", 10, 200.0, at(52)), holds=[("NVDA", 10, 200.0)])
+    write(desk)
+    night(desk, 49)
+    night(desk, 49 - back, record("n", "BUY", 5, 232.0, at(50 - back)), holds=[("NVDA", 5, 232.0)])
+    assert held(desk, "setup", "notes", "stopPrice") == [("NVDA", 5, 232.0, None, None, 232.0)]
+
+
+def test_a_crumb_of_a_share_is_left_in_the_books(desk):
+    """1.2346 and 2.3456 are bought, and all of it is sold: 3.5801, as the broker rounds it. What is bought the next week did not begin with the crumb that is
+    left, and has nothing of the plan."""
+    night(desk, 12, record("b", "BUY", 1.2346, 200.0, at(14)), record("b2", "BUY", 2.3456, 200.0, at(13)), holds=[("NVDA", 3.5801, 200.0)])
+    write(desk)
+    night(desk, 10, record("s", "SELL", 3.5801, 220.0, at(11)))
+    night(desk, 3, record("n", "BUY", 5, 232.0, at(4)), holds=[("NVDA", 5, 232.0)])
+    assert held(desk, "setup", "notes", "stopPrice") == [("NVDA", 5, 232.0, None, None, 232.0)]
+
+
 def test_linked_again_while_it_is_held(desk):
     """Disconnected with the trades kept, and connected again."""
     night(desk, 4, record("b", "BUY", 10, 200.0, at(5)), holds=[("NVDA", 10, 200.0)])
@@ -354,6 +375,19 @@ def test_closed_by_hand_and_the_broker_names_another_average(desk, average):
     close_by_hand(desk, 8, 240.0)
     night(desk, 7, holds=[("NVDA", 10, average)], made=(8, "12:00"))
     assert held(desk) == []
+
+
+def test_closed_by_hand_and_bought_again_before_the_records_come(desk):
+    """Ten are sold and closed by hand, five are bought the next day. The broker's list knows both a night before the records do: the five are shown."""
+    night(desk, 9, record("b", "BUY", 10, 200.0, at(10)), holds=[("NVDA", 10, 200.0)])
+    now(8, "15:01")
+    close_by_hand(desk, 8, 220.0)
+    night(desk, 7, holds=[("NVDA", 10, 200.0)], made=(8, "12:00"))
+    assert held(desk) == []
+    for back in (6, 5):
+        booked = [record("s", "SELL", 10, 220.0, at(8, "14:50")), record("b2", "BUY", 5, 232.0, at(7))] if back == 5 else []
+        night(desk, back, *booked, holds=[("NVDA", 5, 232.0)])
+        assert held(desk) == [("NVDA", 5, 232.0)]
 
 
 @pytest.mark.parametrize("by_hand", (False, True), ids=("only at the broker", "also by hand in the Journal"))
