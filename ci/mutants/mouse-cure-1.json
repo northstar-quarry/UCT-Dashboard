@@ -1,0 +1,30 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "MC01",
+   "mutant": "the small connection has no word",
+   "file": "app/src/lib/barsStreamManager.js",
+   "from": "  return (!own?.connected && (_retiring.find(b => b.connected && b.pairs.has(key)) || _buckets.find(b => b.connected && _carries(b, key)))) || own\n",
+   "to": "  return (!own?.connected && _retiring.find(b => b.connected && b.pairs.has(key))) || own\n",
+   "rail": "cd app && npx vitest run src/lib/barsStreamManager.overlap.test.js"
+  },
+  {
+   "id": "MC02",
+   "mutant": "a row held ahead is taken at its word",
+   "file": "app/src/lib/barsStreamManager.js",
+   "from": "  return (!own?.connected && (_retiring.find(b => b.connected && b.pairs.has(key)) || _buckets.find(b => b.connected && _carries(b, key)))) || own\n",
+   "to": "  return (!own?.connected && (_retiring.find(b => b.connected && b.pairs.has(key)) || _buckets.find(b => b.connected && b.pairs.has(key)))) || own\n",
+   "rail": "cd app && npx vitest run src/lib/barsStreamManager.overlap.test.js"
+  },
+  {
+   "id": "MC03",
+   "mutant": "one that is not open has a word",
+   "file": "app/src/lib/barsStreamManager.js",
+   "from": "  return (!own?.connected && (_retiring.find(b => b.connected && b.pairs.has(key)) || _buckets.find(b => b.connected && _carries(b, key)))) || own\n",
+   "to": "  return (!own?.connected && (_retiring.find(b => b.connected && b.pairs.has(key)) || _buckets.find(b => b !== own && _carries(b, key)))) || own\n",
+   "rail": "cd app && npx vitest run src/lib/barsStreamManager.overlap.test.js"
+  }
+ ]
+}
