@@ -713,8 +713,9 @@ def test_whichever_connection_is_back_first_every_chart_starts_over(monkeypatch,
     monkeypatch.setattr(g, "may_open", lambda v: (True, ""))
     told = {}
 
-    async def fake_reader(on_bar, policy=None, standby_policy=None):
+    async def fake_reader(on_bar, policy=None, standby_policy=None, on_trades=None):
         told.update(policy=policy, standby_policy=standby_policy)
+        assert (on_bar, on_trades) == (rig.rt.on_bar, rig.rt.on_trades)
         await asyncio.Event().wait()
     monkeypatch.setattr(bs, "_run_websocket", fake_reader)
     rig = Rig(seeding=True)
