@@ -1026,12 +1026,15 @@ def _write_on_one(conn: sqlite3.Connection, user_id: str, target_id: str, rows: 
     given = hand_over._given(list(words.values()), first=words[own["id"]])
     beside = [next((r[c] for r in (own, *rows) if r[c] not in (None, 0, "", "{}")), own[c]) for c in ("context_at_entry", "breakeven_stop", "raise_to_breakeven")]
     goes_on = next((r for r in rows if r["id"] in named), rows[0])      # a note finds it by its id
+    # The numbers are those of `target`, whose link goes on: beside an older entry price its stop could look like none (placeholder_stop).
+    facts = ("entry_date", "entry_estimated", "shares", "original_shares", "entry_price", "broker_price", "broker_price_session", "broker_price_prev",
+             "broker_price_prev_session")
     conn.executemany("UPDATE j2_positions SET setup = NULL, notes = NULL, stop_price = entry_price, context_at_entry = '{}', breakeven_stop = NULL, "
                      "raise_to_breakeven = 0 WHERE id = ?", [(r["id"],) for r in rows])
     conn.execute("UPDATE j2_positions SET setup = ?, notes = ?, stop_price = ?, context_at_entry = ?, breakeven_stop = ?, raise_to_breakeven = ?, "
-                 "updated_at = ? WHERE id = ?",
-                 (given["setup"], given["notes"], given["original_stop"] if hand_over._real_stop(given) else goes_on["entry_price"], *beside,
-                  max(r["updated_at"] for r in rows), goes_on["id"]))
+                 f"updated_at = ?, {', '.join(f'{c} = ?' for c in facts)} WHERE id = ?",
+                 (given["setup"], given["notes"], given["original_stop"] if hand_over._real_stop(given) else own["entry_price"], *beside,
+                  max(r["updated_at"] for r in rows), *(own[c] for c in facts), goes_on["id"]))
 
 
 def _open_options_join(conn: sqlite3.Connection, user_id: str, opens: list[dict], there: list[dict]) -> list[tuple[str, str]]:
