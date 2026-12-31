@@ -8,8 +8,10 @@
 // on through the same writers the Indicators tab uses, so a value a definition refuses is refused here too.
 import { CHART_DEFAULTS, mergeChartSettings } from '../chartDefaults'
 import * as registry from '../engine/nativeRegistry'
-import { addInstance, setInstanceInput, setInstanceAppearance, setInstanceDisplayTarget, findInstance } from '../engine/instanceControls'
+import { addInstance, setInstanceDrawnColor, setInstanceInput, setInstanceAppearance, setInstanceDisplayTarget, findInstance } from '../engine/instanceControls'
 import { setPaneSizes } from '../engine/paneSizes'
+import { nameOfColour } from '../engine/drawnColours'
+import { addCustomStatPatch } from '../headerCustomStats'
 import { setPaneOrder, PRICE_PANE, VOLUME_PANE } from '../engine/paneOrder'
 import { paneOfTarget, instanceSource } from '../engine/sourceRef'
 import { gridPatchFor } from '../chartViewOptions'
@@ -79,8 +81,16 @@ const colorsOf = (def) => (def.inputs || []).filter((i) => i.type === 'color').m
 /** A value some platforms print on the chart as a plain number: the header stat that shows it here. */
 const PRINTED = { dollarVolume: 'dolvol', relativeVolume: 'rvol', adrPercent: 'adr' }
 
+/** A stat UCT prints over a fixed number of days, and the indicator that says it over the picture's own number. */
+const OVER_DAYS = {
+  avgvol: { days: 30, defId: 'movingAverage', plotKey: 'ma', inputs: (n) => ({ maType: 'sma', period: n, source: 'volume' }), name: (n) => `Avg Vol ${n}d` },
+  rvol: { days: 30, defId: 'relativeVolume', plotKey: 'rvol', inputs: (n) => ({ period: n }), name: (n) => `RVol ${n}d` },
+  adr: { days: 20, defId: 'adrPercent', plotKey: 'adrPct', inputs: (n) => ({ period: n }), name: (n) => `ADR% ${n}d` },
+  avgdv: { days: 30 },
+}
+
 /** One read indicator onto the settings. Returns `{ cs, id }`, `id` null when UCT refused it. */
-function addIndicator(cs, item) {
+function addIndicator(cs, item, widthOf) {
   const def = registry.getDefinition(item.id)
   if (!def) return { cs, id: null }
   const next = addInstance(cs, item.id, registry)
@@ -93,11 +103,21 @@ function addIndicator(cs, item) {
   if (item.average_type && item.average_type !== 'none') put('maType', item.average_type)
   if (item.of === 'volume') put('source', 'volume')
   colorsOf(def).forEach((key, i) => put(key, hex(item.colors?.[i])))
-  const width = Math.max(1, Math.min(4, item.line_width || 1))
+  const width = widthOf(item)
   put('lineWidth', width)
   put('lineStyle', item.line_style)
   out = setInstanceAppearance(out, id, 'lineWidth', width, registry)
   out = setInstanceAppearance(out, id, 'lineStyle', item.line_style, registry)
+  // colors the definition writes into itself: a histogram's two, and its level lines'
+  const paint = (plot, from, to) => { const was = nameOfColour(from); if (was && hex(to)) out = setInstanceDrawnColor(out, id, plot.key, was.name, hex(to)) }
+  for (const plot of def.plots || []) {
+    if (plot.style === 'histogram' && plot.colorMode === 'sign') {
+      // `ff`: the picture's color is what is seen, so the definition's own see-through part goes
+      const [above, below] = item.bar_colors || []
+      if (hex(above)) out = setInstanceDrawnColor(out, id, plot.key, nameOfColour(plot.colorUp)?.name, `${hex(above)}ff`)
+      if (hex(below)) out = setInstanceDrawnColor(out, id, plot.key, nameOfColour(plot.colorDown)?.name, `${hex(below)}ff`)
+    } else if (plot.style === 'hlines') paint(plot, plot.color, item.level_color)
+  }
   return { cs: out, id }
 }
 
@@ -205,6 +225,10 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
   // ── averages and indicators ──
   const price = measured.price_pane
   const lower = measured.lower_panes || []
+  // A line is as thick against the chart as in the picture; one the pixels can't say takes the reader's word.
+  const room = pane?.w > 0 && pane?.h > 0 ? pane : USUAL_PANE
+  const shrink = price ? Math.min(room.w / (price[2] - price[0]), room.h / (price[3] - price[1])) : 1
+  const widthOf = (item) => Math.max(1, Math.min(4, Math.round(item.thickness > 0 && price ? item.thickness * shrink : item.line_width || 1)))
   const holds = (n) => read.lower_panes?.[n - 1]?.holds || []
   const hosts = {}         // pane number in the picture → the key of the pane that stands for it here
   ;(read.lower_panes || []).forEach((p, i) => { if (v.visible && !v.on_price_pane && holds(i + 1).includes('volume')) hosts[i + 1] = VOLUME_PANE })
@@ -253,12 +277,12 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
     // The chart's own volume average stands on the volume bars' scale wherever the bars are drawn.
     if (item.id === 'movingAverage' && item.of === 'volume' && !cs.volume.maPeriod && (v.on_price_pane || !['ema', 'wma', 'vwma', 'hma', 'smma', 'dema', 'tema'].includes(item.average_type))) {
       const period = Math.max(2, Math.min(500, Math.round(item.numbers?.[0] || 50)))
-      cs.volume = { ...cs.volume, maPeriod: period, maLineWidth: Math.max(1, Math.min(4, item.line_width || 1)), ...(colors[0] ? { maColor: colors[0] } : {}) }
+      cs.volume = { ...cs.volume, maPeriod: period, maLineWidth: widthOf(item), ...(colors[0] ? { maColor: colors[0] } : {}) }
       add(`SMA ${period} of volume`, colors[0], !item.certain || !['sma', 'none'].includes(item.average_type || 'none'))
       return
     }
     if (item.of === 'volume' && v.on_price_pane) { missing.push('A second average of volume'); return }
-    const put = addIndicator(cs, item)
+    const put = addIndicator(cs, item, widthOf)
     if (!put.id) { missing.push(item.label || item.id); return }
     cs = put.cs
     if (item.pane !== 'price' && item.of !== 'volume' && (inPane || item.pane_number >= 1)) {
@@ -328,11 +352,24 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
   if (tf && buttons.length && !buttons.includes(tf)) buttons.push(tf)
   cs.header = {
     ...cs.header, fields: stats, showChange: h.shows_change !== false,
-    titleMode: ['ticker', 'company', 'both'].includes(h.title) ? h.title : cs.header.titleMode,
+    // a chart that names only the company still says its ticker here: the template is for every symbol
+    titleMode: h.title === 'ticker' ? 'ticker' : 'both',
     ...(buttons.length >= 2 ? {
       timeframes: buttons,
       customTimeframes: buttons.filter((b) => !CHART_DEFAULTS.header.timeframes.includes(b)),
     } : {}),
+  }
+  for (const { stat, days } of h.stat_days || []) {
+    const own = OVER_DAYS[stat], at = cs.header.fields.indexOf(stat)
+    if (!own || at < 0 || !(days >= 2 && days <= 250) || days === own.days) continue
+    if (!own.defId) { missing.push(`${HEADER_STAT_BY_KEY[stat].label} is over ${own.days} days here, ${days} in the picture`); continue }
+    const patch = addCustomStatPatch(cs.header, { defId: own.defId, plotKey: own.plotKey, inputs: own.inputs(days), name: own.name(days) }, cs.header.fields)
+    if (!patch.fields) continue
+    const key = patch.fields[patch.fields.length - 1]
+    const fields = patch.fields.slice(0, -1)
+    fields[at] = key   // in the stat's own place in the row
+    cs.header = { ...cs.header, ...patch, fields, statLabels: { ...cs.header.statLabels, [key]: own.name(days) } }
+    add(own.name(days))
   }
   if (stats.length) add(`Stats: ${stats.map((k) => HEADER_STAT_BY_KEY[k].label).join(', ')}`)
 

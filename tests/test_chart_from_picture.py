@@ -378,3 +378,13 @@ def test_a_picture_framed_in_a_wider_one_still_gives_its_price_tags_up():
     lines = [{"pane": "price", "pane_number": 0, "colors": ["#ff9800"]}]
     pic.measure({"price_pane": [dx, 60, 1100 + dx, 625], "indicators": lines, "candles": {"up": "#1b8a3c", "down": "#ff5057"}})
     assert _near(lines[0]["colors"][0], "#de6f2c", 14), lines
+
+
+@pytest.mark.parametrize("width", [1, 2, 3, 4])
+def test_a_lines_thickness_is_measured_with_its_soft_edges(width):
+    from PIL import Image, ImageDraw
+    big = Image.new("RGB", (4000, 2400), "#101010")
+    ImageDraw.Draw(big).line([(x, 1200 + x // 10) for x in range(0, 4000, 32)], fill="#ff9800", width=4 * width + 1)
+    pic = pixels.Picture(big.resize((1000, 600), Image.BOX))
+    assert abs(pic.line_thickness("#ff9800", (), (0, 0, 1000, 600)) - width) <= 0.3
+    assert pic.line_thickness("#2962ff", (), (0, 0, 1000, 600)) is None

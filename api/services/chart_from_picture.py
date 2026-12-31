@@ -149,7 +149,7 @@ def _fields() -> dict:
         indicators=_list(_obj(
             id=_enum(*INDICATORS, "not_available"), label=_STR, numbers=_list(_NUM),
             average_type=_enum("none", "sma", "ema", "wma", "vwma", "hma", "smma", "dema", "tema"),
-            of=_enum("price", "volume"), colors=_list(_STR), line_width=_INT,
+            of=_enum("price", "volume"), colors=_list(_STR), bar_colors=_list(_STR), level_color=_STR, line_width=_INT,
             line_style=_enum("solid", "dashed", "dotted"), pane=_enum("price", "volume", "own"), pane_number=_INT,
             certain=_BOOL,
         )),
@@ -160,7 +160,8 @@ def _fields() -> dict:
             lines=_list(_obj(field=_enum("ticker", "company", "sector", "industry", "theme", "other"), text=_STR, box=_BOX)),
         ),
         header=_obj(title=_enum("ticker", "company", "both", "none"), shows_change=_BOOL,
-                    stats=_list(_enum(*STATS))),
+                    stats=_list(_enum(*STATS)),
+                    stat_days=_list(_obj(stat=_enum("avgvol", "avgdv", "rvol", "adr"), days=_INT))),
         markers=_obj(earnings=_BOOL, dividends=_BOOL, splits=_BOOL),
         previous_day_levels=_BOOL, extended_hours_shading=_BOOL,
         not_matched=_list(_STR),
@@ -208,7 +209,9 @@ takes, in this order:
 Every kind of moving average is movingAverage, with average_type: "Avg", "SMA" and "MA" are sma, "EAvg", "XAvg" and \
 "EMA" are ema, "WMA" is wma. A moving average drawn over the volume bars is movingAverage with of = volume. Plain volume \
 bars are NOT an indicator here: use the volume field. Give an indicator's colors in the order its lines are named (MACD: \
-the MACD line, then the signal line; bands: one color). pane is "price" when drawn over the candles, "volume" when drawn \
+the MACD line, then the signal line; bands: one color). bar_colors is for an indicator drawn as bars, like the MACD \
+histogram: the strongest color of the bars above zero, then of the bars below; otherwise empty. level_color is the color \
+of its level lines (RSI 70 and 30), "" when there are none. pane is "price" when drawn over the candles, "volume" when drawn \
 in the same lower pane as the volume bars, "own" when in its own pane. pane_number is 0 for the pane with the candles, 1 \
 for the first pane below it, 2 for the next, and so on; a pane above the candles counts after those below. line_width is 1 to 4. certain is false when the \
 length or kind is not written in the picture and you estimated it from the line. Words the person wrote on the chart \
@@ -226,7 +229,8 @@ WATERMARK is the large faint text behind the candles. List its lines from top to
 read the text of each. has_logo is only for a logo drawn in the watermark.
 
 HEADER. Stats are the values printed around the chart about the stock. Known stats: {stats}. A bare date next to a price \
-is usually the next earnings date, and a bare number ending in B or M is usually market cap, shares or volume.
+is usually the next earnings date. stat_days: for an average volume, average dollar volume, relative volume or ADR stat \
+whose label prints a length ("20D Avg Vol", "ADR(20)"), that length in days; leave out one that prints none. A bare number ending in B or M is usually market cap, shares or volume.
 
 timeframe is the one the chart is on (a selected D is 1 day). timeframe_buttons are the choices in its timeframe bar, as \
 printed. last_price_tag is the boxed last price on the price axis.

@@ -8,6 +8,12 @@ import { resolvePaneOrder } from '../engine/paneOrder'
 import { volumePaneRequired } from '../engine/volumePresentation'
 import { resolveDisplayTarget } from '../engine/displayTarget'
 import { parseSource } from '../engine/sourceRef'
+import { withDrawnColours } from '../engine/drawnColours'
+import { getDefinition } from '../engine/nativeRegistry'
+import { computeCustomStat } from '../engine/customStatCompute'
+import { DEFAULT_LINE_WIDTH_CHOICE } from '../engine/presentation'
+import { headerStatKeys } from '../headerStatCatalog'
+import { makeBars } from '../engine/__tests__/fakeChart'
 
 const picture = (patch) => { const z = JSON.parse(JSON.stringify(ZETA)); patch(z.read, z.measured); return z }
 const live = (cs) => cs.indicatorInstances.filter((i) => !i.deleted)
@@ -107,5 +113,47 @@ describe('an indicator UCT has no built-in for', () => {
     expect([resolveDisplayTarget(cloud, out.settings), resolveDisplayTarget(wave, out.settings)]).toEqual(['price', 'pane'])
     expect(out.settings.paneSizes[wave.instanceId]).toBeCloseTo(1 / 3, 3)
     expect(out.items.filter((i) => i.guess).map((i) => i.label)).toEqual(expect.arrayContaining(['Trend Cloud', 'Signal Wave']))
+  })
+})
+
+describe('the small things of the picture', () => {
+  const made = (patch, opts) => templateFromPicture(picture((r, m) => { r.indicators = []; patch(r, m) }), opts)
+
+  it('a histogram\'s two colors and the level lines are the picture\'s, as the renderer is handed them', () => {
+    const cs = made((r) => { r.indicators = [own('macd', undefined, [12, 26, 9], { bar_colors: ['#00aa11', '#cc2233'] }), own('rsi', undefined, [14], { level_color: '#4d515a' })] }).settings
+    const drawn = (id, key) => withDrawnColours(getDefinition(id).plots.find((p) => p.key === key), of(cs, id))
+    expect([drawn('macd', 'histogram').colorUp, drawn('macd', 'histogram').colorDown].map((c) => c.toLowerCase())).toEqual(['#00aa11ff', '#cc2233ff'])
+    expect(drawn('rsi', 'bands').color.toLowerCase().slice(0, 7)).toBe('#4d515a')
+  })
+
+  it('a line is as thick against the chart as in the picture', () => {
+    const width = (thickness, w) => live(made((r, m) => { r.indicators = [{ ...ma('sma', 50, '#ff8000'), line_width: 1, ...(thickness ? { thickness } : {}) }]; m.price_pane = [0, 0, 1000, 560]; m.lower_panes = [] },
+      { pane: { w, h: w * 0.56 } }).settings)[0].presentation?.lineWidth ?? DEFAULT_LINE_WIDTH_CHOICE
+    expect([width(1.8, 1000), width(3.6, 500), width(0.4, 1000), width(null, 1000)]).toEqual([2, 2, 1, 1])
+  })
+
+  it('a stat over the picture\'s own number of days, in its place in the row, with a real value', () => {
+    const out = made((r) => { r.header = { ...r.header, stats: ['price', 'avgvol', 'mcap', 'adr', 'avgdv'], stat_days: [{ stat: 'avgvol', days: 20 }, { stat: 'adr', days: 20 }, { stat: 'avgdv', days: 20 }] } })
+    const h = out.settings.header
+    expect(h.fields).toEqual(['price', 'cx:c1', 'mcap', 'adr', 'avgdv'])
+    expect(headerStatKeys(h)).toEqual(h.fields)
+    expect(h.statLabels['cx:c1']).toBe('Avg Vol 20d')
+    const bars = makeBars(60)
+    const got = computeCustomStat(h.customStats[0], bars)
+    const mean = bars.slice(-20).reduce((s, b) => s + b.v, 0) / 20
+    expect(got.value).toBeCloseTo(mean, 3)
+    expect(got.text).toMatch(/[KMB]$/)
+    expect(out.missing.join()).toMatch(/30 days here, 20 in the picture/)
+  })
+
+  it('every stat it can swap in is one the header computes', () => {
+    for (const stat of ['rvol', 'adr', 'avgvol']) {
+      const h = made((r) => { r.header = { ...r.header, stats: [stat], stat_days: [{ stat, days: 14 }] } }).settings.header
+      expect(computeCustomStat(h.customStats[0], makeBars(60)).state, stat).toBe('value')
+    }
+  })
+
+  it('the ticker is always in the title', () => {
+    expect(made((r) => { r.header = { ...r.header, title: 'company' } }).settings.header.titleMode).toBe('both')
   })
 })

@@ -204,6 +204,40 @@ class Picture:
         far = float((ray @ want) / max(1.0, float(ray @ ray)))
         return to_hex(np.clip(ground + ray * min(1.6, max(1.0, far)), 0, 255))
 
+    def line_thickness(self, value: str, not_these: Iterable[str], pane: tuple[int, int, int, int]) -> Optional[float]:
+        """How thick a drawn line is, in the picture's pixels: per column, the share of the line's color summed over its
+        height (a softened edge counts for the part it holds). A steep stretch reads thick, so the thinner columns answer."""
+        c = from_hex(value)
+        if c is None:
+            return None
+        x0, y0, x1, y1 = pane
+        area = self.px[y0:y1, x0:x1].astype(np.float32)
+        ray = c - np.asarray(_mode(self.px[y0:y1, x0:x1].reshape(-1, 3))[0], dtype=np.float32)
+        ground = c - ray
+        reach = float(np.sqrt((ray ** 2).sum()))
+        if reach < 40:
+            return None
+        d = area - ground
+        size = np.sqrt((d ** 2).sum(axis=2))
+        part = np.clip((d @ ray) / (reach * reach), 0, 1) * ((d @ ray) >= 0.94 * size * reach) * (size >= reach * 0.12)
+        for k in (from_hex(h) for h in not_these):
+            if k is not None and np.abs(k - c).max() > 24:
+                part *= np.abs(area - k).max(axis=2) > 20
+        most = max(6, int(self.h * 0.012))
+        flat = np.zeros((part.shape[1], part.shape[0] + 2), dtype=np.float32)
+        flat[:, 1:-1] = part.T
+        step = np.diff((flat > 0).astype(np.int8), axis=1)
+        cols, a = np.nonzero(step == 1)
+        _, b = np.nonzero(step == -1)
+        if not len(cols):
+            return None
+        total = np.cumsum(flat, axis=1)
+        thick = total[cols, b] - total[cols, a]
+        ok = (b - a <= most) & (thick >= 0.5)
+        if ok.sum() < max(20, (x1 - x0) // 12):
+            return None                                            # too little of it is in the clear to say
+        return round(float(np.percentile(thick[ok], 35)), 2)
+
     def whole_color(self, value: str, body: str, pane: tuple[int, int, int, int]) -> str:
         """A wick's color: the body's own when the one read is only the body's faded into the ground."""
         c, b = from_hex(value), from_hex(body)
@@ -273,6 +307,10 @@ class Picture:
             where = (lower[n - 1] if isinstance(n, int) and 1 <= n <= len(lower) else None) or pane
             ind["colors"] = [self.line_color(c, mine if where is pane else (), where) if isinstance(c, str) else c
                              for c in ind.get("colors") or []]
+            first = next((c for c in ind["colors"] if isinstance(c, str) and c), None)
+            ind["thickness"] = self.line_thickness(first, mine if where is pane else (), where) if first else None
+            ind["bar_colors"] = [self.snap(c) for c in ind.get("bar_colors") or []]
+            ind["level_color"] = self.snap(ind.get("level_color"))
 
     def _row_grounds(self, pane) -> tuple[np.ndarray, np.ndarray]:
         x0, y0, x1, y1 = pane
