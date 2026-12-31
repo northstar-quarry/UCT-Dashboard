@@ -143,10 +143,12 @@ def _keep(c: sqlite3.Connection, ticker: str, night: int, got: Optional[Kept]) -
 
 def over(closes: dict, sessions, tickers) -> None:
     """Put the chart's close into `closes` ({(TICKER, session): the stored close} of these `tickers`) wherever the stored one is
-    still the one that was found to differ, or the store lacks it. Never raises.
+    still the one that was found to differ, or the store lacks it; and take out what the store has of a symbol from before its
+    chart begins, where another company had it. Never raises.
 
     ⚰️ 2026-12-30: what the store lacks looked like a stock nobody had asked for, and those were answered for as well. A past
-    day with a market value then failed on the first of them: nearly every day of the last year."""
+    day with a market value then failed on the first of them: nearly every day of the last year.
+    ⚰️ 2026-12-31: 21st Century Fox at $43.66 in June 2018 was up by what Fox, which has its symbol since March 2019, had risen to."""
     try:
         asked = {str(t).upper() for t in tickers}
         got = _read("SELECT json_group_array(json_array(ticker, day, held, c)) FROM days WHERE day IN (SELECT value FROM "
@@ -155,6 +157,10 @@ def over(closes: dict, sessions, tickers) -> None:
             ours = closes.get((ticker, day))
             if ticker in asked and (held == BEGINS or (ours is None if held == LACKS else ours and abs(ours / held - 1.0) <= SAME)):
                 closes[(ticker, day)] = close
+        begins = json.loads(_read("SELECT json_group_object(ticker, day) FROM (SELECT ticker, max(day) AS day FROM days "
+                                  "WHERE held=? GROUP BY ticker)", BEGINS) or "{}")
+        for key in [k for k in closes if k[1] < begins.get(k[0], 0)]:
+            del closes[key]
     except Exception as e:  # noqa: BLE001 - a past day still has the store's prices
         log.warning("[chart-prices] the kept closes were not applied: %s: %s", type(e).__name__, e)
 

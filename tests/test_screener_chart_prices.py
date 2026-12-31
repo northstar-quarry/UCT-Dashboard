@@ -330,6 +330,18 @@ def test_c2_a_day_the_store_no_longer_holds_stays_empty(pod):
     assert closes(["IHG"], [20160615]) == {} and closes(["IHG"], [20120615, 20160615]) == {("IHG", 20120615): 35.80}
 
 
+def test_c2_before_the_chart_begins_the_symbol_was_another_companys(pod):
+    """FOXA was 21st Century Fox's until March 2019: its days are no days of Fox's, and nobody else loses any."""
+    go()
+    store(pod.db, "ANT", [(20120615, 50.0), (20160614, 60.0), (20160615, 7.0), (20261228, 12.0)])
+    lacking(pod, 20160615)
+    lacking(pod, 20120613)                                  # it changed hands twice: the last one counts
+    asked = ["IHG", "AAPL", "ANT"]
+    assert closes(asked, [20120615, 20160614, 20160615, 20261228]) == {
+        ("IHG", 20120615): 35.80, ("IHG", 20160615): 40.0, ("IHG", 20261228): 174.12, ("AAPL", 20120615): 20.0,
+        ("AAPL", 20261228): 344.0, ("ANT", 20160615): 9.0, ("ANT", 20261228): 12.0}
+
+
 def test_c2_without_the_database_or_with_a_broken_one_the_stores_prices(pod):
     own = [{"t": 20120615, "o": 1430.0, "h": 1450.0, "l": 1400.0, "c": 1421.26, "v": 5.0}]
     for broken in (None, b"half a file" * 1000):
@@ -361,6 +373,20 @@ def test_c3_the_past_day_shows_the_charts_price_and_its_returns(pod, monkeypatch
     assert ihg["close_then"] == ihg["price"] == pytest.approx(35.80)
     assert ihg["entry_move_pct"] == round((36.0 / 35.80 - 1) * 100, 2)
     assert ihg["since_pct"] == round((174.12 / 36.0 - 1) * 100, 2)
+
+
+def test_c3_a_row_of_the_company_that_had_the_symbol_before_shows_the_price_paid_and_no_return(pod, monkeypatch):
+    go()
+    store(pod.db, "ANT", [(20120615, 21.83), (20120618, 22.0), (20261228, 60.0)])
+    sess = asof_archive.Session(asof_archive.encode_session(20120615, {"IHG": {"price": 24.0}, "ANT": {"price": 43.66}}, "backfill"))
+    spec = {"filters": [{"key": "price", "op": "gte", "min": 4}]}
+
+    def shown():
+        return {r["ticker"]: (r["price"], r.get("entry_move_pct"), r.get("since_pct")) for r in past_day(monkeypatch, sess, {"IHG": {}, "ANT": {}}, spec, "2012-06-15")["rows"]}
+    was = shown()
+    assert was["ANT"] == (pytest.approx(21.83), 0.78, 172.73)
+    lacking(pod, 20160615)
+    assert shown() == {**was, "ANT": (pytest.approx(43.66), None, None)}
 
 
 @pytest.mark.parametrize("since", [{}, {"price": 9.0, "market_cap": 18e9}], ids=["no size today either", "with a size today"])

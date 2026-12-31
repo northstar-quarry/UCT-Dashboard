@@ -98,7 +98,9 @@ COUNT = "shares_outstanding"
 #: From PIII on: a split its chart has and the declared list has not, or the other way round, told by the price paid: P3 Health closed
 #: at $0.1516 on the chart's $7.58, fifty times as much. Where the days before one are too few to say so by themselves, or the old
 #: ticker traded under `NO_PENNY`, the price of those days was off by the split. AZIO has 294 million shares in its report before the
-#: one the list has of it in March 2022 and 300 million in the one after; Virax's was put off from December 14 to 30.
+#: one the list has of it in March 2022 and 300 million in the one after; Virax's was put off from December 14 to 30. From ACH on:
+#: splits from before a company had its ticker of today, which stand under the old one's name alone (2026-12-31: Banzai, PARA since,
+#: opened at 43 times its close the day it made one share of fifty); and BK's holders got .9434 of a share when it became BNY Mellon.
 KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2014-10-02": None}, "J": {"2017-02-15": None},
           "SNY": {"2010-11-17": None, "2013-09-30": None}, "BFH": {"2006-06-06": None}, "ES": {"2013-04-30": None}, "CB": {"2006-04-19": None},
           "MC": {"2014-08-29": None}, "CPA": {"2013-05-16": None}, "HR": {"2014-12-16": None}, "RYAAY": {"2024-09-30": 2.5}, "HELP": {"2024-09-19": 1 / 38}, "MOB": {"2025-10-10": None}, "NNDM": {"2020-06-29": None},
@@ -112,7 +114,14 @@ KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2
           "SVRE": {"2025-02-21": 0.075}, "FRGT": {"2022-02-15": 1 / 2.2}, "VABK": {"2026-11-20": 1.08},
           "IMNN": {"2013-10-29": 1 / 4.5, "2025-08-07": 1.15}, "GPUS": {"2024-09-04": None, "2024-11-25": 1 / 35},
           "BGH": {"2014-04-29": None}, "PED": {"2017-07-10": None}, "XTLB": {"2025-12-24": None}, "PBHC": {"2014-10-17": 1.6472},
-          "AZIO": {"2022-03-11": None}, "TAOX": {"2024-04-05": 1 / 25}, "VRAX": {"2026-12-14": None, "2026-12-30": 0.25}},
+          "AZIO": {"2022-03-11": None}, "TAOX": {"2024-04-05": 1 / 25}, "VRAX": {"2026-12-14": None, "2026-12-30": 0.25},
+          "ACH": {"2026-12-15": 1 / 30}, "ATTT": {"2025-11-07": 1 / 16}, "BNY": {"2007-07-02": 0.9434}, "ENGY": {"2024-10-09": 1 / 100, "2026-07-21": 1 / 12},
+          "EOCN": {"2023-05-15": 1 / 15, "2024-08-30": 1 / 12, "2026-08-19": 1 / 8},
+          "FFR": {"2018-03-23": 1 / 10, "2020-05-26": 1 / 25, "2022-11-23": 1 / 10, "2024-11-05": 1 / 50}, "FGC": {"2024-11-01": 1 / 25, "2026-02-13": 1 / 5},
+          "HLSQ": {"2024-08-26": 1 / 10, "2025-11-25": 1 / 19}, "PARA": {"2024-09-19": 1 / 50, "2025-07-08": 1 / 10, "2026-05-08": 1 / 20},
+          "PDC": {"2024-05-16": 1 / 5}, "SUNE": {"2025-04-21": 1 / 200},
+          "TSGB": {"2024-02-27": 1 / 70, "2025-04-07": 1 / 50, "2025-12-05": 1 / 20, "2026-11-16": 1 / 24},
+          "XGPU": {"2023-02-23": 1 / 15, "2024-07-01": 1 / 17, "2026-05-18": 1 / 40}},
          {"MSI": {"2011-01-04": 1 / 7, "2008-01-29": None}, "HON": {"2026-06-29": 0.5}, "XRX": {"2026-02-09": None}, "CB": {"2006-04-19": None},
           "MT": {"2017-05-26": None}, "RYAAY": {"2007-02-26": None}, "HELP": {"2024-09-19": 1 / 38}, "DWTX": {"2024-10-09": 1 / 25},
           "TONX": {"2019-02-04": 1 / 15, "2023-04-19": 1 / 40, "2024-10-09": 1 / 200}, "TAOX": {"2024-04-05": 1 / 25},

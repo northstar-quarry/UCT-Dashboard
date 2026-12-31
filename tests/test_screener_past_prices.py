@@ -156,10 +156,17 @@ def test_p2_the_known_ones_follow_one_another():
     # every ticker a company had, not the last one alone; a ticker given to another company in between; the days after a reverse split
     assert former["JXG"] == [["AQU", 20130307, 20140918], ["KBSF", 20141105, 20211012], ["LLL", 20211013, 20221007], ["JXJT", 20221010, 20241219]]
     assert former["PRMB"] == [["COT", 20060103, 20200302], ["PRMW", 20200303, 20241108]] and former["TFC"] == [["BBT", 20060103, 20191206]] and former["B"] == [["ABX", 20060103, 20181231], ["GOLD", 20190102, 20250508]]
-    assert former["DOMH"][:2] == [["SPEX", 20061017, 20110506], ["SPEXD", 20110509, 20110607]] and [x[0] for x in former["ZNB"]] == ["CADC", "CSCW", "ADD"]
+    assert former["DOMH"][:2] == [["SPEX", 20060103, 20110506], ["SPEXD", 20110509, 20110607]] and [x[0] for x in former["ZNB"]] == ["CADC", "CSCW", "ADD"]
     # two that merged: the one whose shares went on, not the one whose name did; and the ticker that traded on while another company had the new one
     assert former["BHC"] == [["BVF", 20060103, 20100927], ["VRX", 20100928, 20180713]] and former["PLD"] == [["AMB", 20060103, 20110602]] and former["CB"] == [["ACE", 20060103, 20160114]]
     assert former["RILY"] == [["AMV", 20070813, 20090731]] and former["ADEA"][0] == ["TSRA", 20060103, 20170222] and former["AEO"] == [["AEOS", 20060103, 20070307]]
+    # those whose chart begins at the change of ticker, or whose old ticker's first year it lacks: all of their days (2026-12-31)
+    assert former["WM"] == [["WMI", 20060103, 20090804]] and former["RIO"] == [["RTP", 20060103, 20101011]] and former["SAN"] == [["STD", 20060103, 20120613]]
+    assert former["BNY"] == [["BK", 20060103, 20260520]] and former["DOC"] == [["HCP", 20060103, 20191104], ["PEAK", 20191105, 20240229]] and former["TTE"] == [["TOT", 20060103, 20210610]]
+    # the company behind the ticker, not the one it was before: Gardner Denver at Ingersoll Rand, Eldorado at Caesars. Fiserv had its own ticker twice; MCC was a share, MCV a note
+    assert former["IR"] == [["GDI", 20170512, 20200228]] and former["CZR"] == [["ERI", 20140922, 20200720]] and former["FISV"] == [["FI", 20230607, 20251110]] and former["PFX"] == [["MCC", 20110120, 20201231]]
+    # ⛔ and not where another company, or another class, had the old ticker till then: MSG Networks, Starz, NRG Yield's class A; nor a unit or a note
+    assert former["MSGS"] == [["MSG", 20150917, 20200417]] and former["FWONA"] == [["LMCA", 20130110, 20170124]] and former["CWEN"] == [["NYLD", 20150515, 20180914]] and not {"WSTN", "EMIS", "GAINZ"} & former.keys()
     assert list(former) == sorted(former) and T.FORMER_TICKERS.stat().st_size < 100_000
 
 
@@ -467,6 +474,14 @@ def test_p7_what_the_lists_have_wrong_of_a_split():
     late, on_time = {"AZIO": [("2022-03-11", 1 / 15), ("2022-06-27", 0.05)], "TAOX": [], "VRAX": [("2026-06-26", 0.04), ("2026-12-14", 0.25)]}, [("2026-06-26", 0.04), ("2026-12-30", 0.25)]
     assert T.announced(late, list(late), 0) == {"AZIO": [("2022-06-27", 0.05)], "TAOX": [("2024-04-05", 1 / 25)], "VRAX": on_time}
     assert T.announced({"VRAX": late["VRAX"]}, ["AZIO", "TAOX", "VRAX"], 1) == {"TAOX": [("2024-04-05", 1 / 25)], "VRAX": on_time}
+    # splits from before a company had its ticker, which stand under the old one's name alone: each at the price's own step (Banzai opened at 43 times its close)
+    before = {"ACH": [("2010-04-01", 1.5)], "BNY": [("1998-08-14", 2.0)], "PARA": [("2026-10-27", 0.1), ("2026-11-23", 0.01)], "FFR": [], "SUNE": [("2024-06-12", 1 / 15), ("2024-10-17", 0.02)], "HLSQ": [("2026-09-09", 0.1)]}
+    assert T.announced(before, list(before), 0) == {
+        "ACH": [("2010-04-01", 1.5), ("2026-12-15", 1 / 30)], "BNY": [("1998-08-14", 2.0), ("2007-07-02", 0.9434)],
+        "PARA": [("2024-09-19", 1 / 50), ("2025-07-08", 1 / 10), ("2026-05-08", 1 / 20), ("2026-10-27", 0.1), ("2026-11-23", 0.01)],
+        "FFR": [("2018-03-23", 1 / 10), ("2020-05-26", 1 / 25), ("2022-11-23", 1 / 10), ("2024-11-05", 1 / 50)],
+        "SUNE": [("2024-06-12", 1 / 15), ("2024-10-17", 0.02), ("2025-04-21", 1 / 200)], "HLSQ": [("2024-08-26", 1 / 10), ("2025-11-25", 1 / 19), ("2026-09-09", 0.1)]}
+    assert [round(1 / r) for t in ("ATTT", "ENGY", "EOCN", "FGC", "PDC", "TSGB", "XGPU") for _day, r in T.KNOWN[0][t].items()] == [16, 100, 12, 15, 12, 8, 25, 5, 5, 70, 50, 20, 24, 15, 17, 40]
     assert T.announced(never, list(never), 0) == dict.fromkeys(never, []) and T.announced({"CB": [("2006-04-19", 2.0)]}, ["CB"], 1) == {"CB": []}
     assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
     assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)
