@@ -303,7 +303,7 @@ def test_r1_a_stretch_of_the_day_ends_the_same_both_ways(start, block, monkeypat
                 monkeypatch.setattr(bs, "time", SimpleNamespace(time=lambda w=w: w.now / 1000.0, monotonic=lambda w=w: w.now / 1000.0, thread_time=lambda: 0.0))
                 fn(w)
         do(lambda w: w.want("edge-1", NAMES[:4], ALL_KEYS, tas=["ZZTA", "ZZTB"]))
-        do(lambda w: w.want("web-1", NAMES[1:3], ("5",), nhnl=NAMES[:3], volume=NAMES[:2]))
+        do(lambda w: w.want("web-1", [*NAMES[1:3], "ZZT-B"], ("5",), nhnl=NAMES[:3], volume=NAMES[:2]))      # (a class share under both spellings)
         # ...and the one in runs tells what they change in longer steps, as with trades that wait
         waited = [0.0]
         monkeypatch.setattr(bs, "behind_s", lambda: waited[0])
@@ -349,8 +349,9 @@ def test_r1_a_stretch_of_the_day_ends_the_same_both_ways(start, block, monkeypat
         done["finals"] += sum(f for c in both[0].told.values() for _, f in c["bars"].values())
         done["prints"] += sum(len(c["tas"]) for c in both[0].told.values())
         done["highs and lows"] += both[0].rt.side.counters["nhnl_events"]
+        done["the second spelling"] += len(both[0].rt.bc._minutes["ZZT-B"])
         assert both[1].filter.dropped == both[0].filter.dropped
-    want = {"trades": 3000, "runs": 400, "long": 60, "over a minute": 20, "backwards": 60, "dropped": 3000, "odd": 30, "finals": 60, "prints": 500}
+    want = {"trades": 3000, "runs": 400, "long": 60, "over a minute": 20, "backwards": 60, "dropped": 3000, "odd": 30, "finals": 60, "prints": 500, "the second spelling": 10}
     assert all(done[k] > v for k, v in want.items()), dict(done)
 
 
