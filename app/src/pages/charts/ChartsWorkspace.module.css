@@ -2161,17 +2161,9 @@
   background: none;
   box-shadow: none;
 }
-.widgetIntegrated .tfBtnActive::after,
-.widgetIntegrated .sessionBtnActive::after {
-  content: '';
-  position: absolute;
-  left: 7px;
-  right: 7px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--widget-accent, var(--accent, #dcbb5e));
-}
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+.widgetIntegrated .tfBtn:not(.tfBtnActive):not(:hover),
+.widgetIntegrated .sessionBtn:not(.sessionBtnActive):not(:hover) { opacity: 0.62; }
 
 /* ── E2: one header row when wide (ChartPane puts the tf bar INSIDE the title row) ── */
 .widgetIntegrated .chartHeaderTop > .tfBar {
@@ -2490,16 +2482,8 @@
   color: var(--widget-text-strong, var(--text-bright, #f8f7f3));
   font-weight: 700;
 }
-.widgetIntegrated [data-guide='chart.scale'] button[aria-pressed='true']::after {
-  content: '';
-  position: absolute;
-  left: 5px;
-  right: 5px;
-  bottom: 1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--widget-accent, var(--accent, #dcbb5e));
-}
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+.widgetIntegrated [data-guide='chart.scale'] button[aria-pressed='false']:not(:hover) { opacity: 0.55; }
 
 /* ═══ UCT FRAME — every widget in the chart widget's style (owner 11-13) ═══════════════
    WidgetHost adds .widgetUct (uctFrame, /charts board, non-merged) and WidgetHeader renders
@@ -2667,16 +2651,8 @@
   font-weight: 700;
   background: none;
 }
-.uctHeader .wtabChipActive::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--widget-accent, var(--accent, #dcbb5e));
-}
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+.uctHeader .wtabChip:not(.wtabChipActive):not(:hover) { opacity: 0.62; }
 
 /* One-row title (uctHeaderSlot.js): a wide widget's own top row (tabs · New · gear) sits in
    the title row after the name, set off by a hairline — the chart's one-row header (E2).

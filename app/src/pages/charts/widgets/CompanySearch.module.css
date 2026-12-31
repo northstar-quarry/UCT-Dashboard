@@ -18,7 +18,7 @@
   height: 34px;
   box-sizing: border-box;
   padding: 0 8px;
-  border-bottom: 1px solid var(--accent, #c9a84c);
+  border-bottom: 1px solid var(--widget-divider, var(--border, #24262b));
 }
 .input {
   flex: 1;

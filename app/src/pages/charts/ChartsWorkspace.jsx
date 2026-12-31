@@ -2026,7 +2026,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const mainChartKey = useMemo(() => mainChartKeyOf(layout, prefs?.charts_default_chart_widget ?? null),
     [layout, prefs?.charts_default_chart_widget])
   const stableWorkspaceDoors = useMemo(() => ({
-    floatNewWidget: (type, at) => floatNewWidgetRef.current?.(type, at),
+    floatNewWidget: (type, at, seed) => floatNewWidgetRef.current?.(type, at, seed),
     showIndicatorOnBoard: (key) => showIndicatorOnBoardRef.current?.(key) ?? PIN_BAD,
     applyThemeToAllCharts: (theme) => applyThemeAllRef.current?.(theme),
     applyThemeToAllWidgets: (theme) => applyThemeAllWidgetsRef.current?.(theme),
@@ -2779,7 +2779,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   }, [scheduleSave, groupSymsStore, refuseIfBoardFull, setGroupSym])
   // Expose the float-on-create path to the workspace context (a chart's right-click
   // "Add widget" submenu). Assigned here now that handleAddWidget exists.
-  floatNewWidgetRef.current = (type, at) => handleAddWidget(type, undefined, { float: true, at })
+  floatNewWidgetRef.current = (type, at, seed) => handleAddWidget(type, seed, { float: true, at })
   // (2026-12-28) "Show on my board": one indicator output into a My Indicators widget (`planBoardPin` decides where),
   // adding the widget when the board has none with room. Answers the outcome, for the caller to say.
   showIndicatorOnBoardRef.current = (key) => {

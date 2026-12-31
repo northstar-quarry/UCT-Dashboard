@@ -2,7 +2,7 @@
 //
 // The Breadth Monitor's "Snapshot…" (owner 11-19): rasterize ONLY the sheet — the column headers
 // plus the rows in view, across the FULL width of every visible column (even the ones scrolled
-// off to the side) — with a slim "UCT Breadth · <Universe> · <date>" strip under it. No app chrome,
+// off to the side) — with the brand line every shared picture has (pictureFrame.js) under it. No app chrome,
 // no nav, no top bar: the capture root is a clone of the sheet's own <table>, never the page.
 //
 // ⛔ LAZY. Loaded with `import('./breadthSnapshot')` by BreadthSnapshotPopover when the popover
@@ -23,6 +23,7 @@
 // in index.html), so the PNG is never in fallback fonts.
 
 import { shotScale, SHOT_STYLE_PROPS, boardBackground, copyPng, downloadBlob } from '../charts/workspaceShot'
+import { brandLine, isDark, make, pictureStamp } from '../charts/share/pictureFrame'
 
 export { copyPng, downloadBlob }
 
@@ -45,10 +46,8 @@ export function breadthSnapshotFilename(universe, topDate, when = new Date()) {
   return `uct-breadth-${slug(universe, 'uct')}-${d}.png`
 }
 
-/** "UCT Breadth · Nasdaq · 2026-11-18" — the strip under the sheet. */
-export function breadthSnapshotFooter(universeLabel, topDate) {
-  return ['UCT Breadth', universeLabel, topDate].filter(Boolean).join(' · ')
-}
+/** What the table is: "Breadth", and whose when it is not UCT's own. Its days are its first column. */
+export const breadthSnapshotLabel = (universe, universeLabel) => (universe && universe !== 'uct' && universeLabel ? `Breadth · ${universeLabel}` : 'Breadth')
 
 /** Indexes (into the live <tbody>'s rows) of the rows a reader can see right now: below the
  *  sticky header and above the scroll container's bottom edge. Spacer rows never count. */
@@ -71,7 +70,7 @@ export function visibleRowIndexes(wrap, table) {
 }
 
 /** Build the off-screen clone (table + footer strip) inside `host`. Returns { holder, rows }. */
-export function buildSnapshotClone(wrap, { footer = '' } = {}) {
+export function buildSnapshotClone(wrap, { label = '', now = new Date() } = {}) {
   const table = wrap?.querySelector?.('table')
   if (!table) throw new Error('no sheet to capture')
   const keep = new Set(visibleRowIndexes(wrap, table))
@@ -99,27 +98,24 @@ export function buildSnapshotClone(wrap, { footer = '' } = {}) {
     'contain:none', 'display:inline-block', 'width:max-content', `background:${bg}`,
   ].join(';')
   holder.appendChild(clone)
-  if (footer) {
-    const strip = document.createElement('div')
-    strip.textContent = footer
-    strip.style.cssText = [
-      'box-sizing:border-box', 'height:30px', 'padding:0 16px', 'display:flex', 'align-items:center',
-      'border-top:1px solid var(--br-line, var(--border))', 'font-family:var(--font-sans)',
-      'font-size:11.5px', 'font-weight:500', 'letter-spacing:0.01em',
-      'color:var(--br-rest, var(--text-muted))', `background:${bg}`, 'white-space:nowrap',
-    ].join(';')
+  let markRoot = null
+  if (label) {
+    const line = brandLine(document, { label, stamp: pictureStamp(now), dark: isDark(bg) })
+    markRoot = line.root
+    const strip = make(document, 'div', { padding: '10px 8px', 'border-top': '1px solid var(--br-line, var(--border))', background: bg })
+    strip.appendChild(line.strip)
     holder.appendChild(strip)
   }
   // Inside the page (the live sheet's parent) so the --br-* roles and the wide-screen sizes resolve.
   ;(wrap.parentElement || document.body).appendChild(holder)
-  return { holder, rows: keep.size, background: bg }
+  return { holder, rows: keep.size, background: bg, markRoot }
 }
 
 /** Capture the sheet → { blob, width, height, filename, rows }. Throws on a total failure. */
 export async function captureBreadthSheet(wrap, { universe, universeLabel, topDate, now = new Date() } = {}) {
   if (!wrap || typeof wrap.getBoundingClientRect !== 'function') throw new Error('no sheet to capture')
   const lib = await import('modern-screenshot')
-  const { holder, rows, background } = buildSnapshotClone(wrap, { footer: breadthSnapshotFooter(universeLabel, topDate) })
+  const { holder, rows, background, markRoot } = buildSnapshotClone(wrap, { label: breadthSnapshotLabel(universe, universeLabel), now })
   try {
     const rect = holder.getBoundingClientRect()
     const width = Math.ceil(rect.width)
@@ -142,6 +138,7 @@ export async function captureBreadthSheet(wrap, { universe, universeLabel, topDa
       filename: breadthSnapshotFilename(universe, topDate, now),
     }
   } finally {
+    try { markRoot?.unmount() } catch { /* already gone */ }
     holder.remove()
   }
 }

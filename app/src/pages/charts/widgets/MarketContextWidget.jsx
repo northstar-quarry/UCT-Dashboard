@@ -48,6 +48,7 @@ import {
 import {
   MARKET_CONTEXT_URL, marketContextWireDate, marketContextUpdated, buildMarketContextCapture,
 } from './captures/marketcontextCapture'
+import { FooterShotButton } from '../share/WidgetShotButton'
 import styles from './MarketContextWidget.module.css'
 
 // ⭐ The fetcher stamps the moment the payload LANDED — the wire payload dates
@@ -213,6 +214,7 @@ export default function MarketContextWidget({
           <span className={styles.footerUpdated}>
             {wireDate ? `Wire of ${dateWord(wireDate)}` : 'No wire yet'}{updated ? ` · updated ${updated}` : ''}
           </span>
+          <FooterShotButton />
         </div>
       )}
     </div>

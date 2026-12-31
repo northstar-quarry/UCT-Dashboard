@@ -1,0 +1,19 @@
+/* The "Share a picture of this widget" camera (owner 2026-12-30): a ghost icon button, no gold. */
+.foot {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 26px; height: 24px; padding: 0; margin-left: auto; border: 0; border-radius: 6px; background: transparent;
+  color: var(--widget-text, var(--text-muted, #cfcac0)); cursor: pointer;
+}
+/* it sits at the right end of the line with whatever follows it, and never makes the line taller */
+.foot { margin-block: -5px; }
+.foot + * { margin-left: 2px !important; }
+.foot:hover { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.07)); }
+.foot:focus-visible { outline: 2px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 40%, transparent); outline-offset: 1px; }
+.foot svg, .foot svg * { color: inherit !important; stroke: currentColor !important; filter: none !important; }
+
+/* One camera per widget: the footer's, when there is one. */
+:global([data-shot-foot]) .head { display: none !important; }
+
+/* The little window: the workspace camera's own menu (WorkspaceShotButton.module.css), placed at the button. */
+.pop { position: fixed; z-index: 8300; margin: 0; }
+.pop img { max-height: 260px; }

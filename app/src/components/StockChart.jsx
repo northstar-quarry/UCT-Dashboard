@@ -25564,7 +25564,7 @@ function StockChartBody({
       {/* blankVolume (breadth): a plain "Volume" label so the empty pane still reads
           as the volume pane (TC2000-style), with no $ Vol / Avg values. */}
       {blankVolume && showVolLegend && cs.volume?.labelVisible !== false && chartReady && (
-        <div ref={volLegendRef} className={styles.volLegend}>
+        <div ref={volLegendRef} className={styles.volLegend} data-legend-volume="">
           <span className={styles.volLegItem}>
             <span className={styles.volLegLabel}>{_coin?.source === 'CoinGecko' ? `Volume: none. ${COINGECKO_CREDIT}` : 'Volume'}</span>
           </span>
@@ -25599,7 +25599,7 @@ function StockChartBody({
         const volPaneRows = volPaneRowsOf(crosshairData)
         return !blankVolume && showVolLegend && cs.volume?.labelVisible !== false && chartReady
         && crosshairData && volPaneRows.length > 0 && (
-        <div ref={volLegendRef} className={styles.volLegend}>
+        <div ref={volLegendRef} className={styles.volLegend} data-legend-volume="">
           {volPaneRows.map((r, ri) => (
             /* ⭐ Owner 11-16 (Option C) — A STUDY STACK, LIKE EVERY PANE READOUT: `vertical`
                rows with the indicator hover strip (Hide · Settings · ⋯) on an editable
