@@ -141,8 +141,8 @@
       "id": "MD-16",
       "mutant": "the build is sent back whatever else it reads",
       "file": "api/services/script_js_conversation.py",
-      "from": " or _reads_beside(source, ids):",
-      "to": ":",
+      "from": "        if _reads_beside(source, ids):",
+      "to": "        if False and _reads_beside(source, ids):",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_fund_financial.py",
       "expectRed": "test_a_program_that_reads_more"
     },

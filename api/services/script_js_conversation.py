@@ -1922,7 +1922,9 @@ def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
         if not ids:
             return None
         from api.services import ticker_search_index
-        if not ticker_search_index.is_fund(sym) or _reads_beside(source, ids):
+        if not ticker_search_index.is_fund(sym):
+            return None
+        if _reads_beside(source, ids):
             return None
         return (FUND_FINANCIAL_WHY.format(sym=sym, ids=", ".join(ids[:5]))
                 + ". Read an economic series by its own data id instead, or say in the reply that it cannot be read here.")
