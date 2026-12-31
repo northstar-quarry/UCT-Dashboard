@@ -249,8 +249,8 @@ def test_every_market_wide_family_is_read_by_the_server_or_named_as_not_yet():
     assert fams - served == set(NOT_YET), "a `bars` family nobody decided about: serve it, or name it in NOT_YET"
     assert set(fds.ROUTE_SERIES_FAMILIES) <= fams                      # (non-vacuity: the names are the vocabulary's)
     # the count a member is told: the reads an alert on a daily chart can make
-    assert sum(1 for t in reads if fds.is_server_read(t)) == 921      # (12-31: + trades by members of Congress, revenue by segment, earnings calls, then headlines, blocks, prints, holders, the chain; 12-27: + the 46 shared screener reads; 12-28: + the four cash indexes, + the five event reads)
-    assert len(reads) == 928      # (12-31: + the same ten; 12-30: + the options picture as it stands now, `EV-FOS-D0`)
+    assert sum(1 for t in reads if fds.is_server_read(t)) == 922      # (12-31: + the published Sahm rule reading; + trades by members of Congress, revenue by segment, earnings calls, then headlines, blocks, prints, holders, the chain; 12-27: + the 46 shared screener reads; 12-28: + the four cash indexes, + the five event reads)
+    assert len(reads) == 929      # (12-31: + the same eleven; 12-30: + the options picture as it stands now, `EV-FOS-D0`)
 
 
 def test_a_series_is_asked_of_the_family_the_route_serves_it_from(served):

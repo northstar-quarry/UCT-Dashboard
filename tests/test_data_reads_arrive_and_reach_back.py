@@ -14,7 +14,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from api.services import pine_financial as pf
-from api.services import pine_financial_econ as pe
 from api.services import pine_financial_uct as pu
 
 ET = ZoneInfo("America/New_York")
@@ -121,38 +120,3 @@ def test_the_filing_reader_says_where_it_is_whole(monkeypatch):
     assert (snap["state"], snap["truncated_at_cap"], snap["complete_from"]) == ("partial", True, "2026-01-30")
     monkeypatch.setattr(eo, "MAX_FILINGS", 3)
     assert eo.snapshot_from_result(eo.fetch_form4_activity("X"))["complete_from"] is None, "CONTROL: every filing was read"
-
-
-# ── each release as first published, before UCT's own capture ─────────────────────────────────────
-OWN = [["2026-08-01", "2026-08-31", et(2026, 9, 28, 9), 4.9, "L", 1],          # a later history: never read
-       ["2026-09-01", "2026-09-30", et(2026, 10, 2, 8, 31), 4.2, "V", 2]]
-EARLIER = [["2026-06-01", "2026-06-30", et(2026, 7, 2, 23, 59), 4.0, "V", 10],
-           ["2026-07-01", "2026-07-31", et(2026, 8, 7, 23, 59), 4.1, "V", 11],
-           ["2026-06-01", "2026-06-30", et(2026, 8, 7, 23, 59), 4.05, "V", 12],   # that release's revision of June
-           ["2026-08-01", "2026-08-31", et(2026, 9, 4, 23, 59), 4.3, "L", 13],    # not as published: never read
-           ["2026-09-01", "2026-09-30", et(2026, 10, 2, 23, 59), 4.25, "V", 14]]  # UCT captured this one itself
-
-
-def test_the_earlier_releases_come_first_and_ucts_own_stand():
-    pts = pe.econ_points("unemployment_rate", pe.with_earlier_releases(OWN, EARLIER))
-    assert [(p["knownFrom"], p["v"]) for p in pts] == [("2026-07-06", 4.0), ("2026-08-10", 4.1), ("2026-10-02", 4.2)]
-    assert pe.with_earlier_releases(OWN, None) == OWN and pe.with_earlier_releases(None, None) is None
-
-
-def test_the_reader_joins_the_two_and_a_record_it_lacks_costs_nothing(monkeypatch):
-    from api.services import fred_series as fs
-    monkeypatch.setattr(pe, "read_release", lambda sym: OWN)
-    asked = []
-    monkeypatch.setattr(fs, "ask", lambda sid: asked.append(sid) or True)
-    monkeypatch.setattr(fs, "read_doc", lambda sid: {"rows": EARLIER} if sid == "UNRATE" else None)
-    assert len(pe.read_series("unemployment_rate", "USUNRATE")) == 4
-    assert pe.read_series("initial_claims", "USICSA") == OWN and asked == ["ICSA"]
-    assert pe.read_series("cpi_yoy", "USCPIYOY") == OWN and asked == ["ICSA"], "CPI's own history is unrevised"
-    monkeypatch.setattr(fs, "licence_refusal", lambda sid: "not cleared")
-    assert pe.read_series("unemployment_rate", "USUNRATE") == OWN
-
-
-def test_a_sahm_rule_is_handed_the_published_reading():
-    from api.services import definition_conversation as dc
-    assert dc.econ_phrase_reads("sahm rule on my chart") == ["FRED:SAHMREALTIME", "FRED:UNRATE"]
-    assert {"FRED:SAHMREALTIME", "FRED:UNRATE"} <= set(dc.formula_data_reads())

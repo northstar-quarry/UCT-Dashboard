@@ -52,7 +52,7 @@
    "file": "api/services/pine_financial_econ.py",
    "from": "    fred = FRED_BEFORE.get(series)\n",
    "to": "    fred = None\n",
-   "rail": "python -m pytest -q tests/test_data_reads_arrive_and_reach_back.py",
+   "rail": "python -m pytest -q tests/test_pine_financial_econ.py",
    "expectRed": "the_reader_joins"
   },
   {
@@ -61,7 +61,7 @@
    "file": "api/services/pine_financial_econ.py",
    "from": "(t >= first_t or ps >= first_ps)",
    "to": "False",
-   "rail": "python -m pytest -q tests/test_data_reads_arrive_and_reach_back.py",
+   "rail": "python -m pytest -q tests/test_pine_financial_econ.py",
    "expectRed": "earlier_releases_come_first"
   },
   {

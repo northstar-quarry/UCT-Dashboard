@@ -148,7 +148,7 @@ describe('Part I2 (2026-11-30) — the macro series UCT already pulls, each on t
       expect(codeOf(() => gateTree(O('>', DATA(t), N(0)), {}, 'value', { tf: 'D' })), t).toBe(null)
     }
     expect(FORMULA_DATA_READS['EV-FTY-D0'].words).toMatch(/known from the session after it/)
-    expect(FORMULA_DATA_READS['EV-FUR-D0'].words).toMatch(/backfilled from the latest revised history never are/)
+    expect(FORMULA_DATA_READS['EV-FUR-D0'].words).toMatch(/as published at the time, never from a later history/)
     // a dated series may be looked back over: each past value is what was published by then
     const sma = { type: 'call', name: 'sma', args: [DATA('EV-FTS-D0'), N(20)] }
     expect(codeOf(() => gateTree(sma, {}, 'value', { tf: 'D' }))).toBe(null)
