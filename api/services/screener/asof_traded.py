@@ -111,6 +111,39 @@ KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2
          {"MSI": {"2011-01-04": 1 / 7, "2008-01-29": None}, "HON": {"2026-06-29": 0.5}, "XRX": {"2026-02-09": None}, "CB": {"2006-04-19": None},
           "MT": {"2017-05-26": None}, "RYAAY": {"2007-02-26": None}, "HELP": {"2024-09-19": 1 / 38}, "DWTX": {"2024-10-09": 1 / 25},
           "TONX": {"2019-02-04": 1 / 15, "2023-04-19": 1 / 40, "2024-10-09": 1 / 200}})
+#: Tickers of a company's (or a fund's) past, with the first and the last day of each: found by the closes of the whole market, the
+#: one that kept step with its chart to the very day the next began, and told by the exchange's changes of tickers. `namesake` finds
+#: most by itself, but not one under `NO_PENNY` (Auryn's $1.24 stood as $1.84 at Fury Gold), a fund's, one that began or ended within
+#: the days of a block, or one whose chart is off; and two that merge keep step for months before (Leucadia had Jefferies' price).
+FORMER = {"AEHL": [("CCCL", 20101103, 20201014)], "AGIG": [("HUSA", 20070705, 20251205)], "AIFF": [("WAVD", 20211217, 20240812)],
+          "AMBX": [("HOWL", 20210430, 20261228)], "AMZE": [("VINE", 20211214, 20250321)], "AOMC": [("OMEX", 20070710, 20261209)],
+          "ARKO": [("HYAC", 20190723, 20201222)], "AUC": [("ATIF", 20190503, 20241217), ("ZBAI", 20241218, 20260515)],
+          "AVZO": [("RLYB", 20210729, 20261120)], "AZIO": [("ADOM", 20170615, 20190513)], "BBT": [("BHLB", 20060103, 20250829)],
+          "COHR": [("IIVI", 20060103, 20220907)], "DCOM": [("BDGE", 20080609, 20210129)], "DELL": [("DVMT", 20160907, 20181227)],
+          "DOMH": [("SPEX", 20110608, 20200312)], "ELV": [("WLP", 20060103, 20141202)], "ENVB": [("AMRH", 20171117, 20201230)],
+          "ERNA": [("NTN", 20061011, 20210325)], "ET": [("ETE", 20060203, 20181018)], "FBIN": [("FBHS", 20110916, 20221214)],
+          "FURY": [("AUG", 20170717, 20201009)], "FWONA": [("LMCA", 20130110, 20170124)],
+          "FWONK": [("LMCKV", 20140708, 20140723), ("LMCK", 20140724, 20170124)], "GHC": [("WPO", 20060103, 20131127)],
+          "GITS": [("HRYU", 20230801, 20250124)], "GPGI": [("DBDR", 20201119, 20211227), ("CMPO", 20211228, 20260122)],
+          "GPUS": [("DPW", 20060103, 20211210), ("NILE", 20211213, 20221230), ("AULT", 20230103, 20240909)],
+          "GRBK": [("BIOF", 20070620, 20141027)], "GRML": [("WENA", 20240624, 20240916), ("KLTO", 20240917, 20260311)],
+          "HHH": [("HHC", 20101105, 20230811)], "HIND": [("OBLN", 20161006, 20210615), ("RSLS", 20210616, 20250814)],
+          "IMVP": [("PIN", 20080305, 20260220)], "ISCV": [("JKL", 20060103, 20210319)], "JEF": [("LUK", 20060103, 20180523)],
+          "JXG": [("AQU", 20130307, 20140917), ("JXJT", 20221010, 20241219)],
+          "KZIA": [("NVGN", 20060103, 20111230), ("NVGND", 20120103, 20120222), ("NVGN", 20120223, 20171122)],
+          "LAR": [("LAC", 20180126, 20231003)], "MBAI": [("CHEK", 20150318, 20251126)], "META": [("FB", 20120518, 20220608)],
+          "MLCI": [("TURN", 20170327, 20250912)], "MSGK": [("MSG", 20150917, 20200417), ("MSGS", 20200420, 20261026)],
+          "MSGS": [("MSG", 20150917, 20200417)], "MTXL": [("PULM", 20150616, 20261224)], "NEXR": [("JFBR", 20220826, 20261105)],
+          "NXDT": [("HCF", 20060623, 20120907), ("NHF", 20120910, 20211105)], "OLOX": [("SGBX", 20170622, 20260507)],
+          "OMSW": [("OMH", 20230322, 20261207)], "ORIO": [("MOGO", 20180418, 20251231)], "PGEN": [("XON", 20130808, 20200131)],
+          "POWA": [("DEF", 20061215, 20230825)], "PSHG": [("DCIX", 20110119, 20200327)], "QNRX": [("APOP", 20160801, 20211028)],
+          "QQQH": [("NUSI", 20191220, 20250220)], "QXL": [("VBIX", 20250314, 20260429)], "RSPF": [("RYF", 20061107, 20230606)],
+          "RYM": [("AGFY", 20210128, 20250829)], "SPB": [("HRG", 20091224, 20180713)], "SPHR": [("MSGE", 20200420, 20230420)],
+          "SRL": [("MFCB", 20160216, 20190603)], "SRXH": [("BTTR", 20210629, 20250429)], "STLA": [("FCAU", 20141013, 20210115)],
+          "STRR": [("HSON", 20120430, 20201231)], "SUPA": [("SLGG", 20190226, 20230908)], "SUPN": [("INDV", 20230612, 20261102)],
+          "TAOX": [("SNPX", 20210607, 20250630)], "TBIT": [("ARKB", 20240111, 20261214)], "TMUS": [("PCS", 20070419, 20130430)],
+          "UNIT": [("CSAL", 20150427, 20170224)], "VISN": [("COMM", 20131025, 20260113)], "WORX": [("AMMA", 20161006, 20190201)],
+          "YYAI": [("CNXA", 20220615, 20240412)], "ZNB": [("CADC", 20091102, 20190722)], "ZYMX": [("JBDI", 20240827, 20261207)]}
 #: What a company files for each share, and their number: the column that rests on it, and the store's series.
 SERIES = {COUNT: "shares_outstanding", "eps_ttm": "eps_diluted_ttm", "dividend_yield": "dividends_per_share_ttm"}
 
@@ -185,16 +218,21 @@ def paid_on(sessions: list, days: list, row: dict, closes: np.ndarray, ticker: s
     """{session: that day's close as it was traded}, of the sessions it is known on. `chart`: {day: the chart's close}.
     ⛔ No other name is looked for a fund: funds on one index keep step for years, each on its own scale."""
     line = np.array([chart.get(d) or np.nan for d in days])
-    out, left = {}, [s for s in sessions if chart.get(s)]
     at = {d: i for i, d in enumerate(days)}
+    out = {}
+    for old, since, until in FORMER.get(ticker, ()):
+        if old in row:
+            out.update({s: float(closes[row[old], at[s]]) for s in sessions if since <= s <= until and chart.get(s) and closes[row[old], at[s]] > 0})
+    left = [s for s in sessions if chart.get(s) and s not in out]
     for again in range(1 if fund else 4):                              # its own ticker, then up to three it had before
         r = row.get(ticker) if not again else namesake(closes, line, at[left[0]])
         if r is not None:
-            out.update({s: close for s in left if (close := paid(closes[r], line, at[s])) is not None})
-            gaps = [s for s in left if s not in out and closes[r, at[s]] > 0] if out and not again else ()
+            its = {s: close for s in left if (close := paid(closes[r], line, at[s])) is not None}
+            out.update(its)
+            gaps = [s for s in left if s not in its and closes[r, at[s]] > 0] if its and not again else ()
             if gaps:                                                   # the chart itself may be off in between
                 beside = (i for d, i in at.items() if d not in sessions and paid(closes[r], line, i) is not None)
-                found = sorted([*(at[s] for s in out), *beside])
+                found = sorted([*(at[s] for s in its), *beside])
                 out.update({s: float(closes[r, at[s]]) for s in gaps if bridged(found, at[s])})
         elif again:
             left = left[(len(left) + 1) // 2:]                         # not there yet on the first of them
