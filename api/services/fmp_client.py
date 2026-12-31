@@ -450,6 +450,23 @@ def get_index_intraday(index_symbol: str, interval: str, from_date: str, to_date
                    not_found_if=_empty_list, freshness="historical", timeout=timeout)
 
 
+#: The refusal mark of `get_index_quotes`, for the reason `_CRYPTO_SCOPE` has one (below): its path is the pairs' too.
+_INDEX_QUOTE_SCOPE = "indices"
+
+
+def get_index_quotes(index_symbols, *, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """The quotes of the NAMED cash indices in ONE call (`/stable/batch-quote?symbols=^GSPC,^NDX,...`): `/stable/quote`'s rows,
+    about 360 bytes each (`symbol`, `price`, `timestamp` = FMP's own time for the price in unix seconds, `open`, `dayHigh`,
+    `dayLow`, `previousClose`, `volume`). Same data class, vendor and audience as the daily index primary above (licensing row
+    ("fmp", "indices")). ⚠️ Written without the production key (2026-12-31): `/stable/quote?symbol=^SPX` is read in production
+    (`gex_service`) and this path for currency pairs (`get_crypto_quotes`), but not yet this path for an index. The one caller,
+    `api/services/index_live.py`, is off and says in the log what came. ⛔ No `freshness` here: the caller judges each row's own time."""
+    syms = list(dict.fromkeys(_fmp_index_symbol(s) for s in index_symbols))
+    return _fetch("/stable/batch-quote", {"symbols": ",".join(syms)},
+                   source_activity="fmp_client.get_index_quotes", data_class="indices",
+                   not_found_if=_empty_list, freshness=None, timeout=timeout, forbidden_scope=_INDEX_QUOTE_SCOPE)
+
+
 #: The refusal mark of the crypto reads below. `_get_raw` keeps a 401/403 per PATH for 24 h,
 #: and these paths are the ones stock quotes and index bars use: a plan that does not carry
 #: crypto would otherwise switch those off too. With a scope, a refused crypto read marks

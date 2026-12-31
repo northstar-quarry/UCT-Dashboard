@@ -1958,8 +1958,9 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
     stale data is served immediately and a background refresh is kicked — EXCEPT two intraday copies, refreshed in
     the request: one older than `COLD_STALE_S` (RS RATING L12), and one whose newest bar has ended since it was
     stored (`_tail_ended_since_saved`). `info`, when given, is told when the served copy
-    was stored (`info["saved_at"]`, None if none) and the hole repair's record of that copy (`info["repair"]`,
-    None for a copy without one: D/W/M, the ETF proxy, another grid, or a copy stored before the repair existed).
+    was stored (`info["saved_at"]`, None if none), the hole repair's record of that copy (`info["repair"]`,
+    None for a copy without one: D/W/M, the ETF proxy, another grid, or a copy stored before the repair existed) and
+    whether it is the ETF proxy (`info["proxy"]`).
 
     ⛔⛔ 2026-11-20, production: A COPY INSIDE ITS TTL IS NOT FRESH ONCE ITS NEWEST BAR HAS ENDED. `fetch_index_bars`
     withholds that bar (D7), so serving the copy answers a tail one bar SHORTER than the answer before it: the bars-api
@@ -1983,16 +1984,19 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         info = {}
     info["saved_at"] = None
     info["repair"] = None
+    info["proxy"] = None
 
     def _stored():
         entry = cache.get(mkey) or {}
         info["saved_at"] = entry.get("saved_at")
         info["repair"] = entry.get("repair")
+        info["proxy"] = entry.get("proxy")
 
     mem = _follower_fresh_or_none(cache.get(mkey), tf, ttl, now)
     if mem and mem.get("series"):
         info["saved_at"] = mem.get("saved_at")
         info["repair"] = mem.get("repair")
+        info["proxy"] = mem.get("proxy")
         ended = _copy_behind_since_saved(mem["series"], tf, mem.get("saved_at"), now)
         if now - mem.get("saved_at", 0) <= ttl and not ended and not _settled_since_saved(tf, mem.get("saved_at"), now):
             return mem["series"], "index-mem"
@@ -2008,6 +2012,7 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
     if disk and disk.get("series"):
         info["saved_at"] = disk.get("saved_at")
         info["repair"] = disk.get("repair")
+        info["proxy"] = disk.get("proxy")
         cache.set(mkey, dict(disk, loaded_at=now), ttl=max(ttl, 60))
         ended = _copy_behind_since_saved(disk["series"], tf, disk.get("saved_at"), now)
         if now - disk.get("saved_at", 0) <= ttl and not ended and not _settled_since_saved(tf, disk.get("saved_at"), now):
@@ -2095,7 +2100,16 @@ def fetch_index_bars(ticker: str, tf: str = "D", bars: int = 600,
     except Exception:
         pass
 
-    out = _settled_partial_withheld(series or [], tf, info.get("saved_at"), _now())
+    # ⭐ (2026-12-31) the index's own live price on the candles Yahoo has not finished or not sent yet (`index_live`, off by
+    # default); nothing to lay on = the answer from before
+    now, live = _now(), None
+    if series and tf in _INTRADAY_UI_TFS and info.get("proxy") is not True:
+        try:
+            from api.services import index_live
+            live = index_live.fold(sym, tf, series, info.get("saved_at"), now)
+        except Exception as e:  # noqa: BLE001 - never a chart lost to its live price
+            logger.warning(f"[index_bars] live price of {sym} {tf} not laid on: {type(e).__name__}: {e}")
+    out = live["bars"] if live else _settled_partial_withheld(series or [], tf, info.get("saved_at"), now)
     if since is not None:
         out = [b for b in out if b["t"] > since]
     if len(out) > bars:
@@ -2111,6 +2125,9 @@ def fetch_index_bars(ticker: str, tf: str = "D", bars: int = 600,
             extra = {}
     else:
         extra = {}
+    if live:
+        extra = {**extra, "live_source": index_live.SOURCE, "live_as_of": live["at"], "provisional_from": live["from"],
+                 **({"live_poll_ms": index_live.POLL_MS} if live["live"] else {})}
     return {"ticker": ticker, "tf": tf, "bars": out, **extra,
             **_freshness(sym, tf, tier, info.get("saved_at"))}
 
@@ -2450,4 +2467,6 @@ def start_index_warm(interval_seconds: int = 300, tfs=None) -> None:
             time.sleep(interval_seconds)
     # The deep settled history's backfill (FMP), on its OWN thread, after the boot settles (never this loop).
     start_deep_backfill()
+    from api.services import index_live       # the live price in the session, on its own thread too (off by default)
+    index_live.start()
     threading.Thread(target=_cpu_pin.bg(_loop), name="index-bars-warm", daemon=True).start()
