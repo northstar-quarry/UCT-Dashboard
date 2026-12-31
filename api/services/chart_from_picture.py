@@ -177,11 +177,21 @@ PARTS = {
     "look": ("is_chart", "platform", "timeframe", "timeframe_buttons", "candles", "price_pane", "lower_panes", "grid", "axes",
              "volume", "watermark", "header", "markers", "previous_day_levels", "extended_hours_shading", "not_matched"),
 }
+#: Haiku refuses the second half's answer shape as too large, so there it is asked in two.
+_WORDS = ("is_chart", "platform", "timeframe", "timeframe_buttons", "watermark", "header", "not_matched")
+HAIKU_PARTS = {"lines": PARTS["lines"], "look": tuple(k for k in PARTS["look"] if k not in _WORDS), "words": _WORDS}
+ASK = {"lines": "Read the chart's averages and indicators only.",
+       "look": "Read everything about the chart except its averages and indicators.",
+       "words": "Read what is printed around the chart: its platform, timeframe, watermark and header."}
 
 
-def schema(part: str) -> dict:
+def parts_of(model: str) -> dict:
+    return HAIKU_PARTS if "haiku" in model else PARTS
+
+
+def schema(part: str, model: str = MODEL) -> dict:
     fields = _fields()
-    return _obj(**{k: fields[k] for k in PARTS[part]})
+    return _obj(**{k: fields[k] for k in parts_of(model)[part]})
 
 
 def system_prompt() -> str:
@@ -225,7 +235,8 @@ CANDLES. type is hollow when candles that closed above their open are outlined a
 close_vs_previous_close when hollow and filled candles appear in BOTH colors, or on TC2000 by default; one_color when \
 every candle is the same color; otherwise close_vs_open. bars have an open tick and a close tick, hlc only a close tick. \
 If a third color is used on some candles (often black, white, blue or yellow), give it as special; special_meaning is \
-inside_bar when those candles sit within the high and low of the candle before them. When a border or wick has no color \
+inside_bar when those candles sit within the high and low of the candle before them. up_border and down_border are the \
+outline: a dark or faint body inside a brighter outline has two colors, so give both. When a border or wick has no color \
 of its own, repeat the body color.
 
 WATERMARK is the large faint text behind the candles. List its lines from top to bottom, one entry per printed row, and \
@@ -233,7 +244,7 @@ read the text of each. has_logo is only for a logo drawn in the watermark.
 
 HEADER. Stats are the values printed around the chart about the stock. Known stats: {stats}. A bare date next to a price \
 is usually the next earnings date. stat_days: for an average volume, average dollar volume, relative volume or ADR stat \
-whose label prints a length ("20D Avg Vol", "ADR(20)"), that length in days; leave out one that prints none. A bare number ending in B or M is usually market cap, shares or volume.
+whose label prints a length ("20D Avg Vol", "ADR(20)"), that length in days; leave out one that prints none. "ATR %" is the ADR stat. A bare number ending in B or M is usually market cap, shares or volume.
 
 timeframe is the one the chart is on (a selected D is 1 day). timeframe_buttons are the choices in its timeframe bar, as \
 printed. last_price_tag is the boxed last price on the price axis.
@@ -264,7 +275,7 @@ def model_size(width: int, height: int) -> tuple[int, int]:
 
 
 def worst_case_usd(model: str) -> float:
-    return len(PARTS) * cost_guard.estimate_cost(model, PROMPT_TOKENS_WORST + MODEL_MAX_IMAGE_TOKENS, MAX_TOKENS)
+    return len(parts_of(model)) * cost_guard.estimate_cost(model, PROMPT_TOKENS_WORST + MODEL_MAX_IMAGE_TOKENS, MAX_TOKENS)
 
 
 # ── remembered reads ─────────────────────────────────────────────────────────────────────────────────────────
@@ -323,8 +334,7 @@ def _ask(client, model: str, im, pic) -> tuple[dict[str, Any], float]:
     tags = "\n".join(f"{t['hex']} at y {int(t['y'] / scale)}" for t in pic.tags()[:40]) or "none"
     words = (f"The picture is {w} x {h} pixels.\n\nPRICE TAGS, top to bottom:\n{tags}\n\nLINE COLORS:\n"
              f"{' '.join(pic.line_colors()) or 'none'}\n\nEvery color measured in it:\n{colors}\n\n")
-    ask = {"lines": "Read the chart's averages and indicators only.",
-           "look": "Read everything about the chart except its averages and indicators."}
+    parts = parts_of(model)
     kw: dict[str, Any] = {}
     if "haiku" in model:
         kw["thinking"] = {"type": "disabled"}
@@ -334,13 +344,13 @@ def _ask(client, model: str, im, pic) -> tuple[dict[str, Any], float]:
             return client.messages.create(
                 model=model, max_tokens=MAX_TOKENS,
                 system=[{"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}],
-                messages=[{"role": "user", "content": [picture, {"type": "text", "text": words + ask[part]}]}],
-                output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": schema(part)}}, **kw)
+                messages=[{"role": "user", "content": [picture, {"type": "text", "text": words + ASK[part]}]}],
+                output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": schema(part, model)}}, **kw)
         except Exception as exc:                                  # noqa: BLE001 - the caller settles the ledger first
             return exc
 
-    with ThreadPoolExecutor(max_workers=len(PARTS)) as pool:
-        return dict(zip(PARTS, pool.map(one, PARTS))), scale
+    with ThreadPoolExecutor(max_workers=len(parts)) as pool:
+        return dict(zip(parts, pool.map(one, parts))), scale
 
 
 def _reserve(user_id: Any, model: str, worst: float, *, lane: str = "", per_hour: int = MAX_PER_HOUR) -> tuple[dict, str]:
@@ -450,7 +460,7 @@ def read_chart(*, image_bytes: bytes, media_type: str, user_id: Any, model: Opti
         if half is None:
             logger.warning("[chart-picture] unusable answer (%s): stop_reason=%s", part, getattr(msg, "stop_reason", None))
             return refusal("busy", cost_usd=round(cost, 6))
-        read.update({k: half.get(k) for k in PARTS[part]})
+        read.update({k: half.get(k) for k in parts_of(model)[part]})
     if not read.get("is_chart"):
         return refusal("not-a-chart", cost_usd=round(cost, 6))
     try:

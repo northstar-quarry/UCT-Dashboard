@@ -156,4 +156,23 @@ describe('the small things of the picture', () => {
   it('the ticker is always in the title', () => {
     expect(made((r) => { r.header = { ...r.header, title: 'company' } }).settings.header.titleMode).toBe('both')
   })
+
+  it('lines that measure nearly alike share one width', () => {
+    const t = [0.69, 0.73, 1.05, 1.18, 1.27, 3.1]
+    const m = made((r, m2) => {
+      r.indicators = t.map((thickness, i) => ({ ...ma('sma', 10 * (i + 1), '#ff8000'), line_width: 1, thickness }))
+      m2.price_pane = [0, 0, 1000, 560]; m2.lower_panes = []
+    }, { pane: { w: 1200, h: 672 } })
+    expect(m.items.filter((i) => i.line != null).map((i) => i.value)).toEqual(['1 px', '1 px', '1 px', '1 px', '1 px', '4 px'])
+  })
+
+  it('a dollar volume printed in the volume bars\' legend is a stat, not a line', () => {
+    const m = made((r, m2) => {
+      r.volume = { ...r.volume, visible: true, on_price_pane: false }
+      r.lower_panes = [{ box: [0, 400, 1000, 560], holds: ['volume'] }]; m2.lower_panes = [[0, 400, 1000, 560]]; m2.price_pane = [0, 0, 1000, 399]
+      r.indicators = [{ id: 'dollarVolume', label: '', numbers: [], average_type: 'none', of: 'price', colors: ['#f56c47'], pane: 'volume', pane_number: 1, certain: true }]
+    })
+    expect(m.items.some((i) => i.line != null)).toBe(false)
+    expect(m.settings.header.fields).toContain('dolvol')
+  })
 })

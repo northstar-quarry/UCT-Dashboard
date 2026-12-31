@@ -437,3 +437,40 @@ def test_the_change_door_hides_the_cost_from_a_member(monkeypatch):
         client, _ = _app(monkeypatch, role)
         r = client.post("/api/chart-picture/change", json={"words": "no grid", "now": {"lines": []}, "model": "claude-haiku-5-5"})
         assert r.status_code == 200 and seen["model"] == model and ("cost_usd" in r.json()) is shown
+
+
+# ── 2026-12-31: what real pictures from the web got wrong ──
+
+def test_the_last_prices_tag_never_colors_an_average():
+    im = Image.new("RGB", (700, 400), "#0f0f0f")
+    d = ImageDraw.Draw(im)
+    for x in range(20, 600, 12):
+        d.rectangle([x, 60, x + 6, 110], fill="#00ff00" if x % 24 else "#f80116")
+    d.line([(10, 300), (300, 240), (610, 180)], fill="#4caf50", width=2)
+    d.rectangle([640, 90, 699, 110], fill="#0be70c")          # the candle's green, as a JPEG left it
+    pic = pixels.Picture(im)
+    pic.palette()
+    assert pic.tags(620) and pic.line_color("#4fae52", ["#00ff00", "#f80116"], (0, 0, 620, 390)) in ("#4caf50", "#4cb050")
+
+
+def test_a_smeared_hue_loses_to_the_color_seen_and_a_clean_one_wins():
+    import numpy as np
+    clean = Image.new("RGB", (600, 300), "#000000")
+    ImageDraw.Draw(clean).line([(0, 100), (600, 160)], fill="#d9a05b", width=3)
+    pic = pixels.Picture(clean)
+    pic.palette()
+    assert pic.line_color("#df7a5b", [], (0, 0, 600, 300)) == "#d9a05b"
+    smeared = np.asarray(clean).copy()
+    on = smeared.max(axis=2) > 0
+    rng = np.random.default_rng(1)
+    smeared[on] = np.clip(np.array([200, 100, 115]) + rng.integers(-22, 22, (int(on.sum()), 3)), 0, 255)
+    pic = pixels.Picture(Image.fromarray(smeared))
+    pic.palette()
+    assert pic.line_color("#d9805b", [], (0, 0, 600, 300)) == "#d9805b"
+
+
+def test_haiku_is_asked_in_three_and_reads_the_same_fields(ledger):
+    haiku = svc.parts_of("claude-haiku-5-5")
+    assert sorted(k for p in haiku.values() for k in p) == sorted(svc._fields())
+    c = Client()
+    assert read(c, model="claude-haiku-5-5")["ok"] and len(c.sent) == 3
