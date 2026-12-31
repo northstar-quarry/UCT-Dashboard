@@ -68,7 +68,9 @@
 //     one browser be compared with the others.
 //   WHILE NO SESSION RUNS, NO CHART WAITS FOR A CANDLE THAT CANNOT EXIST   localStorage 'uct.press.offHours'   (no build variable)
 //     (2026-12-31) In the first minutes after midnight in New York the clock took yesterday's 23:xx for the newest finished candle, so every
-//     copy counted as short and a timeframe press waited for the server (utils/marketSession expectedLatestCompletedBar).
+//     copy counted as short and a timeframe press waited for the server (utils/marketSession expectedLatestCompletedBar). And a device copy
+//     complete through the close counted as short once the history files had joined it, for a name whose last trade was hours before that close
+//     (data/barStore/prefetch `_deviceSettled`).
 //     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
 //   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
 //     (chart/samePicture). Under the same kill.
@@ -367,7 +369,8 @@ function _storedOffHours() {
 }
 
 let _offHours = null
-/** Is a chart outside its session judged by that session's last close alone (utils/marketSession expectedLatestCompletedBar)? Yes, unless the
+/** Is a chart outside its session judged by that session's last close alone (utils/marketSession expectedLatestCompletedBar), and a device copy
+ *  there by its own word, whatever older candles joined it (data/barStore/prefetch `_deviceSettled`)? Yes, unless the
  *  browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
 export function pressOffHoursOn() {
   if (chartSpeedKilled()) return false
