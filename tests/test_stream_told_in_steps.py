@@ -31,7 +31,7 @@ T0 = int(datetime(2026, 12, 30, 11, 20, 10, tzinfo=ZoneInfo("America/New_York"))
 class Server:
     """A price server with its chart servers, on a made-up clock (ms). `behind`: how long the oldest frame has waited, s."""
 
-    def __init__(self, monkeypatch, clients=1, names=("ZZTA",), keys=("5",), nhnl=()):
+    def __init__(self, monkeypatch, clients=1, names=("ZZTA",), keys=("5",), nhnl=(), tape=()):
         self.now, self.later, self.behind = float(T0), [], 0.0
         monkeypatch.setattr(bs, "behind_s", lambda: self.behind)
         monkeypatch.setattr(ir, "time", SimpleNamespace(monotonic=lambda: self.now / 1000.0, time=lambda: self.now / 1000.0))
@@ -48,7 +48,8 @@ class Server:
             self.srv._data_call("client_updated", c)
             owners = {"bars": {s: frozenset({"AM", "A", "T"}) for s in names}, **({"nhnl": {s: frozenset({"T"}) for s in nhnl}} if nhnl else {})}
             seeds = {s: {"hod": 100.5, "lod": 99.5, "nh": 1, "nl": 1, "last": 100.0, "sk": 1} for s in nhnl}
-            self.srv._apply(self.srv.union.set_desired(c.client_id, fp.Desired(gen=1, owners=owners, keys=frozenset((s, k) for s in names for k in keys), nhnl_seeds=seeds), 0.0))
+            self.srv._apply(self.srv.union.set_desired(c.client_id, fp.Desired(gen=1, owners=owners, keys=frozenset((s, k) for s in names for k in keys), tas_syms=frozenset(tape),
+                                                                          nhnl_seeds=seeds), 0.0))
             self.srv._data_call("client_updated", c)
 
     def trade(self, ms, p=100.0, sym="ZZTA"):
@@ -128,6 +129,22 @@ def test_a_candle_that_ended_waits_for_no_step(monkeypatch):
     assert s.clients[0].buffer.drain() is None, "0.09 s after the last one: it waits for its step"
     s.trade(50_001, 100.5)                                       # (the next minute's first)
     assert sorted(told()) == [(10, False), (30, True)]
+
+
+def test_the_tape_waits_for_no_step(monkeypatch):
+    """Time and sales: every print, 50 ms after it was taken in at most."""
+    s = Server(monkeypatch, names=("ZZTA", "ZZTB"), tape=("ZZTA",))
+    s.behind = 9.0
+    told, steps = [], 0
+    for i in range(1, 101):
+        s.trade(i * 10, round(100 + i / 100, 2), "ZZTA" if i % 2 else "ZZTB")
+        if i % 5 == 0:
+            b = s.tick()
+            prints = [x[0] - T0 for x in (b.tas.get("ZZTA", []) if b is not None else [])]
+            assert prints == [n * 10 for n in range(i - 4, i + 1) if n % 2], (i, prints)
+            told += prints
+            steps += b is not None and bool(b.prices)
+    assert len(told) == 50 and steps <= 5, "the prices do take steps meanwhile"
 
 
 def test_all_chart_servers_get_their_prices_in_the_same_step(monkeypatch):
