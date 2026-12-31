@@ -164,13 +164,14 @@ def _goes_on(row: dict, bought: str | None, average: float | None) -> bool:
 
 
 def _not_known_yet(conn: sqlite3.Connection, row: dict, bought: str | None, average: float | None) -> bool:
-    """The member closed it by hand some days ago at most, and what the broker still lists is just that: the same purchase, the same price."""
+    """The member closed it by hand some days ago at most, and what the broker still lists is just that: the same purchase, or the same price. (Not
+    both: the broker's average may have the fee in it, or be the one of all that was ever bought, where ours is of what is left.)"""
     sold = conn.execute("SELECT MAX(exit_date) FROM j2_trades WHERE user_id = ? AND position_id = ?", (row["user_id"], row["id"])).fetchone()[0] or row["closed_at"]
     day = fill_match.ordinal(timeutil.compute_trading_day_et(sold))
     today = fill_match.ordinal(timeutil.compute_trading_day_et(datetime.now(timezone.utc).isoformat()))
     if day is None or today - day > hand_over.LIST_LAGS_DAYS or (bought and bought != row["entry_date"] and not before(bought, sold)):
         return False
-    return average is None or fill_match.same_price(average, row["entry_price"])
+    return bought == row["entry_date"] or average is None or fill_match.same_price(average, row["entry_price"])
 
 
 def goes(conn: sqlite3.Connection, row: dict, sold: str | None = None) -> None:

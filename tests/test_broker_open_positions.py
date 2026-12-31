@@ -343,6 +343,19 @@ def test_closed_by_hand_and_the_broker_goes_on_holding_it(desk):
     assert stands == [[]] * 4 + [[("NVDA", 10, 200.0)]] * 2
 
 
+@pytest.mark.parametrize("average", (220.0, 210.0), ids=("the average of what is left", "the average of all that was bought"))
+def test_closed_by_hand_and_the_broker_names_another_average(desk, average):
+    """Ten at 200 and ten at 220, and ten of them are sold: what is left cost 220, first in, first out. Many brokers go on naming the average of all. The
+    member closes the rest by hand, the broker's list does not know it yet, and the next morning it stood open again, without its words."""
+    night(desk, 10, record("b1", "BUY", 10, 200.0, at(12)), record("b2", "BUY", 10, 220.0, at(11)), holds=[("NVDA", 20, 210.0)])
+    night(desk, 8, record("s", "SELL", 10, 230.0, at(9)), holds=[("NVDA", 10, average)])
+    assert held(desk) == [("NVDA", 10, 220.0)]
+    now(8, "15:01")
+    close_by_hand(desk, 8, 240.0)
+    night(desk, 7, holds=[("NVDA", 10, average)], made=(8, "12:00"))
+    assert held(desk) == []
+
+
 @pytest.mark.parametrize("by_hand", (False, True), ids=("only at the broker", "also by hand in the Journal"))
 def test_closed_by_hand_on_the_day_it_was_bought(desk, by_hand):
     """The look could not write the next purchase of the stock down, and gave up: the other stocks bought that day were missing too."""
