@@ -514,15 +514,15 @@ def _w_others(tickers: list, coming: dict, held: dict, folder: str, part: int) -
             bars = read(t)
         except Exception:                                              # noqa: BLE001
             continue
-        at, said, soon = {b["t"]: i for i, b in enumerate(bars)}, reports.get(t) or [], coming.get(t)
-        whole = technicals.usable_bars(bars) if said or soon else []
+        at, said = {b["t"]: i for i, b in enumerate(bars)}, reports.get(t)
+        whole = technicals.usable_bars(bars) if said else []
         days, torn = [b["t"] for b in whole], bool(whole) and technicals.series_contradicts_itself(whole)[0]
         for s, them in held.items():
             if t not in them or s not in at:
                 continue
             got = asof_columns.ratio(bars[max(0, at[s] - 299):at[s] + 1])
-            if said or soon:
-                got.update(asof_columns.reported(whole[:bisect.bisect_right(days, s)], said, s, soon, torn))
+            if said:
+                got.update(asof_columns.reported(whole[:bisect.bisect_right(days, s)], said, s, coming.get(t), torn))
             if got:
                 here[s][t] = got
     for s, more in here.items():
