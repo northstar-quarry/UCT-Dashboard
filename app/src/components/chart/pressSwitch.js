@@ -74,6 +74,8 @@
 //     copy counted as short and a timeframe press waited for the server (utils/marketSession expectedLatestCompletedBar). And a device copy
 //     complete through the close counted as short once the history files had joined it, for a name whose last trade was hours before that close
 //     (data/barStore/prefetch `_deviceSettled`).
+//     A coin's server proves nothing: what its newest answer lacks is not there (prefetch `_coinSaid`; without that a coin with no trade in its
+//     last candle stood 4 s).
 //     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
 //   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
 //     (chart/samePicture). Under the same kill.

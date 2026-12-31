@@ -482,6 +482,9 @@ export const TURN_DRAWN_MS = TURN_HELD_MS + 500
 const TURN_REFUSES = Object.freeze(['needsFull', 'error', 'pendingHistoryRev', 'stagedRise', 'liveGapFrom', 'extGapFrom', 'localHoleFrom', 'keptFrom'])
 /** ...for a copy no server has answered (`_deviceSettled`): `needsFull` is true on every one of them; a repair due is named by `invalidatedFor`. */
 const JOINED_REFUSES = Object.freeze(['error', 'pendingHistoryRev', 'stagedRise', 'liveGapFrom', 'extGapFrom', 'localHoleFrom', 'keptFrom', 'awaitingClosed', 'priceDispute'])
+/** (2026-12-31) How old the coin server's own copy may be for its answer to be the last word (`_coinSaid`; api/crypto_bars BEHIND_S: an older
+ *  one it reads again, and the next answer waits for that). */
+export const COIN_READ_MS = 60_000
 /** The no-trade watermark's `since` must precede the first missing bucket's open by this much (review of #4354, N1). */
 export const PROOF_EDGE_GUARD_MS = 1000
 /** (review of #2721, LOW) How often a hold re-checks its rows ahead on the push stream: released when the page turns hidden
@@ -566,6 +569,8 @@ export const AHEAD_DEEP_NAMES = 4
  *  hours, with `uct.press.extHour` (chart/pressSwitch); every other's is barTime's default. */
 const CLOCK_HOURS = Object.freeze({ grid: 'clock' })
 const _gridOf = (p) => (p.grid === 'clock' && pressExtHourOn() ? CLOCK_HOURS : undefined)
+/** (2026-12-31, `uct.press.offHours`) Is it a coin's chart (lib/pairShape)? */
+const _allDay = (p) => isPairShaped(p?.sym) && pressOffHoursOn()
 /** Where the candle of `p`'s chart that holds `sec` starts, and where it ends (unix s). */
 const _startOf = (sec, p) => bucketStartUnix(sec, p.tf, _gridOf(p))
 const _endOf = (sec, p) => bucketEndUnix(sec, p.tf, _gridOf(p))
@@ -852,7 +857,7 @@ export function createPrefetch(o = {}) {
   async function ensure(key, {
     until = PREPARED, depth = 0, priority = 'urgent', signal = null, session: sess = session(),
     warm = false, front = false, local = true, _s0 = null, own = false, full = false, _trace = 0, cover = 0, beside = false,
-    drawn = 0, need = 0,
+    drawn = 0, need = 0, again = false,
   } = {}) {
     const s0 = _s0 ?? await _hydrate(key)   // a caller that already hydrated passes its snapshot
     // (2026-12-30) a D / W / M answer from before the last close reads 'current' for good and stands for no ask: the server is asked
@@ -871,6 +876,7 @@ export function createPrefetch(o = {}) {
     // `own`: the SWITCH's own ask (prepareForDisplay, askForDisplay). Only its answer starts the "name not printing" grace
     // of `_behindClock`; every other answer (a list's, a warm's, the tail's) cools the key and lends nothing: see there.
     if (own) a.own = true
+    if (again) a.again = true   // (the switch's one repeat in full, `_reaskWhole`: a coin's last word, `_coinSaid`)
     // `beside` (2026-12-14): a `since=` ask that goes out beside a full read in flight rather than ride it (network
     // `_besideDelta`); the full re-ask below never names it
     // (`drawn`, 2026-12-26: a dated window's view, the drawn rows it needs: network `_trimWindow`)
@@ -1317,9 +1323,30 @@ export function createPrefetch(o = {}) {
     const last = _startOf(close - 1, p), newest = s.bars[s.bars.length - 1].t
     return opened != null && opened > close ? newest === last : newest >= last
   }
+  /**
+   * ⭐ (2026-12-31, `uct.press.offHours`) WHAT A COIN'S NEWEST ANSWER LACKS IS NOT THERE. Its server proves nothing (api/crypto_bars
+   * `_contract_fields`: no `verified_through`, no word on the tail) and draws no candle for a minute without a trade, so nothing below could ever
+   * pass a copy without its newest candle: a press on a coin that does not trade in every candle stood to the 4 s hang guard. Asked here:
+   *   * did it land after that candle closed: KEEP_TAIL_LAG_MIN_MS or more (the server keeps the listed coins' prices every 5 s and builds the
+   *     candle from them), or as the switch's own of just now?
+   *   * had the server read its source COIN_READ_MS or less before (`refreshed_at` of the last answer taken)? ⛔ An older copy it is only reading
+   *     again, 0.9 s of which an answer waits for (routers/crypto `first_answer`): the page's first answer, a full one too, can be hours old.
+   *     The switch then asks once more, in full (`_reaskWhole`), and that answer counts whatever it says; no other does.
+   * A server that says more of its coins one day is judged below, as for a stock.
+   */
+  function _coinSaid(key, s) {
+    const p = parseKey(key)
+    if (!_allDay(p) || s.verifiedThrough != null || s.tailStatus != null) return false
+    const at = S().network?.lastAnsweredAt?.(key) ?? -Infinity
+    const late = at - _rollMs(p)
+    if (!(late >= KEEP_TAIL_LAG_MIN_MS || (late >= 0 && asked.get(key)?.own && _justAnswered(key)))) return false
+    const a = asked.get(key)
+    return at - s.refreshedAt * 1000 <= COIN_READ_MS || !!(a?.again && a.answered)
+  }
   /** The switch's own answer, still `n` buckets behind (or, outside the session, any answer proved through the close): is it
    *  the name not printing (painted as it is), see below. */
   function _ownGrace(key, s, n, showExtended, witnessed = true) {
+    if (_coinSaid(key, s)) return true
     // ⭐ (2026-12-08, the warm click on a quiet name after the close: WLCOW, GUAC, HACQU, IRAB... 40-90 ms each, every build)
     // OUTSIDE THE SESSION A PROOF THROUGH THE CLOSE THAT LANDED AFTER IT IS THE NAME NOT PRINTING, WHOEVER ASKED AND HOWEVER
     // LONG AGO. The view's frontier stands still at the close until the next session opens, so nothing the server could add
@@ -1490,9 +1517,10 @@ export function createPrefetch(o = {}) {
   function _reaskWhole(key, s1, { signal = null, showExtended, need = 0 } = {}) {
     const cur = S().peek(key)
     if (signal?.aborted || !s1 || !cur || s1.error || !_behindClock(key, cur, showExtended) || _justTurned(key, cur, showExtended)) return null
-    // only after a `since=` delta: a full read would meet the same serve path again (review of #2708, LOW a)
-    if (S().network?.askedDelta?.(key) === false) return null
-    return ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: cur, session: session(showExtended), own: true, full: true, need })
+    // only after a `since=` delta: a full read would meet the same serve path again (review of #2708, LOW a). A coin's after either: its server
+    // was still reading its source when it answered (`_coinSaid`)
+    if (S().network?.askedDelta?.(key) === false && !_allDay(parseKey(key))) return null
+    return ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: cur, session: session(showExtended), own: true, full: true, again: true, need })
   }
 
   /** The key's last answer (ANY ask's) landed less than BEHIND_RECHECK_MS ago: a warm asking again now would most likely
