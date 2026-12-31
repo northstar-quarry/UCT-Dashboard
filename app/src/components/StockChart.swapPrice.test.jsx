@@ -1,9 +1,10 @@
 // (2026-12-31, useBarSnapshotBars swapFlushTakes) THE REAL CHART, SHOWN BY A SWAP AFTER THE SERVER HAS ANSWERED: ITS FIRST FRAME HAS THE
 // LIVE PRICE. The setup is StockChart.answeredSwap.test.jsx's: the REAL StockChart, library and bar store. The hidden chart drew the first
 // answer; then the server's next answer landed (the newest candle as of the last closed minute) and the stream's candle went on.
-//   SP1 (red before) when the call that shows the layer returns, the newest candle and its volume are the live ones, the older rows were
-//       not set again and the view stands; and what the catch-up draws after the paint is that very picture
-//   SP2 CONTROL the live candle's switch off: the older price until the catch-up
+//   SP1 (red before) when the call that shows the layer returns, the newest candle, its volume and the averages' newest points are the live ones
+//       (the next trade draws that very picture), the older rows were not set again and the view stands. The catch-up after the paint moves
+//       nothing but the averages' newest points: a full redraw takes those from the server's candle until the next trade, on every chart
+//   SP2 CONTROL the live candle's switch off: the older price until the catch-up; and from there on the same picture as with it
 // All prices are synthetic.
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { render, act, cleanup } from '@testing-library/react'
@@ -120,24 +121,38 @@ async function press(off = false) {
   const atSwap = M.rec.drawingOf(S.chart), rows = series('candle').length
   clearInterval(pressing)
   await settle(() => reports.at(-1).bars !== report.bars, 'the catch-up')
-  return { OLD, LIVE, shown, was, atSwap, after: M.rec.drawingOf(S.chart), rows, end: { ...last(), rows: series('candle').length } }
+  const after = M.rec.drawingOf(S.chart), end = { ...last(), rows: series('candle').length }
+  await act(async () => { M.send('SYN', { type: M.ACTION.PUSH_BAR, event: { sym: 'SYN', bar: { ...LAST, t: LAST.t * 1000, ...LIVE, v: LIVE.v + 1 }, rev: Date.now() + 1 } }) })
+  await settle(() => last().volume === LIVE.v + 1, 'the next trade')
+  return { OLD, LIVE, shown, was, atSwap, after, rows, end, next: M.rec.drawingOf(S.chart) }
 }
+/** The canvas calls in which two drawings differ, as [was, is]. */
+const moved = (a, b) => { expect(b).toHaveLength(a.length); return a.flatMap((x, i) => (x === b[i] ? [] : [[x, b[i]]])) }
+const lines = (m) => m.filter(([x]) => x.startsWith('lineTo('))
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear() })
 beforeAll(async () => { await load() }, 60_000)   // (the cold import)
 
 describe('a swap to a chart that drew an older answer, the stream having gone on since', () => {
+  let first = null
   it('SP1 (red before) the live candle is there when the layer is shown, and nothing moves after it', async () => {
     const r = await press()
     expect(r.shown, 'the first frame').toEqual({ high: r.LIVE.h, close: r.LIVE.c, volume: r.LIVE.v, set: 0, view: r.was })
     expect(r.end, 'the catch-up').toEqual({ high: r.LIVE.h, close: r.LIVE.c, volume: r.LIVE.v, rows: r.rows })
     expect(r.atSwap.length, 'NON-VACUITY: the recorder saw a chart').toBeGreaterThan(1000)
-    expect(r.after, 'the picture moved after the swap').toEqual(r.atSwap)
+    const m = moved(r.atSwap, r.after)
+    expect(m, 'the picture moved after the swap').toEqual(lines(m))
+    expect(new Set(m.flat().map((x) => x.split(',')[0])).size, 'the averages, at one place: the newest candle').toBe(1)
+    expect(lines(moved(r.after, r.next)).length, 'NON-VACUITY: the next trade moves them').toBe(m.length)
+    expect(lines(moved(r.atSwap, r.next)), '...to where they were at the swap').toEqual([])
+    first = r
   }, 90_000)
 
   it('SP2 CONTROL switched off: the older price, until the catch-up', async () => {
     const r = await press(true)
     expect(r.shown).toMatchObject({ close: r.OLD.c, volume: r.OLD.v, set: 0 })
     expect(r.end).toMatchObject({ close: r.LIVE.c, volume: r.LIVE.v })
+    expect(moved(r.atSwap, r.after).length, 'NON-VACUITY: the drawing says so').toBeGreaterThan(lines(moved(r.atSwap, r.after)).length)
+    expect([r.after, r.next], 'the same picture as with it, from the catch-up on').toEqual([first.after, first.next])
   }, 90_000)
 })
