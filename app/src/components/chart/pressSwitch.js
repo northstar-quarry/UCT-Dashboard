@@ -69,6 +69,12 @@
 //     it the server's whole daily (data/barStore/status.deviceDayProvenOf). No build variable. Its way
 //     back for everyone is the server's chart-speed kill (lib/chartSpeed, CHART_SPEED_ENABLED=0), an open page's too; the key lets
 //     one browser be compared with the others.
+//   WHILE NO SESSION RUNS, NO CHART WAITS FOR A CANDLE THAT CANNOT EXIST   localStorage 'uct.press.offHours'   (no build variable)
+//     (2026-12-31) In the first minutes after midnight in New York the clock took yesterday's 23:xx for the newest finished candle, so every
+//     copy counted as short and a timeframe press waited for the server (utils/marketSession expectedLatestCompletedBar). And a device copy
+//     complete through the close counted as short once the history files had joined it, for a name whose last trade was hours before that close
+//     (data/barStore/prefetch `_deviceSettled`).
+//     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
 //   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
 //     (chart/samePicture). Under the same kill.
 //   A HOVER'S OWN DRAWING IS NOT A BUSY PAGE   localStorage 'uct.press.ownDraw'   build VITE_PRESS_OWN_DRAW
@@ -371,6 +377,24 @@ export function pressDayMarkOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressDayMarkForTests(v) { _dayMark = v === null || v === undefined ? null : !!v }
+
+export const PRESS_OFF_HOURS_KEY = 'uct.press.offHours'
+
+function _storedOffHours() {
+  try { return globalThis.localStorage?.getItem(PRESS_OFF_HOURS_KEY) ?? null } catch { return null }
+}
+
+let _offHours = null
+/** Is a chart outside its session judged by that session's last close alone (utils/marketSession expectedLatestCompletedBar), and a device copy
+ *  there by its own word, whatever older candles joined it (data/barStore/prefetch `_deviceSettled`)? Yes, unless the
+ *  browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
+export function pressOffHoursOn() {
+  if (chartSpeedKilled()) return false
+  if (_offHours === null) _offHours = resolvePressSwitchOn({ stored: _storedOffHours() })
+  return _offHours
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressOffHoursForTests(v) { _offHours = v === null || v === undefined ? null : !!v }
 
 export const PRESS_NAME_AHEAD_KEY = 'uct.press.nameAhead'
 
