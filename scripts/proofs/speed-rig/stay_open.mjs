@@ -1,8 +1,9 @@
 // stay_open.mjs <out.jsonl> --until=<UTC ISO> | --minutes=<n> [--sym=NVDA | --typed=NVDA] [--every=2] [--port=9431] [--dist=<vite build>]
-// A PAGE LEFT OPEN (2026-12-31): one browser, one board (1m and 5m, extended hours on), nothing touched. The servers' host ends every
+// A PAGE LEFT OPEN (2026-12-31): one browser, one board (1m and 5m, extended hours on, and a list with the ticker's row chosen), nothing touched. The servers' host ends every
 // connection at 15 minutes, a live stream too, and a release ends them all: what does a chart nobody touches show then? Every --every
 // seconds: each chart's last candles with their volume (read from the chart itself), every live frame its connections brought meanwhile and
-// every change of the newest candle (ten looks a second). At the end: the charts' candles beside the server's own answer. The LIVE-stay
+// every change of the newest candle (ten looks a second). At the end: the charts' candles beside the server's own answer, then one press of the
+// arrow key: the next row's charts, prepared on a hidden layer all the while, as they come forward and beside the server's answer. The LIVE-stay
 // pass (plan.py, lane.py) opens both sides of an A/B at once, so they see the same trades. Read one with stay_read.mjs, two with stay_ab.mjs.
 // The account's board is never written (its reads get this board put in, its writes are answered here). Signs out at the end.
 // --dist: this browser alone runs that front end, against the site's own servers (as rig.mjs --dist).
@@ -17,9 +18,10 @@ if (!OUT || !(UNTIL > Date.now())) { console.error('usage: stay_open.mjs <out.js
 const say = (o) => appendFileSync(OUT, JSON.stringify({ at: Date.now(), ...o }) + '\n')
 writeFileSync(OUT, '')
 
-const chart = (id, tf, x) => ({ id, type: 'chart', color: 'A', x, y: 0, w: 12, h: 20, opts: { tf, settings: { indicatorInstances: [], extendedHoursShading: true } } })
+const chart = (id, tf, x) => ({ id, type: 'chart', color: 'A', x, y: 0, w: 9, h: 20, opts: { tf, settings: { indicatorInstances: [], extendedHoursShading: true } } })
+const LIST = arg('watch', 'Dow 30')
 const store = {
-  charts_workspace_layout: JSON.stringify({ widgets: [chart('flip-chart', '1', 0), chart('flip-chart-2', '5', 12)], cols: 24, version: 1 }),
+  charts_workspace_layout: '',
   charts_workspace_groups: JSON.stringify({ A: SYM, B: null, C: null, D: null }), charts_active_template: '',
 }
 
@@ -91,11 +93,22 @@ try {
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: TAIL_JS })
   if (DIST) { await c.send('Network.enable'); await c.send('Network.setBypassServiceWorker', { bypass: true }); await c.send('Network.setCacheDisabled', { cacheDisabled: true }) }
   await run(`localStorage.setItem('uct.signedIn.v1','1')`)
+  const wl = await run(`fetch('/api/watchlists/prebuilt?include_items=0',{credentials:'include'}).then(r=>r.json()).then(j=>{const L=Array.isArray(j)?j:(j.watchlists||j.lists||j.items||[]);const l=L.find(x=>String(x.name)===${JSON.stringify(LIST)});return l?JSON.stringify({id:l.id,name:l.name}):null}).catch(()=>null)`).then((t) => (t ? JSON.parse(t) : null))
+  store.charts_workspace_layout = JSON.stringify({ cols: 24, version: 1, widgets: [chart('flip-chart', '1', 0), chart('flip-chart-2', '5', 9),
+    ...(wl ? [{ id: 'flip-wl', type: 'watchlist', color: 'A', x: 18, y: 0, w: 6, h: 20, opts: { watchKey: `community:${wl.id}`, watchName: wl.name } }] : [])] })
   await c.send('Page.navigate', { url: `${BASE}/charts` })
   const has = `!!(window.__uctChartDebug&&window.__uctChartDebug['flip-chart']&&window.__uctChartDebug['flip-chart'].newestBar()&&window.__uctChartDebug['flip-chart-2']&&window.__uctChartDebug['flip-chart-2'].newestBar())`
   for (let t = Date.now(); !(await run(has).catch(() => false));) { if (Date.now() - t > 120000) throw new Error('the charts did not come up'); await sleep(500) }
   say({ opened: SYM, page: DIST ? `built in ${DIST}` : await run(`fetch('/build.json',{cache:'no-store'}).then(r=>r.json()).then(j=>j.commit).catch(()=>null)`), entry: await run(`[...document.scripts].map(s=>s.src).find(s=>/index-/.test(s))||null`) })
-  console.log(`${new Date().toISOString()} open on ${SYM}, until ${new Date(UNTIL).toISOString()}`)
+  // the ticker's row is clicked as a member would: from there the page prepares the rows beside it on hidden layers
+  const row = wl ? await run(`(async()=>{for(let i=0;i<40;i++){const r=document.querySelector('[data-watch-sym="${SYM}"]');if(r){r.scrollIntoView({block:'center'});await new Promise(f=>setTimeout(f,300));const b=r.getBoundingClientRect();return JSON.stringify({x:Math.round(b.x+30),y:Math.round(b.y+b.height/2)})}await new Promise(f=>setTimeout(f,250))}return null})()`).then((t) => (t ? JSON.parse(t) : null)) : null
+  if (row) {
+    await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y })
+    await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: row.x, y: row.y, button: 'left', clickCount: 1 })
+    await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: row.x, y: row.y, button: 'left', clickCount: 1 })
+  }
+  say({ list: wl?.name ?? null, row })
+  console.log(`${new Date().toISOString()} open on ${SYM}, until ${new Date(UNTIL).toISOString()}${row ? `, its row in ${wl.name} chosen` : ', NO LIST ROW'}`)
   const READ = `(()=>{const D=window.__uctChartDebug||{};const n=(t)=>typeof t==='number'?t:Date.UTC(t.year,t.month-1,t.day)/1000;const q=(id)=>{try{const b=D[id].newestBar();return b?[n(b.time),b.close]:null}catch(e){return null}};
     return JSON.stringify({wall:Date.now(),perf:Math.round(performance.now()),c1:q('flip-chart'),c5:q('flip-chart-2'),t1:__stayTail('flip-chart',4),t5:__stayTail('flip-chart-2',3),heap:performance.memory?Math.round(performance.memory.usedJSHeapSize/1e6):null,log:(window.__streamLog||[]).splice(0),clog:(window.__closeLog||[]).splice(0)})})()`
   while (!stop && Date.now() < UNTIL) {
@@ -103,10 +116,18 @@ try {
     try { say(JSON.parse(await run(READ))) } catch (e) { say({ err: String(e?.message || e).slice(0, 120) }) }
   }
   // the charts' own candles beside the server's answer, asked now
-  const last = await run(`(async()=>{const D=window.__uctChartDebug;const n=(t)=>typeof t==='number'?t:Date.UTC(t.year,t.month-1,t.day)/1000;const o={};
-    for(const [id,tf] of [['flip-chart','1'],['flip-chart-2','5']]){const r=await fetch('/api/bars/'+encodeURIComponent('${SYM}')+'?tf='+tf+'&bars=400',{credentials:'include',cache:'no-store'});const j=await r.json().catch(()=>null);
+  const beside = (sym) => run(`(async()=>{const o={};for(const [id,tf] of [['flip-chart','1'],['flip-chart-2','5']]){const r=await fetch('/api/bars/'+encodeURIComponent('${sym}')+'?tf='+tf+'&bars=400',{credentials:'include',cache:'no-store'});const j=await r.json().catch(()=>null);
       o[tf]={chart:__stayTail(id,140),server:((j&&(j.bars||j))||[]).slice(-160).map(b=>[b.t??b.time,b.o??b.open,b.h??b.high,b.l??b.low,b.c??b.close,b.v??b.volume]),st:r.status}}
-    return JSON.stringify(o)})()`).catch((e) => JSON.stringify({ err: String(e).slice(0, 200) }))
-  say({ end: JSON.parse(last) })
+    return JSON.stringify(o)})()`).then(JSON.parse).catch((e) => ({ err: String(e).slice(0, 200) }))
+  say({ end: await beside(SYM) })
+  // the row below, prepared on a hidden layer: as it comes forward (`first`, 120 ms after the key), then beside the server's answer
+  if (row) {
+    for (const type of ['rawKeyDown', 'keyUp']) await c.send('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
+    await sleep(120)
+    const first = await run(`JSON.stringify({sym:(window.__uctChartDebug['flip-chart'].drawnSeries()||{}).sym??null,1:__stayTail('flip-chart',60),5:__stayTail('flip-chart-2',30)})`).then(JSON.parse).catch((e) => ({ err: String(e).slice(0, 200) }))
+    await sleep(2500)
+    const sym = await run(`(window.__uctChartDebug['flip-chart'].drawnSeries()||{}).sym??null`).catch(() => null)
+    say({ next: { sym, first, ...(sym && sym !== SYM ? await beside(sym) : {}) } })
+  }
   console.log(`${new Date().toISOString()} done, page errors ${pageErrors}`)
 } catch (e) { say({ fatal: String(e?.message || e).slice(0, 300) }); console.log(`failed: ${String(e?.message || e).slice(0, 300)}`); process.exitCode = 1 } finally { await app.close() }

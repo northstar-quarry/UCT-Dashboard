@@ -15,7 +15,7 @@ const usual = (at, a, b) => { const x = at.filter((t) => t >= a && t <= b), d = 
 function read(file) {
   const rows = readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
   console.log(`\n=== ${file}`)
-  for (const r of rows) if (r.opened || r.err || r.pageError || r.fatal) console.log(iso(r.at), r.opened ? `open on ${r.opened}, page ${String(r.page).slice(0, 60)}` : JSON.stringify(r).slice(0, 220))
+  for (const r of rows) if (r.opened || r.list !== undefined || r.err || r.pageError || r.fatal) console.log(iso(r.at), r.opened ? `open on ${r.opened}, page ${String(r.page).slice(0, 60)}` : JSON.stringify(r).slice(0, 220))
   const F = { 1: [], 5: [] }, C = { 1: [], 5: [] }, CON = new Map()  // every frame and every change of the chart's newest candle (wall ms); connection -> { asked, open, close, pairs }
   const V = { 1: new Map(), 5: new Map() }                      // candle -> its volume on the chart when it was first seen 3 s or more after its end
   const newest = { 1: null, 5: null }, G = new Map(), firsts = [], seenPre = { 1: null, 5: null }
@@ -65,6 +65,17 @@ function read(file) {
     const have = new Set((E.chart || []).map((b) => b[0])), hole = [...S.keys()].filter((t) => t > E.chart?.[0]?.[0] && t < E.chart?.at(-1)?.[0] && !have.has(t))
     console.log(`${tf}m at the end: ${n} candles beside the server's (price and volume), ${bad.length} differ, ${hole.length} missing on the chart, ${miss} the server has not; ${(E.chart || []).filter((b) => b[0] >= from).length} since the page opened, ${(E.chart || []).filter((b) => b[5] == null).length} without a volume`)
     for (const b of bad.slice(0, 8)) console.log(`   ${b[0]}  chart ${b[1].join(' ')} | server ${b[2].join(' ')}`)
+  }
+  const N = rows.find((r) => r.next)?.next
+  if (N) {
+    if (!N.sym || N.err || !N['1']) console.log(`the prepared next row: NOT READ ${JSON.stringify(N).slice(0, 160)}`)
+    else for (const tf of ['1', '5']) {
+      const S = new Map((N[tf].server || []).map((b) => [etOf(b[0] > 1e11 ? b[0] : b[0] * 1000), b]))
+      const against = (chart) => { const c = (chart || []).slice(0, -1).filter((b) => S.has(b[0])), bad = c.filter((b) => [1, 2, 3, 4, 5].some((i) => b[i] != null && Math.abs(b[i] - S.get(b[0])[i]) > 1e-6)); return [c.length, bad] }
+      const [n0, bad0] = N.first?.sym === N.sym ? against(N.first[tf]) : [0, []], [n1, bad1] = against(N[tf].chart)
+      console.log(`${tf}m of the prepared next row, ${N.sym}: as it came forward ${n0} candles beside the server's, ${bad0.length} differ; 2.6 s later ${n1}, ${bad1.length} differ (price and volume)`)
+      for (const b of [...bad0.slice(0, 4), ...bad1.slice(0, 4)]) console.log(`   ${hm(b[0])}  chart ${b.slice(1).join(' ')} | server ${S.get(b[0]).slice(1).join(' ')}`)
+    }
   }
   return { file, V, server, cuts: [...CON.values()].filter((c) => c.open && c.close && c.close - c.open >= 300000).map((c) => c.close) }
 }
