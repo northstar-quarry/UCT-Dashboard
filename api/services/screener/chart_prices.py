@@ -17,8 +17,8 @@ month, and the store holds two weeks of it where the chart holds seven years. (O
 Bancorp on the chart, five years in the store. Then the store has the last word on its highest price.)
 
 The night after every session web's jobs process asks the chart's server for each stock's whole daily series, sets it beside
-the stored bars, and keeps the days that differ, those of the last year that the store lacks, the day it begins on where
-the store goes on before it, and the highest price, in a small database of its own. Three readers:
+the stored bars, and keeps the days that differ, those the store lacks, the day it begins on where the store goes on before
+it, and the highest price, in a small database of its own. Three readers:
 
   * `over`: a past day's closes (`asof_scan._closes`: the price shown, the returns, a market value's share count);
   * `on_chart`: the bars of the nightly build (`snapshot_builder._read_daily_bars`: returns, averages, ranges, volume) and of
@@ -143,10 +143,12 @@ def _keep(c: sqlite3.Connection, ticker: str, night: int, got: Optional[Kept]) -
 
 def over(closes: dict, sessions, tickers) -> None:
     """Put the chart's close into `closes` ({(TICKER, session): the stored close} of these `tickers`) wherever the stored one is
-    still the one that was found to differ, or the store lacks it. Never raises.
+    still the one that was found to differ, or the store lacks it; and take out what the store has of a symbol from before its
+    chart begins, where another company had it. Never raises.
 
     ⚰️ 2026-12-30: what the store lacks looked like a stock nobody had asked for, and those were answered for as well. A past
-    day with a market value then failed on the first of them: nearly every day of the last year."""
+    day with a market value then failed on the first of them: nearly every day of the last year.
+    ⚰️ 2026-12-31: 21st Century Fox at $43.66 in June 2018 was up by what Fox, which has its symbol since March 2019, had risen to."""
     try:
         asked = {str(t).upper() for t in tickers}
         got = _read("SELECT json_group_array(json_array(ticker, day, held, c)) FROM days WHERE day IN (SELECT value FROM "
@@ -155,6 +157,10 @@ def over(closes: dict, sessions, tickers) -> None:
             ours = closes.get((ticker, day))
             if ticker in asked and (held == BEGINS or (ours is None if held == LACKS else ours and abs(ours / held - 1.0) <= SAME)):
                 closes[(ticker, day)] = close
+        begins = json.loads(_read("SELECT json_group_object(ticker, day) FROM (SELECT ticker, max(day) AS day FROM days "
+                                  "WHERE held=? GROUP BY ticker)", BEGINS) or "{}")
+        for key in [k for k in closes if k[1] < begins.get(k[0], 0)]:
+            del closes[key]
     except Exception as e:  # noqa: BLE001 - a past day still has the store's prices
         log.warning("[chart-prices] the kept closes were not applied: %s: %s", type(e).__name__, e)
 
@@ -176,7 +182,7 @@ def kept_days(since: dict) -> dict:
 
 def on_chart(ticker: str, bars: list, days: Optional[dict] = None) -> list:
     """These stored daily bars ({t, o, h, l, c, v}, t as YYYYMMDD) with the chart's bar on every day found to differ and on
-    those of the last year the store lacks, and none from before the day the chart begins on with another company. The bars as
+    those the store lacks, and none from before the day the chart begins on with another company. The bars as
     they are where nothing is kept (`days`: what is, where the caller has read it: `kept_days`). Never raises."""
     try:
         if days is None:
@@ -296,7 +302,11 @@ def _begins(chart: list, stored: dict) -> Optional[int]:
 
 
 def _beside(chart: list, stored: dict, today) -> Kept:
-    """What is kept of one stock: the chart's answer beside the stored bars. (Its newest day is over and settled: `due`.)"""
+    """What is kept of one stock: the chart's answer beside the stored bars. (Its newest day is over and settled: `due`.)
+
+    ⚰️ 2026-12-31: of the days the store lacks only the last year's were kept. Treeline, which has its symbol since December,
+    stood on every older past day at the $2.21 it traded for, its chart at $77.35, and with no return since."""
+    from . import asof_scan
     both = np.array([(*b, *stored[b[0]]) for b in chart if b[0] in stored], dtype=float).reshape(-1, 8)
     day, close, volume, held, ours = both[:, 0].astype(int), *both[:, [4, 5, 6, 7]].T
     volume = both[:, 5] = np.where(volume > 0, volume, ours)          # (a day the chart has no volume of keeps ours)
@@ -307,7 +317,7 @@ def _beside(chart: list, stored: dict, today) -> Kept:
     days = {int(d[0]): (int(d[0]), d[6], *d[1:6]) for d in both[off].tolist()}
     old = [b for b in chart if b[0] <= _ymd(today - timedelta(days=OWN_DAYS))]
     first = 0 if since else _begins(chart, stored)
-    held_from = max(since, _ymd(today - timedelta(days=YEAR))) if stored else math.inf
+    held_from = max(since, asof_scan.EARLIEST_YMD) if stored else math.inf
     days.update({b[0]: (b[0], LACKS, *b[1:]) for b in old if b[0] >= held_from and b[0] not in stored})
     if first:
         days[first] = (first, BEGINS, *chart[0][1:])
