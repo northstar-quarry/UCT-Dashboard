@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import UIcon from '../../../components/ui/UIcon'
 import { AuthContext } from '../../../context/AuthContext'
 import { popoverSpot } from './widgetShotContext'
+import SendToDiscord from './SendToDiscord'
 import menu from '../WorkspaceShotButton.module.css'
 import s from './WidgetShotButton.module.css'
 
@@ -61,7 +62,7 @@ export default function WidgetShotPopover({ anchor, take, onClose }) {
   }, [state])
 
   return createPortal(
-    <div ref={ref} className={`${menu.menu} ${s.pop}`} style={{ right: 'auto', top: 'auto', ...spot }} role="dialog" tabIndex={-1} onKeyDown={onKey} aria-label="Picture of this widget"
+    <div ref={ref} className={`${menu.menu} ${s.pop}`} style={{ right: 'auto', top: 'auto', maxHeight: `calc(100vh - ${(spot.top ?? spot.bottom) + 8}px)`, ...spot }} role="dialog" tabIndex={-1} onKeyDown={onKey} aria-label="Picture of this widget"
       data-testid="widget-shot-menu" data-shot-exclude="">
       {state.status === 'busy' && <div className={menu.status} role="status">Making the picture…</div>}
       {state.status === 'error' && <div className={menu.status} role="alert">Couldn’t make the picture. Try again</div>}
@@ -74,6 +75,7 @@ export default function WidgetShotPopover({ anchor, take, onClose }) {
         <button type="button" className={menu.item} onClick={download}>
           <span className={menu.glyph}><UIcon name="download" size={15} gold={false} /></span>Download PNG
         </button>
+        <SendToDiscord shot={state.shot} view={doc.defaultView || window} />
       </>)}
     </div>,
     doc.body,
