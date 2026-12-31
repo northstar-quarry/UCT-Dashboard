@@ -407,6 +407,13 @@ def test_p7_what_the_lists_have_wrong_of_a_split():
     # AgeX (Serina since) and Creek Road Miners (Prairie) made one share of 35.17 and of 28.57 at $0.45 and $0.37, a fund one of 11, and MINT none at all
     small = {"SER": [("2015-05-06", 16 / 15)], "PROP": [("2020-02-27", 0.05)], "LDDR": [], "MINT": [("2015-04-17", 1 / 1.1), ("2012-04-09", 1 / 1.1)]}
     assert T.announced(small, list(small), 0) == {"SER": [("2015-05-06", 16 / 15), ("2024-03-15", 1 / 35.17)], "PROP": [("2020-02-27", 0.05), ("2023-10-16", 1 / 28.5714)], "LDDR": [("2025-02-03", 1 / 11)], "MINT": []}
+    # splits told by the price paid: one the declared list has not, one it has twice or of a fund that had none, one it has at another ratio
+    told = {"PIII": [], "MYSZ": [("2022-12-09", 0.04)], "RAYA": [("2026-04-20", 0.1)], "SVRE": [("2025-02-21", 1 / 13)], "FRGT": [], "VABK": [], "IMNN": [("2017-05-30", 1 / 14)],
+            "GPUS": [("2024-01-17", 0.04), ("2024-09-04", 0.04)], "BGH": [("2014-04-29", 0.1)], "PED": [("2017-04-10", 0.1), ("2017-07-10", 0.1)], "XTLB": [("2025-12-24", 0.25), ("2026-03-25", 0.25)]}
+    assert T.announced(told, list(told), 0) == {
+        "PIII": [("2025-04-14", 1 / 50)], "MYSZ": [("2022-12-09", 0.04), ("2026-12-11", 1 / 2.65)], "RAYA": [("2025-09-30", 1 / 220), ("2026-04-20", 0.1)], "SVRE": [("2025-02-21", 0.075)],
+        "FRGT": [("2022-02-15", 1 / 2.2)], "VABK": [("2026-11-20", 1.08)], "IMNN": [("2013-10-29", 1 / 4.5), ("2017-05-30", 1 / 14), ("2025-08-07", 1.15)],
+        "GPUS": [("2024-01-17", 0.04), ("2024-11-25", 1 / 35)], "BGH": [], "PED": [("2017-04-10", 0.1)], "XTLB": [("2026-03-25", 0.25)]}
     assert T.announced(never, list(never), 0) == dict.fromkeys(never, []) and T.announced({"CB": [("2006-04-19", 2.0)]}, ["CB"], 1) == {"CB": []}
     assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
     assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)

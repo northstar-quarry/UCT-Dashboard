@@ -498,10 +498,14 @@ PUT_RIGHT = [
     ("LATE", 100.0, 5.0, 60.0, [("2026-10-21", 0.1), ("2026-12-21", 0.5)], 5.0, 5.0),              # took neither
     ("UNFOLLOWED", 55.06, 2.19, None, [("2026-12-23", 0.04)], 2.2025, 2.2024),
     ("SNDK", 18.9, 151.2, 148.0, [("2026-11-20", 8.0)], 151.2, 151.2),
+    ("OPTT", 9.005, 1.36, None, [("2026-12-14", 1 / 6.6)], 1.3644, 9.005 / 6.6),
+    ("TINY", 0.5, 0.014, None, [("2026-12-23", 0.04)], 0.02, 0.02),                # $153,000
     ("COLB", 559.22, 276.32, 289.49, [], None, 276.32),
     ("AMRN", 42.04, 21.07, 21.08, [], None, 21.07),
     ("RML", 2593.51, 11.2, 13.03, [], None, 11.2),
     ("AMRO", 1188.84, 953.33, 29.0459, [], None, 29.721),                          # Australia's forty interests of a share
+    ("BSBR", 7487.84, 3743.85, 5373.48, [], None, 3743.92),                        # a unit of two shares, and FMP counts neither
+    ("AACG", 65.65, 31.8, 12.3582, [], None, 32.825),
 ]
 LEFT_ALONE = [
     ("GMHS", 15.4707, 4.9, 7.6716, [("2026-12-14", 0.1)], 8.452),       # neither count of its nights is its own: 8.5 million by its reports
@@ -520,6 +524,8 @@ LEFT_ALONE = [
     ("RMTX", 3.0925, 0.54, 0.5363, [("2026-11-25", 1 / 6)], 0.5363),    # merged into an empty company, of which the others still speak
     ("MERGED", 20.0, 0.54, 0.5363, [("2026-11-25", 1 / 6)], 0.5363),
     ("NO NIGHT", 55.06, 2.19, 2.29, [("2026-12-23", 0.04)], None),
+    ("OPTT", 9.005, 5.16, None, [("2026-12-14", 1 / 6.6)], 1.3644),     # ten days later: it has sold shares, the old count is nearer
+    ("NIVF", 0.526, 0.01, None, [("2026-12-28", 0.005)], 0.00263),      # 2,630 shares, $20,000: no company is worth that
     ("EARLY", 0.1616, 0.89, 0.04, [("2026-12-07", 1 / 22)], 0.1616 / 22),       # Abits: the split was in it before its day
     ("NOT YET", 1.9, 9.0, 20.0, [("2026-12-07", 3.0)], 1.9),
     ("LU", 865.0, 865.0, 8650.0, [("2026-10-23", 0.1)], 865.0),         # FMP is the one behind
@@ -532,6 +538,10 @@ LEFT_ALONE = [
     ("AMRO", 28.85, 28.85, 29.05, [], None),                            # once the source counts its shares
     ("AMRO", 60.0, 28.85, 29.05, [], None),
     ("AMRO", 1188.84, 953.33, None, [], None),
+    ("BSBR", 3743.85, 3743.85, 5373.48, [], None),
+    ("AACG", 31.8, 31.8, 12.3582, [], None),
+    ("AACG", 65.65, None, None, [], None),
+    ("JFIN", 52.3, 25.3, 51.3145, [], None),                            # the same quotient as ATA Creativity's: four shares each, and the printed ones are the listed class
 ]
 
 
@@ -594,10 +604,33 @@ def test_the_splits_are_asked_for_only_where_a_count_is_in_doubt():
     def refuse():
         raise AssertionError("asked")
 
-    for n, listed, fmp in ((100.0, 100.0, 20.0), (100.0, 85.0, 20.0), (100.0, 20.0, 100.0), (100.0, None, 20.0)):
+    for n, listed, fmp in ((100.0, 100.0, 20.0), (100.0, 85.0, 20.0), (100.0, 20.0, 100.0), (100.0, None, 100.0)):
         assert ls.counted("AAA", n * M, 1.0, listed and listed * M, {"listed_cap": fmp * M, "price": 1.0}, refuse, refuse) == n * M
     with pytest.raises(AssertionError):
         ls.counted("AAA", 100 * M, 1.0, 20 * M, None, refuse, refuse)
+
+
+@pytest.mark.parametrize("night, since, right", [
+    (0.4504, 0.45, 0.4504),      # the first night since had the new count: the source has gone back to the old one
+    (0.4504, 0.70, 0.4504),      # or the size of the day before, at a price that has fallen
+    (0.4504, None, 10.7),        # tonight is the first night since
+    (0.4504, 10.7, 10.7),        # the first night since says as much as tonight: the night before had the new count too early
+    (0.42, 0.45, 10.7), (None, 0.45, 10.7)])
+def test_a_count_with_none_printed_beside_it_needs_two_nights(night, since, right):
+    """707 Cayman, 1 for 23.76 before December 28, 2026: $2.6 million on the 29th and $36 million on the 30th. No count is printed for it."""
+    splits, asked = [("2026-12-28", 1 / 23.76), ("2026-07-01", 0.1)], []
+
+    def after(day):
+        asked.append(day)
+        return since and since * M * 3.36
+
+    for printed in (None, 0.0):
+        got = ls.counted("JEM", 10.7 * M * 3.36, 3.36, printed, {}, lambda: splits, lambda day: night and night * M * 3.36, after)
+        assert got == pytest.approx(right * M * 3.36, rel=1e-3)
+    assert set(asked) <= {"2026-12-28"}
+    # with a printed count the night since is not asked
+    assert ls.counted("JEM", 10.7 * M * 3.36, 3.36, 0.5 * M, {}, lambda: splits, lambda day: 0.4504 * M * 3.36, None) == pytest.approx(0.4504 * M * 3.36, rel=1e-3)
+    assert ls.counted("JEM", 10.7 * M * 3.36, 3.36, None, {}, lambda: splits, lambda day: 0.4504 * M * 3.36) == 10.7 * M * 3.36
 
 
 def _payouts(monkeypatch, special=(), splits=()):

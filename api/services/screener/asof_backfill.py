@@ -45,6 +45,7 @@ from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 import numpy as np
 
 from . import asof_archive, asof_columns, asof_mcap, asof_money, asof_scan, asof_traded
+from .listed_share import NOTES
 
 log = logging.getLogger(__name__)
 
@@ -302,11 +303,6 @@ SAME_SHARE = 1.5
 
 #: The fifth letters Nasdaq gives to classes of the common share (Liberty Broadband's LBRDA and LBRDK, gone from the nights).
 CLASSES = "ABK"
-
-
-#: Qwest's two notes. They have been on a list of stocks since their tickers changed in June 2026, and the nights to December 28
-#: gave them the count of Lumen, whose Qwest is: $15 to 18 billion apiece.
-NOTES = ("CTGG", "CTHH")
 
 
 def beside_the_share(names: dict, filed_by: dict) -> dict:

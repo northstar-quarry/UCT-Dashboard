@@ -92,6 +92,9 @@ COUNT = "shares_outstanding"
 #: Dogwood; the one for 275 of Mobilicom's home shares left its receipts as they were. PIMCO's MINT closed at 101.05 before and after
 #: the first of its two. From TONX on: companies renamed since that traded under `NO_PENNY`, so that no old price of theirs is found;
 #: every chart of them has the split, the declared list has not. AgeX closed at $0.45 the day before it was Serina's at $15.00.
+#: From PIII on: a split its chart has and the declared list has not, or the other way round, told by the price paid: P3 Health closed
+#: at $0.1516 on the chart's $7.58, fifty times as much. Where the days before one are too few to say so by themselves, or the old
+#: ticker traded under `NO_PENNY`, the price of those days was off by the split.
 KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2014-10-02": None}, "J": {"2017-02-15": None},
           "SNY": {"2010-11-17": None, "2013-09-30": None}, "BFH": {"2006-06-06": None}, "ES": {"2013-04-30": None}, "CB": {"2006-04-19": None},
           "MC": {"2014-08-29": None}, "CPA": {"2013-05-16": None}, "HR": {"2014-12-16": None}, "RYAAY": {"2024-09-30": 2.5}, "HELP": {"2024-09-19": 1 / 38}, "MOB": {"2025-10-10": None}, "NNDM": {"2020-06-29": None},
@@ -100,7 +103,11 @@ KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2
           "BDAI": {"2026-04-06": 1 / 50, "2026-05-29": 1 / 3, "2026-07-06": 1 / 25}, "COPR": {"2025-12-15": 1 / 20},
           "CTXR": {"2024-11-26": 1 / 25}, "LCU": {"2026-09-14": 1 / 27}, "OMSW": {"2026-08-31": 1 / 50}, "YDKG": {"2025-11-14": 1 / 100},
           "DRK": {"2017-07-12": 1 / 25, "2018-11-06": 1 / 8, "2023-06-29": 1 / 7, "2026-02-10": 1 / 10},
-          "LDDR": {"2025-02-03": 1 / 11}, "SER": {"2024-03-15": 1 / 35.17}, "PROP": {"2023-10-16": 1 / 28.5714}},
+          "LDDR": {"2025-02-03": 1 / 11}, "SER": {"2024-03-15": 1 / 35.17}, "PROP": {"2023-10-16": 1 / 28.5714},
+          "PIII": {"2025-04-14": 1 / 50}, "MYSZ": {"2026-12-11": 1 / 2.65}, "RAYA": {"2025-09-30": 1 / 220},
+          "SVRE": {"2025-02-21": 0.075}, "FRGT": {"2022-02-15": 1 / 2.2}, "VABK": {"2026-11-20": 1.08},
+          "IMNN": {"2013-10-29": 1 / 4.5, "2025-08-07": 1.15}, "GPUS": {"2024-09-04": None, "2024-11-25": 1 / 35},
+          "BGH": {"2014-04-29": None}, "PED": {"2017-07-10": None}, "XTLB": {"2025-12-24": None}},
          {"MSI": {"2011-01-04": 1 / 7, "2008-01-29": None}, "HON": {"2026-06-29": 0.5}, "XRX": {"2026-02-09": None}, "CB": {"2006-04-19": None},
           "MT": {"2017-05-26": None}, "RYAAY": {"2007-02-26": None}, "HELP": {"2024-09-19": 1 / 38}, "DWTX": {"2024-10-09": 1 / 25},
           "TONX": {"2019-02-04": 1 / 15, "2023-04-19": 1 / 40, "2024-10-09": 1 / 200}})

@@ -47,6 +47,32 @@ def test_the_row_cap_is_the_share_count_at_the_rows_own_price(monkeypatch, detai
     assert got == (None if want is None else pytest.approx(want))
 
 
+@pytest.mark.parametrize("given, shares, want, doubted", [
+    (35.07e6, 48.24e6, 35.07e6, [48.24e6 * 1.59]),         # Waton Financial on the day it rose 119%
+    (7.6e5, 2.0e5, 7.6e5, [2.0e5 * 1.59]),                 # and one that lost more than half
+    (60e6, 48.24e6, 48.24e6 * 1.59, []), (None, 48.24e6, 48.24e6 * 1.59, []), (35.07e6, None, 35.07e6, []),
+])
+def test_a_figure_kept_over_the_count_says_so(monkeypatch, given, shares, want, doubted):
+    monkeypatch.setattr(massive, "get_ticker_details", lambda t: {"market_cap": given, "weighted_shares_outstanding": shares})
+    told = []
+    assert _market_cap("AAA", 1.59, told) == pytest.approx(want) and told == pytest.approx(doubted)
+    assert _market_cap("AAA", 1.59) == pytest.approx(want)
+    from api.services.screener import snapshot_builder as b
+    missed = {}
+    row = b._read_fundamentals("AAA", price=1.59, failures=missed)
+    assert row["market_cap"] == pytest.approx(want) and row.get(b.DOUBTED) == (pytest.approx(doubted[0]) if doubted else None)
+    assert "massive_market_cap" not in missed                                  # a size that is there is no miss, doubted or not
+
+
+def test_a_companys_note_is_not_the_company(monkeypatch):
+    """Qwest's two at $15.6 billion each on 2026-12-30: the count of Lumen, whose Qwest is, at the price of a note."""
+    from api.services.screener import asof_backfill, listed_share
+    monkeypatch.setattr(massive, "get_ticker_details", lambda t: {"market_cap": 15604e6, "weighted_shares_outstanding": 1004.773e6})
+    assert _market_cap("AAA", 15.53) == pytest.approx(1004.773e6 * 15.53) and _market_cap("AAA", None) == 15604e6
+    assert [_market_cap(t, price) for t in ("CTGG", "CTHH") for price in (15.53, None)] == [None] * 4
+    assert asof_backfill.NOTES is listed_share.NOTES                            # the same on past days
+
+
 def test_a_stale_row_has_no_price_and_gets_the_providers_current_figure(monkeypatch):
     monkeypatch.setattr(massive, "get_ticker_details",
                         lambda t: {"market_cap": 9e9, "weighted_shares_outstanding": 1e9})

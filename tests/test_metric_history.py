@@ -321,7 +321,9 @@ def test_a_split_no_filing_had_counted(sizes):
 
 
 def test_a_receipt_is_put_right_day_by_day(store, monkeypatch):
-    """NatWest's was held at half its receipts on some days; on a day at three quarters that may be all there were."""
+    """NatWest's was held at half its receipts on some days; on a day at three quarters that may be all there were. (By this rule
+    alone: its counts of 2021 to 2026 are on record by now.)"""
+    monkeypatch.setattr(asof_money, "covers", dict)
     held = {20240628: 0.5, 20240930: 0.75, 20241231: 0.5, 20261204: 1.0}
     rows = {s: {"NWG": {"price": 15.0, "market_cap": 60e9 * n, "shares_outstanding": 4e9 * n}} for s, n in held.items()}
     monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {"NWG": {asof_money.SHARES: 4e9, asof_money.RECEIPT: 1}})
