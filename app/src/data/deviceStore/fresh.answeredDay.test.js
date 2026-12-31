@@ -108,6 +108,34 @@ describe('AD5 ...and is asked for once more after two of the server\'s later rea
   })
 })
 
+describe('AD6 in the session an index\'s answer from before the open is behind too (barStore/indexFeed dayOpensMs: 7 minutes)', () => {
+  const o = { settleMs: 45 * 60_000, againMs: [190 * 60_000, 370 * 60_000], openMs: 7 * 60_000 }
+  const EVE = '2026-12-31', NEW_YEAR = '2027-01-01', NEXT_SAT = '2027-01-02', NEXT_MON = '2027-01-04'
+  it.each([
+    // [read, looked at, behind]
+    ['read at 09:00, a second before the open', [MON, 9], [MON, 9, 29, 59], false],
+    ['...and at it', [MON, 9], [MON, 9, 30], true],
+    ['read a second before the open, ten seconds after it', [MON, 9, 29, 59], [MON, 9, 30, 9], true],
+    ['read at the open, 90 seconds later', [MON, 9, 30], [MON, 9, 31, 30], false],
+    ['...and one more', [MON, 9, 30], [MON, 9, 31, 31], true],
+    ['read in the first minutes, a second before they end', [MON, 9, 36], [MON, 9, 36, 59], false],
+    ['...and at their end', [MON, 9, 36], [MON, 9, 37], true],
+    ['read in them, at noon', [MON, 9, 36, 59], [MON, 12], true],
+    ['read at their end, at noon', [MON, 9, 37], [MON, 12], false],
+    ['...a second before the close', [MON, 9, 37], [MON, 15, 59, 59], false],
+    ['read on Friday late in the evening, on Monday at noon', [FRI, 22, 10], [MON, 12], true],
+    ['a half day: read before its open, a minute before its close at 13:00', [HALF, 9], [HALF, 12, 59], true],
+    ['...read after its first minutes', [HALF, 9, 37], [HALF, 12, 59], false],
+    ['a day without a session: read on New Year\'s Eve, on New Year\'s Day', [EVE, 22, 10], [NEW_YEAR, 11], false],
+    ['...on the Saturday after it', [EVE, 22, 10], [NEXT_SAT, 11], false],
+    ['...on the Monday before the open', [EVE, 22, 10], [NEXT_MON, 9, 29, 59], false],
+    ['...and at it', [EVE, 22, 10], [NEXT_MON, 9, 30], true],
+  ])('%s', (_, read, at, want) => {
+    for (const ahead of [false, true]) expect(answeredDayBehind(et(...read), et(...at), { ...o, ahead }), `ahead ${ahead}`).toBe(want)
+    expect(answeredDayBehind(et(...read), et(...at), { ...o, openMs: 0 }), 'CONTROL: without it').toBe(false)
+  })
+})
+
 describe('AD3 one answer is enough, and an unknown time is not questioned', () => {
   it('a press a minute from Friday 15:50 to Monday\'s open asks four times, the last at 16:05', () => {
     const asked = []

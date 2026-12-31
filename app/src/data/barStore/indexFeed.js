@@ -44,6 +44,11 @@ export const daySettleMs = (sym) => (lateDay(sym) ? INDEX_DAY_SETTLE_MS : DAILY_
  * known, so the server's last read of the evening is asked for too.
  */
 export const dayAgainMs = (sym) => (lateDay(sym) ? INDEX_DAY_AGAIN_MS : NEVER_AGAIN)
+/**
+ * ...and how long after the open the server may still have no candle of today for it, ms: 7 minutes, VIX 22; 0 for any other name. The server makes that candle from the
+ * index's five-minute bars (api/index_bars.py `todays_index_daily_bar`), which it reads again every five minutes; VIX's come 15 minutes late. Two minutes to spare.
+ */
+export const dayOpensMs = (sym) => (lateDay(sym) ? (INDEX_KEPT_S[5] + 120 + (INDEX_LATE_S[sym] ?? 0)) * 1000 : 0)
 /** The newest candle held, the forming one included. */
 const newestOf = (s) => Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ?? -Infinity)
 

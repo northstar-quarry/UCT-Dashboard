@@ -3,7 +3,8 @@
 // with charts waiting behind the shown one; the server is one made-up market (data/barStore/testing/dailyMarket), and it keeps the second answer until the
 // first picture has been looked at.
 //   DC1 after the close, on Saturday and on Monday before the open: the old candle is never the first picture; the day's own is. An index's day is
-//       corrected half an hour after the close, and some evenings again in the third hour: one read before that is such an old candle too (a stock's: 5 minutes)
+//       corrected half an hour after the close, and some evenings again in the third hour: one read before that is such an old candle too (a stock's: 5 minutes).
+//       In the session an index's answer from before the open is one as well: it has no candle of today, and the page no price of an index to draw it with
 //   DC2 the same for a timeframe pressed on the shown name, also for a week or month built from the daily held, and for a key another chart keeps alive
 //   DC3 in the session nothing waits, and the open candle holds the newer price the page already has, never an older one
 //   DC4 off: the old candle first, as before, and no price of the page on it
@@ -151,6 +152,7 @@ describe('DC1 a name read at 15:40 and pressed later is first drawn with the day
   for (const tf of ['D', 'W', 'M']) for (const [when, at] of tf === 'D' ? LATER : LATER.slice(0, 1)) for (const sym of ['QQ', 'SPX']) for (const swap of [false, true]) cases.push([tf, sym, when, swap ? 'a chart behind the shown one' : 'one chart', at, swap])
   for (const tf of ['D', 'W']) for (const swap of [false, true]) cases.push([tf, 'SPX', 'after the close, read at 16:20', swap ? 'a chart behind the shown one' : 'one chart', [FRI, 17, 5], swap, [FRI, 16, 20]])
   for (const [tf, swap] of [['D', false], ['D', true], ['W', false]]) cases.push([tf, 'SPX', 'on Saturday, read on Friday at 17:00', swap ? 'a chart behind the shown one' : 'one chart', [SAT, 10, 0], swap, [FRI, 17, 0]])
+  for (const [tf, swap] of [['D', false], ['D', true], ['W', false], ['M', false]]) cases.push([tf, 'SPX', 'on Monday in its session, read before its open', swap ? 'a chart behind the shown one' : 'one chart', [MON, 11, 0], swap, [MON, 8, 0]])
   it.each(cases)('%s %s %s, %s', async (tf, sym, when, _, at, swap, read = READ) => {
     const w = await page(read, { swap, tf })
     const seen = await w.back(sym)
