@@ -389,12 +389,58 @@ def test_two_accounts_that_are_one_at_the_broker_become_one(broker, left, on):  
     accounts.move_all_to("u1", broker.account, second.account)
     assert accounts.delete_account("u1", broker.account)
     said = ("broker", "Flag", "the plan") if on == "the old one" else ("broker", "Breakout", "held too long")
-    trade = said if on != "both" else (*said[:2], "held too long\n\nthe plan")      # of a position the other's words wait for the trade sold out of it
+    said = said if on != "both" else (*said[:2], "held too long\n\nthe plan")
     for _ in range(2):
-        assert _in_the_journal("source", "setup", "notes") == [[trade], [trade, trade], [said]]
+        assert _in_the_journal("source", "setup", "notes") == [[said], [said, said], [said]]
         assert reviews() == {(second.shares()[0]["id"], "held too long")}
         second.syncs()
         _is_held(second)
+
+
+def _written_on_both(first, second):
+    for one, *words, since in ((first, "Flag", "the plan", 90, at(8)), (second, "Breakout", "held too long", 95, at(2))):
+        run("UPDATE j2_positions SET setup = ?, notes = ?, stop_price = ?, created_at = ?, updated_at = ? WHERE account_id = ?", *words, since, since, one.account)
+
+
+@pytest.mark.parametrize("named", (False, True), ids=("no note names one", "a note names the second"))
+def test_what_is_on_both_open_positions_goes_to_the_trade(broker, named):  # noqa: F811
+    """The same ten shares stood open in both accounts, and the member had written on both. When they were sold, the trade had what was on the
+    old one, and what the member had read on the position until then was gone."""
+    second = Broker(snap_id="S2")
+    for one in (broker, second):
+        one.syncs(record(f"b{one.account}", "BUY", 10, 100.0, at(9)), full=True)
+        _holds(one, ("NVDA", 10, 100.0))
+    _written_on_both(broker, second)
+    seconds, = run("SELECT id FROM j2_positions WHERE account_id = ?", second.account)
+    if named:
+        run("INSERT INTO j2_note_embeds (note_id, user_id, position, widget_id, symbol, trade_ref, trade_ref_type) VALUES ('n1', 'u1', 0, 'w1', 'NVDA', ?, 'position')", seconds["id"])
+    accounts.move_all_to("u1", broker.account, second.account)
+    assert accounts.delete_account("u1", broker.account)
+    _holds(second, ("NVDA", 10, 100.0))
+    words = ("Breakout", "held too long\n\nthe plan", 95)
+    held, = run("SELECT * FROM j2_positions")
+    assert (held["setup"], held["notes"], held["stop_price"]) == words and (held["id"] == seconds["id"]) == named
+    second.syncs(record("s", "SELL", 10, 120.0, at(1)))
+    _holds(second)
+    assert [(t["setup"], t["notes"], t["original_stop"]) for t in second.shares()] == [words]
+
+
+def test_what_the_second_account_holds_was_bought_after_the_first_was_sold(broker):  # noqa: F811
+    """The connection of the old one was broken for days when its ten shares were sold and five bought again. What was written on the ten is
+    about their trade, and what was written on the five is about the five, also when those are sold."""
+    second = Broker(snap_id="S2")
+    broker.syncs(record("b1", "BUY", 10, 100.0, at(9)), full=True)
+    _holds(broker, ("NVDA", 10, 100.0))
+    second.syncs(record("b2", "BUY", 10, 100.0, at(9)), record("s2", "SELL", 10, 120.0, at(5)), record("b3", "BUY", 5, 130.0, at(3)), full=True)
+    _holds(second, ("NVDA", 5, 130.0))
+    _written_on_both(broker, second)
+    accounts.move_all_to("u1", broker.account, second.account)
+    assert accounts.delete_account("u1", broker.account)
+    second.syncs()
+    _holds(second, ("NVDA", 5, 130.0))
+    second.syncs(record("s3", "SELL", 5, 140.0, at(1)))
+    _holds(second)
+    assert sorted((t["entry_price"], t["setup"], t["notes"]) for t in second.shares()) == [(100.0, "Flag", "the plan"), (130.0, "Breakout", "held too long")]
 
 
 @pytest.mark.parametrize("told", ("by its record", "by the list alone"))

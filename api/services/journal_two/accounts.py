@@ -20,7 +20,7 @@ import json
 import re
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
@@ -993,15 +993,45 @@ def _one_at_the_broker(conn: sqlite3.Connection, user_id: str, source_id: str, t
 
 def _open_shares_join(conn: sqlite3.Connection, user_id: str, source_id: str, target_id: str, link_id: str) -> None:
     """The open positions that the broker sent to `source` go on in `target`, under a name of its link. One that both have is one row at once,
-    the one with something of the member's on it (open_positions.row_of), and has the numbers of the broker's next list."""
+    the one with something of the member's on it (open_positions.row_of), or what is on both (`_write_on_one`). It has the numbers of the
+    broker's next list."""
     from api.services.journal_two.broker import open_positions
     opens = conn.execute("SELECT id, symbol, side FROM j2_positions WHERE user_id = ? AND account_id = ? AND source = 'broker' AND closed_at IS NULL",
                          (user_id, source_id)).fetchall()
     conn.execute("UPDATE j2_positions SET account_id = ? WHERE user_id = ? AND account_id = ? AND source = 'broker'", (target_id, user_id, source_id))
+    named = open_positions._named(conn, user_id)
     for p in opens:
         called = open_positions.name(link_id, p["symbol"], p["side"])
         conn.execute("UPDATE j2_positions SET external_id = ? WHERE id = ?", (f"{called}:{p['id']}", p["id"]))      # no two have one name
+        rows = open_positions._rows(conn, user_id, target_id, "symbol = ? AND side = ? AND closed_at IS NULL", p["symbol"], p["side"])
+        if len(rows) > 1 and all(open_positions._has_words(r) or r["id"] in named for r in rows):
+            _write_on_one(conn, user_id, target_id, rows, p["id"], named)
         open_positions.row_of(conn, user_id, {"id": link_id, "j2AccountId": target_id}, p["symbol"], p["side"], called=called, bought=None, average=None)
+
+
+def _write_on_one(conn: sqlite3.Connection, user_id: str, target_id: str, rows: list[dict], came: str, named: set[str]) -> None:
+    """Something of the member's is on both of these open positions, which are one: the row that goes on has all of it, as a trade would
+    (hand_over._given). A trade that is sold out of it asks the older row alone (open_positions.hand_on), and what the member had read on the
+    position until then was gone. Not when `target` knows that the one which `came` was sold since: what it holds now is another purchase."""
+    from api.services.journal_two.broker import hand_over, open_positions
+    it, own = next(r for r in rows if r["id"] == came), next(r for r in rows if r["id"] != came)
+    sold = open_positions._sold_out_of(it, [dict(t) for t in conn.execute(
+        "SELECT * FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' AND symbol = ? AND side = ?",
+        (user_id, target_id, it["symbol"], it["side"]))], None, False)
+    if sum(t["shares"] for t in sold) > it["shares"] - 1e-6:
+        lately = (datetime.now(timezone.utc) - timedelta(days=open_positions._WAITS_DAYS - 5)).isoformat()      # nobody asks one that is gone for longer
+        open_positions.goes(conn, it, max(sold[-1]["exit_date"], lately))
+        return
+    words = {r["id"]: open_positions._words(r) for r in rows}
+    given = hand_over._given(list(words.values()), first=words[own["id"]])
+    beside = [next((r[c] for r in (own, *rows) if r[c] not in (None, 0, "", "{}")), own[c]) for c in ("context_at_entry", "breakeven_stop", "raise_to_breakeven")]
+    goes_on = next((r for r in rows if r["id"] in named), rows[0])      # a note finds it by its id
+    conn.executemany("UPDATE j2_positions SET setup = NULL, notes = NULL, stop_price = entry_price, context_at_entry = '{}', breakeven_stop = NULL, "
+                     "raise_to_breakeven = 0 WHERE id = ?", [(r["id"],) for r in rows])
+    conn.execute("UPDATE j2_positions SET setup = ?, notes = ?, stop_price = ?, context_at_entry = ?, breakeven_stop = ?, raise_to_breakeven = ?, "
+                 "updated_at = ? WHERE id = ?",
+                 (given["setup"], given["notes"], given["original_stop"] if hand_over._real_stop(given) else goes_on["entry_price"], *beside,
+                  max(r["updated_at"] for r in rows), goes_on["id"]))
 
 
 def _open_options_join(conn: sqlite3.Connection, user_id: str, opens: list[dict], there: list[dict]) -> list[tuple[str, str]]:
