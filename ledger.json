@@ -50811,6 +50811,63 @@
     "SPY",
     "QQQ"
    ]
+  },
+  {
+   "id": "cloud/53020105025-1/LIVE-m5h1-tf",
+   "at": "2026-12-31T18:58:39+00:00",
+   "source": "cloud",
+   "tickers": [
+    "QQQ",
+    "SPY",
+    "COIN",
+    "HOOD",
+    "MRVL",
+    "LLY",
+    "COST",
+    "PFE",
+    "JPM",
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "IWM",
+    "AVGO",
+    "CRM",
+    "ORCL",
+    "UBER",
+    "NFLX"
+   ],
+   "reused": [
+    "QQQ",
+    "SPY",
+    "COIN",
+    "HOOD",
+    "MRVL",
+    "LLY",
+    "COST",
+    "PFE",
+    "JPM",
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "IWM",
+    "AVGO",
+    "CRM",
+    "ORCL",
+    "UBER",
+    "NFLX"
+   ]
   }
  ]
 }
