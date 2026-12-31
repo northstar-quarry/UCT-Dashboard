@@ -3,7 +3,7 @@
 // server has changed candles further back than a first visit reads. Whatever the chart holds after that, and whatever the next page finds on
 // the disk, is the server's: none of the refused candles, and none missing that the server has filled in.
 //   R1  rewritten candles, the ticker read ahead and opened after: the page's memory still held the refused copy, and it came back below the
-//       short answer (utils/barsMemCache `_otherHistory`);
+//       short answer (utils/barsMemCache `_otherHistory`). With no history files to cover it, and with them;
 //   R2  filled-in candles (the server says `additive`), opened, left and opened again: the short answer took over the server's history without
 //       them, and nothing asked for them again (network `told`);
 //   R3  the same, read ahead: both together.
@@ -67,8 +67,8 @@ function world(tf, kind) {
     return { ...meta(), bars: rows().filter((b) => !(b.t > to)).slice(-n) }
   }
   const history = { prime: () => {}, olderBars: async (_k, before) => ({ bars: rows().filter((b) => b.t <= before) }) }
-  const page = (M) => {
-    const store = M.createBarStore({ request, stream: fakeStream(), pushEnabled: () => false, candle: fakeCandle(), prices: fakePrices(), history, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
+  const page = (M, files) => {
+    const store = M.createBarStore({ request, stream: fakeStream(), pushEnabled: () => false, candle: fakeCandle(), prices: fakePrices(), history: files ? history : null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
     return { store, pf: M.createPrefetch({ store, tickerMeta: () => {}, extended: () => true, visible: () => true, deviceSource: () => null, now: () => Date.now(), steady: () => Date.now() }) }
   }
   /** the held rows against the server's, from the oldest held on */
@@ -104,15 +104,15 @@ const WAYS = {
 afterEach(() => { vi.useRealTimers() })
 describe('a refused copy, read again short, and the ticker again', () => {
   it.each([
-    ['R1', 5, 'rewrite', 'read ahead, then opened'], ['R1', 60, 'rewrite', 'read ahead, then opened'],
-    ['R2', 1, 'additive', 'opened, left at once, opened again'], ['R3', 1, 'additive', 'read ahead, then opened'],
-  ])('%s: %s minutes, %s: %s', async (_name, tf, kind, way) => {
+    ['R1', 5, 'rewrite', 'read ahead, then opened', false], ['R1', 60, 'rewrite', 'read ahead, then opened', false], ['R1', 5, 'rewrite', 'read ahead, then opened', true],
+    ['R2', 1, 'additive', 'opened, left at once, opened again', true], ['R3', 1, 'additive', 'read ahead, then opened', true],
+  ])('%s: %s minutes, %s: %s (history files: %s)', async (_name, tf, kind, way, files) => {
     const pages = [await newPage(), await newPage(), await newPage()]
     vi.useFakeTimers(); vi.setSystemTime(NOW - 3600_000)
     installFakeIndexedDB()
     const w = world(tf, kind)
     // the visit before: deep, and saved
-    const one = w.page(pages[0]).store
+    const one = w.page(pages[0], files).store
     const read = one.ensure(w.K, { until: [], depth: w.H, session: 'eth' })
     await tick(5000); await read
     const before = w.held(one)
@@ -122,14 +122,14 @@ describe('a refused copy, read again short, and the ticker again', () => {
     one.dispose()
     // an hour later, a new page, and the server has changed its history
     vi.setSystemTime(NOW); w.srv.rev = 6; w.srv.calls.length = 0
-    const two = w.page(pages[1]), seen = {}
+    const two = w.page(pages[1], files), seen = {}
     await WAYS[way]({ ...two, K: w.K, tf }, (what) => { seen[what] = w.held(two.store) })
     expect(w.srv.calls, 'NON-VACUITY: the copy was refused and read again short').toContain(w.FIRST)
-    expect(Object.values(seen).at(-1).rows, 'NON-VACUITY: the older rows followed').toBeGreaterThan(w.FIRST + 300)
+    if (files) expect(Object.values(seen).at(-1).rows, 'NON-VACUITY: the older rows followed').toBeGreaterThan(w.FIRST + 300)
     await tick(3000)
     two.store.dispose()
     // the next page of this browser: what does its disk hold?
-    const three = w.page(pages[2]).store
+    const three = w.page(pages[2], files).store
     const back = three.persist.hydrate(w.K, { urgent: true })
     await tick(2000); await back
     seen['the disk after'] = w.held(three)

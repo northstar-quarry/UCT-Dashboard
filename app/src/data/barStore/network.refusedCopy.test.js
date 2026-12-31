@@ -4,7 +4,7 @@
 // older rows too, so that nothing vanishes from a chart on screen. Nobody was looking at this one.
 //   F1  hidden: the small ask, then ONE read of a first visit's size; the answer stands at once, no older window asked, and not one row of
 //       the refused copy is left;
-//   F2  ...the older rows follow once it is shown and quiet: in front only, the newest rows stay the very same, the chart never gets shorter;
+//   F2  ...the older rows may come when it is shown already: in front only, the newest rows stay the very same, the chart never gets shorter;
 //   F3  no chart at all (a typed ticker's read ahead): the same;
 //   F4  CONTROL on screen: the whole rule as before (as deep as held, the older window with it, never fewer bars than it had);
 //   F5  shown while the answer is on its way: it lands under the whole rule, the chart never shrinks;
@@ -15,6 +15,7 @@
 //   F10 the server only FILLED IN candles, further back than a first visit's answer reaches: none of them is missing after it;
 //   F11 CONTROL ...and where the answer reaches them, every row of the copy stays;
 //   F12 the page shows its timeframe zoomed out: as before (a first visit's bars do not fill that view).
+//   F13 its older rows are asked from the history files at once, while it is still hidden; the answer does not wait for them.
 // The same ticker again a little later, with the page's memory and the disk: store.refusedReturn.test.js.
 // Synthetic prices only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -109,13 +110,23 @@ describe('a saved copy of another history, refused by the server', () => {
     asAFirstVisit(w)
   })
 
-  it('F2: ...the older rows follow once it is shown: in front only, and it never gets shorter', async () => {
-    const w = world({ toAnswers: false, lake: true })
+  /** the history files answer only once `open` is called */
+  const lateFiles = (w) => {
+    let open; const gate = new Promise((r) => { open = r }), read = w.history.olderBars.getMockImplementation()
+    w.history.olderBars.mockImplementation(async (...a) => { await gate; return read(...a) })
+    return open
+  }
+
+  it('F2: ...the older rows come once it is shown: in front only, and it never gets shorter', async () => {
+    const w = world({ toAnswers: false, lake: true }), open = lateFiles(w)
     const chart = start(w, true)
     await tick()
     asAFirstVisit(w)
     const at = w.seen.length - 1, tail = w.snap().bars.slice(-50)
     chart.setHidden(false)
+    await tick()
+    asAFirstVisit(w)
+    open()
     await tick(SHOWN_DEPTH_QUIET_MS + 5_000)
     expect(w.history.olderBars, 'the older rows were never asked for').toHaveBeenCalled()
     const s = w.snap()
@@ -131,12 +142,15 @@ describe('a saved copy of another history, refused by the server', () => {
 
   it('F3: no chart at all (a read ahead): the same', async () => {
     const w = world({ toAnswers: false })
+    w.history.olderBars.mockImplementation(() => new Promise(() => {}))   // the history files never answer
     w.net.fetchOnce(K, { session: 'eth' })
     await tick()
     expect(w.snap()).toMatchObject({ needsFull: true, invalidatedFor: 'restored_seal' })
-    w.net.fetchOnce(K, { session: 'eth', full: true })
+    let told = false
+    w.net.fetchOnce(K, { session: 'eth', full: true }).then(() => { told = true })
     await tick()
     expect(kinds()).toEqual(['since', FIRST])
+    expect(told, 'the caller waits for the older rows').toBe(true)
     asAFirstVisit(w)
   })
 
@@ -178,6 +192,7 @@ describe('a saved copy of another history, refused by the server', () => {
     expect(kinds()).toEqual(['since'])
     expect(w.snap()).toMatchObject({ historyRev: 5, needsFull: false, restSeen: true })
     expect(w.snap().bars.length).toBeGreaterThanOrEqual(HELD)
+    expect(w.history.olderBars, 'F13 is for a refused copy only').not.toHaveBeenCalled()
   })
 
   it('F8: CONTROL a copy the server had answered on this page: as deep as held', async () => {
@@ -208,6 +223,22 @@ describe('a saved copy of another history, refused by the server', () => {
       await tick()
       expect(Number(param(asked[0], 'bars'))).toBeGreaterThanOrEqual(1200)
     } finally { localStorage.removeItem('uct.barsHistory.enabled') }
+  })
+
+  it('F13: its older rows are asked at once, while it is hidden, and nothing waits for them', async () => {
+    const w = world({ toAnswers: false, lake: true }), open = lateFiles(w)
+    start(w, true)
+    await tick()
+    expect(w.history.olderBars, 'not asked while it is hidden').toHaveBeenCalled()
+    asAFirstVisit(w)                                              // the files have not answered: the answer stands without them
+    expect(kinds()).toEqual(['since', FIRST])
+    const tail = w.snap().bars.map((b) => b.t)
+    open()
+    await tick(5_000)
+    const s = w.snap()
+    expect(s.bars.length, 'the older rows did not join').toBeGreaterThan(HELD)
+    expect(s.bars.slice(-FIRST).map((b) => b.t)).toEqual(tail)
+    expect(s.bars.filter((b) => b.c !== NEW).length).toBe(0)
   })
 
   /** the server's candles from the oldest one held on that are not there */

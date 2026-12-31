@@ -1017,6 +1017,9 @@ export function createNetwork({
       // ⭐ (review of #2947, N1) a window's `filling` answer (bars_fetch `to-filling`: Retry-After 3 is a HEADER only, the
       // body has no retry_after) is asked again (`_armFillRetry`, in bounded rounds) until it is complete
       const filling = json.filling === true
+      // ⭐ (review of #7054) ...AND ITS OLDER ROWS ARE ASKED FROM THE LAKE AT ONCE, waited for by nobody: a first visit asks them beside its page. Left
+      // until the chart is shown, a view these bars do not fill (regular hours) waited for them at the press, and a long average moved after it.
+      if (alone && !refused && after && !after.needsFull && history?.olderBars && _lakeCarries(r)) api.lakeSeed(r.key, { bars: LAKE_WINDOW_BARS, ahead: true }).catch(() => {})
       if (unasked != null) r.unaskedDue = false
       else if (!r.unaskedSeen && r.refs > 0 && _unasked(after) != null) {   // (once a visit: the record goes with its last chart)
         r.unaskedSeen = true
@@ -2910,7 +2913,8 @@ export function createNetwork({
    * screen. With no chart on screen nothing can: it is asked a first visit's bars (the view's own cover, where one is known), and the
    * answer takes the copy's place at once.
    * ⛔ NOTHING OF THE REFUSED COPY STAYS, but the rows the server itself says did not change (reducer keepsHeldBelow). The older rows
-   * follow as on a first visit (`_noteAnswered`: owed while hidden, paid once shown and quiet), in front of the oldest one held.
+   * follow in front of the oldest one held: from the lake as soon as the answer stands, else as on a first visit (`_noteAnswered`: owed
+   * while hidden, paid once shown and quiet).
    * ⛔ A chart on screen keeps the whole rule. It is asked again when the answer lands: a chart shown meanwhile never shrinks. So does a copy
    * the server has answered on this page (a staged rise backs off on it, reducer `stagedRise`). And so does every copy of
    * a timeframe the page shows zoomed out (paintLog pageViewNeed): a first visit's bars do not fill that view, the copy's depth was asked
