@@ -180,7 +180,9 @@ def goes(conn: sqlite3.Connection, row: dict, sold: str | None = None) -> None:
         conn.execute("DELETE FROM j2_positions WHERE id = ?", (row["id"],))
         return
     now = datetime.now(timezone.utc).isoformat()
-    sold = sold or conn.execute("SELECT MAX(exit_date) FROM j2_trades WHERE user_id = ? AND position_id = ?", (row["user_id"], row["id"])).fetchone()[0]
+    if not sold:
+        last = conn.execute("SELECT MAX(exit_date) FROM j2_trades WHERE user_id = ? AND position_id = ?", (row["user_id"], row["id"])).fetchone()[0]
+        sold = last if last and not before(last, row["updated_at"]) else None      # before that a part of it was sold, weeks ago perhaps
     conn.execute("UPDATE j2_positions SET closed_at = ?, external_id = ?, updated_at = ? WHERE id = ?",
                  (sold if sold and before(sold, now) else now, _GONE + row["id"], now, row["id"]))
 

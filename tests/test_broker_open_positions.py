@@ -199,6 +199,30 @@ def test_a_list_that_leaves_it_out_once(desk):
     assert held(desk, "setup", "notes", "stopPrice") == [("NVDA", 10, 200.0, *WRITTEN)] and position(desk)["id"] == ident
 
 
+def test_a_list_leaves_it_out_and_it_was_traded_weeks_ago(desk):
+    """A hundred from before the records, and a day trade in the same stock. Six weeks later the broker's list leaves the stock out once. It counted as gone
+    since that day trade, and came back the next night without its plan."""
+    night(desk, 55, holds=[("NVDA", 100, 150.0)])
+    ident = write(desk, setup="Flag", notes="for years", stopPrice=120.0)
+    trip = record("b", "BUY", 50, 200.0, at(46, "10:00")), record("s", "SELL", 50, 205.0, at(46, "11:00"))
+    night(desk, 45, *trip, holds=[("NVDA", 100, 150.0)])
+    night(desk, 6, holds=[("NVDA", 100, 150.0)])
+    night(desk, 5)
+    night(desk, 4, holds=[("NVDA", 100, 150.0)])
+    assert held(desk, "setup", "notes", "stopPrice") == [("NVDA", 100, 150.0, "Flag", "for years", 120.0)] and position(desk)["id"] == ident
+
+
+def test_the_list_knows_of_the_last_sale_first_and_a_part_was_sold_weeks_ago(desk):
+    """The same with ten of which four were sold: the rest waited for no record any more, and the last trade came without a word."""
+    night(desk, 55, record("b", "BUY", 10, 200.0, at(56)), holds=[("NVDA", 10, 200.0)])
+    write(desk)
+    night(desk, 45, record("s1", "SELL", 4, 220.0, at(46)), holds=[("NVDA", 6, 200.0)])
+    night(desk, 6, holds=[("NVDA", 6, 200.0)])
+    night(desk, 5)
+    night(desk, 4, record("s2", "SELL", 6, 240.0, at(6, "16:30")))
+    assert (held(desk), sold(desk)) == ([], [(4, 220.0, *WRITTEN), (6, 240.0, *WRITTEN)])
+
+
 def test_the_list_knows_of_the_sale_before_the_records_do(desk):
     night(desk, 5, record("b", "BUY", 10, 200.0, at(6)), holds=[("NVDA", 10, 200.0)])
     write(desk)
