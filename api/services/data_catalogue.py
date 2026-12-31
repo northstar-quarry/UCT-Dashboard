@@ -118,6 +118,7 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
      r"(?:eps|smr|growth|accumulation[\s/-]+distribution)[\s-]+rating", "SCR:UCT_COMPOSITE"),
     # ⭐⭐ (lane D2, 2026-12-01) the economic series: UCT's own (ECON:, PIT class V/U) and the agencies' figures it holds
     # only as a latest-revised backfill, read from ALFRED's vintages (FRED:)
+    ("the Sahm rule recession indicator", r"\bsahm\b", "FRED:SAHMREALTIME"),
     ("GDP", r"\bgdp\b|gross[\s-]+domestic[\s-]+product", "FRED:GDP"),
     ("nonfarm payrolls", r"non[\s-]?farm[\s-]+payrolls?|\bpayrolls?\b|\bnfp\b|jobs[\s-]+report", "FRED:PAYEMS"),
     ("the PCE price index", r"\bpce\b|personal[\s-]+consumption[\s-]+expenditures?", "FRED:PCEPI"),
@@ -575,7 +576,9 @@ LATEST_REPORT_RULE = (
     "never restarted at every report. A running value read bar by bar 'since the last earnings' (the lowest low, the "
     "highest high, the return or the volume since the report) is, on each bar, since the report latest AS OF THAT BAR: "
     "it restarts at EACH report, read from the every-report days-since read (the session where it is lower than the bar "
-    "before), so its history shows every quarter; 'each / every earnings' always restarts at each report. A report made "
+    "before), so its history shows every quarter; 'each / every earnings' always restarts at each report. The latest report "
+    "WITH A CONDITION ('the last earnings that gapped up', 'the last beat') is the newest one that MEETS it: test every "
+    "report as it comes and move the anchor only on one that does. A report made "
     "before the open is known on its own session; say which session the anchor sits on.")
 
 

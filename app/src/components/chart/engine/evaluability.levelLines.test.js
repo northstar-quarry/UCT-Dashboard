@@ -66,8 +66,11 @@ describe('a JavaScript indicator can carry an alert and be screened', () => {
     expect(evaluability(two, 'gap', LANES.SCAN)).toMatchObject({ status: STATUS.REFUSED, reason: expect.stringMatching(/reads one output and this program has 2/) })
     expect(evaluability(two, 'gap', LANES.ALERT).status).toBe(STATUS.SUPPORTED)
   })
-  it('CONTROL: a pasted script that runs bar by bar is still refused here', () => {
+  it('⭐ (2026-12-31) a pasted script that runs bar by bar is the server\'s to run too, alert and screen', () => {
     const run = { ...program, compute: { kind: 'runtime', outputs: { gap: 0 } } }
-    expect(evaluability(run, 'gap', LANES.ALERT).guard).toBe('alert:lane')
+    expect(evaluability(run, 'gap', LANES.ALERT)).toMatchObject({ status: STATUS.SUPPORTED, final: false, authority: 'server' })
+    expect(evaluability(run, 'gap', LANES.SCAN)).toMatchObject({ status: STATUS.SUPPORTED, final: false })
+    expect(evaluability(run, 'nope', LANES.ALERT).status).toBe(STATUS.REFUSED)
+    expect(evaluability({ ...program, compute: { kind: 'other' } }, 'gap', LANES.ALERT).guard, 'CONTROL: a kind no server lane runs').toBe('alert:lane')
   })
 })

@@ -151,15 +151,52 @@ function hasNoData(ticker, code, ctx) {
 
 /** A read's short name (`10Y Treasury Constant Maturity Yield`) and its ticker, else the ticker. */
 function readName(ticker) {
-  const read = formulaDataReadOf(ticker)
-  const words = read && typeof read.words === 'string' ? read.words.split(/\s\(|,\s/)[0].trim() : ''
+  const words = readWords(ticker)
   return words ? `${words} (\`${ticker}\`)` : `\`${ticker}\``
 }
+function readWords(ticker) {
+  const read = formulaDataReadOf(ticker)
+  return read && typeof read.words === 'string' ? read.words.split(/\s\(|,\s/)[0].trim() : ''
+}
 
-/** The server's own reason `ticker` holds no rows on this chart ('' when it gave none): `emptyWhy.js`. */
+/** ⭐ (2026-12-31) What a member calls this read: UCT's own data by its words alone (`EV-FDK-D0` is a code no member typed), any
+ *  other symbol by the ticker they know, with its words when it has some. */
+export function readLabel(ticker) {
+  const words = readWords(ticker)
+  if (!words) return ticker
+  return /^EV-/.test(ticker) ? words : `${words} (${ticker})`
+}
+
+/** ⭐ (2026-12-31) The declared reads that arrived and hold no value on any of these bars. ⚰️ The McClellan index's pane was blank
+ *  with nothing said: its series was served, and none of its values fell on the chart's dates. */
+export function readsWithoutValues(tickers, data) {
+  return (Array.isArray(tickers) ? tickers : []).filter((t) => {
+    const col = data && Object.hasOwn(data, t) ? data[t] : null
+    return !!col && typeof col !== 'string' && col.length > 0 && Array.prototype.every.call(col, (v) => v == null || Number.isNaN(v))
+  })
+}
+
+/** The member's words for a series with no value on this chart's dates (`readsWithoutValues`). */
+export const emptyReadSentence = (ticker) => `${readName(ticker)} has no value on any bar of this chart, so it is left blank; the rest of `
+  + 'this indicator still draws'
+
+/**
+ * ⭐ (2026-12-31) Did asking for this read FAIL, rather than answer that there is none? `secondaryBars` asks again on its own, and
+ * a symbol nobody has opened yet answers exactly so while the server collects it. ⚰️ "UCT holds no data for SOXX" was said over a
+ * drawn SOXX line: its first answer was that failure, and the bars came seconds later.
+ */
+export function readNotArrived(ticker, ctx) {
+  const secondary = ctx && ctx.secondary
+  const entry = secondary && typeof secondary.get === 'function' ? secondary.get(storeTickerOf(ticker)) : null
+  return !!entry && entry.status === SOURCE_STATUS.ERROR
+}
+
+/** Why `ticker` reads empty on this chart: the server's own reason (`emptyWhy.js`), that it has not arrived, else ''. */
 export function noDataWhyOf(ticker, ctx) {
   const secondary = ctx && ctx.secondary
-  return emptyWhyOf(secondary && typeof secondary.get === 'function' ? secondary.get(storeTickerOf(ticker)) : null)
+  const why = emptyWhyOf(secondary && typeof secondary.get === 'function' ? secondary.get(storeTickerOf(ticker)) : null)
+  if (why || !readNotArrived(ticker, ctx)) return why
+  return `${readName(ticker)} has not arrived yet and is being asked for again`
 }
 
 /** The member's words for a read with no data: the server's own reason when it gave one (`why`), else that it has none. */
@@ -835,10 +872,13 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     const blank = gapBlank ? [...noData, EARNINGS_GAP_READ] : noData
     const off = gapBlank ? { ...unserved, [EARNINGS_GAP_READ]: OTHER_SYMBOL_REFUSAL.FINANCIAL_TIMEFRAME } : unserved
     const notes = reads.notes || []
-    if (blank.length || breadth.length || notes.length) {
-      withOtherSymbolReport(entry.columns, { served: breadth, notes, refused: blank.map((t) => (off[t]
+    // (2026-12-31) a series (never an event read: a stock with no report on these bars is no fault) that holds nothing here
+    const bare = readsWithoutValues(def.compute && def.compute.data, data).filter((t) => !/^EV-/.test(t) && !blank.includes(t))
+    if (blank.length || bare.length || breadth.length || notes.length) {
+      withOtherSymbolReport(entry.columns, { served: breadth, notes, refused: [...blank.map((t) => (off[t]
         ? { ticker: t, code: off[t], reason: timeframeReadSentence(t, ctx && ctx.tf) }
-        : { ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t, noDataWhyOf(t, ctx)) })) })
+        : { ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t, noDataWhyOf(t, ctx)) })),
+      ...bare.map((t) => ({ ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: emptyReadSentence(t) }))] })
     }
     // (2026-12-24) a window longer than these bars, said by the run itself: the chart asks for older ones (`olderBars.js`)
     if (r.meta && r.meta.reach) withScriptReach(entry.columns, r.meta.reach)

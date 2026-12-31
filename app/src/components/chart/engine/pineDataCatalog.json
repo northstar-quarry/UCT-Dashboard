@@ -1007,7 +1007,7 @@
             "vendor": "nyfed",
             "dataClass": "reference_rates"
           },
-          "disclosure": "the effective federal funds rate as the Federal Reserve Bank of New York published it, each on the session its publication became known to UCT, never the day it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live",
+          "disclosure": "the effective federal funds rate as the Federal Reserve Bank of New York published it, each on the session its publication became known to UCT, never the day it describes; each value is as it was published at the time, never from a later history: releases UCT captured itself, and before those FRED's record of each release (placed on the session after it), so history begins in 2006",
           "label": "fed funds rate"
         },
         "UCT_CPI_YOY": {
@@ -1037,7 +1037,7 @@
             "vendor": "bls",
             "dataClass": "economic"
           },
-          "disclosure": "the Bureau of Labor Statistics' unemployment rate, each month's on the session its Employment Situation release came out, never the month it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live",
+          "disclosure": "the Bureau of Labor Statistics' unemployment rate, each month's on the session its Employment Situation release came out, never the month it describes; each value is as it was published at the time, never from a later history: releases UCT captured itself, and before those FRED's record of each release (placed on the session after it), so history begins in 2006",
           "label": "unemployment rate"
         },
         "UCT_INITIAL_CLAIMS": {
@@ -1052,7 +1052,7 @@
             "vendor": "dol",
             "dataClass": "economic"
           },
-          "disclosure": "the Department of Labor's seasonally adjusted initial jobless claims, each week's on the session its Thursday release came out, never the week it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live",
+          "disclosure": "the Department of Labor's seasonally adjusted initial jobless claims, each week's on the session its Thursday release came out, never the week it describes; each value is as it was published at the time, never from a later history: releases UCT captured itself, and before those FRED's record of each release (placed on the session after it), so history begins in 2009",
           "label": "initial jobless claims"
         },
         "UCT_DP_NOTIONAL": {

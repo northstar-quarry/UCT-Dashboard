@@ -936,7 +936,7 @@
    "econ": 30,
    "econ_fred": 68,
    "financial": 248,
-   "fred": 37,
+   "fred": 38,
    "index": 4,
    "mi_breadth": 56,
    "mi_mcclellan": 6,
@@ -949,7 +949,7 @@
    "uct_universe_symbol": 12,
    "uct_volume_breadth": 4
   },
-  "reads_total": 928,
+  "reads_total": 929,
   "breadth": [
    {
     "id": "ADD",

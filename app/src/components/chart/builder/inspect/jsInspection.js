@@ -16,7 +16,7 @@
 // fetched until the edit is applied (`supplyNotes`); and with no run on the chart at all (`unsuppliedOf`) it runs on the
 // chart's own bars only. Each is named instead of shown as the program's fault.
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
-import { scriptSupplyFor, noDataWhyOf } from '../../engine/scriptColumns'
+import { scriptSupplyFor, noDataWhyOf, readNotArrived, readLabel, readsWithoutValues } from '../../engine/scriptColumns'
 import { minutesHeldNotesOf, scriptMinuteSupply } from '../../engine/scriptIntrabars.js'
 import { CHECK_BARS, definitionFromScript } from '../authoring/jsScriptAnswer'
 import { isPreviewInstanceId } from '../studio/chartPreview'
@@ -127,11 +127,14 @@ function chartSupply(Q, source, run, maxBars, ticker, copies = []) {
     const told = none.filter((t) => noDataWhyOf(t, at))
     for (const t of told) notes.push(`${noDataWhyOf(t, at)}. It reads empty here.`)
     const bare = none.filter((t) => !told.includes(t))
-    if (bare.length) notes.push(`UCT holds no data for ${bare.join(', ')} on this chart, so ${bare.length === 1 ? 'it reads' : 'they read'} empty.`)
-    if (off.length) notes.push(`${off.join(', ')} ${off.length === 1 ? 'is' : 'are'} not served on this chart’s timeframe, so ${off.length === 1 ? 'it reads' : 'they read'} empty.`)
+    if (bare.length) notes.push(`UCT holds no data for ${bare.map(readLabel).join(', ')} on this chart, so ${bare.length === 1 ? 'it reads' : 'they read'} empty.`)
+    if (off.length) notes.push(`${off.map(readLabel).join(', ')} ${off.length === 1 ? 'is' : 'are'} not served on this chart’s timeframe, so ${off.length === 1 ? 'it reads' : 'they read'} empty.`)
+    // (2026-12-31) a read that arrived with nothing on these dates is said too (a blank pane explains nothing)
+    const blank = readsWithoutValues(declared, got.data).filter((t) => !off.includes(t) && !(got.noData || []).includes(t))
+    if (blank.length) notes.push(`${blank.map(readLabel).join(', ')} ${blank.length === 1 ? 'has' : 'have'} no value on any bar here, so ${blank.length === 1 ? 'it reads' : 'they read'} empty.`)
     // (2026-12-31) the minutes inside each bar go back months, not years: from which day, over all the chart's bars
     notes.push(...minutesHeldNotesOf(def, run.bars, at.lowerTf, at.tf, ticker))
-    return { bars, inputs, data: got.data || {}, reads: (got.reads && got.reads.supply) || null, notes }
+    return { bars, inputs, data: got.data || {}, reads: (got.reads && got.reads.supply) || null, notes, late: none.some((t) => readNotArrived(t, at)) }
   } catch {
     return null     // a program that does not even declare cleanly is the run's own error, below, on the chart's bars
   }
@@ -162,7 +165,8 @@ export async function readNotesOf(source, chart, { maxBars = CHECK_BARS, defId =
     const fed = chartSupply(Q, source, run, maxBars, ticker, await copiesOf(Q, source, run.bars, ticker))
     if (!fed) return { pending: false, notes: [] }
     const waiting = fed.notes.length === 1 && fed.notes[0] === WAITING
-    return { pending: waiting, notes: waiting ? [] : fed.notes }
+    // (2026-12-31) a read that failed is asked for again by the chart: so is this, and only then is it said
+    return { pending: waiting || !!fed.late, notes: waiting ? [] : fed.notes }
   } catch {
     return { pending: false, notes: [] }
   }

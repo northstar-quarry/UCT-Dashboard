@@ -24,7 +24,7 @@ const LEVELS = [
   { value: 'above', label: 'Above threshold', needs_threshold: true }, { value: 'below', label: 'Below threshold', needs_threshold: true },
   { value: 'cross_above', label: 'Crosses above', needs_threshold: true }, { value: 'cross_below', label: 'Crosses below', needs_threshold: true },
 ]
-const SIG = 'u_aaaaaaaaaaaa', NUM = 'u_bbbbbbbbbbbb'
+const SIG = 'u_aaaaaaaaaaaa', NUM = 'u_bbbbbbbbbbbb', JSM = 'u_cccccccccccc', PNM = 'u_dddddddddddd'
 const plot = (value, label, inputs) => ({ value, label, conditions: LEVELS, default_threshold: null, inputs })
 const CATALOG = [
   { indicator: 'rsi', label: 'RSI', conditions: LEVELS, plots: [plot('rsi', 'RSI', { period: 14 })] },
@@ -33,6 +33,9 @@ const CATALOG = [
   { indicator: 'stoch', label: 'Stochastic', conditions: LEVELS, plots: [plot('stoch', 'Stochastic %K', { k_period: 14, d_period: 3 })] },
   { indicator: `${SIG}`, label: 'Bullish Trend', source: 'user', conditions: LEVELS, plots: [{ ...plot(`${SIG}.value`, 'Bullish Trend', {}), output_type: 'condition' }] },
   { indicator: `${NUM}`, label: 'Trend Score', source: 'user', conditions: LEVELS, plots: [{ ...plot(`${NUM}.value`, 'Trend Score', {}), output_type: 'series' }] },
+  // a script's marker: only the server knows what it draws (`drawn_signal`), so only the served type says it is a yes/no
+  { indicator: `${JSM}`, label: 'Coil', source: 'user', conditions: LEVELS, plots: [{ ...plot(`${JSM}.mark`, 'Coil mark', {}), output_type: 'events' }] },
+  { indicator: `${PNM}`, label: 'Pocket', source: 'user', conditions: LEVELS, plots: [{ ...plot(`${PNM}.mark`, 'Pocket mark', {}), output_type: 'events' }] },
 ]
 function server() {
   const st = { rows: [], posts: [], seq: 100 }
@@ -229,6 +232,16 @@ describe('indicatorAlert.create on a yes/no signal', () => {
     expect(srv.posts).toMatchObject([{ indicator: `${SIG}.value`, trigger_policy: trigger, condition, threshold: 0.5, tf: 'D' }])
     expect(srv.rows).toHaveLength(1)
   })
+  it.each([['a JavaScript program', JSM, { kind: 'script', fn: `script:${JSM}`, rev: 1, source: 'indicator({ outputs: { mark: { type: "marker" } }, compute(bar) { return { mark: bar.close > bar.open } } })' }],
+    ['a pasted script drawn bar by bar', PNM, { kind: 'runtime', fn: `runtime:${PNM}`, rev: 1, source: '//@version=5\nindicator("Pocket")\nplotshape(close > open)', outputs: { mark: 0 } }]])(
+    '⭐ (2026-12-31) the marker of %s is a yes/no because the server says so: armed, never "a number"', async (_, id, compute) => {
+      vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
+      installUserDefinitions([{ ...stored(id, 'Marks', 'close'), plots: [{ key: 'mark', style: 'line', label: 'mark' }], compute }])
+      const said = await create(chartWith([{ instanceId: 'inst:m', defId: id, inputs: {} }]), { ...armed('becomes_true'), instance: 'inst:m' })
+      expect(said.refused).toBeUndefined()
+      expect(srv.posts).toMatchObject([{ indicator: `${id}.mark`, trigger_policy: 'becomes_true', condition: 'cross_above', threshold: 0.5 }])
+      vi.unstubAllEnvs()
+    })
   it('no trigger: it asks, never guesses', async () => {
     expect((await create(chartWith([sig]), armed(null))).refused).toMatch(/yes\/no signal/)
     expect(srv.posts).toEqual([])

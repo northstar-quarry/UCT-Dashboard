@@ -625,8 +625,10 @@ def field(block: dict, spec: dict, more: Optional[dict]) -> dict:
 
 
 def read_all(sym: str) -> dict:
-    """``{"oi", "analyst", "13f", "timing"}``, each read on its own: one that fails is None (its fields say so by name)."""
+    """``{"oi", "analyst", "13f", "timing"}``, each read on its own: one that fails is None (its fields say so by name)
+    and is named in ``late`` (asked again soon, `pine_financial.LATE_RETRY_S`)."""
     out: dict = {}
+    late: list = []
     for key, fn in (("oi", lambda: read_oi(sym)), ("analyst", lambda: read_analyst(sym)),
                     ("13f", lambda: read_13f(sym)), ("timing", lambda: read_timing(sym)),
                     ("filed", lambda: read_filed(sym)),          # (2026-12-11) each report's 8-K session
@@ -636,4 +638,7 @@ def read_all(sym: str) -> dict:
         except Exception:  # noqa: BLE001 -- the field says so by name
             log.exception("pine_financial more %s read failed for %s", key, sym)
             out[key] = None
+            late.append(key)
+    if late:
+        out["late"] = late
     return out

@@ -121,7 +121,7 @@ def field_map(catalog: Optional[dict] = None) -> dict[str, dict]:
 #: a scale, a point-in-time rule). The ATM IV moved from a fraction to percent (`ATM_IV_SERVED_SCALE`) and production kept
 #: serving 0.26 for hours after the deploy: the held copies were stamped with an unchanged field map, so `read` served
 #: them until their 12-hour TTL. Part of `fields_key`, so a held copy made the old way is gathered again on its next read.
-FIELD_VALUES_VERSION = 2
+FIELD_VALUES_VERSION = 3   # (2026-12-31) the releases from before UCT's own capture; insider filings
 
 
 def fields_key(catalog: Optional[dict] = None) -> str:
@@ -533,8 +533,33 @@ def build_fields(store: dict, catalog: Optional[dict] = None) -> dict:
     return out
 
 
+#: ⭐⭐ (2026-12-31) A SOURCE THAT WAS NOT READY IS ASKED AGAIN SOON, NEVER WRITTEN DOWN AS "NONE" FOR `TTL_S`. The insider
+#: filings are fetched after they are first asked for and kept 4 hours, while a copy here is remade every 12: each remake found
+#: them gone, asked, and stored "none", so no symbol ever had an insider value. The options log did the same to every copy made
+#: while a deploy was still copying it. A copy whose ``late`` names such a source is due again on the next read after
+#: `LATE_RETRY_S`, twice as long each time, `LATE_TRIES` times; then it waits for `TTL_S` like any other.
+LATE_RETRY_S = 30
+LATE_TRIES = 5
+
+
+def _late_due(doc: dict, age: float) -> bool:
+    tries = int(doc.get("lateTries") or 0)
+    return bool(doc.get("late")) and 0 < tries <= LATE_TRIES and age > LATE_RETRY_S * 2 ** (tries - 1)
+
+
+def _keep_held(fields: dict, prev: Optional[dict]) -> dict:
+    """While a source is late, a field that came back empty keeps the dated values the copy before held (each point still
+    goes stale by its own ``staleFrom``). A field refused, withheld or served stands as read."""
+    held_before = (prev or {}).get("fields") or {}
+    if (prev or {}).get("fieldsKey") != _current_fields_key():
+        return fields
+    return {k: held_before[k] if b.get("state") == "none" and not b.get("points")
+            and (held_before.get(k) or {}).get("points") else b for k, b in fields.items()}
+
+
 def refresh(sym: str, now: Optional[float] = None) -> dict:
     """Read `sym` from the store and write the snapshot atomically. Runs on the background pool only."""
+    late: list = []                                  # the sources that could not answer yet (`LATE_RETRY_S`)
     now = time.time() if now is None else now
     prev = _read_disk(sym)
     refused = _refusal()
@@ -552,27 +577,33 @@ def refresh(sym: str, now: Optional[float] = None) -> dict:
             except Exception:  # noqa: BLE001 -- the options fields say so by name
                 log.exception("pine_financial options log read failed for %s", sym)
                 store["iv"] = None
+                late.append("iv")
             try:
                 store["straddle"] = _read_straddle(sym)   # ⭐⭐ E106 Unit 3c
             except Exception:  # noqa: BLE001 -- the straddle field says so by name
                 log.exception("pine_financial straddle read failed for %s", sym)
                 store["straddle"] = None
+                late.append("straddle")
             try:
                 store["tide"] = _read_tide()              # ⭐⭐ E106 Unit 3b
             except Exception:  # noqa: BLE001 -- the tide fields say so by name
                 log.exception("pine_financial market tide read failed")
                 store["tide"] = None
+                late.append("tide")
             try:
                 store["short"] = _read_short(sym)        # ⭐⭐ E106 Unit 4
             except Exception:  # noqa: BLE001 -- the short fields say so by name
                 log.exception("pine_financial short data read failed for %s", sym)
                 store["short"] = None
+                late.append("short")
             store["symbol"] = sym
             try:
                 store["uct"] = _read_uct(sym)            # ⭐⭐ E106 Units 5-6
+                late += (store["uct"] or {}).get("late") or []
             except Exception:  # noqa: BLE001 -- the fields say so by name
                 log.exception("pine_financial UCT stores read failed for %s", sym)
                 store["uct"] = {}
+                late.append("uct")
         except Exception as e:  # noqa: BLE001 - any store failure keeps the copy we have, by name
             log.warning("pine_financial refresh FAILED %s: %s", sym, type(e).__name__)
             if prev and prev.get("familyState") in ("ok", "none", "unavailable") and prev.get("fields"):
@@ -590,6 +621,9 @@ def refresh(sym: str, now: Optional[float] = None) -> dict:
             return doc
         doc.update({"familyState": "ok" if store.get("company") else "none", "company": store.get("company"),
                     "source": store.get("source"), "disclosure": _disclosure(), "fields": build_fields(store)})
+        if late:
+            doc.update({"fields": _keep_held(doc["fields"], prev), "late": sorted(set(late)),
+                        "lateTries": int((prev or {}).get("lateTries") or 0) + 1 if (prev or {}).get("late") else 1})
     _write_atomic(_path(sym), doc)
     _remember(sym, doc)
     return doc
@@ -698,7 +732,7 @@ def read(sym: str, now: Optional[float] = None, asked=()) -> dict:
                             "made); ask again in a few seconds."}
     age = now - float(doc.get("refreshedAt") or 0)
     # ⛔ a copy kept over a failed read is retried on every read past the error window, not only past the TTL
-    due = age > TTL_S or (doc.get("familyState") == "unavailable" and age > 60)
+    due = age > TTL_S or (doc.get("familyState") == "unavailable" and age > 60) or _late_due(doc, age)
     if due:
         kick(sym)
     out = {**doc, "state": "ready", "ageS": int(age), "refreshing": due}

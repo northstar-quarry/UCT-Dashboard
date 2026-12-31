@@ -901,7 +901,7 @@
       "field": "UCT_FED_FUNDS_RATE",
       "period": "D",
       "venue": "@event",
-      "words": "the latest daily effective federal funds rate (percent) (the effective federal funds rate as the Federal Reserve Bank of New York published it, each on the session its publication became known to UCT, never the day it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live)",
+      "words": "the latest daily effective federal funds rate (percent) (the effective federal funds rate as the Federal Reserve Bank of New York published it, each on the session its publication became known to UCT, never the day it describes; each value is as it was published at the time, never from a later history: releases UCT captured itself, and before those FRED's record of each release (placed on the session after it), so history begins in 2006)",
       "charts": [
         "D",
         "W",
@@ -1126,7 +1126,7 @@
       "field": "UCT_INITIAL_CLAIMS",
       "period": "D",
       "venue": "@event",
-      "words": "the latest daily initial jobless claims (the Department of Labor's seasonally adjusted initial jobless claims, each week's on the session its Thursday release came out, never the week it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live)",
+      "words": "the latest daily initial jobless claims (the Department of Labor's seasonally adjusted initial jobless claims, each week's on the session its Thursday release came out, never the week it describes; each value is as it was published at the time, never from a later history: releases UCT captured itself, and before those FRED's record of each release (placed on the session after it), so history begins in 2009)",
       "charts": [
         "D",
         "W",
@@ -3308,7 +3308,7 @@
       "field": "UCT_UNEMPLOYMENT_RATE",
       "period": "D",
       "venue": "@event",
-      "words": "the latest daily unemployment rate (percent) (the Bureau of Labor Statistics' unemployment rate, each month's on the session its Employment Situation release came out, never the month it describes; only releases UCT captured as published are read (values backfilled from the latest revised history never are), so history begins with the first release UCT captured live)",
+      "words": "the latest daily unemployment rate (percent) (the Bureau of Labor Statistics' unemployment rate, each month's on the session its Employment Situation release came out, never the month it describes; each value is as it was published at the time, never from a later history: releases UCT captured itself, and before those FRED's record of each release (placed on the session after it), so history begins in 2006)",
       "charts": [
         "D",
         "W",

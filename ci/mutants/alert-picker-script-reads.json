@@ -37,6 +37,24 @@
       "to": "        out[key] = _script_read_fn(def_id, key, sym, tf, field)",
       "rail": "tests/test_alert_picker_script_reads.py",
       "expectRed": "one_read_check_serves_both"
+    },
+    {
+      "id": "APG-5",
+      "mutant": "a pasted script is said to carry no alert though the server runs it",
+      "file": "app/src/components/chart/engine/evaluability.js",
+      "from": "if (compute.kind === 'script' || compute.kind === 'runtime') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)",
+      "to": "if (compute.kind === 'script') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/evaluability.levelLines.test.js",
+      "expectRed": "is the server's to run too"
+    },
+    {
+      "id": "APG-6",
+      "mutant": "the assistant asks the browser, not the server, what a script's marker is",
+      "file": "app/src/components/chart/engine/triggerPolicy.js",
+      "from": "type: fromTree || (installed && !served) ? installed.type : (served ?? null)",
+      "to": "type: installed ? installed.type : (served ?? null)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentIndicatorAlertTruth.test.jsx",
+      "expectRed": "is a yes/no because the server says so"
     }
   ]
 }

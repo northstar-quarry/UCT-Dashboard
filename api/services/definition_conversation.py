@@ -7673,6 +7673,7 @@ _DATA_WORD = re.compile(r"[a-z0-9]+(?:/[a-z0-9]+)?")
 #: `_DATA_PHRASE_READS` is the same table for the market series; the two merge into one when both have landed.)
 _ECON_PHRASE_READS: Tuple[Tuple["re.Pattern[str]", Tuple[str, ...]], ...] = tuple(
     (re.compile(rx, re.I), tickers) for rx, tickers in (
+        (r"\bsahm\b", ("FRED:SAHMREALTIME", "FRED:UNRATE")),
         (r"\bgdp\b|\bgross\s+domestic\s+product\b", ("FRED:GDP", "FRED:GDPC1")),
         (r"\bnfp\b|\bnon[\s-]?farm\b|\bpayrolls?\b|\bjobs\s+report\b", ("FRED:PAYEMS",)),
         (r"\bcore\s+pce\b", ("FRED:PCEPILFE",)),

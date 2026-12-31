@@ -3882,6 +3882,19 @@
       ]
     },
     {
+      "ticker": "FRED:SAHMREALTIME",
+      "family": "fred",
+      "field": "FRED:SAHMREALTIME",
+      "period": null,
+      "venue": "bars",
+      "words": "the Sahm rule recession indicator, percentage points (FRED series SAHMREALTIME, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "FRED:SOFR",
       "family": "fred",
       "field": "FRED:SOFR",

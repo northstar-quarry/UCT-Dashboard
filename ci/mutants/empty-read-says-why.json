@@ -33,8 +33,8 @@
       "id": "ERW-4",
       "mutant": "the chart's strip no longer says the server's reason",
       "file": "app/src/components/chart/engine/scriptColumns.js",
-      "from": "reason: missingReadSentence(t, noDataWhyOf(t, ctx)) })) })",
-      "to": "reason: missingReadSentence(t) })) })",
+      "from": "reason: missingReadSentence(t, noDataWhyOf(t, ctx)) })),",
+      "to": "reason: missingReadSentence(t) })),",
       "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
       "expectRed": "the chart's own strip says the same reason"
     },
