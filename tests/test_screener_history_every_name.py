@@ -744,6 +744,10 @@ def test_of_several_that_came_after_the_share_none_is_known_to_be_it():
     assert B.beside_the_share(names, _of("NXTC AVRX")) == {}
     assert B.beside_the_share(names, _of("NXTC AVRXL")) == {"AVRXL": None}         # its fifth letter says what it is
     assert B.beside_the_share(names, _of("NXTC AVRX AVRP")) == {"AVRX": None, "AVRP": None}
+    for without in ("NXTC", "AVRX"):                                              # no night has its price: nobody knows which came first
+        prices = names[without].pop("prices")
+        assert B.beside_the_share(names, _of("NXTC AVRX")) == {"AVRX": None}, without
+        names[without]["prices"] = prices
 
 
 def test_no_company_is_taken_for_a_note():
