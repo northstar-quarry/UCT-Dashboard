@@ -19,6 +19,7 @@ import pytest
 from api.services.screener import asof_archive as h
 from api.services.screener import asof_backfill as B
 from api.services.screener import asof_columns as AC
+from api.services.screener import asof_dividends
 from api.services.screener import asof_money
 from api.services.screener import asof_scan
 from api.services.screener import asof_supervisor as sup
@@ -116,13 +117,15 @@ def market(tmp_path, monkeypatch):
     monkeypatch.setattr(massive, "get_grouped_daily_closes", lambda day, adjusted=True: pytest.fail("adjusted") if adjusted else {
         t.replace("-", "."): b["c"] * traded.get(t, 1.0) for t, v in bars.items() for b in v if b["t"] == int(day.replace("-", ""))})
     monkeypatch.setattr(asof_traded, "filed_lists", lambda names, whose: filings)
+    on_record = {}                                                     # {TICKER: [[ex-date, dollars, special]]}
+    monkeypatch.setattr(asof_dividends, "fetch", lambda until: on_record)
     kinds = {"OLDA": "Stock", "OLDB": "Stock", "NEWC": "Stock", "FUND": "ETF", "LATE": "Stock"}
     h.publish(NIGHT, {t: {"price": 1.0, "security_type": k, "ipo_date": "2024-12-01" if t == "LATE" else "2001-01-02"}
                       for t, k in kinds.items()}, "nightly")
     h.write_index("nightly", {str(NIGHT): {"n": 5, "at": 1.0}})
 
     class M:
-        store, series, statements, paid, filings_list, prices = r2, bars, asked, traded, filings, con
+        store, series, statements, paid, filings_list, prices, dividends = r2, bars, asked, traded, filings, con, on_record
 
         @staticmethod
         def run(**kw):
@@ -795,6 +798,31 @@ def test_a_preferred_share_has_its_own_size_and_no_ratio_to_the_companys_shares(
         assert all(rows[t]["gross_margin"] == 44.0 for t in ("NEWC", "LATE", "OLDB"))               # the company's own stay
 
 
+def test_a_yield_is_what_was_paid_over_the_price_paid(market, monkeypatch):
+    """By the record of payments, on a row built anew and on one that was there (its filings say another year's dividends), at the price
+    traded that day; a note has its own payments and no earnings, and a fund none."""
+    said = {"dividends_per_share_ttm": 9.0, "eps_diluted_ttm": 4.0}
+    point = lambda value: [[datetime.datetime(2023, 1, 5, tzinfo=datetime.timezone.utc).timestamp(), value, "2022-12-31", "instant"],
+                           [datetime.datetime.strptime(str(DAYS[-40]), "%Y%m%d").replace(tzinfo=datetime.timezone.utc).timestamp(), value, f"{str(DAYS[-40])[:4]}-{str(DAYS[-40])[4:6]}-{str(DAYS[-40])[6:]}", "instant"]]
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {t: {c: point(v) for c, v in said.items()} for t in names if t != "FUND"})
+    monkeypatch.setattr(B, "beside_the_share", lambda statics, whose: {"LATE": None, "NEWC": None})
+    day = lambda back: DAYS[DAYS.index(S3) - back]
+    market.dividends.update({t: [[day(30), 0.6, False], [day(10), 0.7, False]] for t in ("OLDA", "NEWC", "FUND")})
+    market.paid.update(OLDA=2.0)
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: rows["OLDA"].update(dividend_yield=0.09, payout_ratio=1.0, eps_ttm=4.0))
+    market.run()
+    for s in (S1, S2, S3):
+        rows, close = B.rows_of(market.day(s)), {t: {b["t"]: b["c"] for b in market.series[t]} for t in ALL}
+        assert rows["OLDA"]["price"] == pytest.approx(2.0 * close["OLDA"][s])
+        assert rows["OLDA"]["dividend_yield"] == pytest.approx(1.3 / rows["OLDA"]["price"] * 100, rel=1e-4)
+        assert rows["OLDA"]["payout_ratio"] == pytest.approx(1.3 / rows["OLDA"]["eps_ttm"] * 100, rel=1e-4)
+        assert rows["NEWC"]["dividend_yield"] == pytest.approx(1.3 / rows["NEWC"]["price"] * 100, rel=1e-4) and "payout_ratio" not in rows["NEWC"]
+        assert rows["OLDB"]["dividend_yield"] == rows["OLDB"]["payout_ratio"] == 0.0
+        assert not {"dividend_yield", "payout_ratio"} & rows["FUND"].keys() and not {"dividend_yield", "payout_ratio"} & rows.get("LATE", {}).keys()
+
+
 @pytest.mark.parametrize("counted", [True, False])
 def test_a_size_nobody_traded_is_not_stored_nor_kept(counted, market, monkeypatch):
     """Each trades 20 to 60 million dollars a day. OLDB's stored rows came from a build that did not look. OLDA has merged no
@@ -823,7 +851,7 @@ def test_a_size_nobody_traded_is_not_stored_nor_kept(counted, market, monkeypatc
         rows = B.rows_of(market.day(s))
         assert {t: rows[t].get("market_cap") and pytest.approx(rows[t]["market_cap"]) for t in size} == {
             "OLDA": 5e12 if counted else None, "OLDB": None, "NEWC": None, "LATE": 5e9}
-        assert not RESTS_ON_A_SHARE & rows["NEWC"].keys() and rows["NEWC"]["gross_margin"] == 44.0
+        assert RESTS_ON_A_SHARE & rows["NEWC"].keys() == {"dividend_yield"} and rows["NEWC"]["gross_margin"] == 44.0      # it is over the price alone
 
 
 def test_a_day_no_number_of_shares_is_known_for_goes_by_the_nearest(market, monkeypatch):
@@ -888,7 +916,8 @@ def test_a_slip_in_a_filing_is_on_no_day_built_or_kept(market, monkeypatch):
     for s in (S1, S2, S3):
         rows = B.rows_of(market.day(s))
         for t in ("OLDA", "NEWC"):
-            assert not {"eps_ttm", "pe_ttm", "earnings_yield", "payout_ratio", "dividend_yield"} & rows[t].keys()
+            assert not {"eps_ttm", "pe_ttm", "earnings_yield"} & rows[t].keys()
+            assert rows[t]["dividend_yield"] == rows[t]["payout_ratio"] == 0.0                    # nothing was paid, whatever the slip says
             assert rows[t]["ps"] > 0                                                              # what the slip does not touch stays
         assert rows["NEWC"]["revenue_ps"] == pytest.approx(50.0, rel=1e-3)
         assert not {"shares_outstanding", "revenue_ps", "book_value_ps"} & rows["OLDB"].keys() and rows["OLDB"]["eps_ttm"] == pytest.approx(4.0)

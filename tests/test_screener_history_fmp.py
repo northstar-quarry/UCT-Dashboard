@@ -149,6 +149,46 @@ def test_c2_no_single_cik_drops_the_ticker():
     assert F.for_ticker(d, {}, None) == {}
 
 
+def _changed(at: int, number="0000009999", assets=None, hole=0) -> dict:
+    """The file of a company whose rows carry another registration number from the quarter `at` on."""
+    d = _doc()
+    for part in ("income", "balance", "cash"):
+        for i, r in enumerate(d[part]):
+            if i >= at:
+                r["cik"] = number
+                if hole:
+                    r["date"] = (datetime.date.fromisoformat(r["date"]) + datetime.timedelta(days=hole)).isoformat()
+            if part == "balance" and assets and i >= at:
+                r["totalAssets"] *= assets
+    return d
+
+
+def test_c5_a_company_under_a_new_registration_number_is_one_company():
+    """Exxon Mobil since June 2026: two numbers in one file, and nothing of it on any past day."""
+    whole = [r["date"] for r in _doc()["income"]]
+    ends = lambda doc: doc and [r["date"] for r in doc["income"]]
+    for own in (1234, 9999, "0000009999"):
+        assert ends(F.of_the_company(_changed(8), own)) == whole
+    # a ticker used again: its balance sheet is another one, or it was nobody's for a while
+    for other in (_changed(8, assets=2.5), _changed(8, assets=0.3), _changed(8, hole=150)):
+        got = F.of_the_company(other, 9999)
+        assert len(ends(got)) == 4 and ends(got) == [r["date"] for r in other["income"]][8:] and len(got["balance"]) == len(got["cash"]) == 4
+    assert ends(F.of_the_company(_changed(8, assets=1.7), 9999)) == whole
+    assert F.of_the_company(_changed(8), None) is None                    # the store does not know the ticker: nothing says which
+    assert F.for_ticker(_changed(8), {}, 9999).keys() == F.for_ticker(_doc(), {}, 1234).keys() - {"shares_outstanding"}      # its size stands by its covers
+
+
+def test_c5_a_number_the_store_does_not_have_needs_the_same_balance_sheet():
+    assets = lambda *ends, times=1.0: {"assets": [[1.0, (500.0 + 20 * ENDS.index(e)) * times, e, "x"] for e in ends]}
+    ok = lambda metrics, doc=None: F.of_the_company(doc or _doc(), 777, metrics) is not None
+    assert ok(assets("2009-03-31", "2009-06-30")) and ok(assets("2009-03-31", "2009-06-30", times=1.015))
+    assert not ok(assets("2009-03-31", "2009-06-30", times=1.03)) and not ok(assets("2009-03-31")) and not ok({})
+    # no number named at all (ASML): the store knows the ticker, and nothing speaks against it
+    unnamed = _doc(cik=None)
+    assert ok({}, unnamed) and ok(assets("2009-03-31", "2009-06-30"), unnamed) and not ok(assets("2009-03-31", "2009-06-30", times=3.0), unnamed)
+    assert F.of_the_company(unnamed, None) is None
+
+
 def test_c3_seam_mismatch_drops_that_series_only():
     fmp = F.series(_doc())
     p = next(x for x in fmp["revenue_ttm"] if x[2] == "2009-12-31")
@@ -206,6 +246,94 @@ def test_s3_a_series_the_store_lacks_takes_fmp_for_every_year():
     assert [p[1] for p in F.splice({}, {"cash": pts}, cutoff=F.SEC_ERA_START.timestamp())["cash"]] == [1.0]
     sec = [[F.SEC_ERA_START.timestamp(), 9.0, "2011-12-31", "sec"]]
     assert [p[1] for p in F.splice({"cash": sec}, {"cash": pts})["cash"]] == [1.0, 9.0]
+
+
+# ── the quarters the store has no number for ─────────────────────────────
+
+def _both(*lacks, off=(), gaps=(), at=5, late=(), days=0):
+    """(the store's points of a year's sales, FMP's), of nine quarters, but for `lacks`; `off`: 30% apart there; `gaps`: the store says
+    `at` seconds after FMP's number that it does not know; `late`: its number came so many `days` after FMP's."""
+    fmp = F.series(_doc())["revenue_ttm"]
+    assert len(fmp) == 9 and all(p[1] for p in fmp)
+    sec = []
+    for i, p in enumerate(fmp):
+        if i in gaps:
+            sec.append([p[0] + at, None, p[2], "gap"])
+        elif i not in lacks:
+            sec.append([p[0] + (86400 * days if i in late else -5), p[1] * (1.3 if i in off else 1.01), p[2], "x"])
+    return sorted(sec, key=lambda p: p[0]), fmp
+
+
+def test_b1_a_quarter_the_store_lacks_is_filled_where_both_agree_around_it():
+    """Bank of America, Alphabet from 2016 to 2018, Citigroup, whose series ends in February 2026."""
+    for lacks in ((3,), (7, 8), (4, 5)):
+        sec, fmp = _both(*lacks)
+        out = F.between("revenue_ttm", sec, fmp)
+        assert [p[2] for p in out] == [p[2] for p in fmp] and [p for p in out if p[3] == "x"] == sec      # its own all stand
+        assert [p for p in out if p[3] == F.METHOD] == [fmp[i] for i in lacks]
+        assert [p[0] for p in out] == sorted(p[0] for p in out)
+    # said to be unknown: FMP's number for that quarter, and what the store says after it does not take it away
+    for at, nones in ((5, []), (86400 * 3, []), (-5, [4])):
+        sec, fmp = _both(gaps=(4,), at=at)
+        out = F.between("revenue_ttm", sec, fmp)
+        assert [i for i, p in enumerate(out) if p[1] is None] == nones and [p[2] for p in out if p[1]] == [p[2] for p in fmp]
+    sec, fmp = _both()
+    assert F.between("revenue_ttm", sec, fmp) is sec and F.between("revenue_ttm", sec, []) is sec and F.between("revenue_ttm", [], fmp) == []
+
+
+def test_b2_not_where_they_do_not_agree():
+    """A bank's sales are another thing at each of the two."""
+    lacking = lambda *off, lacks=(4,): len(F.between("revenue_ttm", *_both(*lacks, off=off))) - (9 - len(lacks))
+    assert lacking() == 1 and lacking(3) == 1 and lacking(0, 1, 7, 8) == 1                 # one of the nearest four may be off
+    assert lacking(3, 5) == 0 and lacking(2, 3, 5, 6) == 0
+    assert lacking(lacks=(2, 3, 4, 5, 6, 7, 8)) == 7 and lacking(1, lacks=(2, 3, 4, 5, 6, 7, 8)) == 0      # by two at least
+    assert lacking(lacks=(1, 2, 3, 4, 5, 6, 7, 8)) == 0
+
+
+def test_b3_a_late_number_waits_for_nobody_and_none_steps_back():
+    for days, quarters in ((60, [0, 1, 2, 3, 4, 4, 5, 6, 7, 8]), (100, [0, 1, 2, 3, 4, 5, 6, 7, 8])):
+        sec, fmp = _both(late=(4,), days=days)
+        out = F.between("revenue_ttm", sec, fmp)
+        # FMP's from its day on, then the store's own; not once the next quarter's is known
+        assert [p[2] for p in out if p[3] == F.METHOD] == [fmp[4][2]] and [p[2] for p in out] == [fmp[i][2] for i in quarters]
+    assert F.between("revenue_ttm", *_both(late=(4,), days=40)) == _both(late=(4,), days=40)[0]        # soon enough
+    # before the store's first number it is `splice` that fills
+    sec, fmp = _both(0, 1)
+    assert [p[2] for p in F.between("revenue_ttm", sec, fmp)] == [p[2] for p in fmp[2:]]
+
+
+def test_b4_two_half_years_are_a_year():
+    """BHP, Unilever and Diageo file twice a year. A quarterly filer's missing quarters are no half-years."""
+    ends = [datetime.date(y, m, d) for y in (2007, 2008, 2009) for m, d in ((6, 30), (12, 31))]
+    quarters = {"revenue": {e: (100.0 + i, float(i)) for i, e in enumerate(ends)}}
+    assert F._ttm(quarters, "revenue", ends[-1]) == (209.0, 5.0) and F._ttm(quarters, "revenue", ends[3]) == (205.0, 3.0)
+    assert F._ttm(quarters, "revenue", ends[2]) is None                                    # four in a row
+    holes = {"revenue": {e: v for e, v in quarters["revenue"].items() if e != ends[2]}}
+    assert F._ttm(holes, "revenue", ends[-1]) is None and F._ttm(holes, "revenue", ends[4]) is None
+
+
+def test_b5_a_quarters_earnings_a_share_are_near_its_profit_over_its_shares():
+    """Bloom Energy's $380 for $0.38."""
+    slipped = _doc()
+    slipped["income"][5]["epsDiluted"] *= 1000.0
+    eps, bare = (F.primitives(d)["eps_diluted"] for d in (slipped, _doc()))
+    end = datetime.date.fromisoformat(ENDS[5])
+    assert end not in eps and {e: v for e, v in bare.items() if e != end} == eps
+    small = _doc()
+    small["income"][5].update(netIncome=0.001, epsDiluted=0.01)                            # rounded to a cent
+    assert F.primitives(small)["eps_diluted"][end][0] == 0.01
+
+
+def test_b6_what_the_backfill_reads(tmp_path):
+    base = str(_write_cache(tmp_path))
+    fmp = F.series(_doc())
+    sec = {s: [[p[0] - 5, p[1], p[2], "x"] for i, p in enumerate(fmp[s]) if p[1] is not None and i not in (0, 7)] for s in ("revenue_ttm", "equity", "shares_outstanding")}
+    rc = {}
+    out = F.merged("TEST", sec, 1234, base, set(sec), rc)
+    for s in ("revenue_ttm", "equity"):
+        assert [p[2] for p in out[s] if p[1] is not None] == [p[2] for p in fmp[s] if p[1] is not None], s
+    assert [p[2] for p in out["shares_outstanding"]] == [p[2] for i, p in enumerate(fmp["shares_outstanding"]) if i != 7]      # ⛔ never its numbers of shares
+    assert rc["between"] == 2
 
 
 # ── the backfill's read: kill switch + absent cache ─────────────────────────
@@ -286,7 +414,7 @@ def test_k4_a_ticker_the_store_lacks_gets_fmp_for_every_year(store, monkeypatch,
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     out = asof_backfill._w_fund_metrics(["GONE"])
     assert set(out) == {"GONE"} and out["GONE"]
-    assert max(p[2] for v in out["GONE"].values() for p in v) == ENDS[-1]   # its whole FMP history, no era stop
+    assert max(p[2] for s, v in out["GONE"].items() if s != F.PAID for p in v) == ENDS[-1]   # its whole FMP history, no era stop
 
 
 def test_k5_fund_columns_fill_a_2009_session(store, monkeypatch, tmp_path):

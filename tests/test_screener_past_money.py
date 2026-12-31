@@ -96,7 +96,8 @@ def blanks(row):
     return {c for c, v in row.items() if v is None}
 
 
-PRICED = {"eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield", "book_value_ps",
+#: ⛔ Not the dividend yield: dollars paid on the listed share over its price (`asof_dividends`), whatever the company reports in and counts.
+PRICED = {"eps_ttm", "pe_ttm", "earnings_yield", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield", "book_value_ps",
           "cash_ps", "revenue_ps", "fcf_ps"}
 
 
@@ -337,7 +338,7 @@ def told(ticker, session, value, price, count, known, splits=(), close=None, ps=
 
 
 SIZED = {"market_cap", "ps", "pb", "p_fcf", "p_ocf"}
-EACH = {"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps", "earnings_yield", "dividend_yield"}
+EACH = {"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps", "earnings_yield"}
 
 
 def test_m8_a_value_far_under_the_filings_count_goes_onto_it():
@@ -918,7 +919,7 @@ def test_m20_a_size_is_set_against_the_reports():
     times = asof_money.reported("BCE", 20250916, []) / 312.82e6
     assert times == pytest.approx(2.97, abs=0.01) and all(got[c] == pytest.approx(times) for c in SIZED | {"shares_outstanding"}) and got["fcf_yield"] == pytest.approx(1 / times)
     assert got["book_value_ps"] == got["revenue_ps"] == got["cash_ps"] == got["fcf_ps"] == pytest.approx(1 / times)
-    assert {got[c] for c in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield")} == {1.0}      # filed for each share as they are
+    assert {got[c] for c in ("eps_ttm", "pe_ttm", "earnings_yield")} == {1.0} and "dividend_yield" not in got      # filed for each share as they are
     # the dataset's size beside a right number of shares: only what rests on the size
     got = told("BCE", 20250916, 23.30 * 312.82, 23.30, 932.5, known)
     assert {c for c, by in got.items() if by != 1.0} == SIZED | {"fcf_yield"} and got["market_cap"] == pytest.approx(times)
@@ -1373,7 +1374,7 @@ def test_m24_a_shells_founders_hold_a_part_of_it():
     on = lambda count, by=None, known=known: told("GPAC", 20250916, 10.1 * (by or count), 10.1, count, known)
     got = on(30)
     assert all(got[c] == pytest.approx(1.25) for c in SIZED | {"shares_outstanding"}) and got["fcf_yield"] == got["book_value_ps"] == pytest.approx(0.8)
-    assert {got[c] for c in ("eps_ttm", "pe_ttm", "dividend_yield")} == {1.0}
+    assert {got[c] for c in ("eps_ttm", "pe_ttm")} == {1.0} and "dividend_yield" not in got
     assert on(37.5) is None is on(32) and on(60) is None                  # whole; as good as whole; before some gave theirs back
     assert on(25.1)["market_cap"] == pytest.approx(37.5 / 25.1) and on(24.9) is None      # it has sold others since
     assert on(30, known=stock(10.2, 37.5)) is None and on(30, by=31) is None              # no shell; a size of another source
