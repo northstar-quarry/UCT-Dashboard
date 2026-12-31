@@ -64,6 +64,15 @@ def test_a_figure_kept_over_the_count_says_so(monkeypatch, given, shares, want, 
     assert "massive_market_cap" not in missed                                  # a size that is there is no miss, doubted or not
 
 
+def test_a_companys_note_is_not_the_company(monkeypatch):
+    """Qwest's two at $15.6 billion each on 2026-12-30: the count of Lumen, whose Qwest is, at the price of a note."""
+    from api.services.screener import asof_backfill, listed_share
+    monkeypatch.setattr(massive, "get_ticker_details", lambda t: {"market_cap": 15604e6, "weighted_shares_outstanding": 1004.773e6})
+    assert _market_cap("AAA", 15.53) == pytest.approx(1004.773e6 * 15.53) and _market_cap("AAA", None) == 15604e6
+    assert [_market_cap(t, price) for t in ("CTGG", "CTHH") for price in (15.53, None)] == [None] * 4
+    assert asof_backfill.NOTES is listed_share.NOTES                            # the same on past days
+
+
 def test_a_stale_row_has_no_price_and_gets_the_providers_current_figure(monkeypatch):
     monkeypatch.setattr(massive, "get_ticker_details",
                         lambda t: {"market_cap": 9e9, "weighted_shares_outstanding": 1e9})

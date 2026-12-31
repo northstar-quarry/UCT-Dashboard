@@ -851,11 +851,11 @@ def test_only_the_newest_nights_are_looked_through_for_a_size(monkeypatch):
 
     def load(session):
         loaded.append(session)
-        return None if session % 2 else asof_archive.Session(asof_archive.encode_session(session, {"AAA": {"market_cap": float(session)}}, "nightly"))
+        return None if session % 2 else asof_archive.Session(asof_archive.encode_session(session, {"AAA": {"market_cap": float(session)}, "CTGG": {"market_cap": 15.6e9}}, "nightly"))
 
     monkeypatch.setattr(asof_archive, "load", load)
     monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(range(20261101, 20261131)))
-    assert b._last_sizes() == {"AAA": (20261130, 20261130.0)}
+    assert b._last_sizes() == {"AAA": (20261130, 20261130.0)}                   # and never the size a note had for its company's
     assert loaded == list(range(20261130, 20261130 - b.SIZE_NIGHTS, -1))
 
 

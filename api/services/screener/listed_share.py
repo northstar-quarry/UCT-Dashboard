@@ -59,6 +59,10 @@ PARTS = {"BRK-B": 1 / 1500, "SMFG": 1.2}
 #: of a common and a preferred share, and stood at $35.9 billion instead of $18.0 billion.
 INTERESTS = {"AMRO": 40.0, "AACG": 2.0, "BSBR": 2.0}
 
+#: Qwest's two notes. They have been on a list of stocks since their tickers changed in June 2026, and on most nights the source
+#: gives them the count of Lumen, whose Qwest is: $15 to 18 billion apiece. They have no market value here, by day or by night.
+NOTES = ("CTGG", "CTHH")
+
 #: The currency a country's companies report in when it is not dollars: only asked for a row FMP calls a dollar row (or
 #: does not know) whose own price says otherwise.
 HOME = {"AE": "AED", "AR": "ARS", "AU": "AUD", "BR": "BRL", "CA": "CAD", "CL": "CLP", "CN": "CNY", "CO": "COP", "DK": "DKK",

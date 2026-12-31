@@ -308,9 +308,11 @@ def _market_cap(ticker, price, doubted=None):
     The provider's own figure is kept when it gives no all-class count (funds), or when the two differ
     by more than 2x: a split one of them has not taken yet, more often than a day's move. The count at the
     row's price then goes into the list `doubted`, for the caller who knows last night's (`_last_count`).
-    No price (a stale row) asks for the provider's current figure only.
+    No price (a stale row) asks for the provider's current figure only. A company's note has none (`listed_share.NOTES`).
     """
     from api.services import massive
+    if ticker in listed_share.NOTES:
+        return None
     if not price:
         return massive.get_market_cap(ticker)
     d = massive.get_ticker_details(ticker) or {}
@@ -349,7 +351,7 @@ def _last_sizes():
             night = asof_archive.load(session)
             caps = night.col("market_cap") if night else None
             for ticker, cap in zip(night.tickers, caps) if caps is not None else ():
-                if cap > 0:
+                if cap > 0 and ticker not in listed_share.NOTES:
                     out.setdefault(ticker, (session, float(cap)))
     except Exception as e:  # noqa: BLE001
         log.warning("[screener] earlier nights' market values unreadable: %s: %s", type(e).__name__, e)
