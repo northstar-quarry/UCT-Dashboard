@@ -13,16 +13,22 @@ import styles from './ChartFromPicture.module.css'
 
 const ENDPOINT = '/api/chart-picture/read'
 const ACCEPT = 'image/png,image/jpeg,image/webp'
+const UNREAD = "The picture couldn't be read just now. Try again in a minute."
 const OFFLINE = "The picture couldn't be sent. Check your connection and try again."
 
 async function readPicture(file, signal) {
   const form = new FormData()
   form.append('file', file)
   const res = await fetch(ENDPOINT, { method: 'POST', body: form, signal })
-  const body = await res.json().catch(() => null)
-  if (res.ok) return body && body.ok ? body : { ok: false, reason: body?.reason || OFFLINE }
+  // (an answer that is not JSON throws, and the caller says the picture couldn't be sent)
+  if (res.ok) {
+    const body = await res.json()
+    return body?.ok ? body : { ok: false, reason: body?.reason || UNREAD }
+  }
   if (res.status === 428) return { ok: false, reason: 'Reading a picture needs your OK to use AI. Press Read picture to be asked again.' }
-  return { ok: false, reason: typeof body?.detail === 'string' ? body.detail : res.status >= 500 ? "The picture couldn't be read just now. Try again in a minute." : OFFLINE }
+  if (res.status >= 500) return { ok: false, reason: UNREAD }
+  const { detail } = await res.json()
+  return { ok: false, reason: typeof detail === 'string' ? detail : UNREAD }
 }
 
 export default function ChartFromPicture({ onClose, onSave, onUse, takenNames = [], measurePane = null, themeVars = null, menus = menusOfPage() }) {
@@ -47,6 +53,7 @@ export default function ChartFromPicture({ onClose, onSave, onUse, takenNames = 
     asking.current?.abort()
     const mine = new AbortController()
     asking.current = mine
+    layer.current?.focus({ preventScroll: true })   // the button just pressed is about to go; the keyboard stays in here
     setBusy(true); setError(''); setAnswer(null); setTyped(null)
     let out
     try { out = await readPicture(file, mine.signal) } catch { out = { ok: false, reason: OFFLINE } }
@@ -71,12 +78,9 @@ export default function ChartFromPicture({ onClose, onSave, onUse, takenNames = 
       const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'))
       if (file) { e.preventDefault(); take(file) }
     }
-    // (the AI consent sheet opens above this window and takes its own Escape)
-    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('[data-testid="ai-consent-sheet"]')) { e.preventDefault(); e.stopPropagation(); onClose?.() } }
     window.addEventListener('paste', onPaste)
-    window.addEventListener('keydown', onKey, true)
-    return () => { window.removeEventListener('paste', onPaste); window.removeEventListener('keydown', onKey, true) }
-  }, [take, onClose])
+    return () => window.removeEventListener('paste', onPaste)
+  }, [take])
   useEffect(() => {
     const back = document.activeElement
     layer.current?.focus({ preventScroll: true })
@@ -92,6 +96,9 @@ export default function ChartFromPicture({ onClose, onSave, onUse, takenNames = 
     if (use) onUse?.(template, made.tf)
     onClose?.()
   }
+  // The keyboard is always inside this window (the trap, and `read`), so its Escape is heard here and needs no page-wide
+  // listener. Chart Settings below reads `defaultPrevented` and stays open.
+  const onKeyDown = (e) => { if (e.key === 'Escape') { e.preventDefault(); onClose?.() } }
   const guesses = made ? made.items.filter((i) => i.guess).length : 0
   const chooser = (label) => (
     <label className={styles.choose}>
@@ -102,7 +109,7 @@ export default function ChartFromPicture({ onClose, onSave, onUse, takenNames = 
   )
 
   return createPortal(
-    <div ref={layer} tabIndex={-1} className={styles.backdrop} data-menus={menus} onMouseDown={onClose} role="dialog" aria-modal="true" aria-label="Create a chart template from a picture">
+    <div ref={layer} tabIndex={-1} className={styles.backdrop} data-chart-settings-popout="" data-menus={menus} onMouseDown={onClose} onKeyDown={onKeyDown} role="dialog" aria-modal="true" aria-label="Create a chart template from a picture">
       <div className={styles.panel} style={(!menus && themeVars) || undefined} onMouseDown={(e) => e.stopPropagation()}
         onDragOver={(e) => { e.preventDefault(); setOver(true) }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false) }}

@@ -71,7 +71,8 @@ export const CHART_STATE = {
     held: 'studioOpen',
     stored: 'sessionView',
     panel: 'settingsOpen settingsTarget statMenu',
-    moment: 'flagToast',
+    // pickedTf: a picture template's timeframe, for the one render between the template's write and its own
+    moment: 'flagToast pickedTf',
     drawn: `paintedSym drawnBars paneWidth paneOuterWidth studioDockHost studioRoom tfCap infoForceAbbrev sessionForceAbbrev
       titleForceCollapse rowLevel ladderHidden ladderAimed ladderEarly tfPending`,
   }),
@@ -121,7 +122,7 @@ export const WHOLE_FILES = [
   ['components/chart/engine/', 'drawn'],
   // menus, dialogs and windows portaled to the page, and what is typed in them
   ['components/chart/builder/', 'panel'], ['components/chart/pineExport/', 'panel'], ['components/chart/proof/', 'panel'],
-  ['components/chart/supportLoop/', 'panel'], ['components/chart/BoardsToolButton.jsx', 'panel'],
+  ['components/chart/picture/', 'panel'], ['components/chart/supportLoop/', 'panel'], ['components/chart/BoardsToolButton.jsx', 'panel'],
   ['components/chart/ChartSettingsIndicators.jsx', 'panel'], ['components/chart/ChartSettingsModal.jsx', 'panel'],
   ['components/chart/ChartThemesModal.jsx', 'panel'], ['components/chart/ChoiceMenu.jsx', 'panel'],
   ['components/chart/ColorPanel.jsx', 'panel'], ['components/chart/ColorPicker.jsx', 'panel'],

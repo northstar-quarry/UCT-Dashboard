@@ -6,7 +6,7 @@ import ChartFromPicture from './ChartFromPicture'
 import { freeName } from './pictureTemplate'
 import ChartSettingsModal from '../ChartSettingsModal'
 import { mergeChartSettings } from '../chartDefaults'
-import { ZETA } from './zetaPicture.fixture'
+import { ZETA } from './__tests__/zetaPicture.fixture'
 
 const answer = (body, status = 200) => ({ ok: status < 400, status, json: async () => body })
 const shot = () => new File(['x'], 'chart.png', { type: 'image/png' })
@@ -46,6 +46,13 @@ describe('Create from picture', () => {
     await screen.findByText('SMA 200')
   })
 
+  it.each([[429, { detail: 'Too many pictures this hour.' }, /Too many pictures/], [502, null, /couldn't be read just now/]])('a %i answer is a sentence', async (status, body, said) => {
+    fetch.mockResolvedValueOnce(answer(body, status))
+    render(<ChartFromPicture onClose={() => {}} />)
+    choose()
+    expect((await screen.findByRole('alert')).textContent).toMatch(said)
+  })
+
   it('a file that is not a picture is never sent', () => {
     render(<ChartFromPicture onClose={() => {}} />)
     choose(new File(['x'], 'a.pdf', { type: 'application/pdf' }))
@@ -71,6 +78,30 @@ describe('from Chart Settings', () => {
     expect([cs.candles.insideColor, cs.chartType, cs.watermark.lineSizes.ticker > 60]).toEqual(['#000000', 'hollow', true])
     expect(onPickTimeframe).toHaveBeenCalledWith('D')
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('Escape closes the picture window and leaves Chart Settings open, also after a button that went away', async () => {
+    const onClose = vi.fn()
+    let reads = 0   // (Chart Settings asks for things of its own: only the picture's answers are counted)
+    fetch.mockImplementation(async (url) => answer(String(url).includes('chart-picture') && !reads++ ? { ok: false, reason: 'No price chart was found in that picture.' } : ZETA))
+    render(<ChartSettingsModal open settings={mergeChartSettings('{}')} onChange={() => {}} onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Create from picture' }))
+    await waitFor(() => expect(document.querySelector('input[type=file]')).toBeTruthy(), { timeout: 5000 })
+    choose()
+    const again = await screen.findByRole('button', { name: 'Read picture' })
+    again.focus(); fireEvent.click(again)
+    await screen.findByText('SMA 200')
+    // Tab stays in this window: Chart Settings' own trap stands down while it is up
+    // (with both traps up, every Tab is thrown back to the first control; left alone, the browser moves it on from here)
+    const nameBox = screen.getByRole('textbox', { name: 'Template name' })
+    nameBox.focus()
+    fireEvent.keyDown(nameBox, { key: 'Tab' })
+    expect(document.activeElement).toBe(nameBox)
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(document.querySelector('input[type=file]')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('the inside day color can be switched off again by hand', () => {
