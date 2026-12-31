@@ -157,6 +157,9 @@ def test_p2_the_known_ones_follow_one_another():
     assert former["JXG"] == [["AQU", 20130307, 20140918], ["KBSF", 20141105, 20211012], ["LLL", 20211013, 20221007], ["JXJT", 20221010, 20241219]]
     assert former["PRMB"] == [["COT", 20060103, 20200302], ["PRMW", 20200303, 20241108]] and former["TFC"] == [["BBT", 20060103, 20191206]] and former["B"] == [["ABX", 20060103, 20181231], ["GOLD", 20190102, 20250508]]
     assert former["DOMH"][:2] == [["SPEX", 20061017, 20110506], ["SPEXD", 20110509, 20110607]] and [x[0] for x in former["ZNB"]] == ["CADC", "CSCW", "ADD"]
+    # two that merged: the one whose shares went on, not the one whose name did; and the ticker that traded on while another company had the new one
+    assert former["BHC"] == [["BVF", 20060103, 20100927], ["VRX", 20100928, 20180713]] and former["PLD"] == [["AMB", 20060103, 20110602]] and former["CB"] == [["ACE", 20060103, 20160114]]
+    assert former["RILY"] == [["AMV", 20070813, 20090731]] and former["ADEA"][0] == ["TSRA", 20060103, 20170222] and former["AEO"] == [["AEOS", 20060103, 20070307]]
     assert list(former) == sorted(former) and T.FORMER_TICKERS.stat().st_size < 100_000
 
 
