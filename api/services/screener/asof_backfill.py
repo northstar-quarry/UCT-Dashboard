@@ -500,6 +500,25 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
     return built
 
 
+def _w_ratios(tickers: list, held: dict, folder: str, part: int) -> int:
+    """The Acc/Dis ratio of the names a run for some others leaves alone, on each session that holds them ({session: {TICKER: …}}).
+    ⚰️ The first such run (2026-12-30, 459 names) left the grade on them alone: 145 of 3,500 stocks had one from 2025-11-05 on."""
+    read, here = _charts(tickers, folder, f"{part}-others"), {s: {} for s in held}
+    for t in tickers:
+        try:
+            bars = read(t)
+        except Exception:                                              # noqa: BLE001
+            continue
+        at = {b["t"]: i for i, b in enumerate(bars)}
+        for s, them in held.items():
+            if t in them and s in at and (got := asof_columns.ratio(bars[max(0, at[s] - 299):at[s] + 1])):
+                here[s][t] = got
+    for s, more in here.items():
+        if more:
+            _save(os.path.join(folder, str(s), f"{part}-others"), {"rows": {}, "more": more, "paid": {}, "bare": {}, "slips": {}, "sized": {}, "first": {}})
+    return 0
+
+
 #: The series `asof_money.misfiled` goes by.
 SAID = ("eps_diluted_ttm", "net_income_ttm", "shares_outstanding", "eps_growth_yoy_q", "revenue_growth_yoy_q")
 #: The sessions of `dollar_vol_30d`.
@@ -721,7 +740,7 @@ def _came_later(stored: dict, new: dict) -> set:
     names added and no other."""
     if len(stored) < ENOUGH_ROWS:
         return set()
-    known = set().union(*stored.values()) | {*asof_scan.STATIC_COLUMNS, "ipo_age_days"}
+    known = set().union(*stored.values()) | {*asof_scan.STATIC_COLUMNS, "ipo_age_days", asof_columns.ACCDIS_RATIO}
     seen = Counter(c for r in new.values() for c in r if c not in known)
     return {c for c, n in seen.items() if n > OFTEN * len(new)}
 
@@ -1154,6 +1173,9 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         rows = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: split_lists.get(t) for t in ch}, mcap_path,
                             {s: {t: h[t] for t in ch if t in h} for s, h in held.items()}, folder, n, traded,
                             {t: filings[t] for t in ch if t in filings}) for n, ch in asked if ch]
+        for n, ch in enumerate(parts) if only else ():         # the others stay as they are, and are ranked with them
+            if rest := [t for t in ch if t not in only]:
+                rows.append(pool.submit(_w_ratios, rest, {s: {t: h[t] for t in rest if t in h} for s, h in held.items()}, folder, n))
         series = {}
         for f in reads:
             series.update(f.result())

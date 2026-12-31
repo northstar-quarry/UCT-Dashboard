@@ -506,6 +506,10 @@ PUT_RIGHT = [
     ("AMRO", 1188.84, 953.33, 29.0459, [], None, 29.721),                          # Australia's forty interests of a share
     ("BSBR", 7487.84, 3743.85, 5373.48, [], None, 3743.92),                        # a unit of two shares, and FMP counts neither
     ("AACG", 65.65, 31.8, 12.3582, [], None, 32.825),
+    ("CNH", 1605.8, 1235.41, 1235.41, [], None, 1235.4),                       # its special voting shares in it
+    ("CNH", 1540.0, 1169.6, 1169.6, [], None, 1184.7777),                            # and after it has bought some back
+    ("FOXA", 567.9, 566.3, 347.66, [], None, 421.0),                             # of 2022, as the printed one is
+    ("FOX", 567.9, 220.2, 445.72, [], None, 421.0),
 ]
 LEFT_ALONE = [
     ("GMHS", 15.4707, 4.9, 7.6716, [("2026-12-14", 0.1)], 8.452),       # neither count of its nights is its own: 8.5 million by its reports
@@ -541,6 +545,9 @@ LEFT_ALONE = [
     ("BSBR", 3743.85, 3743.85, 5373.48, [], None),
     ("AACG", 31.8, 31.8, 12.3582, [], None),
     ("AACG", 65.65, None, None, [], None),
+    ("CNH", 1235.41, 1235.41, 1235.41, [], None),                       # once the source counts them right
+    ("FOXA", 419.0, 566.3, 347.66, [], None),
+    ("NOT CNH", 1605.846, 1235.41, 1235.41, [], None),
     ("JFIN", 52.3, 25.3, 51.3145, [], None),                            # the same quotient as ATA Creativity's: four shares each, and the printed ones are the listed class
 ]
 
