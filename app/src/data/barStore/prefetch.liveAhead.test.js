@@ -33,12 +33,21 @@
 //   L29 (red first) a name told beside an older one becomes the likeliest: it is on already, and is there before the older one goes
 //   L30 (red first) a text is typed: the row the pointer rested on gives its room to it
 //   L31 (red first) a text that is no ticker (QQ) lets go the ticker the letter before was (Q); one the text still is stays, told or not
+// ...and THE ROWS NEAR THE MOUSE (`rowsNear`):
+//   L32 (red first) the row it came to and at most ROWS_BESIDE_MAX beside it, on every linked intraday chart, in that task; no bars
+//   L33 (red first) the next row among them asks nothing more; one further on is asked, and only the ones left behind leave
+//   L34 (red first) ROWS_SETS_MAX times in ROWS_SETS_MS; from there on they leave, nothing is asked, and the rest's own ask has the room
+//   L35 (red first) the press keeps its row and lets the others go; while its chart waits for its rows the mouse asks nothing and takes
+//       nothing back; once it has them it does again
+//   L36 (red first) a text is typed: a ticker told alone goes on at once, and the rows leave with it; so do they told a guess; the mouse asks
+//       nothing and takes nothing back until a press chose, or the text's names have gone
+//   L37 CONTROL off hours, a daily chart, the switch off: nothing
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { installFakeBarsServer, intradayRows, OPEN } from './testing/fakeBarsServer'
 import { createBarStore } from './index'
-import { createPrefetch, EARLY_LIVE_MS, EARLY_LIVE_MAX_KEYS, EARLY_PASSING_MS, TAIL_AHEAD_MAX, EARLY_BESIDE_MAX } from './prefetch'
+import { createPrefetch, EARLY_LIVE_MS, EARLY_LIVE_MAX_KEYS, EARLY_PASSING_MS, TAIL_AHEAD_MAX, EARLY_BESIDE_MAX, ROWS_BESIDE_MAX, ROWS_SETS_MAX, ROWS_SETS_MS } from './prefetch'
 import { idbPutMonotonic } from '../../utils/barsIDB'
 import { LIVE_SOON_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
 
@@ -452,6 +461,89 @@ describe('the tickers a typed text may be', () => {
     expect(order.slice(0, 3), 'the new one first').toEqual([`+${NEXT}:5`, `-${VRTX}:5`, `-${VRTX}:60`])
     vi.setSystemTime(NIGHT); tell(w, VRT, [])
     expect(w.on(), 'no session runs: the older one leaves all the same').toEqual([])
+  })
+})
+
+describe('the rows near the mouse', () => {
+  const near = (w, sym, names, tfs = ['5', '60']) => w.pf.rowsNear(sym, names, tfs, { showExtended: false })
+  const pairs = (...syms) => syms.flatMap((s) => [`${s}:5`, `${s}:60`]).sort()
+
+  it('L32 (red first) the row it came to and the ones beside it go on the stream in that task, on every linked chart; no bars', () => {
+    const w = boot(), [A, B, C, D, E, F] = Array.from({ length: 6 }, () => w.nm())
+    near(w, A.toLowerCase(), [B, C, A, B, D, E, F], ['5', '60', 'D'])
+    expect(ROWS_BESIDE_MAX).toBe(4)
+    expect(w.on()).toEqual(pairs(A, B, C, D, E))
+    expect(w.asked(), 'no bars').toEqual([])
+  })
+
+  it('L33 (red first) the next row among them asks nothing more; one further on is asked, and the ones left behind leave', () => {
+    const w = boot(), R = Array.from({ length: 9 }, () => w.nm()), order = [], plain = w.stream.subscribe
+    w.stream.subscribe = (sym, tf, cbs) => { order.push(`+${sym}`); const off = plain(sym, tf, cbs); return () => { order.push(`-${sym}`); off() } }
+    near(w, R[2], [R[3], R[1], R[4], R[0]]); order.length = 0
+    near(w, R[3], [R[4], R[2], R[5], R[1]])
+    expect(w.on(), 'the one that joined them waits for a connection of its own').toEqual(pairs(R[1], R[2], R[3], R[4]))
+    expect(order.filter((x) => x.startsWith('+')), 'nothing asked').toEqual([])
+    order.length = 0
+    near(w, R[6], [R[7], R[5], R[8], R[4]])
+    expect(w.on()).toEqual(pairs(R[4], R[5], R[6], R[7], R[8]))
+    expect(order.filter((x) => x.startsWith('-')).sort(), 'one still beside it is never let go').toEqual([R[1], R[1], R[2], R[2], R[3], R[3]].map((x) => `-${x}`).sort())
+    expect(order.indexOf(`+${R[8]}`), 'the row and those beside it are told first').toBeLessThan(order.findIndex((x) => x.startsWith('-')))
+  })
+
+  it('L34 (red first) a mouse drawn down a list: ROWS_SETS_MAX times, then nothing before its rest, whose ask has the room', async () => {
+    const w = boot(), R = Array.from({ length: 12 }, () => w.nm())
+    for (let i = 0; i < ROWS_SETS_MAX; i++) { near(w, R[i * 3], [R[i * 3 + 1]]); await w.run(50) }
+    expect(w.on()).toEqual(pairs(R[3], R[4]))
+    near(w, R[8], [R[9]])
+    expect(w.on(), 'they leave, and nothing is asked').toEqual([])
+    w.pf.liveAhead(R[8], '5', { showExtended: false, lane: 'hover' })
+    expect(w.on(), 'the rest').toEqual([`${R[8]}:5`])
+    await w.run(ROWS_SETS_MS)
+    near(w, R[10], [R[11]])
+    expect(w.on(), 'two seconds on').toEqual(pairs(R[10], R[11]))
+  })
+
+  it('L35 (red first) the press keeps its row and lets the others go; until its chart has its rows the mouse asks nothing and takes nothing back', async () => {
+    const w = boot(), [A, B, C, D] = [w.nm(), w.nm(), w.nm(), w.nm()]
+    near(w, A, [B])
+    const ctl = new AbortController(), shown = w.pf.prepareForDisplay(A, '5', { showExtended: false, signal: ctl.signal }).catch(() => {})
+    expect(w.on(), 'B leaves').toEqual(pairs(A))
+    await w.run(400)
+    near(w, C, [D])
+    expect(w.on(), 'A waits for its rows').toEqual(pairs(A))
+    ctl.abort(); await w.run(50); await shown
+    near(w, C, [D])
+    expect(w.on(), 'its switch is over').toEqual(pairs(C, D))
+  })
+
+  it('L36 (red first) a text is typed: the rows leave with it, a ticker told alone goes on at once, and the mouse leaves the text\'s names alone', async () => {
+    const w = boot(), [A, B, F, FA, FAS] = Array.from({ length: 5 }, () => w.nm())
+    const tell = (sym, others) => { w.pf.typedBeside(sym, others); for (const tf of ['5', '60']) w.pf.liveAhead(sym, tf, { showExtended: false, lane: 'guess' }) }
+    near(w, A, [B])
+    for (const tf of ['5', '60']) w.pf.liveAhead(F, tf, typed)
+    expect(w.on(), 'one letter, a ticker, told alone').toEqual(pairs(F))
+    near(w, A, [B])
+    expect(w.on(), 'the mouse, over a letter').toEqual(pairs(F))
+    tell(FA, [FAS]); near(w, A, [B])
+    expect(w.on(), 'and over a guess').toEqual(pairs(FA, FAS))
+    const ctl = new AbortController(), shown = w.pf.prepareForDisplay(FA, '5', { showExtended: false, signal: ctl.signal }).catch(() => {})
+    ctl.abort(); await w.run(50); await shown
+    near(w, A, [B])
+    expect(w.on(), 'a press chose').toEqual(pairs(A, B))
+    tell(FA, [FAS])
+    expect(w.on(), 'told a guess').toEqual(pairs(FA, FAS))
+    await w.run(EARLY_LIVE_MS + 50)
+    near(w, B, [A])
+    expect(w.on(), 'a text nobody finished').toEqual(pairs(A, B))
+  })
+
+  it('L37 CONTROL off hours, a daily chart, the switch off: nothing', () => {
+    const w = boot(), [A, B] = [w.nm(), w.nm()]
+    near(w, A, [B], ['D', 'W'])
+    vi.setSystemTime(NIGHT); near(w, A, [B]); vi.setSystemTime(NOW)
+    localStorage.setItem(LIVE_SOON_KEY, '0'); __resetLiveSoonForTests()
+    near(w, B, [A])
+    expect(w.on()).toEqual([])
   })
 })
 

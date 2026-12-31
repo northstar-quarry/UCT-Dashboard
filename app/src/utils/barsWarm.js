@@ -69,6 +69,12 @@ export function keepTails(...a) {
     return f(...a) || (() => {})
   } catch { return () => {} }   // a warm never breaks its caller
 }
+/** (store only, 2026-12-31) the mouse has come to a list row: the live prices of it and of the rows beside it (data/barStore/prefetch
+ *  `rowsNear`). A ratio is no ticker of the stream's: its row asks at its rest, as before. */
+export function rowsNear(sym, beside, tfs) {
+  if (parseRatio(sym)) return
+  try { warmers().rowsNear?.(sym, beside.filter((s) => !parseRatio(s)), tfs) } catch { /* a warm never breaks its caller */ }
+}
 export function prefetchBar(sym, ...a) { return perLeg('prefetchBar', sym, a) }
 export function prefetchBarsToIDB(tickers, ...a) { return warmers().prefetchBarsToIDB(expandRatioTickers(tickers), ...a) }
 export function prefetchAllTimeframes(sym, ...a) { return perLeg('prefetchAllTimeframes', sym, a) }

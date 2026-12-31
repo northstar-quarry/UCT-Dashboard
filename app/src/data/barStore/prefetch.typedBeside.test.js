@@ -9,6 +9,10 @@
 //   B7  (red first) four letters that each ask for something new, typed slowly: PAYC through P, PAYX and PAY
 //   B8  the names not chosen: nothing the stream still says of them after the press reaches a chart, the store or a price
 //   B9  (red first in extended hours) a letter that is a ticker, then a text that is none: QQQ through Q and QQ, SPY through S and SP
+// ...(2026-12-31) and THE MOUSE ON A LIST (rowsNear, by the clock of components/chart/useRowPress: 40 ms on a row, its bars at 120):
+//   M1  (red first) a member's click: 100 ms on the row, a press, 90 ms: the current candle is there, in both sessions
+//   M2  (red first) a row beside the one the mouse slowed down on: there with the first connection, nothing opened for it
+//   M3  a mouse drawn slowly over thirty rows and stopped: the row it stops on is there at the click, as without `rowsNear`
 //   B10 (red first in extended hours) the pointer rested on a list row a second before the first letter: another ticker, or one of those names
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
@@ -93,6 +97,22 @@ async function board(ext) {
       return tfs.map((tf) => stream.getStatus(name(s), tf, session).delivering)
     },
     run,
+    /** the mouse goes over `rows`, `each` ms on every one but the last, where it stays `stay` ms and clicks (`hold` ms of button) */
+    async mouse(rows, { each = 30, stay = 60, hold = 90, near = true } = {}) {
+      const at = (i) => rows[i] && name(rows[i])
+      for (let i = 0; i < rows.length; i++) {
+        const last = i === rows.length - 1, ms = last ? stay : each, was = es.length
+        for (let t = 5; t <= ms; t += 5) {
+          await run(5); count()
+          if (near && t === 40) pf.rowsNear(at(i), [at(i + 1), at(i - 1), at(i + 2), at(i - 2)].filter(Boolean), tfs, o)
+          if (t === 120) for (const tf of tfs) pf.liveAhead(at(i), tf, { ...o, lane: 'hover' })
+        }
+        if (!last) continue
+        for (const tf of tfs) pf.liveAhead(at(i), tf, { ...o, lane: 'hover' })         // (the button goes down: its bars are asked for at once)
+        for (let t = 0; t < hold; t += 5) { await run(5); count() }
+        this.opened4 = es.length - was
+      }
+    },
     /** the pointer rests on a list row of `s` */
     hover(s) { for (const tf of tfs) pf.liveAhead(name(s), tf, { ...o, lane: 'hover' }) },
     /** their copies are in the store, as after a click on each earlier */
@@ -178,6 +198,36 @@ describe.each([['extended hours', true], ['regular hours', false]])('typed lette
     expect(b.press('NVDA')).toEqual([true, true])
     expect(b.connections()).toEqual({ most: ext ? 2 : 1, reopened: 0 })
     b.end()
+  })
+
+  it('M1 (red first) a member\'s click on a list row: the current candle is there', async () => {
+    const b = await board(ext)
+    await b.mouse(['AAA', 'BBB', 'CCC', 'DDD', 'EEE'], { stay: 100, hold: 90 })
+    expect(b.press('EEE')).toEqual([true, true])
+    expect(b.connections()).toEqual({ most: ext ? 2 : 1, reopened: 0 })
+    const w = await board(ext)                                  // (without: asked for at the button, 90 ms before the click)
+    await w.mouse(['AAA', 'BBB', 'CCC', 'DDD', 'EEE'], { stay: 100, hold: 90, near: false })
+    expect(w.press('EEE'), 'NON-VACUITY').toEqual([false, false])
+    b.end(); w.end()
+  })
+
+  it('M2 (red first) the row beside the one the mouse slowed down on: there already, with nothing opened for it', async () => {
+    const b = await board(ext)
+    await b.mouse(['AAA', 'BBB', 'CCC'], { each: 100 })
+    expect(b.opened4, 'the last row\'s own').toBe(0)
+    expect(b.press('CCC')).toEqual([true, true])
+    b.end()
+  })
+
+  it('M3 a mouse drawn slowly over thirty rows, then a click: never later than without', async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => `R${i}X`)
+    for (const near of [true, false]) {
+      const b = await board(ext)
+      await b.mouse(rows, { each: 50, stay: 200, hold: 90, near })
+      expect(b.press('R29X'), `rows near: ${near}`).toEqual([true, true])
+      expect(b.connections().reopened).toBe(0)
+      b.end()
+    }
   })
 
   it('B8 the names not chosen: nothing the stream still says of them after the press reaches the page', async () => {

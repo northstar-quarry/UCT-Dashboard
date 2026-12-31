@@ -3778,7 +3778,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // charts' hidden layer is drawn from, and what each was measured on). This list hands it the symbol its charts show and their
   // timeframes; its rows call it.
   const { onRowIntent, onRowPress, onRowHoverRest, onRowHoverMove, clickCame, dropRowName } = useRowPress({
-    center: () => hub.get(), tfs: () => warmTfsRef.current,
+    center: () => hub.get(), tfs: () => warmTfsRef.current, order: () => rowStateRef.current.visibleSymsFlat,
   })
   /* ⭐ WHERE A REVIEW IS BORN. Picking a row publishes the ordered set ALONGSIDE
    * the symbol, so the chart inherits the context instead of receiving one

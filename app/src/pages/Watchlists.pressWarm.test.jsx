@@ -6,6 +6,8 @@
  *   W1 a left mouse press on another row warms it at every linked timeframe, with no debounce
  *   W2 ...also a press that draws nothing (a long frame just ended: #5217's busy rule; a slow PC's press is the same normal
  *      switch): its rows are on their way since the press
+ *   W4 (2026-12-31, red first) the mouse comes to a row: the live prices of it and of the two rows on either side are asked for, on every
+ *      linked timeframe, before its bars (useRowPress `near`, barsWarm rowsNear); a finger's row asks none
  *   W3 CONTROL a press on the row shown, a touch press and a right press warm nothing at once (the hover's debounce only)
  * Mutation proof (remote): the press's warm loop removed -> W1, W2 red; moved below the busy/budget returns -> W2 red.
  */
@@ -18,7 +20,7 @@ import { ChartsSymContext } from './charts/ChartsSymContext'
 const SMALL = 12
 const mkItems = (n, prefix) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, sym: `${prefix}${i}`, notes: '' }))
 
-const hoisted = vi.hoisted(() => ({ prebuilt: [], intents: [] }))
+const hoisted = vi.hoisted(() => ({ prebuilt: [], intents: [], near: [] }))
 vi.mock('../components/mobile/RowSpark', () => ({ default: () => null }))
 vi.mock('swr', () => ({
   default: (key) => {
@@ -41,6 +43,7 @@ vi.mock('../context/AuthContext', async () => {
 vi.mock('../utils/prefetchBars', () => ({
   prefetchBars: () => {}, prefetchBarsToIDB: () => {}, prefetchAllTimeframes: () => {},
   prefetchBarOnIntent: (sym, tf, opts) => { hoisted.intents.push([sym, String(tf), opts?.delay ?? null]) },
+  rowsNear: (sym, beside, tfs) => { hoisted.near.push([sym, beside, tfs]) },   // (the store's own: the legacy module has none)
   prefetchListAllTimeframes: () => {}, warmMemFromIDB: () => {}, prefetchVisibleList: () => {}, prewarmVisibleList: () => {},
 }))
 vi.mock('../hooks/useRealtimePrices', () => ({
@@ -51,6 +54,7 @@ vi.mock('../hooks/useBulkQuotes', () => ({ default: () => ({}) }))
 const { default: Watchlists } = await import('./Watchlists')
 const pb = await import('../components/chart/pressBoard')
 const bv = await import('../components/chart/boardVisibility')
+const { __resetPressClockForTests } = await import('../lib/pressClock')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -122,6 +126,18 @@ describe('a press on a watchlist row warms its bars at once', () => {
     act(() => { pointer(row(view.container, 'D4'), { pointerType: 'mouse', button: 0 }) })
     expect(pb.pressBoardStats().busy, 'NON-VACUITY: the press drew nothing for the busy page').toBe(1)
     expect(pressed()).toEqual(['D4 5', 'D4 60'])
+  })
+
+  it('W4 (red first) the mouse comes to a row: its live price and those of the rows beside it', async () => {
+    const view = await mount()
+    __resetPressClockForTests()   // (the presses of the tests before: no row counts within a second of one, unless the mouse moved)
+    hoisted.near.length = 0
+    act(() => { fireEvent.pointerEnter(row(view.container, 'D7'), { pointerType: 'touch', clientX: 5, clientY: 5 }) })
+    await act(async () => { await sleep(70) })
+    expect(hoisted.near, 'a finger').toEqual([])
+    act(() => { fireEvent.pointerEnter(row(view.container, 'D4'), { pointerType: 'mouse', clientX: 5, clientY: 5 }) })
+    await act(async () => { await sleep(70) })
+    expect(hoisted.near).toEqual([['D4', ['D5', 'D3', 'D6', 'D2'], ['5', '60']]])
   })
 
   it('W3 CONTROL a press on the shown row, a touch press and a right press warm nothing at once', async () => {
