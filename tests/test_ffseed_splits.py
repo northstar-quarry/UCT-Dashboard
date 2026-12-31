@@ -214,13 +214,14 @@ CLOSED = ("2026-11-26", "2026-12-25", "2027-01-01")
 MAIN, WIDE = ["AAA", "BRK-B", "HCAI"], ["OBAI", "SXTC"]
 
 
-def _night(monkeypatch, asof, extra=None, *, vendor=(("AAA", "2027-01-04", 1, 2),)):
-    """One nightly build of MAIN and WIDE, the vendor listing `vendor`, FFSEED_SPLITS_EXTRA = `extra` (None: not set):
-    (manifest, {(main | ext): pack bytes}, the variable's log lines)."""
-    if extra is None:
-        monkeypatch.delenv("FFSEED_SPLITS_EXTRA", raising=False)
-    else:
-        monkeypatch.setenv("FFSEED_SPLITS_EXTRA", extra)
+def _night(monkeypatch, asof, extra=None, *, unmended=None, vendor=(("AAA", "2027-01-04", 1, 2),)):
+    """One nightly build of MAIN and WIDE, the vendor listing `vendor`, FFSEED_SPLITS_EXTRA = `extra` and
+    FFSEED_SPLITS_UNMENDED = `unmended` (None: not set): (manifest, {(main | ext): pack bytes}, their log lines)."""
+    for name, value in (("FFSEED_SPLITS_EXTRA", extra), ("FFSEED_SPLITS_UNMENDED", unmended)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
     monkeypatch.setattr(ffseed, "_fmp_cached_splits", _no_fmp)
     if vendor is None:
         def down(session):
@@ -249,7 +250,7 @@ def _night(monkeypatch, asof, extra=None, *, vendor=(("AAA", "2027-01-04", 1, 2)
     finally:
         ffseed.log.removeHandler(h)
     assert set(packs) == {"main", "ext"}, "NON-VACUITY: both packs were built"
-    return m, packs, [x for x in lines if "FFSEED_SPLITS_EXTRA" in x]
+    return m, packs, [x for x in lines if "FFSEED_SPLITS_" in x]
 
 
 def test_the_operators_names_are_listed_on_their_own_day_alone(monkeypatch):
@@ -308,3 +309,132 @@ def test_the_next_nights_small_update_replaces_the_operators_names_whole(monkeyp
         ops[extra] = (d["ops"]["replace"], d["ops"]["merge"])
     # AAA is the vendor's; HCAI's rows of before the split are not carried across: its whole record goes with the update
     assert ops == {None: (1, 2), "HCAI:2027-01-04": (2, 1)}
+
+
+# (2026-12-30) THE SPLITS THE WORKER'S STORE STILL LACKS (FFSEED_SPLITS_UNMENDED). ONCY's 1 for 40 of 12-30 was refused for
+# 459 days of 2004 to 2006, MTXL's 1 for 8 of 12-28 waited every night: on the vendor's list for their first day alone, then
+# painted at the old prices beside the new ones.
+VERDICTS = {"AAA": ("2026-12-29", "failed"), "BRK.B": ("2026-12-28", "waiting"), "GONE": ("2026-12-30", "waiting"),
+            "HCAI": ("2026-09-10", {"D": 1}), "OBAI": ("2026-12-24", {}), "SXTC": ("2026-12-25", {})}
+WAITS = ("AAA (2026-12-29 failed), BRK.B (2026-12-28 waiting), GONE (2026-12-30 waiting, not packed), "
+         "HCAI (2026-09-10 refused), SXTC (2026-12-25 refused)")
+
+
+def _checked(monkeypatch, tmp_path, evening, verdicts, *, left=()):
+    """The split check's OWN record after its pass of `evening`, written by its own `run`: {the vendor's ticker: (the day of
+    its split, what the check of it said)}: "right", "repaired", "waiting", "failed", or refused with {timeframe: jumps}."""
+    from api.services import bars_live_store as bls, chart_health_alerts, split_auto as sa
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BARS_SPLIT_AUTO", "1")
+    monkeypatch.delenv("BARS_SPLIT_ONLY", raising=False)
+    monkeypatch.setattr(sa, "_held", lambda s: s)
+    monkeypatch.setattr(sa, "_off_the_list", lambda named, today: ())
+    monkeypatch.setattr(sa, "left_alone", lambda: set(left))
+    monkeypatch.setitem(bls._settle, "running", False)
+    monkeypatch.setattr(bls, "_settle_due", lambda now: False)
+    monkeypatch.setattr(chart_health_alerts, "emit", lambda *a, **k: None)
+
+    def one(sym, today, *, write, room, stop):
+        said = verdicts[sym][1]
+        if said == "waiting":
+            raise sa.NotYet("the vendor's adjusted bars do not carry it yet")
+        if said == "failed":
+            raise RuntimeError("provider 503")
+        if isinstance(said, dict):
+            return {"rows": {}, "refused": {"D": "9 of 9 rows could not be placed"}, "steps": said}
+        return {"rows": {"D": 9} if said == "repaired" else {}, "refused": {}}
+
+    now = datetime(evening.year, evening.month, evening.day, 21, 30, tzinfo=sa._ET)
+    with monkeypatch.context() as mp:
+        mp.setattr(sa.time, "time", now.timestamp)          # (a verdict of today is not asked again within the half day)
+        got = sa.run(now, splits=lambda today: {s: ex for s, (ex, _) in verdicts.items()}, one=one, clock=lambda: now)
+    assert got["ended"] == "done" and set(sa._load()["tickers"]) == set(verdicts), "NON-VACUITY: the check wrote them all"
+
+
+def test_a_split_the_store_still_lacks_is_listed_every_night_until_it_is_mended(monkeypatch, tmp_path):
+    _checked(monkeypatch, tmp_path, THU, VERDICTS)
+    m, _, lines = _night(monkeypatch, THU, unmended="1")
+    # main and wider, in the packs' spelling, null for a ratio; the vendor's own entry keeps its ratio. OBAI could only not
+    # be proven a week ago (no jump: its copies are as right as the chart), SXTC the same but too young to tell
+    assert m["splits"] == {"session": "2027-01-04", "symbols": {"AAA": 2.0, "BRK-B": None, "HCAI": None, "SXTC": None}}
+    assert lines == [f"[ffseed] split list for 2027-01-04, FFSEED_SPLITS_UNMENDED=1: 5 wait for the server: {WAITS}; "
+                     "refused without a jump, copies kept: OBAI"]
+    _checked(monkeypatch, tmp_path, MON,
+             {**VERDICTS, "BRK.B": ("2026-12-28", "right"), "HCAI": ("2026-09-10", "repaired")})
+    m, _, lines = _night(monkeypatch, MON, unmended="1")    # the next night: two are mended, SXTC is old enough to tell
+    assert m["splits"] == {"session": "2027-01-05", "symbols": {"AAA": None}}
+    assert lines == ["[ffseed] split list for 2027-01-05, FFSEED_SPLITS_UNMENDED=1: 2 wait for the server: AAA (2026-12-29 "
+                     "failed), GONE (2026-12-30 waiting, not packed); refused without a jump, copies kept: OBAI, SXTC"]
+
+
+def test_a_ticker_a_person_told_the_check_to_leave_is_not_listed(monkeypatch, tmp_path):
+    _checked(monkeypatch, tmp_path, THU, {"HCAI": ("2026-12-28", {"D": 1})})
+    assert "HCAI" in _night(monkeypatch, THU, unmended="1")[0]["splits"]["symbols"]
+    from api.services import split_auto
+    monkeypatch.setattr(split_auto, "left_alone", lambda: {"HCAI"})
+    assert "HCAI" not in _night(monkeypatch, THU, unmended="1")[0]["splits"]["symbols"]
+
+
+def test_dry_says_who_would_wait_and_off_does_not_even_look(monkeypatch, tmp_path):
+    def same(a, b):
+        return json.dumps(a[0], sort_keys=True) == json.dumps(b[0], sort_keys=True) and a[1] == b[1]
+
+    _checked(monkeypatch, tmp_path, THU, VERDICTS)
+    with monkeypatch.context() as mp:
+        mp.setattr(ffseed, "with_unmended_splits", lambda sp, symbols, asof: sp)      # the build without this rule at all
+        before = _night(mp, THU)
+    on, dry = _night(monkeypatch, THU, unmended="1"), _night(monkeypatch, THU, unmended=" DRY ")
+    assert same(dry, before) and dry[2] == [
+        f"[ffseed] split list for 2027-01-04, FFSEED_SPLITS_UNMENDED=dry: 5 would wait for the server: {WAITS}; "
+        "refused without a jump, copies kept: OBAI"]
+    # with it on the list alone differs: every pack, and everything else the manifest says, is the same
+    assert not same(on, before) and on[1] == before[1] and {**on[0], "splits": 0} == {**before[0], "splits": 0}
+    from api.services import split_auto
+
+    def looked():
+        raise AssertionError("the record was read")
+    monkeypatch.setattr(split_auto, "_load", looked)
+    for off in (None, "", "0", "off", "2"):
+        got = _night(monkeypatch, THU, unmended=off)
+        assert same(got, before) and got[2] == [], off
+
+
+def test_a_record_that_cannot_be_used_adds_nobody_and_says_so(monkeypatch, tmp_path):
+    from api.services import split_auto
+    vendors = {"session": "2027-01-04", "symbols": {"AAA": 2.0}}
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(split_auto, "left_alone", lambda: set())
+    head = "[ffseed] split list for 2027-01-04, FFSEED_SPLITS_UNMENDED=1: "
+    m, _, lines = _night(monkeypatch, THU, unmended="1")                    # none was ever written here
+    assert m["splits"] == vendors and lines == [head + "0 wait for the server: none (the record is empty)"]
+    (tmp_path / "split_auto.json").write_text(json.dumps({"tickers": {"HCAI": {"state": "refused", "steps": {}}}}))
+    m, _, lines = _night(monkeypatch, THU, unmended="1")                    # not what the check writes: no day of the split
+    assert m["splits"] == vendors
+    assert lines == [head + "the split check's record cannot be used (KeyError): nobody is added"]
+
+
+def test_a_record_that_names_more_than_the_limit_takes_nobody_and_says_so(monkeypatch, tmp_path):
+    """A broken record must never take right copies away in bulk: over 25 tickers, packed or not, nobody is added at all."""
+    vendors, limit = {"session": "2027-01-04", "symbols": {"AAA": 2.0}}, "FFSEED_SPLITS_UNMENDED_MAX"
+    split = ("2026-12-29", {"D": 1})
+    crowd = {**{f"F{i:02d}": split for i in range(24)}, "HCAI": split}
+    monkeypatch.delenv(limit, raising=False)
+    _checked(monkeypatch, tmp_path, THU, crowd)                              # 25, as many as may be
+    m, _, lines = _night(monkeypatch, THU, unmended="1")
+    assert m["splits"]["symbols"] == {"AAA": 2.0, "HCAI": None} and "1: 25 wait for the server: F00 (" in lines[0]
+    _checked(monkeypatch, tmp_path, THU, {**crowd, "F24": split})            # one more
+    first = ", ".join(f"F{i:02d} (2026-12-29 refused, not packed)" for i in range(12))
+    for how, asked, most in (("1", None, 25), ("dry", None, 25), ("1", "many", 25), ("1", "0", 0)):
+        monkeypatch.delenv(limit, raising=False) if asked is None else monkeypatch.setenv(limit, asked)
+        m, _, lines = _night(monkeypatch, THU, unmended=how)
+        assert m["splits"] == vendors, (how, asked)
+        assert lines == [f"[ffseed] split list for 2027-01-04, FFSEED_SPLITS_UNMENDED={how}: ALERT the split check's record "
+                         f"names 26 tickers, more than {most} ({limit}): nobody is added. The first: {first}"]
+    monkeypatch.setenv(limit, "26")                                          # a person has read the names
+    assert _night(monkeypatch, THU, unmended="1")[0]["splits"]["symbols"] == {"AAA": 2.0, "HCAI": None}
+
+
+def test_the_unmended_splits_make_no_list_where_the_vendor_did_not_answer(monkeypatch, tmp_path):
+    _checked(monkeypatch, tmp_path, THU, VERDICTS)
+    m, _, lines = _night(monkeypatch, THU, unmended="1", vendor=None)
+    assert "splits" not in m and lines == []                # devices then refuse every copy, as before

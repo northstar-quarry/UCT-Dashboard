@@ -1007,6 +1007,45 @@ def test_no_day_is_carried_from_a_difference_with_a_pack_that_carries_bars_apis_
     assert ("AAA" in lines) is (served_build == "B1"), "B2 served: AAA is in no line at all; B2 the worker's: its session"
 
 
+@pytest.mark.parametrize("how, where, sym", [("the names of left_out", "tfs", "AAA"), ("the names of left_out", "ext", "EXT"),
+                                             ("the list of ffseed_server_candles", "ext", "EXT")])
+def test_no_day_is_carried_for_a_name_whose_record_in_the_build_before_was_bars_apis(sq, r2, tmp_path, monkeypatch, how, where, sym):
+    """B1's record of one name held bars-api's rows (a left-out name, a short copy, a listed copy with the server's candles),
+    B2's is the worker's own again: what differs on Monday is the two stores', and carried it would write this worker's
+    older rows over bars-api's right ones. The other names' Monday is carried as ever."""
+    from api.services import ffseed_server_candles as cd
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    box = {"taken": 1, "whole": 0, "lake": 0, "names": [sym]}
+    if how.startswith("the list"):
+        path = tmp_path / "list.json"
+        path.write_text(json.dumps({"v": 1, "made": ASOF, "until": ASOF, "count": {"5": [1, 0]}, "tfs": {"5": {sym: ""}}}))
+        monkeypatch.setattr(cd, "PATH", str(path))
+        box.update(names=[], server_candles={"list": ASOF, "copies": 1, "candles": 1})
+    m1 = _packs(r2, build="B1")
+    m1[where]["5"]["left_out"] = box
+    r2[ow.MAIN_MANIFEST] = json.dumps(m1).encode()
+    idx = _publish(sq, r2)
+    assert idx["build"] == "B1" and set(_object(r2, idx, "5")) == {"AAA", "BBB", "EXT"} - {sym}
+    assert idx["tfs"]["5"]["stood_down"] == 1
+    rec = json.loads((Path(os.environ["DATA_DIR"]) / ow._PUBLISHED_FILE).read_text())
+    assert rec[where]["5"]["server"] == [sym] and "server" not in rec["tfs"]["15"], "the record remembers it"
+    w2 = WORLD
+    for s in ("AAA", "BBB", "EXT"):
+        w2 = _bumped(w2, s, "5", MON_T, 777)
+        sq.put_bars(s, "5", [b for b in w2[s]["5"] if b["t"] == MON_T])
+    _packs(r2, build="B2", world=w2)
+    idx = _publish(sq, r2)
+    lines = _lines_of(r2, idx, "5")
+    assert idx["build"] == "B2" and {s for s, x in lines.items() if len(x) == 3} == {"AAA", "BBB", "EXT"} - {sym}
+    assert sym in lines, "its newest session is the worker's again, as before"
+    # ...and the build after that compares two packs of the worker's rows
+    w3 = _bumped(w2, sym, "5", MON_T, 1)
+    sq.put_bars(sym, "5", [b for b in w3[sym]["5"] if b["t"] == MON_T])
+    _packs(r2, build="B3", world=w3)
+    assert {s for s, x in _lines_of(r2, _publish(sq, r2), "5").items() if len(x) == 3} == {sym}
+
+
 def test_a_carried_day_owed_for_a_stood_down_symbol_stays_owed(sq, r2, monkeypatch):
     monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
     _load(sq, WORLD)

@@ -3184,6 +3184,17 @@
       ]
     },
     {
+      "key": "uct.copyStart",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Short daily, weekly and monthly charts open without waiting for older history, switch",
+      "files": [
+        "app/src/data/barStore/copyStartSwitch.js"
+      ]
+    },
+    {
       "key": "uct.createIndicator.lookDefaults:*",
       "store": "localStorage",
       "scope": "device-local",
@@ -3741,6 +3752,17 @@
     },
     {
       "key": "uct.grid.axisKeep",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.grid.ownFrame",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",
@@ -4775,6 +4797,17 @@
       ]
     },
     {
+      "key": "uct.press.offHours",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.press.ownDraw",
       "store": "localStorage",
       "scope": "device-local",
@@ -4875,6 +4908,17 @@
     },
     {
       "key": "uct.chart.rangeWait",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
+      "key": "uct.chart.youngRange",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",
@@ -5015,6 +5059,17 @@
       "files": [
         "app/src/components/help/shot/shotPolicy.js",
         "app/src/lib/persistence/safeStorage.js"
+      ]
+    },
+    {
+      "key": "uct.research.onePage",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Research",
+      "kind": "internal",
+      "label": "Research page: its charts stay up from ticker to ticker, switch",
+      "files": [
+        "app/src/pages/research/researchAhead.js"
       ]
     },
     {
@@ -5292,6 +5347,17 @@
         "app/src/lib/authSnapshot.js",
         "app/src/lib/boardSnapshot.js",
         "app/src/lib/bootFetch.js"
+      ]
+    },
+    {
+      "key": "uct.solo.ownFrame",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Research, Review charts, Terminal: the chart drawn ahead is shown in the press's own frame, switch",
+      "files": [
+        "app/src/components/chart/useOwnFrame.js"
       ]
     },
     {

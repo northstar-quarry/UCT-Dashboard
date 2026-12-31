@@ -21,6 +21,7 @@
   "components/brand/UTMark.module.css::.ring",
   "components/chart/ChartSkeleton.module.css::.shimmer",
   "components/chart/builder/studio/IndicatorStudio.module.css::.micOn",
+  "components/chart/picture/ChartFromPicture.module.css::.bar::after",
   "components/fundamentals/AnalystPanel.module.css::.skelLine, .skelBar, .skelTrack, .skelRow",
   "components/provenance/Provenance.module.css::.loadingIcon",
   "components/research/sections/CatalystsSection.module.css::.spinner",
