@@ -33,8 +33,8 @@
       "id": "LO-4",
       "mutant": "a chart of minutes is refused for want of daily bars",
       "file": "app/src/components/chart/engine/scriptColumns.js",
-      "from": "if (daily && !(ctx && ctx.dailyFrame) && ids.some((id) => id !== OPTIONS_READ)) {",
-      "to": "if (daily && !(ctx && ctx.dailyFrame)) {",
+      "from": "ids.some((id) => !readsNow(id))) {",
+      "to": "true) {",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneOptionsNow.test.js --maxWorkers=2",
       "expectRed": "OP1"
     },
@@ -51,8 +51,8 @@
       "id": "LO-6",
       "mutant": "a recorded level is taken for a current one",
       "file": "app/src/components/chart/engine/otherSymbols.js",
-      "from": "if (r && !r.symbol && r.current === true && LEVEL_GROUPS[r.series])",
-      "to": "if (r && !r.symbol)",
+      "from": "(r.current === true && LEVEL_GROUPS[r.series])",
+      "to": "LEVEL_GROUPS[r.series]",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneOptionsNow.test.js --maxWorkers=2",
       "expectRed": "LV1"
     },
@@ -96,8 +96,8 @@
       "id": "LO-11",
       "mutant": "an alert is judged on an empty reading while one is on its way",
       "file": "api/services/alert_user_series.py",
-      "from": "if doc is None or doc.get(\"state\") != \"ready\":",
-      "to": "if doc is None and False:",
+      "from": "if doc is None or doc.get(\"state\") != \"ready\":\n            raise ssl.ScriptRefused(ast_data_supply.UNAVAILABLE, f\"{ast_data_supply.GATHERING} {sym}",
+      "to": "if doc is None and False:\n            raise ssl.ScriptRefused(ast_data_supply.UNAVAILABLE, f\"{ast_data_supply.GATHERING} {sym}",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_level_asks.py",
       "expectRed": "test_an_alert_waits_for_the_reading_then_has_it"
     },

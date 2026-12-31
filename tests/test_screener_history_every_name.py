@@ -272,6 +272,120 @@ def test_some_names_are_built_anew_and_the_others_rows_stay(market, monkeypatch)
     assert all(B.rows_of(market.day(s))["OLDB"]["rsi14"] != 12.5 for s in before)
 
 
+def test_a_run_for_some_names_leaves_the_others_their_grade(market, monkeypatch):
+    """⚰️ 2026-12-30: the Acc/Dis grade ranks a ratio no file keeps. A run for 459 names had it of those alone, and took the grade
+    off the 3,400 other stocks of every day from 2025-11-05 on."""
+    _some_names(market, monkeypatch)
+    seen, ranked = {}, AC.session_pass
+
+    def ranking(session, rows, *a):
+        seen[session] = {t: r.get(AC.ACCDIS_RATIO) for t, r in rows.items()}
+        ranked(session, rows, *a)
+    monkeypatch.setattr(AC, "session_pass", ranking)
+    asked, read = [], asof_scan.served_daily
+    with monkeypatch.context() as m:
+        m.setattr(asof_scan, "served_daily", lambda t: asked.append(t) or read(t))
+        market.run(only={"OLDB"}, block=1)
+    assert sorted(t for t in asked if t in ALL) == sorted(ALL), "three blocks, and every chart read once"
+    by_some = dict(seen)
+    assert set(by_some) == {S1, S2, S3} and all(set(of) == ALL and None not in of.values() for of in by_some.values())
+    for s in by_some:
+        grade = {t: r.get("accdis") for t, r in B.rows_of(market.day(s)).items()}
+        assert grade.pop("FUND") is None and all(g in tuple("ABCDE") for g in grade.values()), (s, grade)
+    # by the last 66 closes to that day, no later one
+    bars = [b for b in market.series["OLDA"] if b["t"] <= S1]
+    assert by_some[S1]["OLDA"] == pytest.approx(AC.ratio(bars[-66:])[AC.ACCDIS_RATIO])
+    seen.clear()
+    monkeypatch.setattr(AC, "ROW_VERSION", AC.ROW_VERSION + 1)                # every row a stored one: the run over all names
+    market.run()
+    assert seen == by_some
+
+
+def test_a_run_for_some_names_soon_after_a_day_leaves_the_others_their_grade(market, monkeypatch):
+    """⚰️ 2026-12-31: a day built within `SETTLED_S` of its session is built again as a whole by a run over all names. A run for some
+    took it for such a day too, asked nobody for the others' ratio, and from 2026-09-22 on 380 of 3,700 stocks had a grade."""
+    _some_names(market, monkeypatch)
+    was = {s: B.rows_of(market.day(s)) for s in (S1, S2, S3)}
+    for s in was:
+        market.set_index("backfill", s, at=B._noon(s) + AC.SETTLED_S / 2)
+    market.run(only={"OLDB"})
+    for s in was:
+        now = B.rows_of(market.day(s))
+        assert set(now) == ALL and all(now[t]["accdis"] in tuple("ABCDE") for t in ALL - {"FUND"}), (s, {t: r.get("accdis") for t, r in now.items()})
+        assert all(_own(now[t]) == _own(was[s][t]) for t in ALL - {"OLDB"}), "their rows stay"
+        assert now["OLDB"]["price"] == pytest.approx(2 * was[s]["OLDB"]["price"])
+
+
+def test_the_others_are_asked_for_on_the_days_that_have_them(market, monkeypatch):
+    """A name whose chart cannot be read, or has no such day, costs nobody else the grade."""
+    _some_names(market, monkeypatch)
+    market.change(S1, lambda rows: rows.pop("LATE"), version=AC.ROW_VERSION)
+    market.series["OLDA"][:] = [b for b in market.series["OLDA"] if b["t"] != S2]
+    read = asof_scan.served_daily
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: 1 / 0 if t == "NEWC" else read(t))
+    market.run(only={"OLDB"})
+    got = {s: {t: r.get("accdis") for t, r in B.rows_of(market.day(s)).items()} for s in (S1, S2, S3)}
+    assert "LATE" not in got[S1] and all(got[s]["LATE"] for s in (S2, S3))
+    assert got[S1]["OLDA"] and got[S2]["OLDA"] is None and got[S3]["OLDA"] and all(got[s]["NEWC"] is None and got[s]["OLDB"] for s in got)
+
+
+#: What the table of reports gives a row.
+TOLD = ("next_earnings_date", "days_to_earnings", "earnings_session", "report_reaction_pct", "post_earn_drift_5d")
+
+
+def test_a_run_for_some_names_tells_the_others_of_their_reports(market, monkeypatch):
+    """⚰️ 2026-12-31: the reaction to the last report is a column younger than the rows a day held. On June 16, 2025 the 1,040 names
+    added had one and none of the 2,500 larger ones; and ACV Auctions, a name of the old list, had no next report at all."""
+    _some_names(market, monkeypatch)
+    iso, at = lambda d: f"{str(d)[:4]}-{str(d)[4:6]}-{str(d)[6:]}", len(DAYS) - 20          # noqa: E731
+    # OLDA: a report a month ago, up an eighth on the session after it, and one on S2. Its rows know of neither, one has the drift of a third.
+    # NEWC: one six weeks ago, its next only in the night's calendar, and four days of its chart at 26 times the price
+    EH.write({"OLDA": [(iso(DAYS[at]), "amc"), (iso(S2), "bmo")], "NEWC": [(iso(DAYS[-30]), "amc")]}, EH.db_path())
+    for b in market.series["OLDA"][at + 1:]:
+        b.update({c: b[c] * 1.125 for c in "ohlc"})
+    for b in market.series["NEWC"][-14:-10]:
+        b.update({c: b[c] * 26 for c in "ohlc"})
+    night = B.rows_of(market.day(NIGHT))
+    night["NEWC"].update(next_earnings_date="2025-05-01", earnings_session="bmo")
+    h.publish(NIGHT, night, "nightly")
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: (rows["LATE"].update(days_to_earnings=44.0, post_earn_drift_5d=3.5), rows["OLDA"].update(post_earn_drift_5d=9.9)), version=AC.ROW_VERSION)
+    market.run(only={"OLDB"})
+    got = {s: B.rows_of(market.day(s)) for s in (S1, S2, S3)}
+    told = lambda s, t: {c: got[s][t].get(c) for c in TOLD}                  # noqa: E731
+    close = {b["t"]: b["c"] for b in market.series["OLDA"]}
+    took, went = (close[DAYS[b]] / close[DAYS[a]] - 1 for a, b in ((at, at + 1), (at + 1, at + 6)))
+    assert told(S1, "OLDA") == {"next_earnings_date": iso(S2), "days_to_earnings": 1.0, "earnings_session": "bmo",
+                                "report_reaction_pct": pytest.approx(100 * took, abs=.01), "post_earn_drift_5d": pytest.approx(100 * went, abs=.01)}
+    assert told(S2, "OLDA") == {"next_earnings_date": iso(S2), "days_to_earnings": 0.0, "earnings_session": "bmo",
+                                "report_reaction_pct": None, "post_earn_drift_5d": None}, "how it takes this one is not known that day"
+    assert got[S3]["OLDA"].get("post_earn_drift_5d") is None
+    # nothing is read across the seam of a chart that contradicts itself; the calendar is another matter
+    day = datetime.date(S3 // 10000, S3 // 100 % 100, S3 % 100)
+    assert told(S3, "NEWC") == {"next_earnings_date": "2025-05-01", "days_to_earnings": float((datetime.date(2025, 5, 1) - day).days), "earnings_session": "bmo",
+                                "report_reaction_pct": None, "post_earn_drift_5d": None}
+    assert all(got[s]["LATE"]["days_to_earnings"] == 44.0 and got[s]["LATE"]["post_earn_drift_5d"] == 3.5 for s in got), "no reports in the table: its row's stay"
+    # and a row built anew says the same
+    market.run(only={"OLDA", "NEWC"})
+    assert {(s, t): {c: B.rows_of(market.day(s))[t].get(c) for c in TOLD} for s in got for t in ("OLDA", "NEWC")} == {(s, t): told(s, t) for s in got for t in ("OLDA", "NEWC")}
+
+
+def test_a_seam_before_the_report_takes_nothing_from_it(monkeypatch):
+    """A chart may have contradicted itself years before: `asof_columns.reported` withholds only what is read across the newest seam."""
+    from api.services.screener import technicals
+    bars = _series("OLDA")
+    reports, last = [(DAYS[-20], "amc")], DAYS[-1]
+    whole = AC.reported(bars, reports, last)
+    assert whole["report_reaction_pct"] and whole["post_earn_drift_5d"]
+    for since, given in ((300, True), (22, True), (15, False)):
+        monkeypatch.setattr(technicals, "series_contradicts_itself", lambda b, s=since: (True, s))
+        assert AC.reported(bars, reports, last, torn=True) == (whole if given else {"report_reaction_pct": None, "post_earn_drift_5d": None}), since
+    monkeypatch.setattr(technicals, "series_contradicts_itself", lambda b: (False, None))           # it had not yet, that day
+    assert AC.reported(bars, reports, last, torn=True) == whole
+    ahead = AC.reported(bars, [(20250602, "bmo")], last)                     # no report yet: nothing is said of one, so a row keeps what it has
+    assert ahead["next_earnings_date"] == "2025-06-02" and not set(ahead) & {"report_reaction_pct", "post_earn_drift_5d"}
+
+
 def test_some_names_only_on_the_days_that_are_rebuilt(market, monkeypatch):
     """The full run builds the others with every name; a night is nobody's to change; and an index entry alone is no day."""
     _some_names(market, monkeypatch)
@@ -477,7 +591,7 @@ def test_a_column_the_stored_rows_lack_is_left_out(market, monkeypatch):
 
 def test_a_rare_column_is_not_taken_for_a_later_one():
     stored = {f"S{i}": {"price": 1.0} for i in range(100)}
-    new = {f"N{i}": {"price": 1.0, "later": 2.0, "sector": "Tech", **({"rare": 1.0} if i < 20 else {})} for i in range(100)}
+    new = {f"N{i}": {"price": 1.0, "later": 2.0, "sector": "Tech", AC.ACCDIS_RATIO: 1.2, **({"rare": 1.0} if i < 20 else {})} for i in range(100)}
     assert B._came_later(stored, new) == {"later"}
     assert B._came_later(dict(list(stored.items())[:99]), new) == set()
 

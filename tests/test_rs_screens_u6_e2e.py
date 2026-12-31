@@ -305,14 +305,15 @@ def test_the_measures_agree_with_each_other_the_way_the_client_assumes(on):
         if r["rs_near_buy"] == 1:
             assert r["rs_setup"] not in rs_setup.NOT_BUY_POINT_SETUPS, t
         # unit U12: the weekly reading. Before price is a weekly RS high first, and only a
-        # liquid stock is read at all (the build skips the rest).
+        # liquid stock or fund is read at all (the build skips the rest).
         if r["rs_nhbp_weekly"] == 1:
             assert r["rs_nh_weekly"] == 1, t
         if r["rs_nh_weekly"] is not None:
-            assert r["price"] >= 10 and r["dollar_vol_30d"] >= 20_000_000 and r["security_type"] != "ETF", t
+            assert r["price"] >= 10 and r["dollar_vol_30d"] >= 20_000_000, t
             seen["weekly_" + str(r["rs_nh_weekly"])] = seen.get("weekly_" + str(r["rs_nh_weekly"]), 0) + 1
     assert min(seen.values()) >= 1, seen
     assert seen.get("weekly_1") and seen.get("weekly_0"), "the market holds a weekly RS high and a stock without one"
+    assert on["table"]["FUND"]["rs_nh_weekly"] is not None, "a liquid fund's own weekly line (2026-12-31)"
 
 
 # ───────────────────────── UCT RS Leaders' list (unit U12) ─────────────────────────

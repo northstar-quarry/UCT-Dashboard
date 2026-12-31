@@ -4766,6 +4766,8 @@ export default function ChartSettingsIndicators({
   const templatesOn = indicatorTemplatesEnabled()
   const maLabelsOn = !!(settings && settings.showMaLabels)
   const setMaLabels = (v) => onChange?.({ ...settings, showMaLabels: v, preset: 'custom' })
+  const straightOn = settings?.straightAverages === true
+  const setStraight = (v) => onChange?.({ ...settings, straightAverages: v, preset: 'custom' })
 
   // ⭐ THE ONE PRIMARY BUTTON SITS IN THE WINDOW'S OWN HEADER ROW, beside the "Indicators" title
   // (the lab). Hosts without that header (tests, a bare mount) get it in a row of its own.
@@ -4820,6 +4822,17 @@ export default function ChartSettingsIndicators({
                 <span className={styles.optText}>
                   <span>Labels on the price scale</span>
                   <span className={styles.hint}>each moving average’s current value on the right axis</span>
+                </span>
+              </div>
+              <div className={styles.optRow} onClick={(e) => { if (!e.target.closest('button')) setStraight(!straightOn) }}>
+                <Switch
+                  checked={straightOn} aria-label="Straight average lines"
+                  className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+                  onClick={() => setStraight(!straightOn)}
+                />
+                <span className={styles.optText}>
+                  <span>Straight average lines</span>
+                  <span className={styles.hint}>drawn point to point, not as a smooth curve</span>
                 </span>
               </div>
             </div>

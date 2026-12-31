@@ -500,6 +500,37 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
     return built
 
 
+def _w_others(tickers: list, coming: dict, held: dict, folder: str, part: int) -> int:
+    """What a run for some names gives the others, whose rows stay, on each session that holds them ({session: {TICKER: …}}): the
+    Acc/Dis ratio, and what the table of reports says today. `coming`: {TICKER: its next report, as each night had it}.
+    ⚰️ The first such run (2026-12-30, 459 names) left the grade on them alone: 145 of 3,500 stocks had one from 2025-11-05 on.
+    ⚰️ The reaction to the last report is a column younger than their rows. The 1,040 names added to a day of 2025 had one and none
+    of the 2,500 larger ones, so a filter on it left those out; and 47 (ACVA, CBZ, CUK) had no next report, 17 of them since 2008."""
+    from . import earnings_history, technicals
+    read, here = _charts(tickers, folder, f"{part}-others"), {s: {} for s in held}
+    reports = earnings_history.read(tickers)
+    for t in tickers:
+        try:
+            bars = read(t)
+        except Exception:                                              # noqa: BLE001
+            continue
+        at, said = {b["t"]: i for i, b in enumerate(bars)}, reports.get(t)
+        whole = technicals.usable_bars(bars) if said else []
+        days, torn = [b["t"] for b in whole], bool(whole) and technicals.series_contradicts_itself(whole)[0]
+        for s, them in held.items():
+            if t not in them or s not in at:
+                continue
+            got = asof_columns.ratio(bars[max(0, at[s] - 299):at[s] + 1])
+            if said:
+                got.update(asof_columns.reported(whole[:bisect.bisect_right(days, s)], said, s, coming.get(t), torn))
+            if got:
+                here[s][t] = got
+    for s, more in here.items():
+        if more:
+            _save(os.path.join(folder, str(s), f"{part}-others"), {"rows": {}, "more": more, "paid": {}, "bare": {}, "slips": {}, "sized": {}, "first": {}})
+    return 0
+
+
 #: The series `asof_money.misfiled` goes by.
 SAID = ("eps_diluted_ttm", "net_income_ttm", "shares_outstanding", "eps_growth_yoy_q", "revenue_growth_yoy_q")
 #: The sessions of `dollar_vol_30d`.
@@ -721,7 +752,7 @@ def _came_later(stored: dict, new: dict) -> set:
     names added and no other."""
     if len(stored) < ENOUGH_ROWS:
         return set()
-    known = set().union(*stored.values()) | {*asof_scan.STATIC_COLUMNS, "ipo_age_days"}
+    known = set().union(*stored.values()) | {*asof_scan.STATIC_COLUMNS, "ipo_age_days", asof_columns.ACCDIS_RATIO}
     seen = Counter(c for r in new.values() for c in r if c not in known)
     return {c for c, n in seen.items() if n > OFTEN * len(new)}
 
@@ -1114,7 +1145,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
 
     def before(s: int):
         """What the day has already: ({TICKER: price} of the rows of a build that knew what this one does, or None: build all of
-        it; what goes into the index of a day that is finished, else None).
+        it; what goes into the index of a day that is finished, else None). In a run for some names every other row stays.
         ⛔ A run that is stopped (a deploy) has written days it had no time to index. Built again they would be put right twice."""
         sess = None if force else _stored(s, upload)
         if sess is None or sess.source != "backfill":
@@ -1122,7 +1153,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         if sess.version >= asof_columns.ROW_VERSION and not only:
             return None, {"n": len(sess.tickers), "cols": len(sess.columns), "uploaded": upload}
         e = stored.get(s) or {}
-        if int(e.get("v") or 1) < asof_columns.KEEPS or not e.get("at") or e["at"] - _noon(s) < asof_columns.SETTLED_S:
+        if not only and (int(e.get("v") or 1) < asof_columns.KEEPS or not e.get("at") or e["at"] - _noon(s) < asof_columns.SETTLED_S):
             return None, None
         price = sess.col("price")
         return {t: None if price is None or price[i] != price[i] else float(price[i]) for i, t in enumerate(sess.tickers)
@@ -1154,6 +1185,10 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         rows = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: split_lists.get(t) for t in ch}, mcap_path,
                             {s: {t: h[t] for t in ch if t in h} for s, h in held.items()}, folder, n, traded,
                             {t: filings[t] for t in ch if t in filings}) for n, ch in asked if ch]
+        for n, ch in enumerate(parts) if only else ():         # the others stay as they are, and are ranked with them
+            if rest := [t for t in ch if t not in only]:
+                rows.append(pool.submit(_w_others, rest, {t: statics[t]["coming"] for t in rest if statics[t].get("coming")},
+                                        {s: {t: h[t] for t in rest if t in h} for s, h in held.items()}, folder, n))
         series = {}
         for f in reads:
             series.update(f.result())

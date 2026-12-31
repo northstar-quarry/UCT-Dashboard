@@ -24,8 +24,11 @@ from __future__ import annotations
 
 import bisect
 import datetime
+import json
 import math
 import sqlite3
+from functools import lru_cache
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -107,10 +110,24 @@ KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2
           "PIII": {"2025-04-14": 1 / 50}, "MYSZ": {"2026-12-11": 1 / 2.65}, "RAYA": {"2025-09-30": 1 / 220},
           "SVRE": {"2025-02-21": 0.075}, "FRGT": {"2022-02-15": 1 / 2.2}, "VABK": {"2026-11-20": 1.08},
           "IMNN": {"2013-10-29": 1 / 4.5, "2025-08-07": 1.15}, "GPUS": {"2024-09-04": None, "2024-11-25": 1 / 35},
-          "BGH": {"2014-04-29": None}, "PED": {"2017-07-10": None}, "XTLB": {"2025-12-24": None}},
+          "BGH": {"2014-04-29": None}, "PED": {"2017-07-10": None}, "XTLB": {"2025-12-24": None}, "PBHC": {"2014-10-17": 1.6472}},
          {"MSI": {"2011-01-04": 1 / 7, "2008-01-29": None}, "HON": {"2026-06-29": 0.5}, "XRX": {"2026-02-09": None}, "CB": {"2006-04-19": None},
           "MT": {"2017-05-26": None}, "RYAAY": {"2007-02-26": None}, "HELP": {"2024-09-19": 1 / 38}, "DWTX": {"2024-10-09": 1 / 25},
           "TONX": {"2019-02-04": 1 / 15, "2023-04-19": 1 / 40, "2024-10-09": 1 / 200}})
+#: {TICKER: [[old ticker, its first day, its last], …]} of a company's (or a fund's) past: found by the closes of the whole market, the
+#: one that kept step with its chart to the very day the next began, and told by the exchange's changes of tickers. `namesake` finds
+#: many by itself, but not one under `NO_PENNY` (Auryn's $1.24 stood as $1.84 at Fury Gold), a fund's, one that began or ended within
+#: the days of a block, or one whose chart is off; and two that merge keep step for months before (Leucadia had Jefferies' price).
+#: ⛔ A build that asks for other days at once finds others: AGBA's $1.68 of March 2023 stood as $3.47 at Triller (2026-12-31).
+FORMER_TICKERS = Path(__file__).resolve().parents[2] / "data" / "screener_former_tickers.json"
+
+
+@lru_cache(maxsize=1)
+def former() -> dict:
+    """FORMER_TICKERS as the file has it."""
+    return json.loads(FORMER_TICKERS.read_text(encoding="utf-8"))["tickers"]
+
+
 #: What a company files for each share, and their number: the column that rests on it, and the store's series.
 SERIES = {COUNT: "shares_outstanding", "eps_ttm": "eps_diluted_ttm", "dividend_yield": "dividends_per_share_ttm"}
 
@@ -185,16 +202,21 @@ def paid_on(sessions: list, days: list, row: dict, closes: np.ndarray, ticker: s
     """{session: that day's close as it was traded}, of the sessions it is known on. `chart`: {day: the chart's close}.
     ⛔ No other name is looked for a fund: funds on one index keep step for years, each on its own scale."""
     line = np.array([chart.get(d) or np.nan for d in days])
-    out, left = {}, [s for s in sessions if chart.get(s)]
     at = {d: i for i, d in enumerate(days)}
+    out = {}
+    for old, since, until in former().get(ticker, ()):
+        if old in row:
+            out.update({s: float(closes[row[old], at[s]]) for s in sessions if since <= s <= until and chart.get(s) and closes[row[old], at[s]] > 0})
+    left = [s for s in sessions if chart.get(s) and s not in out]
     for again in range(1 if fund else 4):                              # its own ticker, then up to three it had before
         r = row.get(ticker) if not again else namesake(closes, line, at[left[0]])
         if r is not None:
-            out.update({s: close for s in left if (close := paid(closes[r], line, at[s])) is not None})
-            gaps = [s for s in left if s not in out and closes[r, at[s]] > 0] if out and not again else ()
+            its = {s: close for s in left if (close := paid(closes[r], line, at[s])) is not None}
+            out.update(its)
+            gaps = [s for s in left if s not in its and closes[r, at[s]] > 0] if its and not again else ()
             if gaps:                                                   # the chart itself may be off in between
                 beside = (i for d, i in at.items() if d not in sessions and paid(closes[r], line, i) is not None)
-                found = sorted([*(at[s] for s in out), *beside])
+                found = sorted([*(at[s] for s in its), *beside])
                 out.update({s: float(closes[r, at[s]]) for s in gaps if bridged(found, at[s])})
         elif again:
             left = left[(len(left) + 1) // 2:]                         # not there yet on the first of them

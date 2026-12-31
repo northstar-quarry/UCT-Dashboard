@@ -22,9 +22,10 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user
+from api.services import polygon_options
 
 router = APIRouter()
-ENABLED_ENV = "OPTIONS_CHAIN_ENABLED"
+ENABLED_ENV = polygon_options.CHAIN_ENABLED_ENV        # one switch for the page and the charts (2026-12-31)
 # BRK-01 increment 3: the implied-vol surface under the chain. Its OWN switch, and it rides on top
 # of the chain's: the surface is served only while BOTH are "1".
 SURFACE_ENABLED_ENV = "OPTIONS_VOL_SURFACE_ENABLED"
@@ -34,7 +35,7 @@ BACKTEST_ENABLED_ENV = "OPTIONS_BACKTEST_ENABLED"
 
 
 def is_enabled() -> bool:
-    return os.environ.get(ENABLED_ENV, "").strip() == "1"
+    return polygon_options.chain_enabled()
 
 
 def is_surface_enabled() -> bool:

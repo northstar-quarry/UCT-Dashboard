@@ -551,6 +551,8 @@ def work_finding(run: Any, n1: int, t1: float, longer: Sequence[Any], t3: float)
 
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `runtime-error` (the chart's run stopped on these bars, ``why``)."""
+    if isinstance(why, str) and len(why) > 200:        # (2026-12-31) the engine's stack goes before a word of the message does
+        why = re.sub(r"\n\s+at\s[\s\S]*$", "", why)
     why = whole_sentences(why, 200)
     v.findings = [Finding("runtime-error", "", "it stops with an error on these bars" + (f" ({why})" if why else ""))]
     v.ran = True
@@ -3495,9 +3497,11 @@ def _js_reads_supply(source: str, sym: str, tf: str) -> Optional[Any]:
             return None
         return _with_intrabars(upper, sym, tf, syms, [*tfs, "D"])
     from api.services import door_chart_reads as der
+    from api.services import door_selfcheck_samples
     # (2026-12-12) the symbol's own figures only the chart reads (earnings, analysts, levels) come from the document it
     # is sent, for this check only (the alert lane does not read them); daily bars, placed by the chart's own rules
-    charted = {d: r for d in data_ids if (r := der.read_of(d))} if tf == "D" else {}
+    # (2026-12-31) a list as it stands now is on the newest bar of a chart of any timeframe (`door_chart_reads.made_up`)
+    charted = {d: r for d in data_ids if (tf == "D" or d in door_selfcheck_samples.ids()) and (r := der.read_of(d))}
     data_ids = [d for d in data_ids if d not in charted]
     # ⭐⭐ (2026-12-19) a market's breadth series: the chart's own read of it, over the series this server holds
     market = [d for d in data_ids if market_read(d)] if tf == "D" and market_reads_on() else []
@@ -3607,7 +3611,7 @@ def watched(given: Mapping[str, Any], empty: set) -> Dict[str, Any]:
         from api.services import door_chart_reads as der
         for did, col in (out.get("data_columns") or {}).items():
             # (2026-12-21) a column the chart's own document answers with nothing is the build's silence, not a gap here
-            if _all_empty(col) and not isinstance(col, der.HeldNone):
+            if isinstance(col, der.MadeUp) or (_all_empty(col) and not isinstance(col, der.HeldNone)):
                 empty.add(str(did))
         return out
     except Exception:                                  # noqa: BLE001
@@ -3887,6 +3891,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         from api.services import door_last_bar_drawing   # (2026-12-24) a newest-bar drawing the newest bar never reaches
         v.facts = door_last_bar_drawing.with_fact(v.facts, source, tf, rows, full.get("drawings"),
                                                   lambda some: ssl.run(source, some, **supply(some)))
+        from api.services import door_selfcheck_samples   # (2026-12-31) run on made entries: no number of it is the member's
+        door_selfcheck_samples.unsaid(v, empty)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")

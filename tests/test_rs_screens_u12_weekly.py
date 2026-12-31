@@ -351,16 +351,24 @@ def test_a_row_off_the_liquid_floor_is_not_computed(on, monkeypatch, why, kw):
     assert "weekly_rows" not in timing and "bars_rs_weekly" not in failures
 
 
-def test_a_cheap_stock_and_a_fund_are_off_the_floor(on, monkeypatch):
+def test_a_cheap_stock_is_off_the_floor_and_a_fund_is_not(on, monkeypatch):
+    """A fund's own weekly line: 750 liquid funds had it on every past day and none in tonight's table (2026-12-31)."""
+    ran = rs_columns.weekly_fields
     monkeypatch.setattr(rs_columns, "weekly_fields",
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("ran")))
     cheap = [{**b, "o": b["o"] / 20, "h": b["h"] / 20, "l": b["l"] / 20, "c": b["c"] / 20} for b in AAA]
     row, _ = _row(cheap, market_row={"avg_volume_30d": 50_000_000.0})
     assert row["price"] < 10 and row["dollar_vol_30d"] > 20_000_000 and row["rs_nh_weekly"] is None
+    monkeypatch.setattr(rs_columns, "weekly_fields", ran)
+    stock, _ = _row()
     monkeypatch.setattr(sb, "_security_types", lambda: {"AAA": "ETF"})
     row, _ = _row()
-    assert row["is_etf"] is True and row["rs_nh_weekly"] is None
+    assert row["is_etf"] is True and stock["is_etf"] is not True
+    assert row["rs_nh_weekly"] is not None and [row[c] for c in WEEKLY] == [stock[c] for c in WEEKLY]
+    assert not rs_post_pass.on_liquid_floor(row, full_year=False), "and it is on no RS board"
     assert sb._on_rs_floor({"price": 50.0, "dollar_vol_30d": 3e7, "is_etf": False}) is True
+    assert sb._on_rs_floor({"price": 50.0, "dollar_vol_30d": 3e7, "is_etf": True}) is True
+    assert sb._on_rs_floor({"price": 9.99, "dollar_vol_30d": 3e7, "is_etf": True}) is False
     assert sb._on_rs_floor({"price": 50.0, "dollar_vol_30d": 3e7}) is True, "no full year is asked"
 
 
@@ -504,7 +512,7 @@ def test_each_publishes_a_method_with_the_writers_numbers(monkeypatch):
     for key, label in LABELS.items():
         m = M.for_column(key)
         assert m is not None and m["label"] == label and m["family"] == M.RS_FAMILY, key
-        assert m["how"].endswith(M._RS_SCREENS_BUILD_NOTE) and "Blank until the stock has 53 finished weeks" in m["how"]
+        assert m["how"].endswith(M._RS_SCREENS_BUILD_NOTE) and "Blank until the stock or fund has 53 finished weeks" in m["how"]
         text = " ".join(m[k] for k in ("one_line", "scale", "how", "caveat"))
         assert "—" not in text and "–" not in text and not BANNED.search(text), key
         assert "of the 52 weeks before it" in m["how"] and "price of $10" in m["how"] and "$20M" in m["how"]

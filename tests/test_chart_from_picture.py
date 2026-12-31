@@ -106,9 +106,65 @@ def test_a_gradient_background_and_a_solid_one():
 
 def test_grid_lines_are_found_with_their_color_and_no_grid_is_no_grid():
     on = pixels.Picture(draw(gradient=False, grid=True)).measure(answer())["grid"]
-    assert on == {"horizontal": True, "vertical": True, "color": GRID}
+    assert on == {"horizontal": True, "vertical": True, "color": GRID, "style": "solid"}
     off = pixels.Picture(draw()).measure(answer())["grid"]
     assert off["horizontal"] is False and off["vertical"] is False
+
+
+def compressed(orange="#de6f2c", teal="#87e3f2", dash="#2c2c2c", long=4):
+    """The owner's second picture (2026-12-31) in small: a dark chart saved as a JPEG, a faint dashed grid, wide gray boxes
+    drawn over it, one-pixel averages, and each average's own tag on the price scale."""
+    im = Image.new("RGB", (1200, 700), "#212121")
+    d = ImageDraw.Draw(im)
+    for y in range(50, 560, 45):
+        for x in range(0, 1100, 9):
+            d.line([(x, y), (x + long, y)], fill=dash)
+    for x in range(60, 1100, 130):
+        for y in range(10, 560, 9):
+            d.line([(x, y), (x, y + long)], fill=dash)
+    for y0, y1 in ((60, 72), (100, 111), (200, 262)):
+        d.rectangle([300, y0, 900, y1], fill="#787878", outline="#ffffff")
+    d.line([(0, 300), (1100, 300)], fill="#ffffff")
+    for i in range(60):
+        x, up = 15 + i * 17, i % 2
+        d.rectangle([x, 330 + i % 9 * 5, x + 9, 380 + i % 7 * 9], outline="#1b8a3c" if up else "#ff5057", fill=None if up else "#ff5057")
+    d.line([(0, 470), (500, 450), (1080, 430)], fill=orange, width=1)
+    d.line([(0, 520), (500, 500), (1080, 455)], fill=teal, width=2)
+    for y, c in ((420, orange), (444, teal), (468, "#ff5057"), (620, "#1fc255")):
+        d.rectangle([1112, y, 1190, y + 21], fill=c)
+        d.text((1122, y + 5), "674.99", fill="#101010")
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=70)
+    return Image.open(io.BytesIO(buf.getvalue())).convert("RGB")
+
+
+def _near(a, b, by):
+    return max(abs(int(x) - int(y)) for x, y in zip(pixels.from_hex(a), pixels.from_hex(b))) <= by
+
+
+def test_a_thin_line_in_a_compressed_picture_gets_the_color_its_price_tag_prints():
+    pic = pixels.Picture(compressed())
+    assert all(any(_near(t["hex"], c, 12) for t in pic.tags()) for c in ("#de6f2c", "#87e3f2", "#ff5057"))
+    lines = [{"pane": "price", "colors": ["#8a6646"]}, {"pane": "price", "colors": ["#a3c0cb"]}, {"pane": "price", "colors": ["#336633"]}]
+    read = {"price_pane": [0, 0, 1100, 565], "axes": {"average_price_tags": True}, "indicators": lines,
+            "candles": {"up": "#1b8a3c", "down": "#ff5057"}}
+    pic.measure(read)
+    assert _near(lines[0]["colors"][0], "#de6f2c", 12) and _near(lines[1]["colors"][0], "#87e3f2", 12), lines
+    assert not _near(lines[2]["colors"][0], "#1fc255", 30)          # the volume pane's tag is no average's
+    # with no tags on the scale the line keeps a color measured in the picture
+    read["axes"]["average_price_tags"], lines[0]["colors"] = False, ["#8a6646"]
+    pic.measure(read)
+    assert not _near(lines[0]["colors"][0], "#de6f2c", 12)
+
+
+def test_a_faint_dashed_grid_is_found_behind_drawn_boxes_and_the_boxes_are_not_the_grid():
+    got = pixels.Picture(compressed()).measure({"price_pane": [0, 0, 1100, 565], "candles": {}})["grid"]
+    assert got["horizontal"] and got["vertical"] and got["style"] == "dashed", got
+    assert _near(got["color"], "#2c2c2c", 5), got
+    whole = pixels.Picture(compressed(long=9)).measure({"price_pane": [0, 0, 1100, 565], "candles": {}})["grid"]
+    assert whole["style"] == "solid" and _near(whole["color"], "#2c2c2c", 5), whole
+    none = pixels.Picture(compressed(dash="#212121")).measure({"price_pane": [0, 0, 1100, 565], "candles": {}})["grid"]
+    assert not none["horizontal"] and not none["vertical"], none
 
 
 def test_black_candles_that_are_the_inside_candles_are_recognised_and_others_are_not():
@@ -168,13 +224,13 @@ def read(client, data=None, **kw):
     return svc.read_chart(image_bytes=data or png(draw()), media_type="image/png", user_id="u1", client=client, **kw)
 
 
-def test_one_picture_is_one_call_and_the_same_picture_again_is_free(ledger):
+def test_one_picture_is_two_halves_once_and_the_same_picture_again_is_free(ledger):
     c = Client()
     first = read(c)
     assert first["ok"] and first["cached"] is False and 0 < first["cost_usd"] < 0.05
     assert first["measured"]["special_candles"]["is_inside_bar"] is True
     again = read(c)
-    assert again["ok"] and again["cached"] is True and again["cost_usd"] == 0 and len(c.sent) == 1
+    assert again["ok"] and again["cached"] is True and again["cost_usd"] == 0 and len(c.sent) == len(svc.PARTS) == 2
     assert again["read"] == first["read"]
 
 
@@ -199,15 +255,16 @@ def _objects(node):
 
 
 def test_every_object_in_the_schema_is_closed_and_fully_required():
-    objs = list(_objects(svc.schema()))
+    objs = [o for part in svc.PARTS for o in _objects(svc.schema(part))]
+    assert sorted(k for part in svc.PARTS for k in svc.PARTS[part]) == sorted(svc._fields())      # nobody's field is left out
     assert len(objs) > 8
     for o in objs:
         assert o["additionalProperties"] is False and o["required"] == list(o["properties"])
 
 
 def test_the_fixed_prompt_fits_the_reserved_worst_case():
-    palette = "x" * 45 * pixels.PALETTE_MAX
-    size = len((svc.system_prompt() + json.dumps(svc.schema()) + palette).encode())
+    palette = "x" * (45 * pixels.PALETTE_MAX + 8 * 28 + 20 * 40)
+    size = max(len((svc.system_prompt() + json.dumps(svc.schema(part)) + palette).encode()) for part in svc.PARTS)
     assert size / 2 + 1000 <= svc.PROMPT_TOKENS_WORST, size
 
 
@@ -228,6 +285,22 @@ def test_a_timeout_keeps_its_worst_case_on_the_ledger_and_the_members_day_is_bou
     gates = [read(Client(error=TimeoutError("slow")), png(draw(mark=f"#a0b0{i:02x}")))["gate"] for i in range(20)]
     assert gates[0] == "chart-picture:busy" and gates[-1] == "chart-picture:member-share"
     assert gates.count("chart-picture:busy") <= svc.MEMBER_USD / svc.worst_case_usd(svc.MODEL) + 1
+
+
+def test_one_half_failing_is_a_sentence_and_the_other_half_is_still_paid_for(ledger, monkeypatch):
+    from api.services.uct_agent import budget
+    monkeypatch.setattr(budget, "_is_provider_error_response", lambda e: isinstance(e, ConnectionRefusedError))
+
+    class Half(Client):
+        def create(self, **kw):
+            if "averages and indicators only" in kw["messages"][0]["content"][1]["text"]:
+                raise self.error
+            return Client.create(types.SimpleNamespace(sent=[], error=None, usage=self.usage, stop=self.stop, body=None), **kw)
+    worst = svc.worst_case_usd(svc.MODEL)
+    out = read(Half(error=ConnectionRefusedError("overloaded")))
+    assert out["ok"] is False and 0 < out["cost_usd"] < worst / 2
+    assert read(Half(error=TimeoutError("slow")))["cost_usd"] == pytest.approx(worst, abs=1e-5)
+    assert read(Client(error=ConnectionRefusedError("down")))["cost_usd"] == 0
 
 
 @pytest.mark.parametrize("data,kind,gate", [
