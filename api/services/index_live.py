@@ -174,14 +174,14 @@ def fold(name: str, tf: str, series: list, saved_at, now: float) -> Optional[dic
         return None
     opens, closes = session
     sym, divisor = index_bars.INDEX_MAP[name]
-    minutes = [m for m in held(sym) if m[0] >= opens]
+    minutes = held(sym)
     newest, saved = series[-1], float(saved_at or 0)
     start = max(int(newest["t"]), opens)
     if not minutes or (start - opens) % step or (newest["t"] < opens and not _joins(newest["t"], tf, opens)):
         return None
     gap, late = GAP_S.get(sym, MAX_AGE_S), LATE_S.get(sym, LATE_OTHERS_S)
     out, first, at = list(series), None, 0.0
-    while start < closes and start <= minutes[-1][0]:
+    while start <= minutes[-1][0]:                    # (`record` takes no price from the close on)
         end = min(start + step, closes)
         mine = [m for m in minutes if start <= m[0] < end]
         until = mine[-1][0] + mine[-1][6] if mine else 0.0
@@ -192,7 +192,7 @@ def fold(name: str, tf: str, series: list, saved_at, now: float) -> Optional[dic
             whole = _covered([m for m in mine if m[0] + m[6] >= known], known, gap)
             if saved < end <= now and not (whole and end - until <= gap):
                 return None                       # its end is neither in Yahoo's copy nor in the prices: withheld, as before
-            if whole and saved < end + late:
+            if whole:                                 # (never in a copy asked for after its end and Yahoo's delay: that one is final)
                 # (prices that stopped well before Yahoo was asked may be older than Yahoo's last one)
                 close = made["c"] if until >= min(saved, end) - MAX_AGE_S else newest["c"]
                 out[-1] = {**newest, "h": max(newest["h"], made["h"]), "l": min(newest["l"], made["l"]), "c": close}

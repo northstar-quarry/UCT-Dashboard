@@ -8,7 +8,8 @@ hour. FMP's quote is asked every two seconds and is one second old.
   L3  every name and timeframe, all through a session: what Yahoo finished is Yahoo's, the rest is the index's own path, no candle is
       missing, none is ahead of its time, and the newest price is on the chart
   L4  second by second over the end of a candle and a new copy from Yahoo: neither the newest candle nor its price goes back
-  L5  a pause in the quotes: the chart ends where they stop covering it and goes on when Yahoo's own candles have passed the pause
+  L5  a pause in the quotes: the chart ends where they stop covering it and goes on when Yahoo's own candles have passed the pause; and
+      a Yahoo that sends nothing more: the prices go on, unless they lack the end of its newest candle
   L6  the close, and a half day's: no candle starts after it, the last one ends as Yahoo ends it, then the answer is Yahoo's alone
   L7  the first minutes of a day follow the session before, never an older one
   L8  an ETF in the index's place gets no live price; no copy at all neither; D is not asked about
@@ -298,7 +299,52 @@ def test_L5_a_pause_in_the_quotes(v, name):
             judge(v, name, tf, ask(v, name, tf))
 
 
+def test_L5_a_pause_inside_one_minute(v):
+    feed(v, "^RUT", at(WED, "09:29"), at(WED, "10:20", 5))
+    feed(v, "^RUT", at(WED, "10:20", 45), at(WED, "10:22", 10))
+    v.now = at(WED, "10:22", 10)
+    answer = ask(v, "RUT", "1")
+    assert answer["bars"][-1]["t"] == at(WED, "10:19") and "live_poll_ms" not in answer
+
+
+def test_L5_prices_that_stopped_before_yahoo_was_asked(v):
+    feed(v, "^GSPC", at(WED, "09:31"), at(WED, "10:27"))
+    v.now = at(WED, "10:27", 45)
+    answer, last = ask(v, "SPX", "5"), at(WED, "10:26", 59)
+    newest = cache.get("idxbars_SPX_5")["series"][-1]
+    assert newest["t"] == at(WED, "10:25") and answer["live_as_of"] == last
+    assert answer["bars"][-1]["c"] == newest["c"] != price("^GSPC", last), "Yahoo's last price is the newer one"
+
+
+@pytest.mark.parametrize("tf", ["1", "5"])
+def test_L5_yahoo_sends_nothing_more(v, monkeypatch, tf):
+    """Its copy is from ten seconds before the end of its newest candle."""
+    copied = at(WED, "10:24", 50)
+    feed(v, "^GSPC", at(WED, "09:31"), copied)
+    v.now = copied
+    ask(v, "SPX", tf)
+    v.silent, v.now = True, at(WED, "10:26", 10)
+    feed(v, "^GSPC", copied + 1, v.now)
+    judge(v, "SPX", tf, ask(v, "SPX", tf))
+    index_live._minutes.clear()
+    feed(v, "^GSPC", at(WED, "09:31"), at(WED, "10:24", 30))
+    feed(v, "^GSPC", at(WED, "10:25", 16), v.now)
+    assert ask(v, "SPX", tf) == without(v, monkeypatch, "SPX", tf), "nobody has the end of that candle"
+
+
 # ── L6 ───────────────────────────────────────────────────────────────────────
+def test_L6_a_copy_from_before_the_close(v, monkeypatch):
+    close = closes(WED)
+    v.now = close - 10
+    feed(v, "^GSPC", close - 3600, v.now)
+    ask(v, "SPX", "5")
+    feed(v, "^GSPC", close - 9, close + 2)
+    v.silent, v.now = True, close + 1199
+    assert ask(v, "SPX", "5")["bars"][-1]["t"] == close - 300
+    v.now = close + 1200
+    assert ask(v, "SPX", "5") == without(v, monkeypatch, "SPX", "5")
+
+
 @pytest.mark.parametrize("day, days", [(WED, (TUE, WED)), (HALF, (EVE, HALF))])
 @pytest.mark.parametrize("name", NAMES)
 def test_L6_the_close(v, monkeypatch, name, day, days):
@@ -409,11 +455,16 @@ def test_L9_prices_too_old_that_say_now_are_never_shown(v, sym, old, caplog):
     assert not said[0] and caplog.text.count("is NOT shown live") == 1
 
 
-def test_L9_a_feed_that_goes_wrong_is_taken_away_within_the_half_hour(v):
+@pytest.mark.parametrize("old", [300, 900])
+def test_L9_a_feed_that_goes_wrong_is_taken_away_within_the_half_hour(v, old):
     index_live._proven.clear()
     assert prove(v, "^GSPC", at(WED, "09:30"), at(WED, "11:30"))[-1]
-    said = prove(v, "^GSPC", at(WED, "11:30"), at(WED, "12:30"), lambda s, t: price(s, t - 900))
-    assert said[0] and not any(said[32:])
+    said = prove(v, "^GSPC", at(WED, "11:30"), at(WED, "12:30"), lambda s, t: price(s, t - old))
+    assert said[0] and not any(said[20:]), "the newest candles decide, not the good hour before them"
+
+
+def test_L9_a_candle_without_its_end_is_not_judged(v):
+    assert all(prove(v, "^GSPC", at(WED, "10:00"), at(WED, "11:00"), lambda s, t: price(s, t) if t % 300 < 60 else None))
 
 
 def test_L9_a_market_that_stands_still_and_too_little_to_judge(v, monkeypatch):
