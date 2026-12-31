@@ -62,12 +62,12 @@ import { getBarStore } from './index'
 import { COVER_ROWS, windowReadRows, windowDrawnRows } from './coverRows'
 import { drawnRowsOn } from './drawnRows'
 import { drawnWithLookback, pageWindowLookback } from './windowLookback'
-import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
+import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, INTRADAY_TFS, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
 import { sessionClampApplies } from './extendedSession'
 import { createIndexFeed, daySettleMs, dayAgainMs, dayOpensMs, dayGoodMs } from './indexFeed'
 import { DAILY_POLL_MS, barsCountFor } from './network'
-import { appHeldVouch } from './heldVouchSwitch'
+import { appHeldVouch, unsettled } from './heldVouchSwitch'
 import { legacyBars } from './adapter'
 import { fullBarsFor, firstPaintBarsFor, RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
 import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../../utils/historyPrepend'
@@ -92,8 +92,8 @@ import { batchPhase } from '../deviceStore/readSchedule'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
-import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, rthWalk } from '../../components/chart/barTime'
-import { pressExtHourOn, pressExtHourMode, pressDayReturnOn, pressTurnOn, pressOffHoursOn } from '../../components/chart/pressSwitch'
+import { bucketStartUnix, etDateOf, etMinuteOfDay, isRthBar, rthRowCount, rthWalk } from '../../components/chart/barTime'
+import { pressExtHourOn, pressExtHourMode, pressDayReturnOn, pressTurnOn, pressOffHoursOn, pressQuietCopyOn } from '../../components/chart/pressSwitch'
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
@@ -181,6 +181,8 @@ export const KEEP_TAILS_INFLIGHT = 2
 export const KEEP_TAIL_RETRY_MS = 1000
 /** `until` for an ensure that must ask the server whatever the held status says (no status satisfies it). */
 const ASK_AGAIN = Object.freeze([])
+/** (2026-12-31) `quietCopy`: two prices this close are one (the server's rows carry 4 decimals) */
+const QUIET_PRICE_EPS = 5e-5
 /** ⚰️ (2026-11-25) How long the handoff USED to wait for the tail of a copy behind the clock before it painted the copy as
  *  it is. The switch no longer does (_untilClosed: a copy lacking a closed bar is never painted as it is); kept as a named
  *  interval for the tests that serve a press for one hold. */
@@ -1521,6 +1523,39 @@ export function createPrefetch(o = {}) {
       if (n < 1 || _ownGrace(key, s, n, showExtended, false)) return null
     }
     return vouch.witness(key, s, _viewExt(key, showExtended))
+  }
+
+  /**
+   * ⭐⭐ (2026-12-31, `uct.press.quietCopy`; three market-hours runs: 40 timeframe presses in a Multi Chart cell waited 68 ms to 2.9 s for
+   * the server, and in none of them did its answer bring a newer candle) A TIMEFRAME PRESS ONTO A TICKER THAT HAS NOT TRADED SINCE. The device's
+   * copy follows every minute of the market and says until when it is complete. Once that is the start of the running candle, every
+   * closed one is in it: a ticker switch shows such a copy at once, the press waited for a trade in the running candle, or for one more
+   * answer. Here it is current ('quiet') when nothing on the page knows of a trade since:
+   *   * the chart being left (`from`, the same ticker) ends at the copy's own last price;
+   *   * the page's price row names no trade after the copy's stamp, and no timeframe of the ticker holds a candle after the copy's last.
+   * ⛔ Any doubt is null, and the press waits as before: a stamp short of the running candle or older than a ticker switch takes, a repair or
+   * a gap (`unsettled`), the session's first candle and the close's own (their auctions print there), an extended view of a copy of
+   * the regular hours, the 24-hour view, a killed device store. It reads and asks nothing, and adds no candle.
+   */
+  function quietCopy(sym, tf, from, { showExtended } = {}) {
+    if (!isNativeTf(tf) || !isIntradayTf(tf) || !pressQuietCopyOn() || deviceStoreKillSeen()) return null
+    const keyIn = (t) => viewKeyFor(sym, t, { showExtended: extOf(showExtended) })
+    const held = (t) => { const k = keyIn(t); return k ? S().peek(k) : null }
+    const newest = (o) => o?.developing ?? o?.bars?.[o.bars.length - 1] ?? null
+    const s = held(tf)
+    if (s?.deviceRows !== true || !s.bars.length || s.priceDispute === true || unsettled(s)) return null
+    const p = parseKey(keyIn(tf))
+    const ext = _viewExt(keyIn(tf), showExtended)
+    if (ext && (s.deviceExt !== true || viewShowOvernight())) return null
+    const ms = now(), roll = _rollMs(p) / 1000, opened = _sessionOpenUnix(ms, ext)
+    if (!sessionRunningAt(Math.floor(ms / 1000), ext) || opened == null || roll <= opened) return null
+    if (inRegularSession(roll * 1000 - 1) && !inRegularSession(ms)) return null
+    const last = newest(s), through = s.deviceThrough
+    if (!(last.t < roll && through >= roll) || !deviceCopyFresh(through, p.tf, ms, { extended: ext })) return null
+    if (!(Math.abs(newest(held(from))?.c - last.c) < QUIET_PRICE_EPS)) return null
+    if (livePriceSnapshot()[String(sym).toUpperCase()]?.last_trade_ms >= through * 1000) return null
+    const end = _endOf(last.t, p)
+    return INTRADAY_TFS.some((t) => { const b = newest(held(t)); return b?.t >= end && (ext || isRthBar(b.t)) }) ? null : 'quiet'
   }
 
   // ── the handoff ─────────────────────────────────────────────────────────────
@@ -5125,7 +5160,7 @@ export function createPrefetch(o = {}) {
     liveCandle,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, typedBeside, switchedTo, rowsNear, createNeighborHold, abortUrgentFamily, edgeWarmList,
-    releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed, vouchedBy,
+    releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed, vouchedBy, quietCopy,
     settledRows, askDays,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
@@ -5213,6 +5248,8 @@ export function keepTails(sym, tfs, opts = {}) { return _f().keepTails(sym, tfs,
 /** (2026-12-14) a tail asked ahead proved the copy current in this bucket (createPrefetch `tailWarmed`): the press paints it */
 export function tailWarmed(sym, tf, opts = {}) { return _f().tailWarmed(sym, tf, opts) }
 export function vouchedBy(sym, tf, opts = {}) { return _f().vouchedBy(sym, tf, opts) }
+/** (2026-12-31) a timeframe press: the ticker has not traded since the device's copy (createPrefetch `quietCopy`) */
+export function quietCopy(sym, tf, from, opts = {}) { return _f().quietCopy(sym, tf, from, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
 export function extCopyIn(sym, tf) { return _f().extCopyIn(sym, tf) }
 export function liveCandle(sym, tf, opts = {}) { return _f().liveCandle(sym, tf, opts) }
