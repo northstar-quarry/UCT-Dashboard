@@ -50868,6 +50868,39 @@
     "UBER",
     "NFLX"
    ]
+  },
+  {
+   "id": "cloud/53021741714-1/LIVE-m5h1-click",
+   "at": "2026-12-31T19:09:09+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RUT",
+    "BTCUSD",
+    "SPX",
+    "ETHUSD",
+    "NDX",
+    "VIX",
+    "IWM",
+    "QQQ",
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AAPL"
+   ],
+   "reused": [
+    "RUT",
+    "BTCUSD",
+    "SPX",
+    "ETHUSD",
+    "NDX",
+    "VIX",
+    "IWM",
+    "QQQ",
+    "SPY",
+    "NVDA",
+    "TSLA",
+    "AAPL"
+   ]
   }
  ]
 }
