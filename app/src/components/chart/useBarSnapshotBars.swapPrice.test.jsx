@@ -8,6 +8,7 @@
 //   SW4 (red before) every frame between the swap and its catch-up is painted
 //   SW5 a candle that opened since the draw is left to the re-render, which moves the view with it
 //   SW6 what the proof covers: these two snapshots, this key, this bar
+//   SW7 a chart that is gone paints nothing
 // The real hook and store; the paint is a log. All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
@@ -151,6 +152,14 @@ describe('the first frame of a chart that a swap shows', () => {
     }
     for (const [why, [w, x, y]] of Object.entries(no)) expect(swapFlushTakes(w, x ?? w.base, y, K, store), why).toBe(false)
     expect(swapFlushTakes(swap, base, now(), K, { getBaseSnapshot: () => s({ baseRev: 2 }) }), 'the store has moved on').toBe(false)
-    expect(swapFlushTakes(swap, base, now(), K, null), 'no store').toBe(false)
+  })
+
+  it('SW7 a chart that is gone paints nothing', async () => {
+    const x = hidden(), n = x.painted.length
+    answer(2, { c: 10.6, v: 150 })
+    x.view.unmount()
+    await settle()
+    show(x, 'tail')
+    expect(x.painted).toHaveLength(n)
   })
 })

@@ -119,7 +119,7 @@ async function press(off = false) {
   })
   const atSwap = M.rec.drawingOf(S.chart), rows = series('candle').length
   clearInterval(pressing)
-  await settle(() => S.calls.slice(calls).some((x) => x.m === 'setData'), 'the catch-up')
+  await settle(() => reports.at(-1).bars !== report.bars, 'the catch-up')
   return { OLD, LIVE, shown, was, atSwap, after: M.rec.drawingOf(S.chart), rows, end: { ...last(), rows: series('candle').length } }
 }
 
