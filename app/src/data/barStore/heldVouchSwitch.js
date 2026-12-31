@@ -18,8 +18,10 @@ import { afterFirstChartPaint } from '../../lib/firstChartPaint'
 
 /** Entry fields that are empty once a copy is settled: a repair due, a gap, local rows kept, a forming candle. */
 const UNSETTLED = ['needsFull', 'error', 'pendingHistoryRev', 'stagedRise', 'liveGapFrom', 'extGapFrom', 'localHoleFrom', 'keptFrom', 'developing']
-/** Is something of the held copy `s` still open? Then nobody says that nothing traded since (heldVouch.js, prefetch `quietCopy`). */
-export const unsettled = (s) => UNSETTLED.some((f) => s[f] != null && s[f] !== false)
+/** Is something of the held copy `s` still open? Then nobody says that nothing traded since (heldVouch.js, prefetch `quietCopy`). A copy
+ *  the server has not answered yet always wants its first full read (`needsFull`): there, only a server's refusal is a doubt. */
+export const unsettled = (s) => UNSETTLED.some((f) => s[f] != null && s[f] !== false && (f !== 'needsFull' || s.restSeen === true))
+  || (s.restSeen !== true && s.invalidatedFor != null)
 
 export const PRESS_VOUCH_KEY = 'uct.press.vouch'
 const MODES = ['device', 'server', '1']

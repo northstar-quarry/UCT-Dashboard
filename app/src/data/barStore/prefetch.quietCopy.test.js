@@ -19,7 +19,7 @@ const FRI = '2026-11-20', SYM = 'QQ'
 const at = (...hms) => et(FRI, ...hms)
 const bar = (t, c = 10.5) => ({ t, o: 10.4, h: 10.6, l: 10.3, c, v: 100 })
 /** An entry of the device's copy whose newest candle is `last`, complete to `through`. */
-const copy = (last, through, over = {}) => ({ deviceRows: true, deviceThrough: through, deviceExt: false, bars: [bar(last - 300), bar(last)], developing: null, priceDispute: false, needsFull: false, error: null, ...over })
+const copy = (last, through, over = {}) => ({ deviceRows: true, deviceThrough: through, deviceExt: false, bars: [bar(last - 300), bar(last)], developing: null, priceDispute: false, restSeen: false, needsFull: true, invalidatedFor: null, error: null, ...over })
 
 /** 10:46:20 on a Friday: the last trade was at 10:21, the copies are complete to 10:46. `shown`: the chart being left. */
 function ask({ tf = '5', from = '15', ext = false, now = at(10, 46, 20), held = {}, shown = {}, more = {} } = {}) {
@@ -48,7 +48,7 @@ describe('Q1 nothing traded since the device\'s copy', () => {
     expect(ask({ shown: { bars: [bar(at(10, 0), 9)], developing: bar(at(10, 15)) } })).toBe('quiet')
   })
   it('the server has answered it since: the same', () => {
-    expect(ask({ held: { restSeen: true, source: 'rest' } })).toBe('quiet')
+    expect(ask({ held: { restSeen: true, needsFull: false, source: 'rest' } })).toBe('quiet')
   })
 })
 
@@ -58,7 +58,8 @@ describe('Q2 any doubt, and the press waits as before', () => {
     ['not the device\'s', { held: { deviceRows: false } }],
     ['a copy with no candle', { held: { bars: [] } }],
     ['the copies disagree on the prices', { held: { priceDispute: true } }],
-    ['a repair is due', { held: { needsFull: true } }],
+    ['a repair is due', { held: { restSeen: true, needsFull: true } }],
+    ['the server has refused its history', { held: { invalidatedFor: 'history_rev' } }],
     ['a gap', { held: { localHoleFrom: at(10, 0) } }],
     ['a candle is forming', { held: { developing: bar(at(10, 45)) } }],
     ['its stamp stops before the running candle', { now: at(10, 45, 10), held: { deviceThrough: at(10, 44) } }],
