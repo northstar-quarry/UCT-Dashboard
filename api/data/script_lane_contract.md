@@ -82,6 +82,7 @@ More output types, each drawn by the chart:
 - A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` (a `line` also `'circles'`: a dot on each bar, never joined, as a SAR; with `barColor: true` each dot takes its own colour, so squeeze dots on the zero line are `{ value: 0, color }` on every bar, never labels) and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
   `style` too (with none it is drawn dashed).
 - A `line`, `step`, `area` or `histogram` takes `axisLabel: true` to show its current value as a tag on the price axis (Deepvue's `showPriceAxisLabel`, TradingView's price label), or `axisLabel: false` to hide it; with none the chart decides.
+- `header: true` on a `value`, `line`, `step`, `area` or `histogram` puts its latest value in the chart's HEADER BAR (beside Market Cap) when the indicator is saved. Only when the member asks for the header or the top bar; the reply says it goes there once saved.
 - How an output's number is shown in the legend: `decimals: 0` for a count or a score (it reads 3, not 3.00; 0 to 6, or 8), `format: 'volume'` for a large quantity (41.3M) and `format: 'percent'` for a percentage. With none it shows two decimals. A percent output holds 25 for 25%, never 0.25.
 - An output drawn only while a true/false setting is on (a line the member switches on): `showWhen: 'showSignal'` on a
   line, step, histogram, area or marker, naming a `bool` setting.
@@ -141,7 +142,8 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
 
 - `bar.label(id, x, y, text, { color, textColor, style: 'down'|'up'|'left'|'right'|'none', size, tooltip, bold, italic, align })`: a callout
   (`'down'`, the default, sits above the point and points down to it; `'center'` is a body centred on the point, and
-  `'upper_left'`, `'upper_right'`, `'lower_left'`, `'lower_right'` put that corner of the body on it). `size` is `'tiny'` to `'huge'` or points (6 to 40);
+  `'upper_left'`, `'upper_right'`, `'lower_left'`, `'lower_right'` put that corner of the body on it; `'none'` is bare text just ABOVE the point, so a dot ON a point is
+  its own label, `'•'` with `style: 'center', color: '#00000000'`, and its name a second one, `style: 'left'`). Leave `textColor` out on a filled label: it is then written in white or dark, whichever reads. `size` is `'tiny'` to `'huge'` or points (6 to 40);
   `bold` / `italic` are true or false; `align` is `'left'`, `'center'` or `'right'` (the text's lines); `offsetX` /
   `offsetY` nudge it that many screen pixels from its point (right and down are positive, -200 to 200).
 - `bar.box(id, x1, y1, x2, y2, { border, bg, width, style: 'solid'|'dashed'|'dotted', extend: 'none'|'right'|'left'|'both', text, textColor, textSize })`.

@@ -45,6 +45,7 @@
 // and which payload paths. `defSchema.validateRescale` holds the grammar.
 
 import { readoutSourceValue } from './readoutSchema'
+import { WHOLE_NUMBER_FORMAT } from './wholeNumberFormat.js'
 import { RESCALE_FIELDS, RESCALE_TIMEFRAMES } from './rescaleSchema'
 
 /** The grammar, from its leaf (`rescaleSchema.js`): one import for every reader. */
@@ -101,6 +102,7 @@ export function rescalePriceFormat(def, instance, plotKey, scalars) {
   if (!rescaleRequested(def, instance && instance.inputs)) return null
   const state = isPlainObject(scalars) && isPlainObject(scalars[RESCALE_SCALAR]) ? scalars[RESCALE_SCALAR].state : null
   if (state !== 'applied') return null
+  if (spec.precision === 0) return WHOLE_NUMBER_FORMAT
   return { type: 'price', precision: spec.precision, minMove: Number(`1e-${spec.precision}`) }
 }
 

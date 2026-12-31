@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) a program puts its number in the chart's header bar (header: true); a label its pane would cut moves in; a line that never moves is not offered a pane of its own; a percent only read beside the name does not format the axis.",
+  "mutants": [
+    {
+      "id": "PH-1",
+      "mutant": "a program's header value is dropped by the sandbox",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "t3 === \"area\")) m3.header = true;",
+      "to": "t3 === \"area\")) m3.header = false;",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/headerFromProgram.test.js",
+      "expectRed": "HP1"
+    },
+    {
+      "id": "PH-2",
+      "mutant": "a header value is not in the legend before it is saved",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "(od.legend === true || od.header === true)) m3.legend = true;",
+      "to": "od.legend === true) m3.legend = true;",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/headerFromProgram.test.js",
+      "expectRed": "HP2"
+    },
+    {
+      "id": "PH-3",
+      "mutant": "an edit puts back what the member took out",
+      "file": "app/src/components/chart/builder/conversationSave.js",
+      "from": "  return asks(doc).filter((key) => !had.has(key))",
+      "to": "  return asks(doc)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/headerFromProgram.test.js",
+      "expectRed": "HP3"
+    },
+    {
+      "id": "PH-4",
+      "mutant": "any word for header counts",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (od.header === true && (t3",
+      "to": "if (od.header && (t3",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/headerFromProgram.test.js",
+      "expectRed": "HP4"
+    },
+    {
+      "id": "PH-5",
+      "mutant": "the writer is not told",
+      "file": "api/data/script_lane_contract.md",
+      "from": "in the chart's HEADER BAR (beside Market Cap)",
+      "to": "in the chart",
+      "rail": "python -m pytest tests/test_js_header_value.py -q -p no:cacheprovider",
+      "expectRed": "test_the_writer_is_told_of_the_header"
+    },
+    {
+      "id": "PH-6",
+      "mutant": "a label is cut by its pane again",
+      "file": "app/src/components/chart/engine/objectLabelSpread.js",
+      "from": "    else if (inward) out[i]",
+      "to": "    else if (inward > 1e9) out[i]",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
+      "expectRed": "PE1"
+    },
+    {
+      "id": "PH-7",
+      "mutant": "the painter does not say where the label points",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "nudged: nudge !== 0, at: p0.y,",
+      "to": "nudged: nudge !== 0,",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelSpread.test.js",
+      "expectRed": "PE4"
+    },
+    {
+      "id": "PH-8",
+      "mutant": "a line that never moves is offered a pane",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if min(vals) != max(vals):",
+      "to": "            if True:",
+      "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider",
+      "expectRed": "test_a_line_that_never_moves"
+    },
+    {
+      "id": "PH-9",
+      "mutant": "a percent that is not drawn puts % on the axis",
+      "file": "app/src/components/chart/engine/pool.js",
+      "from": "vf === 'percent' && plot.readingOnly !== true",
+      "to": "vf === 'percent'",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneAxisLabel.test.js",
+      "expectRed": "does not put % on the axis"
+    }
+  ]
+}

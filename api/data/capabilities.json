@@ -827,6 +827,23 @@
    }
   },
   {
+   "id": "scheduled_events",
+   "what": "the scheduled days the market waits for, past and to come: Fed rate decisions, the CPI, jobs and PPI reports, monthly options expiration, quad witching, exchange holidays and half days; the days or sessions until the next one and since the last",
+   "gates": [],
+   "formula": {
+    "status": "no",
+    "detail": "no list of days"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "bar.calendar('fed')"
+   },
+   "pine": {
+    "status": "no",
+    "detail": "Pine reads no calendar of UCT's"
+   }
+  },
+  {
    "id": "restyle",
    "what": "the colour, size, width, shape, label or place of a mark or line, drawn already or added now",
    "gates": [],

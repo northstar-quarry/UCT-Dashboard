@@ -17,7 +17,7 @@
 //      vouched read), a held device copy (the hydrate's own read), and a saved copy that is not behind (the plain urgent
 //      one) each make exactly ONE persist.refreshDevice call, and the race judges that read's landing
 // The refusals (every one leaves the saved copy exactly as it was):
-//   V3a on another price basis (a split between the two): never joined
+//   V3a on another price basis (a split between the two): never joined; (2026-12-30) neither is left, the server's answer decides
 //   V3b a key a chart already shows: no read; and one a chart subscribes to while the read is out: never joined
 //   V3c the member's ask that does not say the copy is behind, and a warm read: no read at all
 //   V3e a device copy that is not fresh: never joined
@@ -183,16 +183,15 @@ describe('a saved answer behind the clock and a fresh device copy (Fri 11:01:30 
     } finally { localStorage.removeItem('uct.deviceStore.diag') }
   })
 
-  it('V3a on another price basis (a split since the save): never joined, the saved copy stays as it was', async () => {
+  it('V3a on another price basis (a split since the save): never joined, neither is left, the answer decides', async () => {
     vi.setSystemTime(NOW)
     const { store, pf, key } = boot(fakeDevice(DEV, { through: THROUGH }))
     saved(store, key, [...rth(THU, 78, 2), ...rth(FRI, 6, 2)], et(FRI, 10, 0) * 1000)
-    const before = store.peek(key)
+    expect(store.peek(key).source, 'NON-VACUITY: the saved copy is held').toBe('idb')
     const run = prepare(pf)
     await vi.advanceTimersByTimeAsync(200)
     expect(run.out()).toBe('pending')                           // the server's answer decides, as before
-    expect(store.peek(key).source).toBe('idb')
-    expect(store.peek(key).bars).toBe(before.bars)
+    expect([store.peek(key).priceDispute, store.peek(key).bars.length]).toEqual([true, 0])
     run.ctl.abort()
     store.dispose()
   })

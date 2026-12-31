@@ -6442,6 +6442,7 @@ function StockChartBody({
   // lands on the same x in every chart. Null everywhere else.
   const axisShare = useContext(AxisShareContext)
   const axisShareWRef = useRef(0)
+  const axisTickerRef = useRef(null)
   const volMaSeriesRef = useRef(null)  // 50-MA line on the volume pane
   const volMaDataRef = useRef([])      // latest volMaData (avg-volume series) for the crosshair legend
   const volLegendRef = useRef(null)    // the volume pane's own readout — positioned live
@@ -19015,31 +19016,43 @@ function StockChartBody({
     const chart = chartRef.current
     if (!axisShare || !chartReady || !chart) return undefined
     const id = {}
-    const applyW = (w) => {
-      axisShareWRef.current = w
-      try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
-      try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
-    }
-    applyW(axisShare.get())
     let raf = 0
+    let iv = 0
     const measure = () => {
       raf = 0
       try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ }
     }
     const soon = () => { if (!raf) raf = requestAnimationFrame(measure) }
+    // (a frame asked for BEFORE the column was set reads the old width: asked again, behind the library's own)
+    const watch = () => {
+      if (raf) { cancelAnimationFrame(raf); raf = 0 }
+      soon()
+      let n = 0
+      clearInterval(iv)
+      iv = setInterval(() => { soon(); if (++n >= 8) clearInterval(iv) }, 750)
+    }
+    const applyW = (w, again) => {
+      axisShareWRef.current = w
+      try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
+      try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
+      if (again) watch()
+    }
+    applyW(axisShare.get())
     const off = axisShare.subscribe(applyW)
-    soon()
-    let n = 0
-    const iv = setInterval(() => { soon(); if (++n >= 8) clearInterval(iv) }, 750)
+    watch()
+    axisTickerRef.current = axisShare.changed ? () => axisShare.changed(id) : null
     const ts = chart.timeScale()
     try { ts.subscribeVisibleLogicalRangeChange(soon) } catch { /* older LWC */ }
     return () => {
       off(); clearInterval(iv); if (raf) cancelAnimationFrame(raf)
       try { ts.unsubscribeVisibleLogicalRangeChange(soon) } catch { /* chart gone */ }
+      axisTickerRef.current = null
       axisShare.drop(id)
       axisShareWRef.current = 0
     }
   }, [axisShare, chartReady])
+  // (a share that lasts, axisFitContext createKeptAxisShare: this chart's own ticker is what it is told, not a new share)
+  useEffect(() => { axisTickerRef.current?.() }, [sym])
 
   // -- Multi-chart sync: render an external crosshair on THIS chart ----------
   // Uses Lightweight Charts v5's setCrosshairPosition / clearCrosshairPosition.

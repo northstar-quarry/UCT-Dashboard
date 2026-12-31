@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) how a reply ends: no offer of what was just added, no name made of parts, nothing said twice or cut inside a list, and the colours of the lines.",
+  "mutants": [
+    {
+      "id": "RE-1",
+      "mutant": "a rule that skips signals reads as a part left out",
+      "file": "api/services/data_catalogue.py",
+      "from": "(?:(?!\\b(?:when|whenever|if|unless|while|until|where)\\b)[^.;:!?]){0,40}$",
+      "to": "[^.;:!?]{0,40}$",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_endings.py",
+      "expectRed": "test_re1_a_rule"
+    },
+    {
+      "id": "RE-2",
+      "mutant": "a word its other lines share renames the indicator",
+      "file": "api/services/reply_claims.py",
+      "from": "(gone - kept))",
+      "to": "gone)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_endings.py",
+      "expectRed": "test_re2_a_word"
+    },
+    {
+      "id": "RE-3",
+      "mutant": "a name that holds the gone line whole stays",
+      "file": "api/services/reply_claims.py",
+      "from": "elif len(label.split()) > 1 and label.strip().lower() in name.lower():",
+      "to": "elif False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_endings.py",
+      "expectRed": "test_re2_CONTROL"
+    },
+    {
+      "id": "RE-4",
+      "mutant": "a legend figure joins the name",
+      "file": "api/services/reply_claims.py",
+      "from": "not in _JS_UNDRAWN_TYPES] or after",
+      "to": "not in ()] or after",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_endings.py",
+      "expectRed": "test_re2_CONTROL"
+    },
+    {
+      "id": "RE-5",
+      "mutant": "the writer's own list is passed by",
+      "file": "api/services/not_built_said.py",
+      "from": "        if listed and len(listed & own)",
+      "to": "        if False and len(listed & own)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_endings.py",
+      "expectRed": "test_re3_what"
+    },
+    {
+      "id": "RE-6",
+      "mutant": "anything counts as said once the writer listed something",
+      "file": "api/services/not_built_said.py",
+      "from": "len(listed & own) >= SAID_SHARE * len(listed)",
+      "to": "bool(own)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_endings.py",
+      "expectRed": "test_re3_CONTROL"
+    },
+    {
+      "id": "RE-7",
+      "mutant": "a list is cut at its comma",
+      "file": "api/services/script_conversation.py",
+      "from": "if rest and rest.end() <= limit + LIST_ROOM:",
+      "to": "if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_endings.py",
+      "expectRed": "test_re4_a_list"
+    },
+    {
+      "id": "RE-8",
+      "mutant": "a reply that calls nothing an estimate loses the line",
+      "file": "api/services/script_conversation.py",
+      "from": "if not not_built_said.estimate_said(p, said)]",
+      "to": "if False]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_endings.py",
+      "expectRed": "test_re4_an_estimate"
+    },
+    {
+      "id": "RE-9",
+      "mutant": "a colour in a named list is not read",
+      "file": "api/services/chart_key.py",
+      "from": "if not declared and o[\"colour_from\"]:",
+      "to": "if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_endings.py",
+      "expectRed": "test_re5_a_colour"
+    }
+  ]
+}

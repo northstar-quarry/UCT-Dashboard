@@ -4084,6 +4084,32 @@
       "last_changed": "never set",
       "note": "Unset; DiscordActivity.jsx falls back to a hard-coded app id. Set it only to point the activity at a different app."
     },
+    "VITE_GRID_AXIS_KEEP": {
+      "status": "armed",
+      "where": [
+        "web",
+        "web-front"
+      ],
+      "owner": "owner",
+      "railway_value": "UNSET on every service (recorded, not read live). Unset is ON: the code's default since 2026-12-31. Only '0' turns it off.",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web); the code reads empty as ON",
+      "baked_measured_on": "not measured (declared 2026-12-31 with the read, the chart-speed sprint's press lane)",
+      "last_changed": "never set",
+      "note": "ON BY DEFAULT IN CODE since 2026-12-31: unset or empty means ON; '0' turns it off for every browser that has not set localStorage `uct.grid.axisKeep`, which wins ('1' on, '0' off). THE SERVER'S KILL WINS OVER ALL OF THEM: CHART_SPEED_ENABLED=0 on web (the cookie `uct_chart_speed=0`) turns it off in every browser from the next page load, with no deploy. Read once a page in app/src/components/chart/pressSwitch.js::gridAxisKeepOn. ON: the charts of a Multi Chart grid share one price-axis width that lasts as long as the grid's size (app/src/components/chart/axisFitContext.js createKeptAxisShare), so a ticker changed in one cell renders one chart. Off: the share is made again for every ticker, and all the grid's charts render, measure and draw again; the grid's typed layer (VITE_GRID_TYPED_LAYER), which needs it, is off with it. Undo: set the variable to 0 on web and web-front (a build constant), or CHART_SPEED_ENABLED=0 on web."
+    },
+    "VITE_GRID_TYPED_LAYER": {
+      "status": "armed",
+      "where": [
+        "web",
+        "web-front"
+      ],
+      "owner": "owner",
+      "railway_value": "UNSET on every service (recorded, not read live). Unset is ON: the code's default since 2026-12-31. Only '0' turns it off.",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web); the code reads empty as ON",
+      "baked_measured_on": "not measured (declared 2026-12-31 with the read, the chart-speed sprint's press lane)",
+      "last_changed": "never set",
+      "note": "ON BY DEFAULT IN CODE since 2026-12-31: unset or empty means ON; '0' turns it off for every browser that has not set localStorage `uct.grid.typedLayer`, which wins ('1' on, '0' off). THE SERVER'S KILL WINS OVER ALL OF THEM: CHART_SPEED_ENABLED=0 on web (the cookie `uct_chart_speed=0`) turns it off in every browser from the next page load, with no deploy. Read once a page in app/src/components/chart/pressSwitch.js::gridTypedLayerOn. ON: the Multi Chart cell with the keyboard holds one hidden chart (one for the whole grid, app/src/pages/charts/grid/gridTypedLayer.js); the ticker being typed into it is drawn there, and Enter shows it if the double buffer's proofs allow. Never on touch, with little device memory, with the double buffer off, or with the grid's lasting axis share off (VITE_GRID_AXIS_KEEP). Off: a cell draws its ticker after Enter. Undo: set the variable to 0 on web and web-front (a build constant), or CHART_SPEED_ENABLED=0 on web."
+    },
     "VITE_GRID_WARM_ENABLED": {
       "status": "dark",
       "where": [],
@@ -4333,6 +4359,19 @@
       "last_changed": "never set",
       "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.ownDraw`, which wins ('1' on, '0' off). Read once a page in app/src/components/chart/pressSwitch.js::pressOwnDrawOn; the server's CHART_SPEED_ENABLED=0 wins over both. ON: on a board of up to three linked charts, the long frame that drew a hovered row's hidden charts no longer counts as a late page for the server's answer to those charts, so the answer is drawn before the click instead of after it (app/src/components/chart/pressBoard.js, `noteRowDrawn`). A long frame of any other work still counts, as does every one on a measured slow device. Counters: window.__uctDoubleBuffer.ownDraw. VITE_ is build-time: it needs the ENV mirror in Dockerfile.web and a new bundle, not a restart."
     },
+    "VITE_PRESS_PRICE_DISPUTE": {
+      "status": "armed",
+      "where": [
+        "web",
+        "web-front"
+      ],
+      "owner": "owner",
+      "railway_value": "UNSET on every service (recorded, not read live). Unset is ON: the code's default since 2026-12-30. Only '0' turns it off.",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web); the code reads empty as ON",
+      "baked_measured_on": "not measured (declared 2026-12-30 with the read, the chart-speed sprint)",
+      "last_changed": "never set",
+      "note": "ON BY DEFAULT IN CODE since 2026-12-30 (the chart-speed sprint; a wrong picture, not a speed setting): unset or empty means ON; '0' turns it off for every browser that has not set localStorage `uct.press.priceDispute`, which wins ('1' on, '0' off). THE SERVER'S KILL WINS OVER BOTH: CHART_SPEED_ENABLED=0 on web (the cookie `uct_chart_speed=0`) turns it off in every browser from the next page load, with no deploy. Read once a page in app/src/components/chart/pressSwitch.js::pressPriceDisputeOn. ON: when the device's copy of a chart and a copy saved in this browser meet before the server has answered and disagree on the prices (a split one of the two does not hold), neither is drawn: the chart waits for the server's answer, as in a new browser (app/src/data/barStore/reducer.js::_disputes). Cost: 7 of 3,074 daily charts and none of about 5,000 intraday ones in the rig's runs of 2026-12-30 would have waited. OFF: as before (the saved copy is drawn, whichever landed first: ZNB's daily chart on 2026-12-30, 113 of 124 candles eight times too high until the server's whole history had been read)."
+    },
     "VITE_PRESS_QUIET_DAILY": {
       "status": "dark",
       "where": [],
@@ -4365,6 +4404,19 @@
       "baked_measured_on": "not measured (declared 2026-12-29 with the read, the chart-speed sprint's press lane)",
       "last_changed": "never set",
       "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.samePictureWide`, which wins ('1' on, '0' off). Read once a page in app/src/components/chart/pressSwitch.js::pressSamePictureWideOn; the server's CHART_SPEED_ENABLED=0 wins over both. ON: a press whose hidden chart is in the extended view (1m to 60m) or on D / W / M, and which the whole-array rules call 'stale', still swaps when no pixel can differ (app/src/components/chart/samePicture.js, the wide rule): every bar in view, every bar the member's studies read for them, the newest two extended sessions, the time labels, the gold volume bar, the drawings and the pane heights are the same; its waiting re-render runs after the paint. The newest bar may differ only while the store calls it forming, never on W / M. The 24-hour view, symbols that trade round the clock and any study whose reach is not known are refused. VITE_PRESS_SAME_PICTURE (regular hours) is a separate switch. OFF: every press is exactly as before. Undo: unset the variable (a build constant: a redeploy is needed), or CHART_SPEED_ENABLED=0 for no deploy."
+    },
+    "VITE_PRESS_TURN": {
+      "status": "armed",
+      "where": [
+        "web",
+        "web-front"
+      ],
+      "owner": "owner",
+      "railway_value": "UNSET on every service (recorded, not read live). Unset is ON: the code's default since 2026-12-30. Only '0' turns it off.",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web); the code reads empty as ON",
+      "baked_measured_on": "not measured (declared 2026-12-30 with the read, the chart-speed sprint)",
+      "last_changed": "never set",
+      "note": "ON BY DEFAULT IN CODE since 2026-12-30 (the chart-speed sprint): unset or empty means ON; '0' turns it off for every browser that has not set localStorage `uct.press.turn`, which wins ('1' on, '0' off). THE SERVER'S KILL WINS OVER BOTH: CHART_SPEED_ENABLED=0 on web (the cookie `uct_chart_speed=0`) turns it off in every browser from the next page load, with no deploy. Read once a page in app/src/components/chart/pressSwitch.js::pressTurnOn. ON: a ticker switch no longer waits for the bar that closed a moment ago, on any intraday timeframe at its own turn (app/src/data/barStore/prefetch.js::_justTurned): up to 15 s after the turn an answer of the server that landed after it, and up to 2.5 s after it any answer this page holds, is shown when it is proven up to the last minute before the turn; the bar comes when it lands, as on an open chart. A proof any older, a repair due, a gap and the session's first bar are waited for as before. OFF: as before (the switch asks again at 1, 2 and 3 s and shows the same rows at its 4 s guard: 21 presses in the rig's runs of 2026-12-30, each with the old ticker on every linked chart)."
     },
     "VITE_PRESS_VOUCH": {
       "status": "dark",

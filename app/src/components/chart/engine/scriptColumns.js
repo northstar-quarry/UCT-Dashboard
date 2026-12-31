@@ -131,10 +131,14 @@ export function dataReadDefinition(def, id, daily = false, field = 'close') {
 // its whole pane included, because the earnings read one marker used was served on a daily chart only. It is blank, and
 // the strip says it is not served on this timeframe. ⛔ On the chart only: an alert or a scan has no strip to say it on,
 // so the server lane keeps refusing such a read by name (`ast_data_supply.lane_refusal`).
+// ⭐⭐ (2026-12-31, "days until the next fed meeting, options expiration and earnings" opened on SPY) AND A COMPANY FIGURE UCT
+// HOLDS NONE OF for this symbol (a fund files none) is the same: the Fed row and the expiration row were lost with it. It is
+// a settled answer, never a wait. ⛔ On the chart only, for the reason above.
 const NO_DATA_STATUSES = new Set([SOURCE_STATUS.NO_DATA, SOURCE_STATUS.ERROR])
 
 /** Is this settled refusal of `ticker` a read whose bars simply are not there (`NO_DATA_STATUSES`)? */
 function hasNoData(ticker, code, ctx) {
+  if (code === OTHER_SYMBOL_REFUSAL.FINANCIAL_NONE) return true
   if (code !== OTHER_SYMBOL_REFUSAL.NO_BARS) return false
   const secondary = ctx && ctx.secondary
   const entry = secondary && typeof secondary.get === 'function' ? secondary.get(storeTickerOf(ticker)) : null

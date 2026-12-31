@@ -16,12 +16,16 @@ export function tableMarksOf(series, timeScale, paneTop = 0) {
       if (before(range.to, d.time)) continue
       const hi = s.priceToCoordinate(d.high !== undefined ? d.high : d.value)
       const lo = s.priceToCoordinate(d.low !== undefined ? d.low : d.value)
-      if (hi === null || lo === null || hi === undefined || lo === undefined) continue
+      // ⚰️ (2026-12-30) `Number.isFinite`, not `!== null`: a blank point is placed at NaN, and one line's blank made the whole bar
+      // NaN, which hides nothing: a table stood on the newest values of three lines because a fourth had none there
+      if (!Number.isFinite(hi) || !Number.isFinite(lo)) continue
       const x = timeScale.timeToCoordinate(d.time)
       if (x === null) continue
       const was = at.get(x)
       const top = paneTop + Math.min(hi, lo); const bottom = paneTop + Math.max(hi, lo)
-      at.set(x, was ? { x, top: Math.min(was.top, top), bottom: Math.max(was.bottom, bottom) } : { x, top, bottom })
+      // each line's own piece is kept: the room between two lines far apart is room
+      at.set(x, was ? { x, top: Math.min(was.top, top), bottom: Math.max(was.bottom, bottom), spans: [...(was.spans || [{ top: was.top, bottom: was.bottom }]), { top, bottom }] }
+        : { x, top, bottom })
     }
   }
   return [...at.values()].sort((a, b) => a.x - b.x)

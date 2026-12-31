@@ -44,7 +44,7 @@
 //     over the rows the answer also carries — never by a single close compared to a tolerance.
 
 import { bucketStartUnix, computeBarTime, isRthBar, etDateOf, etMinuteOfDay, rthCloseMinuteOf, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { isHolidayISO, TAIL_LAG_WINDOW_MS } from '../../utils/marketSession'
+import { isHolidayISO, TAIL_LAG_WINDOW_MS, TAIL_STATUS_UNPROVEN } from '../../utils/marketSession'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { foldOffGridBars, offGrid } from '../../components/chart/offGridBars'
 import { isSaneLivePriceFor } from '../../components/chart/liveTickBaseline'
@@ -62,6 +62,7 @@ import { serverPrice } from '../deviceStore/price'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { extBandEnd, sharedSessionKey } from './extBand'
 import { seriesStart, seriesStartWord, sameSeriesStart } from './seriesStart'
+import { shortProofOn } from './liveSoonSwitch'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -294,7 +295,24 @@ function computeDeltaFrom(st) {
   const d = _deltaFromHeld(st)
   // A live gap (below) must be re-read: the delta starts no later than its first missing bucket.
   const g = finite(st.extGapFrom) ? Math.min(st.extGapFrom, st.liveGapFrom ?? Infinity) : st.liveGapFrom
-  return (finite(g) && (d == null || g < d)) ? g : d
+  const from = Math.min(finite(g) ? g : Infinity, _notVouchedFrom(st, d) ?? Infinity)
+  return (finite(from) && (d == null || from < d)) ? from : d
+}
+/**
+ * ⛔ (2026-12-30) A CANDLE NO ANSWER HAS VOUCHED FOR IS ASKED FOR AGAIN. The server has a closed candle some seconds after it ends, so an
+ * answer from just before that comes without it. That answer settles the live gap (applyRest: one read a gap), and the next delta started
+ * at the running candle, the first thing behind the sealed rows. The closed one was never asked for again: the next answer's proof was
+ * read as "nothing traded there", and the chart kept the hole as long as it was open, unless the stream brought that candle itself.
+ * So the next delta starts no later than the first bucket behind the newest sealed row that no answer has vouched for (the bucket the
+ * proof ends inside is not). Only its START moves, over buckets this entry holds nothing of: no request is added, each row it brings is
+ * one that was missing, and it is over as soon as the proof reaches `d`. (A saved copy under a live candle starts there already:
+ * `_gapsUnder`.)
+ */
+function _notVouchedFrom(st, d) {
+  const i = _firstUnsealedAfterSealed(st), vt = numOrNull(st.verifiedThrough)
+  if (!i || d == null || vt == null || vt >= d) return null
+  // (a copy of 1m - 30m has the rows, and the proof, of both sessions)
+  return liveGapStart({ ...st, verifiedThrough: bucketOf(vt, st) }, st.bars[i - 1].t, d, Number(st.tf) < 60 ? 'eth' : undefined)
 }
 // ⭐ PERF (2026-11-30, noon profiles of run 46466791058, one live chart: this walk 0.9 s of CPU a minute) the walk back
 // to the newest sealed row runs on EVERY action (finalize), live ticks included, and on a copy whose newest rows are live
@@ -386,7 +404,25 @@ function _extGapStart(state, bars, devT) {
   if (state.restSeen || _sessionOf(state) === 'eth' || !EXT_GAP_TFS.has(state.tf) || !bars.length || !sessionClampApplies(state.sym)) return null
   return liveGapStart(state, bars[bars.length - 1].t, devT, 'eth')
 }
-const _gapsUnder = (state, bars, devT) => ({ liveGapFrom: liveGapStart(state, bars[bars.length - 1].t, devT), extGapFrom: _extGapStart(state, bars, devT) })
+/**
+ * How far a copy's proof is SURE to reach (unix s; null: it has none), as the paint reads it (prefetch `_bucketsBehind`): never that of
+ * a tail marked `unverified`, and only TAIL_LAG_WINDOW_MS short of its end, for the server can stamp it just past a roll, before the
+ * bucket that closed is stored. The bucket it then ends inside may have traded after it: it counts as not proven.
+ */
+export const provenTo = (s) => (s.tailStatus !== TAIL_STATUS_UNPROVEN && finite(s.verifiedThrough) ? bucketOf(s.verifiedThrough - TAIL_LAG_WINDOW_MS / 1000, s) : null)
+
+/**
+ * Both gaps under a live candle at `devT`. ⛔ (2026-12-30) UNTIL THE SERVER HAS ANSWERED FOR THE COPY, ITS PROOF SAYS NO MORE THAN
+ * `provenTo`, the live feed's own reading (liveFeed `_place`). A copy saved at 10:03 is proven to 10:03 and holds no 10:00 candle (a
+ * forming one is not saved). Taken up again at 10:06, the stream's 10:05 candle landed on it once its answer was over a second late;
+ * the 10:00 candle read as vouched for, so nothing was marked, and the chart was drawn without it until the answer came.
+ * ⛔ An ANSWERED copy is read as ever (liveGapStart): the stream carries it on from there, and of a thin name every quiet bucket would
+ * be a gap, and a request. (`uct.shortProof` = '0', liveSoonSwitch: every copy is read so.)
+ */
+const _gapsUnder = (state, bars, devT) => {
+  const s = state.restSeen || !shortProofOn() ? state : { ...state, verifiedThrough: provenTo(state) }
+  return { liveGapFrom: liveGapStart(s, bars[bars.length - 1].t, devT), extGapFrom: _extGapStart(s, bars, devT) }
+}
 const EXT_GAP_TFS = new Set(['1', '5', '15', '30'])
 
 const MAX_SPANS = 16
@@ -759,7 +795,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'deviceDayOk', 'verifiedAt', 'refreshedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom', 'seriesStart', 'extAnswered', 'extWhole', 'extCut']
+const META_FIELDS = ['deviceThrough', 'deviceDayOk', 'priceDispute', 'verifiedAt', 'refreshedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom', 'seriesStart', 'extAnswered', 'extWhole', 'extCut']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -811,6 +847,7 @@ function finalize(prev, next, ctx) {
     if (n.error !== 'no_data') n.noDataReason = null   // (a confirming no_data keeps the server's own reason: applyError)
   }
   if (n.keptFrom != null && !_holdsKept(n)) n.keptFrom = null   // (the last kept bar is replaced, or gone)
+  if (n.priceDispute && n.restSeen) n.priceDispute = false        // (`_disputed`: the server has answered)
   let { bars } = n
   // Depth cap: trims the OLDEST rows on tail growth, but never below the depth the user
   // scrolled back to (`depthFloor`, raised by scroll-back) — deep history a scroll just
@@ -1024,6 +1061,41 @@ export function basisVerdict(local, ref) {
   scaled.sort((x, y) => x - y)
   for (let i = 1; i < scaled.length; i++) if (scaled[i] / scaled[i - 1] - 1 <= BASIS_EPS) return 'changed'
   return same > 0 ? 'same' : 'unknown'
+}
+
+/**
+ * (2026-12-30, `_disputes`) DO TWO COPIES OF ONE SERIES DISAGREE ON ITS PRICES? `raw`: the rows of the copy that lands, as it carries
+ * them; `held`: the entry's closed rows. Asked of the oldest rows the two share AND of the newest (a series mended halfway is right
+ * at one end alone): true when at either end they share two rows or more and `basisVerdict` does not call them the same (a rescale,
+ * or not one row alike). A single shared row that differs is no evidence (the bucket a copy caught while it formed), nor are two
+ * copies with no row in common. A live feed's row (push, final, tick) belongs to neither copy, and a row with a price of zero or
+ * below compares with nothing. Pure, at most 2 x BASIS_MAX_PAIRS rows compared.
+ */
+export function copiesDisagree(raw, held, tf) {
+  if (!Array.isArray(raw) || !raw.length || !held?.length) return false
+  const rowAt = _rowAtOf(held)
+  const tOf = (r) => (r && typeof r === 'object' ? normT(r.t ?? r.time, tf) : NaN)
+  const from = (t) => {                                     // the first row of `raw` at or after `t`
+    let lo = 0, hi = raw.length
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (tOf(raw[mid]) < t) lo = mid + 1; else hi = mid }
+    return lo
+  }
+  const start = from(held[0].t), end = from(held[held.length - 1].t + 1)
+  const shared = (step) => {
+    const a = [], b = []
+    for (let i = step > 0 ? start : end - 1; i >= start && i < end && a.length < BASIS_MAX_PAIRS; i += step) {
+      const r = raw[i], h = rowAt(tOf(r))
+      if (!h || h.src === 'push' || h.src === 'final' || h.src === 'tick') continue
+      const m = { t: h.t, o: Number(r.o ?? r.open), h: Number(r.h ?? r.high), l: Number(r.l ?? r.low), c: Number(r.c ?? r.close), v: Number(r.v ?? r.volume) }
+      if (!(Math.min(m.o, m.h, m.l, m.c, h.o, h.h, h.l, h.c) > 0)) continue
+      a.push(m)
+      b.push(h)
+    }
+    if (step < 0) { a.reverse(); b.reverse() }
+    return { n: a.length, apart: a.length > 1 && basisVerdict(a, b) !== 'same' }
+  }
+  const old = shared(1)
+  return old.apart || (old.n === BASIS_MAX_PAIRS && shared(-1).apart)
 }
 
 const _stampOf = (p) => {
@@ -1302,6 +1374,10 @@ function applyRest(state, action, ctx, kind) {
   // (no contract), a null history_rev / cache_key, or a different one — voids them: the rows
   // drop to local, a delta (asked on the strength of those seals) is refused and a full read
   // is required.
+  // (`_disputed`) ...and a delta asked on those of a saved copy that went in a dispute over the prices: its few rows are no chart
+  if (kind === 'delta' && state.priceDispute && !state.restSeen) {
+    return finalize(state, { needsFull: true, invalidatedFor: 'restored_seal', gen: state.gen + 1 }, ctx)
+  }
   if (!state.restSeen && state.sealedSpans.length) {
     const proven = contract && inHist != null && inCk != null && inHist === state.historyRev && inCk === state.cacheKey
     if (!proven) {
@@ -1926,9 +2002,42 @@ function _closedAt(rows, t) {
   return false
 }
 
+/**
+ * ⛔⛔ (2026-12-30, the referee's run ETHGO1230R: ZNB, a reverse split 1 for 8, its daily chart drawn with 113 of the 124 candles in
+ * view eight times too high) TWO COPIES THAT DISAGREE ON THE PRICES, AND NOBODY HERE KNOWS WHICH IS RIGHT. The device's copy and one
+ * saved in this browser met on an entry no server answer holds. The rule was that the saved one wins ("the server's earlier
+ * answer"), whichever landed first, and it may be anything: the deep history of an hour in which the server had the prices wrong, kept
+ * by the nightly update of the saved rows without the stamp of any answer. The device's copy is no better a judge: of the three such
+ * meetings in 4,317 presses of that day the saved copy was right twice (ITUB, MPT) and the device's once (ZNB).
+ * So neither is drawn: the entry is emptied of both (`_disputed`) and takes no local copy until the server has answered: the chart
+ * waits for that answer as in a new browser. True only where the caller says what a dispute does (`on_dispute`, persist.js
+ * `_disputeOf`, by the switch `uct.press.priceDispute`):
+ *   'wait'  no member sees the key: neither is drawn
+ *   'keep'  a chart shows it: what is drawn stays until the answer, never a blank and never a swap to the other; the newcomer is refused
+ * Asked before every other rule of a local copy: which of the two is newer, or was built after the other, says nothing of the prices.
+ */
+function _disputes(state, p, source, action) {
+  if (!p.on_dispute || p.history || state.restSeen || !state.bars.length) return false
+  if (action.gen != null && action.gen !== state.gen) return false
+  const meet = source === 'device' ? !state.deviceRows && !state.lakeOnly
+    : (source === 'idb' || source === 'mem' || source === 'pack') && state.deviceRows === true
+  return meet && copiesDisagree(p.bars, state.bars, state.tf)
+}
+/** The entry with neither copy's rows, stamps or seals: what the live feed added stays (the server's current prices), and so does a
+ *  request already on its way (`gen`). */
+function _disputed(state, ctx) {
+  const live = state.bars.filter((b) => b.src === 'push' || b.src === 'final' || b.src === 'tick')
+  const dev = state.developing && state.developing.src !== DEV_SRC.LOCAL && state.developing.src !== DEV_SRC.SERVER ? state.developing : null
+  return finalize(Object.freeze({ ...initialState(state.key, ctx), baseRev: state.baseRev + 1, devRev: state.devRev + 1, gen: state.gen,
+    depthFloor: state.depthFloor, seriesStart: state.seriesStart ?? null, invalidatedFor: 'price_dispute',
+    bars: live.length ? Object.freeze(live) : EMPTY_BARS, developing: dev }), { priceDispute: true }, ctx)
+}
+
 function _applyLocal(state, action, ctx, source) {
   const p = action.payload || {}
   if (isForeign(state, p)) return state
+  if (state.priceDispute && !state.restSeen) return state          // (`_disputed`: only the server's answer ends it)
+  if (_disputes(state, p, source, action)) return p.on_dispute === 'keep' ? state : _disputed(state, ctx)
   const ck = p.cache_key ?? p.cacheKey ?? null
   const hist = numOrNull(p.history_rev ?? p.historyRev)
   const ab = _stampOf(p)

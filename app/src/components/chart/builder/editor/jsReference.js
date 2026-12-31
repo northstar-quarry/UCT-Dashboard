@@ -30,7 +30,7 @@ const OUTPUTS = Object.freeze([
   ['area', "zone: { type: 'area', label: 'Area', color: '#26a69a' },", 'A line with the area under it shaded. Return a number, or null.'],
   ['histogram', "hist: { type: 'histogram', label: 'Histogram', color: '#26a69a' },", 'A bar per bar of the chart. Return a number, or null.'],
   ['marker', "signal: { type: 'marker', label: 'Signal', position: 'below', shape: 'triangleUp', color: '#26a69a' },", 'Return true on the bars to mark.'],
-  ['value', "reading: { type: 'value', legend: true, label: 'Reading' },", 'A number that is not drawn. With legend: true it is shown beside the name.'],
+  ['value', "reading: { type: 'value', legend: true, label: 'Reading' },", 'A number that is not drawn. With legend: true it is shown beside the name; with header: true it also goes in the chart header when you save.'],
   ['hline', "mid: { type: 'hline', price: 50, color: '#787b86' },", 'A level at a fixed price. Nothing is returned for it.'],
   ['fill', "band: { type: 'fill', between: ['avg', 'close'], color: '#26a69a33' },", 'Shades between two lines. Return a colour, null for no fill, or nothing for its own colour.'],
   ['background', "shade: { type: 'background', color: '#2962ff22' },", 'Shades the whole bar. Return true (or a colour) on the bars to shade.'],

@@ -409,6 +409,12 @@ def lane_needs() -> List[Dict[str, Any]]:
          "formula": _cell(NO, "no count of the weekdays missing between two sessions"),
          "js": yes("bar.session: halfDay, beforeHoliday and afterHoliday"),
          "pine": yes('time_close("D") for a half day, the missing weekday for a holiday')},
+        # (2026-12-30: "how many days until the next fed meeting" was answered from days the writer remembered, three of them wrong)
+        {"id": "scheduled_events", "what": "the scheduled days the market waits for, past and to come: Fed rate decisions, "
+         "the CPI, jobs and PPI reports, monthly options expiration, quad witching, exchange holidays and half days; the days "
+         "or sessions until the next one and since the last", "gates": [],
+         "formula": _cell(NO, "no list of days"), "js": yes("bar.calendar('fed')"),
+         "pine": _cell(NO, "Pine reads no calendar of UCT's")},
         # held by a formula: named so that a decline of one is known to be wrong
         {"id": "restyle", "what": "the colour, size, width, shape, label or place of a mark or line, drawn already or "
          "added now", "gates": [], "formula": yes("set_style, set_marker, set_color_states, set_placement"),

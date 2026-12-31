@@ -42,6 +42,14 @@
 //     (2026-12-30) The server says nothing of the tail of SPX, NDX, RUT, DJX or VIX, so outside regular hours every press on one asked
 //     again, and VIX, 15 minutes late at its source, could show a candle still being made as finished. The answer's own `refreshed_at`
 //     settles both (data/barStore/indexFeed.js). ⭐ ON FOR EVERYONE, under the server's kill, as the early fit.
+//   THE BAR THAT CLOSED A MOMENT AGO IS NOT WAITED FOR   localStorage 'uct.press.turn'   build VITE_PRESS_TURN
+//     (2026-12-30) In the first seconds after a bar closes no answer can prove it, so a switch to a name that had not printed held the
+//     old chart to its 4 s guard and then showed the very rows it had held (data/barStore/prefetch `_justTurned`). They are shown at
+//     once now; the bar comes when it lands. ⭐ ON FOR EVERYONE, under the server's kill, as the early fit.
+//   TWO COPIES THAT DISAGREE ON THE PRICES WAIT FOR THE SERVER   localStorage 'uct.press.priceDispute'   build VITE_PRESS_PRICE_DISPUTE
+//     (2026-12-30) A chart can be drawn from the device's copy or from one saved in this browser. After a split one of the two can hold
+//     the old prices (ZNB: eight times too high), and nothing here says which: neither is drawn before the server has answered
+//     (data/barStore/reducer `_disputes`). ⭐ ON FOR EVERYONE, with the same ways back as the header's fit.
 //   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
 //     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
 //     (chart/samePicture, asked by doubleBuffer flipDecision). ⭐ ON FOR EVERYONE since 2026-12-30, with the early fit's ways back:
@@ -68,6 +76,15 @@
 //     one bounded line (data/barStore/saveLine), and the loads and saved-copy reads of a ticker's history end 5 s after the last
 //     chart left it (lib/leftWork). Memory, not press time: on a slow PC the page grew from 750 to 2,140 MB over 200 clicks.
 //     ⭐ ON FOR EVERYONE, with the early fit's ways back: '0' in the key, VITE_PRESS_LEFT_WORK=0, the server's kill.
+//   ONE TICKER CHANGED IN A GRID RENDERS ONE CHART   localStorage 'uct.grid.axisKeep'   build VITE_GRID_AXIS_KEEP
+//     (2026-12-30) The Multi Chart grid's shared price-axis width lasts (chart/axisFitContext createKeptAxisShare) instead of being made
+//     again for every ticker, which rendered and redrew all its charts. Read when the grid opens.
+//     ⭐ ON FOR EVERYONE since 2026-12-31, with the early fit's ways back: '0' in the key, VITE_GRID_AXIS_KEEP=0, the server's kill.
+//   THE TICKER TYPED INTO A GRID'S CELL IS DRAWN BEFORE ENTER   localStorage 'uct.grid.typedLayer'   build VITE_GRID_TYPED_LAYER
+//     (2026-12-30) The Multi Chart cell with the keyboard holds the grid's one hidden chart (charts/grid/gridTypedLayer), as a linked
+//     board's hidden charts do: Enter shows it when the double buffer's own proofs allow. Only with the lasting axis share above on.
+//     Read when the grid opens.
+//     ⭐ ON FOR EVERYONE since 2026-12-31, with the early fit's ways back: '0' in the key, VITE_GRID_TYPED_LAYER=0, the server's kill.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the ones marked ON: no member gets a change until its count test and the
@@ -183,6 +200,26 @@ export function pressDayReturnOn() {
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressDayReturnForTests(v) { _dayReturn = v === null || v === undefined ? null : !!v }
 
+export const PRESS_PRICE_DISPUTE_KEY = 'uct.press.priceDispute'
+
+let _buildPriceDispute
+try { _buildPriceDispute = import.meta.env.VITE_PRESS_PRICE_DISPUTE } catch { _buildPriceDispute = undefined }
+
+function _storedPriceDispute() {
+  try { return globalThis.localStorage?.getItem(PRESS_PRICE_DISPUTE_KEY) ?? null } catch { return null }
+}
+
+let _priceDispute = null
+/** Does a chart wait for the server when the device's copy and a saved one disagree on the prices? On unless the browser or the build
+ *  turned it off; never under the server's kill (chartSpeedKilled). */
+export function pressPriceDisputeOn() {
+  if (chartSpeedKilled()) return false
+  if (_priceDispute === null) _priceDispute = resolvePressSwitchOn({ stored: _storedPriceDispute(), buildConst: _buildPriceDispute })
+  return _priceDispute
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressPriceDisputeForTests(v) { _priceDispute = v === null || v === undefined ? null : !!v }
+
 export const PRESS_WHOLE_COPY_KEY = 'uct.press.wholeCopy'
 
 let _buildWholeCopy
@@ -240,6 +277,26 @@ export function pressIndexClockOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressIndexClockForTests(v) { _indexClock = v === null || v === undefined ? null : !!v }
+
+export const PRESS_TURN_KEY = 'uct.press.turn'
+
+let _buildTurn
+try { _buildTurn = import.meta.env.VITE_PRESS_TURN } catch { _buildTurn = undefined }
+
+function _storedTurn() {
+  try { return globalThis.localStorage?.getItem(PRESS_TURN_KEY) ?? null } catch { return null }
+}
+
+let _turn = null
+/** May a switch show a chart without the bar that closed a moment ago (data/barStore/prefetch `_justTurned`)? Never under the
+ *  server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1' and the build's. */
+export function pressTurnOn() {
+  if (chartSpeedKilled()) return false
+  if (_turn === null) _turn = resolvePressSwitchOn({ stored: _storedTurn(), buildConst: _buildTurn })
+  return _turn
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressTurnForTests(v) { _turn = v === null || v === undefined ? null : !!v }
 
 export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
 
@@ -373,3 +430,43 @@ export function pressLeftWorkOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressLeftWorkForTests(v) { _leftWork = v === null || v === undefined ? null : !!v }
+
+export const GRID_AXIS_KEEP_KEY = 'uct.grid.axisKeep'
+
+function _storedGridAxisKeep() {
+  try { return globalThis.localStorage?.getItem(GRID_AXIS_KEEP_KEY) ?? null } catch { return null }
+}
+
+let _buildGridAxisKeep
+try { _buildGridAxisKeep = import.meta.env.VITE_GRID_AXIS_KEEP } catch { _buildGridAxisKeep = undefined }
+
+let _gridAxisKeep = null
+/** Does the Multi Chart grid keep one price-axis share for its life (chart/axisFitContext)? Yes, unless the
+ *  browser or the build turned it off; never under the server's kill, as above. */
+export function gridAxisKeepOn() {
+  if (chartSpeedKilled()) return false
+  if (_gridAxisKeep === null) _gridAxisKeep = resolvePressSwitchOn({ stored: _storedGridAxisKeep(), buildConst: _buildGridAxisKeep })
+  return _gridAxisKeep
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setGridAxisKeepForTests(v) { _gridAxisKeep = v === null || v === undefined ? null : !!v }
+
+export const GRID_TYPED_LAYER_KEY = 'uct.grid.typedLayer'
+
+function _storedGridTypedLayer() {
+  try { return globalThis.localStorage?.getItem(GRID_TYPED_LAYER_KEY) ?? null } catch { return null }
+}
+
+let _buildGridTypedLayer
+try { _buildGridTypedLayer = import.meta.env.VITE_GRID_TYPED_LAYER } catch { _buildGridTypedLayer = undefined }
+
+let _gridTypedLayer = null
+/** Does the Multi Chart cell being typed into draw the typed ticker in a hidden chart before Enter (charts/grid/gridTypedLayer)? Yes,
+ *  unless the browser or the build turned it off; never under the server's kill, as above. */
+export function gridTypedLayerOn() {
+  if (chartSpeedKilled()) return false
+  if (_gridTypedLayer === null) _gridTypedLayer = resolvePressSwitchOn({ stored: _storedGridTypedLayer(), buildConst: _buildGridTypedLayer })
+  return _gridTypedLayer
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setGridTypedLayerForTests(v) { _gridTypedLayer = v === null || v === undefined ? null : !!v }

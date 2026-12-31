@@ -1891,12 +1891,28 @@ def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
         return None
 
 
+#: a read of anything but UCT's data by id: the bar's own prices, a helper, another symbol or timeframe, the calendar
+_OTHER_READ = re.compile(r"\bbar\s*\.\s*(?:open|high|low|close|volume|hl2|hlc3|ohlc4|past|ta|tf|tfTa|symbol|set|day|calendar|"
+                         r"options|intrabars|inSession)\b")
+#: `return { v: bar.close }`, the output a program that only draws a table returns: it shows nothing
+_PRICE_ALONE = re.compile(r"\{\s*[A-Za-z_$][\w$]*\s*:\s*bar\s*\.\s*close\s*,?\s*\}")
+
+
+def _reads_beside(source: str, ids: Sequence[str]) -> bool:
+    """Does the program read anything beside the data reads ``ids``: another data id, the bar, a helper, the calendar?"""
+    if any(d not in ids for d in declared_data(source)):
+        return True
+    return bool(_OTHER_READ.search(_PRICE_ALONE.sub(" ", _code_views(source)[1])))
+
+
 def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
-    """⭐⭐ (2026-12-08 maint1, 6) A COMPANY-FIGURE READ ON A FUND IS REFUSED AT BUILD TIME, BY NAME. Measured: a JS
+    """⭐⭐ (2026-12-08 maint1, 6) A PROGRAM OF COMPANY FIGURES ALONE ON A FUND IS REFUSED AT BUILD TIME, BY NAME. Measured: a JS
     program read a rate through the financial family (`EV-F..`, the chart's own symbol) on a fund; the door's checks saw
     a legal read, the chart ran it and stopped with `other-symbol:financial-none` (the fund has no filings), and the
     member was told nothing. On a chart whose symbol is a fund (`ticker_search_index.is_fund`), any own-symbol financial
-    read is sent back with this sentence (an economic series is read by its own id, e.g. FRED's). Never raises."""
+    read is sent back with this sentence (an economic series is read by its own id, e.g. FRED's). ⭐ (2026-12-31) One that
+    reads something else too is let through: the chart leaves that figure blank there, says so, and draws the rest
+    (`scriptColumns.js::hasNoData`), and the program is for every chart. Never raises."""
     try:
         sym = (str(chart.get("sym") or chart.get("symbol") or "").strip().upper()
                if isinstance(chart, Mapping) else "")
@@ -1907,6 +1923,8 @@ def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
             return None
         from api.services import ticker_search_index
         if not ticker_search_index.is_fund(sym):
+            return None
+        if _reads_beside(source, ids):
             return None
         return (FUND_FINANCIAL_WHY.format(sym=sym, ids=", ".join(ids[:5]))
                 + ". Read an economic series by its own data id instead, or say in the reply that it cannot be read here.")

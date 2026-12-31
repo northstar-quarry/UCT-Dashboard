@@ -350,6 +350,9 @@ rolled candle = the store's closed row, HA, R1 at runtime with a quote that only
   §verified_through); a thin name's proven-empty buckets are not a gap. A live action opening a bucket
   past a missing one records it: `deltaFrom` ≤ it and the store kicks ONE read (index.js). Status is
   untouched and the forming candle still paints. Any server answer clears it.
+  Cleared is not vouched for: an answer from the seconds before the server has the candle that just closed comes without it, and proves
+  less than the running candle's start. The next delta then starts at the first bucket behind the newest sealed row that no answer has
+  vouched for (`_notVouchedFrom`), not at the running candle. No request is added, and it is over once the proof reaches that candle.
 - **Tick-closed rows**: a closed row the tick fallback produced (src `tick`) after the newest REST row
   sets `snapshot.tailUnverified` (`status.tickClosedTail`) until a REST answer replaces it (rest >
   tick). It is a FLAG, not a status: the status never flaps across tick bucket rolls.
