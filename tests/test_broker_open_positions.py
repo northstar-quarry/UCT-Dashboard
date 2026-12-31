@@ -450,6 +450,26 @@ def test_closed_by_hand_and_the_broker_goes_on_holding_it(desk):
     assert stands == [[]] * 4 + [[("NVDA", 10, 200.0)]] * 2
 
 
+@pytest.mark.parametrize("today", (True, False), ids=("on the day of the purchase", "days later"))
+def test_closed_by_mistake(desk, today):
+    """The member took the wrong one, and the broker goes on holding it. After the days that a list may be late it is open again: it is the one that was closed,
+    with what was written on it. (On the day of the purchase it has the time of the order. The broker's record says half a minute later.)"""
+    night(desk, 9)
+    looks(desk, 9, "10:35", order("b", "BUY", 10, 200.0, at(9)))
+    booked = {**record("r-b", "BUY", 10, 200.0, at(9)), "trade_date": at(9).replace(":00Z", ":31Z")}
+    if not today:
+        night(desk, 8, booked, holds=[("NVDA", 10, 200.0)])
+    ident = write(desk)
+    close_by_hand(desk, 9 if today else 8, 205.0)
+    stands = []
+    for back in range(8 if today else 7, 1, -1):
+        night(desk, back, *([booked] if today and back == 8 else []), holds=[("NVDA", 10, 200.0)])
+        stands.append(held(desk, "id", "setup", "notes", "stopPrice"))
+    assert stands == [[]] * 4 + [[("NVDA", 10, 200.0, ident, *WRITTEN)]] * (3 if today else 2)
+    night(desk, 1, record("s", "SELL", 10, 220.0, at(2)))
+    assert (held(desk), [t[:5] for t in sold(desk) if t[1] == 220.0]) == ([], [(10, 220.0, *WRITTEN)])
+
+
 @pytest.mark.parametrize("average", (220.0, 210.0), ids=("the average of what is left", "the average of all that was bought"))
 def test_closed_by_hand_and_the_broker_names_another_average(desk, average):
     """Ten at 200 and ten at 220, and ten of them are sold: what is left cost 220, first in, first out. Many brokers go on naming the average of all. The

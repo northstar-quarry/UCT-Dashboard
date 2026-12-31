@@ -9,7 +9,8 @@ setup, a note and a stop, tick their rules for it, link a thesis to it, and all 
   - One that the broker names no more is closed and not deleted when something of the member's is on it ('bkgone:', `goes`): a list may leave
     a stock out once, and the record of the sale may come a night later.
   - One that the member closed by hand stays closed as long as the broker's list may not know it yet, and then stands in nobody's way.
-    Until 2026-12-30 its name was taken for good, and that stock never showed as open again.
+    Until 2026-12-30 its name was taken for good, and that stock never showed as open again. When the broker still holds the very same
+    purchase after that, it was closed by mistake, and is opened again as it was.
   - One that was moved to another account is the member's own there, and does not stand in the broker's account once more (`moved_away`).
   - One that was sold and bought again before anybody asked is another one (`sold_out`).
 
@@ -138,6 +139,9 @@ def row_of(conn: sqlite3.Connection, user_id: str, broker_account: dict, symbol:
     if row is None and (moved_away(conn, user_id, broker_account["id"], symbol, side, bought) or any(
             _not_known_yet(conn, r, bought, average, held is not None) for r in closed if r["external_id"].startswith(_NAMES))):
         return None, True
+    if row is None and held is not None:      # the member closed it, and it was never sold: the very same purchase is held to this day
+        row = next((r for r in closed if r["external_id"].startswith(_NAMES)
+                    and (bought == r["entry_date"] or hand_over._same_moment(bought, r["entry_date"]))), None)
     free_name(conn, user_id, called, but=row and row["id"])
     if row is not None and (row["external_id"] != called or row["closed_at"] is not None):
         conn.execute("UPDATE j2_positions SET external_id = ?, closed_at = NULL WHERE id = ?", (called, row["id"]))
