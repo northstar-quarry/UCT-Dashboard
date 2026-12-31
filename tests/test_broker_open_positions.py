@@ -558,6 +558,24 @@ def test_sold_and_bought_on_one_day_and_the_broker_gives_the_day_alone(desk):
     assert held(desk, "setup", "notes") == [("NVDA", 10, 250.0, None, None)]
 
 
+def test_bought_and_sold_on_one_day_and_the_broker_gives_the_day_alone(desk):
+    """Bought at 15:30, and the member writes the plan down. It is sold after hours, when no look comes any more, and the night's records have the day alone:
+    nobody could say that it was bought before it was gone, and the trade came without the plan."""
+    night(desk, 6)
+    looks(desk, 5, "15:35", order("b", "BUY", 10, 200.0, at(5, "15:30")))
+    write(desk)
+    night(desk, 4, record("r-b", "BUY", 10, 200.0, day(5)), record("r-s", "SELL", 10, 220.0, day(5)))
+    assert (held(desk), sold(desk)) == ([], [(10, 220.0, *WRITTEN)])
+
+
+def test_sold_and_a_day_trade_after_it_and_the_broker_gives_the_day_alone(desk):
+    """Ten with a plan are sold, and five more come and go on that day. The plan was about the ten."""
+    night(desk, 5, record("b", "BUY", 10, 200.0, day(6)), holds=[("NVDA", 10, 200.0)])
+    write(desk)
+    night(desk, 3, record("s1", "SELL", 10, 220.0, day(4)), record("b2", "BUY", 5, 221.0, day(4)), record("s2", "SELL", 5, 222.0, day(4)))
+    assert (held(desk), sold(desk)) == ([], [(10, 220.0, *WRITTEN), (5, 222.0, None, None, 221.0)])
+
+
 def test_one_sold_short_twice(desk):
     """The other way round it is the same: bought back, and sold short again."""
     night(desk, 4, record("a", "SELL", 10, 200.0, at(5)), holds=[("NVDA", -10, 200.0)])

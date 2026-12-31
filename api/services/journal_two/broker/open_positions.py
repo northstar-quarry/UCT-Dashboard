@@ -206,12 +206,12 @@ def let_names_go(conn: sqlite3.Connection, user_id: str, broker_account: dict, h
 def _sold_out_of(row: dict, trades: list[dict], over: str | None, sure: bool) -> list[dict]:
     """Which of these trades (of its account, stock and side) were sold out of this position: first seen after the row was there, ended after
     the position had begun, and bought before it was gone: `over`, None: it is still there. Is that not `sure`, then it is gone, too, when as
-    many were sold as it had."""
+    many were sold as it had. On a day of which the broker gives no time, what was bought and sold is its own as long as it had some left."""
     began = row["created_at"] if row["entry_estimated"] else row["entry_date"]
     out, left = [], float(row["shares"] or 0)
     for t in sorted(trades, key=lambda t: (timeutil.instant(t["exit_date"]), timeutil.instant(t["entry_date"]))):
         if timeutil.instant(t["created_at"]) < timeutil.instant(row["created_at"]) or before(t["exit_date"], began) or (
-                over and not before(t["entry_date"], over)):
+                over and not before(t["entry_date"], over) and not (t["exit_date"] == over and left > 1e-6)):
             continue
         out.append(t)
         left -= float(t["shares"])
