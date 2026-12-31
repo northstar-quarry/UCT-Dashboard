@@ -48,7 +48,7 @@ _AGG_TTL_SECONDS = 60.0
 _agg_cache: dict[str, tuple[float, list[dict]]] = {}
 
 _OPEN_BROKER_OPT_SQL = """
-    SELECT s.id, s.external_id, s.underlying, s.net_entry, s.entry_date, s.broker_current_value,
+    SELECT s.id, s.source, s.external_id, s.underlying, s.net_entry, s.entry_date, s.broker_current_value,
            l.strike, l.expiration, l.contract_type,
            l.qty AS leg_qty, l.entry_price AS leg_entry, l.side AS leg_side
     FROM j2_option_strategies s
@@ -173,8 +173,8 @@ def get_option_marks(user_id: str, account_id: str | None = None,
         if leg_counts.get(r["id"], 0) > 1:
             continue
         # Run out, and the broker counts it no more: the trade waits for its end at zero (option_reconstruct). The contract's last close
-        # would be found for ten days, beside the shares or the cash that an exercise has made of it.
-        if r["broker_current_value"] == 0 and timeutil.is_over(r["expiration"]):
+        # would be found for ten days, beside the shares or the cash that an exercise has made of it. Of a moved one no broker says it.
+        if (r["broker_current_value"] == 0 or r["source"] == "moved") and timeutil.is_over(r["expiration"]):
             continue
         try:
             occ = occ_symbol(r["underlying"], r["expiration"],

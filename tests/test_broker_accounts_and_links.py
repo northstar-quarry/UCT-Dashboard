@@ -182,6 +182,25 @@ def test_an_open_option_that_was_moved_stays_open_until_its_member_ends_it(broke
     assert (now["status"], now["pnl_dollar"]) == ("closed", 400.0)
 
 
+def test_a_moved_option_that_has_run_out_is_worth_nothing(broker, monkeypatch):  # noqa: F811
+    """No broker's list says so any more. It went on at its last price for as long as the contract's last days are found, and then had none."""
+    main = another("Main")
+    _held(broker, CALL)
+    _lists(broker, _holding(CALL, average=3.0))
+    option, = broker.options()
+    accounts.move_all_to("u1", broker.account, main)
+    monkeypatch.setattr(option_marks, "_snapshot_for", lambda *_a: {"day": {"close": 6.0, "previous_close": 5.5}})
+
+    def worth():
+        now, = options_service.list_strategies("u1", account_id=main)
+        return option_marks.get_option_marks("u1").get(option["id"], {}).get("currentValue"), now["brokerCurrentValue"]
+    assert worth() == (1200.0, None)
+    run("UPDATE j2_option_legs SET expiration = ?", on(2))
+    assert worth() == (None, 0)
+    options_service.mark_expired("u1", option["id"])
+    assert [(o["status"], o["pnl_dollar"], o["broker_current_value"]) for o in run("SELECT * FROM j2_option_strategies")] == [("expired", -600.0, None)]
+
+
 def test_moved_in_two_goes_nothing_is_there_twice(broker):  # noqa: F811
     """A sync writes a trade between the move and the deletion: the account stays, and the member is asked to try again. The broker is still
     linked then, and its records name what was moved: it is not brought once more, and stays as it was moved."""
