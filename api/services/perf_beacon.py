@@ -75,6 +75,23 @@ nothing measured it outside a test rig. The page now counts it
                 `eth:<side>:reports` a report, and its `ds` rows as
                 `ethds:<on|off>:<ds>:all|over60`. A page from before sends
                 none: `unknown`, worked out when read.
+  * `ethp`      OPTIONAL (2026-12-29): of the same samples, those of a chart that
+                shows extended hours (a device-store page, intraday), split by
+                what the chart was drawn from: `[from, session, n0 .. n10]`
+                rows, `from` an index of SWITCH_ETHP, `session` 1 inside the
+                regular one. Summed under the report's `eth` side as day
+                counters `ethp:<on|off>:<from>:<ext|rth>:b<i>`: on the devices
+                with the copies, whether a copy answered; on the others, the
+                same charts without one, to compare with.
+  * `live`      OPTIONAL (2026-12-30): of the same samples, those of a chart whose
+                price is moving (intraday, its session running), each once:
+                `[trigger, session, what, n0 .. n10]` rows, `what` an index of
+                SWITCH_LIVE: press to the picture AND its current candle
+                (`candle`), the same presses' pictures alone (`picture`), and,
+                by the picture's time, those with no candle to wait for
+                (`quiet`) and those left before it came (`left`). Day counters
+                `live:<trigger>:<what>:<ext|rth>:b<i>`, members only. A page
+                from before sends none.
   * `dsx`       OPTIONAL (2026-12-29): `ds` rows of the states added after
                 SWITCH_DS_BASE, sent apart so a server from before them
                 ignores the key and keeps the report. Counted as `ds` rows.
@@ -288,6 +305,27 @@ SWITCH_ETH_DS_PREFIX = "ethds:"
 #: (one busy member can be a whole side), and `ethx:<side>:b<i>`, the side's samples of the EXTENDED session alone (the
 #: copies change nothing in regular hours; the rest of a side is its regular session).
 SWITCH_ETH_EXT_PREFIX = "ethx:"
+#: (2026-12-29) WHAT A CHART THAT SHOWS EXTENDED HOURS WAS DRAWN FROM (`ethp`, app lib/switchSpeed.js SWITCH_ETHP, pinned
+#: equal by tests/test_perf_beacon_ethp.py): no extended-hours copy's rows, the copy's with a server answer on them (asked
+#: ahead of the press, or waited for), or the copy alone; a group of charts counts as its weakest. Counted at the chart's
+#: first drawn pass, only on a page whose device store is on and only where such a copy could answer (extended hours,
+#: intraday, no date). Kept as day counters `ethp:<on|off>:<from>:<ext|rth>:b<i>`, members only, and only when the report
+#: says its `eth` side. So `on` says whether the copies answer presses, and how fast; `off` is all `none`: the same charts
+#: without the copies.
+SWITCH_ETHP = ("none", "joined", "copy")
+SWITCH_ETHP_SESSION = ("ext", "rth")          # the row's session index: 1 = inside the regular session, as a cell's
+SWITCH_ETHP_PREFIX = "ethp:"
+SWITCH_ETHP_KEYS = tuple(f"{side}:{frm}:{ses}" for side in ("on", "off") for ses in SWITCH_ETHP_SESSION for frm in SWITCH_ETHP)
+#: ⭐ (2026-12-30) THE PICTURE AND ITS CURRENT CANDLE (`live`, app lib/switchSpeed.js SWITCH_LIVE, pinned equal by
+#: tests/test_perf_beacon_live.py). A member: "every time i switch to new chart on intraday timeframe there is a little lag in
+#: loading the current price"; every other number here ends at the picture. Per press of a chart whose price is moving,
+#: exactly one of `candle` (the frame in which every such chart of the group has the running candle, its picture included;
+#: the same press's picture alone is then in `picture`), `quiet` (nothing traded: there was none to wait for) and `left`
+#: (another press, a closed chart, a hidden page or the report came first). Kept as day counters
+#: `live:<trigger>:<what>:<ext|rth>:b<i>`, members only.
+SWITCH_LIVE = ("picture", "candle", "quiet", "left")
+SWITCH_LIVE_PREFIX = "live:"
+SWITCH_LIVE_KEYS = tuple(f"{trig}:{what}:{ses}" for trig in SWITCH_TRIGGER for ses in SWITCH_ETHP_SESSION for what in SWITCH_LIVE)
 #: (2026-12-29, review of #6721) THE STATES A SERVER FROM BEFORE 2026-12-29 KNOWS: SWITCH_DS[:SWITCH_DS_BASE]. A `ds` row
 #: of a state outside a server's list refuses the WHOLE report, and the page has forgotten those counts by then: in the
 #: minutes of a deploy, and after a rollback of web, every report holding a new state was lost. A server ignores a key it
@@ -328,7 +366,7 @@ RUM_TYPES = ("flip-key", "flip-click", "typed", "tf", "scroll", "menu", "other")
 RUM_WIDGETS = ("chart", "watchlist", "themes", "scanner", "fundamentals", "breadth", "indexes", "marketcontext", "aisearch",
                "news", "notebook", "profile", "alerts", "calendar", "optionsflow", "periodsort", "nhnl", "nhnlPulse",
                "volumescan", "scatter", "tradeExchangeNews", "researchLibrary", "screener", "cot", "modelbook",
-               "tradeExchangeHeadline", "indicators", "other")
+               "tradeExchangeHeadline", "indicators", "portfolio", "other")
 RUM_TF = ("intraday-1m", "intraday-other", "daily-plus", "none")
 RUM_MEM = ("unknown", "<=1", "2", "4", ">=8")
 RUM_CORES = ("unknown", "<=2", "<=4", "<=8", "<=16", ">16")
@@ -637,9 +675,9 @@ def _whole(v: Any, cap: int) -> int:
 
 
 #: The keys a switches report and its `switches` field MUST hold. ⭐ (2026-12-09) A key beyond them and the known optional
-#: ones (`rig`, `ds`, `dsx`, `holds`, `scr`, `rest`, `eth`) is IGNORED, never refused: it is a field a newer page sends (the
-#: deploy overlap, when a new page reaches the old server for a few seconds), and refusing the report for it lost that
-#: window's member switches whole.
+#: ones (`rig`, `ds`, `dsx`, `holds`, `scr`, `rest`, `eth`, `ethp`, `live`) is IGNORED, never refused: it is a field a newer page
+#: sends (the deploy overlap, when a new page reaches the old server for a few seconds), and refusing the report for it
+#: lost that window's member switches whole.
 #: An ignored key is never read, stored or echoed. Every REQUIRED and every known optional field stays strict: a
 #: malformed one refuses the report whole, and a report of nothing but unknown keys lacks the required ones (invalid).
 _SWITCHES_REQUIRED = frozenset({"v", "cells", "counters"})
@@ -656,6 +694,8 @@ def validate_switches(sw: Any) -> dict[str, Any]:
     # `scr` (2026-12-29, optional likewise): [[screen, n0 .. n10], ...], the same samples split by SWITCH_SCREEN
     # `rest` (2026-12-29, optional likewise): [[state, n0 .. n10], ...], the same samples split by SWITCH_REST
     # `eth` (2026-12-29, optional likewise): 1 or 0, the extended-hours copies switched on for this device
+    # `ethp` (2026-12-29, optional likewise): [[from, session, n0 .. n10], ...], the extended charts' by SWITCH_ETHP
+    # `live` (2026-12-30, optional likewise): [[trigger, session, what, n0 .. n10], ...], the moving charts' by SWITCH_LIVE
     if not isinstance(sw, dict) or not _SWITCHES_REQUIRED <= set(sw):
         raise ValueError("switches keys")
     rig = _whole(sw["rig"], 1) if "rig" in sw else 0
@@ -684,7 +724,8 @@ def validate_switches(sw: Any) -> dict[str, Any]:
     return {"cells": out, "counters": totals, "rig": bool(rig), "ds": _validate_ds(sw.get("ds"), out, sw.get("dsx")),
             "holds": _hold_names(sw.get("holds"), out), "scr": _validate_split(sw.get("scr"), out, SWITCH_SCREEN, "scr"),
             "rest": _validate_split(sw.get("rest"), out, SWITCH_REST, "rest"),
-            "eth": _whole(sw["eth"], 1) if "eth" in sw else None}
+            "eth": _whole(sw["eth"], 1) if "eth" in sw else None, "ethp": _validate_ethp(sw.get("ethp"), out),
+            "live": _validate_live(sw.get("live"), out)}
 
 
 def _validate_ds(rows: Any, cells: list, more: Any = None) -> list:
@@ -755,11 +796,77 @@ def _split_names(rows: list, prefix: str, names: tuple[str, ...]) -> list[tuple[
     return [(f"{prefix}{names[s]}:b{i}", n) for s, counts in rows for i, n in enumerate(counts) if n]
 
 
+def _validate_ethp(rows: Any, cells: list) -> list:
+    """A report's `ethp` rows as [((from, session), counts)], or ValueError. Absent: []. Each pair once, never empty, and
+    FOR EACH SESSION IN EVERY BUCKET never more samples than the report's cells of that session hold there (they are some
+    of the same samples)."""
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or len(rows) > len(SWITCH_ETHP) * len(SWITCH_ETHP_SESSION):
+        raise ValueError("switches ethp")
+    out, seen = [], set()
+    for r in rows:
+        if not isinstance(r, list) or len(r) != 2 + _SWITCH_NB:
+            raise ValueError("switch ethp row")
+        key = (_whole(r[0], len(SWITCH_ETHP) - 1), _whole(r[1], len(SWITCH_ETHP_SESSION) - 1))
+        counts = [_whole(v, MAX_SWITCH_COUNT) for v in r[2:]]
+        if key in seen or not any(counts):
+            raise ValueError("switch ethp row twice or empty")
+        seen.add(key)
+        out.append((key, counts))
+    rth_i = _SWITCH_KEY.index("rth") - 2          # the cell key has no day / client
+    for ses in range(len(SWITCH_ETHP_SESSION)):
+        for i in range(_SWITCH_NB):
+            if sum(c[i] for k, c in out if k[1] == ses) > sum(c[i] for k, c in cells if k[rth_i] == ses):
+                raise ValueError("switches ethp total")
+    return out
+
+
+def _validate_live(rows: Any, cells: list) -> list:
+    """A report's `live` rows as [((trigger, session, what), counts)], or ValueError. Absent: []. Each key once, never empty,
+    and for each trigger and session: as many `candle` as `picture` samples (the same presses) and in no bucket more candles
+    up to it than pictures (a candle never comes before its picture); and in every bucket never more pictures (`picture`,
+    `quiet` and `left` together) than the report's INTRADAY cells of that trigger and session hold there."""
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or len(rows) > len(SWITCH_LIVE_KEYS):
+        raise ValueError("switches live")
+    out, seen = [], set()
+    for r in rows:
+        if not isinstance(r, list) or len(r) != 3 + _SWITCH_NB:
+            raise ValueError("switch live row")
+        key = (_whole(r[0], len(SWITCH_TRIGGER) - 1), _whole(r[1], len(SWITCH_ETHP_SESSION) - 1), _whole(r[2], len(SWITCH_LIVE) - 1))
+        counts = [_whole(v, MAX_SWITCH_COUNT) for v in r[3:]]
+        if key in seen or not any(counts):
+            raise ValueError("switch live row twice or empty")
+        seen.add(key)
+        out.append((key, counts))
+    trig_i, rth_i = _SWITCH_KEY.index("trig") - 2, _SWITCH_KEY.index("rth") - 2          # the cell key has no day / client
+    tf_i, daily = _SWITCH_KEY.index("tf") - 2, SWITCH_TF.index("daily-plus")
+    candle, none = SWITCH_LIVE.index("candle"), [0] * _SWITCH_NB
+    by = {key: counts for key, counts in out}
+    for trig, ses in {k[:2] for k in by}:
+        came, drawn = by.get((trig, ses, candle), none), by.get((trig, ses, SWITCH_LIVE.index("picture")), none)
+        if sum(came) != sum(drawn) or any(sum(came[:i]) > sum(drawn[:i]) for i in range(1, _SWITCH_NB)):
+            raise ValueError("switches live candle")
+        for i in range(_SWITCH_NB):
+            if (sum(c[i] for k, c in out if k[:2] == (trig, ses) and k[2] != candle)
+                    > sum(c[i] for k, c in cells if k[trig_i] == trig and k[rth_i] == ses and k[tf_i] != daily)):
+                raise ValueError("switches live total")
+    return out
+
+
+def _live_names(rows: list) -> list[tuple[str, int]]:
+    """The day counters of a report's `live` rows: `live:<trigger>:<what>:<ext|rth>:b<i>` per non-zero bucket."""
+    return [(f"{SWITCH_LIVE_PREFIX}{SWITCH_TRIGGER[trig]}:{SWITCH_LIVE[what]}:{SWITCH_ETHP_SESSION[ses]}:b{i}", n)
+            for (trig, ses, what), counts in rows for i, n in enumerate(counts) if n]
+
+
 def _eth_names(row: dict[str, Any]) -> list[tuple[str, int]]:
     """The day counters of a report that says `eth` (SWITCH_ETH): its cells' histograms as `eth:<on|off>:b<i>` (device
     store on) and `eth:no-store:b<i>` (off), of those the extended session's as `ethx:<side>:b<i>`, one
-    `eth:<side>:reports` for each side the report has a sample on, and its `ds` rows as `ethds:<on|off>:<ds>:all|over60`.
-    None: no counter."""
+    `eth:<side>:reports` for each side the report has a sample on, its `ds` rows as `ethds:<on|off>:<ds>:all|over60`, and
+    its `ethp` rows as `ethp:<on|off>:<from>:<ext|rth>:b<i>`. None: no counter."""
     if row.get("eth") is None:
         return []
     side = "on" if row["eth"] else "off"
@@ -780,6 +887,8 @@ def _eth_names(row: dict[str, Any]) -> list[tuple[str, int]]:
         names.append((f"{SWITCH_ETH_DS_PREFIX}{side}:{SWITCH_DS[d]}:all", sum(counts)))
         if any(counts[_SWITCH_GOAL:]):
             names.append((f"{SWITCH_ETH_DS_PREFIX}{side}:{SWITCH_DS[d]}:over60", sum(counts[_SWITCH_GOAL:])))
+    names += [(f"{SWITCH_ETHP_PREFIX}{side}:{SWITCH_ETHP[frm]}:{SWITCH_ETHP_SESSION[ses]}:b{i}", n)
+              for (frm, ses), counts in row.get("ethp") or [] for i, n in enumerate(counts) if n]
     return names
 
 
@@ -1466,7 +1575,8 @@ def _record_switches(row: dict[str, Any], ip: str | None, now: float, region: st
                     + [(day, client, name, n) for name, n in _ds_names(row.get("ds") or [], SWITCH_DS_PREFIX)]
                     + [(day, client, name, n) for name, n in _split_names(row.get("scr") or [], SWITCH_SCREEN_PREFIX, SWITCH_SCREEN)]
                     + [(day, client, name, n) for name, n in _split_names(row.get("rest") or [], SWITCH_REST_PREFIX, SWITCH_REST)]
-                    + [(day, client, name, n) for name, n in _eth_names(row)])
+                    + [(day, client, name, n) for name, n in _eth_names(row)]
+                    + [(day, client, name, n) for name, n in _live_names(row.get("live") or [])])
                 if now - _last_prune > PRUNE_EVERY_S:
                     _prune(conn, now)
                     _last_prune = now

@@ -238,3 +238,37 @@ describe('G6 — house definitions a member can make their own', () => {
     expect(termOptions({ ...ADR, range: [2, 30], mine: { value: 33 } }).map((o) => o.value)).toEqual([HOUSE, '5', '10', '14', '20', '30', '33'])
   })
 })
+
+// (2026-12-30) the member's own style, read from what they saved (`api/services/member_style.py`)
+describe('your style', () => {
+  const COLORS = { id: 'style_colors', title: 'Up and down colours', said: '#2962ff for up and #ff9800 for down',
+    from: 'In 3 of your 4 saved indicators that choose one.', colors: ['#2962ff', '#ff9800'], used: true }
+  const styled = (used) => ({ ...view(null, null, null), style: used === undefined ? [] : [{ ...COLORS, used }] })
+  const box = () => screen.getByTestId('indicator-memory-style')
+  const choose = async (label) => {
+    fireEvent.click(within(box()).getByRole('button'))
+    fireEvent.click(screen.getByRole('option', { name: label }))
+    await flush()
+  }
+
+  it('says what they usually use and where it was read, and can be switched off and on', async () => {
+    const fetch = server([styled(true), styled(false), styled(true)])
+    mount()
+    await flush()
+    expect(box().textContent).toContain('#2962ff for up and #ff9800 for down. In 3 of your 4 saved indicators')
+    expect(within(box()).getByRole('button').textContent).toMatch(/^Use it/)
+    await choose('Don\u2019t use it')
+    expect(fetch.calls[1]).toMatchObject({ url: MEMORY_URL, method: 'PUT', body: { question: 'style_colors', value: 'off' } })
+    expect(within(box()).getByRole('button').textContent).toMatch(/^Don\u2019t use it/)
+    await choose('Use it')
+    expect(fetch.calls[2]).toMatchObject({ url: `${MEMORY_URL}?question=style_colors`, method: 'DELETE' })
+    expect(screen.getByText('Forget everything').disabled).toBe(true)        // read each time, never stored
+  })
+
+  it('a member with no habit sees no such part', async () => {
+    server([styled()])
+    mount()
+    await flush()
+    expect(screen.queryByTestId('indicator-memory-style')).toBeNull()
+  })
+})

@@ -92,6 +92,22 @@ def record_keys(sym: str, tf: str, keys, at: float) -> None:
         c.commit()
 
 
+def forget_keys(sym: str, tf: str, keys) -> int:
+    """Take `keys` out of the record (an undo: `bars_own_wicks`). How many were in it."""
+    from api.services import bars_sqlite
+    keys, n = sorted({int(k) for k in keys}), 0
+    if not keys:
+        return 0
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        _ensure_keys(c)
+        for k in keys:
+            n += c.execute("DELETE FROM spike_repaired_keys WHERE ticker=? AND tf=? AND ts=?",
+                           (sym.upper(), str(tf), k)).rowcount
+        c.commit()
+    return n
+
+
 def repaired_keys(sym: str, tf: str, lo: int, hi: int) -> set:
     """The keys of (sym, tf) in [lo, hi) this module replaced. READ-ONLY."""
     from api.services import bars_sqlite

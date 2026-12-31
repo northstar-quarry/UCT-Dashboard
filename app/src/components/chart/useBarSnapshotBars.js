@@ -37,13 +37,17 @@ import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { ERROR_RETRY_MS, ERROR_RETRY_MAX_MS } from '../../data/barStore/network'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf, newestBarUnconfirmedOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, vouchedBy } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints, vouchedBy, dayAnswerBehind, askForDisplay } from '../../data/barStore/prefetch'
+import { QUIET_GAPS } from '../../data/barStore/quietDaily'
 import { fullBarsFor } from '../../utils/barsBackfill'
+import { pressLeftWorkOn, pressQuietDaily, pressDayReturnOn } from './pressSwitch'
+import { stayOn } from '../../lib/leftWork'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix, PERIOD_SEC } from '../../data/barStore/types'
+import { deviceDayProvenOf } from '../../data/barStore/status'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from './timeframes'
-import { savedWmBehind } from '../../data/deviceStore/fresh'
+import { savedWmBehind, inRegularSession } from '../../data/deviceStore/fresh'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
@@ -490,7 +494,8 @@ export function useBarSnapshotBars({
   // store's bars and the legacy copy). Every old StockChart render a closure chain kept alive reached its
   // own old snapshot this way (StockChart.closureChains.test.jsx). One function for the hook's life, calling
   // the newest implementation, reaches only the current render.
-  const _resolveDailyTodaySeed = useLatestCallback(() => resolveDailyTodaySeed({ sym, resolvedTf, _developingBarISO, _effLivePrice, _liveSane }))
+  // (2026-12-30) `day`: the day so far on a weekly or monthly chart too, for the price of its open candle (`_withDay`)
+  const _resolveDailyTodaySeed = useLatestCallback((day = false) => resolveDailyTodaySeed({ sym, resolvedTf: day === true ? 'D' : resolvedTf, _developingBarISO, _effLivePrice, _liveSane }))
   const _dailyTodaySeed = resolvedTf === 'D' ? _resolveDailyTodaySeed() : null
   // ⭐ REPLAY ON A PAST DAY NEEDS NO CURRENT TAIL (2026-11-20). The verdict below asks "is this
   // copy's right edge current?", which during a session a copy from the last close never is — so
@@ -498,12 +503,22 @@ export function useBarSnapshotBars({
   // every bar after `replayCutoff`). A copy that reaches the cutoff day holds everything shown.
   const _replayCovered = !!replayCutoff && typeof tailT === 'string'
     && tailT.slice(0, 10) >= String(replayCutoff).slice(0, 10)
-  const _dailyLocalRefused = resolvedTf === 'D' && _localOnly && !!all?.length && !_replayCovered && (
-    // (the SERVER'S time, 2026-12-08: `savedAt` is a server-clock stamp, persist's `now` or a device copy's `through`, and
-    // the device's own rule reads the same clock, deviceStore/fresh.js: on the member's clock a copy read 48 s older or
-    // younger than it was on a clock that far off, and the two rules disagreed)
-    dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow()) !== 'ok'
-    || lastDailyBarInsane(all))
+  // ⭐ (2026-12-29) ...UNLESS TODAY HAS NO CANDLE AND THE PAGE CAN SAY SO (data/barStore/quietDaily.js, by its switch): the device's copy
+  // is then the whole chart, and the switch shows it by the same function (prefetch.quietDailyPaints). ⛔ Never a blank: the
+  // proof is two minutes long, so a chart that has SHOWN this key by it today keeps it while its answer is out (`_quietShownRef`).
+  const _quietShownRef = useRef(null)   // `key|copy's newest day` this chart painted by that rule (written after the commit)
+  const _dailyLocal = resolvedTf === 'D' && _localOnly && !!all?.length && !_replayCovered
+  // (the SERVER'S time, 2026-12-08: `savedAt` is a server-clock stamp, persist's `now` or a device copy's `through`, and
+  // the device's own rule reads the same clock, deviceStore/fresh.js: on the member's clock a copy read 48 s older or
+  // younger than it was on a clock that far off, and the two rules disagreed)
+  const _dailyVerdict = _dailyLocal
+    ? dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow()) : 'ok'
+  const _quietDaily = QUIET_GAPS.includes(_dailyVerdict) && pressQuietDaily() !== 'off'
+    && (_quietShownRef.current === `${key}|${tailT}` || quietDailyPaints(sym))
+  const _dailyLocalRefused = _dailyLocal && (
+    // ⭐ (2026-12-29) ...unless the build named the device's copy the server's whole daily (a ticker that did not trade in the last
+    // session): the one exemption, the switch's too (prefetch.dailyCopyRefused), so the two never disagree
+    _dailyVerdict !== 'ok' && !_quietDaily && !deviceDayProvenOf(snap, serverNow()) || lastDailyBarInsane(all))
   // ── ...and for a LOCAL W / M copy (2026-12-10) ───────────────────────────────
   // ⛔ A weekly or monthly copy saved in this browser painted at once however old on a timeframe press or a page load (the
   // symbol switch asks prefetch.dailyCopyRefused), and the answer then changed the candles. One that lacks trading its
@@ -531,6 +546,17 @@ export function useBarSnapshotBars({
   const _dWaits = resolvedTf === 'D' && !_isCustomTf && _localOnly && !!all?.length && !breadthSeries && !_replayCovered
     && snap.error == null && snap.deviceRows !== true && store.persist?.dWaits?.(key) === true
   const _dRefused = _dWaits && _wmShownRef.current.key !== key
+  // ── ...and the SERVER'S own D / W / M answer, held since before the last close (2026-12-30, pressSwitch `dayReturn`) ──
+  // ⛔ Read at 15:40 and pressed at 17:05 it was drawn at once with 15:40's candle, and the day's came in after it. The symbol switch
+  // holds such a copy for the server's answer (prefetch.dayAnswerBehind, the one rule); a timeframe press and a first load are
+  // decided here: the press keeps the timeframe on screen (the empty hold, below), the load its loading state. The same for a
+  // week or month built from such a daily while its own key is empty. The guards of the saved W / M copy: never a blank (a chart that
+  // has painted this key keeps it), bounded (`releaseWm`, the effect below), and a request that failed shows the copy.
+  const _dayPress = !!key && isDateTf(_wmTf) && (_fromOtherTf || (!_shown && !_isCustomTf)) && _wmShownRef.current.key !== key
+    && !viewWindow && !_hasOverride && !breadthSeries && !_replayCovered
+  const _dayBehind = (tf) => { try { return dayAnswerBehind(sym, tf) === true } catch { return false } }
+  const _dayAgg = _dayPress && !_isCustomTf && resolvedTf !== 'D' && !(all?.length) && store.persist?.releasedNow?.(key) !== true && _dayBehind('D')
+  const _dayRefused = _dayAgg || (_dayPress && !!all?.length && _dayBehind(_wmTf))
 
   // ── stale-but-sound history: CONTEXT, minus its last (cached-while-forming) candle ──
   const _staleSrc = (isIntraday && !_isCustomTf && status === STATUS.PROVISIONAL && all?.length) ? all : null
@@ -548,7 +574,7 @@ export function useBarSnapshotBars({
   // ── W/M while its own key is empty: the same-frame resample of the held DAILY snapshot ──
   // (or holds the live feed's forming candle alone: no bar, no answer)
   const _loneCandle = !!all?.length && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true
-  const _dSnap = (!_hasOverride && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _loneCandle || _wmShown === 'agg'))
+  const _dSnap = (!_hasOverride && !_dayAgg && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _loneCandle || _wmShown === 'agg'))
     ? store.peek(keyOf({ sym, tf: 'D' })) : null
   const _aggBars = useMemo(() => {
     const d = _dSnap ? legacyBars(_dSnap) : null
@@ -603,9 +629,9 @@ export function useBarSnapshotBars({
   // ⛔ (2026-12-10) the live feed's one forming candle, before any bar or answer, is not this chart: W / M keep the held
   // daily's weeks and months (below), anything else shows nothing
   else if (_loneCandle) chosen = _aggBars?.length ? _aggBars : null
-  else if (_isCustomTf) chosen = _wmRefused ? null : _customBars
+  else if (_isCustomTf) chosen = _wmRefused || _dayRefused ? null : _customBars
   else if (all?.length) {
-    if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _dRefused || _wmRefused || _cutShort) ? null : _wmShown === 'agg' && _aggBars?.length ? _aggBars : all
+    if (isDateTf(resolvedTf)) chosen = (_dailyLocalRefused || _dRefused || _wmRefused || _dayRefused || _cutShort) ? null : _wmShown === 'agg' && _aggBars?.length ? _aggBars : all
     // (2026-11-28) a local copy the server PROVED complete through the closed session's close (its saved `verified_through`,
     // prefetch edgeSettled) is not stale context: it is painted whole, its last candle included
     else if (status === STATUS.PROVISIONAL) chosen = (!_hasOverride && !replayCutoff && !!key && edgeSettled(key, { showExtended }) === 'closed') ? all : _staleContext
@@ -1001,6 +1027,17 @@ export function useBarSnapshotBars({
     return () => { live = false; clearTimeout(id) }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal
   }, [_dRefused, key, store])
+  // (2026-12-30) ...and an answer from before the last close: asked again now (it joins this chart's own request; a key another chart
+  // keeps alive sends none), looked at when it lands, and shown as it is once the press's bound runs out.
+  useEffect(() => {
+    if (!_dayRefused || !key) return undefined
+    let live = true
+    const look = () => { if (live) _setLakeTick((n) => n + 1) }
+    try { askForDisplay(sym, _wmTf).then(look, look) } catch { /* the chart's own request is out too */ }
+    const id = setTimeout(() => { store.persist?.releaseWm?.(key); look() }, TF_SWITCH_EMPTY_HOLD_MS)
+    return () => { live = false; clearTimeout(id) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per refusal
+  }, [_dayRefused, key, store])
   // ⭐⭐ (2026-11-28, the cloud A/B's ACGLN M -> 1m: 125-252 ms per press, every one of them the hold below waiting on a
   // one-row `since=` delta, on a Saturday) A RIGHT EDGE SETTLED BY PROOF NEEDS NO ANSWER: the closed session's own server
   // proof reaches its close, or the push stream has fed the key without a break since before the rows' first missing
@@ -1056,7 +1093,7 @@ export function useBarSnapshotBars({
   // (what held the press in THIS render, every rule that did, space-separated; null: it painted. First, when the store's rows
   // were not chosen at all, why: 'device-refused' | 'daily-refused' | 'nothing' (nothing held that paints))
   const _pressHoldNow = !_pressing || bars ? null : [
-    chosen == null ? (_deviceRefused ? 'device-refused' : (_dailyLocalRefused || _dRefused || _cutShort) ? 'daily-refused' : 'nothing') : null,
+    chosen == null ? (_deviceRefused ? 'device-refused' : (_dailyLocalRefused || _dRefused || _dayRefused || _cutShort) ? 'daily-refused' : 'nothing') : null,
     _isTfSwitch && !!snap && _edgeWait && !_edgeProof ? 'edge' : null,
     _isTfSwitch && !!snap && _lakeHold ? 'lake' : null,
     _emptyHold ? `empty:${_holdWhyRef.current}` : null,
@@ -1185,6 +1222,8 @@ export function useBarSnapshotBars({
   // (what this chart has painted of a D/W/M key: its first paint is past; written after the commit, never in the render)
   const _paintedKey = bars?.length && key ? key : null
   useLayoutEffect(() => { if (_paintedKey) _paintedKeyRef.current = _paintedKey }, [_paintedKey])
+  const _quietPainted = _paintedKey && _quietDaily ? `${key}|${tailT}` : null
+  useLayoutEffect(() => { if (_quietPainted) _quietShownRef.current = _quietPainted }, [_quietPainted])
   const _paintedAgg = !!_paintedKey && bars === _aggBars
   useLayoutEffect(() => { if (_paintedKey) _wmShownRef.current = { key: _paintedKey, agg: _paintedAgg } }, [_paintedKey, _paintedAgg])
   // (what this chart has SHOWN of a device copy, per key and view: see `_deviceRefused`). ⛔ Written after the commit, never
@@ -1324,6 +1363,19 @@ export function useBarSnapshotBars({
   const _devViewRef = useRef(null)
   _devViewRef.current = { frozen: _devFrozen, spec: _isCustomTf ? _customSpec : null }
 
+  // ⭐ (2026-12-30, pressSwitch `dayReturn`) IN THE SESSION A D / W / M CHART WAITS FOR NOTHING: ITS OPEN CANDLE TAKES THE NEWEST PRICE THE PAGE
+  // HOLDS. Read at 10:32 and come back to at 11:06 it was drawn with 10:32's close until the next answer. Only a candle as old as a saved
+  // copy the session refuses (savedWmBehind; its age is the newer of the answer's and the live feed's last word on it, so a chart the feed
+  // keeps is not touched), only a price observed after it, and never the after-hours one (resolveDailyTodaySeed). ⛔ The picture alone:
+  // never the store, never a saved copy.
+  const _withDay = (dev) => {
+    if (!dev || !isDateTf(resolvedTf) || !pressDayReturnOn() || dev.t !== _developingBarISO(resolvedTf)) return dev
+    const at = Math.max(store.network.lastAnsweredAt?.(key) ?? 0, store.getSnapshot(key)?.developing?.rev ?? 0), t = serverNow()
+    if (!inRegularSession(t) || !savedWmBehind(at, t)) return dev
+    const day = _resolveDailyTodaySeed(true)
+    return day?.ageMs != null && t - day.ageMs > at ? { ...dev, h: Math.max(dev.h, day.h), l: Math.min(dev.l, day.l), c: day.c } : dev
+  }
+
   const _devHeldRef = useRef({ key: null, devRev: -1 })
   const _baseSnapRef = useRef(null)
   _baseSnapRef.current = snap
@@ -1337,7 +1389,7 @@ export function useBarSnapshotBars({
     const h = _devHeldRef.current
     if (h.key !== key || !src || src.devRev >= h.devRev) {
       _devHeldRef.current = { key, devRev: src?.devRev ?? -1 }
-      _storeDevRef.current = viewDevelopingOf(src, snap, _devViewRef.current)
+      _storeDevRef.current = _withDay(viewDevelopingOf(src, snap, _devViewRef.current))
     }
   }
   const _heldDevRev = _devHeldRef.current.devRev
@@ -1362,6 +1414,12 @@ export function useBarSnapshotBars({
     const off = store.subscribeDeveloping(key, f.cb)
     return () => { f.stop(); off() }
   }, [key, store, _layerBoard])  // eslint-disable-line react-hooks/exhaustive-deps
+  // (2026-12-30) ...and a chart drawn ahead takes the price as it is shown: no render happens then, and its candle is the one of its last answer
+  const _dayOnShow = useLatestCallback(() => {
+    const now = _withDay(_storeDevRef?.current)
+    if (now && now !== _storeDevRef.current) { _storeDevRef.current = now; try { _storeDevPaintRef?.current?.() } catch { /* a paint failure never breaks the show */ } }
+  })
+  useEffect(() => (key && _layerBoard ? _layerBoard.subscribe(() => { if (_layerBoard.state === 'visible') _dayOnShow() }) : undefined), [key, _layerBoard, _dayOnShow])
   // A render that advanced the developing bar (fix (a)) paints it, even when no setData follows
   // (the paint refuses a stale / foreign series and an older frame by itself).
   useEffect(() => {
@@ -1497,6 +1555,7 @@ export function useBarSnapshotBars({
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
     let left = false
     let lakeId = null
+    let stay = null   // (lib/leftWork.js) these loads end 5 s after the last chart has left the ticker
     const id = setTimeout(() => {
       const keys = []
       for (const tf of ORDER) {
@@ -1516,14 +1575,16 @@ export function useBarSnapshotBars({
       })
       if (!lakeKeys.length) return
       lakeId = setTimeout(async () => {
+        if (pressLeftWorkOn()) stay = stayOn(sym)
         for (const k of lakeKeys) {
           if (left) return
-          try { await store.lakeSeed?.(k) } catch { /* a warm only */ }
+          try { await (stay?.signal ? store.lakeSeed?.(k, { signal: stay.signal, own: true }) : store.lakeSeed?.(k)) } catch { /* a warm only */ }
         }
       }, LAKE_WARM_DWELL_MS)
     }, _intradaySmoothSwitchEnabled() ? 1600 : 600)
     return () => {
       left = true; clearTimeout(id); if (lakeId != null) clearTimeout(lakeId)
+      stay?.leave()
       try { ac?.abort() } catch { /* ignore */ }
     }
   }, [sym, backgroundWarm])  // eslint-disable-line react-hooks/exhaustive-deps

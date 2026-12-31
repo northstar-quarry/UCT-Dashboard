@@ -14,7 +14,10 @@ screen, a page from before the list: the day's histogram less the named screens)
 (perf_beacon SWITCH_REST: none / awake / resting, `unknown` likewise) and whether the EXTENDED-HOURS COPIES
 are switched on for the device (perf_beacon SWITCH_ETH: on / off among device-store pages, no-store, unknown likewise;
 `eth_ds`: the device-store states each side's reports recorded, for the "no room" words; `eth_reports`: how many reports
-made up each side; `eth_session`: each side in regular hours and in the extended session);
+made up each side; `eth_session`: each side in regular hours and in the extended session; `eth_from`: of each side, the
+charts that show extended hours by what they were drawn from, perf_beacon SWITCH_ETHP); and (2026-12-30) `live`, per session
+the presses of charts whose price is moving: the time to the picture AND its current candle beside the picture's alone, in all
+and by kind of press (perf_beacon SWITCH_LIVE);
 the SLOWEST_N slowest switches; the switches counted under the device store's `held:no-room` state (#5113); and the day's
 no-sample counters.
   * THE SLOWEST. Nothing per switch is stored (perf_beacon keeps merged histograms only), so the slowest switches are
@@ -50,7 +53,8 @@ also prints, every line prefixed `[field-digest]` and at most MAX_LINE character
   * once per deploy, the same lines for the newest PRINT_DAYS days still stored (a deploy's log starts empty);
   * once per clock hour (ET) while the regular session is open and for the hour after its close, one `today so far`
     line: the share, the count, and the split by device store, by in-session / extended, by eth copies and by
-    screen (computed now from perf_beacon's store, read only), and a second one: by how the chart shown had been waiting.
+    screen (computed now from perf_beacon's store, read only), and a second one: by how the chart shown had been waiting;
+    then, for each session that has any, one of the picture and its current candle (`live_lines`), as in a day's lines.
 ONE WEB PROCESS SAYS EACH: web runs several processes, each with this beat, so "once" is decided by the exclusive
 create of a small mark file beside the store (`_claim`; one file per kind, the older one removed). Built only from what a
 digest holds: names from perf_beacon's fixed lists and whole numbers. No ticker, no id, nothing per member exists there
@@ -161,6 +165,48 @@ def _add(acc: Dict[str, List[int]], key: str, counts: List[int]) -> None:
         cur[i] += n
 
 
+#: the second share of the picture and its current candle: what still feels at once (an edge of the buckets, as GOAL_MS)
+LIVE_SOON_MS = 250
+_LIVE_SOON = pb.SWITCH_BUCKET_EDGES_MS.index(LIVE_SOON_MS) + 1
+
+
+def _live_time(counts: List[int]) -> Dict[str, Any]:
+    """One histogram of `live`: how many, the shares under GOAL_MS and under LIVE_SOON_MS, and the upper edge of the bucket
+    the middle press and the ninth of ten are in (None: the last one, with no upper edge)."""
+    n = sum(counts)
+
+    def edge(q: float) -> Optional[int]:
+        i = next(i for i in range(_NB) if sum(counts[:i + 1]) >= q * n)
+        return pb.SWITCH_BUCKET_EDGES_MS[i] if i < _NB - 1 else None
+    if not n:
+        return {"presses": 0, "under_60_pct": None, "under_250_pct": None, "middle_under_ms": None, "nine_in_ten_under_ms": None}
+    return {"presses": n, "under_60_pct": round(100 * sum(counts[:_GOAL]) / n, 1),
+            "under_250_pct": round(100 * sum(counts[:_LIVE_SOON]) / n, 1),
+            "middle_under_ms": edge(0.5), "nine_in_ten_under_ms": edge(0.9)}
+
+
+def _live_floor(candle: List[int], left: List[int]) -> Optional[float]:
+    """The share under GOAL_MS with every press that was LEFT counted as late: its candle had not come yet. `candle`'s own share
+    leaves those out, and the slowest presses are the likeliest to be left: the true share lies between the two."""
+    n = sum(candle) + sum(left)
+    return round(100 * sum(candle[:_GOAL]) / n, 1) if n else None
+
+
+def _live_of(counters: Dict[str, int]) -> Dict[str, Dict[str, dict]]:
+    """(2026-12-30) {session: {`all` or a kind of press: {`candle` and `picture` (`_live_time`), `quiet`, `left`, `floor_60_pct`
+    (`_live_floor`)}}} of a day's `live:` counters (perf_beacon SWITCH_LIVE); a session with none of them is not in it."""
+    acc: Dict[str, Dict[str, Dict[str, List[int]]]] = {}
+    for name, hist in pb.named_counts(counters, pb.SWITCH_LIVE_PREFIX, pb.SWITCH_LIVE_KEYS).items():
+        trig, what, ses = name.split(":")
+        for kind in ("all", trig):
+            _add(acc.setdefault(ses, {}).setdefault(kind, {}), what, hist)
+    none = [0] * _NB
+    return {ses: {kind: {"candle": _live_time(got.get("candle", none)), "picture": _live_time(got.get("picture", none)),
+                         "quiet": sum(got.get("quiet", none)), "left": sum(got.get("left", none)),
+                         "floor_60_pct": _live_floor(got.get("candle", none), got.get("left", none))}
+                  for kind, got in kinds.items()} for ses, kinds in acc.items()}
+
+
 def build_day(day: str, *, conn=None) -> Dict[str, Any]:
     """The digest of ET day `day` (YYYY-MM-DD) from perf_beacon's store. READ ONLY."""
     own = conn is None
@@ -214,6 +260,12 @@ def build_day(day: str, *, conn=None) -> Dict[str, Any]:
     for side, hist in sorted(named_by["eth"].items()):
         ext = eth_ext.get(side) or [0] * _NB
         eth_session[side] = {"rth": _share([max(0, a - b) for a, b in zip(hist, ext)]), "extended": _share(ext)}
+    # (2026-12-29) ...and of each side the charts that show extended hours, by what they were drawn from: the share of the
+    # presses an extended-hours copy answered, beside the same charts on the devices without the copies
+    eth_from: Dict[str, dict] = {}
+    for name, hist in pb.named_counts(counters, pb.SWITCH_ETHP_PREFIX, pb.SWITCH_ETHP_KEYS).items():
+        side, frm, ses = name.split(":")
+        eth_from.setdefault(side, {}).setdefault(ses, {})[frm] = _share(hist)
     ds_at: Dict[tuple, Dict[str, int]] = {}
     for r in ds_rows:
         for i, n in enumerate(r["n"]):
@@ -257,7 +309,8 @@ def build_day(day: str, *, conn=None) -> Dict[str, Any]:
         "by": {d: {k: _share(v) for k, v in sorted(acc.items())} for d, acc in dims.items()},
         "slowest": slowest, "ds_over_60": [x for x in ds_over if x["over_60"]][:40],
         "eth_ds": pb.eth_ds_counts(counters),
-        "eth_reports": pb.eth_report_counts(counters), "eth_session": eth_session,
+        "eth_reports": pb.eth_report_counts(counters), "eth_session": eth_session, "eth_from": eth_from,
+        "live": _live_of(counters),
         "no_room": {"switches": sum(x["switches"] for x in no_room), "over_60": sum(x["over_60"] for x in no_room),
                     "by_client_tf": no_room, "devices": None},
         "counters": {k: counters.get(k, 0) for k in pb.SWITCH_COUNTERS},
@@ -386,6 +439,49 @@ def _eth_sessions(dg: Dict[str, Any]) -> str:
     return " | ".join(parts)
 
 
+def _eth_from(dg: Dict[str, Any]) -> str:
+    """The charts that show extended hours, each side by session and by what they were drawn from ('' when none reported):
+    `copy` an extended-hours copy answered alone, `joined` one with a server answer on it by then, `none` no such copy."""
+    got = dg.get("eth_from") or {}
+    parts = []
+    for side in ("on", "off"):
+        for key, name in (("ext", "extended"), ("rth", "rth")):
+            by = (got.get(side) or {}).get(key) or {}
+            said = [f"{frm} {_part(by[frm])}" for frm in reversed(pb.SWITCH_ETHP) if (by.get(frm) or {}).get("switches")]
+            if said:
+                parts.append(f"{side} {name}: {', '.join(said)}")
+    return " | ".join(parts)
+
+
+def _live_words(t: Dict[str, Any]) -> str:
+    if not t.get("presses"):
+        return "none"
+    middle, nine = (f"under {ms} ms" if ms else f"{pb.SWITCH_BUCKET_EDGES_MS[-1]} ms or more" for ms in (t["middle_under_ms"], t["nine_in_ten_under_ms"]))
+    return (f"{t['under_60_pct']}% under {pb.GOAL_MS} ms, {t['under_250_pct']}% under {LIVE_SOON_MS} ms, middle {middle},"
+            f" 9 in 10 {nine} ({t['presses']})")
+
+
+def live_lines(dg: Dict[str, Any], head: str) -> List[str]:
+    """(2026-12-30) THE PICTURE AND ITS CURRENT CANDLE, a line for each session that has any press of a moving chart: all of them,
+    the same presses' pictures alone, each kind of press (the most used first), and how many had no candle to wait for
+    (nothing traded) or were left before it came, with the share under GOAL_MS if those count as late (`_live_floor`). A digest
+    without them ([]): a day from before, or none that day."""
+    out = []
+    for ses, name in (("rth", "regular hours"), ("ext", "extended hours")):
+        by = (dg.get("live") or {}).get(ses) or {}
+        if "all" not in by:
+            continue
+        kinds = sorted((k for k in by if k != "all" and by[k]["candle"]["presses"]), key=lambda k: (-by[k]["candle"]["presses"], k))
+        said = " | ".join(f"{k} {_live_words(by[k]['candle'])}" for k in kinds)
+        left = f"left before it {by['all']['left']}"
+        if by["all"]["left"] and by["all"]["candle"]["presses"]:
+            left += f" (if late: {by['all']['floor_60_pct']}%)"
+        out.append(f"{head} press to picture AND current candle, {name}: {_live_words(by['all']['candle'])}; those pictures alone:"
+                   f" {_live_words(by['all']['picture'])}; nothing traded {by['all']['quiet']}, {left}"
+                   f"; by press: {said or 'none'}")
+    return [s[:MAX_LINE - len(PREFIX)] for s in out]
+
+
 def _no_room_words(dg: Dict[str, Any]) -> str:
     """The "no room" states each side of the extended-hours copies' switch recorded, or '' when neither recorded any."""
     said = []
@@ -432,6 +528,8 @@ def lines(dg: Dict[str, Any]) -> List[str]:
         out.insert(6, f"{day} by eth copies: {_eth_dim(dg)}{_no_room_words(dg)}")
         if _eth_sessions(dg):                       # ...and, once a side has reported, each side by session
             out.insert(7, f"{day} by eth copies and session: {_eth_sessions(dg)}")
+            if _eth_from(dg):                       # ...and what its extended charts were drawn from
+                out.insert(8, f"{day} extended charts drawn from: {_eth_from(dg)}")
     states: Dict[str, List[int]] = {}
     for r in dg.get("ds_over_60") or []:
         cur = states.setdefault(r["ds"], [0, 0])
@@ -455,6 +553,7 @@ def lines(dg: Dict[str, Any]) -> List[str]:
     out.append(head + ("; ".join(said) or "none") + (f" (+{left} more groups)" if left else ""))
     if "rest" in (dg.get("by") or {}):              # (2026-12-29) a day digested before this split has no such line
         out.append(f"{day} by waiting chart: {_dim(dg, 'rest')}")
+    out += live_lines(dg, day)                      # (2026-12-30) the picture and its current candle: none before that day
     return [s[:room] for s in out]
 
 
@@ -537,7 +636,7 @@ def _say_more(days: Dict[str, dict], todo: List[str], now: float) -> None:
         hour = None if pb._migrating.is_set() else _session_hour(now)
         if hour and _claim("hour", hour):
             dg = build_day(hour[:10])
-            _say([today_line(dg, now), today_rest_line(dg, now)])
+            _say([today_line(dg, now), today_rest_line(dg, now), *live_lines(dg, _today(dg, now))])
     except Exception as e:  # noqa: BLE001 - a log line never costs the digest
         print(f"[field-digest] breakdown lines failed (non-fatal): {type(e).__name__}")
 

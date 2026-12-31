@@ -67,8 +67,9 @@ def build_worker(monkeypatch):
     def _build(serve=None):
         monkeypatch.setenv("BARS_HISTORY_ORIGIN_ENABLED", "1")
         monkeypatch.setenv("PUSH_SECRET", SECRET)
+        import api.routers.bars as bars_router
+        bars_router._history_memo_clear()                # an answer is kept for a minute: another test's, of the same URL
         if serve is not None:
-            import api.routers.bars as bars_router
             monkeypatch.setattr(bars_router, "serve_bars_history", serve)
         from api.worker_main import _build_app
         return _build_app()

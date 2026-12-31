@@ -191,8 +191,9 @@ import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { priceInput, quoteChange, quotePercent, quotePrice, quoteTone, textTone } from '../lib/presentation/quoteFormat'
-import { COINGECKO_CREDIT, lastTradedText, pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
-import { quoteDollarVolume } from '../lib/pairShape'
+import { COINGECKO_CREDIT, isPairShaped, lastTradedText, pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
+import CoinGeckoCredit, { isCoinGeckoSource, listCreditSource } from '../components/attribution/CoinGeckoCredit'
+import { quoteDollarVolume, quoteUnitVolume } from '../lib/pairShape'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
@@ -254,6 +255,8 @@ import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
 import RecentlyDeleted from '../components/artifactHistory/RecentlyDeleted'
+import { FooterShotButton } from './charts/share/WidgetShotButton'
+import { useWidgetShotSource } from './charts/share/widgetShotContext'
 import styles from './Watchlists.module.css'
 import { useChartsSym } from './charts/ChartsSymContext'
 import { warmVariantsFor } from '../components/chart/groupViewDate'
@@ -1269,7 +1272,11 @@ const SCAN_DWELL_MS = 600
 /** The rows ahead a list's hold keeps resident (barStore prefetch NEIGHBOR_KEEP_AHEAD caps it). */
 const SCAN_KEEP_AHEAD = 30
 
-export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCountText = null, scanCriteria = null, scanActions = null, scanColumns: scanColumnsProp = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
+// The share picture: at most this many rows, and the columns that read as words (left-aligned there).
+const SHARE_MAX_ROWS = 100
+const SHARE_TEXT_COLS = new Set(['name', 'sector', 'industry', 'theme', 'rsexit'])
+
+export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCountText = null, scanCriteria = null, scanActions = null, scanColumns: scanColumnsProp = null, scanCatalog = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
   // RTH · EXT switch (owner 11-14, /charts board Watchlist widget): 'ext' shows pre-market /
   // after-hours numbers in Price + % Chg (and sorts by them); onSessionMode draws the switch.
   sessionMode = 'rth', onSessionMode = null }) {
@@ -1367,6 +1374,11 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     return () => clearTimeout(t)
   }, [copiedNote])
   const footerMenuBtnRef = useRef(null)
+  const [shareRows, setShareRows] = useState(null)   // the share picture's own rows, only while it is being made
+  const shareHostRef = useRef(null)
+  const shareSourceRef = useRef(null)
+  const shareItemsRef = useRef(null)
+  useWidgetShotSource(() => shareSourceRef.current?.(), !!pickList)
   // UCT frame (/charts board, owner 11-13): a single-list widget's header row (‹ Lists · name ·
   // actions) rides in the widget's title row when it fits, and its ⚙ joins the window controls.
   // Same elements and handlers, drawn there through a portal; null slots → drawn in place.
@@ -1382,8 +1394,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   //    trade (rth_close / rth_volume; before the open that is the previous day's session).
   // sessionQuote(q) is the quote the row AND the sort read (q itself when nothing changes).
   const extMode = sessionMode === 'ext'
-  const sessionQuote = (q) => {
-    if (!onSessionMode || !q) return q
+  // (owner 12-30) A coin trades around the clock: it has no session, so both modes read its plain day change.
+  const sessionQuote = (q, sym) => {
+    if (!onSessionMode || !q || q.asset_class === 'crypto' || isPairShaped(sym)) return q
     const ms = q.market_session
     const extended = ms === 'pre_market' || ms === 'post_market'
     const num = (v) => (Number.isFinite(v) ? v : null)
@@ -2282,6 +2295,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     }
     return merged
   }, [feedPrices, readoutTick, idxQuotes, quoteOverride, bulkQuotes])
+  // (2026-12-30) CoinGecko's plan wants its credit VISIBLE beside its price. A row says it on hover (WatchRow
+  // `priceCredit`), and a finger has no hover: so the list shows it once, under its rows, while a row ON SCREEN
+  // (`allTickers`) has a CoinGecko price. The row's own rule, read off the quotes the rows read.
+  const listCredit = listCreditSource(allTickers, prices)
   // ── Send a LIST to the Journal (page-seam capture door — panel batch 3).
   // The widget has no chrome of its own (it IS this page), so the door lives
   // on each accordion header. Payload freeze (owner-approved): {sym, note,
@@ -3319,16 +3336,16 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // right-click COLUMNS menu. Checking one APPENDS it to the RIGHT of the column order
   // (the grid below shrinks the others to fit); unchecking removes it.
   const toggleExtraCol = useCallback((key) => {
-    const curOrder = (Array.isArray(colCfg.order) && colCfg.order.length ? colCfg.order : DEFAULT_COL_ORDER).filter(k => COL_META[k] || isIndicatorColumnKey(k))
+    const curOrder = (Array.isArray(colCfg.order) && colCfg.order.length ? colCfg.order : DEFAULT_COL_ORDER).filter(k => COL_META[k] || isIndicatorColumnKey(k) || scanColumns?.[k])   // a list's own columns stay
     if (curOrder.includes(key)) saveColCfg({ ...colCfg, order: curOrder.filter(k => k !== key) })
     else saveColCfg(withColumn({ ...colCfg, order: curOrder }, key))
-  }, [colCfg, saveColCfg])
+  }, [colCfg, saveColCfg, scanColumns])
 
   // Drag a header column onto another to reorder the columns; drag a gridline to resize. The rules are pure
   // (watchlist/watchlistColumns.js), shared with UCT Agent's watchlist.arrangeColumns through the listView below.
   // (an indicator column has no COL_META row; it moves like any other, at the default width)
   const movedColCfg = (cfg, fromKey, toKey) => movedColumnCfg(cfg, fromKey, toKey,
-    indicatorKeys.length ? { ...COL_META, ...Object.fromEntries(indicatorKeys.map(k => [k, { def: 88, min: 44 }])) } : COL_META)
+    indicatorKeys.length || scanColumns ? { ...COL_META, ...Object.fromEntries(Object.keys(scanColumns || {}).map(k => [k, { def: scanColumns[k].width || 80, min: 44 }])), ...Object.fromEntries(indicatorKeys.map(k => [k, { def: 88, min: 44 }])) } : COL_META)
   const moveColumn = (fromKey, toKey) => { const next = movedColCfg(colCfg, fromKey, toKey); if (next) saveColCfg(next) }
   const colMinWidth = (key) => columnMinWidth(key, COL_META)
   const resizedColCfg = (cfg, key, w) => resizedColumnCfg(cfg, key, w, COL_META)
@@ -3367,7 +3384,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const pickerMove = (fromKey, toKey) => saveColCfg(movedColCfg(colCfg, fromKey, toKey))
   // A preset: exactly these columns, in this order (Symbol always first); widths and sort kept.
   const pickerApply = (cols) => {
-    const keep = cols.filter(k => COL_META[k] && k !== 'flag' && k !== 'sym')
+    const keep = cols.filter(k => (COL_META[k] || scanColumns?.[k]) && k !== 'flag' && k !== 'sym')
     const hidden = Object.fromEntries(OPTIONAL_COLS.map(c => [c.key, !keep.includes(c.key)]))
     saveColCfg({ ...colCfg, order: ['flag', 'sym', ...keep], hidden })
   }
@@ -3376,7 +3393,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const selectedSym = selection.get()
     const sym = (selectedSym && visibleSymsFlat.includes(selectedSym)) ? selectedSym : visibleSymsFlat[0]
     if (!sym) return null
-    const q = sessionQuote(prices[sym])
+    const q = sessionQuote(prices[sym], sym)
     if (LIVE_COLUMNS[key] || FACT_COLUMNS[key]) {
       const live = LIVE_COLUMNS[key]
       const v = live ? live.value(q, metaData?.[sym]) : factValue(key, factsData?.[sym], q)
@@ -3386,7 +3403,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     }
     if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: quotePrice(q.price, { decimals: pxDigits(sym, q.price) }) }
     if (key === 'chg' && Number.isFinite(q?.change_pct)) return { sym, text: quotePercent(q.change_pct), sign: Math.sign(q.change_pct) }
-    if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(q.volume) }
+    if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(quoteUnitVolume(q, sym)) }
     if (colDerived[key]) { const v = colDerived[key](q); if (Number.isFinite(v)) return { sym, text: key === 'dolvol' ? fmtDolVol(v) : key === 'dcr' ? `${v.toFixed(0)}%` : key === 'dchg' ? `${v >= 0 ? '+' : ''}${v.toFixed(pxDigits(sym, q.price))}` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, sign: key === 'dcr' || key === 'dolvol' ? 0 : Math.sign(v) } }
     return null
   }
@@ -3408,9 +3425,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // until the next explicit re-sort.
     const basis = (key === 'sym') ? null : (sortBasis || prices)
     const num = (s) => {
-      const q = sessionQuote(basis?.[s])
+      const q = sessionQuote(basis?.[s], s)
       if (key === 'price') return q?.price ?? null
-      if (key === 'vol') return q?.volume ?? null
+      if (key === 'vol') return quoteUnitVolume(q, s)
       if (key === 'chg') return q?.change_pct ?? null
       // Intraday quote-derived columns sort off the same helper the cells render from.
       if (colDerived[key]) return colDerived[key](q)
@@ -3845,7 +3862,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         />
       )
     }
-    const q = sessionQuote(prices[sym])
+    const q = sessionQuote(prices[sym], sym)
     // N-day % change, computed LIVE from the current price vs the reference close N
     // trading days ago (backend `refs`), so these columns tick/flash/tint with every
     // quote update just like % Change. Falls back to the backend's static % when the
@@ -3878,9 +3895,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         changePct={q?.change_pct ?? null}
         stale={!!staleSymbols?.has?.(String(sym).toUpperCase())}
         lastTraded={q?.old ? lastTradedText(q.observed_at) : null}
-        priceCredit={q?.source === 'CoinGecko' ? COINGECKO_CREDIT : undefined}
+        priceCredit={isCoinGeckoSource(q?.source) ? COINGECKO_CREDIT : undefined}
         libCells={libKeys.length ? libCellsFor(sym, q) : null}
-        volume={q?.volume ?? null}
+        volume={quoteUnitVolume(q, sym)}
         dchg={colDerived.dchg(q)}
         fromOpen={colDerived.fromopen(q)}
         fromHigh={colDerived.fromhigh(q)}
@@ -3938,6 +3955,34 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         onCycleChg={isTouch ? onCycleChg : null}
       />
     )
+  }
+
+  // ── The list's share picture (owner 2026-12-30, charts/share) ──
+  // The picture is laid out from real rows of its own, drawn off-screen only while it is made: every name in the order on
+  // screen (a long list draws a window of itself), each value formatted by the one row this list has. Columns squeezed or
+  // cut on the board come out whole.
+  shareItemsRef.current = () => (scanMode ? scanSortedItems
+      : pickList === 'flagged' ? applyColSort(flagged).map(sym => ({ sym }))
+        : pickList?.startsWith('tag:') ? applyColSort(Object.entries(tags).filter(([, c]) => c === pickList.slice(4)).map(([s]) => s)).map(sym => ({ sym }))
+          : Object.values(sortedItemsByList).flat())
+  shareSourceRef.current = async () => {
+    // a live-column sort holds its order between presses: ranked again here, so the picture is in the order it says
+    if (isLiveSortKey(colSort?.key) && Object.keys(pricesRef.current || {}).length) flushSync(() => setSortBasis({ ...pricesRef.current }))
+    const all = shareItemsRef.current()
+    if (!all.length) return null
+    flushSync(() => setShareRows(all.slice(0, SHARE_MAX_ROWS)))
+    const host = shareHostRef.current
+    const { imagesReady } = await import('./charts/share/widgetPicture')
+    await imagesReady(host)
+    return {
+      kind: 'table', host, rows: [...host.children], title: pickTitle,
+      note: all.length > SHARE_MAX_ROWS ? `First ${SHARE_MAX_ROWS} of ${all.length}` : null,
+      columns: orderedKeys.map((key, index) => ({
+        key, index, label: labelFor(key), sort: colSort?.key === key ? colSort.dir : null,
+        kind: key === 'sym' ? 'sym' : SHARE_TEXT_COLS.has(key) || FACT_COLUMNS[key]?.text || scanColumns?.[key]?.text ? 'text' : 'num',
+      })).filter(c => c.key !== 'flag' && c.key !== 'attention' && !scanColumns?.[c.key]?.shareHidden),   // the member's own dollars stay out of a picture
+      cleanup: () => setShareRows(null),
+    }
   }
 
   // ── Render a watchlist accordion group ──
@@ -4055,7 +4100,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           <div className={styles.wlItems}>
             <ReorderList
               items={items.map(i => (i.name || !metaData[i.sym]?.name ? i : { ...i, name: metaData[i.sym].name }))}
-              quoteFor={(sym) => sessionQuote(prices[sym])}
+              quoteFor={(sym) => sessionQuote(prices[sym], sym)}
               onCommit={(ids) => commitReorder(wl.id, ids)}
               onRemove={(sym) => onRowSwipeRemove(sym, wl.id)}   // the same remove-with-Undo a swipe right does
               onDone={() => setReorderingId(null)}
@@ -4287,7 +4332,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               // Lane R1 #5: Edit order on Flagged (the rows in the list's own order, with handles).
               <ReorderList
                 items={flagged.map(sym => ({ id: sym, sym, name: metaData[sym]?.name || null }))}
-                quoteFor={(sym) => sessionQuote(prices[sym])}
+                quoteFor={(sym) => sessionQuote(prices[sym], sym)}
                 onCommit={commitFlaggedReorder}
                 onRemove={(sym) => onRowSwipeRemove(sym, 'flagged')}
                 onDone={() => setReorderingId(null)}
@@ -4702,12 +4747,23 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
             </>
           )}
         </div>
+        {shareRows && (
+          <div ref={shareHostRef} className={styles.shareRows} aria-hidden="true" inert>
+            {shareRows.map(item => (item.isGroup && renderGroupRow
+              ? <div key={item.id ?? item.sym}>{renderGroupRow({ sym: item.sym, expanded: expandedGroups.has(item.sym), onToggle: () => {} })}</div>
+              : <React.Fragment key={item.id ?? item.sym}>{renderTickerRowInner({ sym: item.sym, name: item.name, entity: scanMode || !item.id ? null : item, isGroup: !!item.isGroup, isMember: !!item.isMember, expanded: item.isGroup ? expandedGroups.has(item.sym) : false })}</React.Fragment>))}
+          </div>
+        )}
+        {/* CoinGecko's credit, pinned under the scrolling list (a flex sibling of .listBody, so it is never scrolled
+            away) while a row on screen shows its price. Not a `data-chrome="footer"`: a board set to hide its
+            footers must not hide a credit. */}
+        {listCredit && <div className={styles.wlCredit}><CoinGeckoCredit source={listCredit} /></div>}
         {/* Scanner footer (count · last updated · manual refresh) — pinned below the
             scrolling list, flex sibling of .listBody. */}
         {scanMode && scanFooter}
         {/* A scan whose footer is only its count: the Watchlist widget's own footer line. */}
         {scanMode && scanCountText && (
-          <div className={styles.wlCountFooter} data-chrome="footer"><span className={styles.wlCountText}>{scanCountText}</span></div>
+          <div className={styles.wlCountFooter} data-chrome="footer"><span className={styles.wlCountText}>{scanCountText}</span><FooterShotButton /></div>
         )}
         {/* Watchlist widget footer — just the stock count (no refresh / last-updated). */}
         {pickList && !scanMode && (
@@ -4716,6 +4772,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
             {copiedNote && <span className={styles.wlCopied} role="status">{copiedNote}</span>}
             {/* List options (UCT frame): the list's own menu — the one on its name — from the
                 footer; a list with no menu of its own (a prebuilt list) still gets Copy. */}
+            <FooterShotButton />
             <button
               ref={footerMenuBtnRef}
               type="button"
@@ -4882,7 +4939,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           onReset={() => saveColCfg({})}
           onClose={() => setColMenu(null)}
           sampleFor={pickerSample}
-          extraColumns={indicatorCatalog}
+          extraColumns={scanCatalog ? [...scanCatalog, ...(indicatorCatalog || [])] : indicatorCatalog}
         />
       )}
 

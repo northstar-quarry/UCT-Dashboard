@@ -312,3 +312,27 @@ describe('MON Columns menu (polish pass 3)', () => {
       required: 'sym', hide: 'volume', hideLabel: 'Volume', sortClick: 'terminal-watchlist-sort-pct', expectView: { sort: { key: 'pct', dir: 'desc' }, cols: { hidden: ['volume'] } } })
   })
 })
+
+// (2026-12-30) CoinGecko's plan wants its credit visible beside its price: the panel shows it, linked, while a row of
+// the list on screen is a CoinGecko price (a coin our main vendor lacks). A phone has no hover, so it is on the page.
+describe('MON — the CoinGecko credit', () => {
+  const COINS = [{ id: 'cc1', name: 'Coins', items: [{ sym: 'NVDA' }, { sym: 'ZZZUSD' }] }]
+  it('shows the credit, linked to CoinGecko, while a row shows a CoinGecko price', async () => {
+    ok({ [LISTS_URL]: COINS })
+    live.prices = { NVDA: { price: 182.4, change_pct: 3.1 }, ZZZUSD: { price: 2.5, change_pct: 1, source: 'CoinGecko' } }
+    renderPanel()
+    await screen.findByTestId('terminal-watchlist-table')
+    expect(symsInTable()).toEqual(['NVDA', 'ZZZUSD'])
+    const credit = within(screen.getByTestId('terminal-watchlist')).getByTestId('coingecko-credit')
+    expect(credit.textContent).toBe('Data provided by CoinGecko')
+    expect(credit.getAttribute('href')).toBe('https://www.coingecko.com')
+  })
+  it('CONTROL: the same list priced by another source shows no credit', async () => {
+    ok({ [LISTS_URL]: COINS })
+    live.prices = { NVDA: { price: 182.4, change_pct: 3.1 }, ZZZUSD: { price: 2.5, change_pct: 1, source: 'FMP' } }
+    renderPanel()
+    await screen.findByTestId('terminal-watchlist-table')
+    expect(symsInTable()).toEqual(['NVDA', 'ZZZUSD'])
+    expect(screen.queryByTestId('coingecko-credit')).toBeNull()
+  })
+})

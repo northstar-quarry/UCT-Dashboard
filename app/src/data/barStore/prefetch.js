@@ -60,9 +60,12 @@
 
 import { getBarStore } from './index'
 import { COVER_ROWS, windowReadRows, windowDrawnRows } from './coverRows'
+import { drawnRowsOn } from './drawnRows'
 import { drawnWithLookback, pageWindowLookback } from './windowLookback'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
+import { sessionClampApplies } from './extendedSession'
+import { createIndexFeed } from './indexFeed'
 import { DAILY_POLL_MS, barsCountFor } from './network'
 import { appHeldVouch } from './heldVouchSwitch'
 import { legacyBars } from './adapter'
@@ -74,20 +77,29 @@ import { isNativeTf, fetchTf, baseBarsFor } from '../../components/chart/timefra
 import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict, expectedFormingBar } from '../../utils/marketSession'
 import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
 import { todayOpenOf } from '../../components/chart/liveBarClassify'
-import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
+import { getTodayBar, todayPackDate, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
-import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
-import { deviceCopyFresh, inRegularSession, savedWmBehind } from '../deviceStore/fresh'
+import { getSnapshot as livePriceSnapshot, leftOutAt } from '../../hooks/livePriceStore'
+import { priceSays, packSays, quietVerdict, quietRecord, noteQuietAnswer, wholeToPrev, QUIET_GAPS } from './quietDaily'
+import { pressQuietDaily } from '../../components/chart/pressSwitch'
+import { deviceCopyFresh, inRegularSession, savedWmBehind, answeredDayBehind } from '../deviceStore/fresh'
+import { pairCandidate } from '../../lib/cryptoPairs'
+import { deviceDayProvenOf } from './status'
 import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
+import { ethOffSeen } from '../deviceStore/ethSwitch'
 import { deviceSource } from '../deviceStore/source'
 import { batchPhase } from '../deviceStore/readSchedule'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, rthWalk } from '../../components/chart/barTime'
+import { pressExtHourOn, pressExtHourMode, pressDayReturnOn } from '../../components/chart/pressSwitch'
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
+import { isRatioSymbol } from '../../lib/ratioSymbol'
+import { isPairShaped } from '../../lib/pairShape'
+import { INDICES_PRESET } from '../../components/chart/symbolSearchModel'
 import { packsSkipped } from '../../lib/lightPacks'
 import { prefetchTickerMeta as _defaultTickerMeta } from '../../hooks/useTickerMeta'
 import { quoteAhead as _defaultQuoteAhead } from '../../hooks/livePriceStore'
@@ -142,6 +154,13 @@ export const EARLY_LIVE_MS = 5000
 export const EARLY_LIVE_MAX_KEYS = 4
 /** ...and a ticker the text is most likely only passing through (AA on the way to AAPL) goes on it once the text held this long. */
 export const EARLY_PASSING_MS = 160
+/** (2026-12-30) ...and at most this many other tickers the text may be share the connection of its likeliest one (`typedBeside`). */
+export const EARLY_BESIDE_MAX = 2
+/** (2026-12-30) `tfsAhead`: the ticker on show leaves the live stream at its other timeframes this long after the mouse was last on their
+ *  buttons... */
+export const TFS_LIVE_MS = 15_000
+/** ...and these are all there are: 1, 5, 15, 30 and 60 minutes (a custom timeframe is drawn from one of them). */
+export const TFS_LIVE_MAX_KEYS = 5
 /** (2026-12-14) The keys one `keepTails` call keeps warm: the shown symbol's other intraday timeframes (1, 5, 15, 30, 60). */
 export const KEEP_TAILS_MAX = 5
 /** (2026-12-14) `keepTails` asks a key's tail this long after its bucket rolled at the earliest (jittered up to
@@ -339,6 +358,8 @@ export const LAKE_JOIN_WAIT_MS = 550
  *  the tail answer (prepareDailyForDisplay). Just under the handoff's own bound (useSymbolHandoff
  *  DAILY_HOLD_MAX_MS = 400), so the prepare's outcome, not the hang guard, commits. */
 export const DEEP_JOIN_WAIT_MS = 380
+/** (2026-12-30) The date note's days (`askDays`): asked again for the same ticker this long after the last ask, no sooner. */
+export const DAYS_ASK_AGAIN_MS = 60_000
 /** (2026-12-10) The most older windows a prepare asks for a view wider than its rows (`_olderForView`). */
 export const OLDER_READS_MAX = 8
 /** ⛔ (2026-12-14, the extended-hours sweep of 12-14: XLPM 5m, JHMC 15m, ZCBG 15m held to the 4 s hang guard with the prepare
@@ -486,12 +507,14 @@ const SHORT_FULL_MAX = 4000
  *               bucket's start, after the stamp), so 'rolling' is gone.
  * `nowMs`: the SERVER'S time (lib/serverClock.serverNow), named by every caller; none named reads 'stale' (fresh.js).
  */
-export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false, overnight = viewShowOvernight() } = {}) {
+export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false, ethOff = ethOffSeen(), overnight = viewShowOvernight() } = {}) {
   if (!s || s.deviceRows !== true || s.restSeen) return null
   // ⛔ A KILL SEEN ON THIS PAGE (review of #2565, P6-L2): the device's rows stop painting with its worker. The rollback for
   // wrong device data must reach the rows an open page already holds, not only its next reload. `killed`: the caller's
   // lib/chartSpeed.deviceStoreKillSeen(), a plain boolean the client's beat sets (no cookie read per switch).
-  if (killed) return 'killed'
+  // (2026-12-30) `ethOff`: the server took the extended copies back while this page was open (deviceStore/ethSwitch.ethOffSeen):
+  // their rows stop as every device row does at a kill, on any view; the ordinary copies' paint on.
+  if (killed || (ethOff && s.deviceExt === true)) return 'killed'
   const p = parseKey(s.key)
   if (!p) return null
   const intraday = isIntradayTf(p.tf)
@@ -506,6 +529,17 @@ export function deviceRefusalOf(s, { extended = false, through = null, nowMs, ki
 export const FULL_READ_FOR = Object.freeze(new Set(['history_rev', 'cache_key', 'adj_basis', 'restored_seal']))
 /** (diagnostics) how many keys' last prepare-error reasons are kept (`prepareErrorWhy`). */
 export const ERR_WHY_MAX = 300
+/** (2026-12-30, createPrefetch `typedAhead`) how many timeframes a typed text's first completions are read at, and how many names at D / W / M */
+export const AHEAD_TFS = 3
+export const AHEAD_DEEP_NAMES = 4
+
+/** (2026-12-30) A KEY'S CANDLES ARE COUNTED ON THE KEY'S OWN GRID (`p`: types.parseKey). The extended 1h chart's (`_60e`) are the clock's
+ *  hours, with `uct.press.extHour` (chart/pressSwitch); every other's is barTime's default. */
+const CLOCK_HOURS = Object.freeze({ grid: 'clock' })
+const _gridOf = (p) => (p.grid === 'clock' && pressExtHourOn() ? CLOCK_HOURS : undefined)
+/** Where the candle of `p`'s chart that holds `sec` starts, and where it ends (unix s). */
+const _startOf = (sec, p) => bucketStartUnix(sec, p.tf, _gridOf(p))
+const _endOf = (sec, p) => bucketEndUnix(sec, p.tf, _gridOf(p))
 
 /** Could the chart state `sym`'s daily bar of today itself, with no request (its today seed: chart/useLegacyChartBars
  *  resolveDailyTodaySeed: a trading day, not in pre / post market, the live-price row or the today pack)? Its price-sanity
@@ -521,6 +555,16 @@ function _dailySeedable(sym) {
     return todayPackUsable() && !!getTodayBar(sym)
   } catch { return true }
 }
+
+/** The two witnesses of the page for `sym` at `nowMs` (quietDaily.js header): { price, pack }. Any doubt is 'none'. */
+function _quietWitnesses(sym, nowMs) {
+  let price = 'none', pack = 'none'
+  try { price = priceSays(livePriceSnapshot()?.[sym], leftOutAt(sym), nowMs) } catch { price = 'none' }
+  try { pack = packSays({ usable: todayPackUsable(), date: todayPackDate(), bar: getTodayBar(sym) }, nowMs) } catch { pack = 'none' }
+  return { price, pack }
+}
+/** (diagnostics) when a record looks for the server's answer again, beside the network's own signal (`quietSeen`), ms after the press */
+const QUIET_LOOKS_MS = [1000, 2500, 6000, 15_000]
 
 export function createPrefetch(o = {}) {
   const S = () => o.store ?? getBarStore()
@@ -545,12 +589,16 @@ export function createPrefetch(o = {}) {
   const inSession = o.inSession ?? (() => inRegularSession(now()))
   const random = o.random ?? Math.random
   const seedable = o.seedable ?? _dailySeedable
+  const quietWitnesses = o.quietWitnesses ?? _quietWitnesses
+  const quietMode = o.quietMode ?? pressQuietDaily
 
   /** key → {at, gen} of the last request this module caused (cooldown). */
   const asked = new Map()
   /** key → Set of the waiters `watch` holds for it: woken once more when `ensure` notes the key's answer (see watch). */
   const watchers = new Map()
   const _wakeWatchers = (key) => { const set = watchers.get(key); if (set) for (const fn of [...set]) fn() }
+  /** (2026-12-30, pressSwitch `indexClock`) an index name's copy, judged by when the server read its source (indexFeed.js) */
+  const idx = createIndexFeed({ now, startOf: _startOf, endOf: _endOf, clockHours: _gridOf, sessionOpen: _sessionOpenUnix })
   /** ⭐ (2026-12-29, `uct.press.vouch`) WHO SAYS THAT NOTHING TRADED SINCE A HELD COPY (heldVouch.js: the rule), or null: off. */
   const vouch = (o.heldVouch ?? appHeldVouch)({
     peek: (key) => S().peek(key), keys: () => S().registry.keys(), answeredAt: (key) => S().network?.lastAnsweredAt?.(key) ?? null,
@@ -775,10 +823,12 @@ export function createPrefetch(o = {}) {
   async function ensure(key, {
     until = PREPARED, depth = 0, priority = 'urgent', signal = null, session: sess = session(),
     warm = false, front = false, local = true, _s0 = null, own = false, full = false, _trace = 0, cover = 0, beside = false,
-    drawn = 0,
+    drawn = 0, need = 0,
   } = {}) {
     const s0 = _s0 ?? await _hydrate(key)   // a caller that already hydrated passes its snapshot
-    if (_satisfied(s0, until, depth) && (local || s0.restSeen)) {
+    // (2026-12-30) a D / W / M answer from before the last close reads 'current' for good and stands for no ask: the server is asked
+    const day = _dayBehind(key, s0)
+    if (!day && _satisfied(s0, until, depth) && (local || s0.restSeen)) {
       if (_trace) scanTrace({ ev: 'warm-done', call: _trace, key, outcome: 'held', copy: _traceCopy(key, s0) })
       return s0
     }
@@ -795,8 +845,9 @@ export function createPrefetch(o = {}) {
     // `beside` (2026-12-14): a `since=` ask that goes out beside a full read in flight rather than ride it (network
     // `_besideDelta`); the full re-ask below never names it
     // (`drawn`, 2026-12-26: a dated window's view, the drawn rows it needs: network `_trimWindow`)
-    const dr = drawn > 0 ? { drawn } : {}
-    let s = await S().ensure(key, { until, depth, priority, signal, session: sess, hydrated: true, warm, front, full, cover, beside, ...dr })
+    // (`need`, 2026-12-30: the rows a chart the member sees, or is about to, will draw: a regular-hours read asks for them, drawnRows.js)
+    const dr = { ...(drawn > 0 ? { drawn } : {}), ...(need > 0 && drawnRowsOn() ? { need } : {}) }
+    let s = await S().ensure(key, { until: day ? [] : until, depth, priority, signal, session: sess, hydrated: true, warm, front, full, cover, beside, ...dr })
     // ⭐ (2026-11-25) A DELTA REFUSED FOR A NEW HISTORY IS READ IN FULL, NOW, ONCE (live session-open test: the biggest wait
     // class, 12 presses, was a FULL ask at the press on rows warmed 5 s before). The warm's own since= answer carried a
     // higher history_rev (the open's gap fills bump it), another cache_key or price basis, or voided restored seals:
@@ -837,32 +888,36 @@ export function createPrefetch(o = {}) {
   // answer, so it goes first out of the registry once no chart shows its symbol; any other warm of the key makes it
   // ordinary.
   // `session` ('rth' | 'eth'; default: the global session): the warm's own, where a pane's differs (review of #3004, LOW)
-  function prefetch(keys, { priority = 'background', depth = 0, signal = null, warm = false, front = false, dwell = false, _trace = 0, session: sessOpt = undefined } = {}) {
+  // `need`: the rows the chart about to show it draws (`ensure`); a list's warm names none
+  function prefetch(keys, { priority = 'background', depth = 0, signal = null, warm = false, front = false, dwell = false, _trace = 0, session: sessOpt = undefined, need = 0 } = {}) {
     return Promise.all((keys || []).filter(Boolean).map(async (key) => {
       const R = S().registry
       const made = !!dwell && !R?.has?.(key)
       if (!dwell) R?.setDwell?.(key, false)
-      const s = await _warmOne(key, { priority, depth, signal, warm, front, _trace, session: sessOpt })
+      const s = await _warmOne(key, { priority, depth, signal, warm, front, _trace, session: sessOpt, need })
       if (made) R?.setDwell?.(key, true)
       return s
     }))
   }
-  async function _warmOne(key, { priority, depth, signal, warm, front, _trace = 0, session: sessOpt = undefined }) {
+  async function _warmOne(key, { priority, depth, signal, warm, front, _trace = 0, session: sessOpt = undefined, need = 0 }) {
     const s0 = await _hydrate(key, priority === 'background' ? WARM : undefined)
     const full = _shortWant(key, s0)            // a short series is not warm (see SHORT_FULL_TTL_MS)
     const flip = _flipPaints(key, s0)
     // (the opt-in scan-warm trace: what the warm read, hydrated, and what it decided; see utils/prefetchBars scanTrace)
     const decide = _trace ? (d, extra) => scanTrace({ ev: 'warm-decide', call: _trace, key, decision: d, copy: _traceCopy(key, s0), short: full, flip, ...extra }) : null
-    if (!full && _satisfied(s0, DISPLAYABLE, depth) && flip) { decide?.('satisfied'); return s0 }
+    // (2026-12-30) ...nor is an old day's answer warm (`_dayBehind`): the rows ahead, a typed name and a hover ask it once after the
+    // close, so the press finds it (its answer's own cooldown began before the close and says nothing)
+    const day = _dayBehind(key, s0, true)
+    if (!full && !day && _satisfied(s0, DISPLAYABLE, depth) && flip) { decide?.('satisfied'); return s0 }
     const prep = preparing.get(key)
-    if (prep || _cooling(key, s0)) {
+    if (prep || (!day && _cooling(key, s0))) {
       decide?.(prep ? 'preparing' : 'cooling', prep ? null : { answeredAgoMs: steady() - (asked.get(key)?.at ?? steady()) })
       return S().peek(key) ?? s0   // s0: the LRU may have evicted it since
     }
     decide?.('ensure')
     // A local copy the flip would refuse never satisfies the warm: only a server answer does
     // (`local: false`, exactly as prepareForDisplay asks).
-    return ensure(key, { until: DISPLAYABLE, depth: Math.max(depth, full), priority, signal, warm, front, local: flip, _s0: s0, _trace, ...(sessOpt ? { session: sessOpt } : {}) })
+    return ensure(key, { until: DISPLAYABLE, depth: Math.max(depth, full), priority, signal, warm, front, local: flip, _s0: s0, _trace, ...(sessOpt ? { session: sessOpt } : {}), ...(need > 0 ? { need } : {}) })
   }
 
   /** Queue warms for the next microtask: one ensure per key; the best priority / depth, front
@@ -896,8 +951,9 @@ export function createPrefetch(o = {}) {
   // again while the member types, and the handoff waits for that answer before it paints (_untilClosed, 2026-11-25:
   // never the copy as it is). An answer that landed within BEHIND_RECHECK_MS and is still behind is the name not printing (an
   // illiquid minute, a late seal): it paints as it is and is not asked again on every keystroke.
-  // ⛔ 60m / 1h on an EXTENDED view buckets on the clock grid, which expectedBarsBehind does not measure (it
-  // walks the 09:30 session grid): those keys keep the status rule.
+  // ⭐ (2026-12-30) THE EXTENDED 1h CHART TOO, on the clock's hours it draws. It was left out (the count walked the 09:30 grid),
+  // so a copy read at 10:05 and pressed at 13:05 was shown with 10:00, 11:00 and 12:00 missing. With `uct.press.extHour`
+  // off it is left out again.
   /** How many buckets `s` is behind the session frontier by the clock (0: not behind, or not judged by the clock). */
   function _bucketsBehind(key, s, showExtended) {
     const rows = s?.bars
@@ -907,7 +963,9 @@ export function createPrefetch(o = {}) {
     const p = parseKey(key)
     if (!p || p.window || !isIntradayTf(p.tf)) return 0
     const ext = session(showExtended) === 'eth'
-    if (ext && Number(p.tf) >= 60) return 0
+    if (ext && Number(p.tf) >= 60 && !_gridOf(p)) return 0
+    const ix = idx.copy(s, p)
+    if (ix) return idx.behind(ix, s, p, ext)
     // the DEVELOPING row counts too: at a bucket roll the just-closed bucket is still the forming row until its
     // seal lands, and a copy holding it holds the frontier (a copy whose forming row is OLDER is still behind).
     // ⛔ ...ONLY A COPY READ AFTER THAT BUCKET CLOSED (live session 2026-11-24, 6 of 146 presses). A copy read BEFORE the
@@ -922,7 +980,7 @@ export function createPrefetch(o = {}) {
     let tailT = rows[rows.length - 1].t
     const dev = s.developing
     const live = _pushState(key, showExtended)
-    if (dev && Number.isFinite(dev.t) && (_devHoldsFrontier(dev, p.tf) || (live && live.since <= _rollMs(p.tf)))) tailT = Math.max(tailT, dev.t)
+    if (dev && Number.isFinite(dev.t) && (_devHoldsFrontier(dev, p) || (live && live.since <= _rollMs(p)))) tailT = Math.max(tailT, dev.t)
     // (with no session running, counted at the view's last close: marketSession barsBehindFrontier, the paint rules' own count)
     let n = barsBehindFrontier(tailT, p.tf, now(), { session: ext ? 'extended' : 'rth' })
     if (n == null || n < 1) {
@@ -943,8 +1001,8 @@ export function createPrefetch(o = {}) {
     // newest row), and right after M's end its last prints may still be on the way. (Merge of #2721 into #2733: `now` is
     // the server's clock, lib/serverClock, and so is the stream's `liveSince`; the first bucket a copy from an EARLIER
     // session lacks is today's open, never the bucket after its tail: the overnight gap is not buckets.)
-    if (live && now() - _rollMs(p.tf) >= RULE_A_MARGIN_MS) {
-      const first = _firstMissingUnix(tailT, s, p.tf, ext)
+    if (live && now() - _rollMs(p) >= RULE_A_MARGIN_MS) {
+      const first = _firstMissingUnix(tailT, s, p, ext)
       if (Number.isFinite(first) && live.since <= first * 1000 && !(Number.isFinite(live.lastBarT) && live.lastBarT >= first * 1000)) return 0
     }
     // ⭐ ...OR THE SERVER SAYS SO ON THE STREAM (2026-12-08, the no-trade watermark: lib/barsStreamManager `proof`, stream.py
@@ -959,12 +1017,12 @@ export function createPrefetch(o = {}) {
     // (`verifiedThrough`) vouched for is proven EMPTY, not missing. ⛔ Only TAIL_LAG_WINDOW_MS short of that proof (the
     // server can stamp it just past a roll before the closed bucket is stored: _ownGrace), never with a tail the server
     // marked `unverified`, and the bucket the shortened proof ends inside is still missing.
-    if (now() - _rollMs(p.tf) >= RULE_A_MARGIN_MS) {
+    if (now() - _rollMs(p) >= RULE_A_MARGIN_MS) {
       const pr = _pushProof(key, showExtended)
-      if (pr && pr.through >= _rollMs(p.tf)) {
-        let first = _firstMissingUnix(tailT, s, p.tf, ext)
+      if (pr && pr.through >= _rollMs(p)) {
+        let first = _firstMissingUnix(tailT, s, p, ext)
         const vt = s.tailStatus !== 'unverified' && Number.isFinite(s.verifiedThrough) ? s.verifiedThrough - TAIL_LAG_WINDOW_MS / 1000 : NaN
-        if (Number.isFinite(first) && Number.isFinite(vt) && vt > first) first = bucketStartUnix(Math.floor(vt), p.tf)
+        if (Number.isFinite(first) && Number.isFinite(vt) && vt > first) first = _startOf(Math.floor(vt), p)
         // (review N1) a statement that began at the very instant the bucket opened does not count: PROOF_EDGE_GUARD_MS before
         // it, on the safe side. (`through` >= the roll is exact by meaning: m is a minute boundary, "every minute ending at
         // or before m"; the server keeps m a second short of now - LIVE_LATE_S, ingest_runtime.WM_GUARD_MS.)
@@ -976,8 +1034,8 @@ export function createPrefetch(o = {}) {
   /** The start (unix s) of the first bucket a copy whose newest row is `tailT` lacks: the bucket after it, or, for a copy
    *  that reached the previous session's close (its last bucket ends there, or the server's proof / seal covers it), today's
    *  open: the overnight gap is not buckets. */
-  function _firstMissingUnix(tailT, s, tf, ext) {
-    let first = bucketEndUnix(tailT, tf)
+  function _firstMissingUnix(tailT, s, p, ext) {
+    let first = _endOf(tailT, p)
     const opened = _sessionOpenUnix(now(), ext)
     // ⛔ (review of the merge) ONLY A COPY THAT REACHED THE PREVIOUS SESSION'S CLOSE skips the overnight gap: one whose tail
     // stopped mid-session yesterday (14:00) still lacks 14:01-15:59, and a stream live since this morning proves
@@ -1025,19 +1083,20 @@ export function createPrefetch(o = {}) {
    *  after the roll": an answer with no developing bar (the store's closed buckets only) leaves the OLD one in place, and
    *  it vouches for nothing. A `rev` that is not a time (absent, a counter) never passes: the copy is then behind and
    *  the switch asks, which is the safe side. */
-  function _devHoldsFrontier(dev, tf) {
-    const end = bucketEndUnix(dev.t, tf)
+  function _devHoldsFrontier(dev, p) {
+    const end = _endOf(dev.t, p)
     if (!(end <= now() / 1000)) return true
     return Number.isFinite(dev.rev) && dev.rev >= end * 1000
   }
-  /** When the current bucket of `tf` opened (ms): the roll the server's write lag is measured from. */
+  /** When the current bucket of `p`'s chart opened (ms): the roll the server's write lag is measured from. */
   // ⛔ THE CURRENT BUCKET'S START, NOT "ITS END MINUS THE PERIOD" (review of #2708, round 3): on the 60m session grid the
   // last bar of the day runs 15:30-16:00 (12:30-13:00 on a half-day), so the end minus 60 min read 15:00. On every other
   // timeframe the two are the same number (the grid is regular: bucketEndUnix = bucketStartUnix + tf).
-  const _rollMs = (tf) => bucketStartUnix(Math.floor(now() / 1000), tf) * 1000
+  const _rollMs = (p) => _startOf(Math.floor(now() / 1000), p) * 1000
   /**
    * ⛔ (2026-12-10, review of #4606) AN ANSWER OF ANOTHER DAY ON AN EXTENDED 1h VIEW (the default one), which
-   * `_bucketsBehind` does not judge: does the copy lack bars the view should have by now? With that session on: no row or
+   * `_bucketsBehind` did not judge then (with `uct.press.extHour` off it still does not; this rule asks either way): does the
+   * copy lack bars the view should have by now? With that session on: no row or
    * forming bar as new as its newest closed hour (its first hour: as the session's open). With it over: none as new as its
    * last hour, unless the answer came after its close. Today's answer ends it, so a press waits for one ask. ⛔ Every route's
    * rule (`_behindClock`), not the flip's alone: the switch the flip falls back to would paint the same old copy at once.
@@ -1078,15 +1137,15 @@ export function createPrefetch(o = {}) {
    * ⛔ Read on the ET calendar (barTime etDateOf / etMinuteOfDay), never a local Date: on a page east of New York the
    * evening is already the next day locally (utils/marketSession expectedLatestCompletedBar reads the local weekday).
    */
-  function _proofRollMs(key, tf, showExtended) { return _proofRoll(key, tf, showExtended).ms }
+  function _proofRollMs(key, p, showExtended) { return _proofRoll(key, p, showExtended).ms }
   /** Is the view of `key` the EXTENDED session's? The key's own session when it names one ('60e' grid), else the pane's. */
   function _viewExt(key, showExtended) {
     const p = parseKey(key)
     return p?.session ? p.session === 'eth' : session(showExtended) === 'eth'
   }
   /** The proof roll (ms) and whether the view's session is over (`out`: its roll then stands still at the close). */
-  function _proofRoll(key, tf, showExtended) {
-    const clock = _rollMs(tf)
+  function _proofRoll(key, p, showExtended) {
+    const clock = _rollMs(p)
     const ext = _viewExt(key, showExtended)
     const sec = Math.floor(now() / 1000)
     if (sessionRunningAt(sec, ext)) return { ms: clock, out: false }   // in the session: the clock's roll IS the frontier's
@@ -1105,22 +1164,24 @@ export function createPrefetch(o = {}) {
    *     bucket behind on that stream's proof
    *     (_bucketsBehind rule a: the stream delivered since before the first bucket the stored rows lack, so there is no
    *     gap between the rows and the stream). A key the stream does not feed, or one it joined late: ask.
-   * Off (null) for a window, a device-only copy, an extended view of 1h+ (_bucketsBehind does not judge those), D / W / M.
+   * Off (null) for a window, a device-only copy, D / W / M (and an extended 1h view with `uct.press.extHour` off).
    */
   function edgeSettled(key, { showExtended } = {}) {
     const p = parseKey(key)
     if (!p || p.window || !isIntradayTf(p.tf)) return null
     const s = S().peek(key)
     if (!s?.bars?.length || _deviceRows(s)) return null
-    const ext = _viewExt(key, showExtended)
-    if (!sessionRunningAt(Math.floor(now() / 1000), ext)) return _closedSettled(s, ext) ? 'closed' : null
-    if (ext && Number(p.tf) >= 60) return null
+    const ext = _viewExt(key, showExtended), run = sessionRunningAt(Math.floor(now() / 1000), ext)
+    const ix = idx.copy(s, p)   // (an index: the server would answer with this very copy, or its day is over)
+    if (ix && (idx.same(ix, s, p, ext) || idx.done(ix, s, p, ext))) return run ? 'live' : 'closed'
+    if (!run) return _closedSettled(s, ext) ? 'closed' : null
+    if (ext && Number(p.tf) >= 60 && !_gridOf(p)) return null
     const live = _pushState(key, showExtended)
     if (!live) return null
     // ⛔ NO GAP BETWEEN THE STORED ROWS AND THE STREAM: it has delivered since before the first bucket the ROWS lack (their
     // newest row, never the developing bar: a stream joined at 10:25 over rows ending 10:20 holds a current forming bar
     // and still lacks 10:21-10:24)
-    const first = _firstMissingUnix(s.bars[s.bars.length - 1].t, s, p.tf, ext)
+    const first = _firstMissingUnix(s.bars[s.bars.length - 1].t, s, p, ext)
     if (!(Number.isFinite(first) && live.since <= first * 1000)) return null
     return _bucketsBehind(key, s, showExtended) === 0 ? 'live' : null
   }
@@ -1151,6 +1212,34 @@ export function createPrefetch(o = {}) {
     const close = closedSessionCloseUnix(sec, ext)
     return close != null && provenThroughClose(s, close) && _closeProofLanded(s, close * 1000)
   }
+  /**
+   * ⭐ (2026-12-30, review of #6909) THE HOURS THE COPY LACKS ARE KNOWN TO BE EMPTY, WHOEVER ASKED: the extended 1h chart only
+   * (`_gridOf`). Outside regular hours many names have an hour without a trade; held to the switch's own answer of the last
+   * BEHIND_RECHECK_MS, every press on one asked again for as long as that hour was the newest. One answer an hour is enough:
+   *   * the server's proof reaches the newest closed hour's end and LANDED TAIL_LAG_WINDOW_MS or more after it (the one landing
+   *     rule, `_closeProofLanded`; never the key's newest answer: that one may have been refused). ⛔ Not in the session's first
+   *     hour: a copy without a row of today is behind there on purpose (`_bucketsBehind`, THE SESSION'S FIRST BUCKET);
+   *   * a name the server never judges (an index: no proof and no word on its tail) has no candle after its own session: while the
+   *     regular session is closed (in it such an answer can lack the hour that just closed), a copy with that session's last hour,
+   *     answered as long after the hour that follows it (VIX ends at 16:15). ⛔ Before the open only one that ENDS with that hour:
+   *     SPX has nothing before 09:30 either, VIX trades from 03:15. ⛔ Never a coin or a currency pair, which trades all night.
+   */
+  function _hoursKnownEmpty(key, s, showExtended) {
+    const p = parseKey(key)
+    const ix = idx.copy(s, p)   // (every intraday chart of an index, not the 1h alone: by when the server read it)
+    if (ix) return idx.done(ix, s, p, _viewExt(key, showExtended))
+    if (!p || !_gridOf(p) || !s?.restSeen || s.error || s.needsFull || s.pendingHistoryRev != null || s.tailStatus === 'unverified') return false
+    const opened = _sessionOpenUnix(now(), true)   // (today's 04:00, once it has passed)
+    if (s.verifiedThrough != null) {
+      const roll = _proofRollMs(key, p, showExtended)
+      return !(opened != null && roll <= opened * 1000) && _closeProofLanded(s, roll)
+    }
+    if (s.tailStatus != null || !sessionClampApplies(p.sym)) return false
+    const close = closedSessionCloseUnix(Math.floor(now() / 1000), false)   // (null while the regular session runs)
+    if (close == null || !(S().network?.lastAnsweredAt?.(key) >= (close + 3600) * 1000 + TAIL_LAG_WINDOW_MS)) return false
+    const last = _startOf(close - 1, p), newest = s.bars[s.bars.length - 1].t
+    return opened != null && opened > close ? newest === last : newest >= last
+  }
   /** The switch's own answer, still `n` buckets behind (or, outside the session, any answer proved through the close): is it
    *  the name not printing (painted as it is), see below. */
   function _ownGrace(key, s, n, showExtended, witnessed = true) {
@@ -1162,7 +1251,7 @@ export function createPrefetch(o = {}) {
     // next-row warm re-answers it without `own`), although the chart's own paint rule reads the same proof as settled all
     // evening (edgeSettled 'closed', useBarSnapshotBars): the one rule both read, _closedSettled. In the session the rule
     // below is unchanged.
-    if (_closedSettled(s, _viewExt(key, showExtended))) return true
+    if (_closedSettled(s, _viewExt(key, showExtended)) || _hoursKnownEmpty(key, s, showExtended)) return true
     // ⭐ (2026-12-29, `uct.press.vouch`, heldVouch.js) IN THE SESSION, A WITNESS THAT NOTHING TRADED SINCE IS THE NAME NOT PRINTING
     // TOO: the device's copy of today, or the server's proof through the newest closed bucket, whoever asked for it, landed
     // TAIL_LAG_WINDOW_MS or more after that bucket's end. The reason written below for "own ask only" is an answer that came
@@ -1188,8 +1277,8 @@ export function createPrefetch(o = {}) {
     // TAIL_LAG_WINDOW_MS has passed since the roll, and (review of #2733) only when it reaches the roll itself, the newest
     // closed bucket's end. A thin name therefore paints at once from roll+8 s on (once the server's proof is stamped past
     // the roll) and holds only in the first 8 s of each bucket.
-    const tf0 = parseKey(key)?.tf
-    const proof = tf0 && Number.isFinite(s?.verifiedThrough) ? _proofRoll(key, tf0, showExtended) : null
+    const p = parseKey(key)
+    const proof = p && Number.isFinite(s?.verifiedThrough) ? _proofRoll(key, p, showExtended) : null
     // (outside the session the proof was read by _closedSettled above: here only the session's own roll)
     if (proof && !proof.out) {
       const roll = proof.ms
@@ -1221,15 +1310,15 @@ export function createPrefetch(o = {}) {
    * grace says the name is not printing (live session 2026-11-24, RDDT: the since= answer came back three minutes short,
    * racing the server's heal; the full read 130 ms later was current). Resolves with the last answer.
    */
-  function _askOwn(key, { signal = null, s0 = null, showExtended, until = ASK_AGAIN } = {}) {
+  function _askOwn(key, { signal = null, s0 = null, showExtended, until = ASK_AGAIN, need = 0 } = {}) {
     const sess = session(showExtended)
-    return ensure(key, { until, priority: 'visible', signal, warm: false, local: false, _s0: s0 || S().peek(key) || {}, session: sess, own: true, beside: true })
-      .then((s1) => (_reaskWhole(key, s1, { signal, showExtended }) ?? s1))
+    return ensure(key, { until, priority: 'visible', signal, warm: false, local: false, _s0: s0 || S().peek(key) || {}, session: sess, own: true, beside: true, need })
+      .then((s1) => (_reaskWhole(key, s1, { signal, showExtended, need }) ?? s1))
   }
   /** The switch's own answer `s` (no copy painted meanwhile): still behind with no grace, it is asked once more in full,
    *  inside the roll hold (_untilClosed). */
-  async function _wholeUntilClosed(key, s, { signal = null, showExtended } = {}) {
-    const again = _reaskWhole(key, s, { signal, showExtended })
+  async function _wholeUntilClosed(key, s, { signal = null, showExtended, need = 0 } = {}) {
+    const again = _reaskWhole(key, s, { signal, showExtended, need })
     const first = again ? again.then((s2) => s2 || S().peek(key) || s) : Promise.resolve(s)
     return _untilClosed(key, first, { signal, showExtended })
   }
@@ -1261,12 +1350,12 @@ export function createPrefetch(o = {}) {
   /** A copy painted while it lacks a closed bar reads UPDATING until it holds the newest closed bucket (ACTION.AWAIT_CLOSED). */
   function _markShort(key, showExtended) {
     if (!_short(key, showExtended)) return
-    const tf = parseKey(key)?.tf
-    if (!tf || !isIntradayTf(tf)) return
+    const p = parseKey(key)
+    if (!p || !isIntradayTf(p.tf)) return
     // ⛔ (2026-11-28) the bucket the copy lacks is the one ending at the PROOF ROLL (_proofRollMs): in the session the newest
     // closed bucket by the clock, after the close the session's last one. The clock's previous bucket (#2721's rule) after
     // the close named a bucket no regular-session copy can ever hold, and it read UPDATING until the next answer.
-    const t = bucketStartUnix(Math.floor(_proofRollMs(key, tf, showExtended) / 1000) - 1, tf)
+    const t = _startOf(Math.floor(_proofRollMs(key, p, showExtended) / 1000) - 1, p)
     try { S().registry?.dispatch?.(key, { type: ACTION.AWAIT_CLOSED, key, payload: { t } }) } catch { /* a status only */ }
   }
   /** What the switch reports after painting `key`: 'updating' while its copy is marked short (see _markShort). */
@@ -1321,12 +1410,12 @@ export function createPrefetch(o = {}) {
     return !!cur && !_behindClock(key, cur, showExtended) && !_deviceRefusal(cur, showExtended)
   }
   /** The one full re-ask (see _askOwn), or null when the answer `s1` needs none. */
-  function _reaskWhole(key, s1, { signal = null, showExtended } = {}) {
+  function _reaskWhole(key, s1, { signal = null, showExtended, need = 0 } = {}) {
     const cur = S().peek(key)
     if (signal?.aborted || !s1 || !cur || s1.error || !_behindClock(key, cur, showExtended)) return null
     // only after a `since=` delta: a full read would meet the same serve path again (review of #2708, LOW a)
     if (S().network?.askedDelta?.(key) === false) return null
-    return ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: cur, session: session(showExtended), own: true, full: true })
+    return ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: cur, session: session(showExtended), own: true, full: true, need })
   }
 
   /** The key's last answer (ANY ask's) landed less than BEHIND_RECHECK_MS ago: a warm asking again now would most likely
@@ -1408,6 +1497,35 @@ export function createPrefetch(o = {}) {
    *  copy)? (reducer `deviceRows`: set by a device copy, gone with its rows: a replacing copy, an invalidate, an
    *  eviction.) Never with the store off. */
   function _deviceRows(s) { return !!s && s.deviceRows === true && !s.restSeen }
+  /** (2026-12-29, field data only: the switch report's `ethp`, lib/switchSpeed SWITCH_ETHP) Of what are the rows an EXTENDED
+   *  chart of (sym, tf) draws now: 'copy' the device's extended-hours copy (reducer `deviceExt`) with no server answer on
+   *  it, 'joined' that copy and a server answer, 'none' neither. null: no such copy exists for it (D/W/M, no key). Reads the
+   *  held entry; asks, notes and decides nothing. */
+  function extCopyIn(sym, tf) {
+    const key = viewKeyFor(sym, tf, { showExtended: true })
+    if (!key || !isIntradayTf(parseKey(key).tf)) return null
+    const s = S().peek(key)
+    return s?.deviceRows === true && s.deviceExt === true ? (s.restSeen ? 'joined' : 'copy') : 'none'
+  }
+  /** (2026-12-30, field data only: the switch report's `live`, lib/switchSpeed) Where the chart that shows (sym, tf) stands with its
+   *  running candle, `ago` ms after its press: the live feed's word (`candleState`, 0 to 3), and 4 where the candle is one made after
+   *  the press: its last trade came after it, and it has one price alone. (⛔ The last trade alone does not say so. For a ticker nobody
+   *  else shows the server waits for its next trade, then a second more, and sends the whole candle so far: one with a range had traded
+   *  before, it was there to be shown, and it is late.) null: it has none to wait for (D/W/M, a window at a date, its session is not
+   *  running, the push feed off; an index, a breadth series, a ratio, a currency pair: no stock stream carries them).
+   *  Asked once per frame while one waits. ⛔ IT LOOKS AND LEAVES NOTHING BEHIND: `viewKeyFor`, not `keyFor` (that one notes the
+   *  chart's session for the device's reads), and the pool keeps nothing of the question (liveFeed `candleState`). */
+  function liveCandle(sym, tf, { showExtended, viewWindow = null, ago = 0 } = {}) {
+    const key = viewKeyFor(sym, tf, { showExtended: extOf(showExtended), window: viewWindow })
+    const p = key ? parseKey(key) : null
+    const st = S()
+    if (isBreadthSymbol(sym) || isRatioSymbol(sym) || isPairShaped(sym)) return null
+    if (INDICES_PRESET.some((x) => x.ticker === p?.sym)) return null
+    if (!p || p.window || !isIntradayTf(p.tf) || !st.live?.candleState || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return null
+    const at = st.live.candleState(key, session(showExtended))
+    const d = at === 3 ? st.peek(key)?.developing : null
+    return d?.tradeTs > now() - ago && d.h === d.l ? 4 : at
+  }
   /** The one device refusal (`deviceRefusalOf`, module level), for this facade's view, stamps and clock. Checked at every
    *  door that commits a held copy: peekDisplayable (the switch's same-task route and its waiter), _localPaints (the
    *  intraday prepare, the warm's flip rule, the lake-alone commit), the lake-alone commit's fallback, and
@@ -1456,6 +1574,7 @@ export function createPrefetch(o = {}) {
    * whose device serves W / M, and never once the request has failed or the wait run out (persist.wmRefuses): false.
    */
   function dailyCopyRefused(sym, tf) {
+    if (dayAnswerBehind(sym, tf)) return true
     if (String(tf) === 'W' || String(tf) === 'M') {
       if (isBreadthSymbol(sym)) return false
       const key = keyFor(sym, tf)
@@ -1472,8 +1591,80 @@ export function createPrefetch(o = {}) {
     // (2026-12-12) a saved copy the device has not answered for yet (persist.dWaits, the chart's own rule too): not shown
     // and then changed; the device's copy takes its place a few ms later
     if (S().persist?.dWaits?.(key) === true) return true
-    return dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
-      { hasSeed: seedable(String(sym).toUpperCase()) }, now()) !== 'ok'
+    // ⭐ (2026-12-29) the device's copy, named the server's whole daily by the build: the chart paints it too (the same call)
+    if (deviceDayProvenOf(s, now())) return false
+    const v = dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
+      { hasSeed: seedable(String(sym).toUpperCase()) }, now())
+    return v !== 'ok' && !(QUIET_GAPS.includes(v) && quietDailyPaints(sym))
+  }
+
+  /**
+   * ⭐ (2026-12-29) MAY THE DAILY CHART OF `sym` BE SHOWN FROM THE DEVICE'S COPY WITH NO CANDLE OF TODAY? The rule and its witnesses:
+   * quietDaily.js. SYNCHRONOUS, a read only; false with the switch off (chart/pressSwitch pressQuietDaily), before anything else is
+   * read. One answer for the switch (deviceVerdict, dailyCopyRefused) and the chart (useBarSnapshotBars `_dailyLocalRefused`).
+   */
+  function quietDailyPaints(sym) {
+    const mode = quietMode()
+    if (mode === 'off') return false
+    const key = keyFor(sym, 'D')
+    const s = key ? S().peek(key) : null
+    if (!_deviceHeld(s) || s.error != null || deviceStoreKillSeen()) return false
+    const last = s.developing ?? s.bars?.[s.bars.length - 1]
+    if (!last) return false
+    const at = now()
+    const v = quietVerdict({ word: S().persist?.deviceNoDayOf?.(key) ?? null, through: S().persist?.deviceThroughOf?.(key) ?? null, tf: 'D',
+      last: unixToDateLabel(last.t), whole: wholeToPrev(s, at), nowMs: at, ...quietWitnesses(String(sym).toUpperCase(), at) })
+    return mode === 'word' ? v.word : v.two
+  }
+
+  /**
+   * (diagnostics, a tester's page only: hooks/useSymbolHandoff) WHAT THE QUIET-DAILY RULE SAYS OF A PRESS ON `sym` / `tf` (D, W, M), as the
+   * switch record's `quiet`; whatever the switch says. Null for a chart it is not about: an entry without the device's rows or already
+   * answered, a day with no session begun, a D copy that holds today, a W / M copy without the word. The record's `answer` and `wrong`
+   * are written when the server's answer lands (`noteQuietAnswer`). ⛔ Never by a subscription of the entry: that reads as a
+   * chart holding the key (registry), and a measurement must not change what it measures.
+   */
+  function quietSeen(sym, tf) {
+    if (!isDateTf(tf) || isBreadthSymbol(sym)) return null
+    const key = keyFor(sym, tf)
+    const s = key ? S().peek(key) : null
+    if (!_deviceRows(s)) return null
+    const at = now()
+    if (!inRegularSession(at) && !(tradingSessionTodayET() && etMinuteOfDay(Math.floor(at / 1000)) >= 570)) return null
+    const word = S().persist?.deviceNoDayOf?.(key) ?? null
+    const last = s.developing ?? s.bars?.[s.bars.length - 1]
+    if (!last || (String(tf) === 'D' ? unixToDateLabel(last.t) >= etDateOf(Math.floor(at / 1000)) : word == null)) return null
+    const q = quietRecord({ s, tf: String(tf), word, through: S().persist?.deviceThroughOf?.(key) ?? null, mode: quietMode(), whole: wholeToPrev(s, at), nowMs: at,
+      ...quietWitnesses(String(sym).toUpperCase(), at) })
+    let off = null
+    const look = () => { if (q.answer || !noteQuietAnswer(q, S().peek(key), String(tf), now())) return; const f = off; off = null; if (f) f() }
+    // (the signal comes beside the dispatch that lands the rows: looked at now and once the task is over)
+    try { off = S().network?.subscribeAnswered?.(key, () => { look(); setTimeout(look, 0) }) ?? null } catch { off = null }
+    for (const ms of QUIET_LOOKS_MS) setTimeout(look, ms)
+    setTimeout(() => { const f = off; off = null; if (f) f() }, QUIET_LOOKS_MS[QUIET_LOOKS_MS.length - 1] + 1)
+    return q
+  }
+
+  /**
+   * ⭐⭐ (2026-12-30, pressSwitch `dayReturn`) IS THE NEWEST CANDLE OF THIS D / W / M ANSWER FROM BEFORE THE LAST CLOSE (deviceStore/fresh
+   * answeredDayBehind)? A key the server answered in this page's life reads 'current' for good, and every rule about an old
+   * daily copy asked only the copies saved in the browser: come back to at 17:05, a chart read at 15:40 was shown with 15:40's
+   * candle, by the switch and by the swap to a hidden chart, and the day's own came in after it. One rule for both (dailyCopyRefused,
+   * savedHold), for the chart's own timeframe press, and for the asks that must not take the held answer for a new one (`ensure`,
+   * `_warmOne`). ⛔ Never in the session, for a request that failed, for a wait that ran out (persist.releasedNow), for a series
+   * with no regular close of its own (breadth, a crypto pair), or for a window. A read only.
+   */
+  function _dayBehind(key, s, ahead = false) {
+    if (!s?.restSeen || s.error != null || !(s.bars?.length || s.developing) || !pressDayReturnOn()) return false
+    const p = parseKey(key)
+    if (!p || p.window || !isDateTf(p.tf) || isBreadthSymbol(p.sym) || pairCandidate(p.sym)) return false
+    return answeredDayBehind(S().network?.lastAnsweredAt?.(key), now(), { ahead }) && S().persist?.releasedNow?.(key) !== true
+  }
+  /** ...of the plain D / W / M chart of `sym`: for the switch (useSymbolHandoff) and the chart (useBarSnapshotBars). */
+  function dayAnswerBehind(sym, tf) {
+    if (!isDateTf(normTf(tf))) return false
+    const key = keyFor(sym, tf)
+    return !!key && _dayBehind(key, S().peek(key))
   }
 
   /** (2026-12-10) The switch's wait for `sym` ran out: an old saved W / M copy is shown (persist.releaseWm). */
@@ -1560,7 +1751,8 @@ export function createPrefetch(o = {}) {
     // nothing to wait for: it covers whatever was asked (`upTo`). Measured 2026-12-07 on production: every typed
     // ticker that painted late was such a series (4 to 225 rows at 5m), each waiting 100-700 ms on the network.
     // (the 1h regular-session key too: desktop run 2026-12-07, thin typed tickers the pack names whole waited at 1h)
-    if (n > 0 && n < upTo) { try { if (S().persist?.deviceRthWhole?.(key) === true) return upTo } catch { /* the count stands */ } }
+    // (2026-12-30) ...and any other copy, the server's answer first of all, that reaches back to the symbol's listing (persist.heldFromListing)
+    if (n > 0 && n < upTo) { try { if (S().persist?.deviceRthWhole?.(key) === true || S().persist?.heldFromListing?.(key) === true) return upTo } catch { /* the count stands */ } }
     return n
   }
   /**
@@ -1642,7 +1834,7 @@ export function createPrefetch(o = {}) {
       const answered = await _on(key, 'race', _orCovered(key, req, showExtended, need))
       _noteSettle(key, answered, raceAt)
       if (answered === HELD_COVERS) return 'current'
-      return _outcome(await _on(key, 'roll', _wholeUntilClosed(key, answered, { signal, showExtended })), { aborted: !!signal?.aborted })
+      return _outcome(await _on(key, 'roll', _wholeUntilClosed(key, answered, { signal, showExtended, need })), { aborted: !!signal?.aborted })
     }
     return _paintedOutcome(key)
   }
@@ -1798,6 +1990,7 @@ export function createPrefetch(o = {}) {
     if (key) { errWhy.delete(key); settles.delete(key); olderEmpty.delete(key) }
     // (2026-12-29) a hidden chart may hold this key, its later candles waiting for its answer: from here, 1 s at most
     if (key) S().live?.pressed?.(key)
+    if (key) _pressedText(parseKey(key)?.sym, true)
     let out
     const until = Date.now() + OLDER_WAIT_MAX_MS   // (OLDER_WAIT_MAX_MS: from the prepare's start)
     try {
@@ -1945,7 +2138,7 @@ export function createPrefetch(o = {}) {
       // raised by the page's charts' studies' lookback (review of #6571 F1: windowLookback; no chart mounted, or a study it
       // cannot bound: whole)
       const drawn = viewWindow && !date ? drawnWithLookback(windowDrawnRows(need, extOf(showExtended)), pageWindowLookback(tf, extOf(showExtended))) : 0
-      const dr = drawn > 0 ? { drawn } : {}
+      const dr = { ...(drawn > 0 ? { drawn } : {}), ...(need > 0 && !date ? { need } : {}) }
       const shortAsk = (from) => (stillShort()
         ? ensure(key, { depth, ...dr, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
         : null)
@@ -1986,7 +2179,7 @@ export function createPrefetch(o = {}) {
         if (won === LOCAL_PAINTS) { _markShort(key, showExtended); await _on(key, 'join', _joined(join(), key)); return _paintedOutcome(key) }
         if (won === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal, need)
         if (won === LAKE_PAINTS) return 'lake'
-        if (!date) won = await _on(key, 'roll', _wholeUntilClosed(key, won, { signal, showExtended }))
+        if (!date) won = await _on(key, 'roll', _wholeUntilClosed(key, won, { signal, showExtended, need }))
         return _on(key, 'join', _whole(_outcome(won, { aborted: !!signal?.aborted, date }), join, key))
       }
       // A SERVER answer is already held and the chart paints it (see HANDOFF_PAINTS): commit,
@@ -1994,19 +2187,22 @@ export function createPrefetch(o = {}) {
       // paint rule on the next line, never by this one (#2c).
       const heldPaints = !!s0 && !date && s0.restSeen && HANDOFF_PAINTS.includes(s0.status)
       const localPaints = !heldPaints && _localPaints(s0, fetchTf(String(tf)), showExtended)
+      // (2026-12-30) ...and no longer than until the answer asked beside it covers the view: with `need` named it brings those rows
+      // itself. An answered copy only: a device's or a saved one's first picture is made as before
+      const joinHeld = () => (heldPaints && need > 0 && drawnRowsOn() ? _orCovered(key, _joined(join(), key), showExtended, need) : _joined(join(), key))
       if ((heldPaints || localPaints) && !date && _behindClock(key, s0, showExtended)) {
         // A paintable copy behind the clock: ask for the tail first (one request, ~50-110 ms) and paint the
         // answer (its answer still behind with no grace: one more ask, in full: _askOwn); the roll hold (_untilClosed) is at
         // most ROLL_HOLD_MAX_MS, its push stream racing the ask, and what paints after it says UPDATING while it lacks a bar.
-        await _on(key, 'roll', _untilClosed(key, _askOwn(key, { signal, s0, showExtended }), { signal, showExtended }))
+        await _on(key, 'roll', _untilClosed(key, _askOwn(key, { signal, s0, showExtended, need }), { signal, showExtended }))
         const ask = shortAsk(S().peek(key))
-        await _on(key, 'join', _joined(join(), key))
+        await _on(key, 'join', joinHeld())
         if (ask && stillShort()) await _on(key, 'full-ask', _orCovered(key, ask, showExtended, need))
         return _paintedOutcome(key)
       }
       if (heldPaints) {
         const ask = shortAsk(s0)
-        await _on(key, 'join', _joined(join(), key))
+        await _on(key, 'join', joinHeld())
         if (ask && stillShort()) return _fullAskOutcome(await _on(key, 'full-ask', _orCovered(key, ask, showExtended, need)), signal)
         return 'current'
       }
@@ -2041,7 +2237,7 @@ export function createPrefetch(o = {}) {
       if (s === HELD_COVERS) return _on(key, 'join', _whole('current', join, key))
       if (s === DEVICE_WON) return _deviceWon(key, showExtended, join, stillShort, req, signal, need)
       if (s === LAKE_PAINTS) return 'lake'
-      if (!date) s = await _on(key, 'roll', _wholeUntilClosed(key, s, { signal, showExtended }))
+      if (!date) s = await _on(key, 'roll', _wholeUntilClosed(key, s, { signal, showExtended, need }))
       return _on(key, 'join', _whole(_outcome(s, { aborted: !!signal?.aborted, date }), join, key))
     } catch (e) {
       _noteErrWhy(key, `threw:${e?.name || 'error'}`)
@@ -2255,7 +2451,11 @@ export function createPrefetch(o = {}) {
     // (the one refusal, with the store's status rule between its first answer and the others, as the reasons read)
     const refusal = _deviceRefusal(s, showExtended)
     if (refusal === 'ext-hours' || refusal === 'killed') return { paints: false, reason: refusal, held }
-    if (!HANDOFF_PAINTS.includes(s.status)) return { paints: false, reason: `status:${s.status}`, held }
+    if (!HANDOFF_PAINTS.includes(s.status)) {
+      // (2026-12-29) a daily copy behind only because today has no candle, and the page can say so (quietDaily.js; its switch)
+      if (!refusal && p.tf === 'D' && !p.window && s.status === STATUS.PROVISIONAL && quietDailyPaints(sym)) return { paints: true, reason: 'quiet', held }
+      return { paints: false, reason: `status:${s.status}`, held }
+    }
     if (refusal) return { paints: false, reason: refusal, held }
     return { paints: true, reason: 'paints', held }
   }
@@ -2290,20 +2490,30 @@ export function createPrefetch(o = {}) {
    * confirmed, is painted by the switch only when it is current on the clock (peekDisplayable, _localPaints,
    * `_behindClock`; behind, it asks first). The flip's proof says the hidden chart drew the store's rows; it never asked
    * whether those rows may be shown. Returns 'stale' (no rule paints it) | 'behind' (a bar or more behind the clock) | null
-   * (nothing held back: a server answer of today, a device copy (deviceHold above), D/W/M, a window, nothing held). A read only.
+   * (nothing held back: a server answer of today (an extended 1h chart: one since its newest closed hour ended), a device copy
+   * (deviceHold above), a window, nothing held; D/W/M: anything but an answer from before the last close, `_dayBehind`). A read only.
    */
   function savedHold(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const p = key ? parseKey(key) : null
-    if (!p || p.window || !isIntradayTf(p.tf)) return null
+    if (!p || p.window) return null
+    if (!isIntradayTf(p.tf)) return _dayBehind(key, S().peek(key)) ? 'behind' : null   // (2026-12-30) the day's candle, below
     const s = S().peek(key)
     if (!s || _deviceRows(s) || !(s.bars.length || s.developing)) return null
     // ⛔ (review of #4596) AN ANSWER OF ANOTHER DAY CONFIRMS NOTHING ABOUT TODAY. A page left open overnight holds yesterday's
     // answers; a hidden chart drawn from one was flipped to with yesterday's candles. The same ET day's: not questioned
     // (the chart's own polls keep it). When it was answered is not known: not questioned, as before.
+    // ⛔ (2026-12-30, `uct.press.extHour`) ...BUT A CHART PUT ON THE NAME JUST NOW HAS NOT POLLED YET: an extended 1h copy read at
+    // 10:05 was swapped to at 13:05, three candles short, until that chart's own request answered. One last answered before
+    // the newest closed hour ended, or in the seconds after it in which the server may not have stored it (TAIL_LAG_WINDOW_MS),
+    // is asked the clock as well. The other timeframes: only with the value 'all'.
     if (s.restSeen) {
       const at = S().network?.lastAnsweredAt?.(key) ?? null
-      if (at == null || etDateOf(Math.floor(at / 1000)) === etDateOf(Math.floor(now() / 1000))) return null
+      if (at == null) return null
+      const today = etDateOf(Math.floor(at / 1000)) === etDateOf(Math.floor(now() / 1000))
+      const asks = _gridOf(p) || pressExtHourMode() === 'all'
+      // (an index's answer can be read from its source before it was sent, or come from a source that is late: always asked)
+      if (today && !(asks && (at < _proofRollMs(key, p, showExtended) + TAIL_LAG_WINDOW_MS || idx.copy(s, p)))) return null
       return _behindClock(key, s, showExtended) ? 'behind' : null
     }
     if (!HANDOFF_PAINTS.includes(s.status) && !_localPaints(s, p.tf, showExtended)) return 'stale'
@@ -2339,6 +2549,7 @@ export function createPrefetch(o = {}) {
   /** The copy held of the chart a switch is about to show stays held until it does (registry `pinFor`): the release, or null. */
   function pinForSwitch(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    if (key) _pressedText(parseKey(key)?.sym)
     return key && S().peek(key) ? S().registry?.pinFor?.(key, SWITCH_PIN_MS) ?? null : null
   }
 
@@ -2433,6 +2644,38 @@ export function createPrefetch(o = {}) {
   }
 
   /**
+   * ⭐ (2026-12-30, deviceStore/aheadMemory) THE TYPED TEXT'S FIRST COMPLETIONS, from the second letter on: their device copies at the
+   * typing chart's timeframe (`tfs[0]`) and the linked ones' (AHEAD_TFS in all), into the page's memory, so the letter that decides a name finds its copy
+   * there. No server is asked, no entry made, nothing named or drawn. AHEAD_DEEP_NAMES at D / W / M: a daily copy is a whole history (up to
+   * ~590 KB, an intraday one ~60 to 140), and one letter's copies may cost the page a few ms at most.
+   */
+  function typedAhead(syms, tfs, { showExtended } = {}) {
+    if (deviceStoreKillSeen()) return
+    let src = null
+    try { src = (o.deviceSource ?? deviceSource)() } catch { src = null }
+    if (typeof src?.readAhead !== 'function') return
+    const by = new Map()
+    for (const tf of [...new Set(tfs)].slice(0, AHEAD_TFS)) {
+      const names = /^[DWM]$/.test(String(tf)) ? syms.slice(0, AHEAD_DEEP_NAMES) : syms
+      for (const sym of names) {
+        const key = keyFor(sym, tf, { showExtended })
+        const p = key ? parseKey(key) : null
+        const dtf = p && !p.window ? deviceTfOf(p.cacheTf, key) : null
+        if (dtf == null) continue
+        if (!by.has(dtf)) by.set(dtf, [])
+        by.get(dtf).push(p.sym)
+      }
+    }
+    if (by.size) src.readAhead([...by].map(([tf, list]) => ({ tf, syms: list })))
+  }
+  /** The typing is over (`chosen`: on a name, whose copies the switch may still ask for). */
+  function typedAheadEnd({ chosen = false } = {}) {
+    let src = null
+    try { src = (o.deviceSource ?? deviceSource)() } catch { src = null }
+    src?.endAhead?.({ chosen })
+  }
+
+  /**
    * ⭐⭐ (2026-12-14, the live pre-market sweep 08:05-08:30 ET: 81 of 89 typed switches over 60 ms, p50 221) THE SWITCH'S
    * TAIL, ASKED AHEAD. While a session runs, a saved / device / lake copy the push stream has not fed is behind the clock
    * (`_behindClock`: GLD's saved copy ended 06:25 at an 08:11 switch), so the prepare at Enter asks its `since=` tail and
@@ -2464,6 +2707,9 @@ export function createPrefetch(o = {}) {
    *    Enter join it or find it held: a right guess adds no request. ⛔ It paints nothing and names nothing. Only a ticker of the
    *    symbol list, at most GUESS_READS_MAX reads in GUESS_QUIET_MS (the tails included), none that long after a 429; one refused
    *    itself leaves no mark on its name (network `forgetRound`).
+   * ⭐ (2026-12-30, the open, new browsers) ...AND THE OLDER ROWS OF A NAME WHOSE COPY IS SHORT, with its tail. A regular-hours view
+   *    draws 600 rows, the intraday pack's copy has about 300: AMZN 264 ms after Enter, CRWD 175, MSTR 108, MSFT 68, where names
+   *    without a copy took 2. The pool asks the same pieces, but only once its own read of the copy is done, 45 to 370 ms later.
    * ⛔ (2026-12-14, B3b) `once` (internal, never through the facade): a once-per-row-per-bucket record the ask is CLAIMED
    *    in (`_claimBucket`), shared with the caller's own re-ask. The urgent next-row warm passes `nextReasked`, so this
    *    tail and `_reaskNext` together ask a next row at most once per bucket: a re-ask that FAILED in this bucket (no
@@ -2505,12 +2751,19 @@ export function createPrefetch(o = {}) {
       const s = S().peek(key) || h
       if (!live()) return false
       if (guess && !(s?.bars?.length && _behindClock(key, s, showExtended))) return _firstRows(T, tf, key, s, { showExtended, priority, signal: ctl.signal })
-      if (!s?.bars?.length || _answeredThisBucket(key, p.tf)) return false
+      if (!s?.bars?.length || _answeredThisBucket(key, p)) return false
       if (!_behindClock(key, s, showExtended) && !(press && _pressHolds(key, s, showExtended))) return false
-      if (once && !_claimBucket(once, key, p.tf)) return false
+      if (once && !_claimBucket(once, key, p)) return false
       if (guess && !_guessMay()) return false
-      return (guess ? _guessAsk : ensure)(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended), beside: true })
-        .then((s1) => !ctl.signal.aborted && !!s1?.restSeen && !s1.error)
+      // (a copy shorter than the view: the older rows its frame draws are read beside its tail, as `_firstRows` reads them)
+      const frame = guess && S().lakePending?.(key) && _viewRows(s, key, extOf(showExtended)) < COVER_ROWS ? _linkedFrame(T, key, [tf], showExtended) : 0
+      if (frame) _primeFrame(key, frame, ctl.signal)
+      return (guess ? _guessAsk : ensure)(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended), beside: true, need: _linkedNeed(T, key, [tf], showExtended) })
+        .then((s1) => {
+          if (ctl.signal.aborted || !s1?.restSeen || s1.error) return false
+          if (frame && S().lakePending?.(key)) _joinLake(key, ctl.signal, frame)
+          return true
+        })
     }).catch(() => false).finally(() => { if (aheadTails.get(key) === mine) aheadTails.delete(key) })
   }
   /** May a guess read bars now (GUESS_READS_MAX, a 429)? Yes counts as one. */
@@ -2529,7 +2782,7 @@ export function createPrefetch(o = {}) {
     if (paints || isKnownTicker(T) !== true || _justAnswered(key) || !_guessMay()) return false
     const frame = _linkedFrame(T, key, [tf], showExtended)
     _primeFrame(key, frame, signal)
-    return _guessAsk(key, { until: DISPLAYABLE, priority, local: false, signal, _s0: s || {}, session: session(showExtended) }).then((s1) => {
+    return _guessAsk(key, { until: DISPLAYABLE, priority, local: false, signal, _s0: s || {}, session: session(showExtended), need: _linkedNeed(T, key, [tf], showExtended) }).then((s1) => {
       if (!s1?.restSeen || s1.error) return false
       if (S().lakePending?.(key)) _joinLake(key, signal, frame)
       return true
@@ -2569,18 +2822,39 @@ export function createPrefetch(o = {}) {
    * ⛔ A TICKER THE TEXT IS ONLY PASSING THROUGH TAKES NO CONNECTION (AA and AAP on the way to AAPL, each a ticker; three
    *    connections in two seconds are all the pool gives, lib/streamRebuildDelay): it goes on the stream once the text held
    *    EARLY_PASSING_MS, while the 'guess' lane has the likelier name there from the first letter that tells it.
+   * ⭐⭐ (2026-12-30, production: BA typed, its picture there 4 ms after Enter and its current candle ~180, at any typing speed; 25 of
+   * the 300 busiest tickers) ...BUT THE GUESS'S CONNECTION CARRIES EVERY NAME THE TEXT MAY BE (`typedBeside`): the ticker the text is,
+   * which a likelier longer one extends (BA, the guess BAC), and the next likeliest. The guess alone took the room there is for a
+   * name not opened yet (two connections, barsStreamManager `_quick`), so BA found none and was asked for once its chart stood. The
+   * connections are as many as before. A name the next letter still allows stays on; one it rules out leaves.
    */
   function liveAhead(sym, tf, { showExtended, lane = 'typed' } = {}) {
     const T = String(sym || '').trim().toUpperCase()
     if (!T || !tf) return
-    if (lane === 'guess') _endPassing()                         // (told with every text: the older one's ticker is passed)
-    if (earlyLive.has(lane) && earlyLive.get(lane).sym !== T) _endEarly(lane)
+    const guess = lane === 'guess'
+    if (lane !== TFS_LANE) _endEarly(TFS_LANE)                  // (`tfsAhead`: the member is on another ticker now, the room is its)
+    const others = guess && beside?.of === T ? beside.names : []
+    const passed = () => { for (const e of _textNames()) if (e.sym !== T && !others.includes(e.sym)) _endEarly(TEXT_LANE + e.sym) }
+    if (guess) _endPassing()                                    // (told with every text: the older one's ticker is passed)
+    else if (earlyLive.has(lane) && earlyLive.get(lane).sym !== T) _endEarly(lane)
     const key = keyFor(T, tf, { showExtended })
     const p = key ? parseKey(key) : null
     // (2026-12-30, every hour and timeframe) ...and its rows stay in the store meanwhile, whatever else lands (registry `expected`)
     if (p && S().live?.earlyOn?.()) S().registry?.expect?.(lane, p.sym)
-    if (!p || p.window || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return
-    if (lane === 'typed' && earlyLive.has('guess') && earlyLive.get('guess').sym !== T) {
+    if (!p || p.window || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) { if (guess) passed(); return }
+    if (guess) {
+      // (told again, it stays on as it is: the others go on the stream only with a connection the guess itself takes)
+      const takes = !earlyLive.get(TEXT_LANE + T)?.offs.has(key)
+      _goEarly(T, key, showExtended, TEXT_LANE + T)
+      for (const n of others) {
+        const k = keyFor(n, tf, { showExtended })
+        if (k && (takes || earlyLive.get(TEXT_LANE + n)?.offs.has(k))) _goEarly(n, k, showExtended, TEXT_LANE + n)
+      }
+      passed()                                                  // (last: a name an older one's connection carries finds it open)
+      return
+    }
+    if (lane === 'typed' && earlyLive.has(TEXT_LANE + T)) { _goEarly(T, key, showExtended, TEXT_LANE + T); return }   // one of those names
+    if (lane === 'typed' && _textNames().length) {
       if (passing?.sym !== T) {
         _endPassing()
         passing = { sym: T, asks: new Map(), timer: setTimer(() => {
@@ -2592,7 +2866,45 @@ export function createPrefetch(o = {}) {
       passing.asks.set(key, showExtended)
       return
     }
+    if (lane === TFS_LANE) _endEarly('hover')                   // (the pointer has left the list)
     _goEarly(T, key, showExtended, lane)
+  }
+  /**
+   * ⭐⭐ (2026-12-30, production, a hand's mouse on the timeframe buttons, 24 presses: the picture 24-63 ms after the click on most, its
+   * current candle 84-879 ms behind it) THE MOUSE IS ON A CHART'S TIMEFRAME BUTTONS (ChartTfBar `onTfsNear`): the ticker on show goes on
+   * the live stream at every intraday timeframe of the row NOW. A timeframe's pair left 48-250 ms after its press, and a connection and its
+   * first candle take 50-640 more; the way to the button is as long.
+   *   * ONE LANE FOR THE PAGE, however many charts it has: one ticker, 5 pairs at most, in one connection (a second one for the 1h candle
+   *     of an extended-hours chart). The timeframe on show is on the stream as it is: nothing is asked for it, and it stays there when
+   *     the chart leaves it (5m, 1h, and back).
+   *   * Told again while they are on, it asks nothing: they go TFS_LIVE_MS after the last time.
+   *   * ⛔ Another ticker chosen (`_pressedText`), typed, or its row under the pointer (`liveAhead`): they go at once.
+   * ⛔ IT PAINTS NOTHING AND ASKS NO BARS, by `liveAhead`'s rules and its switch.
+   */
+  function tfsAhead(sym, tfs, { showExtended } = {}) {
+    for (const tf of tfs || []) liveAhead(sym, tf, { showExtended, lane: TFS_LANE })
+  }
+  const TFS_LANE = 'tfs'
+  /** `earlyLive`'s lanes of the names the typed text may be: one each */
+  const TEXT_LANE = 'text:'
+  const _textNames = () => [...earlyLive].filter(([l]) => l.startsWith(TEXT_LANE)).map(([, e]) => e)
+  /** The other tickers the newest typed text may be, told right before its likeliest one (`of`) asks its tails: { of, names } */
+  let beside = null
+  function typedBeside(of, names) {
+    const up = (s) => String(s || '').trim().toUpperCase()
+    beside = of ? { of: up(of), names: [...new Set((names || []).map(up))].filter((s) => s && s !== up(of)).slice(0, EARLY_BESIDE_MAX) } : null
+  }
+  /** A PRESS CHOSE `T`, one of the names the text may be: the others leave the live stream, whose room is T's. `waits`: its chart waits for
+   *  rows, and T, if it was still waiting for the text to hold, goes on the stream now (a chart that paints at once asks by itself, never
+   *  in front of its own paint). (Another symbol prepared meanwhile, a ratio's leg, is not the text's press.) */
+  function _pressedText(T, waits = false) {
+    if (earlyLive.has(TFS_LANE) && earlyLive.get(TFS_LANE).sym !== T) _endEarly(TFS_LANE)   // (`tfsAhead`: another ticker is chosen)
+    if (!earlyLive.has(TEXT_LANE + T) && earlyLive.get('typed')?.sym !== T && passing?.sym !== T) return
+    for (const e of _textNames()) if (e.sym !== T) _endEarly(TEXT_LANE + e.sym)
+    if (!waits || passing?.sym !== T) return
+    const q = passing
+    _endPassing()
+    for (const [k, ext] of q.asks) _goEarly(T, k, ext, 'typed')
   }
   /** the ticker the text is passing through, until the text held: { sym, asks: key -> showExtended, timer } (`liveAhead`) */
   let passing = null
@@ -2602,10 +2914,11 @@ export function createPrefetch(o = {}) {
   }
   function _goEarly(T, key, showExtended, lane) {
     let e = earlyLive.get(lane)
+    const [most, ms] = lane === TFS_LANE ? [TFS_LIVE_MAX_KEYS, TFS_LIVE_MS] : [EARLY_LIVE_MAX_KEYS, EARLY_LIVE_MS]
     if (!e) { e = { sym: T, offs: new Map(), timer: null }; earlyLive.set(lane, e) }
-    if (!e.offs.has(key) && e.offs.size < EARLY_LIVE_MAX_KEYS) e.offs.set(key, S().watchEarly?.(key, { session: session(showExtended) }))
+    if (!e.offs.has(key) && e.offs.size < most) e.offs.set(key, S().watchEarly?.(key, { session: session(showExtended) }))
     if (e.timer != null) clearTimer(e.timer)
-    e.timer = setTimer(() => _endEarly(lane), EARLY_LIVE_MS)
+    e.timer = setTimer(() => _endEarly(lane), ms)
   }
   /** `key`'s entry once it holds rows (any change of it: a read landing), at most `ms`, or until `signal`: as it stands then. */
   function _untilRows(key, ms, signal) {
@@ -2628,10 +2941,10 @@ export function createPrefetch(o = {}) {
       look()
     })
   }
-  /** Did an answer of `key` (any ask's) land since the current bucket of `tf` opened? (its age, read on the clock) */
-  function _answeredThisBucket(key, tf) {
+  /** Did an answer of `key` (any ask's) land since its current bucket opened? (its age, read on the clock) */
+  function _answeredThisBucket(key, p) {
     const a = asked.get(key)
-    return !!a?.answered && now() - (steady() - a.at) >= _rollMs(tf)
+    return !!a?.answered && now() - (steady() - a.at) >= _rollMs(p)
   }
   /**
    * Would a TIMEFRAME PRESS onto `key` hold for its server answer (useBarSnapshotBars `_behindUnanswered`, the in-session
@@ -2645,7 +2958,7 @@ export function createPrefetch(o = {}) {
     const f = expectedFormingBar(p.tf, now(), { session: _viewExt(key, showExtended) ? 'extended' : 'rth' })
     if (f == null) return false
     const at = S().network?.lastAnsweredAt?.(key)
-    if (Number.isFinite(at) && at >= _rollMs(p.tf)) return false
+    if (Number.isFinite(at) && at >= _rollMs(p)) return false
     const tail = s.developing?.t ?? s.bars[s.bars.length - 1].t
     if (!(tail >= f)) return true
     return !!s.developing && devWrittenStale(s.developing, s, now())
@@ -2670,7 +2983,7 @@ export function createPrefetch(o = {}) {
     if (!s?.restSeen || s.error || !(s.bars?.length || s.developing)) return false
     if (!sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return false
     const at = S().network?.lastAnsweredAt?.(key)
-    if (!(Number.isFinite(at) && at >= _rollMs(p.tf))) return false
+    if (!(Number.isFinite(at) && at >= _rollMs(p))) return false
     if (_behindClock(key, s, showExtended)) return false
     // ⛔ NEVER A STALE NEWEST BAR (the press's own rule, devWrittenStale): a forming row written more than DEV_STALE_MS ago is
     // the bucket as it was then; and a copy with NO row in the forming bucket is the server's "nothing printed yet" only as
@@ -2742,10 +3055,10 @@ export function createPrefetch(o = {}) {
     let next = Infinity
     for (const [key, e] of [...keptTails]) {
       if (steady() >= e.until) continue                       // not named lately: nothing more until a chart names it again
-      const tf = parseKey(key).tf
-      const mark = _bucketMark(tf)
-      const rollAfter = bucketEndUnix(Math.floor(now() / 1000), tf) * 1000 + KEEP_TAIL_LAG_MIN_MS
-      if (e.mark !== mark) { e.mark = mark; e.due = _rollMs(tf) + KEEP_TAIL_LAG_MIN_MS + random() * (TAIL_LAG_MAX_MS - KEEP_TAIL_LAG_MIN_MS) }
+      const p = parseKey(key)
+      const mark = _bucketMark(p)
+      const rollAfter = _endOf(Math.floor(now() / 1000), p) * 1000 + KEEP_TAIL_LAG_MIN_MS
+      if (e.mark !== mark) { e.mark = mark; e.due = _rollMs(p) + KEEP_TAIL_LAG_MIN_MS + random() * (TAIL_LAG_MAX_MS - KEEP_TAIL_LAG_MIN_MS) }
       if (keptClaims.get(key) === mark) { next = Math.min(next, rollAfter); continue }   // asked in this bucket
       if (now() < e.due) { next = Math.min(next, e.due); continue }
       if (!visible() || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, e.ext))) { next = Math.min(next, rollAfter); continue }
@@ -3006,6 +3319,28 @@ export function createPrefetch(o = {}) {
     if (S().network?.filling?.(key) || S().deepPending?.(key) || S().deepUnavailable?.(key)) return null
     return s.bars
   }
+  /** (2026-12-30) The days of `sym`, asked for a chart that must know whether it traded at a date while no daily chart is on the page
+   *  (StockChart's date note): the server's own answer and the history behind it, as `settledRows` needs them. Nothing where they are held
+   *  so already, and one fetch per ticker in DAYS_ASK_AGAIN_MS however many dates are typed, one that failed too. In the shared lane's
+   *  places (`grid`: behind a press, never past the lane's limit as a `visible` ask goes). Resolves when that settled; never rejects. */
+  const daysAsked = new Map()   // ticker -> { p, at }
+  function askDays(sym) {
+    const key = keyFor(sym, 'D')
+    if (!key || settledRows(sym, 'D')) return Promise.resolve()
+    const last = daysAsked.get(key)
+    if (last && steady() - last.at < DAYS_ASK_AGAIN_MS) return last.p
+    const p = (async () => {
+      try {
+        await ensure(key, { until: DISPLAYABLE, priority: 'grid', local: false })
+        if (S().peek(key)?.bars?.length && S().deepPending?.(key)) S().deepPrime?.(key, { priority: 'grid', want: true })
+        await deepJoinedFor(sym, 'D')
+      } catch { /* the note stays unsaid */ }
+    })()
+    daysAsked.delete(key)
+    daysAsked.set(key, { p, at: steady() })
+    if (daysAsked.size > 200) daysAsked.delete(daysAsked.keys().next().value)
+    return p
+  }
   /** (2026-12-28) SYNCHRONOUS, D / W / M: does the store hold a copy of (sym, tf) that a DEVICE copy named the symbol's whole
    *  series (persist.deviceWhole: the entry still starts at that copy's first bar)? Then nothing older exists, however few
    *  bars it holds. ⛔ The pack's own proof, never "nothing is due" (deepPending is false after a failed read too). */
@@ -3110,9 +3445,9 @@ export function createPrefetch(o = {}) {
     const s = S().peek(key)
     if (!_answeredHere(s, key) || !s.bars.length) return 'unanswered'
     if (s.needsFull || s.pendingHistoryRev != null || s.error) return 'reread'
-    const roll = _proofRoll(key, p.tf, showExtended)
+    const roll = _proofRoll(key, p, showExtended)
     const rollMs = roll.ms
-    const newest = bucketStartUnix(Math.floor(rollMs / 1000) - 1, p.tf)
+    const newest = _startOf(Math.floor(rollMs / 1000) - 1, p)
     if (!Number.isFinite(newest)) return 'no-proof'
     // ⭐⭐ (2026-12-13, the extended-hours sweep on a Saturday: ADBE and PENN 1m, AEHR 5m froze 4 s, each held 'no-proof' /
     // 'proof-short' with the server's answer in ~50 ms) A CLOSED SESSION'S ANSWER ASKED AFTER IT CLOSED IS PROOF ENOUGH. Once the
@@ -3131,8 +3466,8 @@ export function createPrefetch(o = {}) {
     if (s.liveGapFrom != null || (s.developing && s.developing.t > newest)) return 'gap'
     const tail = Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ?? -Infinity)
     // (a settled closed session: the bar it lacks is not coming, however the name trades)
-    if (!settled && bucketEndUnix(tail, p.tf) >= newest) {
-      if (_tradesEveryBar(s, p.tf, newest, _viewExt(key, showExtended))) return 'active'
+    if (!settled && _endOf(tail, p) >= newest) {
+      if (_tradesEveryBar(s, p, newest, _viewExt(key, showExtended))) return 'active'
       if (now() - rollMs < TAIL_LAG_WINDOW_MS) return 'printing'
     }
     return null
@@ -3156,7 +3491,7 @@ export function createPrefetch(o = {}) {
     const why = newestBarWhy(sym, tf, { showExtended, viewWindow })
     if (why !== null && !RECHECK_WHY.has(why)) return null
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
-    const roll = _proofRoll(key, parseKey(key).tf, showExtended)
+    const roll = _proofRoll(key, parseKey(key), showExtended)
     if (roll.out) return null                                  // (the session is over: no bar is on its way)
     const age = now() - roll.ms
     const turns = [RULE_A_MARGIN_MS, TAIL_LAG_WINDOW_MS].map((t) => t - age).filter((d) => d > 0)
@@ -3182,13 +3517,13 @@ export function createPrefetch(o = {}) {
    * view the pre-market, the regular session and the after-hours are three (a busy name's thin pre-market says nothing
    * of it at 09:35). Fewer than ACTIVE_BARS of them so far: not known, so true (the safe side).
    */
-  function _tradesEveryBar(s, tf, missing, ext) {
+  function _tradesEveryBar(s, p, missing, ext) {
     const from = Math.max(...[_sessionOpenUnix(missing * 1000, ext), _sessionOpenUnix(missing * 1000, false), closedSessionCloseUnix(missing, false)]
       .filter((t) => Number.isFinite(t) && t <= missing))
     let i = s.bars.length - 1
     let t = missing
     for (let n = 0; n < ACTIVE_BARS; n++) {
-      t = bucketStartUnix(t - 1, tf)
+      t = _startOf(t - 1, p)
       if (!(t >= from)) return true
       while (i >= 0 && s.bars[i].t > t) i--
       if (!(i >= 0 && s.bars[i].t === t) && s.developing?.t !== t) return false
@@ -3307,21 +3642,21 @@ export function createPrefetch(o = {}) {
    */
   function _reaskNext(k, s) {
     if (!s?.bars?.length || preparing.get(k) || !inSession()) return false
-    const tf = parseKey(k)?.tf
-    if (!tf || !isIntradayTf(tf) || _bucketsBehind(k, s) < 1) return false
-    if (nextReasked.get(k) === _bucketMark(tf)) return false
+    const p = parseKey(k)
+    if (!p || !isIntradayTf(p.tf) || _bucketsBehind(k, s) < 1) return false
+    if (nextReasked.get(k) === _bucketMark(p)) return false
     const a = asked.get(k)
     if (a && !a.answered) return false                           // its ask is in flight
-    if (a?.answered && now() - (steady() - a.at) >= _rollMs(tf)) return false          // already answered in this bucket (its answer's age, on the clock)
-    return _claimBucket(nextReasked, k, tf)
+    if (a?.answered && now() - (steady() - a.at) >= _rollMs(p)) return false          // already answered in this bucket (its answer's age, on the clock)
+    return _claimBucket(nextReasked, k, p)
   }
-  /** The current bucket of `tf` on the clock, as a once-per-bucket record holds it (its last second, unix s). */
-  function _bucketMark(tf) { return bucketEndUnix(Math.floor(now() / 1000), tf) - 1 }
+  /** The current bucket of `p`'s chart, as a once-per-bucket record holds it (its last second, unix s). */
+  function _bucketMark(p) { return _endOf(Math.floor(now() / 1000), p) - 1 }
   /** Claim `key`'s ONE ask of the current bucket in `once` (nextReasked): false when an ask was already made in this
    *  bucket (whatever came of it: still behind, or FAILED), else it is recorded and true. The ONE place the record is
    *  written: `_reaskNext` and the next-row lane's `tailAhead` both claim through it. */
-  function _claimBucket(once, key, tf) {
-    const b = _bucketMark(tf)
+  function _claimBucket(once, key, p) {
+    const b = _bucketMark(p)
     if (once.get(key) === b) return false
     once.delete(key)
     once.set(key, b)
@@ -3683,9 +4018,9 @@ export function createPrefetch(o = {}) {
     const abortTail = (keep = null) => {
       for (const [k, c] of [...tailCtl]) if (!keep || !keep.includes(k)) { tailCtl.delete(k); c.abort() }
     }
-    const _bucketOfNow = (tf) => bucketEndUnix(Math.floor(now() / 1000), tf) - 1
-    /** The boundary that opened the current bucket of `tf` (ms). */
-    const _boundaryMs = (tf) => _rollMs(tf)   // (the same roll: the 60m last bar opens at 15:30, not 15:00)
+    const _bucketOfNow = _bucketMark
+    /** The boundary that opened the current bucket of `p`'s chart (ms). */
+    const _boundaryMs = _rollMs   // (the same roll: the 60m last bar opens at 15:30, not 15:00)
     const stopLag = () => { if (lagTimer != null) { clearTimer(lagTimer); lagTimer = null; lagTimerAt = Infinity } }
     const _hidden = () => { try { return visible() === false } catch { return false } }
     const _active = () => steady() < activeUntil
@@ -3694,8 +4029,8 @@ export function createPrefetch(o = {}) {
     function keepTailCurrent() {
       if (!tail.length || !inSession() || !_active() || _hidden()) return 0
       // a row's count matters for its bucket only: the earlier buckets' go (the map holds this bucket's rows, never fewer)
-      for (const [k, r] of [...reasked]) { const tf = parseKey(k)?.tf; if (!tf || r.b !== _bucketOfNow(tf)) reasked.delete(k) }
-      for (const [k, L] of [...lagged]) { const tf = parseKey(k)?.tf; if (!tf || L.b !== _bucketOfNow(tf)) lagged.delete(k) }
+      for (const [k, r] of [...reasked]) { const p = parseKey(k); if (!p || r.b !== _bucketOfNow(p)) reasked.delete(k) }
+      for (const [k, L] of [...lagged]) { const p = parseKey(k); if (!p || L.b !== _bucketOfNow(p)) lagged.delete(k) }
       let asked = 0
       for (const k of tail) {
         if (tailCtl.size >= TAIL_MAX_INFLIGHT) break   // the hard cap
@@ -3709,8 +4044,7 @@ export function createPrefetch(o = {}) {
         // the urgent next-row warm takes as painting (its legacy rule allows one pending bucket). Asking only `restSeen`
         // rows left exactly those rows to the press. Any row with rows that the switch would refuse is asked.
         if (!s?.bars?.length || preparing.get(k) || !_behindClock(k, s, tailExt)) continue
-        const p = parseKey(k)
-        const b = _bucketOfNow(p.tf)
+        const b = _bucketOfNow(parseKey(k))
         const r = reasked.get(k)
         const n = r && r.b === b ? r.n : 0
         if (n >= TAIL_REASKS_PER_BUCKET) continue
@@ -3744,9 +4078,9 @@ export function createPrefetch(o = {}) {
     function lagRetryLater(k) {
       if (!tail.includes(k) || !inSession() || !_active() || _hidden()) return
       if (_bucketsBehind(k, S().peek(k), tailExt) !== 1) return   // current; or more than one behind: not printing
-      const tf = parseKey(k).tf
-      if (!(now() - _boundaryMs(tf) < TAIL_LAG_WINDOW_MS)) return  // past the server's write lag
-      const b = _bucketOfNow(tf)
+      const p = parseKey(k)
+      if (!(now() - _boundaryMs(p) < TAIL_LAG_WINDOW_MS)) return  // past the server's write lag
+      const b = _bucketOfNow(p)
       const L = lagged.get(k)
       const n = L && L.b === b ? L.n : 0
       if (n >= TAIL_LAG_RETRIES) return
@@ -3777,27 +4111,29 @@ export function createPrefetch(o = {}) {
       }
       armLag()
     }
-    /** One timer per hold: the next bucket boundary of `tf` plus a lag drawn for this hold and boundary (or, `retry`, one
+    /** One timer per hold: the next bucket boundary of `p`'s chart plus a lag drawn for this hold and boundary (or, `retry`, one
      *  spaced retry inside the bucket after a boundary ask; or, `settle`, TAIL_SWEEP_MS after the last change of a sweep);
      *  armed only in the session, inside the selection window and while the app is visible. It re-arms itself under the
      *  same rules (a settle pass, like a press, is followed by the boundary). */
-    function armTail(tf, mode = 'boundary') {
+    function armTail(p, mode = 'boundary') {
       stopTail()
       if (!tail.length || !inSession() || !_active() || _hidden()) return
       const lag = TAIL_LAG_MIN_MS + random() * (TAIL_LAG_MAX_MS - TAIL_LAG_MIN_MS)
       const ms = mode === 'retry' ? TAIL_RETRY_MS
         : mode === 'settle' ? TAIL_SWEEP_MS
-          : bucketEndUnix(Math.floor(now() / 1000), tf) * 1000 - now() + lag
+          : _endOf(Math.floor(now() / 1000), p) * 1000 - now() + lag
       tailTimer = setTimer(() => {
         tailTimer = null
         const n = keepTailCurrent()
-        armTail(tf, mode === 'boundary' && n > 0 ? 'retry' : 'boundary')
+        armTail(p, mode === 'boundary' && n > 0 ? 'retry' : 'boundary')
       }, Math.max(0, ms))
     }
     // D/W/M: the deep sealed history of each row, joined before the member gets there.
     async function deepenDates(keys, gen) {
       for (const k of keys) {
         if (gen !== deepGen || !held.has(k)) return
+        // (2026-12-30) ...and one the server answered before the last close is asked again, so the press finds the day (`_dayBehind`)
+        if (_dayBehind(k, S().peek(k), true)) { await prefetch([k], { priority: 'grid' }); if (gen !== deepGen || !held.has(k)) return }
         await _joinDeepDate(k, { priority: 'grid' })
       }
     }
@@ -3913,8 +4249,8 @@ export function createPrefetch(o = {}) {
         }
         abortTail(tail)                                  // a row that left the tail: its ask is no longer wanted
         if (!tail.length) stopTail()
-        else if (sweeping) armTail(parseKey(tail[0]).tf, 'settle')
-        else { keepTailCurrent(); armTail(parseKey(tail[0]).tf) }
+        else if (sweeping) armTail(parseKey(tail[0]), 'settle')
+        else { keepTailCurrent(); armTail(parseKey(tail[0])) }
         // the rows ahead on the push stream (see liveOff): chosen again only when the selection changed
         if (selChanged) {
           const liveKeys = []
@@ -4119,7 +4455,7 @@ export function createPrefetch(o = {}) {
     }
     // Held bars need nothing; the companion warmers are still told, after the same debounce
     // (legacy `prefetchBarOnIntent`).
-    const held = DISPLAYABLE.includes(S().peek(key)?.status)
+    const held = DISPLAYABLE.includes(S().peek(key)?.status) && !_dayBehind(key, S().peek(key), true)
     const mine = { ms, t: null }
     intentTimers.set(key, mine)
     mine.t = setTimer(() => {
@@ -4144,7 +4480,7 @@ export function createPrefetch(o = {}) {
       // D/W/M: its deep sealed history joins now too (2026-11-19: a click onto a daily row not opened
       // before waited for it, ~100 ms, or painted the pack's rows first when the tail stalled)
       if (isDateTf(parseKey(key)?.tf) && S().deepPending?.(key)) { _joinDeepDate(key, { priority: 'urgent' }).catch(() => {}); return }
-      const warm = Promise.resolve(held ? null : prefetch([key], { priority: 'urgent' })).catch(() => {})
+      const warm = Promise.resolve(held ? null : prefetch([key], { priority: 'urgent', need: _linkedNeed(T, key, [tf]) })).catch(() => {})
       warm.then(() => _joinLake(key, null, frame))
       tailAfter(warm)
     }, ms)
@@ -4197,8 +4533,9 @@ export function createPrefetch(o = {}) {
   // key), and the rest of the depth is scroll-back the shown chart reads once the member stays (network `_payShown`).
   // ⛔ SIZED BY THE CHARTS' OWN TIMEFRAMES (`tfs`), never the key's: a custom one (2h, 4h, 10m) reads its base's key and needs
   // several of its rows a bar (the switch's own count: useSymbolHandoff routeView). Two charts on one key: the larger.
-  const _linkedFrame = (T, k, tfs, showExtended = undefined) => Math.max(0, ...tfs.filter((t) => t && keyFor(T, t, { showExtended }) === k)
-    .map((t) => _frameBars(k, showExtended, baseBarsFor(String(t), pageViewNeed(t)))))
+  const _linkedNeed = (T, k, tfs, showExtended = undefined) => Math.max(0, ...tfs.filter((t) => t && keyFor(T, t, { showExtended }) === k)
+    .map((t) => baseBarsFor(String(t), pageViewNeed(t))))
+  const _linkedFrame = (T, k, tfs, showExtended = undefined) => _frameBars(k, showExtended, _linkedNeed(T, k, tfs, showExtended))
   /** The lake's pieces for that frame, into the browser (the index, then the newest pieces). */
   const _primeFrame = (k, frame, signal) => { try { if (frame > 0) S().primeLake?.(k, { bars: frame, pieces: 1, signal }); else S().primeLake?.(k, { signal }) } catch { /* a warm only */ } }
   function _joinLinked(T, tf, alsoTfs) {
@@ -4267,16 +4604,18 @@ export function createPrefetch(o = {}) {
       seen.add(k)                                  // (a 1h and a 4h chart read one key: asked once, at the larger frame)
       const held = S().peek(k)
       const date = !isIntradayTf(p.tf)
-      if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && !_behindClock(k, held)) { if (!date) joinDepth(k); continue }
+      const day = _dayBehind(k, held, true)   // (2026-12-30) a daily answered before the last close: its tail again (`prefetch` below)
+      if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && !_behindClock(k, held) && !day) { if (!date) joinDepth(k); continue }
       n++
       Promise.resolve().then(async () => {
         if (signal?.aborted) return
+        if (day) { prefetch([k], { priority: 'urgent', signal }).catch(() => {}); return }
         if (date) { _joinDeepDate(k, { priority: 'visible', cover, signal }).catch(() => {}); return }
         _primeFrame(k, _linkedFrame(T, k, [tf, ...alsoTfs]), signal)
         // (2026-12-11) the origin's rows once the text held (`originGate`); the edge's pieces above go at once
         if (originGate && (await originGate) !== true) return
         if (signal?.aborted) return
-        const s = await ensure(k, { until: DISPLAYABLE, priority: 'visible', signal, local: false, _s0: S().peek(k) || {} })
+        const s = await ensure(k, { until: DISPLAYABLE, priority: 'visible', signal, local: false, _s0: S().peek(k) || {}, need: _linkedNeed(T, k, [tf, ...alsoTfs]) })
         if (!signal?.aborted && s?.restSeen && !s.error) joinDepth(k)
       }).catch(() => {})
     }
@@ -4390,7 +4729,7 @@ export function createPrefetch(o = {}) {
       // for a second time (still in flight, this ask joins it: network fetchOnce)
       const cur = S().peek(key)
       const answered = behind && !!cur?.restSeen && DISPLAYABLE.includes(cur.status) && !cur.error && !closedBehind(cur)
-      const s = await ensure(key, { until: behind && !answered ? ASK_AGAIN : DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: (answered ? cur : s0) || {} })
+      const s = await ensure(key, { until: behind && !answered ? ASK_AGAIN : DISPLAYABLE, priority: 'urgent', signal: ctl.signal, local: false, _s0: (answered ? cur : s0) || {}, need: _linkedNeed(T, key, [tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])]) })
       if (ctl.signal.aborted && !mine.kept) return false
       // ⭐ AND ITS FRAME'S DEPTH BEFORE ENTER (2026-11-17; the whole of it until 2026-12-10): the handoff paints a held key at once, so a
       // key held with only the answer's ~1,150 bars painted shallow and the depth joined a blink later
@@ -4500,7 +4839,8 @@ export function createPrefetch(o = {}) {
         _tellTyped(typedSym, tf, alsoTfs, originGate)
         _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover, originGate)
         const last = s0.developing ? s0.developing.t : s0.bars[s0.bars.length - 1].t
-        if (!deep && _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null)) return 'cache'
+        // (2026-12-29) ...or the copy the build named the server's whole daily (status.deviceDayProvenOf): the chart paints it
+        if (!deep && (deviceDayProvenOf(S().peek(key), now()) || _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null))) return 'cache'
       }
       // ⛔ A PREFIX IS NOT A TICKER: uncached text is asked only when an authority says it is one.
       // ⭐⭐ (2026-11-28, cold-arch 3.3 item 2) ...AND THE UNIVERSE IS THE FIRST AUTHORITY. This line was
@@ -4613,13 +4953,16 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, deviceWhole, historyComplete, holdsWholeSeries, wholeSeriesWhy, extBandCutOf, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
+    keyFor, typedAhead, typedAheadEnd, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, dayAnswerBehind, quietDailyPaints, quietSeen, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, deviceWhole, historyComplete, holdsWholeSeries, wholeSeriesWhy, extBandCutOf, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
+    tfsAhead,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
+    extCopyIn,
+    liveCandle,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
-    prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
+    prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, typedBeside, createNeighborHold, abortUrgentFamily, edgeWarmList,
     releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed, vouchedBy,
-    settledRows,
+    settledRows, askDays,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
 }
@@ -4640,6 +4983,12 @@ export function peekBars(sym, tf, opts = {}) { return _f().peekBars(sym, tf, opt
 export function holdsBars(sym, tf, opts = {}) { return _f().holdsBars(sym, tf, opts) }
 /** Would the chart refuse to paint the daily copy held for `sym` (a saved copy behind today)? (createPrefetch `dailyCopyRefused`) */
 export function dailyCopyRefused(sym, tf) { return _f().dailyCopyRefused(sym, tf) }
+/** Is the server's own D / W / M answer held for `sym` from before the last close (createPrefetch `_dayBehind`)? */
+export function dayAnswerBehind(sym, tf) { return _f().dayAnswerBehind(sym, tf) }
+/** May the daily chart of `sym` be shown from the device's copy with no candle of today? (createPrefetch `quietDailyPaints`) */
+export function quietDailyPaints(sym) { return _f().quietDailyPaints(sym) }
+/** (diagnostics) the switch record's `quiet` (createPrefetch `quietSeen`) */
+export function quietSeen(sym, tf) { return _f().quietSeen(sym, tf) }
 /** The switch's wait ran out: show the copy it was refusing (createPrefetch `releaseRefusedCopy`). */
 export function releaseRefusedCopy(sym, tf) { return _f().releaseRefusedCopy(sym, tf) }
 export function heldRows(sym, tf, opts = {}) { return _f().heldRows(sym, tf, opts) }
@@ -4671,6 +5020,7 @@ export function historyComplete(sym, tf, opts = {}) { return _f().historyComplet
 /** D / W / M: is the copy held the symbol's whole series, by the device's own mark (createPrefetch `deviceWhole`)? */
 export function deviceWhole(sym, tf) { return _f().deviceWhole(sym, tf) }
 export function settledRows(sym, tf, opts = {}) { return _f().settledRows(sym, tf, opts) }
+export function askDays(sym) { return _f().askDays(sym) }
 export function holdsWholeSeries(sym, tf, opts = {}) { return _f().holdsWholeSeries(sym, tf, opts) }
 /** (diagnostics, 2026-12-19) What the whole-series proof said for (sym, tf), named (createPrefetch `wholeSeriesWhy`). */
 export function wholeSeriesWhy(sym, tf, opts = {}) { return _f().wholeSeriesWhy(sym, tf, opts) }
@@ -4683,14 +5033,21 @@ export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sy
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
 /** (2026-12-17) the typed text's predicted name, read into the device client's cache only (createPrefetch `deviceAhead`) */
 export function deviceAhead(sym, tf, opts = {}) { return _f().deviceAhead(sym, tf, opts) }
+/** (2026-12-30) the typed text's first completions into the page's memory, and the end of the typing (createPrefetch `typedAhead`) */
+export function typedAhead(syms, tfs, opts = {}) { return _f().typedAhead(syms, tfs, opts) }
+export function typedAheadEnd(opts = {}) { return _f().typedAheadEnd(opts) }
 /** (2026-12-14) the switch's `since=` tail of a copy behind the clock, asked ahead of the switch (createPrefetch `tailAhead`) */
 export function tailAhead(sym, tf, opts = {}) { return _f().tailAhead(sym, tf, opts) }
+/** (2026-12-30) the other tickers the typed text may be, told right before `tailAhead` of its likeliest one (createPrefetch `liveAhead`) */
+export function typedBeside(of, names) { _f().typedBeside(of, names) }
 /** (2026-12-14) the shown symbol's other intraday timeframes' tails, kept current once per bucket roll (createPrefetch `keepTails`) */
 export function keepTails(sym, tfs, opts = {}) { return _f().keepTails(sym, tfs, opts) }
 /** (2026-12-14) a tail asked ahead proved the copy current in this bucket (createPrefetch `tailWarmed`): the press paints it */
 export function tailWarmed(sym, tf, opts = {}) { return _f().tailWarmed(sym, tf, opts) }
 export function vouchedBy(sym, tf, opts = {}) { return _f().vouchedBy(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
+export function extCopyIn(sym, tf) { return _f().extCopyIn(sym, tf) }
+export function liveCandle(sym, tf, opts = {}) { return _f().liveCandle(sym, tf, opts) }
 export function savedHold(sym, tf, opts = {}) { return _f().savedHold(sym, tf, opts) }
 export function heldPaints(sym, tf, opts = {}) { return _f().heldPaints(sym, tf, opts) }
 export function barsNow() { return _f().barsNow() }
@@ -4716,6 +5073,8 @@ export function warmTypedSymbol(sym, tf = 'D', opts = {}) { return _f().warmType
 export function warmTypedCandidates(syms, tf = 'D', opts = {}) { return _f().warmTypedCandidates(syms, tf, opts) }
 /** (2026-12-09) the D/W/M prepare for a typed text's top name, ahead of Enter, one per symbol (createPrefetch `prepareTypedDaily`) */
 export function prepareTypedDaily(sym, tf = 'D', opts = {}) { return _f().prepareTypedDaily(sym, tf, opts) }
+/** (2026-12-30) the mouse is on a chart's timeframe buttons: its ticker's running candles at all of them (createPrefetch `tfsAhead`) */
+export function tfsAhead(sym, tfs, opts = {}) { _f().tfsAhead(sym, tfs, opts) }
 export function createNeighborHold() { return _f().createNeighborHold() }
 export function abortUrgentFamily(tf, viewWindow, owner) { return _f().abortUrgentFamily(tf, viewWindow, owner) }
 export function edgeWarmList(tickers, opts = {}) { return _f().edgeWarmList(tickers, opts) }

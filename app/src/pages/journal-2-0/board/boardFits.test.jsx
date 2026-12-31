@@ -1,8 +1,10 @@
 // A full-screen board is exactly the window: the page's own gutter under it counted once, the open tab whole in its strip,
 // and a figure's name on two lines where a short card has the room.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 vi.mock('react-grid-layout', () => ({ default: ({ children, rowHeight, margin }) => <div data-testid="grid" data-row={rowHeight} data-gap={margin[1]}>{children}</div>, WidthProvider: C => C }))
 vi.mock('react-grid-layout/css/styles.css', () => ({}))
@@ -13,6 +15,7 @@ vi.mock('./PartWidget', () => ({ default: () => null, BOUND_PARTS: [] }))
 import JournalBoard from './JournalBoard'
 import WorkspaceBar from './WorkspaceBar'
 import EngineWidget from './EngineWidget'
+import { AgentContext } from '../../../agent/agentApp'
 import { boardFromPreset, rowsOf } from './boardModel'
 import { PRESETS } from './presets'
 import { TYPES } from './widgetRegistry'
@@ -87,6 +90,42 @@ it('the tab strip fades at the end that hides a tab, and a mouse wheel moves it 
   expect([strip.scrollLeft, strip.dataset.more]).toEqual([100, 'left'])
   expect(wheel({ deltaY: 40, ctrlKey: true })).toBe(false)            // zooming the page is not scrolling the strip
   expect(strip.scrollLeft).toBe(100)
+})
+
+it('on a phone the UCT Agent is a row of the menu, not a button in the bar (2026-12-29: it stood alone on a second row)', () => {
+  const boards = { boards: [{ id: 'b-0', name: 'Compass', widgets: [] }] }
+  boards.board = boards.boards[0]
+  const app = { allowed: true, open: false, page: { surface: 'journal' }, setOpen: vi.fn() }
+  const bar = (phone, value) => <AgentContext.Provider value={value}><MemoryRouter><WorkspaceBar boards={boards} openId="b-0" api={{}} onPick={() => {}} open={null} show={() => {}} phone={phone} view={{ range: { kind: 'all' } }} getBoard={() => boards.board} menu={{ items: [{ label: 'Accounts', icon: 'user', run: () => {} }] }} /></MemoryRouter></AgentContext.Provider>
+  const rows = () => { fireEvent.click(screen.getByRole('button', { name: 'More' })); return screen.getAllByRole('menuitem').map(r => r.textContent) }
+  const { rerender } = render(bar(true, app))
+  expect(screen.queryByTestId('agent-launch')).toBeNull()
+  expect(rows()).toEqual(['Customize', 'UCT Agent', 'Accounts'])
+  fireEvent.click(screen.getByRole('menuitem', { name: 'UCT Agent' }))
+  expect(app.setOpen).toHaveBeenCalledWith(true)
+  for (const none of [{ ...app, allowed: false }, { ...app, page: null }, null]) {      // who does not have it here is not offered it
+    rerender(bar(true, none))
+    expect(rows()).toEqual(['Customize', 'Accounts'])
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+  }
+  rerender(bar(false, app))                                                              // a computer keeps the button
+  expect(screen.getByTestId('agent-launch')).toBeInTheDocument()
+  expect(rows()).not.toContain('UCT Agent')
+})
+
+it('in the bar\'s second row the UCT Agent stands on its neighbours\' line (tablets, 2026-12-29: 3 px lower)', () => {
+  const css = readFileSync(resolve(globalThis.process.cwd(), 'src/pages/journal-2-0/board/Board.module.css'), 'utf8')
+  const twoRows = css.split('@media (max-width: 1160px) {')[1].split('\n}')[0]
+  const under = (who) => twoRows.split('\n').filter(l => l.includes(who)).map(l => l.match(/margin-bottom: (\d+)px/)?.[1]).find(Boolean)
+  expect(under('.right > *')).toBe('5')
+  expect(under("'agent-launch'")).toBe(under('.right > *'))
+})
+
+it('the line under a figure of the Results strip has the room its name has (tablet, 2026-12-29: "Aug 17 to Aug …")', () => {
+  const css = readFileSync(resolve(globalThis.process.cwd(), 'src/pages/journal-2-0/board/Board.module.css'), 'utf8')
+  const room = (cls) => css.match(new RegExp(`\\n\\.${cls} \\{[^}]*margin-right: (-?\\d+)px`))?.[1]
+  expect(room('figName')).toBe('-10')
+  expect(room('figUnder')).toBe(room('figName'))
 })
 
 it('a short card puts a figure\'s name on two lines where it has the room, on one where it has not', () => {

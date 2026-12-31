@@ -30,7 +30,7 @@ const OUTPUTS = Object.freeze([
   ['area', "zone: { type: 'area', label: 'Area', color: '#26a69a' },", 'A line with the area under it shaded. Return a number, or null.'],
   ['histogram', "hist: { type: 'histogram', label: 'Histogram', color: '#26a69a' },", 'A bar per bar of the chart. Return a number, or null.'],
   ['marker', "signal: { type: 'marker', label: 'Signal', position: 'below', shape: 'triangleUp', color: '#26a69a' },", 'Return true on the bars to mark.'],
-  ['value', "reading: { type: 'value', legend: true, label: 'Reading' },", 'A number that is not drawn. With legend: true it is shown beside the name.'],
+  ['value', "reading: { type: 'value', legend: true, label: 'Reading' },", 'A number that is not drawn. With legend: true it is shown beside the name; with header: true it also goes in the chart header when you save.'],
   ['hline', "mid: { type: 'hline', price: 50, color: '#787b86' },", 'A level at a fixed price. Nothing is returned for it.'],
   ['fill', "band: { type: 'fill', between: ['avg', 'close'], color: '#26a69a33' },", 'Shades between two lines. Return a colour, null for no fill, or nothing for its own colour.'],
   ['background', "shade: { type: 'background', color: '#2962ff22' },", 'Shades the whole bar. Return true (or a colour) on the bars to shade.'],
@@ -49,7 +49,8 @@ const SETTINGS = Object.freeze([
   ['source', "src: { type: 'source', default: 'close', label: 'Source' },", 'Which price to read: close, open, high, low, hl2, hlc3, ohlc4 or volume.'],
   ['symbol', "versus: { type: 'symbol', default: 'SPY', label: 'Compare with' },", 'A ticker. Read it with bar.symbol(bar.input.versus).'],
   ['session', "hours: { type: 'session', default: '0930-1600', label: 'Session' },", 'Trading hours as HHMM-HHMM. Test a bar with bar.inSession(bar.input.hours).'],
-  ['date', "start: { type: 'date', default: '2025-01-02', label: 'Start date' },", 'A calendar day the member picks, as YYYY-MM-DD.'],
+  ['date', "start: { type: 'date', default: '2025-01-02', label: 'Start date' },", 'A calendar day, as YYYY-MM-DD: typed, or set by clicking a bar on the chart. Compare it with bar.session.day.'],
+  ['price', "level: { type: 'price', label: 'Level' },", 'A price set by clicking the chart. It is null until it is set.'],
   ['text', "caption: { type: 'text', default: '', label: 'Caption' },", 'Words the member types, up to 64 characters.'],
 ])
 

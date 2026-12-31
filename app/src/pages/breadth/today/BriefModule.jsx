@@ -92,12 +92,9 @@ export default function BriefModule({ data, head, open }) {
   const [prefs, setPrefs] = useBriefPrefs()
   const [shot, setShot] = useState(false)
   const day = pastDate || now?.date
-  // (owner 2026-12-03) the capture is the floating card with the UCT compass and brand line, like Today's moves
-  const footer = ['UCT Intelligence', 'Breadth', 'Breadth summary', day ? fmtDay(day) : null,
-    now?.live && !pastDate ? (now.as_of ? `Live ${now.as_of} ET` : 'Live') : 'At the close'].filter(Boolean).join(' · ')
   const actions = (
     <span className={styles.briefActions} data-snapshot-skip="">
-      <CardCapture label="Breadth summary" fit open={shot} onOpenChange={setShot} footer={footer}
+      <CardCapture label="Breadth summary" fit open={shot} onOpenChange={setShot}
                    filename={`uct-breadth-summary-${day ?? 'today'}.png`} />
       <span className={cardStyles.railMenuWrap}><BriefMenu prefs={prefs} setPrefs={setPrefs} onCapture={() => setShot(true)} /></span>
     </span>

@@ -52,6 +52,13 @@ describe('a JavaScript line shows its value on the price axis when it says so', 
     }
   })
 
+  it('⭐ (2026-12-30) a percent that is only read beside the name does not put % on the axis of what is drawn', () => {
+    const axis = (type, more) => seriesOptionsForPlot(run(`format: 'percent', legend: true${more || ''}`, type).plot, {}).priceFormat
+    expect(axis('value').type).toBe('price')
+    expect(axis('line').formatter(12)).toBe('12.00%')                       // CONTROL: a drawn percent's axis is a percent
+    expect(run("format: 'percent', legend: true", 'value').plot.legend.percent).toBe(true)
+  })
+
   it('THE RULE is taught in the contract', () => {
     expect(CONTRACT).toMatch(/`axisLabel: true`[^\n]*showPriceAxisLabel/)
   })

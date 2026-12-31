@@ -63,6 +63,11 @@ HOME = {"AE": "AED", "AR": "ARS", "AU": "AUD", "BR": "BRL", "CA": "CAD", "CL": "
 #: Nasdaq's fifth letters for a company's notes, preferred shares and warrants (HBANL, GAINZ, FULTP). GOOGL is a common
 #: share: its row is worked out at its own price, a note's at the common share's.
 PAPER = "GHILMNOPTWZ"
+#: Not every one has such a letter (Strategy's STRC, PPL's corporate units, Navient's JSM), or is the common share's symbol and
+#: a letter (ONB, ONBPO). The market value the Screener shows tells: every common class is worth about what the company is, at
+#: its own price (0.45 at the least, of 61 companies with several symbols); any other paper has none there, or a small one
+#: (0.17 at the most of those without a telling letter).
+A_CLASS = 0.2
 
 EXACT = (1 / 1.02, 1.02)    # two prices that are one: the vendor's ratio stays to the digit
 AGREE = (1 / 1.1, 1.1)      # two counts of one thing: a day's move apart, or a quarter's buybacks
@@ -103,13 +108,31 @@ def _off(x: Optional[float]) -> float:
     return abs(math.log(x)) if x and x > 0 else math.inf
 
 
-def carried(sym: str, held: dict, currency: Optional[str], rates: dict, one_time: tuple = ()) -> dict:
+def worth(held: dict) -> dict:
+    """{TICKER: the company's market value} of every company with more than one symbol: rows with the same equity per share, to
+    the digit. It is FMP's value of the symbol the rows were worked out at the price of, the common share. `held`: {TICKER: the
+    fields above}."""
+    same: dict = {}
+    for sym, kept in held.items():
+        row = {**kept, **(kept.get(LATE) or {})}
+        if row.get("equity"):
+            same.setdefault(row["equity"], []).append((sym, row))
+    out = {}
+    for rows in same.values():
+        values = [row["listed_cap"] for _, row in rows if row.get("listed_cap") and _within(_over(row.get("price"), _row_price(row)), EXACT)]
+        if len(rows) > 1 and values:
+            out.update((sym, max(values)) for sym, _ in rows)
+    return out
+
+
+def carried(sym: str, held: dict, currency: Optional[str], rates: dict, one_time: tuple = (), company: Optional[float] = None) -> dict:
     """One stock's fields for `settle`. `held`: {TICKER: the fields above}, `currency`: FMP's word for the statements',
-    `rates`: dollars per unit of each currency, `one_time`: the last twelve months' special payouts, oldest first."""
+    `rates`: dollars per unit of each currency, `one_time`: the last twelve months' special payouts, oldest first, `company`:
+    `worth` of it."""
     raw = held.get(sym) or {}
     common = held.get(sym[:4]) if len(sym) == 5 and sym[4] in PAPER else None
     return {**raw, "currency": currency, "rate": 1.0 if currency == "USD" else rates.get(currency),
-            "home_rate": rates.get(HOME.get(raw.get("country"))), "one_time": one_time,
+            "home_rate": rates.get(HOME.get(raw.get("country"))), "one_time": one_time, "company": company,
             "paper": bool(common and common.get("equity") and common["equity"] == raw.get("equity"))}
 
 
@@ -237,6 +260,10 @@ def settle(sym: str, row: dict, market_cap: Optional[float] = None, bars=None) -
         out.update(late[COLUMNS])
         raw = {**raw, **late, "listed_cap": late.get("listed_cap") and late["listed_cap"] * since}
     unit = unit_of(sym, raw)
+    # Without a market value beside it, only the row's own price and FMP's value of it can say that it is the common share.
+    value = market_cap or (raw.get("listed_cap") if _within(unit.at, EXACT) else None) or 0.0
+    if raw.get("company") and value < A_CLASS * raw["company"]:
+        unit = Unit(unit.rate, None, None)
     # FMP's word for the statements (what a filing is in, `asof_money`), or what the row shows when its list was not to be had
     out["reporting_currency"] = raw.get("currency") or ("USD" if unit.rate == 1.0 else HOME.get(raw.get("country")) if unit.rate else None)
     receipt, whole_company = bool(raw.get("receipt")), _within(_over(raw.get("book"), raw.get("equity")), AGREE)

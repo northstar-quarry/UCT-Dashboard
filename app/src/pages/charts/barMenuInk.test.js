@@ -21,6 +21,16 @@ const dark = themes.dark || themes.default || themes.root
 const light = Object.entries(themes).filter(([name]) => name === 'light' || APP_THEMES.some(t => `uct:${t.id}` === name && t.family === 'light'))
 const used = [...new Set(inMenu.flatMap(([, body]) => [...body.matchAll(/var\((--[\w-]+)/g)].map(m => m[1])))]
 
+// The bar's small menus with their own files (the Workspace / Multi Chart switch, the grid's). Their panel is the menus' own
+// dark one, so every ink on it must be a menu ink: until 2026-12-30 the light theme's text was the fallback, black on black.
+describe('the bar\'s other menus', () => {
+  it.each(['ModeMenu', 'LayoutDock', 'grid/GridTabs', 'grid/GroupChip', 'grid/PageBar'])('%s: a menu ink never falls back to the page\'s', (file) => {
+    const text = readFileSync(join(globalThis.process.cwd(), `src/pages/charts/${file}.module.css`), 'utf8')
+    expect(text).toMatch(/var\(--menu-text/)
+    expect(text.match(/var\(--menu-[\w-]+,\s*[^;]*?--(text|ut)[\w-]*/g) || []).toEqual([])
+  })
+})
+
 describe('the menus over the board, on the light theme', () => {
   it('reads real rules, the dark theme and at least one light one', () => {
     expect(inMenu.length).toBeGreaterThan(40)

@@ -27,8 +27,12 @@ export const CODE_WORDS = Object.freeze({
 /** (2026-12-29) The chart's own stop of a program, as the note the Code tab and the Chat's card show: "It is not drawn:
  *  it reads the 60-minute timeframe ...". `isNotDrawnNote` knows it again, so the status above it never says "drawn". */
 const NOT_DRAWN_LEAD = 'It is not drawn: '
+/** (2026-12-30) the engine's sentence for a symbol with no bars says it twice, and in a formula's spelling */
+const NO_BARS = /This indicator reads `([^`]+)` \(`sym\([^)]*\)`\), and `[^`]+`'s bars for this timeframe are not in hand/
 export function notDrawnNote(sentence) {
-  const why = String(sentence || '').replace(/^not drawn:\s*/i, '').trim().replace(/[.\s]+$/, '')
+  const said = String(sentence || '').replace(/^not drawn:\s*/i, '').trim().replace(/[.\s]+$/, '')
+  const none = NO_BARS.exec(said)
+  const why = none ? `it reads ${none[1]}, which has no bars on this timeframe here` : said
   return `${NOT_DRAWN_LEAD}${why}.`
 }
 export const isNotDrawnNote = (note) => typeof note === 'string' && note.startsWith(NOT_DRAWN_LEAD)

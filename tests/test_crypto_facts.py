@@ -48,7 +48,10 @@ def test_a_young_coin_has_no_period_it_has_not_lived(coin):
 def test_the_volume_is_dollars_already(coin):
     done = [b["v"] for b in coin["D"]][:-1]
     facts = cf.column_facts(PAIR)
-    assert facts["dollar_vol_30d"] == facts["avg_volume_30d"] == pytest.approx(sum(done[-30:]) / 30)
+    assert facts["dollar_vol_30d"] == pytest.approx(sum(done[-30:]) / 30)
+    # (owner 2026-12-30) the average volume is in coins: each day's dollars over that day's close
+    held = [b for b in cf._daily(PAIR) if b["t"] < cf._today()][-30:]
+    assert facts["avg_volume_30d"] == pytest.approx(sum(b["v"] / b["c"] for b in held) / 30)
 
 
 def test_the_year_is_365_days(coin):

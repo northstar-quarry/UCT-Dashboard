@@ -233,9 +233,11 @@ def _short(words: Any) -> str:
 _SERVED_EXTRA: Tuple[Tuple[str, str, str, Tuple[str, ...]], ...] = (
     ("dark_pool", "dark-pool block prints, notional and zones (each session's, and the current zone)",
      r"\bdark[\s-]*pools?\b", ("EV-FDV-D0", "EV-FDN-D0", "EV-FDK-D0")),
-    ("gex", "GEX call wall, put wall and zero gamma level",
-     r"\bgex\b|\bgamma\s+(?:exposure|walls?|levels?|flip)\b|\bzero[\s-]+gamma\b|\b(?:call|put)\s+walls?\b",
-     ("EV-FGC-D0", "EV-FGP-D0", "EV-FGZ-D0")),
+    ("gex", "GEX call wall, put wall and zero gamma level, and open interest and gamma by strike as it stands now (a program's "
+            "`bar.options()`)",
+     r"\bgex\b|\bgamma\s+(?:exposure|walls?|levels?|flip)\b|\bzero[\s-]+gamma\b|\b(?:call|put)\s+walls?\b|"
+     r"\b(?:open\s+interest|gamma|puts?|calls?)\s+(?:by|per|at\s+each)\s+strikes?\b",
+     ("EV-FGC-D0", "EV-FGP-D0", "EV-FGZ-D0", "EV-FOS-D0")),
     ("options_flow", "options flow net premium and bullish percent (each session's), and the market tide",
      r"\boptions?\s+flow\b|\bflow\s+premium\b|\bnet\s+premium\b|\bmarket\s+tide\b",
      ("SCR:OPT_NET_PREMIUM_1D", "SCR:OPT_BULL_PCT_1D", "EV-FMT-D0")),
@@ -271,9 +273,11 @@ _NARROWER: Tuple[Tuple[str, str, str, str], ...] = (
                            "notional, and its dark-pool zone levels)",
      r"\b(?:individual|each|every|single|per)[\s-]+(?:dark[\s-]*pool[\s-]+)?(?:prints?|trades?|blocks?)\b|"
      r"\b(?:prints?|trades?)\s+(?:by|per)\s+(?:trade|print)\b|\btape\b|\btime\s+and\s+sales\b", "EV-FDV-D0"),
-    ("options_by_strike", "an options chain by strike or contract, Greeks, a volatility surface (UCT serves at-the-money "
-                          "implied volatility, IV rank, open interest and put/call by symbol)",
-     r"\b(?:by|per|each|every|at\s+each)[\s-]+strikes?\b|\boptions?\s+chains?\b|\b(?:individual|single|each)\s+"
+    # (2026-12-30) open interest and gamma BY STRIKE are served, as they stand now (`EV-FOS-D0`, a program's `bar.options()`)
+    ("options_by_contract", "one option contract's price or volume, Greeks, a volatility surface, or open interest by strike on "
+                            "past days (UCT serves open interest and gamma by strike as it stands now, at-the-money implied "
+                            "volatility, IV rank, and open interest and put/call by symbol)",
+     r"\boptions?\s+chains?\b|\b(?:individual|single|each)\s+"
      r"(?:option\s+)?contracts?\b|\bvolatility\s+(?:surface|smile)\b|\bgreeks?\b|\b(?:delta|gamma|vega|theta)\s+of\s+"
      r"(?:each|an?)\s+option\b", "EV-FIV-D0"),
     ("options_flow_by_trade", "individual options flow prints, sweeps or orders (UCT serves each session's net premium "
@@ -388,21 +392,22 @@ def lane_needs() -> List[Dict[str, Any]]:
         {"id": "kept_list", "what": "a list kept bar to bar, a median or a rank of past events, a loop over history",
          "gates": [], "formula": _cell(NO, "no lists and no loops"), "js": yes("arrays in `bar.state`"),
          "pine": yes("arrays and for loops")},
-        # held by the Pine lane alone (`door_build_rules.JS_HANDOFF_RULE` states the same two as the JavaScript lane's own)
+        # (2026-12-30) a JavaScript indicator holds these too, and has since its `choice` input and an output's `offset`: read as
+        # Pine's alone, a request for a dropdown was sent to Pine
         {"id": "named_choices", "what": "a setting that is a list of named choices (a dropdown)", "gates": [],
-         "formula": _cell(NO, "number settings only"), "js": _cell(NO, "int, float and bool inputs only"),
+         "formula": _cell(NO, "number settings only"), "js": yes("a `choice` input"),
          "pine": yes("input.string(options=...)")},
         {"id": "shifted_back", "what": "a line drawn shifted back in time (the Ichimoku lagging span)", "gates": [],
-         "formula": _cell(NO, "an output draws on its own bar"), "js": _cell(NO, "an output draws on its own bar"),
+         "formula": _cell(NO, "an output draws on its own bar"), "js": yes("an output's `offset: -N`"),
          "pine": yes("plot(offset = -N)")},
         # (2026-12-12, canary session_seasonal-023; the reads agreed with lane G) no lane reads a holiday LIST: the session
         # after a holiday is seen by the weekday missing before it; a half day by the day's scheduled close, which Pine
-        # reads from the session's first bar and JavaScript only infers once the session is over
+        # reads from the session's first bar. (2026-12-30) JavaScript reads both from the exchange's calendar (`bar.session`)
         {"id": "scheduled_sessions", "what": "the market's scheduled sessions read beyond a day's own close: which sessions "
          "come before or after a day the market is closed, alone or with the half days (half days alone are a formula's: "
          "mod(dayclosetime / 3600, 24) < 19)", "gates": [],
          "formula": _cell(NO, "no count of the weekdays missing between two sessions"),
-         "js": _cell(LIMITED, "a half day is known only after the session ends"),
+         "js": yes("bar.session: halfDay, beforeHoliday and afterHoliday"),
          "pine": yes('time_close("D") for a half day, the missing weekday for a holiday')},
         # held by a formula: named so that a decline of one is known to be wrong
         {"id": "restyle", "what": "the colour, size, width, shape, label or place of a mark or line, drawn already or "

@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) bar.rows draws a table, so every check that asks \"does it draw a table?\" counts it.",
+  "mutants": [
+    {
+      "id": "RT-1",
+      "mutant": "a table made with bar.rows is not seen as a table",
+      "file": "api/services/door_false_findings.py",
+      "from": "_DRAWS_TABLE = re.compile(r\"\\bbar\\s*\\.\\s*(?:table|rows)\\s*\\(|",
+      "to": "_DRAWS_TABLE = re.compile(r\"\\bbar\\s*\\.\\s*table\\s*\\(|",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_rows_are_a_table.py",
+      "expectRed": "test_a_table_asked_for_by_its_columns"
+    },
+    {
+      "id": "RT-2",
+      "mutant": "a table made with bar.rows is not seen as a table",
+      "file": "api/services/door_legend_reading.py",
+      "from": "_TABLE_CALL = re.compile(r\"\\.\\s*(?:table|rows)\\s*\\(\")",
+      "to": "_TABLE_CALL = re.compile(r\"\\.\\s*table\\s*\\(\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_rows_are_a_table.py",
+      "expectRed": "test_no_second_legend_reading"
+    },
+    {
+      "id": "RT-3",
+      "mutant": "a table made with bar.rows is not seen as a table",
+      "file": "api/services/picture_parts.py",
+      "from": "\"table\": r\"\\btable\\.new\\s*\\(|\\bbar\\s*\\.\\s*(?:table|rows)\\s*\\(\",",
+      "to": "\"table\": r\"\\btable\\.new\\s*\\(|\\bbar\\s*\\.\\s*table\\s*\\(\",",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_rows_are_a_table.py",
+      "expectRed": "test_a_picture_s_table_is_not_missing"
+    },
+    {
+      "id": "RT-4",
+      "mutant": "a table made with bar.rows is not seen as a table",
+      "file": "api/services/script_js_conversation.py",
+      "from": "(\"a table\", r\"\\bbar\\s*\\.\\s*(?:table|rows)\\s*\\(\")",
+      "to": "(\"a table\", r\"\\bbar\\s*\\.\\s*table\\s*\\(\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_rows_are_a_table.py",
+      "expectRed": "test_the_line_of_what_it_draws"
+    }
+  ]
+}

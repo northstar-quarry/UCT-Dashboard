@@ -61,8 +61,8 @@ describe('NoteEditorPage watch rails', () => {
     // Right rail
     expect(screen.getByText('Key takeaways')).toBeInTheDocument()
     expect(screen.getByText('Tickers covered')).toBeInTheDocument()
-    // Transcript search pill under the hero
-    expect(screen.getByText('Search transcript')).toBeInTheDocument()
+    // Transcript search pill under the hero (it loads after the note)
+    expect(await screen.findByText('Search transcript', {}, { timeout: 5000 })).toBeInTheDocument()
   })
 })
 

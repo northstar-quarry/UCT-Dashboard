@@ -7,7 +7,7 @@
   height: 100%;
   width: 100%;
   font-family: var(--font-sans);
-  background: var(--wl-bg-solid, var(--widget-canvas, var(--bg, #101012)));
+  background: var(--wl-bg, var(--widget-fill, var(--widget-canvas, var(--bg, #101012))));   /* the member's canvas, a gradient too */
   border-right: 1px solid var(--widget-divider, var(--border, #24262b));
 }
 /* Narrow widget: the rail slides over the list instead of squeezing it. */
@@ -167,16 +167,8 @@
   font-size: 12.5px;
 }
 .segOn, .segOn:hover { background: none; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); font-weight: 700; }
-.segOn::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--widget-accent, var(--accent, #dcbb5e));
-}
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+.segBtn:not(.segOn):not(:hover) { opacity: 0.62; }
 .find { margin: 8px 8px 2px; }
 .group { padding: 4px 0 8px; }
 .group + .group { border-top: 1px solid var(--widget-divider, var(--border, #24262b)); margin-top: 4px; }

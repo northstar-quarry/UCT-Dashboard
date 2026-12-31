@@ -1085,6 +1085,21 @@ def mode_from_reach(forward: Reach) -> str:
     return "non-repainting"
 
 
+def later_bars(tree: Any, opts: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    """How far past its own bar ``tree`` reads, in a member's words, or None when it reads no later bar.
+
+    ⭐⭐ (2026-12-30) WHAT A STUDY OF PAST BARS MUST ASK FIRST. A value that "moves until a later bar closes" is, on every
+    PAST bar, already the settled one: a pivot stands on its own bar though it was known only when the bars after it
+    closed, and a week still forming shows how it ended. None for a tree whose reach cannot be bounded: that is another
+    refusal's to make (the save's), never a guess here."""
+    forward = ast_reach(tree, opts)["forward"]
+    if forward == UNBOUNDED:
+        return "every bar after it"
+    if forward == UNKNOWN or not forward > 0:
+        return None
+    return "the bar after it" if forward == 1 else f"up to {forward} bars after it"
+
+
 def lint_repaint(tree: Any, opts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Assign a repaint mode to an AST. Same verdict, same vocabulary, as the JS lane.
 

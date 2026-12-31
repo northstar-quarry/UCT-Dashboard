@@ -88,8 +88,8 @@
    "id": "AE-40",
    "mutant": "L4: \"undo\" toggles between the last two versions (A, B, C, undo x3 gives B, C, B)",
    "file": "app/src/components/chart/builder/authoring/workingScript.js",
-   "from": "  const from = Number.isInteger(list[i].backOf) && list[i].backOf < i ? list[i].backOf : i",
-   "to": "  const from = i",
+   "from": "(Number.isInteger(list[i].backOf) && list[i].backOf < i ? list[i].backOf : i)",
+   "to": "(i)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.test.js",
    "expectRed": "stack"
   },

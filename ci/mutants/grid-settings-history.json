@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A Multi Chart grid's indicator changes can be undone: charts of one look share the main chart's Undo list, a chart with its own settings keeps its own, and the window records what it writes.",
+ "mutants": [
+  {
+   "id": "GH-1",
+   "mutant": "the grid's window records nothing again",
+   "file": "app/src/pages/charts/grid/MultiChartGrid.jsx",
+   "from": "          onChange={dialogRecordAndWrite}\n",
+   "to": "          onChange={dialogWrite}\n",
+   "rail": "cd app && npx vitest run src/pages/charts/grid/MultiChartGrid.history.test.jsx --maxWorkers=2",
+   "expectRed": "HL1"
+  },
+  {
+   "id": "GH-2",
+   "mutant": "every cell keeps a private list of one shared look",
+   "file": "app/src/pages/charts/grid/GridChartCell.jsx",
+   "from": "            indicatorHistoryKey={historyKey}\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/pages/charts/grid/MultiChartGrid.history.test.jsx --maxWorkers=2",
+   "expectRed": "HL1"
+  },
+  {
+   "id": "GH-3",
+   "mutant": "charts with their own settings share one list",
+   "file": "app/src/pages/charts/grid/MultiChartGrid.jsx",
+   "from": "ownSettingsOn ? `chart:${cell.id}` : mainHistoryKey",
+   "to": "mainHistoryKey",
+   "rail": "cd app && npx vitest run src/pages/charts/grid/MultiChartGrid.history.test.jsx --maxWorkers=2",
+   "expectRed": "HL2"
+  },
+  {
+   "id": "GH-4",
+   "mutant": "the window writes a chart's own change on the shared list",
+   "file": "app/src/pages/charts/grid/MultiChartGrid.jsx",
+   "from": "settingsCell ? `chart:${settingsCell.id}` : mainHistoryKey",
+   "to": "mainHistoryKey",
+   "rail": "cd app && npx vitest run src/pages/charts/grid/MultiChartGrid.history.test.jsx --maxWorkers=2",
+   "expectRed": "HL2"
+  },
+  {
+   "id": "GH-5",
+   "mutant": "the note for a change shows on every chart",
+   "file": "app/src/pages/charts/grid/MultiChartGrid.jsx",
+   "from": ", origin: pressedCell?.id })",
+   "to": " })",
+   "rail": "cd app && npx vitest run src/pages/charts/grid/MultiChartGrid.history.test.jsx --maxWorkers=2",
+   "expectRed": "HL1"
+  },
+  {
+   "id": "GH-6",
+   "mutant": "the window is not told the pressed chart's timeframe",
+   "file": "app/src/pages/charts/grid/MultiChartGrid.jsx",
+   "from": "          chartTf={pressedCell?.tf || 'D'}\n",
+   "to": "          chartTf=\"D\"\n",
+   "rail": "cd app && npx vitest run src/pages/charts/grid/MultiChartGrid.history.test.jsx --maxWorkers=2",
+   "expectRed": "HL4"
+  },
+  {
+   "id": "GH-7",
+   "mutant": "a board's only chart has no list of its own",
+   "file": "app/src/components/chart/pane/ownChartSettings.js",
+   "from": "    if (!at) return null\n    const host = hostAt(hosts, at)\n",
+   "to": "    if (!at || hosts.length < 2) return null\n    const host = hostAt(hosts, at)\n",
+   "rail": "cd app && npx vitest run src/components/chart/pane/ownChartSettings.test.js --maxWorkers=2",
+   "expectRed": "only chart too"
+  }
+ ]
+}

@@ -102,3 +102,13 @@
     min-height: var(--tap-min, 44px);
   }
 }
+
+/* (2026-12-30) a usual colour, beside its name */
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  border-radius: 3px;
+  vertical-align: -1px;
+}

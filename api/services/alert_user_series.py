@@ -2168,11 +2168,35 @@ def _used_only(data_fns: Mapping[str, Any]) -> dict:
     return {k: f for k, f in data_fns.items() if str(k).startswith(definition_uses.USE_DATA_PREFIX)}
 
 
+_OPTIONS_READ = "EV-FOS-D0"                     # ``script_server_lane.OPTIONS_READ``
+
+
+def _options_supply(bars: list, sym: Optional[str]) -> dict:
+    """⭐⭐ (2026-12-30) What ``bar.options()`` reads on the newest of these bars, as the chart hands it. Refused by name while
+    the reading is on its way; blank, the run still made, where UCT has none (the chart's own answer)."""
+    from api.services import ast_data_supply, level_asks
+    from api.services import script_server_lane as ssl
+    n, now, busiest = len(bars), None, None
+    if sym:
+        doc = None if level_asks.ask(sym, ("gex",)) else ast_data_supply.financial_document(sym)
+        if doc is None or doc.get("state") != "ready":
+            raise ssl.ScriptRefused(ast_data_supply.UNAVAILABLE, f"{ast_data_supply.GATHERING} {sym}'s options by strike; until they "
+                                                                 "land this answers nothing")
+        field = (doc.get("fields") or {}).get("UCT_OPTIONS_NOW:D") or {}
+        if field.get("state") == "ok":
+            now = field.get("now")
+            busiest = ((field.get("points") or [{}])[0] or {}).get("v") if now else None
+    return {ssl.OPTIONS_READ: [None] * (n - 1) + [busiest] if n else [], ssl.OPTIONS_NOW_KEY: ssl.options_now_column(now, n)}
+
+
 def _script_data_supply(data_fns: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> dict:
     """``{id: [value|None per bar]}``: each declared data read computed on THESE bars, at the alert's timeframe and on
     its symbol (``call_series``, as a formula plot reading data is called)."""
     out: dict = {}
     for did, f in data_fns.items():
+        if did == _OPTIONS_READ:
+            out.update(_options_supply(bars, sym))
+            continue
         col = list(call_series(f.column, bars, {}, tf=tf, sym=sym) or [])
         col = ([None] * (len(bars) - len(col)) + col)[-len(bars):] if bars else []
         out[did] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
@@ -2469,8 +2493,18 @@ def _admit_script_plots(row: Mapping[str, Any], def_id: str, definition: Mapping
         if withheld:
             raise next(iter(withheld.values()))
         raise AdmissionRefused("plot", f"{def_id!r}: the script returns none of its declared plots")
-    return out, withheld, "; ".join(n for n in ((probe.get("drawings") or {}).get("note"), _script_start_note(
+    return out, withheld, "; ".join(n for n in ((probe.get("drawings") or {}).get("note"), _script_ahead_note(definition), _script_start_note(
         source, rows, probe, definition, params, read_fns, data_fns, tf, sym), *((supply or {}).get("notes") or [])) if n) or None
+
+
+def _script_ahead_note(definition: Mapping[str, Any]) -> Optional[str]:
+    """⭐⭐ (2026-12-30) ``AHEAD_NOTE`` when a saved formula the program uses is settled by later bars (a pivot). ⚰️ The chart
+    marks every past pivot, the alert reads the newest bar, where there is never one, and nothing said so. A note, not a
+    refusal: a program may keep the value and act on it later, which works."""
+    from api.services import definition_uses
+    from api.services import script_server_lane as ssl
+    found = definition_uses.used_ahead(definition_uses.script_uses_of(definition))
+    return ssl.AHEAD_NOTE.format(name=found[0], reach=found[1]) if found else None
 
 
 def _script_chart_end(first: Mapping[str, Any], again: Callable[[], Mapping[str, Any]]) -> Optional[Callable[[Optional[str]], bool]]:

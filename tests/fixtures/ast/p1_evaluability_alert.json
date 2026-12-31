@@ -1041,7 +1041,7 @@
       }
     },
     {
-      "name": "sym thirteen tickers fan-out :: value",
+      "name": "sym one ticker past the budget fan-out :: value",
       "definition": {
         "id": "u_0000000000a2",
         "name": "u_0000000000a2",
@@ -1055,7 +1055,7 @@
         "compute": {
           "kind": "ast",
           "fn": "u_0000000000a2",
-          "source": "sym('SPY', close) + sym('QQQ', close) + sym('IWM', close) + sym('XLK', close) + sym('XLF', close) + sym('XLE', close) + sym('XLV', close) + sym('XLI', close) + sym('XLY', close) + sym('XLP', close) + sym('XLU', close) + sym('XLB', close) + sym('XLC', close)",
+          "source": "sym('SPY', close) + sym('QQQ', close) + sym('IWM', close) + sym('XLK', close) + sym('XLF', close) + sym('XLE', close) + sym('XLV', close) + sym('XLI', close) + sym('XLY', close) + sym('XLP', close) + sym('XLU', close) + sym('XLB', close) + sym('XLC', close) + sym('AAAA', close) + sym('AAAB', close) + sym('AAAC', close) + sym('AAAD', close) + sym('AAAE', close) + sym('AAAF', close) + sym('AAAG', close) + sym('AAAH', close) + sym('AAAI', close) + sym('AAAJ', close) + sym('AAAK', close) + sym('AAAL', close) + sym('AAAM', close) + sym('AAAN', close) + sym('AABA', close) + sym('AABB', close) + sym('AABC', close) + sym('AABD', close) + sym('AABE', close) + sym('AABF', close) + sym('AABG', close) + sym('AABH', close) + sym('AABI', close) + sym('AABJ', close) + sym('AABK', close) + sym('AABL', close) + sym('AABM', close) + sym('AABN', close)",
           "ast": {
             "type": "op",
             "name": "+",
@@ -1105,18 +1105,466 @@
                                                         "name": "+",
                                                         "args": [
                                                           {
-                                                            "type": "sym",
-                                                            "value": "SPY",
+                                                            "type": "op",
+                                                            "name": "+",
                                                             "args": [
                                                               {
-                                                                "type": "series",
-                                                                "name": "close"
+                                                                "type": "op",
+                                                                "name": "+",
+                                                                "args": [
+                                                                  {
+                                                                    "type": "op",
+                                                                    "name": "+",
+                                                                    "args": [
+                                                                      {
+                                                                        "type": "op",
+                                                                        "name": "+",
+                                                                        "args": [
+                                                                          {
+                                                                            "type": "op",
+                                                                            "name": "+",
+                                                                            "args": [
+                                                                              {
+                                                                                "type": "op",
+                                                                                "name": "+",
+                                                                                "args": [
+                                                                                  {
+                                                                                    "type": "op",
+                                                                                    "name": "+",
+                                                                                    "args": [
+                                                                                      {
+                                                                                        "type": "op",
+                                                                                        "name": "+",
+                                                                                        "args": [
+                                                                                          {
+                                                                                            "type": "op",
+                                                                                            "name": "+",
+                                                                                            "args": [
+                                                                                              {
+                                                                                                "type": "op",
+                                                                                                "name": "+",
+                                                                                                "args": [
+                                                                                                  {
+                                                                                                    "type": "op",
+                                                                                                    "name": "+",
+                                                                                                    "args": [
+                                                                                                      {
+                                                                                                        "type": "op",
+                                                                                                        "name": "+",
+                                                                                                        "args": [
+                                                                                                          {
+                                                                                                            "type": "op",
+                                                                                                            "name": "+",
+                                                                                                            "args": [
+                                                                                                              {
+                                                                                                                "type": "op",
+                                                                                                                "name": "+",
+                                                                                                                "args": [
+                                                                                                                  {
+                                                                                                                    "type": "op",
+                                                                                                                    "name": "+",
+                                                                                                                    "args": [
+                                                                                                                      {
+                                                                                                                        "type": "op",
+                                                                                                                        "name": "+",
+                                                                                                                        "args": [
+                                                                                                                          {
+                                                                                                                            "type": "op",
+                                                                                                                            "name": "+",
+                                                                                                                            "args": [
+                                                                                                                              {
+                                                                                                                                "type": "op",
+                                                                                                                                "name": "+",
+                                                                                                                                "args": [
+                                                                                                                                  {
+                                                                                                                                    "type": "op",
+                                                                                                                                    "name": "+",
+                                                                                                                                    "args": [
+                                                                                                                                      {
+                                                                                                                                        "type": "op",
+                                                                                                                                        "name": "+",
+                                                                                                                                        "args": [
+                                                                                                                                          {
+                                                                                                                                            "type": "op",
+                                                                                                                                            "name": "+",
+                                                                                                                                            "args": [
+                                                                                                                                              {
+                                                                                                                                                "type": "op",
+                                                                                                                                                "name": "+",
+                                                                                                                                                "args": [
+                                                                                                                                                  {
+                                                                                                                                                    "type": "op",
+                                                                                                                                                    "name": "+",
+                                                                                                                                                    "args": [
+                                                                                                                                                      {
+                                                                                                                                                        "type": "op",
+                                                                                                                                                        "name": "+",
+                                                                                                                                                        "args": [
+                                                                                                                                                          {
+                                                                                                                                                            "type": "op",
+                                                                                                                                                            "name": "+",
+                                                                                                                                                            "args": [
+                                                                                                                                                              {
+                                                                                                                                                                "type": "op",
+                                                                                                                                                                "name": "+",
+                                                                                                                                                                "args": [
+                                                                                                                                                                  {
+                                                                                                                                                                    "type": "op",
+                                                                                                                                                                    "name": "+",
+                                                                                                                                                                    "args": [
+                                                                                                                                                                      {
+                                                                                                                                                                        "type": "op",
+                                                                                                                                                                        "name": "+",
+                                                                                                                                                                        "args": [
+                                                                                                                                                                          {
+                                                                                                                                                                            "type": "sym",
+                                                                                                                                                                            "value": "SPY",
+                                                                                                                                                                            "args": [
+                                                                                                                                                                              {
+                                                                                                                                                                                "type": "series",
+                                                                                                                                                                                "name": "close"
+                                                                                                                                                                              }
+                                                                                                                                                                            ]
+                                                                                                                                                                          },
+                                                                                                                                                                          {
+                                                                                                                                                                            "type": "sym",
+                                                                                                                                                                            "value": "QQQ",
+                                                                                                                                                                            "args": [
+                                                                                                                                                                              {
+                                                                                                                                                                                "type": "series",
+                                                                                                                                                                                "name": "close"
+                                                                                                                                                                              }
+                                                                                                                                                                            ]
+                                                                                                                                                                          }
+                                                                                                                                                                        ]
+                                                                                                                                                                      },
+                                                                                                                                                                      {
+                                                                                                                                                                        "type": "sym",
+                                                                                                                                                                        "value": "IWM",
+                                                                                                                                                                        "args": [
+                                                                                                                                                                          {
+                                                                                                                                                                            "type": "series",
+                                                                                                                                                                            "name": "close"
+                                                                                                                                                                          }
+                                                                                                                                                                        ]
+                                                                                                                                                                      }
+                                                                                                                                                                    ]
+                                                                                                                                                                  },
+                                                                                                                                                                  {
+                                                                                                                                                                    "type": "sym",
+                                                                                                                                                                    "value": "XLK",
+                                                                                                                                                                    "args": [
+                                                                                                                                                                      {
+                                                                                                                                                                        "type": "series",
+                                                                                                                                                                        "name": "close"
+                                                                                                                                                                      }
+                                                                                                                                                                    ]
+                                                                                                                                                                  }
+                                                                                                                                                                ]
+                                                                                                                                                              },
+                                                                                                                                                              {
+                                                                                                                                                                "type": "sym",
+                                                                                                                                                                "value": "XLF",
+                                                                                                                                                                "args": [
+                                                                                                                                                                  {
+                                                                                                                                                                    "type": "series",
+                                                                                                                                                                    "name": "close"
+                                                                                                                                                                  }
+                                                                                                                                                                ]
+                                                                                                                                                              }
+                                                                                                                                                            ]
+                                                                                                                                                          },
+                                                                                                                                                          {
+                                                                                                                                                            "type": "sym",
+                                                                                                                                                            "value": "XLE",
+                                                                                                                                                            "args": [
+                                                                                                                                                              {
+                                                                                                                                                                "type": "series",
+                                                                                                                                                                "name": "close"
+                                                                                                                                                              }
+                                                                                                                                                            ]
+                                                                                                                                                          }
+                                                                                                                                                        ]
+                                                                                                                                                      },
+                                                                                                                                                      {
+                                                                                                                                                        "type": "sym",
+                                                                                                                                                        "value": "XLV",
+                                                                                                                                                        "args": [
+                                                                                                                                                          {
+                                                                                                                                                            "type": "series",
+                                                                                                                                                            "name": "close"
+                                                                                                                                                          }
+                                                                                                                                                        ]
+                                                                                                                                                      }
+                                                                                                                                                    ]
+                                                                                                                                                  },
+                                                                                                                                                  {
+                                                                                                                                                    "type": "sym",
+                                                                                                                                                    "value": "XLI",
+                                                                                                                                                    "args": [
+                                                                                                                                                      {
+                                                                                                                                                        "type": "series",
+                                                                                                                                                        "name": "close"
+                                                                                                                                                      }
+                                                                                                                                                    ]
+                                                                                                                                                  }
+                                                                                                                                                ]
+                                                                                                                                              },
+                                                                                                                                              {
+                                                                                                                                                "type": "sym",
+                                                                                                                                                "value": "XLY",
+                                                                                                                                                "args": [
+                                                                                                                                                  {
+                                                                                                                                                    "type": "series",
+                                                                                                                                                    "name": "close"
+                                                                                                                                                  }
+                                                                                                                                                ]
+                                                                                                                                              }
+                                                                                                                                            ]
+                                                                                                                                          },
+                                                                                                                                          {
+                                                                                                                                            "type": "sym",
+                                                                                                                                            "value": "XLP",
+                                                                                                                                            "args": [
+                                                                                                                                              {
+                                                                                                                                                "type": "series",
+                                                                                                                                                "name": "close"
+                                                                                                                                              }
+                                                                                                                                            ]
+                                                                                                                                          }
+                                                                                                                                        ]
+                                                                                                                                      },
+                                                                                                                                      {
+                                                                                                                                        "type": "sym",
+                                                                                                                                        "value": "XLU",
+                                                                                                                                        "args": [
+                                                                                                                                          {
+                                                                                                                                            "type": "series",
+                                                                                                                                            "name": "close"
+                                                                                                                                          }
+                                                                                                                                        ]
+                                                                                                                                      }
+                                                                                                                                    ]
+                                                                                                                                  },
+                                                                                                                                  {
+                                                                                                                                    "type": "sym",
+                                                                                                                                    "value": "XLB",
+                                                                                                                                    "args": [
+                                                                                                                                      {
+                                                                                                                                        "type": "series",
+                                                                                                                                        "name": "close"
+                                                                                                                                      }
+                                                                                                                                    ]
+                                                                                                                                  }
+                                                                                                                                ]
+                                                                                                                              },
+                                                                                                                              {
+                                                                                                                                "type": "sym",
+                                                                                                                                "value": "XLC",
+                                                                                                                                "args": [
+                                                                                                                                  {
+                                                                                                                                    "type": "series",
+                                                                                                                                    "name": "close"
+                                                                                                                                  }
+                                                                                                                                ]
+                                                                                                                              }
+                                                                                                                            ]
+                                                                                                                          },
+                                                                                                                          {
+                                                                                                                            "type": "sym",
+                                                                                                                            "value": "AAAA",
+                                                                                                                            "args": [
+                                                                                                                              {
+                                                                                                                                "type": "series",
+                                                                                                                                "name": "close"
+                                                                                                                              }
+                                                                                                                            ]
+                                                                                                                          }
+                                                                                                                        ]
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                        "type": "sym",
+                                                                                                                        "value": "AAAB",
+                                                                                                                        "args": [
+                                                                                                                          {
+                                                                                                                            "type": "series",
+                                                                                                                            "name": "close"
+                                                                                                                          }
+                                                                                                                        ]
+                                                                                                                      }
+                                                                                                                    ]
+                                                                                                                  },
+                                                                                                                  {
+                                                                                                                    "type": "sym",
+                                                                                                                    "value": "AAAC",
+                                                                                                                    "args": [
+                                                                                                                      {
+                                                                                                                        "type": "series",
+                                                                                                                        "name": "close"
+                                                                                                                      }
+                                                                                                                    ]
+                                                                                                                  }
+                                                                                                                ]
+                                                                                                              },
+                                                                                                              {
+                                                                                                                "type": "sym",
+                                                                                                                "value": "AAAD",
+                                                                                                                "args": [
+                                                                                                                  {
+                                                                                                                    "type": "series",
+                                                                                                                    "name": "close"
+                                                                                                                  }
+                                                                                                                ]
+                                                                                                              }
+                                                                                                            ]
+                                                                                                          },
+                                                                                                          {
+                                                                                                            "type": "sym",
+                                                                                                            "value": "AAAE",
+                                                                                                            "args": [
+                                                                                                              {
+                                                                                                                "type": "series",
+                                                                                                                "name": "close"
+                                                                                                              }
+                                                                                                            ]
+                                                                                                          }
+                                                                                                        ]
+                                                                                                      },
+                                                                                                      {
+                                                                                                        "type": "sym",
+                                                                                                        "value": "AAAF",
+                                                                                                        "args": [
+                                                                                                          {
+                                                                                                            "type": "series",
+                                                                                                            "name": "close"
+                                                                                                          }
+                                                                                                        ]
+                                                                                                      }
+                                                                                                    ]
+                                                                                                  },
+                                                                                                  {
+                                                                                                    "type": "sym",
+                                                                                                    "value": "AAAG",
+                                                                                                    "args": [
+                                                                                                      {
+                                                                                                        "type": "series",
+                                                                                                        "name": "close"
+                                                                                                      }
+                                                                                                    ]
+                                                                                                  }
+                                                                                                ]
+                                                                                              },
+                                                                                              {
+                                                                                                "type": "sym",
+                                                                                                "value": "AAAH",
+                                                                                                "args": [
+                                                                                                  {
+                                                                                                    "type": "series",
+                                                                                                    "name": "close"
+                                                                                                  }
+                                                                                                ]
+                                                                                              }
+                                                                                            ]
+                                                                                          },
+                                                                                          {
+                                                                                            "type": "sym",
+                                                                                            "value": "AAAI",
+                                                                                            "args": [
+                                                                                              {
+                                                                                                "type": "series",
+                                                                                                "name": "close"
+                                                                                              }
+                                                                                            ]
+                                                                                          }
+                                                                                        ]
+                                                                                      },
+                                                                                      {
+                                                                                        "type": "sym",
+                                                                                        "value": "AAAJ",
+                                                                                        "args": [
+                                                                                          {
+                                                                                            "type": "series",
+                                                                                            "name": "close"
+                                                                                          }
+                                                                                        ]
+                                                                                      }
+                                                                                    ]
+                                                                                  },
+                                                                                  {
+                                                                                    "type": "sym",
+                                                                                    "value": "AAAK",
+                                                                                    "args": [
+                                                                                      {
+                                                                                        "type": "series",
+                                                                                        "name": "close"
+                                                                                      }
+                                                                                    ]
+                                                                                  }
+                                                                                ]
+                                                                              },
+                                                                              {
+                                                                                "type": "sym",
+                                                                                "value": "AAAL",
+                                                                                "args": [
+                                                                                  {
+                                                                                    "type": "series",
+                                                                                    "name": "close"
+                                                                                  }
+                                                                                ]
+                                                                              }
+                                                                            ]
+                                                                          },
+                                                                          {
+                                                                            "type": "sym",
+                                                                            "value": "AAAM",
+                                                                            "args": [
+                                                                              {
+                                                                                "type": "series",
+                                                                                "name": "close"
+                                                                              }
+                                                                            ]
+                                                                          }
+                                                                        ]
+                                                                      },
+                                                                      {
+                                                                        "type": "sym",
+                                                                        "value": "AAAN",
+                                                                        "args": [
+                                                                          {
+                                                                            "type": "series",
+                                                                            "name": "close"
+                                                                          }
+                                                                        ]
+                                                                      }
+                                                                    ]
+                                                                  },
+                                                                  {
+                                                                    "type": "sym",
+                                                                    "value": "AABA",
+                                                                    "args": [
+                                                                      {
+                                                                        "type": "series",
+                                                                        "name": "close"
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              },
+                                                              {
+                                                                "type": "sym",
+                                                                "value": "AABB",
+                                                                "args": [
+                                                                  {
+                                                                    "type": "series",
+                                                                    "name": "close"
+                                                                  }
+                                                                ]
                                                               }
                                                             ]
                                                           },
                                                           {
                                                             "type": "sym",
-                                                            "value": "QQQ",
+                                                            "value": "AABC",
                                                             "args": [
                                                               {
                                                                 "type": "series",
@@ -1128,7 +1576,7 @@
                                                       },
                                                       {
                                                         "type": "sym",
-                                                        "value": "IWM",
+                                                        "value": "AABD",
                                                         "args": [
                                                           {
                                                             "type": "series",
@@ -1140,7 +1588,7 @@
                                                   },
                                                   {
                                                     "type": "sym",
-                                                    "value": "XLK",
+                                                    "value": "AABE",
                                                     "args": [
                                                       {
                                                         "type": "series",
@@ -1152,7 +1600,7 @@
                                               },
                                               {
                                                 "type": "sym",
-                                                "value": "XLF",
+                                                "value": "AABF",
                                                 "args": [
                                                   {
                                                     "type": "series",
@@ -1164,7 +1612,7 @@
                                           },
                                           {
                                             "type": "sym",
-                                            "value": "XLE",
+                                            "value": "AABG",
                                             "args": [
                                               {
                                                 "type": "series",
@@ -1176,7 +1624,7 @@
                                       },
                                       {
                                         "type": "sym",
-                                        "value": "XLV",
+                                        "value": "AABH",
                                         "args": [
                                           {
                                             "type": "series",
@@ -1188,7 +1636,7 @@
                                   },
                                   {
                                     "type": "sym",
-                                    "value": "XLI",
+                                    "value": "AABI",
                                     "args": [
                                       {
                                         "type": "series",
@@ -1200,7 +1648,7 @@
                               },
                               {
                                 "type": "sym",
-                                "value": "XLY",
+                                "value": "AABJ",
                                 "args": [
                                   {
                                     "type": "series",
@@ -1212,7 +1660,7 @@
                           },
                           {
                             "type": "sym",
-                            "value": "XLP",
+                            "value": "AABK",
                             "args": [
                               {
                                 "type": "series",
@@ -1224,7 +1672,7 @@
                       },
                       {
                         "type": "sym",
-                        "value": "XLU",
+                        "value": "AABL",
                         "args": [
                           {
                             "type": "series",
@@ -1236,7 +1684,7 @@
                   },
                   {
                     "type": "sym",
-                    "value": "XLB",
+                    "value": "AABM",
                     "args": [
                       {
                         "type": "series",
@@ -1248,7 +1696,7 @@
               },
               {
                 "type": "sym",
-                "value": "XLC",
+                "value": "AABN",
                 "args": [
                   {
                     "type": "series",

@@ -3,7 +3,6 @@ import { Card } from '../signature/sigKit'
 import MetricMenu, { PopList, UniverseMenu } from './MetricMenu'
 import { sortRows } from './todayRail'
 import CardCapture from './CardCapture'
-import { fmtDay } from '../signature/sigFormat'
 import { panelDef, feedUniverse, universeShort, fmtPanel, fmtChange, pairNet, clockLabel } from './intradayPanels'
 
 // A unit (a typical move) in the metric's own terms, unsigned.
@@ -140,9 +139,6 @@ export default function ChartsMeterCard({
 
   // (owner 2026-12-02) one name in both modes; a custom list says so, faintly, beside the time
   const title = "Today's moves"
-  // (owner 2026-12-02) a capture names its universe — when every row reads the same one
-  const unis = [...new Set(items.filter(e => !e.def.market).map(e => feedUniverse(e.p)))]
-  const shotUniverse = unis.length === 1 ? universeShort(unis[0]) : null
   return (
     <Card className={`${styles.card} ${compact ? styles.compact : ''}`} data-testid="charts-meter" aria-labelledby="charts-meter-h"
           data-mode={custom ? 'custom' : 'linked'} data-capture-root="" headClassName={styles.railHead}
@@ -158,10 +154,7 @@ export default function ChartsMeterCard({
             <span className={styles.metaRow}>
               {/* (owner 2026-12-02) the camera and ⋯ wait for the card to be hovered, centered like the chart cards' */}
               <span className={styles.railActions}>
-              <CardCapture label="Today's moves" fit filename={`uct-breadth-todays-moves-${rows?.[0]?.date ?? 'today'}.png`}
-                           footer={['UCT Intelligence', 'Breadth', "Today's moves", shotUniverse, rows?.[0]?.date ? fmtDay(rows[0].date) : null,
-                             cursorT != null ? `At ${clockLabel(cursorT)} ET` : live?.row && live?.marketOpen ? `Live ${live.clock} ET` : 'At the close']
-                             .filter(Boolean).join(' · ')} />
+              <CardCapture label="Today's moves" fit filename={`uct-breadth-todays-moves-${rows?.[0]?.date ?? 'today'}.png`} />
               {rail && <span data-snapshot-skip="" className={styles.railMenuWrap}><RailMenu rail={rail} onEdit={() => setEditing(true)} /></span>}
               </span>
             </span>

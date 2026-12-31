@@ -23,11 +23,15 @@ HOW A TRADE IS MEASURED, so nobody has to infer it from the code:
 * An option (`contract` is its OCC symbol) is measured on the option's own price: `entry` and the
   exit prices are premiums, and `sign` is +1 because every option here was bought. `side` is still
   the idea: "long" for a call, "short" for a put. `under_entry` and `under` are where the stock was,
-  for the chart, and `stop` is a price of the stock.
+  for the chart. Its `stop` is a price of the stock, or, with `stop_on` = ON_OPTION, of the option itself: only
+  that one can be held against what was paid, so only that one gives an R multiple.
+* An update is what a trader says about a trade that is on. It changes no result. A stop posted with it moves the
+  trade's stop, and `was` keeps what the stop was, so taking the update down puts that back.
 """
 from __future__ import annotations
 
 import functools
+import json
 import os
 import re
 import sqlite3
@@ -65,6 +69,12 @@ CREATE TABLE IF NOT EXISTS trade_alert_adds (
     message_id TEXT, app_id TEXT, reply_token TEXT
 );
 CREATE INDEX IF NOT EXISTS trade_alert_adds_trade ON trade_alert_adds (trade_id, at);
+CREATE TABLE IF NOT EXISTS trade_alert_updates (
+    id TEXT PRIMARY KEY, trade_id TEXT NOT NULL REFERENCES trade_alerts(id), price REAL NOT NULL,
+    note TEXT NOT NULL, stop REAL, stop_on TEXT NOT NULL, was TEXT NOT NULL, at REAL NOT NULL, under REAL,
+    message_id TEXT, app_id TEXT, reply_token TEXT
+);
+CREATE INDEX IF NOT EXISTS trade_alert_updates_trade ON trade_alert_updates (trade_id, at);
 CREATE TABLE IF NOT EXISTS trade_alert_notes (
     kind TEXT NOT NULL, user_id TEXT NOT NULL, day TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (kind, user_id, day)
 );
@@ -74,7 +84,13 @@ CREATE TABLE IF NOT EXISTS trade_alert_notes (
 _ADDED = (("trade_alerts", "contract", "TEXT NOT NULL DEFAULT ''"), ("trade_alerts", "under_entry", "REAL"),
           ("trade_alerts", "setup", "TEXT NOT NULL DEFAULT ''"), ("trade_alert_exits", "under", "REAL"),
           ("trade_alerts", "member", "INTEGER NOT NULL DEFAULT 0"),
+          ("trade_alerts", "chart", "TEXT NOT NULL DEFAULT ''"), ("trade_alerts", "chart_at", "REAL"),
+          *(("trade_alerts", c, "TEXT NOT NULL DEFAULT ''") for c in ("stop_on", "first_stop_on")),
+          *((t, "market", "REAL") for t in ("trade_alerts", "trade_alert_exits", "trade_alert_adds")),
           *(("trade_alerts", c, "REAL") for c in ("stop_at", "first_stop", "stop_clear_at", "stop_hit_at", "stop_hit_price")))
+
+#: `stop_on` of a stop that is a price of the option, not of its stock.
+ON_OPTION = "option"
 
 #: A stop changed this soon after the entry is a correction, so it is still the risk taken.
 CORRECTION_S = 15 * 60
@@ -96,6 +112,7 @@ class Fill:
     app_id: str | None = None
     reply_token: str | None = None
     under: float | None = None      # an option's stock at that moment
+    market: float | None = None     # what it traded at when this was posted (see trade_alert_record)
 
 
 @dataclass(frozen=True)
@@ -107,9 +124,31 @@ class Add:
     note: str
     at: float
     under: float | None = None
+    market: float | None = None
     message_id: str | None = None
     app_id: str | None = None
     reply_token: str | None = None
+
+
+@dataclass(frozen=True)
+class Update:
+    """How a trade stood when its trader posted about it."""
+    id: str
+    trade_id: str
+    price: float
+    note: str
+    stop: float | None
+    stop_on: str
+    was: str                        # everything about the stop before this moved it, as JSON; "" when it did not
+    at: float
+    under: float | None = None
+    message_id: str | None = None
+    app_id: str | None = None
+    reply_token: str | None = None
+
+    @property
+    def moved(self) -> bool:
+        return bool(self.was)
 
 
 @dataclass(frozen=True)
@@ -156,6 +195,11 @@ class Trade:
     stop_hit_at: float | None = None        # the trader has been told
     stop_hit_price: float | None = None
     member: int = 0                 # 1: posted by a member, not by a UCT trader
+    chart: str = ""                 # the timeframe its pictures are drawn in ("D")
+    chart_at: float | None = None   # when the trader chose that; None when it was only their usual one
+    market: float | None = None     # what it traded at when the entry was posted
+    stop_on: str = ""               # ON_OPTION, or "" for a stop on what `instrument` trades at
+    first_stop_on: str = ""
     fills: tuple = ()
     adds: tuple = ()
 
@@ -190,12 +234,17 @@ class Trade:
         """The result at `price` on what is held, in percent of its average price."""
         return self.sign * (price / self.average - 1) * 100
 
+    @property
+    def risk(self) -> float | None:
+        """The risk first taken, per share; None without a stop that was a risk, and for an option whose
+        stop is a price of the stock."""
+        stop, on = (self.stop, self.stop_on) if self.first_stop is None else (self.first_stop, self.first_stop_on)
+        risk = 0 if stop is None or self.contract and on != ON_OPTION else (self.entry - stop) * self.sign
+        return risk if risk > 0 else None
+
     def r_multiple(self, price: float) -> float | None:
-        """The result in units of the risk first taken; None without a stop that was a risk, and for
-        an option, whose stop is a price of the stock."""
-        stop = self.first_stop if self.first_stop is not None else self.stop
-        risk = 0 if stop is None or self.contract else (self.entry - stop) * self.sign
-        return self.sign * (price - self.average) / risk if risk > 0 else None
+        """The result in units of the risk first taken."""
+        return self.sign * (price - self.average) / self.risk if self.risk else None
 
     def realized_pct(self) -> float | None:
         """Every exit so far, weighed by what those shares cost; None before the first."""
@@ -219,8 +268,13 @@ def _connect() -> sqlite3.Connection:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(_SCHEMA)
         for table, column, kind in _ADDED:
-            if column not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
+            if column in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
+                continue
+            try:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            except sqlite3.OperationalError as e:       # web and its jobs process both open the log
+                if "duplicate column" not in str(e):
+                    raise
         _conn = c
     return _conn
 
@@ -289,7 +343,7 @@ def _open_and_mine(c: sqlite3.Connection, trade_id: str, user_id: str) -> Trade:
 
 def add(trade: Trade) -> Trade:
     if trade.stop is not None:
-        trade = replace(trade, stop_at=trade.opened_at, first_stop=trade.stop)
+        trade = replace(trade, stop_at=trade.opened_at, first_stop=trade.stop, first_stop_on=trade.stop_on)
     row = {k: getattr(trade, k) for k in Trade.__dataclass_fields__ if k not in ("fills", "adds")}
     with _tx() as c:
         c.execute(f"INSERT INTO trade_alerts ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
@@ -310,6 +364,14 @@ def open_trades(guild_id: str, user_id: str | None = None) -> list[Trade]:
     with _lock:
         c = _connect()
         return _load(c, c.execute(sql + " ORDER BY opened_at DESC, rowid DESC", args).fetchall())
+
+
+def trades_of(guild_id: str, user_id: str, most: int = 1000) -> list[Trade]:
+    """One person's trades, open and closed, the latest first."""
+    with _lock:
+        c = _connect()
+        return _load(c, c.execute("SELECT * FROM trade_alerts WHERE guild_id = ? AND user_id = ? "
+                                  "ORDER BY opened_at DESC, rowid DESC LIMIT ?", (guild_id, user_id, most)).fetchall())
 
 
 def member_posts(guild_id: str, user_id: str, since: float) -> int:
@@ -346,7 +408,7 @@ def exit_trade(trade_id: str, user_id: str, *, price: float, fraction: Fraction 
 
 
 def add_to(trade_id: str, user_id: str, *, price: float, size: str = "", note: str = "", at: float | None = None,
-           under: float | None = None, stop: float | None = None, setup: str = "") -> tuple[Trade, Add]:
+           under: float | None = None, stop: float | None = None, stop_on: str = "", setup: str = "") -> tuple[Trade, Add]:
     """Buy more of a trade that is still on. A stop given with it moves the trade's stop."""
     at = time.time() if at is None else at
     with _tx() as c:
@@ -355,13 +417,20 @@ def add_to(trade_id: str, user_id: str, *, price: float, size: str = "", note: s
         c.execute("INSERT INTO trade_alert_adds (id, trade_id, price, size, note, at, under) VALUES (?, ?, ?, ?, ?, ?, ?)",
                   (new.id, trade_id, price, size, note, at, under))
         if stop is not None:
-            _put_stop(c, trade, stop, at)
+            _put_stop(c, trade, stop, stop_on, at)
         if setup and not trade.setup:
             c.execute("UPDATE trade_alerts SET setup = ? WHERE id = ?", (setup, trade_id))
         return _one(c, trade_id), new
 
 
-def undo_add(add_id: str, user_id: str) -> tuple[Trade, Add]:
+def _in_time(trade: Trade, posted_at: float, now: float | None) -> None:
+    """A member takes back a slip, not a loss: after this long what they posted stays in their record."""
+    if trade.member and (time.time() if now is None else now) - posted_at > CORRECTION_S:
+        raise TradeError(f"This has been up for more than {CORRECTION_S // 60} minutes, so it stays in your record. "
+                         "`/exit` closes a trade you still have on.")
+
+
+def undo_add(add_id: str, user_id: str, now: float | None = None) -> tuple[Trade, Add]:
     with _tx() as c:
         row = c.execute("SELECT trade_id FROM trade_alert_adds WHERE id = ?", (add_id,)).fetchone()
         trade = _one(c, row["trade_id"]) if row else None
@@ -370,42 +439,125 @@ def undo_add(add_id: str, user_id: str) -> tuple[Trade, Add]:
         gone = next(a for a in trade.adds if a.id == add_id)
         if any(f.at >= gone.at for f in trade.fills):
             raise TradeError("This trade has exits after that add. Undo those first.")
+        _in_time(trade, gone.at, now)
         c.execute("DELETE FROM trade_alert_adds WHERE id = ?", (add_id,))
         return _one(c, trade.id), gone
 
 
-def _put_stop(c: sqlite3.Connection, trade: Trade, stop: float | None, at: float) -> None:
+def _put_stop(c: sqlite3.Connection, trade: Trade, stop: float | None, on: str, at: float) -> None:
     """Move a trade's stop, and watch it afresh. The risk first taken stays what it was, unless there
     was none yet or this corrects an entry just posted."""
-    if stop == trade.stop:
+    on = on if stop is not None else ""
+    if (stop, on) == (trade.stop, trade.stop_on):
         return
-    first = trade.first_stop if trade.first_stop is not None else trade.stop
-    if stop is not None and (first is None or at - trade.opened_at < CORRECTION_S):
-        if trade.contract or (trade.entry - stop) * trade.sign > 0:
-            first = stop
-    c.execute("UPDATE trade_alerts SET stop = ?, stop_at = ?, first_stop = ?, stop_clear_at = NULL, stop_hit_at = NULL, "
-              "stop_hit_price = NULL WHERE id = ?", (stop, at if stop is not None else None, first, trade.id))
+    first = (trade.stop, trade.stop_on) if trade.first_stop is None else (trade.first_stop, trade.first_stop_on)
+    if stop is not None and (first[0] is None or at - trade.opened_at < CORRECTION_S):
+        if trade.contract and not on or (trade.entry - stop) * trade.sign > 0:
+            first = stop, on
+    c.execute("UPDATE trade_alerts SET stop = ?, stop_on = ?, stop_at = ?, first_stop = ?, first_stop_on = ?, "
+              "stop_clear_at = NULL, stop_hit_at = NULL, stop_hit_price = NULL WHERE id = ?",
+              (stop, on, at if stop is not None else None, *first, trade.id))
 
 
-def move_stop(trade_id: str, user_id: str, stop: float | None, at: float | None = None) -> Trade:
+def move_stop(trade_id: str, user_id: str, stop: float | None, at: float | None = None, on: str = "") -> Trade:
     with _tx() as c:
-        _put_stop(c, _open_and_mine(c, trade_id, user_id), stop, time.time() if at is None else at)
+        _put_stop(c, _open_and_mine(c, trade_id, user_id), stop, on, time.time() if at is None else at)
         return _one(c, trade_id)
+
+
+#: Everything the log keeps about a trade's stop.
+_STOP = ("stop", "stop_on", "stop_at", "first_stop", "first_stop_on", "stop_clear_at", "stop_hit_at", "stop_hit_price")
+
+
+def post_update(trade_id: str, user_id: str, *, price: float, note: str = "", stop: tuple[float, str] | None = None,
+                at: float | None = None, under: float | None = None) -> tuple[Trade, Update]:
+    """Say how a trade that is on is doing. `stop` is (a price, what it is a price of) to move the stop there."""
+    at = time.time() if at is None else at
+    with _tx() as c:
+        trade = _open_and_mine(c, trade_id, user_id)
+        was = ""
+        if stop is not None and stop != (trade.stop, trade.stop_on):
+            was = json.dumps([getattr(trade, k) for k in _STOP])
+            _put_stop(c, trade, *stop, at)
+            trade = _one(c, trade_id)
+        new = Update(new_id(), trade_id, price, note, trade.stop, trade.stop_on, was, at, under)
+        c.execute("INSERT INTO trade_alert_updates (id, trade_id, price, note, stop, stop_on, was, at, under) "
+                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (new.id, trade_id, price, note, new.stop, new.stop_on, was, at, under))
+        return trade, new
+
+
+def undo_update(update_id: str, user_id: str) -> tuple[Trade, Update]:
+    """Take an update back, and the stop it set, unless the stop has moved again since."""
+    with _tx() as c:
+        row = c.execute("SELECT * FROM trade_alert_updates WHERE id = ?", (update_id,)).fetchone()
+        trade = _one(c, row["trade_id"]) if row else None
+        if not trade or trade.user_id != user_id:
+            raise TradeError("That alert is already gone.")
+        gone = Update(**_known(row, Update))
+        if gone.moved and trade.closed_at is None and trade.stop_at == gone.at:
+            c.execute(f"UPDATE trade_alerts SET {', '.join(f'{k} = ?' for k in _STOP)} WHERE id = ?",
+                      (*json.loads(gone.was), trade.id))
+        c.execute("DELETE FROM trade_alert_updates WHERE id = ?", (update_id,))
+        return _one(c, trade.id), gone
+
+
+def updates_of(trade_id: str) -> list[Update]:
+    with _lock:
+        rows = _connect().execute("SELECT * FROM trade_alert_updates WHERE trade_id = ? ORDER BY at, rowid", (trade_id,)).fetchall()
+    return [Update(**_known(r, Update)) for r in rows]
+
+
+def updates_posted(guild_id: str, user_id: str, since: float) -> int:
+    with _lock:
+        return _connect().execute("SELECT COUNT(*) FROM trade_alert_updates u JOIN trade_alerts t ON t.id = u.trade_id "
+                                  "WHERE t.guild_id = ? AND t.user_id = ? AND u.at >= ?", (guild_id, user_id, since)).fetchone()[0]
 
 
 def edit_entry(trade_id: str, user_id: str, at: float | None = None, **changes) -> Trade:
-    """Change what a trader says ABOUT a trade: any of setup, size, stop and note. Only what is given is
+    """Change what a trader says ABOUT a trade: any of setup, size, stop (with `stop_on`) and note. Only what is given is
     written, so two quick picks cannot undo each other. Its prices are not here on purpose: an alert
     people acted on is taken down with Undo, never quietly rewritten."""
-    if extra := set(changes) - {"setup", "size", "stop", "note"}:
+    if extra := set(changes) - {"setup", "size", "stop", "stop_on", "note"}:
         raise TypeError(f"an alert's {', '.join(sorted(extra))} cannot be edited")
     with _tx() as c:
         trade = _open_and_mine(c, trade_id, user_id)
+        on = changes.pop("stop_on", "")
         if "stop" in changes:
-            _put_stop(c, trade, changes.pop("stop"), time.time() if at is None else at)
+            _put_stop(c, trade, changes.pop("stop"), on, time.time() if at is None else at)
         for column, value in changes.items():
             c.execute(f"UPDATE trade_alerts SET {column} = ? WHERE id = ?", (value, trade_id))
         return _one(c, trade_id)
+
+
+def choose_chart(trade_id: str, user_id: str, tf: str, at: float) -> None:
+    """The trader picked a timeframe for this trade, open or closed. Their next one starts with it."""
+    with _tx() as c:
+        c.execute("UPDATE trade_alerts SET chart = ?, chart_at = ? WHERE id = ? AND user_id = ?", (tf, at, trade_id, user_id))
+
+
+def last_chart(user_id: str) -> str:
+    """The timeframe a trader chose last, in any server; "" before the first time."""
+    with _lock:
+        row = _connect().execute("SELECT chart FROM trade_alerts WHERE user_id = ? AND chart_at IS NOT NULL "
+                                 "ORDER BY chart_at DESC LIMIT 1", (user_id,)).fetchone()
+    return row[0] if row else ""
+
+
+def as_of(kind: str, row_id: str, user_id: str) -> tuple[Trade, Fill | Add | Update] | None:
+    """An exit, an add or an update of this trader's, with its trade as it stood right after; None once it was undone."""
+    with _lock:
+        c = _connect()
+        found = c.execute(f"SELECT * FROM {_TABLE[kind]} WHERE id = ?", (row_id,)).fetchone()
+        trade = _one(c, found["trade_id"]) if found else None
+    if not trade or trade.user_id != user_id:
+        return None
+    if kind == "update":
+        row = Update(**_known(found, Update))
+        trade = replace(trade, stop=row.stop, stop_on=row.stop_on)
+    else:
+        row = next(r for r in (trade.fills if kind == "exit" else trade.adds) if r.id == row_id)
+    return replace(trade, fills=tuple(f for f in trade.fills if f.at <= row.at),
+                   adds=tuple(a for a in trade.adds if a.at <= row.at)), row
 
 
 def _used(column: str, guild_id: str, user_id: str, most: int) -> list[str]:
@@ -426,7 +578,7 @@ def setups_used(guild_id: str, user_id: str) -> list[str]:
     return _used("setup", guild_id, user_id, 25)
 
 
-def undo_entry(trade_id: str, user_id: str) -> Trade:
+def undo_entry(trade_id: str, user_id: str, now: float | None = None) -> Trade:
     """Remove a trade posted by mistake. Returns it as it was, for taking its message down."""
     with _tx() as c:
         trade = _one(c, trade_id)
@@ -434,11 +586,13 @@ def undo_entry(trade_id: str, user_id: str) -> Trade:
             raise TradeError("That alert is already gone.")
         if trade.fills or trade.adds:
             raise TradeError(f"This trade has {'exits' if trade.fills else 'adds'} on it. Undo those first.")
+        _in_time(trade, trade.opened_at, now)
+        c.execute("DELETE FROM trade_alert_updates WHERE trade_id = ?", (trade_id,))
         c.execute("DELETE FROM trade_alerts WHERE id = ?", (trade_id,))
         return trade
 
 
-def undo_exit(fill_id: str, user_id: str) -> tuple[Trade, Fill]:
+def undo_exit(fill_id: str, user_id: str, now: float | None = None) -> tuple[Trade, Fill]:
     """Remove an exit posted by mistake and put its share of the position back on."""
     with _tx() as c:
         row = c.execute("SELECT trade_id FROM trade_alert_exits WHERE id = ?", (fill_id,)).fetchone()
@@ -446,24 +600,34 @@ def undo_exit(fill_id: str, user_id: str) -> tuple[Trade, Fill]:
         if not trade or trade.user_id != user_id:
             raise TradeError("That alert is already gone.")
         fill = next(f for f in trade.fills if f.id == fill_id)
+        _in_time(trade, fill.at, now)
         c.execute("DELETE FROM trade_alert_exits WHERE id = ?", (fill_id,))
         c.execute("UPDATE trade_alerts SET closed_at = NULL WHERE id = ?", (trade.id,))
         return _one(c, trade.id), fill
 
 
+_TABLE = {"entry": "trade_alerts", "exit": "trade_alert_exits", "add": "trade_alert_adds",
+          "update": "trade_alert_updates"}
+
+
+def set_market(kind: str, row_id: str, price: float) -> None:
+    """What it traded at when this was posted, for the record."""
+    with _tx() as c:
+        c.execute(f"UPDATE {_TABLE[kind]} SET market = ? WHERE id = ?", (price, row_id))
+
+
 def set_message(kind: str, row_id: str, *, message_id: str | None, app_id: str, reply_token: str) -> None:
     """Remember which Discord message a trade or an exit is, so it can be taken down or have
     its buttons removed. The reply token is Discord's own 15-minute pass to that message."""
-    table = {"entry": "trade_alerts", "exit": "trade_alert_exits", "add": "trade_alert_adds"}[kind]
     with _tx() as c:
-        c.execute(f"UPDATE {table} SET message_id = ?, app_id = ?, reply_token = ? WHERE id = ?",
+        c.execute(f"UPDATE {_TABLE[kind]} SET message_id = ?, app_id = ?, reply_token = ? WHERE id = ?",
                   (message_id, app_id, reply_token, row_id))
 
 
 def set_under(kind: str, row_id: str, price: float) -> None:
     """Where the stock was for an option's entry or exit, when it was not known in time for the words."""
     table, column = {"entry": ("trade_alerts", "under_entry"), "exit": ("trade_alert_exits", "under"),
-                     "add": ("trade_alert_adds", "under")}[kind]
+                     "add": ("trade_alert_adds", "under"), "update": ("trade_alert_updates", "under")}[kind]
     with _tx() as c:
         c.execute(f"UPDATE {table} SET {column} = ? WHERE id = ?", (price, row_id))
 

@@ -13,6 +13,7 @@ check ran, and measured it (when it measured it at all) after:
   * POST /api/community/images                            5 MB
   * POST /api/desk/team/{id}/photo                        4 MB  (admin)
   * POST /api/indicator-vision/candidates                 5 MB image + bars + note
+  * POST /api/chart-picture/read                          8 MB  (new 2026-12-30, capped from its first day)
   * POST /api/voice/vision/upload                         5 MB
   * POST /api/voice/documents/upload                      10 MB
   * POST /api/voice/transcribe                            25 MB (Whisper's limit)
@@ -165,6 +166,22 @@ def _build_desk(monkeypatch, tmp_path, authed):
     return fa, tmp_path / "team", _calls()
 
 
+def _build_chart_picture(monkeypatch, tmp_path, authed):
+    from api.routers import chart_picture as cp
+    calls = _calls()
+
+    def read_chart(*, image_bytes, media_type, user_id, model=None):
+        calls["n"] += 1
+        calls["sizes"].append(len(image_bytes))
+        return {"ok": True}
+    monkeypatch.setattr(cp.svc, "read_chart", read_chart)
+    fa = FastAPI()
+    fa.include_router(cp.router)
+    if authed:
+        fa.dependency_overrides[authmw.get_current_user_with_plan] = lambda: dict(USER)
+    return fa, tmp_path / "none", calls
+
+
 def _build_indicator(monkeypatch, tmp_path, authed):
     from api.routers import indicator_vision as iv
     from api.routers import user_definitions
@@ -272,6 +289,9 @@ DOORS = [
          _lazy("api.services.indicator_from_image", "upload_too_large_sentence"), _build_indicator,
          fields={"note": "rsi", "bars": "[]"}, head=PNG, extra=2 * MultiPartParser.max_part_size,
          over_status=200),
+    Door("chart-picture", "/api/chart-picture/read", "file", "i.png", "image/png",
+         _lazy("api.services.chart_from_picture", "MAX_IMAGE_BYTES"),
+         _lazy("api.services.chart_from_picture", "too_large_sentence"), _build_chart_picture, head=PNG),
     Door("voice-vision", "/api/voice/vision/upload", "image", "v.png", "image/png",
          _lazy("api.routers.voice", "VISION_MAX_BYTES"), _lazy("api.routers.voice", "VISION_TOO_BIG_SENTENCE"),
          _build_voice, fields={"symbol": "NVDA"}),
@@ -484,7 +504,7 @@ def test_no_door_in_these_routers_declares_a_File_parameter():
     import ast
     import importlib
     for name in ("api.routers.auth", "api.routers.avatar", "api.routers.community", "api.routers.desk",
-                 "api.routers.indicator_vision", "api.routers.voice", "api.routers.journal_two"):
+                 "api.routers.indicator_vision", "api.routers.chart_picture", "api.routers.voice", "api.routers.journal_two"):
         src = Path(importlib.import_module(name).__file__).read_text(encoding="utf-8")
         bad = [d.lineno for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
                for d in n.args.defaults + n.args.kw_defaults

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import ColorPanel from './ColorPanel'
 import { CHART_DEFAULTS } from './chartDefaults'
 import ChartThemesDoor from './ChartThemesDoor'
+import ChartFromPictureDoor from './picture/ChartFromPictureDoor'
 import { applyThemeToOneChart } from './chartThemes'
 import { legendModeOf, LEGEND_MODES } from './legendMode'
 import { BAR_INFO_FIELDS, barInfoFieldsOf, withBarInfoField } from './barInfoFields'
@@ -49,6 +50,7 @@ import { MAX_CHART_TEMPLATES } from './chartCeilings'
 // flyout, UCT Agent) — see chartTemplateApply.js for the ruling behind it.
 import { chartTemplateSettings, chartTemplatesAfterSave, chartTemplatesAfterDelete } from './chartTemplateApply'
 import { keepIndicatorState } from './indicatorPreservation'
+import { parseColor, luminance } from '../../utils/dividerColor'
 import { recordIndicatorChange } from './indicatorHistoryStore'
 import TypeGlyph from './ChartTypeGlyph'
 import ChoiceMenu from './ChoiceMenu'
@@ -367,6 +369,9 @@ function ChartSettingsModal({
   // (chartAppearance.js decides what "look" means) and returns how many changed. ABSENT PROP ⇒ ABSENT DOOR:
   // a chart outside a workspace layout shows no such control.
   applyToAllCharts = null,
+  // Create from picture (2026-12-30): `onPickTimeframe(code)` moves this chart to the picture's timeframe, `measurePane()`
+  // → `{w, h}` of this chart's plot, so the watermark lands at the picture's size. Both optional.
+  onPickTimeframe = null, measurePane = null,
 }) {
   const panelRef = useRef(null)
   const dialogRef = useRef(null)      // the `role="dialog"` layer (the backdrop) -- focus target + trap container
@@ -387,6 +392,7 @@ function ChartSettingsModal({
   const [confirmSectionReset, setConfirmSectionReset] = useState(null)  // the tab id awaiting its second click
   const sectionResetTimerRef = useRef(null)
   const [themesOpen, setThemesOpen] = useState(false)
+  const [pictureOpen, setPictureOpen] = useState(false)
   const soonDescId = useId()   // the one hidden "Coming soon" description every Soon control points at
 
   // Apply a UCT theme's visual layer. 'one' → this surface (via onChange, exactly
@@ -482,6 +488,15 @@ function ChartSettingsModal({
     onChange?.(next)
     setTplMenuOpen(false)
   }
+  const savePictureTemplate = (t) => {
+    const saved = chartTemplatesAfterSave(templates, t.name, t.settings)
+    if (saved) persistTemplates(saved.templates)
+  }
+  const usePictureTemplate = (t, tf) => {
+    applyTemplate(t)
+    if (tf) onPickTimeframe?.(tf)
+    onClose?.()   // the chart it changed is behind this window
+  }
   const deleteTemplate = (id) => persistTemplates(chartTemplatesAfterDelete(templates, id))
 
   // "Apply to all charts": null → the button; 'confirm' → the inline confirm; { done: n } → "Applied to n charts".
@@ -498,7 +513,7 @@ function ChartSettingsModal({
     if (applyAll === 'confirm') applyAllConfirmRef.current?.focus()
     else if (prev === 'confirm') applyAllBtnRef.current?.focus()
   }, [applyAll])
-  useEffect(() => { if (!open) { setPos(null); setConfirmReset(false); setConfirmSectionReset(null); setTplMenuOpen(false); setSavingTpl(false); setTplName(''); setThemesOpen(false); setApplyAll(null) } }, [open]) // re-center + reset transient UI on each open
+  useEffect(() => { if (!open) { setPos(null); setConfirmReset(false); setConfirmSectionReset(null); setTplMenuOpen(false); setSavingTpl(false); setTplName(''); setThemesOpen(false); setPictureOpen(false); setApplyAll(null) } }, [open]) // re-center + reset transient UI on each open
 
   // Restore all chart settings to defaults. Two-click confirm (button shows
   // "Confirm?" for a moment) so an accidental tap can't wipe custom colors.
@@ -730,12 +745,17 @@ function ChartSettingsModal({
   const canvas = settings?.theme === 'light' ? '#ffffff'
     : (bgMode === 'gradient' && settings?.bgGradient?.top) || settings?.background || undefined
 
+  // The axis labels' Auto ink, as StockChart's axisAuto draws it (black or white by the canvas's bottom end).
+  const axisRgb = parseColor(settings?.theme === 'light' ? '#ffffff' : (bgMode === 'gradient' && settings?.bgGradient?.bottom) || settings?.background)
+  const axisInk = axisRgb && luminance(axisRgb) > 0.5 ? '#1f2937' : '#ffffff'
+
   // A color "target" → the nested settings path it writes. Covers candles + canvas.
   const COLOR_PATHS = {
     bodyUp: ['candles', 'upColor'], bodyDown: ['candles', 'downColor'],
     borderUp: ['candles', 'upBorder'], borderDown: ['candles', 'downBorder'],
     wickUp: ['candles', 'upWick'], wickDown: ['candles', 'downWick'],
-    one: ['candles', 'oneColor'],
+    one: ['candles', 'oneColor'], insideDay: ['candles', 'insideColor'],
+    priceLabels: ['grid', 'priceLabelColor'], dateLabels: ['grid', 'dateLabelColor'],
     bg: ['background'], bgTop: ['bgGradient', 'top'], bgBottom: ['bgGradient', 'bottom'],
     grid: ['grid', 'color'], crosshair: ['crosshair', 'color'], text: ['textColor'],
     // Per-item header/legend colors (Header tab → Show). Day change is a pair.
@@ -921,6 +941,9 @@ function ChartSettingsModal({
       case 'wickUp': return candles.upWick || candles.upColor || '#1ae51a'
       case 'wickDown': return candles.downWick || candles.downColor || '#c41f2d'
       case 'one': return candles.oneColor || candles.upColor || '#1ae51a'
+      case 'insideDay': return candles.insideColor || '#000000'
+      case 'priceLabels': return grid.priceLabelColor || grid.dateLabelColor || axisInk
+      case 'dateLabels': return grid.dateLabelColor || axisInk
       case 'bg': return settings.background || '#0e0f0d'
       // Auto shows the ink the arrows actually wear at the top of this canvas (marginArrowInk.js), read through the
       // chart's own canvas rule (canvasSample.js: the light theme paints white, a gradient's top end)
@@ -1299,6 +1322,13 @@ function ChartSettingsModal({
               title="Save the current chart settings as a reusable template"
             ><UIcon name="plus" size={14} gold={false} aria-hidden="true" /><span>Save as chart template</span></button>
           )}
+          <button
+            data-guide="chartSettings.fromPicture"
+            type="button"
+            className={styles.tplBtn}
+            onClick={() => { setPictureOpen(true); setTplMenuOpen(false) }}
+            title="Make a chart template from a screenshot of any chart"
+          ><UIcon name="camera" size={14} gold={false} aria-hidden="true" /><span>Create from picture</span></button>
           {/* Pushed to the far right of the template row; same visual style as the
               template buttons (not a special accent) per owner request. */}
           <button
@@ -1542,6 +1572,20 @@ function ChartSettingsModal({
                     <span className={styles.marginValue}>{v == null ? 'Auto' : `${v}%`}</span>
                     <button type="button" className={styles.marginAuto} title="Back to the chart's own margin"
                       {...keepsPlace(v != null)} onClick={() => setScaleTime(field, null)}>Auto</button>
+                  </div>
+                </div>
+              ))}
+              {/* Price / date label color (2026-12-30): absent = Auto, the ink that fits the canvas (StockChart axisAuto). */}
+              {[['priceLabels', 'priceLabelColor', 'Price label color'], ['dateLabels', 'dateLabelColor', 'Date label color']].map(([target, key, label]) => (
+                <div key={key} className={styles.field}>
+                  <span className={styles.fieldLabel}>{label}</span>
+                  <div className={styles.hdrRowCtl}>
+                    {colorSwatch(target, label)}
+                    <span className={styles.marginValue}>{grid[key] || 'Auto'}</span>
+                    {grid[key] && (
+                      <button type="button" className={styles.marginAuto} aria-label={`${label}: back to Auto`} title="Back to the color that fits the canvas"
+                        onClick={() => { const { [key]: _was, ...rest } = grid; setSetting({ grid: rest }) }}>Auto</button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -2118,6 +2162,19 @@ function ChartSettingsModal({
                     <div className={styles.hdrRowCtl}>{colorSwatch('bodyUp', 'Up')}{colorSwatch('bodyDown', 'Down')}</div>
                   </div>
                 )}
+                {/* Inside day (2026-12-30): `candles.insideColor`, absent = off. Painted by netChangePaint.js. */}
+                {(isCandleType || curType === 'bars' || curType === 'hlc') && (
+                  <div className={styles.field}>
+                    <span className={styles.fieldLabel}>Inside day <span className={styles.fieldHint}>a candle inside the one before it gets its own color</span></span>
+                    <div className={styles.hdrRowCtl}>
+                      {candles.insideColor && colorSwatch('insideDay', 'Inside day')}
+                      {liveSwitch('Inside day color', !!candles.insideColor, () => {
+                        const { insideColor: was, ...rest } = candles
+                        setSetting({ candles: was ? rest : { ...candles, insideColor: '#000000' } })
+                      })}
+                    </div>
+                  </div>
+                )}
                 {(curType === 'bars' || curType === 'hlc') && (
                   <div className={styles.field}>
                     <span className={styles.fieldLabel}>Thin bars</span>
@@ -2201,6 +2258,16 @@ function ChartSettingsModal({
         onApply={applyTheme}
         canApplyAll={!!onApplyThemeAll}
         currentSettings={settings}
+        themeVars={menus ? null : themeVars}
+        menus={menus}
+      />
+      <ChartFromPictureDoor
+        open={pictureOpen}
+        onClose={() => setPictureOpen(false)}
+        onSave={savePictureTemplate}
+        onUse={usePictureTemplate}
+        takenNames={templates.map((t) => t?.name)}
+        measurePane={measurePane}
         themeVars={menus ? null : themeVars}
         menus={menus}
       />

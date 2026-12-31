@@ -60,7 +60,7 @@
       "id": "CF-7",
       "mutant": "a line any distance ahead asks for room",
       "file": "app/src/components/chart/engine/objectCanvas.js",
-      "from": "bi > fr.n - 1 + AHEAD_BARS_MAX || ",
+      "from": " && bi <= fr.n - 1 + AHEAD_BARS_MAX",
       "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/labelRoom.test.js",
       "expectRed": "one too far ahead is left"

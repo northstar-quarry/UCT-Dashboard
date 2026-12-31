@@ -31,7 +31,7 @@ const at = (rows, back, x) => { const r = [...rows], k = r.length - back; r[k] =
 const without = (rows, ...back) => Object.freeze(rows.filter((_, i) => !back.includes(rows.length - i)))
 const SPAN = 80
 const seen = { span: SPAN, forming: false }
-const rep = (bars, x = {}) => ({ sym: 'BBB', tf: '60', ext: true, bars, settings: 1, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, ...x })
+const rep = (bars, x = {}) => ({ sym: 'BBB', tf: '60', ext: true, bars, settings: 1, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, prevDayStands: () => true, ...x })
 const repD = (bars, x = {}) => rep(bars, { tf: 'D', drawingsFrom: () => '~', ...x })
 const no = (now, r, s = seen, need = 600) => samePictureRefusal(r, now, need, s)
 const READ = SPAN + EDGE_ROWS + 200   // the rows the picture above is made of
@@ -174,6 +174,10 @@ describe('the same picture where every row is drawn', () => {
   })
 
   it('W7b the panes: a chart whose next drawing sizes them anew, or that does not say', () => {
+    for (const prevDayStands of [undefined, () => false]) {   // (the previous day's lines still to come, or a chart that does not say)
+      expect(no(H60, rep(without(H60, 400), { prevDayStands })), String(prevDayStands)).toBe('levels')
+      expect(no(H60, rep(H60.map((b) => ({ ...b })), { prevDayStands })), 'every row equal').toBe('levels')
+    }
     for (const panesStand of [undefined, () => false, () => null]) {
       expect(no(H60, rep(without(H60, 400), { panesStand })), String(panesStand)).toBe('panes')
       expect(no(DAY, repD(without(DAY, 900), { panesStand }))).toBe('panes')

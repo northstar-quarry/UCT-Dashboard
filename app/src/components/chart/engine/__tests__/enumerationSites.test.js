@@ -529,6 +529,13 @@ const LEDGER = [
   { file: 'api/services/screener/own_rules.py',
     region: 'VALUES — the words of a Screener rule in a member`s own words that have a value, each with its formula and how it reads',
     anchor: 'VALUES: dict[str, Word] = {', fate: 'keep' },
+  // ⭐ CREATE FROM PICTURE (2026-12-30): `chart_from_picture.py::INDICATORS`, what the picture reader may answer with, and the
+  // words that ask for each one's numbers in order. ⛔ PYTHON CANNOT DERIVE IT: the definitions live in the browser's registry.
+  // `picture/pictureTemplate.test.js` reads this table and fails on an id the registry has not got, or a wrong count of numbers;
+  // a missing row is reported to the member as "couldn't match", never drawn as another indicator. `keep`.
+  { file: 'api/services/chart_from_picture.py',
+    region: 'INDICATORS — the indicators a picture of a chart may be read as, each with the numbers it takes',
+    anchor: 'INDICATORS = {', fate: 'keep' },
   { file: 'api/services/signature/rs_provider.py',
     region: 'rs_*_envelope — one provider per RS split row, each naming its own id (an over-match: no list)',
     anchor: 'def rs_rating_envelope(', fate: 'keep' },
@@ -1429,7 +1436,8 @@ const RETIRED_BY_B4_ALERTS = [
 // ⭐ 34 -> 35 AT RULES IN A MEMBER'S OWN WORDS (2026-12-25, #6479): `screener/own_rules.py::VALUES`; ledgered `keep`, see its row.
 // ⭐ 35 -> 36 AT THE SAME PICTURE (2026-12-29, #6772): `historyLookback.js::ROW_STUDIES`, how far back each row study reads; ledgered
 // `keep`, see its row.
-const SITE_COUNT = 36  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
+// ⭐ 36 -> 37 AT CREATE FROM PICTURE (2026-12-30): `chart_from_picture.py::INDICATORS`; ledgered `keep`, see its row.
+const SITE_COUNT = 37  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
 
 describe('the enumeration ledger — the count is a test, not a comment', () => {
   it(`holds ${SITE_COUNT} live sites, and every one of them is still where it says it is`, () => {
@@ -1614,7 +1622,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
     // server-side rows above, every one `keep`.
     // ⭐ `{keep: 20}` -> `{keep: 21}` AT FIX LANE F1 (2026-11-10): the public RS
     // glossary's `RS_INDICATORS` table joins as a `keep`. See its LEDGER row.
-    expect(counts).toEqual({ keep: 36 })  // 35 -> 36: the same picture's ROW_STUDIES (historyLookback.js); 34 -> 35: a member's own rules' VALUES (screener/own_rules.py); 33 -> 34: engine 135's OPEN_LENGTH_AT (pineRuntimeFrontend.js); 32 -> 33: ask part evidence's FAMILIES (ask_part_evidence.py); 31 -> 32: the finding words' HELPER_SAID (door_finding_words.py); 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
+    expect(counts).toEqual({ keep: 37 })  // 36 -> 37: the picture reader's INDICATORS (chart_from_picture.py); 35 -> 36: the same picture's ROW_STUDIES (historyLookback.js); 34 -> 35: a member's own rules' VALUES (screener/own_rules.py); 33 -> 34: engine 135's OPEN_LENGTH_AT (pineRuntimeFrontend.js); 32 -> 33: ask part evidence's FAMILIES (ask_part_evidence.py); 31 -> 32: the finding words' HELPER_SAID (door_finding_words.py); 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
     // …and by NAME, because a histogram cannot tell an absent bucket from a
     // bucket somebody renamed.
     expect(LEDGER.filter(s2 => s2.fate === 'phase'),
@@ -1708,6 +1716,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       ["api/services/alert_series.py::SERIES_FUNCS — address → the full aligned column, and since Task 10 the ONE value table","keep"],
       ["api/services/ask_part_evidence.py::FAMILIES — what a part of an ask names that a program declares, studies by name included, with what in a program shows each","keep"],
       ["api/services/ast_interpret.py::FN — the manifest`s functions bound to indicator_compute`s own maths","keep"],
+      ["api/services/chart_from_picture.py::INDICATORS — the indicators a picture of a chart may be read as, each with the numbers it takes","keep"],
       ["api/services/door_finding_words.py::HELPER_SAID — each bar.ta helper as a trader says it, for the self-check finding a member reads","keep"],
       ["api/services/indicator_alert_evaluator.py::ALERT_CONDITIONS — which conditions each address offers, a product decision nothing derives","keep"],
       ["api/services/indicator_compute.py::_CASE_COLUMNS — the golden-fixture kind→columns dispatch","keep"],
@@ -2707,6 +2716,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'api/services/alert_series.py',
       'api/services/ask_part_evidence.py',  // #6025 (2026-12-22): FAMILIES, see its row
       'api/services/ast_interpret.py',
+      'api/services/chart_from_picture.py',  // create from picture (2026-12-30): INDICATORS, see its row
       'api/services/door_finding_words.py',  // #5834 (2026-12-21): HELPER_SAID, see its row
       'api/services/indicator_alert_evaluator.py',
       'api/services/indicator_compute.py',
@@ -2755,6 +2765,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'api/services/alert_series.py',
       'api/services/ask_part_evidence.py',  // #6025 (2026-12-22): FAMILIES, see its row
       'api/services/ast_interpret.py',
+      'api/services/chart_from_picture.py',  // create from picture (2026-12-30): INDICATORS, see its row
       'api/services/door_finding_words.py',  // #5834 (2026-12-21): HELPER_SAID, see its row
       'api/services/indicator_alert_evaluator.py',
       'api/services/indicator_compute.py',

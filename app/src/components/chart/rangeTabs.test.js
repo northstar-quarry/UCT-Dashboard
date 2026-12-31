@@ -85,6 +85,12 @@ describe('rangeBarCount · the window in bars of the range interval', () => {
     expect(rangeBarCount('YTD', rows)).toBe(rows.filter((r) => r.t >= '2026-01-01').length)
     expect(rangeCutoffMs('YTD', rowMs(rows.at(-1)))).toBe(Date.UTC(2026, 0, 1))
   })
+  it('(2026-12-29) YTD on the first session of a year: that bar and three before it, never one candle across the chart', () => {
+    const rows = dailyRows('2026-06-01', '2027-01-04').filter((r) => r.t !== '2027-01-01')
+    expect(rows.at(-1).t).toBe('2027-01-04')
+    expect(rangeBarCount('YTD', rows)).toBe(4)
+    expect(rangeBarCount('YTD', rows.slice(0, -1)), 'the day before it: the whole old year').toBeGreaterThan(140)
+  })
   it('1Y on daily rows is about 252 sessions', () => {
     const n = rangeBarCount('1Y', dailyRows('2020-01-02', '2026-12-18'))
     expect(n).toBeGreaterThan(255)   // weekdays, no holidays in the fixture: 262

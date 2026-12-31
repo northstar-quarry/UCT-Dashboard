@@ -5,6 +5,7 @@ import { emptyWhyOf, emptyReadSentence, emptyWhyInSentence } from './emptyWhy.js
 import { computeFor, columnErrors } from './nativeRegistry'
 import { storeTickerOf, resolveFormulaSymbols, OTHER_SYMBOL_REFUSAL } from './otherSymbols'
 import { ensureSecondaryBars, cachedBars, clearSecondaryBars, SOURCE_STATUS } from './secondaryBars.js'
+import { notDrawnNote } from '../builder/studio/scriptCodeWords.js'
 
 const WHY = "SCR:SHORT_FLOAT_PCT on SPY holds no values yet: UCT's screener history archive holds no session with this column for SPY (the archive begins 2006-01-03), so no bar is drawn."
 
@@ -74,6 +75,11 @@ describe('the formula lane says the reason', () => {
     // and it is the sentence the chart's own computation carries
     const err = columnErrors(computeFor(def, CHART, undefined, ctxOf({ status: 'no_data', bars: [], why: `${REASON}.` }))).a
     expect(err.message).toContain(REASON)
+  })
+  it('(2026-12-30) under a program it is one plain line, and any other stop is said as it is', () => {
+    const { reason } = refusalOf({ status: 'unsupported', bars: [] })
+    expect(notDrawnNote(`This indicator reads \`${TICKER}\`: ${reason}`)).toBe(`It is not drawn: it reads ${TICKER}, which has no bars on this timeframe here.`)
+    expect(notDrawnNote('not drawn: it reads the 60-minute timeframe.')).toBe('It is not drawn: it reads the 60-minute timeframe.')
   })
   it('⛔ CONTROL: with no reason, and while still loading, the sentence is the one it always was', () => {
     expect(refusalOf({ status: 'no_data', bars: [] }).reason).toContain('timeframe are not in hand (no_data)')

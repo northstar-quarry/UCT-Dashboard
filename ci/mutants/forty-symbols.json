@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) One indicator may read 40 other symbols, its history requests go out twelve at a time, and a table taller than its chart stands in blocks side by side.",
+  "mutants": [
+    {
+      "id": "FS-1",
+      "mutant": "the requests of one chart go out all at once",
+      "file": "app/src/components/chart/engine/secondaryBars.js",
+      "from": "if (_running < AT_ONCE) return _begin(ask)",
+      "to": "return _begin(ask)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/secondaryBars.atOnce.test.js --maxWorkers=2",
+      "expectRed": "AO1"
+    },
+    {
+      "id": "FS-2",
+      "mutant": "a request that failed keeps its place",
+      "file": "app/src/components/chart/engine/secondaryBars.js",
+      "from": "Promise.resolve(answer).then(ended, ended)",
+      "to": "Promise.resolve(answer).then(ended)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/secondaryBars.atOnce.test.js --maxWorkers=2",
+      "expectRed": "AO2"
+    },
+    {
+      "id": "FS-3",
+      "mutant": "a cleared chart still asks what was waiting",
+      "file": "app/src/components/chart/engine/secondaryBars.js",
+      "from": "  _queue.length = 0",
+      "to": "  void _queue",
+      "rail": "cd app && npx vitest run src/components/chart/engine/secondaryBars.atOnce.test.js --maxWorkers=2",
+      "expectRed": "AO3"
+    },
+    {
+      "id": "FS-4",
+      "mutant": "an answer from before the clear frees a place it does not hold",
+      "file": "app/src/components/chart/engine/secondaryBars.js",
+      "from": "  if (turn !== _turns) return",
+      "to": "  if (turn > _turns) return",
+      "rail": "cd app && npx vitest run src/components/chart/engine/secondaryBars.atOnce.test.js --maxWorkers=2",
+      "expectRed": "AO3"
+    },
+    {
+      "id": "FS-5",
+      "mutant": "one indicator reads twelve other symbols again",
+      "file": "app/src/components/chart/builder/authoring/crossContext.json",
+      "from": "\"maxOtherSymbols\": 40",
+      "to": "\"maxOtherSymbols\": 12",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneReads.test.js --maxWorkers=2",
+      "expectRed": "more symbols than the budget"
+    },
+    {
+      "id": "FS-6",
+      "mutant": "the header stands over the first block only",
+      "file": "app/src/components/chart/engine/objectTableFold.js",
+      "from": "all.push(...apart(filled(cells.map((td) => td.cloneNode(true)))))",
+      "to": "all.push(pad(doc, columns))",
+      "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectTableFold.test.js --maxWorkers=2",
+      "expectRed": "TF1"
+    },
+    {
+      "id": "FS-7",
+      "mutant": "rows that do not fit are cut without a word",
+      "file": "app/src/components/chart/engine/objectTableFold.js",
+      "from": "  if (shown < rows.length) {",
+      "to": "  if (false) {",
+      "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectTableFold.test.js --maxWorkers=2",
+      "expectRed": "TF2"
+    },
+    {
+      "id": "FS-8",
+      "mutant": "as many blocks as it takes, wider than the chart",
+      "file": "app/src/components/chart/engine/objectTableFold.js",
+      "from": "const blocks = Math.min(wide, Math.ceil(body.length / per))",
+      "to": "const blocks = Math.ceil(body.length / per)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectTableFold.test.js --maxWorkers=2",
+      "expectRed": "TF2"
+    },
+    {
+      "id": "FS-9",
+      "mutant": "a folded table is folded again from its folded rows",
+      "file": "app/src/components/chart/engine/objectTableFold.js",
+      "from": "const held = originals.get(el) || [",
+      "to": "const held = [",
+      "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectTableFold.test.js --maxWorkers=2",
+      "expectRed": "TF3"
+    },
+    {
+      "id": "FS-10",
+      "mutant": "a pasted Pine script's table is folded",
+      "file": "app/src/components/chart/engine/objectTableFold.js",
+      "from": "[data-uct-object-table][data-uct-table-name]",
+      "to": "[data-uct-object-table]",
+      "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectTableFold.test.js --maxWorkers=2",
+      "expectRed": "TF4"
+    },
+    {
+      "id": "FS-11",
+      "mutant": "the second fold is laid over the first (the kept rows were changed)",
+      "file": "app/src/components/chart/engine/objectTableFold.js",
+      "from": ": [...cells] }",
+      "to": ": cells }",
+      "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/objectTableFold.test.js --maxWorkers=2",
+      "expectRed": "TF3"
+    }
+  ]
+}

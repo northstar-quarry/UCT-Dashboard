@@ -24,10 +24,14 @@ below). Anything else is left out: a device that does not hold a symbol waits fo
 ⭐ EVERY OTHER SYMBOL TOO (2026-12-13, `FFSEED_ETH_EXT=1`): the EXT packs of these (`ext/<tf>.ffs`, the manifest's `ext`),
 the extended-hours rows of the ext universe (`ffseed.ext_universe`: the device's x-slot packs), as the main build's ext packs
 mirror its main ones. See THE EXT PACKS below.
+
+⭐ THE OLDER ROWS ARE THE SERVER'S OWN PAGE (2026-12-30, `FFSEED_ETH_OLDER`, off by default): `ffseed_eth_older`, asked for
+each symbol by `read_part`.
 """
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import logging
 import os
@@ -61,6 +65,10 @@ CUT_SHARE = 0.02
 MAX_CHILDREN = 6
 #: How long past the deadline a child may take to write what it read.
 CHILD_GRACE_S = 45
+#: The server's pages these packs are made with, imported by this name in `read_part`. ⛔ Not a plain import: bars-api imports
+#: this file but builds no pack, and its watch list (`tools/bars_api_closure.py`) follows every import. With one, each
+#: change of a pack's file would restart bars-api.
+OLDER = "api.services.ffseed_eth_older"
 #: No delta is begun later than this into the UPLOADS (they and the deltas stay under about six minutes). ⛔ (2026-12-29)
 #: Counted from the uploads' start, not from the publish's: counted from before the reads (200 to 300 s on the worker,
 #: 507 to 1,058 s for the whole build on 12-24 / 12-25) the window was over before the first pack was uploaded, so the
@@ -191,6 +199,8 @@ def reread_symbols(asof: date) -> frozenset:
 #   * `FFSEED_ETH_FLOOR` (read per build, in each child too): an ISO date; "0" / "off" / "" = no floor (once the worker's
 #     junk remover has run over the packs' universe). Malformed: the default (never no floor by accident). The manifest
 #     names it (`junk_floor`) and counts the symbol-timeframes it made shallower than the depth (`counts.floored`).
+#   * (2026-12-30) It is about THIS WORKER'S rows. A copy made with a kept page of the server's (`ffseed_eth_older`; the
+#     entry's `older` says how many) begins where that page begins.
 ETH_FLOOR_DEFAULT = "2026-12-11"
 _ENV = object()
 
@@ -332,12 +342,13 @@ def minutes_proven(ones: List[dict], fives: List[dict]) -> List[dict]:
 
 def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[str, str], bool],
                 quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None,
-                floor_ymd: Optional[int] = None, floored: Optional[set] = None, said: Optional[set] = None
-                ) -> Dict[str, Tuple[List[dict], bool]]:
+                floor_ymd: Optional[int] = None, floored: Optional[set] = None, said: Optional[set] = None,
+                reach: Optional[set] = None) -> Dict[str, Tuple[List[dict], bool]]:
     """{timeframe: (rows, are they every stored row?)} of the timeframes proven complete for the as-of session.
     `quiet` / `thin`: the main build's proofs that the symbol did not trade that session (QUIET, above). `floor_ymd`
     (THE JUNK FLOOR): no row of an earlier session; a timeframe it cut is never "every stored row" (and is added to
-    `floored`). `said` (a set, when given) gets what the counts say of the 1m (THE 1m, above)."""
+    `floored`). `said` (a set, when given) gets what the counts say of the 1m (THE 1m, above); `reach` the timeframes whose
+    rows are every one the store holds since the floor (it holds older ones, which the floor dropped)."""
     out: Dict[str, Tuple[List[dict], bool]] = {}
     ended = _ended(sym, asof_ymd, quiet, thin) if quiet is not None or thin is not None else None
 
@@ -347,6 +358,8 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
         rows = ffseed_known_wrong.checked(sym, tf, rows) if rows else rows
         if rows:
             out[tf] = (rows, every and not cut)
+            if cut and reach is not None:
+                reach.add(tf)
             if cut and len(rows) < n and floored is not None:
                 floored.add(tf)             # the floor made this copy shallower than the depth (counts.floored)
 
@@ -370,7 +383,11 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
             # 15m's `series_from` (read_part `series_start`), as the /api/bars extended 60m answer states it. A 15m the
             # junk floor cut claims nothing, but its first hour is WHOLE: the floor drops whole sessions, so the first
             # kept row opens a session (a thin name's first quarter may be 04:15) and nothing of that hour is older.
-            take("60", eth_hours(served, raw >= want and not cut), raw < want, cut)
+            # (2026-12-30) ...and they are made of the 15m as the known-wrong list says they read, as bars-api's are of its
+            # store's, where `bars_own_wicks` has put those bars right: else every listed ticker's 10:00 hour of 2026-11-06
+            # keeps the print here and not there. (A ticker the list leaves out of the 15m: of the rows as stored.)
+            quarters = ffseed_known_wrong.checked(sym, "15", served) or served
+            take("60", eth_hours(quarters, raw >= want and not cut), raw < want, cut)
     if "5" in out:
         parts = one_min_parts()
         served, raw, cut = read_day("1", n)
@@ -382,6 +399,8 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
             kept = []                       # (cut inside the as-of session: THE 1m, above)
         if kept:
             out["1"] = (kept, raw < n and not cut and len(kept) == len(rows))
+            if cut and len(kept) == len(rows) and reach is not None:
+                reach.add("1")
             if cut and len(kept) < n and floored is not None:
                 floored.add("1")
         if served and said is not None:
@@ -406,35 +425,58 @@ def series_start(sym: str, tf: str, n: int, series_from: Callable[[str, str, int
 def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=ffseed.store_read,
               complete: Optional[Callable[[str, str], bool]] = None, series_from=None,
               quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None,
-              clock: Callable[[], float] = time.monotonic, junk_floor_at=_ENV) -> dict:
+              clock: Callable[[], float] = time.monotonic, junk_floor_at=_ENV, kept=_ENV) -> dict:
     """{"tfs": {timeframe: {symbol: (record, its trailer facts, series_from or None)}}, "count": {...}} of `symbols`,
     stopped after `limit` seconds. `quiet` / `thin` (QUIET): the pass's own with the default `complete`.
-    `junk_floor_at` (a date or None; default `junk_floor()`, read here, so in each child too): THE JUNK FLOOR."""
+    `junk_floor_at` (a date or None; default `junk_floor()`, read here, so in each child too): THE JUNK FLOOR.
+    `kept` (`ffseed_eth_older.Kept` or None; default this worker's own, `for_build`, read here too): the server's pages the
+    records are made with; the answer then has `older`: {timeframe: {a page's session: [the symbols made with one]}}.
+    ⛔ A record of the worker's rows that show a declared split unapplied is in no pack (`ffseed.unapplied_splits`, the main
+    build's own guard since 2026-12-13; these packs had none until 2026-12-30): counted as `basis`."""
     from api.services import bars_fetch, ffseed_intraday
+    ffseed_eth_older = importlib.import_module(OLDER)
     if complete is None:
         complete = ffseed_intraday.known_complete(asof)
         quiet = quiet or ffseed_intraday.quiet_day(asof, complete=complete)
         thin = thin or ffseed_intraday.thin_day(asof)
     series_from = series_from or bars_fetch.series_from
     t0, asof_ymd = clock(), int(asof.strftime("%Y%m%d"))
-    floor_ymd = _ymd(junk_floor() if junk_floor_at is _ENV else junk_floor_at)
+    floor = junk_floor() if junk_floor_at is _ENV else junk_floor_at
+    floor_ymd = _ymd(floor)
+    own = kept is _ENV
+    kept = ffseed_eth_older.for_build(asof, n, floor) if own else kept
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build="", depth=n) for tf in ETH_TFS}
     out: dict = {"tfs": {tf: {} for tf in ETH_TFS}, "count": {"not_reached": 0, "error": 0, "inexact": 0, "floored": 0,
                                                               "1m_quiet": 0, "1m_cut": 0, "1m_short": 0}}
+    if kept is not None:
+        out["older"] = {tf: {} for tf in ETH_TFS}
     for sym in symbols:
         if clock() - t0 > limit:
             out["count"]["not_reached"] += 1
             continue
         cut: set = set()
         said: set = set()
+        reach: set = set()
         try:
-            got = symbol_rows(sym, asof_ymd, n, read=read, complete=complete, quiet=quiet, thin=thin,
-                              floor_ymd=floor_ymd, floored=cut, said=said)
+            pages = kept.pages(sym) if kept is not None else {}
+            got = {} if pages and kept.all_alone(pages) else symbol_rows(
+                sym, asof_ymd, n, read=read, complete=complete, quiet=quiet, thin=thin, floor_ymd=floor_ymd, floored=cut,
+                said=said, reach=reach)
+            for tf, page in pages.items():
+                made = kept.record(sym, page, got[tf][0] if tf in got else None, tf in reach, n, complete=complete,
+                                   quiet=quiet, count=out["count"])
+                if made is not None:
+                    got.pop(tf, None)
+                    out["tfs"][tf][sym] = made
+                    out["older"][tf].setdefault(page.session.isoformat(), []).append(sym)
         except Exception:  # noqa: BLE001 - one bad series never sinks the build
             log.exception("[ffseed-eth] read failed %s", sym)
             out["count"]["error"] += 1
             continue
         for tf, (rows, every) in got.items():
+            if ffseed.unapplied_splits(sym, rows):
+                out["count"]["basis"] = out["count"].get("basis", 0) + 1
+                continue
             try:
                 pbs[tf].add_served(sym, rows)
             except fmt.SeedError:
@@ -445,6 +487,8 @@ def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=
             out["count"]["floored"] += tf in cut
         for word in said:
             out["count"][word] += 1
+    if own and kept is not None:
+        kept.close()
     return out
 
 
@@ -525,9 +569,13 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build=bid, depth=n) for tf in ETH_TFS}
     stats = {tf: {"bars": 0, "short": 0} for tf in ETH_TFS}
     count = {"not_reached": 0, "error": 0, "inexact": 0, "floored": 0}
+    older: Dict[str, Dict[str, int]] = {tf: {} for tf in ETH_TFS}       # records made with a kept page, by its session
     for part in parts:
         for name, x in part["count"].items():
             count[name] = count.get(name, 0) + x
+        for tf, by_session in (part.get("older") or {}).items():
+            for session, names in by_session.items():
+                older[tf][session] = older[tf].get(session, 0) + len(names)
         for tf, items in part["tfs"].items():
             for sym, (blob, facts, first) in items.items():
                 pbs[tf]._items[sym] = (blob, facts)
@@ -544,23 +592,33 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[
     if jf is not None:
         manifest["junk_floor"] = jf.isoformat()       # THE JUNK FLOOR: no row of an earlier session in these packs
     packs: Dict[str, bytes] = {}
+    packed = {s for pb in pbs.values() for s in pb._items}
     for tf in ETH_TFS:
-        if len(pbs[tf]) < floor(tf):
-            log.warning("[ffseed-eth] tf=%s REFUSED: %d symbols, floor %d", tf, len(pbs[tf]), floor(tf))
+        pb = pbs.pop(tf)                    # (its records go once its pack is made: never two copies of all of them)
+        if len(pb) < floor(tf):
+            log.warning("[ffseed-eth] tf=%s REFUSED: %d symbols, floor %d", tf, len(pb), floor(tf))
             continue
-        data = packs[tf] = pbs[tf].finish()
+        data = packs[tf] = pb.finish()
         path = f"{DIR}/{bid}/{section + '/' if section else ''}{tf}.ffs"
         manifest["tfs"][tf] = {
             "key": f"{ffseed.PREFIX}/{path}", "url": f"{ffseed.EDGE_PATH}/{path}", "bytes": len(data),
-            "sha256": hashlib.sha256(data).hexdigest(), "symbols": len(pbs[tf]), "bars": stats[tf]["bars"],
+            "sha256": hashlib.sha256(data).hexdigest(), "symbols": len(pb), "bars": stats[tf]["bars"],
             "short": stats[tf]["short"], "depth": n, "tunit": fmt.T_UNIT[tf], "complete": {"proven": True}}
+        if older[tf]:
+            # (`ffseed_eth_older`) how many records were made with a kept page of the server's, by the session it ends on
+            manifest["tfs"][tf]["older"] = dict(sorted(older[tf].items()))
+            alone = older[tf].get(asof.isoformat(), 0)
+            if 2 * alone >= len(pb):
+                # A PACK THAT IS MOSTLY THE SERVER'S OWN ROWS OF ITS SESSION SAYS SO, as ONE SOURCE's packs do: the one
+                # writer publishes none of the worker's rows of that session for its symbols (`one_writer.stood_down`)
+                manifest["tfs"][tf]["served"] = {"records": alone, "replaced": alone, "of": len(pb), "older": True}
     log.info("[ffseed-eth] built %s%s as-of %s in %.0f s: %s %s skipped %s", bid, f" {section}" if section else "",
              asof, time.monotonic() - t0, {tf: (e["symbols"], e["bytes"]) for tf, e in manifest["tfs"].items()}, count,
              manifest["skipped"])
     left = count["not_reached"] + count["error"]       # (a read that failed leaves its ticker out as the deadline does)
     if left > CUT_SHARE * len(syms):
         manifest["cut"] = {"not_read": left, "of": len(syms)}
-        without = [s for s in syms if not any(s in pbs[tf]._items for tf in ETH_TFS)]
+        without = [s for s in syms if s not in packed]
         log.warning("ETH-PACKS-CUT %s%s as-of %s: %d of %d tickers (%.1f%%) were not read (%d not reached in %.0f s, %d "
                     "failed); the most traded in no pack of this build (not read, or read and unproven): %s", bid,
                     f" {section}" if section else "", asof, left, len(syms), 100.0 * left / len(syms),
@@ -719,14 +777,16 @@ def _put(key: str, data: bytes, kind: str) -> bool:
     return bool(data_sync.put_bytes(key, data, kind))
 
 
-def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "build") -> dict:
+def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "build", owed_s: float = 0.0) -> dict:
     """Build, upload every pack (with the delta from the build devices hold, while there is time for one), then the
     manifest, then drop old builds. Raises when nothing is fit to publish, or when a timeframe in `need` (a rebuild:
     the timeframes devices hold already, `rebuild_due`) is not, before anything is uploaded. A cut rebuild of a session
     whose fuller packs are out publishes nothing, is not made again for this main build, and returns the manifest that
     stays (`_held_fuller`). `ext` (THE EXT PACKS, only
     with `ext_enabled`): "build" them too, or "carry" the held ones of this session (`ffseed_preopen`, when no row of an
-    ext symbol moved in its re-read: THE EXT PACKS' SYMBOLS TOO)."""
+    ext symbol moved in its re-read: THE EXT PACKS' SYMBOLS TOO). `owed_s`: what the caller still publishes after this one
+    before the open (the pre-open pass: the W / M of its main build); the served rows' step leaves it free."""
+    began = time.monotonic()
     base = _held()
     m, packs = build(asof)
     if not packs:
@@ -745,7 +805,7 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
         m["splits"] = main["splits"]            # what tomorrow's deltas must not carry across (ffseed.attach_delta)
     # (ONE SOURCE, 2026-12-29) the packs FFSEED_SERVED_PACKS names carry the server's rows (`_served_step`); off, dry or
     # on any doubt, these very packs.
-    _served_step(asof, m, packs, ext, main)
+    began += _served_step(asof, m, packs, ext, main, owed_s)    # (its seconds are no part of this publish's own length)
     # THE DELTA CLOCK STARTS HERE, WITH THE UPLOADS (see DELTA_UNTIL_S): after the reads and after that step, so neither
     # can use the window up; and no delta is begun too near the quiet gap's end (`delta_room`).
     t0 = time.monotonic()
@@ -759,13 +819,20 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
                 # build and the pre-open republish, or last night's two) takes the held build's own delta first, then
                 # this one (engine.js `_chainStep`), instead of the whole pack.
                 ffseed.chain_published(tf, entry, base)
+    took = {"eth": time.monotonic() - began}
     if ext_enabled():
         packs = None                                # (the main packs are uploaded: their bytes are not needed again)
+        began = time.monotonic()
         x = ext_section(asof, m, base, carry=ext == "carry")
         if x:
             m["ext"] = x
+            if any(e.get("build") == m["build"] for e in x.values()):
+                took["ext"] = time.monotonic() - began       # (built, not carried)
     if not _put(MANIFEST_KEY, json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii"), "application/json"):
         raise ffseed.SeedBuildError("extended-hours manifest upload failed")
+    from api.services import ffseed_preopen
+    for part, secs in took.items():                 # (2026-12-29) what the pre-open pass holds for its own (THE PUBLISHES' CLOCK)
+        ffseed_preopen.note_publish(part, secs, m["build"])
     try:
         prune(m["build"], keep=_builds_of(m))
     except Exception:  # noqa: BLE001
@@ -773,17 +840,18 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     return m
 
 
-def _served_step(asof: date, m: dict, packs: Dict[str, bytes], ext: str, main: Optional[dict] = None) -> float:
+def _served_step(asof: date, m: dict, packs: Dict[str, bytes], ext: str, main: Optional[dict] = None,
+                 owed_s: float = 0.0) -> float:
     """(ONE SOURCE) `ffseed_served.eth_step` on the build `m` and its `packs`, both changed in place for a pack that is
     published with the server's rows, with the room this publish has for it: what is left of the session's quiet gap
-    beyond SERVED_AFTER_S and, when the ext packs are built after it, their own room (`ext_room_s`). Returns the
-    seconds it took. `main`: the published main manifest this build follows (the step's PAIRING). Nothing with
-    FFSEED_SERVED off or no `e` pack named. Never raises."""
+    beyond SERVED_AFTER_S, `owed_s` (`publish`) and, when the ext packs are built after it, their own room
+    (`ext_room_s`). Returns the seconds it took. `main`: the published main manifest this build follows (the step's
+    PAIRING). Nothing with FFSEED_SERVED off or no `e` pack named. Never raises."""
     t = time.monotonic()
     try:
         from api.services import ffseed_intraday, ffseed_served
         if ffseed_served.mode() != "off" and ffseed_served.eth_keys():
-            room = (ffseed_intraday.gap_end(asof) - _wall() - SERVED_AFTER_S
+            room = (ffseed_intraday.gap_end(asof) - _wall() - SERVED_AFTER_S - owed_s
                     - (ext_room_s() if ext_enabled() and ext == "build" else 0))
             ffseed_served.eth_step(asof, m, packs, room_s=max(0.0, room), main=main)
     except Exception:  # noqa: BLE001 - the worker's own packs are published, as before
@@ -914,11 +982,24 @@ def run_due(now: Optional[datetime] = None) -> Optional[dict]:
             if due is None:
                 return ext_due(asof, held)
             why, need = due
+            # (2026-12-29, review of #6784) A REBUILD IS BEGUN ONLY WITH TIME FOR IT before the next session's open, by the
+            # last ones' length (ffseed_preopen THE PUBLISHES' CLOCK); without it the packs devices hold stay, as after the
+            # pre-open pass's own "too near the open", which is what leaves one due that late. Nothing asked the time: of
+            # 12-29's length (29 min), begun at 08:56Z, it ends at 09:25Z, over rows the next session is writing. The ext
+            # packs are built with it where there is room for them too, else carried. (A session's FIRST packs are not
+            # held back: devices have none of it.)
+            from api.services import ffseed_preopen
+            left = ffseed_intraday.gap_end(asof) - ts - ffseed_preopen.OPEN_MARGIN_S
+            takes = ffseed_preopen.eth_own_s()
+            if left < takes:
+                log.info("[ffseed-eth] %s is not built again (%s): %.0f s left for it before the open, %d needed (held %s stays)",
+                         asof, why, left, takes, held.get("build"))
+                return None
             _rebuilt.add(f"{asof.isoformat()}/{why}" + (f"/{main.get('build')}" if why == "main" else ""))
             log.info("[ffseed-eth] building %s again (%s): held %s, main %s", asof, why, held.get("build"),
                      main.get("build"))
             try:
-                return publish(asof, main, need=need)
+                return publish(asof, main, need=need, ext="build" if left >= takes + ffseed_preopen.publish_s("ext") else "carry")
             except ffseed.SeedBuildError as e:
                 log.warning("[ffseed-eth] not built again (%s): %s", why, e)
                 return None

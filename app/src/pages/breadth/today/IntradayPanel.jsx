@@ -7,7 +7,7 @@ import ColorPanel from '../../../components/chart/ColorPanel'
 import { PORTAL_POPUP_ATTR } from '../../../components/chart/ColorPicker'
 import useSavedColors from '../../../hooks/useSavedColors'
 import { CheckRow, sig } from '../signature/sigKit'
-import { AXIS_TEXT, PRICE_LINE, fmtDay } from '../signature/sigFormat'
+import { AXIS_TEXT, PRICE_LINE } from '../signature/sigFormat'
 import CardCapture from './CardCapture'
 import MetricMenu, { UniverseMenu } from './MetricMenu'
 import InfoDot, { InfoRow } from './InfoDot'
@@ -317,9 +317,6 @@ function IntradayPanel({
         </div>
         <div className={styles.actions} data-snapshot-skip="">
           <CardCapture label={`${panel.title || def.label} chart`} open={shotOpen} onOpenChange={setShotOpen}
-                       footer={['UCT Intelligence', 'Breadth', def.market ? null : universeShort(universe),
-                         session.date ? fmtDay(session.date) : null, live && nowT ? `Live ${clockLabel(nowT)} ET` : 'At the close']
-                         .filter(Boolean).join(' · ')}
                        filename={`uct-breadth-${def.id}${universe !== 'uct' ? `-${universe}` : ''}-${session.date ?? 'today'}.png`} />
           <PanelSettings panel={panel} def={def} series={series} opts={opts} onPatch={onPatch}
                          lineIsSingle={single} onRemove={canRemove ? onRemove : null} onCapture={() => setShotOpen(true)} />

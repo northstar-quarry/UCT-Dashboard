@@ -231,6 +231,7 @@ export function financialReadOf(ticker) {
     // computed on the chart's own daily bars (`deriveReportField`); `charts`: the timeframes such a field is served on
     ...(reportLag !== null ? { reportLag } : {}),
     ...(derive ? { derive } : {}),
+    ...(served && served.current === true ? { current: true } : {}),
     ...(served && Array.isArray(served.charts) ? { charts: [...served.charts] } : {}) }
 }
 export const isFinancialTicker = (ticker) => financialReadOf(ticker) !== null

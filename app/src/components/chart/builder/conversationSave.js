@@ -24,7 +24,7 @@ import { draftDefId } from './documentParts'
 import { saveUserDefinition } from '../../../hooks/useUserDefinitions'
 import { createIndicatorAlert } from '../../../hooks/useIndicatorAlerts'
 import * as engineRegistry from '../engine/nativeRegistry'
-import { addInstance, setInstanceCalculationTimeframe, setInstanceInput } from '../engine/instanceControls'
+import { addInstance, refitInstances, setInstanceCalculationTimeframe, setInstanceInput } from '../engine/instanceControls'
 import { calcTimeframeLabel } from '../engine/instanceTimeframe'
 import { withStoredSemantics } from '../engine/definitionSemantics'
 import { signalAlertRequest, policyLabel, numericAlertRequest, numericAlertWords } from '../engine/triggerPolicy'
@@ -108,8 +108,11 @@ export async function storeConversation(state, { previewAcked = false, draftId =
 /** Member number inputs (float / int, not the plots' chrome) whose DEFAULT differs
  *  between the opened definition and the stored one → [key, storedInput][]. */
 export function changedInputDefaults(base, stored) {
+  // (2026-12-30) a program's author changes a choice, a switch or a colour's default in the code as they do a number's
+  const program = !!(stored && stored.compute && stored.compute.kind === 'script')
+  const isNum = (x) => x.type === 'float' || x.type === 'int'
   const nums = (d) => new Map(((d && d.inputs) || [])
-    .filter((x) => x && (x.type === 'float' || x.type === 'int') && typeof x.key === 'string')
+    .filter((x) => x && (isNum(x) || (program && x.default !== undefined && x.default !== null)) && typeof x.key === 'string')
     .map((x) => [x.key, x]))
   const before = nums(base)
   const chrome = new Set(((stored && stored.plots) || []).flatMap((p, i) => {
@@ -120,9 +123,17 @@ export function changedInputDefaults(base, stored) {
   for (const [key, x] of nums(stored)) {
     if (chrome.has(key)) continue
     const was = before.get(key)
-    if (was && Number.isFinite(x.default) && x.default !== was.default) out.push([key, x])
+    if (was && (isNum(x) ? isNum(was) && Number.isFinite(x.default) : x.type === was.type) && x.default !== was.default) out.push([key, x])
   }
   return out
+}
+
+/** ⭐⭐ (2026-12-30) THE OUTPUTS A PROGRAM PUTS IN THE CHART'S HEADER BAR (`header: true`), by key: all of them on a create; on
+ *  an edit only the ones that edit put there, so a value the member took out of the header stays out. */
+export function headerPlots(doc, base = null) {
+  const asks = (d) => ((d && Array.isArray(d.plots) ? d.plots : []).filter((p) => p && p.header === true && p.hidden !== true)).map((p) => p.key)
+  const had = new Set(asks(base))
+  return asks(doc).filter((key) => !had.has(key))
 }
 
 /**
@@ -160,6 +171,14 @@ export function attachConversation({ storedDoc, created, requests, settings, reg
     instanceId = inst ? inst.instanceId : null
     outcomes.push({ kind: 'chart', ok: true, text: instanceId ? 'The chart redraws it with the new version.' : 'Saved. It is not on this chart.' })
   }
+  // ⭐ (2026-12-30) the copies already on this chart are fitted to the version just saved, and what that let go is said
+  if (!created && settings) {
+    const fitted = refitInstances(cs, id, registry, base)
+    cs = fitted.settings
+    const labelOf = (key, doc) => ((doc && doc.inputs) || []).find((i) => i && i.key === key)?.label || key
+    for (const key of fitted.removed) outcomes.push({ kind: 'input_value', key, ok: true, text: `${labelOf(key, base)} is no longer a setting, so this chart's value for it was let go.` })
+    for (const key of fitted.reset) outcomes.push({ kind: 'input_value', key, ok: true, text: `${labelOf(key, storedDoc)} is back to its default on this chart: the value it had no longer fits.` })
+  }
   // ⭐ A SETTING THE CONVERSATION CHANGED IS THE MEMBER'S OWN VALUE ON THIS CHART.
   // ⚰️ Measured on prod 2026-10-08 (real model): "Change my risk percentage from 1%
   // to 0.5%" set the definition's DEFAULT to 0.5, while the 1 the member typed lives
@@ -172,10 +191,11 @@ export function attachConversation({ storedDoc, created, requests, settings, reg
       const next = setInstanceInput(cs, instanceId, key, to.default, registry)
       const inst = ((next && next.indicatorInstances) || []).find((i) => i && i.instanceId === instanceId)
       const ok = !!inst && inst.inputs && inst.inputs[key] === to.default
+      const now = typeof to.default === 'boolean' ? (to.default ? 'on' : 'off') : to.default
       if (ok) cs = next
       outcomes.push({ kind: 'input_value', key, ok,
-        text: ok ? `${to.label || key} on this chart: ${to.default}.`
-          : `${to.label || key}: the new default is ${to.default}, but this chart's value was not changed.` })
+        text: ok ? `${to.label || key} on this chart: ${now}.`
+          : `${to.label || key}: the new default is ${now}, but this chart's value was not changed.` })
     }
   }
   // ⭐ PHASE 5 — THE WHOLE INDICATOR ON A HIGHER TIMEFRAME: the instance's own
@@ -193,7 +213,9 @@ export function attachConversation({ storedDoc, created, requests, settings, reg
   } else if (calc) {
     outcomes.push({ kind: 'calc_timeframe', ok: false, text: `Not calculated on ${calcTimeframeLabel(calc)}: it is not on this chart.` })
   }
-  for (const v of (requests && requests.infoValues) || []) {
+  const asked = (requests && requests.infoValues) || []
+  const own = instanceId ? headerPlots(installed[0], created ? null : base).filter((key) => !asked.some((v) => v.plotKey === key)) : []
+  for (const v of [...asked, ...own.map((plotKey) => ({ plotKey }))]) {
     const req = requestInfoValue(cs, infoValueRefFor({ instanceId, plotKey: v.plotKey, format: v.format || 'auto' }), registry.getDefinition)
     if (req.added) cs = req.settings
     outcomes.push({

@@ -167,7 +167,7 @@ def test_undoing_the_last_exit_brings_every_button_back(desk):                  
     desk.press(undo_button(desk))
     alerts = [c["json"] for c in desk.discord.of("PATCH", image=False) if "content" not in c["json"]]  # not a late "Undone."
     back = [list(buttons(m)) for m in alerts[-2:]]
-    assert back == [["Trim", "Exit", "Add", "Edit"], ["Trim", "Exit", "Add"]]
+    assert back == [["Trim", "Exit", "Add", "Edit", "Update"], ["Trim", "Exit", "Add"]]
 
 
 def test_undo_takes_the_add_off_again(desk):                                                       # noqa: F811
@@ -243,13 +243,14 @@ def test_the_add_card():
     bought = more(110, "5%")
     spec = ta.add_chart(trade(adds=(bought,), setup="VCP"), bought, "D")
     assert spec.headline == "Add long" and spec.number == "$110.00"
-    assert [(f.label, f.value) for f in spec.facts[:5]] == [("Added", "$110.00"), ("Size", "10%"), ("Average", "$104.76"),
-                                                            ("Stop", "$95.00"), ("Setup", "VCP")]
+    assert [(f.label, f.value) for f in spec.facts] == [("Average", "$104.76"), ("Size", "10%"), ("Stop", "$95.00"),
+                                                        ("Setup", "VCP")]
+    assert spec.marks[0].at == bought.at, "the new shares have the dot"
     assert [(m.label, round(m.price, 2)) for m in spec.marks] == [("Added", 110), ("Average", 104.76), ("Stop", 95)]
     bars = [{"t": 1798563600 - (79 - i) * 86400, "o": 100, "h": 104, "l": 98, "c": 101, "v": 1000} for i in range(80)]
     assert chart.render(spec, bars).startswith(b"\x89PNG")
     unsized = more(110)
-    assert ta.add_chart(trade(size="", adds=(unsized,)), unsized, "D").facts[2].hint == "if equal shares"
+    assert ta.add_chart(trade(size="", adds=(unsized,)), unsized, "D").facts[0].hint == "if equal shares"
 
 
 def test_a_log_from_before_adds_still_reads(tmp_path, monkeypatch):

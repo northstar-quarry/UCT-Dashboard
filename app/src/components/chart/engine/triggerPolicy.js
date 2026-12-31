@@ -59,6 +59,14 @@ export const POLICY_OPTIONS = Object.freeze(
 )
 export const DEFAULT_POLICY = TRIGGER_POLICIES.BECOMES_TRUE
 
+// (2026-12-30) A script's own messages (`<id>.__alert`) have ONE rule: each closed bar it sends one on. The server refuses every
+// other (`alert_trigger_policy.GUARD_ALERT_CALLS`), so offering them, "Becomes true" first, made a form that could only fail.
+const MESSAGE_POLICIES = Object.freeze([Object.freeze({ value: TRIGGER_POLICIES.IS_TRUE, label: 'It sends a message' })])
+/** What the output at `address` can be alerted on, its default first. */
+export function policiesFor(address) {
+  return String(address || '').endsWith('.__alert') ? MESSAGE_POLICIES : POLICY_OPTIONS
+}
+
 /** `policy` → `{condition, threshold}`. Throws on an unknown policy. */
 export function compileTriggerPolicy(policy) {
   const row = TABLE[policy]

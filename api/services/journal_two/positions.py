@@ -215,7 +215,16 @@ def _validate_create_payload(payload: dict[str, Any]) -> dict[str, Any]:
                 "stopPrice must be above entryPrice for a Short position"
             )
 
+    # A stop already moved to breakeven or into profit when the position is logged: where it is NOW,
+    # kept apart from the one the trade was opened with (which R is measured from).
+    raised = payload.get("raiseToBreakeven") is True
+    moved_stop = payload.get("breakevenStop") if raised else None
+    if raised and (isinstance(moved_stop, bool) or not isinstance(moved_stop, (int, float)) or moved_stop <= 0):
+        raise PositionValidationError("breakevenStop must be > 0")
+
     return {
+        "raiseToBreakeven": raised,
+        "breakevenStop": float(moved_stop) if raised else None,
         "symbol": normalize_symbol(symbol),
         "side": side,
         "entryDate": entry_dt.astimezone(timezone.utc).isoformat(),
@@ -265,8 +274,8 @@ def create_position(
                 validated["shares"],  # originalShares = shares at creation
                 validated["entryPrice"],
                 validated["stopPrice"],
-                None,  # breakevenStop
-                0,     # raiseToBreakeven
+                validated["breakevenStop"],
+                int(validated["raiseToBreakeven"]),
                 validated["setup"],
                 validated["notes"],
                 json.dumps(context_at_entry),

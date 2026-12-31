@@ -979,7 +979,7 @@ def test_a_symbol_no_lane_can_supply_and_too_many_symbols_are_said_when_the_copy
     said = asked({"type": "sym", "value": ambiguous, "args": [CLOSE]})
     assert said.startswith(f"Versus reads {ambiguous}, which cannot be read as another symbol (")
     most = int(data_registry.cross_context()["maxOtherSymbols"])
-    names = [f"AA{chr(65 + i)}" for i in range(most + 1)]
+    names = [f"A{chr(65 + i // 26)}{chr(65 + i % 26)}" for i in range(most + 1)]
     many = {"type": "op", "name": "+", "args": [{"type": "sym", "value": n, "args": [CLOSE]} for n in names[:2]]}
     for n in names[2:]:
         many = {"type": "op", "name": "+", "args": [many, {"type": "sym", "value": n, "args": [CLOSE]}]}

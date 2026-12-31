@@ -24,7 +24,7 @@ function table(lines, key) {
   const right = head.map((_, i) => (i > 0 && rows.every((r) => NUMBER.test((r[i] || '').replace(/\*/g, ''))) ? '' : undefined))
   return (
     <div key={key} className={styles.tableBox}>
-      <table className={styles.table}>
+      <table className={styles.table} aria-label={head.join(', ').replace(/[*`]/g, '')}>
         <thead><tr>{head.map((c, i) => <th key={i} scope="col" data-right={right[i]}>{renderInline(c)}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, n) => (

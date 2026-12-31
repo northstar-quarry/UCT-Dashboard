@@ -20,12 +20,18 @@ import { useSearchParams } from 'react-router-dom'
 import usePreferences from '../../../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
-const PREF_KEYS = ['chart_settings', 'chart_saved_colors']
+const PREF_KEYS = ['chart_settings']
 import { useAuth } from '../../../context/AuthContext'
 import { useWorkspace } from '../WorkspaceContext'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
 import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 import ChartSettingsModal from '../../../components/chart/ChartSettingsModal'
+import { makeIndicatorDoors } from '../../../components/chart/pane/indicatorDoors'
+import { recordIndicatorChange } from '../../../components/chart/indicatorHistoryStore'
+import { pricesOn, storedPrices } from '../../../components/chart/tickerPrices'
+import { anyLabelFor } from '../../../components/chart/indicatorCatalog'
+import useHistoryUserId from '../../../components/chart/useHistoryUserId'
+import useSavedColors from '../../../hooks/useSavedColors'
 import GridChartCell from './GridChartCell'
 import useStaggeredMount from './useStaggeredMount'
 import useDeviceAdmission, { devicePaintsWhole } from './useDeviceAdmission'
@@ -57,9 +63,9 @@ import styles from './MultiChartGrid.module.css'
 // settings blob from the board in memory (undefined = cells and the dialog read it from prefs).
 // For a host whose board has other charts beside this grid (the Screener's): `onCellPress(sym)`, the chart the member
 // presses; `keysHere()`, whether the keyboard is this grid's now. Both must stay the same function.
-export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSource = undefined, onCellPress = null, keysHere = null, groupSlot = null, merged = true, gap = 6 }) {
+export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSource = undefined, mainChartId = null, onCellPress = null, keysHere = null, groupSlot = null, merged = true, gap = 6 }) {
   const { chartsTheme, chartApiById } = useWorkspace()
-  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
+  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const { user } = useAuth()
   const [searchParams] = useSearchParams()
 
@@ -390,19 +396,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const mainCs = useMemo(() => (mainChartSource === undefined
     ? prefsMainCs
     : mergeChartSettings(mainChartSource || prefs.chart_settings)), [mainChartSource, prefsMainCs, prefs.chart_settings])
-  const savedColors = useMemo(() => {
-    try {
-      const raw = prefs.chart_saved_colors
-      const arr = typeof raw === 'string' ? JSON.parse(raw) : raw
-      return Array.isArray(arr) ? arr : []
-    } catch { return [] }
-  }, [prefs.chart_saved_colors])
-  const saveColor = useCallback((hex) => {
-    if (!hex) return
-    const h = String(hex).toLowerCase()
-    const next = [h, ...savedColors.filter(c => String(c).toLowerCase() !== h)].slice(0, 18)
-    setPref('chart_saved_colors', JSON.stringify(next))
-  }, [savedColors, setPref])
+  const { savedColors, saveColor, deleteColor } = useSavedColors()
   // Owner 2026-12-23: with chart-settings sync OFF the gear edits ITS chart (the one pressed: clickedIdRef, set in the
   // press's capture phase); with sync ON, the one look every chart wears.
   const [settingsCellId, setSettingsCellId] = useState(null)
@@ -414,6 +408,20 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const dialogWrite = useMemo(() => (settingsIdx >= 0
     ? (next) => onChangeFns[settingsIdx]?.({ ...cellsRef.current[settingsIdx], settings: next })
     : writeMainChart), [settingsIdx, onChangeFns, writeMainChart])
+  // ⭐ (2026-12-30) ONE LOOK, ONE UNDO LIST (indicatorHistoryStore). Charts that wear the main chart's look share its list;
+  // with chart-settings sync off each chart keeps its own. The window records what it writes, as the single chart's does,
+  // naming the chart it was opened from: the "RSI hidden · Undo" note shows on that chart alone.
+  const historyUserId = useHistoryUserId()
+  const mainHistoryKey = `chart:${mainChartId || 'grid'}`
+  const dialogHistoryKey = settingsCell ? `chart:${settingsCell.id}` : mainHistoryKey
+  const pressedCell = cells.find(c => c.id === settingsCellId) || cells.find(c => c.sym) || null
+  const dialogSym = pressedCell?.sym || null
+  const dialogRecordAndWrite = (next) => {
+    try {
+      recordIndicatorChange(dialogHistoryKey, dialogCs, next, { userId: historyUserId, sym: dialogSym, labelOf: anyLabelFor, origin: pressedCell?.id })
+    } catch { /* recording never blocks a write */ }
+    dialogWrite?.(storedPrices(next, dialogSym))
+  }
   // Turning sync back ON: the chart the member is working on (last pressed, else the active one) becomes the look for all.
   const prevSyncSettingsRef = useRef(state.syncSettings !== false)
   useEffect(() => {
@@ -425,6 +433,19 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     const worked = list.find(c => c.id === clickedIdRef.current) || list[activeCellRef.current]
     if (worked?.settings) writeMainChart(worked.settings)
   }, [state.syncSettings, writeMainChart])
+  // ⭐ (2026-12-30) THE WINDOW'S DOORS ONTO A CHART (create an indicator; edit, alert on, copy one of the member's own):
+  // the builder, the studio and the alert form live in each chart's own toolbar, so the grid keeps each cell's toolbar
+  // API and a door asks the chart the window was opened from, else the active one, else the first that is drawn.
+  const cellApisRef = useRef([])
+  const toolbarApiRefs = useMemo(() => cells.map((_, i) => ({
+    get current() { return cellApisRef.current[i] || null },
+    set current(v) { cellApisRef.current[i] = v },
+  })), [cells.length])   // eslint-disable-line react-hooks/exhaustive-deps
+  const indicatorDoors = useMemo(() => makeIndicatorDoors(() => {
+    const apis = cellApisRef.current
+    const pressed = cellsRef.current.findIndex((c) => c.id === clickedIdRef.current)
+    return apis[pressed] || apis[activeCellRef.current] || apis.find(Boolean) || null
+  }, () => mc.setSettingsOpen(false)), [mc.setSettingsOpen])   // eslint-disable-line react-hooks/exhaustive-deps
   const cellOpenSettings = writeMainChart ? openSettings : null   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Heat header (Groups mode): reads the SAME shared live-price pool the
@@ -642,6 +663,8 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
                 dailyDefaultBars={maxId === cell.id ? 126 : dailyDefaultBars}
                 canvasTheme={canvasTheme}
                 onOpenSettings={cellOpenSettings}
+                toolbarApiRef={writeMainChart ? toolbarApiRefs[i] : null}
+                historyKey={!writeMainChart ? null : ownSettingsOn ? `chart:${cell.id}` : mainHistoryKey}
                 onBarsReady={onBarsReadyFns[i]}
                 isMaximized={maxId === cell.id}
                 hiddenBehindMax={!!maxId && maxId !== cell.id}
@@ -683,10 +706,15 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
           open={mc.settingsOpen}
           onClose={() => mc.setSettingsOpen(false)}
           title={settingsCell?.sym ? `Chart settings — ${settingsCell.sym}` : 'Chart settings'}
-          settings={dialogCs}
-          onChange={dialogWrite}
+          settings={pricesOn(dialogCs, dialogSym)}
+          onChange={dialogRecordAndWrite}
+          chartTf={pressedCell?.tf || 'D'}
+          historyKey={dialogHistoryKey}
+          historyUserId={historyUserId}
           savedColors={savedColors}
           onSaveColor={saveColor}
+          onDeleteColor={deleteColor}
+          {...indicatorDoors}
           /* ⚰️ THE SAME VOLUME TRUTH THE CELLS GET. Cells now draw ChartPane's look (paneLookProps:
              volume in its own pane BY DEFAULT, the member may overlay it), so this asks ChartPane's
              exact question. A dialog that answered differently from the canvas wrote a `paneOrder`

@@ -792,6 +792,10 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
             out.append(Finding("plots-sparse", key,
                                f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
                                f"history to use, so it is not working on this chart"))
+        # ⭐ (2026-12-30, canary multi_part-002: "Squeeze is the same value (0) on every bar" of the asked squeeze dots) a
+        # row on one level whose COLOUR changes bar by bar says its state in the colour: flat by design
+        elif _state_row(columns.get(f"{key}__color"), range(len(columns.get(key) or []))):
+            continue
         elif (not intent.constant_ok and key not in edges and spec.get("type") not in UNDRAWN_TYPES and len(vals) >= 2
               and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))) and not _GUIDE_NAME.match(name)):
             out.append(Finding("plots-flat", key, f"`{name}` is the same value ({plain_number(vals[0])}) on every bar"))
@@ -1089,17 +1093,22 @@ def check_one_scale(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List
     price pane's scale is `check_scale`'s."""
     if not isinstance(meta, Mapping) or meta.get("pane") == "price":
         return []
-    drawn = []
+    drawn, moving = [], []
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or spec.get("hidden"):
             continue
-        size = max((abs(x) for x in _finite(columns.get(key))), default=0)
-        if len(_finite(columns.get(key))) >= 10 and size > 0:
+        vals = _finite(columns.get(key))
+        size = max((abs(x) for x in vals), default=0)
+        if len(vals) >= 10 and size > 0:
             drawn.append((size, key, spec))
+            if min(vals) != max(vals):
+                moving.append((size, key, spec))
     if len(drawn) < 2:
         return []
     drawn.sort(key=lambda d: d[0])
-    (small, sk, ss), (big, _bk, bs) = drawn[0], drawn[-1]
+    # ⭐ (2026-12-30: an RSI heatmap, ten rows at the heights 1 to 10, was offered a pane for row 1) A LINE THAT NEVER MOVES IS
+    # FLAT ON ANY SCALE (a heatmap's row, a level): only one that moves can be flattened
+    (small, sk, ss), (big, _bk, bs) = min(moving, key=lambda d: d[0], default=drawn[-1]), drawn[-1]
     if big / small >= MIXED_SCALE_RATIO:
         return [Finding("mixed-scale", sk,
                         f"`{_label(sk, ss)}` (up to {small:.3g}) shares a pane with `{_label(_bk, bs)}` (up to {big:.3g}), "
@@ -3237,7 +3246,9 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
               earlier: Sequence[Any] = ()) -> Verdict:
     """`_verify_js`, with the build's lint findings (`with_lints`). ``earlier``: the member's earlier words in this
     conversation, where a number they named may live (`held_member_level`)."""
-    return with_lints(_bounded(_verify_js, source, message, chart, bars, earlier), "js", source, message)
+    from api.services import door_saved_uses
+    return with_lints(door_saved_uses.without_assumed(_bounded(_verify_js, source, message, chart, bars, earlier), source),
+                      "js", source, message)
 
 
 def js_daily_supply(sym: str, tf: str) -> Any:
@@ -3440,6 +3451,21 @@ BUILT_READ_LIST = re.compile(r"\b(?:data|symbols|timeframes)\s*:\s*(?![\s\[])(?!
 
 
 def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
+    """⭐⭐ (2026-12-30) `_js_reads_supply`, and beside it each of the member's saved indicators the program uses (``uses``),
+    computed on the same bars (`door_saved_uses.supply`). None when either cannot be supplied here."""
+    from api.services import door_saved_uses
+    reads = _js_reads_supply(source, sym, tf)
+    mine = door_saved_uses.supply(source, sym, tf) if reads is not None else None
+    if mine is None or not door_saved_uses.probe_keys(source):
+        return reads if mine is not None else None
+
+    def both(rows: Any) -> Dict[str, Any]:
+        given = reads(rows)
+        return {**given, "data_columns": {**(given.get("data_columns") or {}), **mine(rows)}}
+    return both
+
+
+def _js_reads_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     """⭐⭐ (2026-12-11, data-fed self-verify, the JavaScript half) THE READS A SCRIPT DECLARES, SUPPLIED AS THE ALERT LANE
     SUPPLIES THEM: other symbols and timeframes (`symbols`, `timeframes`) and UCT data reads (`data`), each the formula
     lane's own value function over the server's store (`alert_user_series._script_read_fns` / `_script_data_fns`), so a
@@ -3458,13 +3484,13 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     minute = ([t for t in tfs if str(t).isdigit() or t in ("D", "W", "M")]
               if str(tf).isdigit() and not syms and tfs != ["D"] and market_reads_on() else [])
     if minute and len(minute) == len(tfs):
-        upper = js_supply(_without_timeframes(source, minute), sym, tf) if data_ids else (lambda rows: {})
+        upper = _js_reads_supply(_without_timeframes(source, minute), sym, tf) if data_ids else (lambda rows: {})
         return None if upper is None else _with_minute_reads(upper, sym, tf, syms, tfs, minute)
     # ⭐⭐ (2026-12-13) `bar.intrabars('D')` on a chart of a day or longer: the days inside each bar, from the store
     intrabar = "D" in tfs and tf in BAR_CAP
     if intrabar:
         tfs = [t for t in tfs if t != "D"]
-        upper = js_supply(_without_daily(source), sym, tf) if (tfs or syms or data_ids) else (lambda rows: {})
+        upper = _js_reads_supply(_without_daily(source), sym, tf) if (tfs or syms or data_ids) else (lambda rows: {})
         if upper is None:
             return None
         return _with_intrabars(upper, sym, tf, syms, [*tfs, "D"])
@@ -3649,6 +3675,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
+        from api.services import door_saved_uses
+        source = door_saved_uses.placed(source, rows[-1].get("c"))   # (2026-12-30) a price set on the chart, set
         held: Dict[str, Any] = {}
 
         def history() -> List[Dict[str, Any]]:      # (2026-12-14) the chart's longer history, read once per check

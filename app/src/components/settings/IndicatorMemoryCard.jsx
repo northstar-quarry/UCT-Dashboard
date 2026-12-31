@@ -54,6 +54,9 @@ export function optionsFor(row) {
 
 /** ⭐⭐ G6 — the dropdown's first option for a house term: UCT's own definition (or, with no published number, ask). */
 export const HOUSE = '__house__'
+/** (2026-12-30) A part of the member's own style (`api/services/member_style.py`): used, or switched off. */
+const STYLE_OFF = 'off'
+const STYLE_OPTIONS = [{ value: 'use', label: 'Use it' }, { value: STYLE_OFF, label: 'Don\u2019t use it' }]
 /** The numbers offered for a house term: UCT's own, the usual lengths in its range, and the member's own. */
 export const TERM_NUMBERS = [5, 10, 14, 20, 21, 30, 50, 65, 100]
 
@@ -136,8 +139,14 @@ export default function IndicatorMemoryCard() {
     run(() => call('PUT', MEMORY_URL, { question: row.id, value: n }), 'Saved. It uses yours, and says so each time.')
   }, [run])
 
+  const chooseStyle = useCallback((row, picked) => {
+    if (picked === STYLE_OFF) run(() => call('PUT', MEMORY_URL, { question: row.id, value: STYLE_OFF }), 'Saved. It is not used.')
+    else run(() => call('DELETE', `${MEMORY_URL}?question=${encodeURIComponent(row.id)}`), 'Saved. It is used again.')
+  }, [run])
+
   if (!available || gone || !data || !Array.isArray(data.questions)) return null
   const terms = Array.isArray(data.terms) ? data.terms : []
+  const style = Array.isArray(data.style) ? data.style : []
   const remembers = data.questions.filter((q) => q.remembered).length + terms.filter((t) => t.mine).length
 
   return (
@@ -189,6 +198,36 @@ export default function IndicatorMemoryCard() {
                   value={row.mine ? String(row.mine.value) : HOUSE}
                   options={termOptions(row)}
                   onChange={(v) => chooseTerm(row, v)}
+                  disabled={busy}
+                />
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {style.length > 0 && (
+        <>
+          <p className={styles.lede}>
+            Your style: what your saved indicators usually use. Create Indicator uses it in a new one when you leave the
+            choice open, and says so. Nothing here is stored; it is read from your saved indicators each time.
+          </p>
+          <div className={styles.card} data-testid="indicator-memory-style">
+            {style.map((row) => (
+              <div key={row.id} className={styles.row} data-style={row.id}>
+                <div className={styles.text}>
+                  <span className={styles.label}>
+                    {row.title}
+                    {(Array.isArray(row.colors) ? row.colors : []).map((c) => (
+                      <span key={c} className={styles.swatch} style={{ backgroundColor: c }} aria-hidden="true" />
+                    ))}
+                  </span>
+                  <span className={styles.hint}>{row.said}. {row.from}</span>
+                </div>
+                <ChoiceMenu
+                  ariaLabel={row.title}
+                  value={row.used ? 'use' : STYLE_OFF}
+                  options={STYLE_OPTIONS}
+                  onChange={(v) => chooseStyle(row, v)}
                   disabled={busy}
                 />
               </div>

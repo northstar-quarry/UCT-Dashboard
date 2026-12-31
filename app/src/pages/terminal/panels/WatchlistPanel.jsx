@@ -20,6 +20,7 @@ import { Link } from 'react-router-dom'
 import useSWR from 'swr'
 import jsonFetcher from '../../../utils/jsonFetcher'
 import useLivePrices from '../../../hooks/useLivePrices'
+import CoinGeckoCredit, { listCreditSource } from '../../../components/attribution/CoinGeckoCredit'
 import useMarketOpen from '../../../hooks/useMarketOpen'
 import {
   BoardFromList, PanelSkeleton, PanelState, useInTerminalPanel, usePanelFreshness, usePanelList, usePanelLinkedSym,
@@ -309,6 +310,8 @@ export default function WatchlistPanel({ list: pick = null, onRun, onRows }) {
         only signal. Click a row, or type its number, to load it into the linked panels.
         {asOf ? ` Lists as of ${formatTimeEt(asOf, { zoneSuffix: 'ET', absent: '' })}.` : ''}
       </p>
+      {/* CoinGecko's credit, on the page while a row shows its price (a coin our main vendor lacks). */}
+      <CoinGeckoCredit source={listCreditSource(syms, prices)} />
     </div>
   )
 }

@@ -8,20 +8,13 @@
 //
 // ⛔ LAZY: loaded with import('./todayCapture') when a capture opens; modern-screenshot comes with it.
 
-import { createElement } from 'react'
-import { flushSync } from 'react-dom'
-import { createRoot } from 'react-dom/client'
-import UTMark from '../../../components/brand/UTMark'
+import { brandLine, cardShadow, edgeOn, frameStyles, inkOn, isDark, pageBehind, pictureStamp, set, sharerOf, sharerTag, upDownOf } from '../../charts/share/pictureFrame'
 import { shotScale, SHOT_STYLE_PROPS, boardBackground, copyPng, downloadBlob } from '../../charts/workspaceShot'
 
 export { copyPng, downloadBlob }
 
 const BLANK_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 const STYLE_PROPS = Object.freeze([...SHOT_STYLE_PROPS, 'content'])
-const FRAME = 18          // the page color around the card
-
-/** Each declaration on its own, so one value a renderer cannot parse never drops the rest. */
-const setStyles = (el, decls) => decls.forEach(d => { const i = d.indexOf(':'); el.style.setProperty(d.slice(0, i), d.slice(i + 1)) })
 
 const slug = s => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'card'
@@ -116,12 +109,28 @@ export function freezeSubgrids(live, copy, cs = n => getComputedStyle(n)) {
   return copy
 }
 
+/** The member, in the card's top right corner. Where the card has words of its own there, a row over them is made. */
+function placeSharer(clone, tag, holder) {
+  set(tag, { position: 'absolute', top: '11px', right: '16px' })
+  clone.appendChild(tag)
+  const t = tag.getBoundingClientRect()
+  const hit = [...clone.querySelectorAll('*')].some(n => {
+    if (tag.contains(n) || (n.childElementCount && n.tagName !== 'svg') || !(n.textContent.trim() || n.tagName === 'svg')) return false
+    const r = n.getBoundingClientRect()
+    return r.width > 0 && r.right > t.left - 10 && r.left < t.right && r.bottom > t.top && r.top < t.bottom
+  })
+  if (!hit) return
+  // over the card instead, on the frame, on the card's own right edge
+  set(tag, { position: 'static', 'align-self': 'flex-end', 'margin-right': '18px' })
+  holder.insertBefore(tag, clone)
+}
+
 /** Build the off-screen frame: page color, the cleaned card at its on-screen width, and the brand line. */
 /**
  * `fit` (a list card like Today's moves): the copy's height follows its rows instead of the live box. A card that sits
  * flat inside a panel (the rail drops its background and corners) is drawn as a floating card again, like the charts.
  */
-export function buildCardClone(el, { footer = '', fit = false, cs = n => getComputedStyle(n) } = {}) {
+export function buildCardClone(el, { brand = true, now = new Date(), fit = false, sharer = null, cs = n => getComputedStyle(n) } = {}) {
   const rect = el.getBoundingClientRect()
   const clone = cleanClone(freezeSubgrids(el, el.cloneNode(true)))
   clone.style.width = `${Math.ceil(rect.width)}px`
@@ -144,49 +153,33 @@ export function buildCardClone(el, { footer = '', fit = false, cs = n => getComp
   // the PAGE color, not the card's container: the rail panel is the card's own color, which hid the card's edge
   // and put the brand line visually inside it (owner 2026-12-02)
   const bg = boardBackground(el.closest?.('[data-testid="today-tab"]') || el.parentElement || el)
+  const surfaceNow = flat ? surface || bg : String(cs(el).backgroundColor || '') || bg
+  const behind = pageBehind(surfaceNow, bg)
   const holder = document.createElement('div')
   holder.setAttribute('aria-hidden', 'true')
   holder.setAttribute('data-today-capture', '')
-  setStyles(holder, [
-    'position:fixed', 'left:-100000px', 'top:0', 'z-index:-1', 'pointer-events:none', 'contain:none',
-    'display:flex', 'flex-direction:column', 'gap:10px', 'width:max-content', `padding:${FRAME}px ${FRAME}px 12px`,
-    `background:${bg}`, 'box-sizing:border-box', 'border:0', 'border-radius:0', 'margin:0',   // a sibling rule (the rail's hairline) must not reach the frame
-  ])
+  set(holder, frameStyles(behind, upDownOf(el)))   // (a sibling rule, the rail's hairline, must not reach the frame: it sets them all)
+  set(clone, { 'border-radius': '16px', border: edgeOn(isDark(surfaceNow)), 'box-shadow': cardShadow(behind.dark), 'box-sizing': 'border-box' })
   holder.appendChild(clone)
   let markRoot = null
-  if (footer) {
-    const strip = document.createElement('div')
-    const [brand, ...rest] = footer.split(' · ')
-    // (owner 2026-12-02) the UCT compass leads the brand line, its left edge on the card's left edge
-    const mark = document.createElement('span')
-    mark.setAttribute('data-capture-mark', '')
-    setStyles(mark, ['display:inline-flex', 'flex:none', 'width:16px', 'height:16px', 'margin-right:7px'])
-    strip.appendChild(mark)
-    try {
-      markRoot = createRoot(mark)
-      flushSync(() => markRoot.render(createElement(UTMark, { size: 16 })))
-    } catch { markRoot = null /* no mark: the words stand alone */ }
-    const b = document.createElement('b')
-    b.textContent = brand
-    setStyles(b, ['font-weight:700', 'color:var(--text-bright, #fff)', 'letter-spacing:0.01em'])
-    strip.appendChild(b)
-    if (rest.length) strip.appendChild(document.createTextNode(`  ·  ${rest.join('  ·  ')}`))
-    setStyles(strip, [
-      'display:flex', 'align-items:center', 'height:18px', 'padding:0', 'white-space:pre',
-      'font-family:var(--font-sans)', 'font-size:11.5px', 'font-weight:500', 'font-variant-numeric:tabular-nums',
-      'color:var(--ink-faint, var(--text-muted))',
-    ])
-    holder.appendChild(strip)
+  if (brand) {
+    // the same line on every card (owner 2026-12-30): the card names itself, and the time is when the picture was taken
+    const line = brandLine(document, { label: 'Breadth', stamp: pictureStamp(now), dark: behind.dark })
+    markRoot = line.root
+    holder.appendChild(line.strip)
   }
   ;(el.parentElement || document.body).appendChild(holder)
+  if (sharer) placeSharer(clone, sharerTag(document, sharer, inkOn(isDark(surfaceNow))), holder)
   return { holder, background: bg, markRoot }
 }
 
 /** Capture `el` (a card) → { blob, width, height, filename }. */
-export async function captureCard(el, { footer = '', filename = 'uct-breadth-card.png', fit = false } = {}) {
+export async function captureCard(el, { filename = 'uct-breadth-card.png', fit = false, user = null } = {}) {
   if (!el || typeof el.getBoundingClientRect !== 'function') throw new Error('nothing to capture')
+  const asked = sharerOf(user)
   const lib = await import('modern-screenshot')
-  const { holder, background, markRoot } = buildCardClone(el, { footer, fit })
+  const sharer = await asked
+  const { holder, background, markRoot } = buildCardClone(el, { fit, sharer })
   try {
     const r = holder.getBoundingClientRect()
     const width = Math.ceil(r.width)
@@ -195,7 +188,7 @@ export async function captureCard(el, { footer = '', filename = 'uct-breadth-car
     // at least twice the pixels, so it stays crisp in a chat or on a phone
     const scale = Math.max(2, shotScale(width, height))
     const blob = await lib.domToBlob(holder, {
-      type: 'image/png', width, height, scale, dpi: 96 * scale, backgroundColor: background,
+      type: 'image/png', width, height, scale, dpi: 96 * scale, backgroundColor: background, style: { position: 'static', left: '0', zIndex: 'auto' },
       includeStyleProperties: STYLE_PROPS, timeout: 10000, fetch: { placeholderImage: BLANK_PNG },
     })
     if (!blob || !blob.size) throw new Error('empty capture')

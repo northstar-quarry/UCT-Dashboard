@@ -1,5 +1,6 @@
 // ⭐ (2026-12-09) the dock offers the editor's readers: "Why did it fire?" on a built formula's card, "Inspect a bar"
-// on a Pine script the conversation is about, and nothing for a JavaScript script. The real studio; the door is a stub.
+// on a Pine script the conversation is about, and "Why did it fire?" on a JavaScript program (2026-12-30), answered by the
+// real sandbox. The real studio; the door is a stub.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
 import * as registry from '../../engine/nativeRegistry'
@@ -37,7 +38,6 @@ const PINE_ROW = {
     plots: [{ key: 'value', label: 'Sum', style: 'line' }],
   },
 }
-const JS_META = { name: 'Stop line', pane: 'price', inputs: {}, outputs: { stop: { type: 'line', label: 'Stop', color: '#f23645' } } }
 
 function bars(n = 40) {
   const out = []
@@ -76,9 +76,14 @@ describe('the dock offers the readers for its lane', () => {
     expect((await screen.findByTestId('inspect-stub')).getAttribute('data-source')).toBe(PINE)
     expect(screen.queryByRole('button', { name: INSIGHT_LABEL.formula })).toBeNull()
   })
-  it('CONTROL: a saved JavaScript script offers neither', () => {
-    const def = definitionFromScript({ source: "indicator({ name: 'Stop line', pane: 'price', outputs: { stop: { type: 'line' } }, compute() { return { stop: 1 } } })", name: 'Stop line' }, JS_META, { id: 'u_00000000j001' })
+  it('⭐ a saved JavaScript program opened in the conversation: the bars it was on, and why', async () => {
+    const source = "indicator({ name: 'Above ten', pane: 'price', outputs: { up: { type: 'marker', label: 'Above ten' } }, compute(bar) { return { up: bar.close > 10 } } })"
+    const def = definitionFromScript({ source, name: 'Above ten' }, { name: 'Above ten', pane: 'price', inputs: {}, outputs: { up: { type: 'marker', label: 'Above ten' } } }, { id: 'u_00000000j001' })
     mount({ editRow: { def_id: 'u_00000000j001', version: 1, definition: { ...def, id: 'u_00000000j001', version: 1 } } })
-    expect(screen.queryByTestId('dock-insight')).toBeNull()
-  })
+    expect(screen.queryByTestId('why-program-bar')).toBeNull()                          // nothing runs before the press
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: INSIGHT_LABEL.script })) })
+    const fired = await screen.findAllByTestId('why-program-bar', undefined, { timeout: 15000 })
+    await act(async () => { fireEvent.click(fired[0]) })
+    expect((await screen.findByTestId('why-program-lines', undefined, { timeout: 15000 })).textContent).toContain('close (14) is above 10')
+  }, 40000)
 })

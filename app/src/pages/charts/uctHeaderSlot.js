@@ -36,7 +36,7 @@ export const UCT_ONE_ROW_MIN_W = 240
 // Theme Tracker too (owner 11-13: its periods take the title row).
 // Notebook too (owner 11-14: its title row says "Notebook", or the open note's path).
 // Alerts v2 (owner 12-28): the Alerts title is built like the Watchlist's (icon, hairline, its own name in the row).
-export const UCT_ICON_ONLY_TITLE = Object.freeze(['watchlist', 'scanner', 'themes', 'tradeExchangeNews', 'notebook', 'calendar', 'alerts', 'periodsort'])
+export const UCT_ICON_ONLY_TITLE = Object.freeze(['watchlist', 'scanner', 'themes', 'tradeExchangeNews', 'notebook', 'calendar', 'alerts', 'periodsort', 'portfolio'])
 
 // ── Header size (owner 12-01) ────────────────────────────────────────────────────────────
 // The frame's header row (height, title, tabs, icons, window buttons and whatever a widget

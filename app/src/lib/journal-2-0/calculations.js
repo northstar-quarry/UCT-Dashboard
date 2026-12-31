@@ -55,6 +55,13 @@ export const roundShares = (x, allowFractional) =>
 export const activeStop = (p) =>
   p.raiseToBreakeven && p.breakevenStop != null ? p.breakevenStop : p.stopPrice
 
+/** A stop at the entry or past it, in profit: it was moved there, so it is where the stop is NOW (`breakevenStop`), never the one the
+ *  trade was opened with. As typed: strings are fine. */
+export const stopInProfit = (side, entry, stop) => {
+  const [e, s] = [Number(entry), Number(stop)]
+  return e > 0 && s > 0 && (side === 'Short' ? s <= e : s >= e)
+}
+
 /** A stop a rounding-hair away from the entry is the entry: a later sync that refreshes one of the two leaves them that far apart
  *  (ORCL: stop 126.005 vs entry 126.0049). A real one is never within a tenth of a cent. */
 const atEntry = (stop, entry) => Math.abs(stop - entry) <= Math.max(0.001, Math.abs(entry) * 1e-5)

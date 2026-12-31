@@ -1,0 +1,249 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) A price placed on the chart belongs to the ticker it was placed on.",
+  "mutants": [
+    {
+      "id": "TK-1",
+      "mutant": "another ticker's prices are shown",
+      "file": "app/src/components/chart/tickerPrices.js",
+      "from": "isObj(inst.prices[ticker]) ? inst.prices[ticker] : {}",
+      "to": "Object.values(inst.prices)[0] || {}",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP1"
+    },
+    {
+      "id": "TK-2",
+      "mutant": "a price goes to the ticker the chart shows now",
+      "file": "app/src/components/chart/tickerPrices.js",
+      "from": "  const at = sym || ticker\n",
+      "to": "  const at = ticker || sym\n",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP4"
+    },
+    {
+      "id": "TK-3",
+      "mutant": "a saved copy keeps the price as a plain setting too",
+      "file": "app/src/components/chart/tickerPrices.js",
+      "from": "    if (typeof inputs[k] === 'number') mine[k] = inputs[k]\n    delete inputs[k]\n",
+      "to": "    if (typeof inputs[k] === 'number') mine[k] = inputs[k]\n",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP1"
+    },
+    {
+      "id": "TK-4",
+      "mutant": "a price taken off comes back",
+      "file": "app/src/components/chart/tickerPrices.js",
+      "from": "const mine = sym ? {} : { ...held[at] }",
+      "to": "const mine = { ...held[at] }",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP5"
+    },
+    {
+      "id": "TK-5",
+      "mutant": "every redraw reads a new copy",
+      "file": "app/src/components/chart/tickerPrices.js",
+      "from": "  if (seen && seen.ticker === ticker) return seen.view\n  const from",
+      "to": "  const from",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP3"
+    },
+    {
+      "id": "TK-6",
+      "mutant": "an unrelated save rewrites every copy",
+      "file": "app/src/components/chart/tickerPrices.js",
+      "from": "  if (storedOf.has(list)) return { ...next, indicatorInstances: storedOf.get(list) }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP3"
+    },
+    {
+      "id": "TK-7",
+      "mutant": "the ticker changed last is let go first",
+      "file": "app/src/components/chart/tickerPrices.js",
+      "from": ".slice(-TICKERS_KEPT)",
+      "to": ".slice(0, TICKERS_KEPT)",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP10"
+    },
+    {
+      "id": "TK-8",
+      "mutant": "a pasted script's pick is kept by ticker",
+      "file": "app/src/components/chart/tickerPrices.js",
+      "from": "def.compute.kind !== 'script'",
+      "to": "!def.compute.kind",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP9"
+    },
+    {
+      "id": "TK-9",
+      "mutant": "a renamed price is lost on the other tickers",
+      "file": "app/src/components/chart/tickerPrices.js",
+      "from": "now.has(renamed.get(k)) ? renamed.get(k) : null",
+      "to": "null",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP8"
+    },
+    {
+      "id": "TK-10",
+      "mutant": "a written price is not noted as one",
+      "file": "app/src/components/chart/engine/instanceControls.js",
+      "from": "coerced, defOf), def, key)",
+      "to": "coerced, defOf), null, key)",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP1"
+    },
+    {
+      "id": "TK-11",
+      "mutant": "Undo is recorded as the chart showed it",
+      "file": "app/src/components/chart/engine/indicatorHistory.js",
+      "from": "JSON.stringify(storedPrices(cs, sym))",
+      "to": "JSON.stringify(cs)",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP7"
+    },
+    {
+      "id": "TK-12",
+      "mutant": "a price change is not an edit",
+      "file": "app/src/components/chart/indicatorHistoryStore.js",
+      "from": "JSON.stringify([x.inputs || {}, x.numbers || {}, x.prices || {}]) === JSON.stringify([y.inputs || {}, y.numbers || {}, y.prices || {}])",
+      "to": "JSON.stringify([x.inputs || {}, x.numbers || {}]) === JSON.stringify([y.inputs || {}, y.numbers || {}])",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP7"
+    },
+    {
+      "id": "TK-13",
+      "mutant": "the chart ignores the ticker",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "const cs = pricesOn(csRead, sym)",
+      "to": "const cs = csRead",
+      "rail": "cd app && npx vitest run src/components/StockChart.pinePick.test.jsx --maxWorkers=2",
+      "expectRed": "PC3"
+    },
+    {
+      "id": "TK-14",
+      "mutant": "the chart saves what it shows",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "onSettingsPersist(storedPrices(newSettings, sym))",
+      "to": "onSettingsPersist(newSettings)",
+      "rail": "cd app && npx vitest run src/components/StockChart.pinePick.test.jsx --maxWorkers=2",
+      "expectRed": "PC3"
+    },
+    {
+      "id": "TK-15",
+      "mutant": "Delete writes nothing",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "value === null ? clearInstanceInputs(cs, instanceId, [key]) : setInstanceInput",
+      "to": "setInstanceInput",
+      "rail": "cd app && npx vitest run src/components/StockChart.pinePick.test.jsx --maxWorkers=2",
+      "expectRed": "PC3"
+    },
+    {
+      "id": "TK-16",
+      "mutant": "the settings window reads no ticker",
+      "file": "app/src/components/chart/pane/useChartSurfaceSettings.js",
+      "from": "pricesOn(storedCs || globalCs, sym)",
+      "to": "(storedCs || globalCs)",
+      "rail": "cd app && npx vitest run src/components/chart/pane/useChartSurfaceSettings.test.js --maxWorkers=2",
+      "expectRed": "placed prices"
+    },
+    {
+      "id": "TK-17",
+      "mutant": "the settings window saves what it shows",
+      "file": "app/src/components/chart/pane/useChartSurfaceSettings.js",
+      "from": "storedPrices(next, writeCtxRef.current.sym)",
+      "to": "next",
+      "rail": "cd app && npx vitest run src/components/chart/pane/useChartSurfaceSettings.test.js --maxWorkers=2",
+      "expectRed": "placed prices"
+    },
+    {
+      "id": "TK-18",
+      "mutant": "the grid's window shows no ticker's prices",
+      "file": "app/src/pages/charts/grid/MultiChartGrid.jsx",
+      "from": "settings={pricesOn(dialogCs, dialogSym)}",
+      "to": "settings={dialogCs}",
+      "rail": "cd app && npx vitest run src/pages/charts/grid/MultiChartGrid.history.test.jsx --maxWorkers=2",
+      "expectRed": "HL5"
+    },
+    {
+      "id": "TK-19",
+      "mutant": "a price a script waits for can be deleted",
+      "file": "app/src/components/chart/PlacedPriceHandles.jsx",
+      "from": "e.key === 'Backspace') && it.clears)",
+      "to": "e.key === 'Backspace'))",
+      "rail": "cd app && npx vitest run src/components/chart/PlacedPriceHandles.test.jsx --maxWorkers=2",
+      "expectRed": "PH11"
+    },
+    {
+      "id": "TK-20",
+      "mutant": "the clear row is offered with nothing placed",
+      "file": "app/src/components/chart/pinePick.js",
+      "from": "filter((k) => typeof inst.inputs?.[k] === 'number')",
+      "to": "filter(() => true)",
+      "rail": "cd app && npx vitest run src/components/chart/pinePick.test.js --maxWorkers=2",
+      "expectRed": "come off the ticker"
+    },
+    {
+      "id": "TK-21",
+      "mutant": "a link carries every ticker's prices",
+      "file": "app/src/components/chart/tickerPrices.js",
+      "from": "{ ...rest, prices: { [ticker]: prices[ticker] } } : rest",
+      "to": "{ ...rest, prices } : rest",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP11"
+    },
+    {
+      "id": "TK-22",
+      "mutant": "a template carries placed prices",
+      "file": "app/src/components/chart/builder/indicatorTemplates.js",
+      "from": "const [inst] = pricesShared([from])",
+      "to": "const inst = from",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP11"
+    },
+    {
+      "id": "TK-23",
+      "mutant": "a shared layout carries the owner's prices",
+      "file": "api/services/charts_layout_service.py",
+      "from": "    out[\"layout\"] = without_placed_prices(out.get(\"layout\"))\n",
+      "to": "",
+      "rail": "tests/test_charts_layout_service.py",
+      "expectRed": "shared_link"
+    },
+    {
+      "id": "TK-24",
+      "mutant": "a published layout carries them",
+      "file": "api/services/charts_layout_service.py",
+      "from": "json.dumps(without_placed_prices(layout) if scope == \"global\" else layout)",
+      "to": "json.dumps(layout)",
+      "rail": "tests/test_charts_layout_service.py",
+      "expectRed": "for_everyone"
+    },
+    {
+      "id": "TK-25",
+      "mutant": "a new published layout carries them",
+      "file": "api/services/charts_layout_service.py",
+      "from": "        layout = without_placed_prices(layout)\n",
+      "to": "        pass\n",
+      "rail": "tests/test_charts_layout_service.py",
+      "expectRed": "for_everyone"
+    },
+    {
+      "id": "TK-26",
+      "mutant": "a copy saved as it was shown keeps them among its inputs",
+      "file": "api/services/charts_layout_service.py",
+      "from": "if k not in keys}",
+      "to": "}",
+      "rail": "tests/test_charts_layout_service.py",
+      "expectRed": "shared_link"
+    },
+    {
+      "id": "TK-27",
+      "mutant": "an older plan's stop stays on every ticker",
+      "file": "app/src/components/chart/tickerPrices.js",
+      "from": "new Set([...keys, ...prices])",
+      "to": "new Set([...keys, key])",
+      "rail": "cd app && npx vitest run src/components/chart/tickerPrices.test.js --maxWorkers=2",
+      "expectRed": "TP12"
+    }
+  ]
+}

@@ -18,6 +18,7 @@
 import { cornerMetaOf, rememberCorner } from './tablePlace'
 import { RUNS_EDITED, checkJs, definitionFromScript, storedInputOf } from './jsScriptAnswer'
 import { OUTPUT_TYPES, SETTING_TYPES } from './scriptTypes'
+import { nearest } from '../editor/nearestName'
 import { SCRIPT_LANES, scriptOfEntry } from './workingScript'
 import { scriptUsesOf, markOfUse } from '../../engine/jsLane/scriptUses.js'
 
@@ -76,10 +77,34 @@ export function declarationNotes(meta) {
       ? `Setting “${key}” will not appear in the settings panel: its default is not a value a '${type}' setting can hold.`
       : `Setting “${key}” will not appear in the settings panel: '${type}' is not a setting type. The types are ${SETTING_TYPES.join(', ')}.`)
   }
+  notes.push(...saidNotes(meta))
   // ⭐⭐ (2026-12-29) the saved indicators it uses are COPIED when it is checked (`usedIndicators.js`): said, with the
   // version copied, so a member knows a later change to one does not reach this program by itself
   for (const u of (meta && Array.isArray(meta.usesResolved) ? meta.usesResolved : [])) notes.push(usedNote(u))
   return notes
+}
+
+/** (2026-12-30) What the run answered that nothing draws, and the choices it named that do not exist (`meta.said`, the
+ *  sandbox's own record): each in a sentence, with what to write instead. */
+export function saidNotes(meta) {
+  const said = (meta && meta.said) || {}
+  const outputs = Object.keys((meta && meta.outputs) || {})
+  const inOutput = (m) => (m.of ? `Output “${m.of}”: ` : '')
+  const CHOICES = {
+    pane: "a pane is 'price' (on the candles) or 'own' (below them)",
+    position: "a marker's position is 'above', 'below', 'top', 'bottom' or 'value'",
+    shape: "a marker's shape is circle, square, arrowUp, arrowDown, triangleUp, triangleDown, diamond, cross, xcross, flag, labelUp or labelDown",
+  }
+  return [
+    ...(said.stray || []).map((k) => {
+      const near = nearest(k, outputs)
+      return `compute returns “${k}”, which is not one of its outputs, so it is not drawn. ${near ? `Did you mean “${near}”?` : `Add it to outputs: ${k}: { type: 'line' }.`}`
+    }),
+    ...(said.text || []).map((k) => `Output “${k}” is returned as text, so it draws nothing. Return a number.`),
+    ...(said.misnamed || []).map((m) => (m.what === 'overlay'
+      ? `overlay is not used here: write ${m.given === 'true' ? "pane: 'price' to draw on the candles" : "pane: 'own' to draw below them"}.`
+      : `${inOutput(m)}'${m.given}' is not a ${m.what} there is, so another is used: ${CHOICES[m.what]}.`)),
+  ]
 }
 
 /** What the member reads of one saved indicator a program uses. */

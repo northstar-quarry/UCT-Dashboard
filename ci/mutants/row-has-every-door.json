@@ -95,9 +95,9 @@
     {
       "id": "RED-11",
       "mutant": "the window closes when nothing opened",
-      "file": "app/src/components/chart/pane/ChartPane.jsx",
-      "from": "      if (opened) setSettingsOpen(false)\n      return opened",
-      "to": "      setSettingsOpen(false)\n      return opened",
+      "file": "app/src/components/chart/pane/indicatorDoors.js",
+      "from": "      if (opened) closeSettings()",
+      "to": "      closeSettings()",
       "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
       "expectRed": "the chart's door opens the form on that target"
     },

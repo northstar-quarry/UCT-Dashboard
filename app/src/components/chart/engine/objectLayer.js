@@ -26,6 +26,7 @@ import { paintObjects, layoutTables, TABLE_ANCHORS, TABLE_MARGIN as TABLE_MARGIN
 import { splitOverlay } from './objectPriceMap.js'
 import { splitPorted, drawsUnder } from './portedUnderlay.js'
 import { AUTO_POSITION, BESIDE, cornerFor, nudgeClear } from './objectTableCorner.js'
+import { foldTall } from './objectTableFold.js'
 import { anchorStyle, nameTable, tightenTable, renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
 import { setPaneScaled } from './paneFitNotice'
 import { publishTableRead } from './tableReads.js'
@@ -182,8 +183,10 @@ export function createObjectLayer(host) {
   // ⭐⭐ (2026-12-12) A TABLE NOBODY PLACED TAKES THE CORNER THAT HIDES LEAST (`objectTableCorner.js`): chosen when it is first
   // drawn and again once a pan or zoom has settled, never on the frames in between.
   let lastFit = null
+  let lastFold = null
   let corner = null
   let besideX = null
+  let labelBoxes = []               // where the newest paint wrote its labels (`objectCanvas.js`, `onLabelBox`)
   const placeStyle = (p) => (p === BESIDE ? { ...anchorStyle(TABLE_ANCHORS.top_left), left: `${Math.round(besideX || 0)}px` } : anchorStyle(TABLE_ANCHORS[p]))
   let settle = 0
   const placeAuto = (map, pane, w, h) => {
@@ -195,7 +198,7 @@ export function createObjectLayer(host) {
     const area = { left: 0, top, right: w - (lastRightInset || 0), bottom: pane ? pane.top + pane.height : h }
     let next = corner
     let room = null
-    try { room = map.tableRoom(pane === map.pane); next = cornerFor({ size, area, current: corner, margin: TABLE_MARGIN_EDGE, ...room }) } catch { return }
+    try { room = map.tableRoom(pane === map.pane); next = cornerFor({ size, area, current: corner, margin: TABLE_MARGIN_EDGE, labels: labelBoxes, ...room }) } catch { return }
     if (next === corner && next !== BESIDE) return
     corner = next
     besideX = room.beside
@@ -311,6 +314,13 @@ export function createObjectLayer(host) {
       mine.forEach((el) => nameTable(el, false))
       if (![0, 1, 2].some((level) => { tighten(level); return stays() })) { tighten(0); mine.forEach((el) => nameTable(el, true)) }
     }
+    // (2026-12-30) a table taller than the chart itself stands in blocks side by side (`objectTableFold.js`): once per size and
+    // per rebuilt table. Room is the whole container, the last place a table may stand
+    const foldKey = `${w}x${h}|${wantRight}|${fitKey}`
+    if (foldKey !== lastFold && tables.some((t) => t.name)) {
+      lastFold = foldKey
+      foldTall(tableRoot, h - (Number(ins.top) || 0) - (Number(ins.bottom) || 0), w - wantRight - TABLE_MARGIN_TOTAL)
+    }
     const need = ownStackHeight()
     const fits = (r) => okRect(r) && (need === 0 || need + 2 * TABLE_MARGIN_EDGE <= r.height)
     const pane = fits(map.pane) ? map.pane : fits(map.mainPane) ? map.mainPane : null
@@ -357,8 +367,10 @@ export function createObjectLayer(host) {
         fit.scaled ? `${fit.factor.toFixed(3)}${fit.wrap ? ':wrap' : ''}` : 'none')
       setPaneScaled(String((host.instanceId) || '1'), !!fit.scaled)
     }
-    if (tables.some((t) => t.auto)) {
-      if (corner === null) placeAuto(map, pane, w, h)
+    const auto = tables.some((t) => t.auto)
+    const unplaced = auto && corner === null
+    if (auto) {
+      if (unplaced) placeAuto(map, pane, w, h)
       else {
         clearTimeout(settle)
         settle = setTimeout(() => { if (!dead) { placeAuto(mapping() || map, pane, w, h); restackTables(container) } }, 400)
@@ -371,11 +383,16 @@ export function createObjectLayer(host) {
     if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     if (ctx.clearRect) ctx.clearRect(0, 0, w, h)
     const at = { timeToX: map.timeToX, width: w, height: h, rightInset: map.rightInset }
+    const boxes = []
+    if (auto) at.onLabelBox = (b) => boxes.push(b)
     const shown = under.own || under.over ? onCanvas : state
     const [own, over] = map.over ? splitOverlay(shown) : [shown, null]
     stats = paintObjects(ctx, own, { ...at, priceToY: map.priceToY, band: map.band, ownPane: !!map.over })
     // `force_overlay`: on the price chart, by the candles' scale, whatever pane the indicator is in
     if (over) stats = sumOfPaints(stats, paintObjects(ctx, over, { ...at, priceToY: map.over.priceToY, band: map.over.band }))
+    // a table just given its first place was given it before the labels were written: asked again now they are
+    labelBoxes = boxes
+    if (unplaced && boxes.length) { placeAuto(map, pane, w, h); restackTables(container) }
     // what is under the candles was painted with the chart: one report for both
     reported = underReport()
     if (under.own && under.own.stats()) stats = sumOfPaints(stats, inContainer(under.own.stats(), map.band))
@@ -442,6 +459,7 @@ export function createObjectLayer(host) {
       publishTableRead(host.defId, tables)      // (2026-12-17) what the results table reads here, for the reply
       if (corner === BESIDE && tableRoot.querySelectorAll) for (const t of tableRoot.querySelectorAll('[data-uct-table-auto]')) Object.assign(t.style, placeStyle(corner))
       lastFit = null
+      lastFold = null
       // the tables were rebuilt: a named one keeps the step it had, and is measured again at the next paint
       if (nudges.size) nudgeNamed(namedTables())
       nudgeKey = null

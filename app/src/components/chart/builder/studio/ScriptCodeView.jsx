@@ -17,6 +17,7 @@ import CopyCode from '../CopyCode'
 import { saveFile, COULD_NOT_SAVE } from '../../../../lib/saveFile'
 import ScriptReference from './ScriptReference'
 import ScriptInspect from './ScriptInspect'
+import ScriptExamples from './ScriptExamples'
 import { declareData, declareUse } from '../editor/jsReference'
 import { readError } from '../authoring/handEdit'
 import { unknownCallHint, nextStepHint } from '../editor/jsErrorHint'
@@ -104,6 +105,12 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
   }, [edited, busy, applying, apply, text, onDraft])
 
   const type = useCallback((next) => onDraft(next === source ? null : next), [onDraft, source])
+  // (2026-12-30) an example program goes in as an edit still to apply, with the editor brought back into view above the list
+  const root = useRef(null)
+  const openExample = useCallback((program) => {
+    type(program)
+    if (root.current && typeof root.current.scrollIntoView === 'function') root.current.scrollIntoView({ block: 'start' })
+  }, [type])
   const [saveProblem, setSaveProblem] = useState(null)
   // ⭐ the reference's rows go in AT THE CURSOR (over a selection), in whichever box is mounted
   const editorRef = useRef(null)
@@ -152,7 +159,7 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
     ? { source: said.text, marks: [{ line: said.line, severity: 'error', message: said.hint || said.message }] } : null), [said, edited])
 
   return (
-    <div className={styles.codeView} data-testid="create-indicator-js-code-view" data-edited={edited ? 'true' : 'false'}>
+    <div ref={root} className={styles.codeView} data-testid="create-indicator-js-code-view" data-edited={edited ? 'true' : 'false'}>
       <div className={styles.cardActions}>
         <button type="button" className={styles.gold} data-testid="create-indicator-js-apply"
           disabled={busy || applying || !edited} onClick={applyNow}>Apply</button>
@@ -193,6 +200,7 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
       )}
       <p className={styles.replyNote}>{CODE_WORDS.hint}</p>
       {typeof look === 'function' && <ScriptInspect text={text} look={look} tf={tf} />}
+      <ScriptExamples edited={edited} onOpen={openExample} />
       <ScriptReference onInsert={insert} loadSaved={loadSaved} />
     </div>
   )

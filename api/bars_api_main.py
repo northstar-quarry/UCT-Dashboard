@@ -265,6 +265,32 @@ def _tune_interpreter() -> None:
         _log.warning("[bars-api] thread switch interval tuning failed (non-fatal): %s", e)
 
 
+def _own_turn(ts: float | None = None) -> bool:
+    """No US session trades, and these two minutes are this process's own. The processes start together and so would look
+    through everything in the same seconds; that stops each of them (the leader for more than a second)."""
+    from api.services import bars_api_roles, gc_watch
+    ts = time.time() if ts is None else ts
+    n = max(1, bars_api_roles.workers())
+    return int(ts // 120) % n == os.getpid() % n and gc_watch.session_over(ts)
+
+
+def _watch_collections(role: str) -> None:
+    """⛔ (2026-12-30) PYTHON'S OWN FULL COLLECTIONS STOPPED THE LEADER FOR MORE THAN A SECOND AT A TIME (gc_watch; the website
+    had the same until 12-23, the live-price servers until 12-29). It holds 2.5 GB of live rows and coverage, and nobody is
+    served while they are walked: not the web pod's pushes (the newest candles of every chart), not a request a follower hands
+    over, not a member whose connection landed here. From outside, 08:49-08:53Z that day, before the pre-market: 2 of the
+    leader's 26 answers on the health page took 1,170 and 1,510 ms, none of the followers' 2,074 more than 240. Now a pass runs
+    every two minutes over what is new, and all of it is looked through only while no US session trades, one process after
+    the other (`_own_turn`), or after 3 GB more in use (a follower: 1 GB; they share the container's 32). The numbers
+    are on the health page (`gc`). Off: GC_RELIEF=0."""
+    try:
+        from api.services import gc_watch
+        gc_watch.let_grow(1000 if role == "follower" else 3000)
+        gc_watch.start(deep_ok=_own_turn)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-api] the collections are Python's own (non-fatal): %s", e)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     _tune_interpreter()          # first: before any of the threads below exists
@@ -284,8 +310,12 @@ async def _lifespan(app: FastAPI):
     from api.services import bars_api_roles
     role = bars_api_roles.elect()
     bars_cpu_pin.settle_role(role)          # a follower: process-level (every thread on its CPU); leader/solo: thread-level
+    _log.info("[bars-api] %s: BARS_READ_OWN_TAIL=%d (a 15m/30m/60m read sees the tail it derived itself), "
+              "BARS_OWN_TAIL_CHECK=%d (that tail is compared with the store behind the answer)", role, _READ_OWN_TAIL,
+              bars_api_roles.OWN_TAIL_CHECK)
     if role == "follower":
         with bars_cpu_pin.background_spawning():
+            _watch_collections(role)
             bars_api_roles.start_follower_services(_promoted_background_work)
             from api.services import bars_boot_warm
             # Step 1 only (its own memory cache): the page-cache pre-read is the leader's, and the page cache is shared.
@@ -294,6 +324,7 @@ async def _lifespan(app: FastAPI):
         yield
         return
     with bars_cpu_pin.background_spawning():
+        _watch_collections(role)
         _start_background_work()
     bars_api_roles.start_leader_services()      # a no-op in the single process; its hand-off port SERVES (this CPU)
     yield
@@ -305,6 +336,7 @@ def _promoted_background_work() -> None:
     from api.services import bars_cpu_pin
     bars_cpu_pin.settle_role("leader")
     bars_cpu_pin.to_background()             # this (the promote-watch) thread starts them: they inherit its set
+    _watch_collections("leader")             # (already running: only what it may hold is the leader's now)
     _start_background_work()
 
 
@@ -555,7 +587,12 @@ def _build_app() -> FastAPI:
                 "role": bars_api_roles.role(), "pid": os.getpid(), "workers": bars_api_roles.workers(),
                 "swap_refused": bars_api_roles.SWAP_REFUSALS[0], "cpu": _cpu_pin(),
                 "reloads": dict(bars_api_roles.RELOADS), "trade_rules": _trade_rules_source(),
-                "push_yield": _push_yield(), "series_start": _series_start_status()}
+                "push_yield": _push_yield(), "series_start": _series_start_status(), "gc": _collections()}
+
+    def _collections():
+        # (2026-12-30) this process's own garbage collections: how many, how long (`_watch_collections`)
+        from api.services import gc_watch
+        return gc_watch.stats()
 
     def _series_start_status():
         # (review of #5949 r2, F3) the series-start rule's mode / term / high-water: compared across services
@@ -1138,6 +1175,24 @@ def _q(s) -> str:
     return quote(str(s), safe="")
 
 
+#: A 15m / 30m / 60m read lays the tail it derived over its own reads instead of waiting for the leader's write
+#: (`bars_sqlite.own_tails`). `0`: it waits, as before 2026-12-30 (read once, at the start; docs/feature_flags.json).
+_READ_OWN_TAIL = os.environ.get("BARS_READ_OWN_TAIL", "1").strip() != "0"
+
+
+def _with_own_tails(serve):
+    """One answer of this process, `X-Bars-Tail: own` on it when it carries a tail of this read's own."""
+    if not _READ_OWN_TAIL:
+        return serve()
+    from api.services import bars_api_roles, bars_sqlite
+    with bars_sqlite.own_tails() as laid:
+        answer = serve()
+    if laid:
+        answer.headers["X-Bars-Tail"] = "own"
+        bars_api_roles.note_own_tail(laid)
+    return answer
+
+
 def _served_here_or_by_leader(path: str, params: dict, serve):
     """The bars answer. In a FOLLOWER (BARS_API_WORKERS > 1) it is read here, under the store swap barrier, unless
     it needs leader-only work (a store write, a provider fetch, a capped job: `bars_api_roles.LeaderOnly`); then
@@ -1145,7 +1200,7 @@ def _served_here_or_by_leader(path: str, params: dict, serve):
     set of caps (review of #2962, H1 + M1). The leader and the single process just serve."""
     from api.services import bars_api_roles
     if not bars_api_roles.is_follower():
-        return serve()
+        return _with_own_tails(serve)
     from fastapi.responses import Response
     t0 = time.monotonic()
     from urllib.parse import urlencode
@@ -1153,14 +1208,16 @@ def _served_here_or_by_leader(path: str, params: dict, serve):
     bars_api_roles.set_current_request(path_qs)        # what `defer_to_leader` replays at the leader
     try:
         with bars_api_roles.follower_read_scope():
-            return serve()
-    except bars_api_roles.LeaderOnly:
-        pass                                   # the scope is released BEFORE the hand-off (no barrier is held)
+            return _with_own_tails(serve)
+    except bars_api_roles.LeaderOnly as e:     # the scope is released BEFORE the hand-off (no barrier is held)
+        why = e.what
+        bars_api_roles.note_handed_over(why)
     finally:
         bars_api_roles.set_current_request(None)
     code, headers, body = bars_api_roles.proxy_to_leader(path_qs, time.monotonic() - t0)
     hdrs = {k: v for k, v in headers if k.lower() not in _HOP_HEADERS}
     hdrs["X-Bars-Served-By"] = "leader"
+    hdrs["X-Bars-Leader-For"] = why            # what this process could not do itself
     return Response(content=body, status_code=code, headers=hdrs)
 
 

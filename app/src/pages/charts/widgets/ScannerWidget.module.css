@@ -32,7 +32,7 @@
 .gearBtn:hover { opacity: 1; color: var(--accent, #dcbb5e); background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
 
 /* ── Board (UCT frame) layout, owner 11-28: the builder and the empty pane beside the scan rail ── */
-.builderWrap, .emptyPane { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--wl-bg-solid, var(--widget-canvas, #111214)); }
+.builderWrap, .emptyPane { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--wl-bg, var(--widget-fill, var(--widget-canvas, #111214))); }
 .builderHead {
   flex-shrink: 0;
   display: flex;

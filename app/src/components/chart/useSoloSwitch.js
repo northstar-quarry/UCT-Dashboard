@@ -14,16 +14,19 @@
 //                two names at most, each aborted by the next text), so Enter finds the copy in
 //   * `primeSym` the device's read of a name about to be picked; a coin's is asked of the server too (no pack holds coins)
 //   * `primeTf`  the device's background read (no network) of the symbol shown on a timeframe about to be pressed
+//   * `nearTfs`  the mouse is on the timeframe buttons: the symbol shown goes on the live stream at each of them (prefetch tfsAhead)
 // No group: nothing here takes part in a linked group's decision or round (hooks/handoffGroups).
 import { useMemo, useRef, useState } from 'react'
 import useSymbolHandoff from '../../hooks/useSymbolHandoff'
 import { latestOnly } from '../../hooks/handoffGroups'
 import { BARSTORE } from './barStoreSwitch'
 import { viewNeed } from './paintLog'
-import { typedLikely } from './typedLocal'
+import { typedLikely, typedOthers } from './typedLocal'
 import { deviceStoreEnabled } from '../../data/deviceStore/switch'
-import { deviceWarm, tailAhead, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily } from '../../data/barStore/prefetch'
+import { deviceWarm, tailAhead, typedBeside, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily } from '../../data/barStore/prefetch'
+import { tfsAhead } from '../../data/barStore/prefetch'
 import { isPairShaped } from '../../lib/cryptoPairs'
+import { parseRatio } from '../../lib/ratioSymbol'
 
 const NO_SEARCH = Object.freeze({ onTypedIntent: null, onTypedCandidates: null, onTypedLocal: null })
 const _up = (s) => String(s || '').toUpperCase()
@@ -42,7 +45,7 @@ const _extFor = (s, ref) => (isPairShaped(_up(s)) ? true : _extOf(ref))
  * @param {{current: boolean}} extRef  the chart's extended-hours setting, read when a switch or a warm starts (the 1h
  *                                  key depends on it); a ref, as ChartWidget passes it: hosts resolve it after this hook
  *                                  (no boolean in it: the store's view-wide setting, as a handoff with none reads)
- * @returns {{ sym: string|null, member: object, search: object, primeTf: (code: string) => void, primeSym: (sym: string) => void }}
+ * @returns {{ sym: string|null, member: object, search: object, primeTf: (code: string) => void, nearTfs: (codes: string[]) => void, primeSym: (sym: string) => void }}
  */
 export default function useSoloSwitch(requested, tf, extRef) {
   const [member] = useState(() => ({}))
@@ -84,7 +87,7 @@ export default function useSoloSwitch(requested, tf, extRef) {
       if (top && deviceStoreEnabled()) _quiet(() => deviceWarm(top, t, { showExtended: _extFor(top, extRef) }))
       // (2026-12-29) ...and the likeliest name's newest candles and live stream, before Enter (prefetch tailAhead), in every browser
       const likely = typedLikely(list, opts, cur)
-      if (likely) _quiet(() => tailAhead(likely, t, { showExtended: _extFor(likely, extRef), lane: 'guess' }))
+      if (likely) _quiet(() => { typedBeside(likely, typedOthers(list, likely, cur)); return tailAhead(likely, t, { showExtended: _extFor(likely, extRef), lane: 'guess' }) })
     }
     return { onTypedIntent, onTypedCandidates, onTypedLocal }
   }, [onTypedIntent, extRef])
@@ -98,6 +101,11 @@ export default function useSoloSwitch(requested, tf, extRef) {
       if (!BARSTORE || !cur || String(code) === String(t) || !deviceStoreEnabled()) return
       read({ cur, code: String(code) })
     }
+  }, [extRef])
+
+  const nearTfs = useMemo(() => (codes) => {
+    const { sym: cur } = live.current
+    if (BARSTORE && cur && !parseRatio(cur)) _quiet(() => tfsAhead(cur, codes, { showExtended: _extFor(cur, extRef) }))
   }, [extRef])
 
   // the device read (no network) of a symbol a member is about to pick, on this chart's own timeframe
@@ -119,5 +127,5 @@ export default function useSoloSwitch(requested, tf, extRef) {
     }
   }, [onTypedIntent, extRef])
 
-  return { sym, member, search, primeTf, primeSym }
+  return { sym, member, search, primeTf, nearTfs, primeSym }
 }

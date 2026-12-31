@@ -87,7 +87,7 @@ export default function PositionsTable({ positions, prices, preferBrokerMarks = 
     <BookTable
       label="Open positions" list={list} columns={columns} cell={cell} masked={PRIVATE_POSITIONS_COLUMNS} boxRef={boxRef}
       // `data-hub-pos`: the joystick walks the rows as they stand on the screen (hub/sections/journalSection.js)
-      rowProps={({ of: p }) => ({ 'data-hub-pos': String(p.id), 'data-on-chart': toChart && onChart === String(p.id) ? '' : undefined })}
+      rowProps={({ of: p }) => ({ 'data-hub-pos': String(p.id), 'data-on-chart': toChart && onChart === String(p.id) ? '' : undefined, 'data-picks-chart': toChart ? JSON.stringify(pickOfPosition(p)) : undefined })}
       onRow={({ of: p }) => { if (!toChart?.(pickOfPosition(p))) navigate(positionPage(p)) }}
       end={choicesFor && (({ of: p }) => <RowMenu name={p.symbol} items={choicesFor(p)} />)}
     />

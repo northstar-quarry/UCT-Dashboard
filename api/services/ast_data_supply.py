@@ -721,6 +721,16 @@ def financial_document(symbol: str) -> Optional[dict]:
     return pine_financial.read(str(symbol).strip().upper())
 
 
+def _level_on_its_way(read: Mapping[str, Any], doc: Any, symbol: str) -> bool:
+    """True when ``read`` is a current level this ready document does not hold and UCT is working it out."""
+    from api.services import level_asks
+    group = level_asks.group_of_field(_catalog_fields().get(read["field"]))
+    if group is None or not isinstance(doc, Mapping) or doc.get("state") != "ready":
+        return False
+    held = (doc.get("fields") or {}).get("%s:%s" % (read["field"], read["period"]))
+    return not (isinstance(held, Mapping) and held.get("state") == "ok") and level_asks.ask(symbol, (group,))
+
+
 def financial_series(ticker: str, bars: Sequence[Mapping[str, Any]], symbol: Optional[str],
                      doc: Optional[Mapping[str, Any]] = None, days: Optional[List[str]] = None):
     """The port of ``otherSymbols.js::financialDecision`` for a server financial read: the placed, marked series, or
@@ -735,6 +745,11 @@ def financial_series(ticker: str, bars: Sequence[Mapping[str, Any]], symbol: Opt
             return (UNAVAILABLE, "`sym('%s', close)` reads %s for the chart's own symbol, and this run names no "
                                  "symbol, so it answers nothing" % (t, words))
         doc = _cached(("fin", str(symbol).strip().upper()), lambda: financial_document(symbol))
+        # ⭐⭐ (2026-12-30) a current level an alert reads and UCT does not hold is worked out because it reads it
+        # (`level_asks`), never only when some member's overlay happened to be open; a sweep passes its own ``doc``
+        if _level_on_its_way(read, doc, symbol):
+            return (UNAVAILABLE, GATHERING + " %s's current levels for `sym('%s', close)`; until they land this answers "
+                                 "nothing rather than a value nobody measured" % (symbol, t))
     if not isinstance(doc, Mapping) or doc.get("state") != "ready":
         return (UNAVAILABLE, GATHERING + " %s's figures for `sym('%s', close)`; until they land this answers "
                              "nothing rather than a value nobody measured" % (symbol or "this symbol", t))

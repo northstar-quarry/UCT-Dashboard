@@ -18,7 +18,7 @@ import { registerBuiltins } from '../../builtins'
 import { buildContext } from '../../capabilities'
 import { planOps, collectTargets, prepareOps } from '../../executor'
 import { commitPlan } from '../../runtime'
-import { getDefinition } from '../../../components/chart/engine/nativeRegistry'
+import { getDefinition, installUserDefinitions, uninstallUserDefinition } from '../../../components/chart/engine/nativeRegistry'
 import { setupPanel, TWO, bareSettings } from '../../testing/panelHarness'
 
 vi.mock('../../../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -64,10 +64,12 @@ const INSTANCES = [
   { instanceId: 'inst:m', defId: 'macd', inputs: { fastPeriod: 12, slowPeriod: 26, signalPeriod: 9 } },
   { instanceId: 'inst:b', defId: 'bb', inputs: { period: 20, stdDev: 2 } },
 ]
+// a member's own indicator on the board, for the one describe that needs it
+let OWN = []
 const SYMS = { cl: 'NVDA', cr: 'AMD' }
 function board() {
   const [widgets, syms] = TWO(SYMS.cl, SYMS.cr)
-  return [widgets.map(w => ({ ...w, opts: { settings: { ...bareSettings(), indicatorInstances: INSTANCES } } })), syms]
+  return [widgets.map(w => ({ ...w, opts: { settings: { ...bareSettings(), indicatorInstances: [...INSTANCES, ...OWN] } } })), syms]
 }
 
 let srv, p
@@ -511,6 +513,27 @@ describe('C2-095 an alert on other settings than the chart draws', () => {
     expect(srv.rows).toMatchObject([{ sym: 'AMD', scope: 'cr', params_json: { period: 7 }, instance_id: null }])
     await say('undo')
     await waitFor(() => expect(srv.rows).toEqual([]))
+  }, 40000)
+
+  it('(2026-12-30) a member\'s own indicator is watched at every setting its chart copy holds, the ones that are not numbers too', async () => {
+    const id = 'u_51a1000000e1'
+    const installed = installUserDefinitions([{
+      schemaVersion: 1, id, version: 1, meta: { name: 'Plan', shortName: 'Plan', category: 'Custom' }, placement: { target: 'price' },
+      inputs: [{ key: 'length', label: 'Length', type: 'int', default: 20, min: 1, max: 500 },
+        { key: 'bench', label: 'Against', type: 'string', default: 'SPY', maxLength: 12 },
+        { key: 'entry', label: 'Entry', type: 'float', step: 0.01, pick: 'price' }],
+      compute: { kind: 'script', rev: 1, fn: `script:${id}`, source: "indicator({ outputs: { gap: {} }, compute(bar) { return { gap: 1 } } })" },
+      plots: [{ key: 'gap', label: 'Gap', style: 'line', color: 'token:info', width: 1 }],
+    }])
+    expect(installed.errors).toEqual([])
+    OWN = [{ instanceId: 'inst:own', defId: id, inputs: { length: 50, bench: 'QQQ', entry: 714.16 } }]
+    CATALOG.push({ indicator: id, label: 'Plan', source: 'user', conditions: LEVELS, plots: [plot(`${id}.gap`, 'Plan', { length: 20 })] })
+    try {
+      const { say, click } = mounted()
+      scriptCreate('cl', { instance: 'inst:own', threshold: 1 })
+      await applyOne(say, click, 'alert me when my plan indicator is above 1')
+      expect(srv.rows[0]).toMatchObject({ indicator: `${id}.gap`, instance_id: 'inst:own', params_json: { length: 50, bench: 'QQQ', entry: 714.16 } })
+    } finally { OWN = []; CATALOG.pop(); uninstallUserDefinition(id) }
   }, 40000)
 
   const rsiSpec = () => (getDefinition('rsi')?.inputs || []).find(d => d.key === 'period')

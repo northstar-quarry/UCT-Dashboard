@@ -23,6 +23,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
+  outline: none;   /* it holds focus only until its first field can */
 }
 
 .header {

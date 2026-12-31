@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A row of Your indicators is one line; More opens the rest of its doors in place (2026-12-30).",
+  "mutants": [
+    {
+      "id": "YOL-1",
+      "mutant": "every door is always shown",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "hidden={stored && !more}",
+      "to": "hidden={false}",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "one line"
+    },
+    {
+      "id": "YOL-2",
+      "mutant": "More opens nothing",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "onClick={stop(() => setMore((v) => !v))}",
+      "to": "onClick={stop(() => {})}",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "one line"
+    },
+    {
+      "id": "YOL-3",
+      "mutant": "a draft's doors are folded away with no More to open them",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "hidden={stored && !more}",
+      "to": "hidden={!more}",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "a draft has too few doors"
+    },
+    {
+      "id": "YOL-4",
+      "mutant": "a press on More also presses the row",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "onClick={stop(() => setMore((v) => !v))}",
+      "to": "onClick={() => setMore((v) => !v)}",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "one line"
+    },
+    {
+      "id": "YOL-5",
+      "mutant": "a saved indicator's cut name is drawn beside it",
+      "file": "app/src/components/chart/shortTag.js",
+      "from": ".startsWith(cut)",
+      "to": " === cut",
+      "rail": "cd app && npx vitest run src/components/chart/shortTag.test.js --maxWorkers=2",
+      "expectRed": "or a cut of it"
+    }
+  ]
+}

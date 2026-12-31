@@ -47,6 +47,7 @@
 //    verbs were the same control on this tab, which is why turning an indicator
 //    off used to make its settings vanish.
 import { shownPlotLabel } from './engine/labelText'
+import { nameAtSettings } from './engine/numberSettings.js'
 import { setInstanceNumbers } from './engine/instanceControls'
 import { withoutGuardIds } from './engine/ast/guardIdText'
 import { orderCategories } from './technicalCategories'
@@ -288,7 +289,8 @@ import { movePane, movePaneTo } from './engine/paneOrder'
 import { panePartsOf, hiddenPanesOf, partInstanceId, expandPaneKeys, PANE_PART_LABELS } from './engine/paneParts'
 import { moveSeriesWithinPane, moveSeriesTo, canMoveSeries } from './engine/paneSeriesOrder'
 import { safeCssColour } from './engine/objectColour'
-import { tagRestatesName } from './shortTag'
+import { tagRestatesName, tagIsOwnName } from './shortTag'
+import { sameNameWords } from './sameNames'
 import YourIndicatorActions, { nameOfDefinition } from './YourIndicatorActions'
 import YourIndicatorManage from './YourIndicatorManage'
 import { isStoredIndicator } from './builder/ownIndicator'
@@ -459,6 +461,8 @@ export default function ChartSettingsIndicators({
 }) {
   // ⭐ The prefix for each catalogue result's state id (`aria-describedby`).
   const resultIdBase = useId()
+  // (2026-12-30) saved indicators that share a name say when each was saved
+  const savedWords = useMemo(() => sameNameWords(userDefRows), [userDefRows])
   useSyncExternalStore(subscribeComputed, computedRevision)   // a script's per-bar colours are known once it has drawn
   useEffect(() => { if (!NumbersView) loadNumbers().catch(() => {}) }, [])
   // 'active' — what the chart draws, plus the ways in.
@@ -3469,7 +3473,8 @@ export default function ChartSettingsIndicators({
     // so RS Rating's untitled MA plots read "out2 style". Two plots sharing a name are told apart by
     // their position in the accessible name only, where a screen reader needs it.
     const titles = plotTitlesOf(def, drawnNameOfPlot)
-    const nameOf = (plot) => titles.get(plot.key) || shownPlotLabel(def, plot) || 'Plot'
+    // (2026-12-30) ...at the settings this copy is on, as its legend names it (`nameAtSettings`)
+    const nameOf = (plot) => nameAtSettings(titles.get(plot.key) || shownPlotLabel(def, plot) || 'Plot', def, inst && inst.inputs)
     const seenName = new Map()
     const spoken = new Map(restyleable.map((plot) => {
       const n = nameOf(plot)
@@ -3710,7 +3715,7 @@ export default function ChartSettingsIndicators({
     const markTitles = plotTitlesOf(def, drawnNameOfPlot)
     for (const plot of dots.filter((p) => plotMarkerEditable(def, p))) {
       const entry = (inst.presentation && inst.presentation.plots && inst.presentation.plots[plot.key]) || {}
-      const nm = markTitles.get(plot.key) || plot.label || 'Marker'
+      const nm = nameAtSettings(markTitles.get(plot.key) || plot.label || 'Marker', def, inst.inputs)
       for (const [field, word, choices, words, declaredWord] of [
         ['markerShape', 'shape', MARKER_SHAPE_CHOICES, SHAPE_WORDS, declaredShapeWord(plot)],
         ['markerPosition', 'location', MARKER_POSITION_CHOICES, POSITION_WORDS, declaredPositionWord(plot)],
@@ -4073,7 +4078,7 @@ export default function ChartSettingsIndicators({
     const titles = plotTitlesOf(def, drawnNameOfPlot)
     const mayHide = inst && row.engineOwned ? plots.filter((p) => availableStyles(p, {}).length > 0) : []
     const guideSets = plots.filter((p) => p.style === 'hlines').length
-    const baseOf = (p) => (p.style === 'hlines' ? guideName(p) : titles.get(p.key) || p.label || 'Plot')
+    const baseOf = (p) => nameAtSettings(p.style === 'hlines' ? guideName(p) : titles.get(p.key) || p.label || 'Plot', def, inst && inst.inputs)
     // ⭐ (2026-12-25, member census: "Overbought 2") A LEVEL KEEPS ITS WRITTEN NAME. Two levels at one setting (one in each
     // of two panes), or a level beside a line of the same name, showed a number their author never wrote. Theirs is only
     // spoken (`said`), counted after the lines of that name, where a screen reader has nothing else to tell them apart.
@@ -4286,10 +4291,14 @@ export default function ChartSettingsIndicators({
                 literally a run of the name's words (`shortTag.js`); any other tag
                 (RSI, a ticker, a population, a type) is visible text and stays in
                 the name -- WCAG 2.5.3 Label in Name. */}
-            {!isEcon && (
+            {/* (2026-12-30) a saved indicator has no short name of its own, so its tag was its name again */}
+            {!isEcon && !tagIsOwnName(row, row.chip || row.shortName) && (
               <span className={styles.resShort} aria-hidden={tagRestatesName(row.name, row.chip || row.shortName) ? 'true' : undefined}>
                 {row.chip || row.shortName}
               </span>
+            )}
+            {row.userDefined && savedWords[row.id] && (
+              <span className={styles.resShort} data-testid="your-indicator-saved">{savedWords[row.id]}</span>
             )}
             {row.userDefined && <span className={styles.resMine}>Your indicator</span>}
             {/* ⭐ PHASE 4 — IS IT USED HERE? The member's own indicator says so. */}

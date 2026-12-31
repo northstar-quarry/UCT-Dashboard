@@ -38,6 +38,7 @@ import { typedCompletion, typedCompletions } from './typedCompletion'
 import { historyScore } from '../../lib/typedHistory'
 import { typedGateMs } from './typedPace'
 import { batchDeviceReads, noteTypedNames } from '../../data/deviceStore/readSchedule'
+import { pressNameAheadOn } from './pressSwitch'
 
 /** How many completions are read from the device per text. */
 export const TYPED_LOCAL_K = 3
@@ -60,6 +61,23 @@ export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED
   if (up.length === 1) return isKnownTicker(up) === true && up !== String(sym || '').toUpperCase() ? [up] : []
   // (2026-12-23, typed T2) a unit / warrant / right / preferred typed exactly is listed too (lib/tickerUniverse rankedCompletions)
   return typedCompletions(clean, k, { score: historyScore, exclude: sym })
+}
+
+/** How many completions of an undecided text are read a letter early (typedMore). */
+export const TYPED_MORE_K = 8
+
+/**
+ * ⭐ (2026-12-30) THE NAMES THE NEXT LETTER MAY PICK: the first TYPED_MORE_K completions of an undecided text, for the page's memory
+ * only (prefetch `typedAhead`: device copies, no server, nothing named). One letter before the end, the ticker
+ * being typed is the first completion for about 4 in 10 tickers and among the first eight for about 9 in 10. Null: the switch is off
+ * (./pressSwitch), the member saves data, or there is no name beyond the ones the text's own reads carry (`list[0]`, `ahead`).
+ */
+export function typedMore(query, list, { sym = null, breadthAll = null, ahead = null } = {}) {
+  if (!Array.isArray(list) || list.length < 2 || !pressNameAheadOn()) return null
+  try { if (globalThis.navigator?.connection?.saveData === true) return null } catch { /* not said */ }
+  const own = new Set([_up(list[0]), _up(ahead)])
+  const names = typedLocalList(query, { sym, breadthAll, k: TYPED_MORE_K }).filter((s) => !own.has(_up(s)))
+  return names.length ? names : null
 }
 
 /** (typedDominant) how many times busier than every longer ticker an exact ticker must be to be decided. */
@@ -154,6 +172,17 @@ export function typedLikely(list, opts = null, sym = null) {
 }
 
 /**
+ * ⭐ (2026-12-30) THE OTHER TICKERS A TOLD TEXT MAY BE, `likely` (typedLikely) aside: the text itself when it is a ticker a longer one
+ * extends (BA, the guess BAC), then the next completions, best first; for a decided text too (VRT, on the way to VRTX). For the live
+ * stream only (prefetch `typedBeside`: they share the connection the likeliest one takes). Pure.
+ */
+export function typedOthers(list, likely, sym = null) {
+  if (!likely) return []
+  const not = new Set([_up(likely), _up(sym)])
+  return [...new Set((Array.isArray(list) ? list : []).map(_up))].filter((s) => s.length > 1 && !not.has(s))
+}
+
+/**
  * SymbolSearch's half: tell `onTypedLocal(list)` on every change of the typed text, once per distinct list per open
  * search, and `onTypedLocal(null)` ONCE when the search closes or unmounts after it told something (the host then
  * drops what is pending and withdraws its name: a read still in flight must not name a symbol for a closed search).
@@ -182,7 +211,8 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
     lastRef.current = sig
     topRef.current = list[0] ?? null
     if (list.length) toldRef.current = onTypedLocal
-    try { if (decided) onTypedLocal(list, { decided: true }); else if (ahead) onTypedLocal(list, { ahead }); else onTypedLocal(list) } catch { /* a warm never breaks search */ }
+    const more = decided ? null : typedMore(query, list, { sym, breadthAll, ahead })
+    try { if (decided) onTypedLocal(list, { decided: true }); else if (ahead || more) onTypedLocal(list, { ...(ahead ? { ahead } : null), ...(more ? { more } : null) }); else onTypedLocal(list) } catch { /* a warm never breaks search */ }
     return undefined
   }, [query, open, chip, onTypedLocal, breadthAll, sym, openRef])
   const end = () => {
@@ -248,7 +278,7 @@ function _clock(sym, lane, readAt = null, landAt = null) {
  * @param {{set: Function, clear: Function}} [o.timers]
  */
 export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devicePaints, heldPaints = null, publish, k = TYPED_LOCAL_K,
-  settleMs = null, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) }, deviceAhead = null } = {}) {
+  settleMs = null, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) }, deviceAhead = null, letterFirst = null } = {}) {
   // ⭐ (2026-12-14, ./typedPace) THE HOLD IS THE TYPIST'S OWN ON A BUSY PAGE: at ~4x the keys came 97-105 ms apart, past the
   // 80 ms hold, so every prefix (G, GL on the way to GLD) was named (a hidden draw per linked chart in front of the next key)
   // and had its second and third completions read. A caller's fixed `settleMs` stays fixed.
@@ -332,8 +362,13 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
       // the device rule paints its copy, or (2026-12-11) the switch paints the copy the store holds (`heldPaints`)
       const paints = () => devicePaints(top, tf, opts) === true || (typeof heldPaints === 'function' && heldPaints(top, tf, opts) === true)
       const ready = () => { try { return paints() && covers(top) === true } catch { return false } }
+      // ⭐ (2026-12-30) THE LETTER IS DRAWN BEFORE THE CHARTS IT DECIDES (`letterFirst`: the host's "after the next paint"). A decided name
+      // whose copy the page already holds was told in the letter's own task, and every hidden chart drew it there: on a slow PC the
+      // letter then appeared after 224 ms (25 typed presses at 3x) instead of 64 (170 whose copy came later). Reading the completions
+      // a letter early (typedMore) makes that the usual case. The reads leave with the key as before; only the name waits.
+      let drawn = true
       const maybeName = () => {
-        if (cur !== mine || !landed || !held) return
+        if (cur !== mine || !landed || !held || !drawn) return
         let on = false
         try { on = live(top) !== false } catch { on = false }
         if (!on || !ready() || !typedNameable(top, decided)) return
@@ -343,6 +378,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         _clock(top, decided ? 'device-decided' : 'device', readAt, landAt)
         try { if ((decided ? publish(c, top, { decided: true }) : publish(c, top)) !== false) named = { center: c, sym: top } } catch { /* the name is a hint */ }
       }
+      if (decided && typeof letterFirst === 'function') { drawn = false; letterFirst(() => { drawn = true; maybeName() }) }
       const tfsAll = [...new Set([tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])].filter(Boolean).map(String))]
       const readAt = _perfNow()
       let landAt = null

@@ -534,10 +534,23 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* One line high, and its parts wrap: a part without room goes under the line and is not seen. It is never cut in the middle. */
+  display: flex;
+  flex-wrap: wrap;
+  height: 1.5em;
+  line-height: 1.5;
   /* B4: the pill body reads --text-bright on its --bg-elevated plate. */
   color: var(--text-bright);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+}
+
+/* One part of the hint, with the dot before it. Only a part that is wider than the whole line is cut, with "…". */
+.chipPart {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
 }
 
 /* ── Scrim (§5) ────────────────────────────────────────────────────────── */

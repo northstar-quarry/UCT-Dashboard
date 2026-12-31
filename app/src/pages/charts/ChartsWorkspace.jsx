@@ -70,7 +70,7 @@ import { BASIC_WIDGET_DEFAULTS, mergeBasicWidgetSettings, basicDefaultsForTheme 
 import { mergeChartSettings, CHART_DEFAULTS, chartDefaultsForTheme } from '../../components/chart/chartDefaults'
 import { applyAppearanceToOtherCharts, countOtherCharts } from './chartAppearanceAll'
 import { BoardChartsContext, boardChartCount } from './boardCharts'
-import { patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, tagAppTheme, resolveGlobalPrefSettings, themeWithAppSurface } from '../../components/chart/chartThemes'
+import { onAppSurface, patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, tagAppTheme, resolveGlobalPrefSettings, themeWithAppSurface } from '../../components/chart/chartThemes'
 import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../utils/dividerColor'
 import { widgetOwnChrome, chartTypeCanvasEntry } from './widgetChrome'
 import useToolbarMenuDismiss from './useToolbarMenuDismiss'
@@ -89,7 +89,7 @@ import MultiChartGrid from './grid/MultiChartGrid'
 import MultiChartMenu from './grid/MultiChartMenu'
 import GridGlyph from './grid/GridGlyph'
 import { parseLayoutId } from './grid/gridLayouts'
-import { chooseMainChart, locateOwnChartSettings, mainChartKeyOf, resolveOwnChartSettingsSource, withOwnChartSettings } from '../../components/chart/pane/ownChartSettings'
+import { chooseMainChart, locateOwnChartSettings, mainChartIdOf, mainChartKeyOf, resolveOwnChartSettingsSource, withOwnChartSettings } from '../../components/chart/pane/ownChartSettings'
 import useMultiChartState from './grid/useMultiChartState'
 import useGridAgentControl from './grid/useGridAgentControl'
 import { deviceClassOf } from './presentation/devicePresentation'
@@ -352,7 +352,7 @@ function themeNewWidgetOpts(type, opts, stored, seed) {
   if (stored.appSurface) {
     // Seed derived from the CURRENT app theme → use that app theme's surface.
     const surf = appThemeSurface(stored.appSurface)
-    if (surf) theme = { ...theme, bg: surf.bg, bgGradient: null }
+    theme = onAppSurface(theme, surf)
   } else {
     // Seed from a layout theme set via the gallery → if it mirrors an app theme
     // (Graphite/Slate/Carbon/Navy…, Electric/Ember…), still use the app surface as the canvas,
@@ -2026,7 +2026,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const mainChartKey = useMemo(() => mainChartKeyOf(layout, prefs?.charts_default_chart_widget ?? null),
     [layout, prefs?.charts_default_chart_widget])
   const stableWorkspaceDoors = useMemo(() => ({
-    floatNewWidget: (type, at) => floatNewWidgetRef.current?.(type, at),
+    floatNewWidget: (type, at, seed) => floatNewWidgetRef.current?.(type, at, seed),
     showIndicatorOnBoard: (key) => showIndicatorOnBoardRef.current?.(key) ?? PIN_BAD,
     applyThemeToAllCharts: (theme) => applyThemeAllRef.current?.(theme),
     applyThemeToAllWidgets: (theme) => applyThemeAllWidgetsRef.current?.(theme),
@@ -2366,6 +2366,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     () => resolveOwnChartSettingsSource(layout, prefs?.charts_default_chart_widget ?? null),
     [layout, prefs?.charts_default_chart_widget],
   )
+  // Whose changes the grid's are: the main chart's own Undo list, so one look has one list wherever it was edited.
+  const mainChartId = useMemo(() => mainChartIdOf(layout, prefs?.charts_default_chart_widget ?? null),
+    [layout, prefs?.charts_default_chart_widget])
 
   // Custom-Period Sort → Timeframe selector: force EVERY chart (base widget + any
   // chart wtab) to the chosen TF (D/W/M). ChartWidget derives its tf from opts.tf,
@@ -2776,7 +2779,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   }, [scheduleSave, groupSymsStore, refuseIfBoardFull, setGroupSym])
   // Expose the float-on-create path to the workspace context (a chart's right-click
   // "Add widget" submenu). Assigned here now that handleAddWidget exists.
-  floatNewWidgetRef.current = (type, at) => handleAddWidget(type, undefined, { float: true, at })
+  floatNewWidgetRef.current = (type, at, seed) => handleAddWidget(type, seed, { float: true, at })
   // (2026-12-28) "Show on my board": one indicator output into a My Indicators widget (`planBoardPin` decides where),
   // adding the widget when the board has none with room. Answers the outcome, for the caller to say.
   showIndicatorOnBoardRef.current = (key) => {
@@ -5228,7 +5231,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               >Exit Multi Chart</button>
             </div>
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-              <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} /* phone: no top bar, the group stays a strip */ />
+              <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} mainChartId={mainChartId} /* phone: no top bar, the group stays a strip */ />
             </div>
           </div>
         ) : (
@@ -6012,13 +6015,13 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               {modesSeen.grid && (
                 <BoardVisibilityContext.Provider value={gridModeVis}>
                   <div className={`${styles.modePaneGrid}${gridMode ? '' : ' ' + styles.modePaneHidden}`} inert={!gridMode} aria-hidden={!gridMode || undefined} data-mode-pane="grid">
-                    <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} groupSlot={groupSlot} merged={merged} gap={gridGap} />
+                    <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} mainChartId={mainChartId} groupSlot={groupSlot} merged={merged} gap={gridGap} />
                   </div>
                 </BoardVisibilityContext.Provider>
               )}
             </>
           ) : gridMode ? (
-            <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} groupSlot={groupSlot} merged={merged} gap={gridGap} />
+            <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} mainChartId={mainChartId} groupSlot={groupSlot} merged={merged} gap={gridGap} />
           ) : renderMainBoards()}
           {/* Owner 11-16: a blank workspace (new members start here) says what to do. */}
           {!gridMode && layout.widgets.length === 0 && !pendingAdd && (

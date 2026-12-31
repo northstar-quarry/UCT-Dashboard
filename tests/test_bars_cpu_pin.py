@@ -138,6 +138,7 @@ def test_the_lifespan_pins_the_loop_then_starts_background_work_off_it(monkeypat
         order.append("thread")
         raise _Stop()
     monkeypatch.setattr(bam, "_tune_interpreter", lambda: order.append("tune"))
+    monkeypatch.setattr(bam, "_watch_collections", lambda role: None)
     monkeypatch.setattr(pin, "claim_serving", lambda d=None: order.append("claim") or pin.STATE)
     monkeypatch.setattr(pin, "settle_role", lambda role: order.append("role:" + role) or pin.STATE)
     monkeypatch.setattr(pin, "background_spawning", spawning)
@@ -254,8 +255,9 @@ def test_a_promotion_turns_the_pin_thread_level_before_the_leaders_work(monkeypa
     monkeypatch.setattr(pin, "settle_role", lambda role: order.append("role:" + role))
     monkeypatch.setattr(pin, "to_background", lambda: order.append("bg"))
     monkeypatch.setattr(bam, "_start_background_work", lambda: order.append("work"))
+    monkeypatch.setattr(bam, "_watch_collections", lambda role: order.append("collections:" + role))
     bam._promoted_background_work()
-    assert order == ["role:leader", "bg", "work"]
+    assert order == ["role:leader", "bg", "collections:leader", "work"]
 
 
 def test_promotion_remasks_every_non_serving_thread(box, monkeypatch):
