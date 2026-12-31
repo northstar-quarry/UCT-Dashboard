@@ -809,7 +809,7 @@ def begin(asof: date, build: str, by_key: Dict[str, List[str]], store_only: Iter
         if step.mode() != "off":                      # (one `Reads` for all of them: the door's pauses hold over the steps)
             runs.append(step.Run(asof, build, by_key, store_only, how=step.mode(),
                                  **({"reads": runs[0]._reads, "lake": runs[0]._lake} if runs else {})))
-    left = None if room_s is None else max(0.0, float(room_s) - LAST_READ_S * len(runs))
+    left = None if room_s is None else max(0.0, float(room_s) - LAST_READ_S * sum(run.budget > 0 for run in runs))
     for run in runs:
         if left is not None:
             run._secs = run.budget = min(run.budget, left)

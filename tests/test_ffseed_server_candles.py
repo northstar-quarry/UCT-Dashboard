@@ -11,11 +11,15 @@ What is pinned here (each proven able to fail):
   C  every other record stays byte for byte and every count stands; a fault changes nothing; no record waits in memory
   R  the seconds: a budget of its own, each pack its share, inside the pre-open pass's room behind the other two
   O  in the build: the wider list's packs alone; the one writer keeps off the listed copies
+  K  the kept candles (FFSEED_SERVER_CANDLES=keep): the builds after one with `1` hold them again without a read and without
+     a second of the build's reading time; only where the candle has the prices it had; no file, or one that is not what it
+     says, puts nothing in and the line says why; the file is written whole or not at all
 """
 import json
 import logging
 import os
 
+import numpy as np
 import pytest
 
 from api.services import (ffseed, ffseed_format as fmt, ffseed_left_out as lo, ffseed_server_candles as cd,
@@ -92,7 +96,7 @@ def _one(mine, theirs, stay=(), until=ASOF, say=None, named=(), how="on"):
 # ---- S: the switch ---------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("value, want", [(None, "off"), ("", "off"), ("0", "off"), ("true", "off"), ("on", "off"), ("2", "off"),
-                                         ("lake", "off"), ("DRY", "dry"), (" dry ", "dry"), ("1", "on")])
+                                         ("lake", "off"), ("DRY", "dry"), (" dry ", "dry"), ("1", "on"), ("Keep", "keep"), ("kept", "off")])
 def test_S1_only_the_exact_values_arm_the_switch(monkeypatch, value, want):
     if value is not None:
         monkeypatch.setenv("FFSEED_SERVER_CANDLES", value)
@@ -130,6 +134,7 @@ def test_S3_dry_gives_back_the_pack_it_was_given_and_says_what_1_does(caplog):
     assert (rep["result"], rep["listed"], rep["asked"], rep["taken"], rep["candles"], rep["refused"]) == (
         "dry: nothing is changed", 1, 1, 1, 2, {})
     real = _one(_off(good, {5, 90}), good)[2].report[KEY]
+    assert real.pop("keeps")["candles"] == 2 and "keeps" not in rep
     assert real["result"] == "changed" and {**real, "result": 0} == {**rep, "result": 0}, "dry says what `1` does"
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("[ffseed-server-candles] dry build=B")]
     assert " pack=ext/5: " in lines[0]
@@ -416,3 +421,225 @@ def test_O1_the_wider_pack_alone_in_one_build_and_the_one_writer_keeps_off_the_l
     stood = set()
     assert one_writer.packed_symbols(m, "5", _pack_bytes(built), stood) == ["AAA", "Y"] and stood == {"X", "Z"}
     assert one_writer.packed_symbols(plain["manifest"], "5", _pack_bytes(plain), set()) == ["AAA", "X", "Y", "Z"]
+
+
+# ---- K: the kept candles ---------------------------------------------------------------------------------
+
+def _by_1(mine, theirs, stay=()):
+    """(a pack with the copy X, that pack after a build with `1`): what the build changed is kept."""
+    data, new, run = _one(mine, theirs, stay)
+    assert run.report[KEY]["result"] == "changed" and os.path.exists(cd.kept_path("5"))
+    return data, new, run
+
+
+def _by_keep(data, stats=None, **kw):
+    """The next build, with `keep`, from the pack `data`: (its pack, its stats, what its report says)."""
+    door = Server()
+    run = _run(door, "keep", **kw)
+    new, st, _names = run.fill(KEY, data, stats or {})
+    assert door.calls == [] and run.reads_s == 0, "it asks nobody"
+    return new, st, run.report[KEY]
+
+
+def test_K1_the_builds_after_it_hold_the_same_records_without_a_read(caplog):
+    good = _rows(_days(5))
+    data, new, run = _by_1(_off(good, {0, 200, 233}), good)
+    kept = run.report[KEY]["keeps"]
+    assert kept == {"copies": 1, "candles": 3, "bytes": os.path.getsize(cd.kept_path("5"))}
+    assert os.listdir(os.path.dirname(cd.kept_path("5"))) == ["5.npz"], "nothing half written stays behind"
+    for _night in range(2):
+        again, st, rep = _by_keep(data, {"left_out": {"taken": 1, "whole": 1, "lake": 0, "names": ["ZZZ"]}})
+        assert again == new
+        assert st["left_out"] == {"taken": 1, "whole": 1, "lake": 0, "names": ["ZZZ"],
+                                  "server_candles": {"list": "2026-11-19", "copies": 1, "candles": 3}}
+        assert {k: rep[k] for k in ("listed", "asked", "kept", "taken", "candles", "moved", "from", "refused", "result")} == {
+            "listed": 1, "asked": 0, "kept": 1, "taken": 1, "candles": 3, "moved": 0, "from": "B", "refused": {}, "result": "changed"}
+    with caplog.at_level(logging.WARNING):
+        run = _run(Server(), "keep")
+        run.fill(KEY, data, {})
+        run.close()
+    last = json.loads(caplog.messages[-1].split(" done: ")[1])["packs"][KEY]
+    assert last == {"listed": 1, "kept": 1, "taken": 1, "candles": 3, "moved": 0, "refused": {}, "result": "changed"}
+
+
+def _spoiled(how):
+    """The kept file of 5m as `how` says; it was a good one."""
+    path = cd.kept_path("5")
+    if how == "none":
+        return os.remove(path)
+    if how in ("cut short", "no file of this kind"):
+        with open(path, "rb") as f:
+            data = f.read()
+        with open(path, "wb") as f:
+            f.write(data[:len(data) // 2] if how == "cut short" else b"{}")
+        return None
+    with np.load(path) as z:
+        parts = {k: z[k] for k in z.files}
+    head = json.loads(bytes(parts["head"]).decode("ascii"))
+    if how == "another version":
+        head["v"] = 2
+    elif how == "another timeframe":
+        head["tf"] = "15"
+    elif how == "a ticker too many":
+        head["names"].append("Y")
+    elif how == "rows without a ticker":
+        parts["at"][-1] -= 1
+    elif how == "a price that is no number":
+        parts["new"][0, 1] = np.nan
+    elif how == "a time less":
+        parts["t"] = parts["t"][:-1]
+        parts["at"][-1] -= 1
+    parts["head"] = np.frombuffer(json.dumps(head).encode("ascii"), np.uint8)
+    with open(path, "wb") as f:
+        np.savez_compressed(f, **parts)
+
+
+@pytest.mark.parametrize("how", ["none", "cut short", "no file of this kind", "another version", "another timeframe",
+                                 "a ticker too many", "rows without a ticker", "a price that is no number", "a time less"])
+def test_K2_no_file_or_one_that_is_not_what_it_says_puts_nothing_in_and_the_line_says_why(how, caplog):
+    good = _rows(_days(5))
+    data, _new, _run1 = _by_1(_off(good, {0, 200, 233}), good)
+    _spoiled(how)
+    stats = {"symbols": 2}
+    with caplog.at_level(logging.WARNING):
+        again, st, rep = _by_keep(data, stats)
+    assert again is data and st is stats and rep["taken"] == 0
+    says = "nothing is kept yet: no build with 1 has changed this pack" if how == "none" else (
+        "nothing is put in, the kept file was not used (")
+    assert rep["result"].startswith(says) and any(says in m for m in caplog.messages)
+
+
+@pytest.mark.parametrize("since, laid, moved", [("a split", (), 3), ("one candle made again", (0, 233), 1),
+                                                ("other volumes", (0, 200, 233), 0), ("right by now, but for the volume", (0, 200, 233), 0)])
+def test_K3_only_a_candle_that_still_has_the_prices_it_had(since, laid, moved):
+    good = _rows(_days(5))
+    mine = _off(good, {0, 200, 233})
+    data, new, _run1 = _by_1(mine, good)
+    if since == "a split":                                              # (the day base mended, or a split: another scale)
+        now = [dict(b, **{k: round(b[k] / 4, 4) for k in "ohlc"}, v=b["v"] * 4) for b in mine]
+    elif since == "one candle made again":
+        now = [dict(b, h=round(b["h"] + 0.01, 4)) if i == 200 else b for i, b in enumerate(mine)]
+    elif since == "other volumes":
+        now = [dict(b, v=b["v"] + 7) if i in (0, 200, 233) else b for i, b in enumerate(mine)]
+    else:
+        now = _off(good, {0, 200, 233}, by=1)
+    data, _stats = _pack({"X": now, "FULL": _five()})
+    again, _st, rep = _by_keep(data)
+    assert rep["moved"] == moved and rep["candles"] == len(laid)
+    assert fmt.read_served(again, "X") == [good[i] if i in laid else b for i, b in enumerate(now)]
+    assert (again is data) == (not laid) and _same_record(again, data, "FULL")
+
+
+@pytest.mark.parametrize("change, laid", [("not named", ()), ("a time stays", (0, 233)), ("an earlier last day", (0,))])
+def test_K4_the_list_as_it_is_now_is_the_rule(change, laid):
+    good = _rows(_days(5))
+    mine = _off(good, {0, 200, 233})
+    data, _new, _run1 = _by_1(mine, good)
+    _put({"5": {"Y": ()} if change == "not named" else {"X": (good[200]["t"],) if change == "a time stays" else ()}},
+         DAYS[-4] if change == "an earlier last day" else ASOF)
+    again, _st, _rep = _by_keep(data)
+    assert fmt.read_served(again, "X") == [good[i] if i in laid else b for i, b in enumerate(mine)]
+
+
+def test_K5_what_the_next_build_with_1_does_to_the_file():
+    good = _rows(_days(5))
+    names = ("AGAIN", "GONE", "RIGHT", "UNREAD")
+    _put({"5": {s: () for s in names}})
+    data, stats = _pack({s: _off(good, {5, 6}) for s in names})
+    door = Server()
+    door.rows = {(s, "5"): good for s in names}
+    assert _run(door).fill(KEY, data, stats)[2] == set(names)
+    other = _off(good, {5}, by=1.02)                                    # (the server's own candle was mended meanwhile)
+    door.rows = {("AGAIN", "5"): other, ("RIGHT", "5"): _off(good, {5, 6}), ("GONE", "5"): good}
+    _put({"5": {s: () for s in names if s != "GONE"}})
+    run = _run(door)
+    assert run.fill(KEY, data, stats)[2] == {"AGAIN"} and run.report[KEY]["keeps"]["copies"] == 2
+    kept, _build = cd.read_kept("5")
+    assert sorted(kept) == ["AGAIN", "UNREAD"], "the word on RIGHT is that the two are the same; GONE is not listed"
+    again, _st, _rep = _by_keep(data)
+    assert fmt.read_served(again, "AGAIN") == other and fmt.read_served(again, "UNREAD") == good
+    assert _same_record(again, data, "GONE") and _same_record(again, data, "RIGHT")
+
+
+def test_K6_it_needs_no_second_and_takes_none_from_the_other_steps(monkeypatch):
+    good = _rows(_days(5))
+    data, new, _run1 = _by_1(_off(good, {0, 200}), good)
+    monkeypatch.setenv("FFSEED_LEFT_OUT", "dry")
+    room = {}
+    for how in ("0", "keep"):
+        monkeypatch.setenv("FFSEED_SERVER_CANDLES", how)
+        got = lo.begin(ASOF, "B2", {KEY: []}, room_s=1000)
+        room[how] = (got.runs[0] if how == "keep" else got).budget, lo.armed_s()
+    assert room["keep"] == room["0"] and got.runs[1].budget == 0
+    monkeypatch.setenv("FFSEED_LEFT_OUT", "0")
+    assert lo.armed_s() == 0
+    run = lo.begin(ASOF, "B2", {KEY: []}, room_s=0.0)                   # (the pre-open pass with nothing left)
+    assert run.fill(KEY, data, {})[0] == new
+
+
+@pytest.mark.parametrize("what", ["the disk is full", "dry", "a fault"])
+def test_K7_the_file_is_written_whole_or_not_at_all_and_never_costs_the_pack(monkeypatch, what):
+    good = _rows(_days(5))
+    data, _new, _run1 = _by_1(_off(good, {0, 200}), good)
+    with open(cd.kept_path("5"), "rb") as f:
+        was = f.read()
+
+    def full(*_a):
+        raise OSError("no space")
+    if what == "the disk is full":
+        monkeypatch.setattr(os, "replace", full)
+    elif what == "a fault":
+        monkeypatch.setattr(lo, "added_fault", lambda *a: "X: a record the pack held changed")
+    other = _off(good, {7}, by=1.02)
+    _data, new, run = _one(_off(good, {0, 200}), other, how="dry" if what == "dry" else "on")
+    assert (fmt.read_served(new, "X") == other) == (what == "the disk is full")
+    assert run.report[KEY].get("keeps") == ({"failed": "OSError"} if what == "the disk is full" else None)
+    with open(cd.kept_path("5"), "rb") as f:
+        assert f.read() == was
+
+
+def test_K8_a_split_that_does_not_show_a_known_wrong_bar_and_a_copy_that_fails(monkeypatch):
+    good = _rows(_days(5))
+    names = ("BAD", "SPLIT", "WRONG", "X")
+    _put({"5": {s: () for s in names}})
+    data, stats = _pack({s: _off(good, {5}) for s in names})
+    door = Server()
+    door.rows = {(s, "5"): good for s in names}
+    assert _run(door).fill(KEY, data, stats)[2] == set(names)
+    monkeypatch.setattr(ffseed, "unapplied_splits", lambda sym, bars: [("2026-11-18", 2.0)] if sym == "SPLIT" else [])
+    monkeypatch.setattr(sv, "known_wrong", lambda sym, tf, bars: (sym, tf, bars) == ("WRONG", "5", good))
+    real = sv._record_rows
+    monkeypatch.setattr(sv, "_record_rows", lambda d, tr, sym: 1 / 0 if sym == "BAD" and d is data else real(d, tr, sym))
+    again, _st, rep = _by_keep(data)
+    assert rep["refused"] == {"basis": 1, "error": 1, "known_wrong": 1} and rep["taken"] == 1
+    assert fmt.read_served(again, "X") == good and all(_same_record(again, data, s) for s in names[:3])
+
+
+def test_K9_a_copy_a_step_before_took_is_not_touched():
+    good = _rows(_days(5))
+    data, _new, _run1 = _by_1(_off(good, {0, 200}), good)
+    again, _st, rep = _by_keep(data, {"left_out": {"taken": 1, "whole": 1, "lake": 0, "names": ["X"]}})
+    assert again is data and rep["listed"] == 0
+
+
+def test_K10_in_the_build_and_the_one_writer_keeps_off_the_listed_copies(monkeypatch):
+    from api.services import one_writer
+    good = _rows(_days(9))
+    table = {(s, "5"): _off(good, {50}) for s in ("AAA", "X", "Y", "Z")}
+    door = Server()
+    door.rows = {(s, "5"): good for s in ("AAA", "X", "Y", "Z")}
+    _put({"5": {"AAA": (), "X": (), "Z": ()}})
+    real = lo.Reads
+    monkeypatch.setattr(lo, "Reads", lambda **kw: real(fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep, **kw))
+    monkeypatch.setattr(lo, "LakeIndex", lambda: LakeIndex(lambda: Tree({})))
+    kw = dict(syms=("AAA",), ext_symbols=["X", "Y", "Z"], complete=lambda s, tf: True)
+    monkeypatch.setenv("FFSEED_SERVER_CANDLES", "1")
+    first = _build(table, lo.begin, **kw)
+    asked = len(door.calls)
+    monkeypatch.setenv("FFSEED_SERVER_CANDLES", "keep")
+    second = _build(table, lo.begin, **kw)
+    assert len(door.calls) == asked == 2 and second["packs"] == first["packs"]
+    m = second["manifest"]
+    assert m["ext"]["5"]["left_out"]["server_candles"] == {"list": "2026-11-19", "copies": 2, "candles": 2}
+    stood = set()
+    assert one_writer.packed_symbols(m, "5", _pack_bytes(second), stood) == ["AAA", "Y"] and stood == {"X", "Z"}
