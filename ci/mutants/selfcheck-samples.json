@@ -54,6 +54,33 @@
    "to": "if tf == \"D\" and",
    "expectRed": "test_on_a_weekly_and_an_intraday_chart_too",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py"
+  },
+  {
+   "id": "SS-7",
+   "mutant": "the made entries are not marked, so a guessed name reads nothing and the check passes",
+   "file": "api/services/chart_pictures.py",
+   "from": "    return {**_probe(group, day0), \"check\": True}",
+   "to": "    return _probe(group, day0)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py",
+   "expectRed": "test_a_guessed_name_is_found"
+  },
+  {
+   "id": "SS-8",
+   "mutant": "a member's own chart stops on a name its list does not have",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "return p && p.check === true ? named(",
+   "to": "return p ? named(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py",
+   "expectRed": "test_a_members_own_list_is_handed_as_it_is"
+  },
+  {
+   "id": "SS-9",
+   "mutant": "the engine's stack pushes the real names out of the finding",
+   "file": "api/services/door_self_verify.py",
+   "from": "    if isinstance(why, str) and len(why) > 200:",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py",
+   "expectRed": "test_a_guessed_name_is_found"
   }
  ]
 }

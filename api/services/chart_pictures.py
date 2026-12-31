@@ -294,7 +294,12 @@ _PROBE_TALK = (
 
 
 def probe(group: str, day0: date) -> dict:
-    """A made picture for the check of a program being written: no company's, so nothing a source said reaches a model."""
+    """A made picture for the check of a program being written: no company's, so nothing a source said reaches a model. Marked
+    ``check``: on it, a name an answer does not have stops the run and says the ones it has (`prelude.js::named`)."""
+    return {**_probe(group, day0), "check": True}
+
+
+def _probe(group: str, day0: date) -> dict:
     def back(n: int) -> str:
         return (day0 - timedelta(days=n)).isoformat()
     if group in chart_lists.GROUPS:

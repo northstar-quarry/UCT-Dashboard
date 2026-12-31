@@ -3171,8 +3171,28 @@ var __parts = (function () {
           per1000: asked.length && c.words > 0 ? count / c.words * 1000 : null, quote: quote, speaker: speaker };
       });
     }
-    return { congress: congress, segments: segments, calls: calls, headlines: headlines, blocks: blocks, prints: prints, holders: holders,
-      chain: chain };
+    // (2026-12-31) a build written with the lists' names guessed (s.annual, chain.expirations) read nothing and drew an empty table
+    // under a reply that described a full one. The door's check hands made entries marked 'check': there, a name an answer does not
+    // have stops the run and says the ones it has. A member's chart is handed its own list, with no mark, and nothing is wrapped.
+    function named(v, who) {
+      if (!v || typeof v !== "object") return v;
+      var list = Array.isArray(v), k;
+      for (k in v) v[k] = named(v[k], list ? who + "[" + k + "]" : who + "." + k);
+      var has = Object.keys(list ? v[0] || {} : v).join(", ");
+      return new Proxy(v, { get: function (t, key) {
+        if (typeof key !== "string" || key in t || key === "toJSON" || (list && String(Number(key)) === key)) return t[key];
+        throw new Error(who + (list ? " is a list, with no '" + key + "'" + (has ? "; each entry has " + has : "") : " has no '" + key + "'; it has " + has));
+      } });
+    }
+    function checked(id, who, read) {
+      return function (o) {
+        var v = read(o), p = v ? __dvData[id + "|now"] : null;
+        return p && p.check === true ? named(v, "bar." + who + "()") : v;
+      };
+    }
+    return { congress: checked(CONGRESS, "congress", congress), segments: checked(SEGMENTS, "segments", segments), calls: checked(CALLS, "calls", calls),
+      headlines: checked(HEADLINES, "headlines", headlines), blocks: checked(BLOCKS, "blocks", blocks), prints: checked(PRINTS, "prints", prints),
+      holders: checked(HOLDERS, "holders", holders), chain: checked(CHAIN, "chain", chain) };
   }
   /** The new names, on this run's 'bar' and on 'bar.ta'. */
   function add(bar, sessionAt, daily, times) {

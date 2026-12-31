@@ -551,6 +551,8 @@ def work_finding(run: Any, n1: int, t1: float, longer: Sequence[Any], t3: float)
 
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `runtime-error` (the chart's run stopped on these bars, ``why``)."""
+    if isinstance(why, str) and len(why) > 200:        # (2026-12-31) the engine's stack goes before a word of the message does
+        why = re.sub(r"\n\s+at\s[\s\S]*$", "", why)
     why = whole_sentences(why, 200)
     v.findings = [Finding("runtime-error", "", "it stops with an error on these bars" + (f" ({why})" if why else ""))]
     v.ran = True

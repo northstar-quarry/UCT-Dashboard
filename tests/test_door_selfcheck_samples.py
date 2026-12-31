@@ -70,8 +70,43 @@ def test_a_build_that_stops_is_a_finding():
 
 
 @needs_engine
+@pytest.mark.parametrize("did, body, no, has", [
+    ("EV-FSG-D0", "return { n: got ? (got[0].name || got[0].segment || 1) : null };", "'name'", "label, end, bar, currency, total, segments"),
+    ("EV-FCH-D0", "return { n: got ? (got.expirations || []).length : null };", "'expirations'", "expiry, days, spot, move, contracts, expiries"),
+    ("EV-FHL-D0", "return { n: got && got.items ? 1 : null };", "'items'", "title, source, day, time, mood, kind, bar, knownBar"),
+    ("EV-FTH-D0", "return { n: got ? got.holders.map((h) => h.fund || 1).length : null };", "'fund'", "name, shares, percent, value, change, did")])
+def test_a_guessed_name_is_found_and_the_real_ones_are_said(did, body, no, has):
+    """The case: "which part of the business is growing fastest?" drew an empty table; the build had guessed `s.annual ?? s.yearly`."""
+    v = _check(_source(did, body))
+    assert [f.code for f in v.findings] == ["runtime-error"], v
+    assert no in v.findings[0].sentence and has in v.findings[0].sentence, v.findings[0].sentence
+
+
+@needs_engine
+def test_control_what_a_program_may_do_with_a_list_is_not_a_guess():
+    body = ("if (!got) return { n: null }; const rows = got.prints.slice().sort((a, b) => b.premium - a.premium).filter((p) => p.lean); "
+            "rows.push({ mine: 1 }); const c = { ...got.contracts[0], extra: 2 }; got.prints[0].seen = true; const { of, since } = got; "
+            "return { n: rows.length + c.extra + (got.prints[9999] ? 1 : 0) + JSON.stringify(got).length + (got.prints[0].seen ? of : 0) "
+            "+ ('nothing' in got ? 1 : 0) + Object.keys(got).length + `${since}`.length };")
+    v = _check(_source("EV-FPR-D0", body))
+    assert v.ran and not v.findings, v.findings
+
+
+@needs_engine
+def test_a_members_own_list_is_handed_as_it_is():
+    """No mark, no wrapping: a saved program that reads a name a list does not have still runs on the member's chart."""
+    rows = _rows()
+    given = der.made_up("EV-FCH-D0", rows)
+    source = _source("EV-FCH-D0", "return { n: got ? (got.expirations ? 1 : 2) : null };")
+    with pytest.raises(ssl.ScriptRefused):
+        ssl.run(source, rows, data_columns=given)
+    own = {**given, ssl.now_key("EV-FCH-D0"): {k: v for k, v in given[ssl.now_key("EV-FCH-D0")].items() if k != "check"}}
+    assert ssl.run(source, rows, data_columns=own)["columns"]["n"][-1] == 2
+
+
+@needs_engine
 def test_nothing_the_run_counted_is_kept():
-    v = _check(_source("EV-FPR-D0", "return { n: got ? got.length : null, up: !!got && got.length > 0 };",
+    v = _check(_source("EV-FPR-D0", "return { n: got ? got.prints.length : null, up: !!got && got.prints.length > 0 };",
                        "n: { type: 'line', label: 'Prints' }, up: { type: 'marker', label: 'Seen' }"))
     assert v.ran and v.facts["events"] == [] and v.record == {} and v.trade_book is None and v.advice == []
     assert set(v.facts) == {*samples.KEPT_FACTS, "events", "lines", "made_up"}, sorted(v.facts)
