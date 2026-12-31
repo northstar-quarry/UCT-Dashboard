@@ -50,6 +50,33 @@ describe('where each label goes', () => {
   })
 })
 
+// ⭐⭐ (2026-12-30: a bell curve's "Today -2.46% / percentile 17 / mean", at the top of its pane, showed its last line only)
+describe('a label its pane would cut', () => {
+  const at = (y0, y1, point, extra = {}) => ({ ...box(100, y0), y1, at: point, ...extra })
+  it('PE1 moves in from the top, by the least that shows all of it, where its side has no place', () => {
+    expect(spreadLabels([at(-30, 18, 24)], { top: 0, height: 200 })).toEqual([{ dy: 30 + EDGE_PAD, flip: false }])
+    expect(spreadLabels([{ ...at(180, 228, 176), dir: 1 }], { top: 0, height: 200 })).toEqual([{ dy: -28 - EDGE_PAD, flip: false }])
+  })
+  it('PE2 its bar\'s other side is still taken first', () => {
+    const [m] = spreadLabels([at(-30, 18, 24, { other: { y0: 40, y1: 88 } })], { top: 0, height: 200 })
+    expect(m.flip).toBe(true)
+  })
+  it('PE3 one whose point is not in the pane leaves with it, and one in the open stays', () => {
+    expect(spreadLabels([at(-60, -12, -6)], { top: 0, height: 200 })).toEqual([{ dy: 0, flip: false }])
+    expect(spreadLabels([at(50, 98, 104)], { top: 0, height: 200 })).toEqual([{ dy: 0, flip: false }])
+  })
+  it('PE4 painted: every line of a tall label at the top of its pane is inside it', () => {
+    const lb = { style: 'label_down', x: 1, y: 100, bx: 1, text: 'Today -2.46%\nPercentile 17\nMean -0.07%', color: '#facc15', textcolor: '#000000', size: 'small' }
+    const tops = []
+    const ctx = new Proxy({ measureText: (t) => ({ width: String(t).length * 6 }), fillText: (t, x, y) => tops.push(y) },
+      { get: (o, k) => (k in o ? o[k] : () => {}), set: () => true })
+    const m = { timeToX: () => 100, barToX: () => 100, priceToY: () => 12, width: 400, height: 200 }
+    const go = (labelSpacing) => { tops.length = 0; paintObjects(ctx, { lines: [], boxes: [], fills: [], labels: [lb], labelSpacing }, m); return Math.min(...tops) }
+    expect(go(false)).toBeLessThan(0)
+    expect(go(true)).toBeGreaterThanOrEqual(0)
+  })
+})
+
 describe('whose labels', () => {
   const js = { compute: { kind: 'script' } }
   it("a JavaScript indicator's, unless the member turned it off; never a Pine script's", () => {

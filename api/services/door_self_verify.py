@@ -1093,17 +1093,22 @@ def check_one_scale(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List
     price pane's scale is `check_scale`'s."""
     if not isinstance(meta, Mapping) or meta.get("pane") == "price":
         return []
-    drawn = []
+    drawn, moving = [], []
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or spec.get("hidden"):
             continue
-        size = max((abs(x) for x in _finite(columns.get(key))), default=0)
-        if len(_finite(columns.get(key))) >= 10 and size > 0:
+        vals = _finite(columns.get(key))
+        size = max((abs(x) for x in vals), default=0)
+        if len(vals) >= 10 and size > 0:
             drawn.append((size, key, spec))
+            if min(vals) != max(vals):
+                moving.append((size, key, spec))
     if len(drawn) < 2:
         return []
     drawn.sort(key=lambda d: d[0])
-    (small, sk, ss), (big, _bk, bs) = drawn[0], drawn[-1]
+    # ⭐ (2026-12-30: an RSI heatmap, ten rows at the heights 1 to 10, was offered a pane for row 1) A LINE THAT NEVER MOVES IS
+    # FLAT ON ANY SCALE (a heatmap's row, a level): only one that moves can be flattened
+    (small, sk, ss), (big, _bk, bs) = min(moving, key=lambda d: d[0], default=drawn[-1]), drawn[-1]
     if big / small >= MIXED_SCALE_RATIO:
         return [Finding("mixed-scale", sk,
                         f"`{_label(sk, ss)}` (up to {small:.3g}) shares a pane with `{_label(_bk, bs)}` (up to {big:.3g}), "

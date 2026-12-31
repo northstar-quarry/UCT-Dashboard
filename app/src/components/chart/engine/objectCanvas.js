@@ -542,7 +542,7 @@ function labelLifts(ctx, state, { xy, priceToY, top, height, dx, levels }) {
     const [near, far] = own ? (anchor.dy < 0 ? [own.h, own.l] : [own.l, own.h]).map(priceToY) : []
     const farY = Number.isFinite(near) && Number.isFinite(far) && Math.abs(near - p0.y) <= 3 ? far - nudge : null
     const o = farY === null ? null : labelBody(ctx, lb, p.x, farY, lines, g, { ...anchor, dy: -anchor.dy }, wide)
-    const b = { lb, all: [lb], farYs: [farY], nudged: nudge !== 0, x: p0.x, x0: r.bx, x1: r.bx + r.w, y0: r.by, y1: r.by + r.h, dir: anchor.dy, other: o ? { y0: o.by, y1: o.by + o.h } : null }
+    const b = { lb, all: [lb], farYs: [farY], nudged: nudge !== 0, at: p0.y, x: p0.x, x0: r.bx, x1: r.bx + r.w, y0: r.by, y1: r.by + r.h, dir: anchor.dy, other: o ? { y0: o.by, y1: o.by + o.h } : null }
     // ⭐⭐ (2026-12-22, N023: "+22.37%", 24 px over its swing's price by the script's own offsetY, was drawn on top of it) LABELS ONE
     // POINT HOLDS, that the script itself set apart, move as one: its gap is kept. Ones that would lie on each other do not.
     if (points === null) { of.push(b); continue }
