@@ -1145,7 +1145,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
 
     def before(s: int):
         """What the day has already: ({TICKER: price} of the rows of a build that knew what this one does, or None: build all of
-        it; what goes into the index of a day that is finished, else None).
+        it; what goes into the index of a day that is finished, else None). In a run for some names every other row stays.
         ⛔ A run that is stopped (a deploy) has written days it had no time to index. Built again they would be put right twice."""
         sess = None if force else _stored(s, upload)
         if sess is None or sess.source != "backfill":
@@ -1153,7 +1153,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         if sess.version >= asof_columns.ROW_VERSION and not only:
             return None, {"n": len(sess.tickers), "cols": len(sess.columns), "uploaded": upload}
         e = stored.get(s) or {}
-        if int(e.get("v") or 1) < asof_columns.KEEPS or not e.get("at") or e["at"] - _noon(s) < asof_columns.SETTLED_S:
+        if not only and (int(e.get("v") or 1) < asof_columns.KEEPS or not e.get("at") or e["at"] - _noon(s) < asof_columns.SETTLED_S):
             return None, None
         price = sess.col("price")
         return {t: None if price is None or price[i] != price[i] else float(price[i]) for i, t in enumerate(sess.tickers)
