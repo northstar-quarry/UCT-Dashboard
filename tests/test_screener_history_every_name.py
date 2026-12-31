@@ -807,19 +807,20 @@ def test_a_yield_is_what_was_paid_over_the_price_paid(market, monkeypatch):
     monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {t: {c: point(v) for c, v in said.items()} for t in names if t != "FUND"})
     monkeypatch.setattr(B, "beside_the_share", lambda statics, whose: {"LATE": None, "NEWC": None})
     day = lambda back: DAYS[DAYS.index(S3) - back]
-    market.dividends.update({t: [[day(30), 0.6, False], [day(10), 0.7, False]] for t in ("OLDA", "NEWC", "FUND")})
-    market.paid.update(OLDA=2.0)
+    market.dividends.update({t: [[day(30), 0.6, False], [day(10), 0.7, False]] for t in (*OLD, "NEWC", "FUND")})
+    market.paid.update(OLDA=2.0)                                       # so its row is built anew; OLDB's stays
     market.as_it_was(monkeypatch)
     for s in (S1, S2, S3):
-        market.change(s, lambda rows: rows["OLDA"].update(dividend_yield=0.09, payout_ratio=1.0, eps_ttm=4.0))
+        market.change(s, lambda rows: [rows[t].update(dividend_yield=0.09, payout_ratio=1.0, eps_ttm=4.0, rsi_14=77.0) for t in OLD])
     market.run()
     for s in (S1, S2, S3):
         rows, close = B.rows_of(market.day(s)), {t: {b["t"]: b["c"] for b in market.series[t]} for t in ALL}
-        assert rows["OLDA"]["price"] == pytest.approx(2.0 * close["OLDA"][s])
-        assert rows["OLDA"]["dividend_yield"] == pytest.approx(1.3 / rows["OLDA"]["price"] * 100, rel=1e-4)
-        assert rows["OLDA"]["payout_ratio"] == pytest.approx(1.3 / rows["OLDA"]["eps_ttm"] * 100, rel=1e-4)
+        assert rows["OLDB"]["rsi_14"] == 77.0 != rows["OLDA"].get("rsi_14")
+        for t, times in (("OLDA", 2.0), ("OLDB", 1.0)):
+            assert rows[t]["price"] == pytest.approx(times * close[t][s])
+            assert rows[t]["dividend_yield"] == pytest.approx(1.3 / rows[t]["price"] * 100, rel=1e-4)
+            assert rows[t]["payout_ratio"] == pytest.approx(1.3 / rows[t]["eps_ttm"] * 100, rel=1e-4)
         assert rows["NEWC"]["dividend_yield"] == pytest.approx(1.3 / rows["NEWC"]["price"] * 100, rel=1e-4) and "payout_ratio" not in rows["NEWC"]
-        assert rows["OLDB"]["dividend_yield"] == rows["OLDB"]["payout_ratio"] == 0.0
         assert not {"dividend_yield", "payout_ratio"} & rows["FUND"].keys() and not {"dividend_yield", "payout_ratio"} & rows.get("LATE", {}).keys()
 
 
