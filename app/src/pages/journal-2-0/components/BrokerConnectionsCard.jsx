@@ -285,7 +285,7 @@ export default function BrokerConnectionsCard() {
               <p>New trades stop coming in. The trades that came in stay in your Journal, unless you tick the box.</p>
               <label className={f.tick} style={{ marginTop: 14 }}>
                 <input type="checkbox" checked={purgeTrades} onChange={(e) => setPurgeTrades(e.target.checked)} />
-                <span className={f.tickWords}>Also delete all trades and positions that came from a broker. This can’t be undone.</span>
+                <span className={f.tickWords}>Also delete all trades and positions that came from a broker. Those you moved to another account stay. This can’t be undone.</span>
               </label>
             </>
           }

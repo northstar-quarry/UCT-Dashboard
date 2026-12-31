@@ -346,8 +346,9 @@ describe('BrokerConnectionsCard — Disconnect asks in the page, never window.co
     expect(JSON.parse(deletes()[0][1].body)).toEqual({ purgeTrades: false })
   })
 
-  it('ticking "also delete" sends purgeTrades: true', async () => {
+  it('ticking "also delete" sends purgeTrades: true, and says that moved trades stay', async () => {
     const { dialog } = await openDialog()
+    expect(within(dialog).getByText(/came from a broker\. Those you moved to another account stay\. This can’t be undone\.$/)).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('checkbox'))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect and delete' }))
     await waitFor(() => expect(deletes()).toHaveLength(1))

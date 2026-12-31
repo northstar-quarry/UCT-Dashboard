@@ -23,6 +23,7 @@ import t from './PositionsTable.module.css'
 
 const NO_PRICE = 'There is no price for it right now.'
 const NO_MARK = 'Its price comes with your broker’s next sync.'
+const NO_MARK_MOVED = 'No price for it yet.'      // it was moved out of its broker's account: no sync brings one
 const NO_STOP = 'No stop set.'
 const NO_SIZE = 'The size of your account is not known.'
 const NOT_OPTIONS = 'Not worked out for options.'
@@ -36,7 +37,7 @@ function missing(key, p, is) {
     if (p.isOption) return NOT_OPTIONS
     if (is.stop == null) return NO_STOP
   }
-  if (is.current == null && key !== 'riskAcct') return p.isOption ? NO_MARK : NO_PRICE
+  if (is.current == null && key !== 'riskAcct') return !p.isOption ? NO_PRICE : p.source === 'moved' ? NO_MARK_MOVED : NO_MARK
   if (key === 'beSell') return 'It has not made enough for that yet.'
   return NO_SIZE
 }
