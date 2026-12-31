@@ -10,6 +10,8 @@
 //                          copy waits for the server's answer, 4 s at most, not 1 s; it rides on `uct.liveSoon`)
 //   • `uct.shortProof`     (the same file and day, ON by default: until the server has answered, a kept copy's proof is read as short
 //                          as it is, so a closed candle it lacks is never drawn over; it rides on `uct.liveSoon`)
+//   • `uct.liveRenew`      (the same file, ON by default, 2026-12-31: a live connection is replaced before the servers' host ends it at 15
+//                          minutes; it rides on `uct.liveSoon`, and a page left open hears the kill)
 //   • `uct.drawnRows`      (data/barStore/drawnRows.js, 2026-12-30: a regular-hours chart's first read names the rows its view
 //                          draws; off by default)
 //   • `uct.copyStart`      (data/barStore/copyStartSwitch.js, ON by default, 2026-12-30: a D / W / M answer that starts where
