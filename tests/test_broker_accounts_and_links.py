@@ -425,6 +425,23 @@ def test_what_is_on_both_open_positions_goes_to_the_trade(broker, named):  # noq
     assert [(t["setup"], t["notes"], t["original_stop"]) for t in second.shares()] == [words]
 
 
+def test_the_position_has_the_numbers_of_the_second_account(broker):  # noqa: F811
+    """Ten more were bought while the connection of the old one was broken, and the member raised their stop to the price of the first ten. On
+    the row of the old one, which goes on, a stop at that price would stand for none, and the broker's next list would have taken it away."""
+    second = Broker(snap_id="S2")
+    broker.syncs(record("b1", "BUY", 10, 100.0, at(9)), full=True)
+    _holds(broker, ("NVDA", 10, 100.0))
+    second.syncs(record("b2", "BUY", 10, 100.0, at(9)), record("c2", "BUY", 10, 110.0, at(4)), full=True)
+    _holds(second, ("NVDA", 20, 105.0))
+    _written_on_both(broker, second)
+    run("UPDATE j2_positions SET stop_price = 100 WHERE account_id = ?", second.account)
+    accounts.move_all_to("u1", broker.account, second.account)
+    assert accounts.delete_account("u1", broker.account)
+    for _ in range(2):
+        assert [(p["shares"], p["entry_price"], p["stop_price"], p["notes"]) for p in run("SELECT * FROM j2_positions")] == [(20, 105, 100, "held too long\n\nthe plan")]
+        _holds(second, ("NVDA", 20, 105.0))
+
+
 def test_what_the_second_account_holds_was_bought_after_the_first_was_sold(broker):  # noqa: F811
     """The connection of the old one was broken for days when its ten shares were sold and five bought again. What was written on the ten is
     about their trade, and what was written on the five is about the five, also when those are sold."""
