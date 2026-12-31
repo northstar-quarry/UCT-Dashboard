@@ -9,6 +9,9 @@ import { createContext } from 'react'
 // context. Unset (null) on /charts and every other host, so nothing changes there.
 //
 //   priceLinesFor(sym) → [{ price, color, title }] | null   lines for the symbol the chart SHOWS
+//   markDayFor(sym)    → 'YYYY-MM-DD' | null   the day whose candle is painted on that symbol's chart, in the workspace's
+//                         `markDayColor` (a Journal board: the day the trade was opened). Asked for each layer of a chart, so
+//                         the hidden one draws its own symbol's day. Absent: the workspace's one `markDay`, on every layer
 //   symbolDebounceMs   → the wait before a new linked symbol is requested (default 90; the
 //                         screener sets 0: its visible rows are already warm in memory)
 //   newsPeek           → the News & Catalysts widget shows only what is already written

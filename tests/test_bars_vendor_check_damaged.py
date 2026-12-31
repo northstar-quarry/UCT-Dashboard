@@ -367,9 +367,12 @@ def test_it_rests_as_the_check_does_and_reads_no_vendor(sq, monkeypatch):
     st = vc._open(NIGHT)
     slept, clock = [], iter(range(100))
     monkeypatch.setattr(vc, "REST", 3.0)
-    me, real = threading.get_ident(), time.thread_time          # (another thread reads the real clock)
+    me, real, nap = threading.get_ident(), time.thread_time, time.sleep     # (another thread keeps the real clock's)
     monkeypatch.setattr(vc.time, "thread_time", lambda: next(clock) if threading.get_ident() == me else real())
-    monkeypatch.setattr(vc.time, "sleep", slept.append)
+    monkeypatch.setattr(vc.time, "sleep", lambda s: slept.append(s) if threading.get_ident() == me else nap(s))
+    other = threading.Thread(target=lambda: time.sleep(0.02))    # as a loop does that an earlier test left running
+    other.start()                                                # (bars_live_store `_seed1_loop`; release check of
+    other.join()                                                 # 2026-12-30: dozens of its 20 s naps in `slept`)
     vc._scan(st, NIGHT, END, lambda: AT)
     assert slept == [3.0, 3.0] and v["reads"] == []
 

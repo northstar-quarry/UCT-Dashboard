@@ -117,3 +117,29 @@ describe('the 24h label', () => {
     expect(screen.queryByText(/24h/)).toBeNull()
   })
 })
+
+// (2026-12-30) A LIST of quotes (a watchlist, Today's card, search results) shows ONE credit while a symbol on screen
+// is priced by CoinGecko: a row's hover title is no credit on a phone, where nothing hovers.
+describe('listCreditSource: the credit a list of quotes owes', () => {
+  const PRICES = { ZZZUSD: { price: 2, source: 'CoinGecko' }, BTCUSD: { price: 90000, source: 'FMP' }, NVDA: { price: 181.2 } }
+
+  test('CoinGecko while a symbol the list shows is priced by it, from a map or from a reader', async () => {
+    const { listCreditSource, COINGECKO_SOURCE } = await import('./CoinGeckoCredit')
+    expect(listCreditSource(['NVDA', 'ZZZUSD'], PRICES)).toBe(COINGECKO_SOURCE)
+    expect(listCreditSource(['NVDA', 'ZZZUSD'], (s) => PRICES[s])).toBe(COINGECKO_SOURCE)
+    render(<CoinGeckoCredit source={listCreditSource(['NVDA', 'ZZZUSD'], PRICES)} />)
+    expect(screen.getByTestId('coingecko-credit')).toHaveTextContent('Data provided by CoinGecko')
+  })
+
+  test('nothing for prices that are not CoinGecko\'s, for a coin that is NOT on screen, and before a quote lands', async () => {
+    const { listCreditSource } = await import('./CoinGeckoCredit')
+    expect(listCreditSource(['NVDA', 'BTCUSD'], PRICES)).toBeNull()      // FMP prices Bitcoin: no credit is owed
+    expect(listCreditSource(['NVDA'], PRICES)).toBeNull()                // the CoinGecko coin is in the store, not in the list
+    expect(listCreditSource(['ZZZUSD'], {})).toBeNull()
+    expect(listCreditSource(['ZZZUSD'], undefined)).toBeNull()
+    expect(listCreditSource(['ZZZUSD'], () => null)).toBeNull()
+    expect(listCreditSource(undefined, PRICES)).toBeNull()
+    const { container } = render(<CoinGeckoCredit source={listCreditSource(['NVDA', 'BTCUSD'], PRICES)} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+})

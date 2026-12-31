@@ -20,7 +20,15 @@ import { handedMemo } from './optionsCovered'
 // `dayShift` (seconds, 0 unless the chart is in the 24-hour view): the trading day changes at 20:00 ET there, and the
 // overnight bars themselves (20:00 to 04:00) are left out of the previous day's high, low and close, which stay the
 // day session's own (the close is the last bar before 20:00, never an overnight print).
-export function computePrevDayLevels(bars, dayShift = 0) {
+//
+// ⛔⛔ (2026-12-30) A PIECE OF A SESSION HAS NO HIGH, LOW OR CLOSE OF ITS OWN: null UNLESS THE WHOLE SESSION IS HELD. A 1m chart
+// is painted from its newest 960 to 1,000 rows, and a busy name's extended day alone has 960: the "previous day" was its last
+// rows, the lines stood at a wrong price and jumped by 70 to 200 px when the older rows came in. Whole, by any of:
+//   a row before the session is held too (the walk meets it: a thin name's session may begin at any minute);
+//   the session's first row held is its first minute (`openMin`, minutes after midnight ET: prevDayOpenMin);
+//   `whole`: the caller knows that nothing older exists (a listing on its second day).
+// So a line may come late; it never moves.
+export function computePrevDayLevels(bars, dayShift = 0, openMin = 0, whole = false) {
   if (!Array.isArray(bars) || bars.length < 2) return null
   const timeOf = (b) => (b?.t ?? b?.time)              // raw or lightweight-charts format
   if (typeof timeOf(bars[0]) !== 'number') return null // intraday only (numeric epoch)
@@ -44,24 +52,32 @@ export function computePrevDayLevels(bars, dayShift = 0) {
   // `<=`), so the EARLIEST candle of a tie anchors the line, as the forward walk's strict compare kept it; the close is
   // the first candle met that has one: the session's last.
   let hi = -Infinity, lo = Infinity, hiT = null, loT = null, closeT = null, closeV = null, closeSeen = false
+  let held = whole
   for (let i = prevEnd; i >= 0; i--) {
     const b = bars[i]
     const t = timeOf(b)
     const d = dayOf(t)
-    if (d < prevDay) break
+    if (d < prevDay) { held = true; break }
+    if (i === 0 && !held) held = (((Math.floor(t) + dayShift) % 86400) + 86400) % 86400 <= openMin * 60 + dayShift
     if (d !== prevDay || overnight(t)) continue
     const h = b.h ?? b.high, l = b.l ?? b.low, c = b.c ?? b.close
     if (h != null && h >= hi) { hi = h; hiT = t }
     if (l != null && l <= lo) { lo = l; loT = t }
     if (c != null && !closeSeen) { closeSeen = true; closeT = t; closeV = c }   // last candle of the day = close
   }
-  if (!Number.isFinite(hi) || !Number.isFinite(lo) || closeV == null) return null
+  if (!held || !Number.isFinite(hi) || !Number.isFinite(lo) || closeV == null) return null
   return {
     endTime: lastT,
     high: { price: hi, startTime: hiT },
     low: { price: lo, startTime: loT },
     close: { price: closeV, startTime: closeT },
   }
+}
+
+/** The first minute of a session, in minutes after midnight ET: 09:30 in the regular-hours view, 04:00 in the extended one,
+ *  midnight for a name that trades around the clock (its day is the calendar's, whatever the view). */
+export function prevDayOpenMin({ extended = false, aroundTheClock = false } = {}) {
+  return aroundTheClock ? 0 : extended ? 240 : 570
 }
 
 // Build the draw-list of enabled line segments from the computed levels + the
@@ -83,6 +99,59 @@ export function buildPrevDayLines(levels, cfg) {
     })
   }
   return out
+}
+
+/**
+ * ONE CHART'S LINES, AND WHAT THEY STAND ON (2026-12-30). `state()`: null (none wanted), 'rows' (the rows held prove the session
+ * whole), 'whole' (the store's word that nothing older exists does), or 'open': no line yet, for older rows may be on their way.
+ *   draw(cfg, src)   the chart's pass. `cfg`: the lines' settings, null for none. `src`: { id (which chart's rows), bars() (read
+ *     at use, never kept: a closure that names an array keeps a past symbol's bars alive), dayShift, openMin, whole() (asked
+ *     only where the rows prove nothing), watch(cb) -> stop (tell me when the history settles; optional) }
+ *   recheck(src)     a render: the store may say "whole" without another row, and no pass runs then. Nothing unless 'open'.
+ *   late(cb)         'open' only (else false): call `cb` once when the lines of these rows' chart are drawn after all (the press's record)
+ *   stands()         would these lines be drawn the same now? (chart/samePicture asks it of a hidden chart: 'open' is no)
+ *   rest()           the chart goes: stop watching.
+ */
+export function createPrevDayLines() {
+  const ctl = createPrevDayLevelsPrimitive()
+  let state = null
+  let cfg = null
+  let src = null
+  let stop = null
+  let late = null
+  const isWhole = () => { try { return src?.whole?.() === true } catch { return false } }
+  const rest = () => { const s = stop; stop = null; try { s?.() } catch { /* the store went first */ } }
+  const run = () => {
+    const bars = src.bars()
+    let lv = computePrevDayLevels(bars, src.dayShift, src.openMin)
+    state = lv ? 'rows' : isWhole() ? 'whole' : 'open'
+    if (state === 'whole') lv = computePrevDayLevels(bars, src.dayShift, src.openMin, true)
+    ctl.setLines(buildPrevDayLines(lv, cfg), lv?.endTime)
+    if (state === 'rows') src = null   // (nothing more is asked of it)
+    if (state !== 'open' && late) { const f = late; late = null; if (lv) { try { f() } catch { /* a measurement only */ } } }
+  }
+  const recheck = (next = src) => {
+    if (state !== 'open' || next?.id !== src.id) return
+    src = next
+    if (isWhole()) { rest(); run() }
+  }
+  return {
+    primitive: ctl.primitive,
+    draw(nextCfg, nextSrc) {
+      rest()
+      if (!nextCfg || nextSrc.id !== src?.id) late = null
+      cfg = nextCfg
+      src = nextSrc
+      if (!cfg) { state = null; ctl.setLines([], null); return }
+      run()
+      if (state === 'open') { try { stop = src.watch?.(() => recheck()) || null } catch { stop = null } }
+    },
+    recheck,
+    state: () => state,
+    late: (cb) => { if (state !== 'open') return false; late = cb; return true },
+    stands: () => state === null || state === 'rows' || (state === 'whole' && isWhole()),
+    rest,
+  }
 }
 
 export function createPrevDayLevelsPrimitive() {

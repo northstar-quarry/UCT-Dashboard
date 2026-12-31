@@ -685,6 +685,10 @@ GATE_READ_PATHS = (
     # readFileSync's the server's sentence (`script_lower_timeframe_why`) and holds the fixed parts of the two together.
     # A change to that sentence CAN change a suite result. Exact path.
     "api/services/alert_user_series.py",
+    # READ BY app/src/data/barStore/indexFeed.test.js (2026-12-30: an index's candle is asked for by the clock of the
+    # server's copy): its case IF1 readFileSync's `_TTL` and holds the page's number to it. A change to that number CAN
+    # change a suite result. Exact path.
+    "api/index_bars.py",
 )
 
 

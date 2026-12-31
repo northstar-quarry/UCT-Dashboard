@@ -12,8 +12,10 @@
 //   - nothing is stored at 100, and the draw never leaves localStorage
 //   - the server switch alone downloads nothing: the account must show extended hours, as before
 //   - a browser the server switched on still waits its 0 to 10 minutes before its first download (ethFirst.js)
+//   - (2026-12-30) the server's OFF said out loud (`uct_eth_packs=0`) takes the copies from a page that is open, once and for
+//     good; nothing else does (the open page's rows: barStore/store.ethOff.test.js)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { ethSwitchOn, cookieEthShare, _setEthSwitch, ETH_PACKS_DEFAULT, ETH_PACKS_KEY, ETH_PACKS_COOKIE, ETH_PACKS_BUCKET_KEY } from './ethSwitch'
+import { ethSwitchOn, cookieEthShare, cookieEthOff, ethSwitchOffNow, ethOffSeen, onEthOff, _setEthSwitch, ETH_PACKS_DEFAULT, ETH_PACKS_KEY, ETH_PACKS_COOKIE, ETH_PACKS_BUCKET_KEY } from './ethSwitch'
 import { ethPacksWanted, setAccountHours, deviceTfOf, _resetExtHours } from './extHours'
 import { ethFirstWait, _resetEthFirst } from './ethFirst'
 import { setViewShowExtended } from '../../utils/viewSession'
@@ -213,5 +215,67 @@ describe('what the server switch turns on', () => {
     reload(); _resetEthFirst()
     expect(ethSwitchOn()).toBe(true)
     expect(ethFirstWait(T0, () => 0.5)).toBe(null)
+  })
+})
+
+describe("the server's OFF on an open page (2026-12-30)", () => {
+  it('is the cookie 0 and no other: not a missing cookie, not a share, not another word', () => {
+    for (const j of ['uct_eth_packs=0', 'a=b; uct_eth_packs=0; c=d', ' uct_eth_packs = 0 ']) expect(cookieEthOff(j), j).toBe(true)
+    for (const j of ['', null, undefined, 'uct_eth_packs', 'uct_eth_packs=', 'uct_eth_packs=00', 'uct_eth_packs=10', 'uct_eth_packs=100', 'uct_eth_packs=off',
+      'not_uct_eth_packs=0', 'uct_eth_packs_x=0', 'uct_device_store=0', 'uct_eth_packs=100; uct_eth_packs=0']) expect(cookieEthOff(j), String(j)).toBe(false)
+  })
+
+  it('a page that had them on: off at the first look, once, and until it is reloaded', () => {
+    browser({ cookie: on(100) })
+    expect(ethSwitchOn()).toBe(true)
+    const told = vi.fn(), gone = vi.fn()
+    onEthOff(() => { throw new Error('one watcher never stops the rest') })
+    onEthOff(told)
+    onEthOff(gone)()
+    expect([ethSwitchOffNow(), ethOffSeen()]).toEqual([false, false])
+    jar = on(0)
+    expect(ethSwitchOn(), 'nothing is read until the beat looks').toBe(true)
+    expect(ethSwitchOffNow()).toBe(true)
+    expect([ethSwitchOn(), ethOffSeen()]).toEqual([false, true])
+    expect(told).toHaveBeenCalledTimes(1)
+    expect(gone).not.toHaveBeenCalled()
+    jar = on(100)                                       // back on: this page stays as it is...
+    expect([ethSwitchOffNow(), ethSwitchOn(), ethOffSeen()]).toEqual([true, false, true])
+    expect(told).toHaveBeenCalledTimes(1)
+    reload()                                            // ...and the next page load has them
+    expect([ethSwitchOn(), ethOffSeen()]).toEqual([true, false])
+  })
+
+  it('nothing else takes them back: a cleared jar, a smaller share, a jar that cannot be read', () => {
+    browser({ cookie: on(50), store: { [ETH_PACKS_BUCKET_KEY]: '20' } })
+    expect(ethSwitchOn()).toBe(true)
+    for (const v of ['', on(10), on('junk'), on('')]) { jar = v; expect(ethSwitchOffNow(), v).toBe(false) }
+    vi.stubGlobal('document', { get cookie() { throw new Error('blocked') } })
+    expect(ethSwitchOffNow()).toBe(false)
+    vi.stubGlobal('document', undefined)
+    expect(ethSwitchOffNow()).toBe(false)
+    expect(ethSwitchOn()).toBe(true)
+  })
+
+  it('a browser whose storage is blocked was switched on by the server, and the server can take them back', () => {
+    browser({ cookie: on(100) })
+    vi.stubGlobal('localStorage', { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') } })
+    expect(ethSwitchOn()).toBe(true)
+    jar = on(0)
+    expect([ethSwitchOffNow(), ethSwitchOn()]).toEqual([true, false])
+  })
+
+  it("a page that never had them has nothing to take back; a browser's own 1 stands, as at a page load", () => {
+    const told = vi.fn()
+    onEthOff(told)
+    browser({ cookie: on(0) })
+    expect([ethSwitchOffNow(), ethOffSeen()]).toEqual([false, false])        // (not asked yet on this page)
+    expect(ethSwitchOn()).toBe(false)
+    expect([ethSwitchOffNow(), ethOffSeen()]).toEqual([false, false])
+    browser({ cookie: on(0), store: { [ETH_PACKS_KEY]: '1' } })
+    reload()
+    expect(ethSwitchOn()).toBe(true)
+    expect([ethSwitchOffNow(), ethSwitchOn()]).toEqual([false, true])
+    expect(told).not.toHaveBeenCalled()
   })
 })

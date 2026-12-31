@@ -18,12 +18,15 @@ import { parseTf } from './timeframes'
  * @param {number}  o.fullTarget      D/W/M: the full depth
  * @param {boolean} o.store           the bar store serves the chart
  * @param {() => boolean} o.deepPending  (bar store) is the key's deep history still due? A throw reads as not due.
+ * @param {() => boolean} [o.whole]  (bar store) D/W/M: is the series held proved whole (StockChart `_storeWholeNow`)? Then a re-check on
+ *   its way cannot bring an older bar, and is not waited for (2026-12-30, HFA daily: 16 bars, all there are). A throw reads as no.
  * @returns {boolean} the whole history is here (the "no bars at the date" note may show)
  */
-export function anchorHistoryDone({ anchorEarliest, hasOverride, overridePending, intraday, validating, fetchDepth, fullTarget, store, deepPending }) {
+export function anchorHistoryDone({ anchorEarliest, hasOverride, overridePending, intraday, validating, fetchDepth, fullTarget, store, deepPending, whole = null }) {
   if (!anchorEarliest) return true
   if (hasOverride) return !overridePending
   if (intraday) return !validating
+  if (store) { try { if (whole?.() === true) return true } catch { /* not proved: as below */ } }
   if (fetchDepth !== fullTarget || validating) return false
   if (!store) return true
   let due = false

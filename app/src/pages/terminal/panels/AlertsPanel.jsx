@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import jsonFetcher from '../../../utils/jsonFetcher'
 import useLivePrices from '../../../hooks/useLivePrices'
+import CoinGeckoCredit, { listCreditSource } from '../../../components/attribution/CoinGeckoCredit'
 import { PanelSkeleton, PanelState, useInTerminalPanel, usePanelFreshness, usePanelLinkedSym } from '../../../components/terminal'
 import { formatDateTimeEt, formatNumber, formatPercent, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { money } from '../alertModel'
@@ -188,6 +189,8 @@ export default function AlertsPanel({ sym = null, onRun, onRows }) {
         Click a symbol, or type its row number, to load it into the linked panels.
         {data?.receivedAt ? ` List as of ${formatTimeEt(data.receivedAt, { zoneSuffix: 'ET', absent: '' })}.` : ''}
       </p>
+      {/* CoinGecko's credit, on the page while a row's last price is its own (a coin our main vendor lacks). */}
+      <CoinGeckoCredit source={listCreditSource(syms, prices)} />
     </div>
   )
 }

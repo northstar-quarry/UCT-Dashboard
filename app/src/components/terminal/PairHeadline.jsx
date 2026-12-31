@@ -9,7 +9,9 @@
 // ⛔ NEVER "LIVE", and never a market-session clause: a pair has no close. The line names the
 //    source and FMP's own time for the price; without a time it says there is none.
 // ⛔ No price is said in words ("no price"), never drawn as 0.
-import { pairQuoteView, useCryptoQuote } from '../../lib/cryptoPairs'
+// (2026-12-30) A CoinGecko price names its source in CoinGecko's own words, "Data provided by CoinGecko"
+//    (`pairSourceName`): its plan wants that credit visible beside the price. FMP reads "FMP", as before.
+import { pairQuoteView, pairSourceName, useCryptoQuote } from '../../lib/cryptoPairs'
 import styles from './SecurityHeadline.module.css'
 
 export default function PairHeadline({ pair }) {
@@ -39,7 +41,7 @@ export default function PairHeadline({ pair }) {
       )}
       {pair.name !== sym && <span className={styles.part}>· {pair.name}</span>}
       <span className={styles.part} data-testid="security-headline-source">
-        · {view.source}{view.lastTraded ? `. ${view.lastTraded}` : view.asOf ? `, as of ${view.asOf}` : ', no time sent'}{view.failed ? ' (last read failed)' : ''}
+        · {pairSourceName(view.source)}{view.lastTraded ? `. ${view.lastTraded}` : view.asOf ? `, as of ${view.asOf}` : ', no time sent'}{view.failed ? ' (last read failed)' : ''}
       </span>
     </div>
   )

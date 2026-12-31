@@ -94,6 +94,9 @@ describe('the names last read', () => {
     // it is asked each time: a read made later is in the next answer; a name of both kinds is the member's
     await ask({ op: 'read', sym: 'CCC', tf: '15', urgent: true })
     expect(priority()).toEqual(['CCC', 'AAA', 'BBB', 'QQQ', 'ZZZ'])
+    // (2026-12-30, aheadMemory) a typed text's completions, read a letter early, are no names of the member's
+    expect(await ask({ op: 'readMany', syms: ['BBB', 'TTT'], tf: '15', ahead: true }), 'NON-VACUITY: answered').toEqual([expect.objectContaining({ build: B1 }), null])
+    expect(priority()).toEqual(['CCC', 'AAA', 'BBB', 'QQQ', 'ZZZ'])
     // bounded
     for (let i = 0; i < RECENT_NAMES + 20; i++) await ask({ op: 'read', sym: `S${i}`, tf: '15', urgent: true })
     expect(priority().filter((s) => /^S\d+$/.test(s))).toHaveLength(RECENT_NAMES)

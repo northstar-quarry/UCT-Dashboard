@@ -95,6 +95,7 @@ export const CHART_STATE = {
   'components/chart/PatternOverlay.jsx': file({ drawn: 'size setRedrawTick' }),
   'components/chart/CountdownTimer.jsx': file({ drawn: 'now' }),
   'components/chart/DateLoadingNote.jsx': file({ drawn: 'due' }),
+  'components/chart/DateNote.jsx': file({ drawn: 'said' }),   // proved for this ticker, timeframe, date and bar (its key)
   'components/chart/ReplayStepBar.jsx': file({ moment: 'hot' }),
   'components/chart/MobileDrawBar.jsx': file({ host: 'pickerOpen' }),
   'components/chart/MobileToolPicker.jsx': file({ host: 'q' }),

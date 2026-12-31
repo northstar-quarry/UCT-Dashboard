@@ -52,7 +52,7 @@ const NOW = wholeDays(16)                 // 16 days of 5-minute rows, the half 
 const DRAWN = drawnOf(NOW)                // what a device's copy of the same days holds
 const settings = { a: 1 }
 const want = { sym: 'BBB', tf: '5', ext: false, settings, need: 600 }
-const rep = (bars, x = {}) => ({ sym: 'BBB', tf: '5', ext: false, bars, settings, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, ...x })
+const rep = (bars, x = {}) => ({ sym: 'BBB', tf: '5', ext: false, bars, settings, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, prevDayStands: () => true, ...x })
 const ok = () => 'ok'
 const at = (rows, i, x) => { const r = [...rows]; const k = i < 0 ? r.length + i : i; r[k] = Object.freeze({ ...r[k], ...x }); return Object.freeze(r) }
 
@@ -311,6 +311,16 @@ describe('the same picture from other rows', () => {
     const m1 = wholeDays(4, 1), d1 = drawnOf(m1)
     expect(samePictureRefusal(rep(Object.freeze(d1.slice(-780)), { tf: '1', labelRows: () => 17 }), m1, 600)).toBe(null)
     expect(samePictureRefusal(rep(Object.freeze(d1.slice(-780)), { tf: '1', labelRows: () => 391 }), m1, 600)).toBe('labels')
+  })
+
+  it('SP16 the previous day\'s lines: a chart that has none yet, or that does not say, is not the finished picture', () => {
+    for (const prevDayStands of [undefined, null, () => false, () => null]) {
+      expect(samePictureRefusal(rep(DRAWN, { prevDayStands }), NOW, 600), 'every drawn row equal').toBe('levels')
+      expect(samePictureRefusal(rep(Object.freeze(DRAWN.slice(-700)), { prevDayStands }), NOW, 600), 'older rows held by the store').toBe('levels')
+    }
+    expect(samePictureRefusal(rep(DRAWN), NOW, 600), 'CONTROL: they stand').toBe(null)
+    expect(flipDecision(want, rep(DRAWN, { prevDayStands: () => false }), () => NOW, ok)).toMatchObject({ flip: false, why: 'stale', same: 'levels' })
+    expect(samePictureRefusal(rep(at(DRAWN, -5, { c: 1 }), { prevDayStands: () => false }), NOW, 600), 'the rows first').toBe('price')
   })
 
   it('SP15 the panes: a chart whose next drawing sizes them anew, or that does not say', () => {

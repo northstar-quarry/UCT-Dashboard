@@ -27,13 +27,17 @@ Both spend ONE budget of vendor reads a minute (`_take_budget`, BARS_HOLE_FILL_P
 
 A JOB (`run_job`) works on a STRETCH (older, newer): two stored rows of the series with at least one unproven gap of
 over 7 days between them (a read's cut is the stretch of one gap). It asks nothing of the vendor (`refusal`) when:
+  * `undone`: a person took the ticker back BY NAME (UNDO, below): it stays out of every run, in every timeframe;
   * `wide`: the stretch is longer than MAX_WINDOW_DAYS (one read could not span it, and a gap that long between two
     rows of one series is not presumed a quiet stretch); `dense`: shorter than that, but at the density the series
     shows the vendor's answer could pass READ_ROWS rows (`reach_days`: a read is bounded in what it can bring);
   * `no_floor` / `before_floor`: the series' current company is not known to begin on or before `older`. The floor is
     the worker's own rule (`ffseed_intraday.span_floor_ts`, review of #6116; `floor_ts`): the first day of the symbol's SERVED daily
     (the daily serve path's listing cutoff), never before its current run (`bars_symbol_since`) or company
-    (`bars_series_start`). An earlier company's rows under a reused symbol stay behind the cut, as they are today;
+    (`bars_series_start`), nor before the end of a silent stretch of that daily (21 days or more) that nothing has
+    judged since (`bars_series_start.unjudged_from`; review of the weekend's order, L1: without a listing day on file
+    the cutoff cannot see a change of company inside a stretch of under 150 days). An earlier company's rows under a
+    reused symbol stay behind the cut, as they are today;
   * `stale_daily`: the store's daily does not reach the day of the stretch's newest row, so it cannot say which days
     of the stretch traded (the hole rule below reads it);
   * `split_pending` / `split_near` (review of #6725, R1): the symbol's split is not settled (the split check has not
@@ -80,6 +84,16 @@ of the stored proofs (what stood before each is recorded again) and deletes each
 exactly as written; the served caches of those series are dropped. `python -m api.services.bars_hole_fill undo <run |
 ALL> [TICKER ...]` on the leader, then restart bars-api (the leader keeps proofs in memory for up to 24 h), or set
 BARS_GAP_SWEEP=undo (the leader undoes BARS_GAP_SWEEP_RUN once, in process: `bars_gap_sweep`). `... runs` lists them.
+A TICKER UNDONE BY NAME STAYS OUT (review of the sweep's stages, M1; `hole_fill_out`): every new run token begins at A
+again, so the next stage wrote the same rows back within minutes. `undo <run> TICKER ...` writes the tickers down FIRST,
+and `refusal` answers `undone` for them, whatever the run. `... out` lists them; `... back TICKER ...` takes them off the
+list. An undo of a whole run writes nobody down: that run is meant to be made again under a new token.
+BY NAME WITHOUT A COMMAND (2026-12-30): BARS_HOLE_FILL_UNDO=<run>:TICKER,TICKER[;<run>:...], done once by the leader at
+bars-api's start, before the sweep of the same start works on anything (`undo_named`, `bars_gap_sweep._loop`), so the
+stage that begins in the same call leaves those tickers out. A later start with the same names does nothing and says so.
+An unknown run, a ticker the run never wrote, no ticker, ALL: nothing is undone for that part, and the line names it.
+Unset, empty, 0: nothing.
+A ROW THE PACKS' ADOPTION TOUCHED SINCE is taken back too, at any hour (`_adopted`); any other row written since stays.
 
 `dry`: the job READS THE VENDOR and LOGS what it would write and prove (`[hole-fill] dry ...`), and writes NOTHING (no
 row, no proof, no log row, no cache bust). (The sweep's own dry reads no vendor at all.)
@@ -130,7 +144,7 @@ READ_RUN = "read"
 #: The daily rows read for the served daily's first day (the worker's `ffseed_onemin_depth.DAILY_READ`).
 DAILY_READ = 320
 #: Why a stretch is never read (`refusal`), in the order they are judged.
-LOCAL_REFUSALS = ("wide", "dense", "no_floor", "before_floor", "stale_daily", "split_pending", "split_near",
+LOCAL_REFUSALS = ("undone", "wide", "dense", "no_floor", "before_floor", "stale_daily", "split_pending", "split_near",
                   "known_hole", "known_unanchored")
 #: How long the split check's list of unsettled symbols is kept in this process (a pass judges thousands of series).
 PENDING_TTL_S = 60.0
@@ -144,6 +158,8 @@ _DDL = (
     "PRIMARY KEY (run, ticker, tf, lo, hi)) WITHOUT ROWID",
     "CREATE TABLE IF NOT EXISTS hole_fill_refused (ticker TEXT NOT NULL, tf TEXT NOT NULL, older INTEGER NOT NULL, "
     "newer INTEGER NOT NULL, why TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (ticker, tf, older, newer)) WITHOUT ROWID",
+    "CREATE TABLE IF NOT EXISTS hole_fill_out (ticker TEXT NOT NULL PRIMARY KEY, run TEXT NOT NULL, at REAL NOT NULL) "
+    "WITHOUT ROWID",
 )
 
 _lock = threading.Lock()
@@ -345,7 +361,9 @@ def floor_ts(ticker: str) -> Optional[int]:
     """00:00 ET of the first day a proof of `ticker` may begin (the worker's own rule, `ffseed_intraday.span_floor_ts`):
     the first day of its SERVED daily (the daily serve path's read of the newest DAILY_READ rows: its listing cutoff
     drops an earlier company's days), never before its current run (`bars_symbol_since`) or company
-    (`bars_series_start`). None: no served daily, or anything unreadable (a proof that cannot be bounded is not made)."""
+    (`bars_series_start`), nor before the end of a silent stretch of it that nothing has judged since
+    (`bars_series_start.unjudged_from`). None: no served daily, or anything unreadable (a proof that cannot be bounded
+    is not made)."""
     try:
         from zoneinfo import ZoneInfo
         from api.services import bars_fetch as bf, bars_sanitize, bars_series_start, bars_symbol_since
@@ -357,13 +375,15 @@ def floor_ts(ticker: str) -> Optional[int]:
             bars = bf._fmt_sqlite_bars(rows, "D", t)
         if not bars:
             return None
-        lo = date.fromisoformat(str(bars[0]["t"])[:10])
+        days = [date.fromisoformat(str(b["t"])[:10]) for b in bars]
+        lo = days[0]
         d = bars_symbol_since.since_of(t)
         if d:
             lo = max(lo, date.fromisoformat(str(d)[:10]))
         hit = bars_series_start.start_of(t)
         if hit:
             lo = max(lo, date.fromisoformat(str(hit[0])[:10]))
+        lo = bars_series_start.unjudged_from(t, [d for d in days if d >= lo]) or lo
         return int(datetime(lo.year, lo.month, lo.day, tzinfo=ZoneInfo("America/New_York")).timestamp())
     except Exception:                      # noqa: BLE001 - no bound, no proof
         return None
@@ -460,6 +480,32 @@ def _known_refused(bf, ticker: str, tf: str, older: int, newer: int) -> Optional
     return str(row[0]) if row and float(row[1]) > time.time() - REFUSED_TTL_S else None
 
 
+def _out_rows(bf, where: str = "", args: tuple = ()) -> list:
+    """(ticker, run) of the tickers that stay out; empty before the table exists. Any other fault RAISES (the series is
+    then counted failed): on a list that cannot be read nothing is filled."""
+    import sqlite3
+    try:
+        return bf._sqlite._conn().execute(f"SELECT ticker, run FROM hole_fill_out {where} ORDER BY ticker", args).fetchall()
+    except sqlite3.OperationalError as e:
+        if "no such table" not in str(e):
+            raise
+        return []
+
+
+def stays_out() -> dict:
+    """{ticker: the run it was undone from (`undo`, "ALL" for every run)}: the tickers no job fills again."""
+    from api.services import bars_fetch as bf
+    return {str(t): str(run) for t, run in _out_rows(bf)}
+
+
+def put_back(syms: Sequence[str]) -> dict:
+    """Take `syms` off that list (the next run may fill them again); the list as it is then. LEADER only."""
+    from api.services import bars_api_roles as _roles, bars_fetch as bf
+    _roles.leader_only("hole fill list")
+    _write(bf, lambda cx: cx.executemany("DELETE FROM hole_fill_out WHERE ticker=?", [(str(s).upper(),) for s in syms]))
+    return stays_out()
+
+
 def split_unsettled(ticker: str, older: int) -> Optional[str]:
     """`split_pending`: the split check has not finished this symbol's split, or was told to leave it
     (`bars_regrain._split_pending`: the list the vendor check, the regrain and the half-tick repair skip; one that
@@ -485,6 +531,8 @@ def refusal(bf, ticker: str, tf: str, older: int, newer: int, floor=False) -> Op
     prove it. Local reads only: no vendor call, no write. The sweep's dry count asks exactly this. `floor`: the
     series' floor when the caller has read it (`floor_ts`; None: it has none)."""
     older, newer = int(older), int(newer)
+    if _out_rows(bf, "WHERE ticker=?", (str(ticker).upper(),)):
+        return "undone"
     if newer - older > MAX_WINDOW_DAYS * 86400:
         return "wide"
     if newer - older > reach_days(bf, ticker, tf, newer) * 86400:
@@ -623,6 +671,10 @@ def _fill(bf, ticker: str, tf: str, older: int, newer: int, run: str) -> dict:
         _log.warning("[hole-fill] %s tf=%s stretch %s..%s (%.1f d) run=%s: vendor rows=%d new=0 proved=False (%s)",
                      ticker, tf, frm, to, days, run, len(inside), said)
         return out
+    if _out_rows(bf, "WHERE ticker=?", (ticker,)):      # undone by name while the vendor answered: nothing of it is
+        STATS["undone"] += 1                            # written back behind the undo
+        out.update(new=0, why="undone")
+        return out
     if fresh:
         keys = [int(b["t"]) for b in fresh]
         _log_rows(bf, run, ticker, tf, fresh)                   # LOGGED BEFORE THE WRITE: a kill mid-write leaves no
@@ -736,39 +788,49 @@ def runs() -> list:
 
 
 def undo(run: Optional[str], syms: Sequence[str] = ()) -> dict:
-    """Take back what `run` (None: every run) wrote for `syms` (none: every ticker), a series at a time. Its SPANS first,
-    the newest first (each taken out of the stored proofs: `proven_span_store.forget`; this process's memory copy
-    dropped), then each added ROW, only while it is still exactly as written (`bars_sqlite.delete_rows_if_unchanged`),
+    """Take back what `run` (None: every run) wrote for `syms` (none: every ticker), a series at a time (a stage's log
+    holds millions of rows: only one series' are ever in memory). Tickers NAMED here are written down first, and no
+    later run fills them (`stays_out`, module doc). Then the run's SPANS, the newest first (each taken out of the stored
+    proofs: `proven_span_store.forget`; this process's memory copy dropped), then each added ROW, only while it is still
+    as written, or as the packs' sub-floor adoption left it since (`_adopted`; `bars_sqlite.delete_rows_if_unchanged`),
     then the spans that stood before ours and still stand are recorded again (their row count the store's without our
     rows); the series' served caches are dropped. {spans, rows, kept (rows written since: left), not_forgotten (spans
-    the store would not rewrite: still standing), tickers}. LEADER only."""
+    the store would not rewrite: still standing), tickers, stays_out (every ticker on that list)}. LEADER only."""
     import sqlite3
     from api.services import bars_api_roles as _roles
     _roles.leader_only("hole fill undo")
     from api.services import bars_fetch as bf, proven_span_store as pss
     bs = bf._sqlite
-    want = {s.upper() for s in syms}
-    out = {"spans": 0, "rows": 0, "kept": 0, "not_forgotten": 0, "tickers": []}
-    where = " AND run=?" if run is not None else ""
-    args = (str(run),) if run is not None else ()
+    want = sorted({s.upper() for s in syms})
+    if want:                               # FIRST: a sweep running meanwhile does not fill it again behind the undo
+        _write(bf, lambda cx: cx.executemany("INSERT OR REPLACE INTO hole_fill_out VALUES (?,?,?)",
+                                             [(s, "ALL" if run is None else str(run), time.time()) for s in want]))
+    out = {"spans": 0, "rows": 0, "kept": 0, "not_forgotten": 0, "tickers": [], "stays_out": sorted(stays_out())}
     c = bs._conn()
+    series: dict = {}                      # (ticker, tf) -> the runs with something of it still to take back
     try:
-        spans = c.execute("SELECT run, ticker, tf, lo, hi, before FROM hole_fill_spans WHERE undone IS NULL" + where
-                          + " ORDER BY at DESC", args).fetchall()
-        rows = c.execute("SELECT run, ticker, tf, ts, o, h, l, c, v FROM hole_fill_rows WHERE undone IS NULL" + where
-                         + " ORDER BY ticker, tf, ts", args).fetchall()
-    except sqlite3.OperationalError:       # no table: nothing to take back
-        return out
-    by: dict = {}
-    for r, sym, tf, lo, hi, before in spans:       # (newest first: each `before` is the state it was laid over)
-        if not want or sym in want:
-            by.setdefault((sym, tf), {"spans": [], "rows": {}})["spans"].append((r, int(lo), int(hi), before))
-    for r, sym, tf, ts, *px in rows:
-        if not want or sym in want:
-            by.setdefault((sym, tf), {"spans": [], "rows": {}})["rows"].setdefault(r, {})[int(ts)] = (int(ts), *px)
-    for (sym, tf), work in sorted(by.items()):
+        for table in ("hole_fill_spans", "hole_fill_rows"):
+            for r in [str(run)] if run is not None else [x[0] for x in c.execute(f"SELECT DISTINCT run FROM {table}")]:
+                for part in [want[i:i + 500] for i in range(0, len(want), 500)] or [[]]:
+                    who = f" AND ticker IN ({','.join('?' * len(part))})" if part else ""
+                    for key in c.execute(f"SELECT DISTINCT ticker, tf FROM {table} WHERE run=? AND undone IS NULL{who}",
+                                         (r, *part)).fetchall():
+                        series.setdefault(tuple(key), set()).add(r)
+    except sqlite3.OperationalError as e:
+        if "no such table" not in str(e):
+            raise
+        return out                         # no table: nothing to take back
+    for sym, tf in sorted(series):
+        spans, rows = [], {}
+        for r in sorted(series[sym, tf]):
+            spans += c.execute("SELECT at, run, lo, hi, before FROM hole_fill_spans WHERE run=? AND ticker=? AND tf=? "
+                               "AND undone IS NULL", (r, sym, tf)).fetchall()
+            rows[r] = {int(x[0]): tuple(x) for x in c.execute(
+                "SELECT ts, o, h, l, c, v FROM hole_fill_rows WHERE run=? AND ticker=? AND tf=? AND undone IS NULL",
+                (r, sym, tf))}
         back = set()
-        for r, lo, hi, before in work["spans"]:
+        for _at, r, lo, hi, before in sorted(spans, key=lambda x: -x[0]):    # newest first: each `before` is the state
+            lo, hi = int(lo), int(hi)                                        # it was laid over
             try:
                 keep = [(int(a), int(b)) for a, b in json.loads(before or "[]")]
             except (TypeError, ValueError):
@@ -778,18 +840,20 @@ def undo(run: Optional[str], syms: Sequence[str] = ()) -> dict:
             if got is None and pss.enabled():
                 out["not_forgotten"] += 1          # the store would not rewrite: the span stands, its log row stays
                 continue
-            back.update(got or ())
+            # what was put back so far and lies in here is gone again unless this one was laid over it too: a proof a later
+            # run was laid over must not be written down once more below, its rows are taken back with it
+            back = {s for s in back if s[1] < lo or s[0] > hi} | set(got or ())
             _write(bf, lambda cx, k=(r, sym, tf, lo, hi): cx.execute(
                 "UPDATE hole_fill_spans SET undone=? WHERE run=? AND ticker=? AND tf=? AND lo=? AND hi=?",
                 (time.time(), *k)))
             out["spans"] += 1
-        for r, snap in sorted(work["rows"].items()):
+        for r, snap in sorted(rows.items()):
             def log(cx, gone, key=(r, sym, tf)):
                 now = time.time()
                 cx.executemany("UPDATE hole_fill_rows SET undone=? WHERE run=? AND ticker=? AND tf=? AND ts=?",
                                [(now, *key, int(k)) for k in gone])
                 bs._stamp_txn(cx, [(key[1], key[2])])
-            gone = bs.delete_rows_if_unchanged(sym, tf, snap, before_commit=log)
+            gone = bs.delete_rows_if_unchanged(sym, tf, {**snap, **_adopted(c, sym, tf, snap)}, before_commit=log)
             if gone:
                 bs._track(((sym, tf),))
             out["rows"] += len(gone)
@@ -803,10 +867,137 @@ def undo(run: Optional[str], syms: Sequence[str] = ()) -> dict:
             ish._invalidate_served_caches(sym, [tf])
         except Exception:                  # noqa: BLE001 - other processes' copies live seconds
             pass
-    out["tickers"] = sorted({s for s, _tf in by})
+    out["tickers"] = sorted({s for s, _tf in series})
     _log.warning("[hole-fill] undo %s %s: %d spans taken back (%d not), %d rows removed, %d kept (written since), "
-                 "%d tickers", "ALL" if run is None else run, sorted(want) or "every ticker", out["spans"],
-                 out["not_forgotten"], out["rows"], out["kept"], len(out["tickers"]))
+                 "%d tickers; %d tickers stay out", "ALL" if run is None else run, want or "every ticker",
+                 out["spans"], out["not_forgotten"], out["rows"], out["kept"], len(out["tickers"]), len(out["stays_out"]))
+    return out
+
+
+def _adopted(c, sym: str, tf: str, snap: dict) -> dict:
+    """{ts: the row as the store holds it} for those of `snap` ({ts: (ts, o, h, l, c, v)}, as this module wrote them)
+    that only the packs' SUB-FLOOR ADOPTION touched since (`pack_reconcile._adopt_write`; its own log `pack_adopt_undo`
+    holds each row before and after). It runs from ~04:36Z every night and gives a bar the device pack's volume, the
+    prices the same: an undo asked for any later left those bars standing in a gap whose proof was gone. Followed from
+    the row as we wrote it, a step whose write was killed included; a row anybody else wrote since is not in here."""
+    import sqlite3
+    was: dict = {}
+    try:
+        for ts, *px in c.execute("SELECT ts, o, h, l, c, v, po, ph, pl, pc, pv FROM pack_adopt_undo "
+                                 "WHERE sym=? AND tf=? ORDER BY id", (sym, tf)):
+            if ts in snap and tuple(px[:5]) in was.setdefault(ts, [tuple(snap[ts][1:6])]):
+                was[ts].append(tuple(px[5:]))
+    except sqlite3.OperationalError as e:
+        if "no such table" not in str(e):
+            raise
+    out, keys = {}, sorted(was)
+    for i in range(0, len(keys), 500):
+        part = keys[i:i + 500]
+        for x in c.execute(f"SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts IN "
+                           f"({','.join('?' * len(part))})", (sym, tf, *part)):
+            if tuple(x[1:6]) in was[x[0]]:
+                out[x[0]] = tuple(x)
+    return out
+
+
+# ---- an undo by name, asked for by a setting (module doc, BY NAME WITHOUT A COMMAND) ---------------------------------
+
+UNDO_ENV, _UNDO_FILE = "BARS_HOLE_FILL_UNDO", "bars_hole_fill_undo.json"
+
+
+def undo_asked() -> str:
+    """BARS_HOLE_FILL_UNDO as it is set, "" for nothing (unset, empty, 0, off, none)."""
+    v = os.environ.get(UNDO_ENV, "").strip()
+    return "" if v.lower() in ("0", "off", "none") else v
+
+
+def undo_plan(text: str) -> tuple:
+    """`<run>:TICKER,TICKER[;<run>:...]` as ({run: [TICKER, ...]}, {part: why nothing is undone for it}). ALL is never
+    everything here: neither as a run nor as a ticker."""
+    plan: dict = {}
+    no: dict = {}
+    for part in (x.strip() for x in text.split(";")):
+        run, colon, names = (x.strip() for x in part.partition(":"))
+        syms = [s for s in dict.fromkeys(x.strip().upper() for x in names.split(",")) if s]
+        if not part:
+            continue
+        if not colon or not run:
+            no[part] = "no run is named"
+        elif run.upper() == "ALL":
+            no[part] = "ALL is not a run"
+        elif not syms:
+            no[part] = "no ticker is named"
+        else:
+            if "ALL" in syms:
+                no[f"{run}:ALL"] = "ALL is not a ticker here"
+            syms = [s for s in syms if s != "ALL"]
+            if syms:
+                plan[run] = list(dict.fromkeys(plan.get(run, []) + syms))
+    return plan, no
+
+
+def _written(run: str, syms: Sequence[str]) -> Optional[set]:
+    """Those of `syms` that `run` ever wrote a row or a proof for; None: the log knows no such run. A log that cannot be
+    read RAISES (nothing is undone on a guess)."""
+    import sqlite3
+    from api.services import bars_fetch as bf
+    c, known, out = bf._sqlite._conn(), False, set()
+    for table in ("hole_fill_rows", "hole_fill_spans"):
+        try:
+            known = known or c.execute(f"SELECT 1 FROM {table} WHERE run=? LIMIT 1", (run,)).fetchone() is not None
+            out.update(s for s in syms if c.execute(f"SELECT 1 FROM {table} WHERE run=? AND ticker=? LIMIT 1",
+                                                    (run, s)).fetchone() is not None)
+        except sqlite3.OperationalError as e:
+            if "no such table" not in str(e):
+                raise
+    return out if known else None
+
+
+def undo_named() -> Optional[dict]:
+    """What BARS_HOLE_FILL_UNDO asks for (module doc); None: nothing. {undone: {run: {tickers, spans, rows, kept,
+    not_forgotten}}, before: {run: the tickers an earlier start took back: nothing is done for them again}, not_undone:
+    {part: why}, stays_out}, and the same in ONE log line. Tickers of a run with a proof the store would not take back
+    (`not_forgotten`) are not noted as done: the next start tries them again. Raises when the log or the store fails."""
+    text = undo_asked()
+    if not text:
+        return None
+    from api.services import bars_api_roles as _roles
+    _roles.leader_only("hole fill undo")
+    path = os.path.join(os.environ.get("DATA_DIR", "/data"), _UNDO_FILE)
+    try:
+        with open(path, encoding="ascii") as f:
+            done = {r: dict(t) for r, t in json.load(f).items()}
+    except Exception:                      # noqa: BLE001 - no record: a second undo of a ticker finds nothing left
+        done = {}
+    plan, no = undo_plan(text)
+    out: dict = {"undone": {}, "before": {}, "not_undone": no}
+    for run, syms in plan.items():
+        wrote = _written(run, syms)
+        if wrote is None:
+            no[f"{run}:{','.join(syms)}"] = "no such run"
+            continue
+        no.update({f"{run}:{s}": "the run never wrote it" for s in syms if s not in wrote})
+        before = [s for s in syms if s in wrote and s in done.get(run, {})]
+        now = [s for s in syms if s in wrote and s not in before]
+        if before:
+            out["before"][run] = before
+        if not now:                        # (an empty list would be the WHOLE run)
+            continue
+        got = undo(run, now)
+        out["undone"][run] = {"tickers": now, **{k: got[k] for k in ("spans", "rows", "kept", "not_forgotten")}}
+        if got["not_forgotten"]:
+            continue
+        done.setdefault(run, {}).update(dict.fromkeys(now, int(time.time())))
+        try:
+            with open(path + ".tmp", "w", encoding="ascii") as f:
+                json.dump(done, f, sort_keys=True)
+            os.replace(path + ".tmp", path)
+        except Exception as e:             # noqa: BLE001 - the next start does it again, and finds nothing left
+            _log.warning("[hole-fill] the undo by name was not written down (%s): the next start looks again",
+                         type(e).__name__)
+    out["stays_out"] = sorted(stays_out())
+    _log.warning("[hole-fill] undo by name%s: %s", "" if out["undone"] else ", nothing done",
+                 json.dumps(out, sort_keys=True))
     return out
 
 
@@ -816,8 +1007,12 @@ def _cli(argv: Sequence[str]) -> int:
         print(json.dumps(runs(), indent=1))
     elif cmd == "undo" and rest:
         print(json.dumps(undo(None if rest[0] == "ALL" else rest[0], rest[1:]), indent=1))
+    elif cmd == "out":
+        print(json.dumps(stays_out(), indent=1))
+    elif cmd == "back" and rest:
+        print(json.dumps(put_back(rest), indent=1))
     else:
-        print("runs | undo <run | ALL> [TICKER ...]")
+        print("runs | undo <run | ALL> [TICKER ...] | out | back TICKER ...")
         return 2
     return 0
 

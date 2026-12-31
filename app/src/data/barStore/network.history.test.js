@@ -3,7 +3,7 @@
 // per key across both, and gives a subscribed chart one window of depth as soon as it is answered.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork, OLDER_DONE_MS, OLDER_FILLING_TRIES } from './network'
+import { createNetwork, OLDER_DONE_MS, OLDER_FILL_SOON_MS, OLDER_FILLING_TRIES } from './network'
 import { keyOf } from './types'
 import { LAKE_WINDOW_BARS } from '../../utils/historyPrepend'
 import { bucketStartUnix } from '../../components/chart/barTime'
@@ -140,7 +140,9 @@ describe('BarStore scroll-back from the history lake', () => {
     const key = keyOf({ sym: 'SIM', tf: '5' })
     w.net.start(key)
     await vi.advanceTimersByTimeAsync(200)
-    await scroll(w, key)
+    const first = w.net.scrollBack(key)
+    await vi.advanceTimersByTimeAsync(OLDER_FILL_SOON_MS + 200)   // (asked again once, early: OLDER_FILL_SOON_MS)
+    await first
     const asked = serverWindows(w).length
     expect(asked).toBeGreaterThan(0)
     const held = await scroll(w, key)                  // inside the Retry-After: no request, still "filling"
@@ -149,8 +151,136 @@ describe('BarStore scroll-back from the history lake', () => {
     expect(held.refused).toBeUndefined()
     let n = asked
     for (let i = 0; i < OLDER_FILLING_TRIES + 2; i++) { await vi.advanceTimersByTimeAsync(3000); await scroll(w, key); n = serverWindows(w).length }
-    expect(n).toBe(OLDER_FILLING_TRIES)                // asked again after each wait, then no more
+    expect(n).toBe(OLDER_FILLING_TRIES + 1)            // asked again after each wait (the first one early as well), then no more
     expect(await scroll(w, key)).toMatchObject({ ok: true, added: 0, refused: true })
+  })
+
+  // ⚡ (2026-12-30, the range board: VBIL 15m Origin 1,305 ms after the press) the window at a young ticker's first
+  // days says `filling` once and is whole a moment later: the page waited the server's 3 s for it
+  describe('the first `filling` answer is asked again soon, inside the same read', () => {
+    const AT = { series_rev: 1, history_rev: 1, cache_key: 'b1:SIM:5:eth-clock' }
+    const FILLING = { ...AT, bars: [], filling: true }, WHOLE = { ...AT, bars: [], window_complete: true }
+    const OLDER = { ...AT, bars: [{ t: PREV - 600, o: 7, h: 8, l: 6, c: 7.5, v: 1 }], window_complete: true }
+    /** `answers`: the older window's, in order (the last one stays). The chart's own rows are held, nothing older was asked yet. */
+    async function held(answers) {
+      const at = []
+      const w = world({ server: (url) => { if (!/to=/.test(url)) return answer('SIM_5'); at.push(Date.now()); return answers[Math.min(at.length, answers.length) - 1] } })
+      const key = keyOf({ sym: 'SIM', tf: '5' })
+      w.net.fetchOnce(key)
+      await vi.advanceTimersByTimeAsync(20)
+      expect(w.registry.getSnapshot(key).bars.length, 'NON-VACUITY: rows are held').toBeGreaterThan(0)
+      expect(at.length, 'NON-VACUITY: no older window asked yet').toBe(0)
+      return { w, key, at }
+    }
+    /** A read, and how long it took. */
+    const timed = async (w, key, most = 10_000) => {
+      const t0 = Date.now()
+      let ms = null
+      const p = w.net.scrollBack(key).then((res) => { ms = Date.now() - t0; return res })
+      for (let i = 0; i < most / 10 && ms == null; i++) await vi.advanceTimersByTimeAsync(10)
+      return { res: ms == null ? null : await p, ms }
+    }
+
+    it('S1 filling, then whole: one read says "nothing older" within half a second, and the bar is not asked again', async () => {
+      const { w, key, at } = await held([FILLING, WHOLE])
+      const { res, ms } = await timed(w, key)
+      expect(res).toMatchObject({ ok: true, added: 0, refused: true })
+      expect(res.filling).toBeUndefined()
+      expect(ms).toBeLessThan(OLDER_FILL_SOON_MS + 100)
+      expect(at.length).toBe(2)
+      await timed(w, key)
+      expect(at.length).toBe(2)
+    })
+    it('S2 filling, then older rows: they join in the same read', async () => {
+      const { w, key, at } = await held([FILLING, OLDER])
+      const { res } = await timed(w, key)
+      expect(res.added).toBe(1)
+      expect(w.registry.getSnapshot(key).bars[0].t).toBe(PREV - 600)
+      expect(at.length).toBe(2)
+    })
+    it('S3 a press that comes between the two asks is told the short wait, not the 3 s', async () => {
+      const { w, key, at } = await held([FILLING, WHOLE])
+      w.net.start(key)                                 // (the chart holds the key: a key nobody holds is dropped with its last read)
+      const first = w.net.scrollBack(key)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(at.length, 'NON-VACUITY: the first ask is out').toBe(1)
+      const { res } = await timed(w, key)
+      expect(res).toMatchObject({ ok: true, added: 0, filling: true })
+      expect(res.retryAfterMs).toBeLessThanOrEqual(OLDER_FILL_SOON_MS)
+      expect(at.length, 'and asks nothing itself').toBe(1)
+      await vi.advanceTimersByTimeAsync(OLDER_FILL_SOON_MS)
+      expect(await first).toMatchObject({ refused: true })
+    })
+    it('S4 CONTROL still filling at the second ask: the read says so with the server\u0027s 3 s, and the tries span the time they did', async () => {
+      const { w, key, at } = await held([FILLING])
+      const { res } = await timed(w, key)
+      expect(res).toMatchObject({ ok: true, added: 0, filling: true, retryAfterMs: 3000 })
+      expect(at.length).toBe(2)
+      for (let i = 0; i < 200 && !(await timed(w, key)).res.refused; i++) await vi.advanceTimersByTimeAsync(100)
+      expect(at.length).toBe(OLDER_FILLING_TRIES + 1)
+      expect(at.at(-1) - at[0], '"nothing older" is taken no sooner than before').toBeGreaterThanOrEqual((OLDER_FILLING_TRIES - 1) * 3000)
+    })
+    it('S5 the chart left meanwhile: nothing is asked for it', async () => {
+      const { w, key, at } = await held([FILLING, WHOLE])
+      w.net.start(key)
+      const read = w.net.scrollBack(key)
+      await vi.advanceTimersByTimeAsync(100)
+      const n = at.length
+      w.net.stop(key)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(await read).toMatchObject({ added: 0 })
+      expect(at.length).toBe(n)
+    })
+    it('S6 CONTROL a filling answer that brought rows is not asked again by itself', async () => {
+      const { w, key, at } = await held([{ ...OLDER, window_complete: false, filling: true }, WHOLE])
+      const { res, ms } = await timed(w, key)
+      expect(res).toMatchObject({ added: 1, filling: true, retryAfterMs: 3000 })
+      expect(ms).toBeLessThan(100)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(at.length).toBe(1)
+    })
+    it('S8 the second ask fails: the read says what the first one said', async () => {
+      const { w, key, at } = await held([FILLING, null])
+      const { res } = await timed(w, key)
+      expect(at.length).toBe(2)
+      expect(res).toMatchObject({ ok: true, added: 0, filling: true })
+      expect(res.error).toBeUndefined()
+    })
+    it.each(['visible', 'background'])('S7 a read ahead (%s) reports on the first answer and asks nothing more; the chart\u0027s press after it takes the early ask', async (priority) => {
+      const { w, key, at } = await held([FILLING, FILLING, WHOLE])
+      w.net.start(key)
+      const ahead = w.net.scrollBack(key, { priority })
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(await ahead).toMatchObject({ ok: true, added: 0, filling: true })
+      expect(at.length, 'one ask for a read ahead').toBe(1)
+      const { res, ms } = await timed(w, key)
+      expect(at.length, 'the press asks at once').toBe(2)
+      expect(res).toMatchObject({ filling: true, retryAfterMs: 3000 })
+      expect(ms).toBeLessThan(100)
+    })
+    // (review of #6905: prefetch `deepen` reads a list's rows ahead at 'grid', the rank of a chart's own backfill)
+    it.each([['no chart holds it', null, 1], ['only a hidden chart holds it', { hidden: true }, 1], ['CONTROL a chart on screen holds it', {}, 2]])('S9 a read at grid rank, %s', async (_, chart, asks) => {
+      const { w, key, at } = await held([FILLING, WHOLE])
+      if (chart) w.net.start(key, chart)
+      let ms = null
+      const t0 = Date.now()
+      const read = w.net.scrollBack(key, { priority: 'grid' }).then((res) => { ms = Date.now() - t0; return res })
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(at.length).toBe(asks)
+      expect(await read).toMatchObject(asks === 1 ? { ok: true, added: 0, filling: true, retryAfterMs: 3000 } : { refused: true })
+      if (asks === 1) expect(ms, 'the row after it waits on this answer').toBeLessThan(100)
+    })
+    it('S10 a chart that went off the screen between the two asks: its backfill asks nothing more', async () => {
+      const { w, key, at } = await held([FILLING, WHOLE])
+      const chart = w.net.start(key)
+      const read = w.net.scrollBack(key, { priority: 'grid' })
+      await vi.advanceTimersByTimeAsync(100)
+      expect(at.length, 'NON-VACUITY: the first ask is out').toBe(1)
+      chart.setHidden(true)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(at.length).toBe(1)
+      expect(await read).toMatchObject({ ok: true, added: 0, filling: true })
+    })
   })
   it('an empty lake answer that is NOT exhausted falls back once but asks the lake again next time', async () => {
     const w = world({ lake: () => ({ bars: [], exhausted: false }) })

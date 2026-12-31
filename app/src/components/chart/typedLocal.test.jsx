@@ -8,6 +8,7 @@ import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
 import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedOthers, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS } from './typedLocal'
 import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests } from './typedPace'
+import { __setPressNameAheadForTests } from './pressSwitch'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
 // (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
 // (2026-12-17) ...and its `decided` flag (typedDecided: nothing the member can still type makes another ticker of it)
@@ -19,6 +20,7 @@ const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() 
 const POP = { v: 't', symbols: ['CRBG', 'CRBN', 'CRM', 'CRWD', 'CRS', 'AAPL', 'F', 'FA'], pop: [40, 300, 2, 3, 90, 1, 5, 6] }
 
 beforeEach(async () => {
+  __setPressNameAheadForTests(false)   // (2026-12-30: what it adds to a told list is ./typedMore.test.jsx's)
   ;(await import('../../lib/tickerUniverse')).__resetTickerUniverseForTests()
   global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? POP : { symbols: [] }) }))
 })

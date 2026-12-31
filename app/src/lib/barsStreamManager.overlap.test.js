@@ -30,6 +30,8 @@
 //   E14 (red first) an early ask that found no room goes as soon as another one makes some
 //   E15 (red first) let go while others need its connection, its frames there are nobody's; held again, it asks for nothing
 //   E16 one of them opened, the others let go: it misses no frame, and one connection is left; E17 ...in the other order too
+//   E18 (red first) the other timeframes of the ticker an open chart is on (prefetch `tfsAhead`): the page's regroup takes them in, and the
+//       ones opened next open nothing; another ticker's on the same connection stays apart
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_EARLY, QUICK_MAX_SHOWN, QUICK_WINDOW_MS } from './streamRebuildDelay'
 import * as bars from './barsStreamManager'
@@ -520,6 +522,31 @@ describe('the chart about to open is asked for before the press', () => {
     const typed = early('SPY', '5'); tick(QUIET * 2)
     typed.off(); tick(QUIET * 2)
     expect(MockES.all).toEqual([main])
+  })
+
+  it('E18 (red first) the other timeframes of the chart\'s own ticker are taken in: the ones opened next open nothing', () => {
+    settled()
+    const row = ['15', '30', '60'].map((tf) => early('TSLA', tf)), typed = early('AMD', '5'); tick(0)
+    const both = MockES.all.at(-1)
+    expect(pairs(both)).toEqual(['AMD:5', 'TSLA:15', 'TSLA:30', 'TSLA:60'])
+    both._open(); for (const tf of ['15', '30', '60']) both._bar('TSLA', tf, T, 50)
+    tick(120)
+    const a = chart('TSLA', '15', { shown: true }); tick(QUIET + 1)              // pressed
+    const next = MockES.all.at(-1)
+    expect(pairs(next), 'the name being typed stays apart').toEqual(['SPY:5', 'TSLA:15', 'TSLA:30', 'TSLA:60'])
+    next._open(); next._bar('SPY', '5', T, 5); for (const tf of ['15', '30', '60']) next._bar('TSLA', tf, T, 51)
+    const n = MockES.all.length
+    typed.off(); tick(QUIET + 1)
+    expect(live()).toEqual([next])
+    const b = chart('TSLA', '30', { shown: true })
+    expect(bars.getStatus('TSLA', '30')).toMatchObject({ connected: true, delivering: true })
+    tick(QUIET * 2)
+    expect(MockES.all.length, 'nothing opened for it').toBe(n)
+    next._bar('TSLA', '30', T, 52); tick(20)
+    expect([a.got.at(-1), b.got.at(-1)]).toEqual([51, 52])
+    for (const x of row) x.off()
+    tick(QUIET + 1)
+    expect(pairs(MockES.all.at(-1)), 'let go: the page\'s own, without the one nobody has').toEqual(['SPY:5', 'TSLA:15', 'TSLA:30'])
   })
 
   it('E10 a 60m chart in extended hours beside a 5m one: each session\'s own connection', () => {
