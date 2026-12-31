@@ -50640,6 +50640,63 @@
     "FHTX",
     "AR"
    ]
+  },
+  {
+   "id": "cloud/53017758174-1/LIVE-m1-click-m1",
+   "at": "2026-12-31T18:39:26+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NFLX",
+    "UBER",
+    "ORCL",
+    "CRM",
+    "AVGO",
+    "IWM",
+    "PLTR",
+    "GOOGL",
+    "MSFT",
+    "AMZN",
+    "META",
+    "AMD",
+    "AAPL",
+    "TSLA",
+    "NVDA",
+    "JPM",
+    "PFE",
+    "COST",
+    "LLY",
+    "MRVL",
+    "HOOD",
+    "COIN",
+    "SPY",
+    "QQQ"
+   ],
+   "reused": [
+    "NFLX",
+    "UBER",
+    "ORCL",
+    "CRM",
+    "AVGO",
+    "IWM",
+    "PLTR",
+    "GOOGL",
+    "MSFT",
+    "AMZN",
+    "META",
+    "AMD",
+    "AAPL",
+    "TSLA",
+    "NVDA",
+    "JPM",
+    "PFE",
+    "COST",
+    "LLY",
+    "MRVL",
+    "HOOD",
+    "COIN",
+    "SPY",
+    "QQQ"
+   ]
   }
  ]
 }
