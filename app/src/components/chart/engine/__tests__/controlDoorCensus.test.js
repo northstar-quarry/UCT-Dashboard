@@ -255,6 +255,10 @@ const BULK_BLOB_SITES = [
     'top-level key (OWNED_TOP_KEYS from chartSettingsDescriptors — indicatorInstances, indicators, ' +
     'overlays, panes) over from the chart unchanged, so a Reset never stamps indicator state; asserted ' +
     'in agent/agentBatch6.test.jsx'],
+  ['app/src/components/chart/picture/pictureTemplate.js',
+    'Create from picture (2026-12-30) — builds a NEW chart template from a clone of the LIVE CHART_DEFAULTS. NOT door ' +
+    'seven\'s hazard: it is pure and persists nothing. The member saves the result as a template, and it reaches a chart ' +
+    'only through Chart Settings\' own applyTemplate, the same press as any saved template, with the same Undo'],
   ['app/src/pages/Settings.jsx',
     'applyPreset (again) + resetToDefaults — the Settings page\'s own preset / reset controls, ' +
     'the same two surfaces engineEnabledMigration.test.js already names'],
@@ -989,6 +993,12 @@ describe('the control-door census — how many doors, and whether an eighth exis
        'indicator’s new copy with setInstanceInput. ⛔ IT NEVER REMOVES OR EDITS AN INSTANCE ALREADY ' +
        'ON THE CHART, and one configured identically is reported "already on this chart" and skipped, ' +
        'so a second apply adds nothing. Pure: the result is persisted by Chart Settings’ own onChange'],
+      ['app/src/components/chart/picture/pictureTemplate.js',
+       '⭐ CREATE FROM PICTURE (2026-12-30) — a new template\'s indicators, read from a member\'s screenshot. Three ' +
+       'averages in a picture are three copies of one definition, so each is minted with addInstance, found by set ' +
+       'difference (never by position) and given its own numbers and look with setInstanceInput / ' +
+       'setInstanceAppearance / setInstanceDisplayTarget. ⛔ IT NEVER SEES A CHART\'S OWN INSTANCES: it starts from ' +
+       'the defaults and returns a template. Pure; saved and applied by Chart Settings'],
     ]
 
     const perInstance = new RegExp('\\b(' + DOORS.join('|') + ')\\s*\\(')

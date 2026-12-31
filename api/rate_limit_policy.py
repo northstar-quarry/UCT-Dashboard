@@ -357,7 +357,7 @@ FAMILIES: dict[str, Family] = {
         TIER_COSTLY,
         "Model-backed answers (AI search, flow explain, indicator vision, stock "
         "brief, transcript summaries, UCT Agent): each call can spend tokens.",
-        ("/api/ai-search", "/api/flow-explain", "/api/indicator-vision",
+        ("/api/ai-search", "/api/flow-explain", "/api/indicator-vision", "/api/chart-picture",
          "/api/stock-brief", "/api/transcripts", "/api/agent"),
     ),
     "voice": Family(

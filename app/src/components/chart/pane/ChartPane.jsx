@@ -1097,6 +1097,22 @@ function ChartPane({
   const historyUserId = useHistoryUserId()
   const indicatorHistoryKey = chartId ? `chart:${chartId}` : null
   const updateChartSettingsRef = useRef(null)
+  /** This chart's plot in CSS px, without its price and date scales (Create from picture sizes the watermark by it). */
+  const measurePlot = useCallback(() => {
+    const box = paneRef.current?.querySelector('.tv-lightweight-charts')?.getBoundingClientRect()
+    return box && box.width > 200 && box.height > 150 ? { w: box.width - 76, h: box.height - 28 } : null
+  }, [])
+
+  // ⛔ A template and its timeframe are two writes of ONE options object, each built from the options the chart was last
+  // rendered with: made together, the second would put the old settings back. The timeframe waits for the render that
+  // carries the new settings.
+  const [pickedTf, setPickedTf] = useState(null)
+  useEffect(() => {
+    if (pickedTf == null) return
+    setPickedTf(null)
+    onTfChange?.(pickedTf)
+  }, [pickedTf, onTfChange])
+
   const updateFromSettingsModal = useCallback((next) => {
     if (indicatorHistoryKey) {
       try {
@@ -2275,6 +2291,8 @@ function ChartPane({
         {...indicatorDoors}
         chartFeatures={chartFeatures}
         onIndicatorFirstAdd={onSettingsFirstAdd}
+        onPickTimeframe={onTfChange ? setPickedTf : null}
+        measurePane={measurePlot}
       />
       {/* The Create Indicator dock host. Always mounted (so the panel can portal
           into it the moment it opens) and `display: none` while empty, so a closed

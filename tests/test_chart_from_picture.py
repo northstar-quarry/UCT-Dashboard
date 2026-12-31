@@ -1,0 +1,265 @@
+"""Chart Settings -> Create from picture: the pixel half on a drawn chart whose answers are known, and the door.
+
+No model or network is ever called: every client here is a stub. The spend ledger is real (SQLite in tmp_path).
+"""
+from __future__ import annotations
+
+import importlib
+import io
+import json
+import types
+
+import pytest
+from PIL import Image, ImageDraw
+
+from api.services import chart_from_picture as svc
+from api.services import chart_picture_pixels as pixels
+
+UP, DOWN, INSIDE, AVERAGE, GRID = "#008000", "#800000", "#000000", "#ff00ff", "#d0d8e0"
+W, H, PANE, LOW = 900, 600, [0, 40, 820, 460], [0, 470, 820, 590]
+
+
+def draw(*, gradient=True, grid=False, special="inside", mark="#a0b0a0"):
+    """A chart: candles 8 px apart, every fourth one inside the one before it."""
+    im = Image.new("RGB", (W, H), "#f0f4ff")
+    d = ImageDraw.Draw(im)
+    if gradient:
+        for y in range(H):
+            t = max(0, min(1, (y - 40) / 550))
+            d.line([(0, y), (W, y)], fill=(int(200 + 54 * t), 255, int(250 - 60 * t)))
+    if grid:
+        for y in range(90, 460, 60):
+            d.line([(0, y), (820, y)], fill=GRID)
+        for x in range(50, 820, 100):
+            d.line([(x, 40), (x, 460)], fill=GRID)
+    for i, x in enumerate((300, 340, 380, 420)):                 # "TTTT": four letters, capitals 42 px high
+        d.rectangle([x, 60, x + 28, 66], fill=mark)
+        d.rectangle([x + 11, 60, x + 17, 101], fill=mark)
+    for i in range(90):
+        x, mid = 20 + i * 8, 260 + (i % 7) * 6 - (i % 5) * 9
+        is_inside = i % 4 == 3
+        if is_inside:
+            hi, lo = prev[0] + 6, prev[1] - 6                    # noqa: F821 - i starts at 0, never inside
+        else:
+            hi, lo = mid - 30 - (i % 3) * 14, mid + 30 + (i % 4) * 9
+        color = UP if i % 2 else DOWN
+        if special == "inside" and is_inside:
+            color = INSIDE
+        if special == "every ninth" and i % 9 == 1:
+            color = INSIDE
+        d.line([(x + 2, hi), (x + 2, lo)], fill=color)
+        d.rectangle([x, hi + 6, x + 4, lo - 6], outline=color, fill=color if i % 3 else None)
+        d.rectangle([x, 590 - 20 - i % 30, x + 4, 590], fill=color)
+        prev = (hi, lo)
+    d.line([(20, 440), (740, 420)], fill=AVERAGE, width=2)
+    return im
+
+
+def answer(**over):
+    out = {
+        "is_chart": True, "platform": "tc2000", "symbol": "TTTT", "timeframe": {"count": 1, "unit": "days"},
+        "timeframe_buttons": ["5m", "D"],
+        "candles": {"type": "hollow", "color_rule": "close_vs_previous_close", "up": "#038203", "down": "#7e0101",
+                    "up_border": UP, "down_border": DOWN, "up_wick": UP, "down_wick": DOWN, "special": "#020202",
+                    "special_meaning": "unsure"},
+        "price_pane": list(PANE), "lower_panes": [{"box": list(LOW), "holds": ["volume"]}],
+        "grid": {"horizontal": False, "vertical": False, "color": ""},
+        "indicators": [{"id": "movingAverage", "label": "EAvg 20", "numbers": [20], "average_type": "ema", "of": "price",
+                        "colors": ["#fc02fc"], "line_width": 1, "line_style": "solid", "pane": "price", "certain": True}],
+        "volume": {"visible": True, "up": UP, "down": DOWN, "on_price_pane": False, "thin_bars": True},
+        "watermark": {"visible": True, "color": "#a0b0a0", "weight": "light", "align": "center",
+                      "ticker_line_has_timeframe": False, "has_logo": False,
+                      "lines": [{"field": "ticker", "text": "TTTT", "box": [298, 57, 450, 106]}]},
+        "header": {"title": "company", "shows_change": True, "stats": ["mcap"]},
+        "markers": {"earnings": False, "dividends": False, "splits": False},
+        "previous_day_levels": False, "extended_hours_shading": False, "not_matched": [],
+    }
+    out.update(over)
+    return out
+
+
+def png(im) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+# ── the pixels ──
+
+def test_colors_are_the_pictures_own_to_the_hex():
+    pic = pixels.Picture(draw())
+    found = {c["hex"] for c in pic.palette()}
+    assert {UP, DOWN, INSIDE, AVERAGE} <= found
+    read = answer()
+    pic.measure(read)
+    assert read["candles"]["up"] == UP and read["candles"]["down"] == DOWN and read["candles"]["special"] == INSIDE
+    assert read["indicators"][0]["colors"] == [AVERAGE]
+
+
+def test_a_gradient_background_and_a_solid_one():
+    got = pixels.Picture(draw()).measure(answer())["background"]
+    assert got["mode"] == "gradient"
+    for name, want in (("top", (200, 255, 250)), ("bottom", (254, 255, 190))):
+        assert max(abs(a - b) for a, b in zip(pixels.from_hex(got[name]), want)) <= 6, (name, got)
+    assert pixels.Picture(draw(gradient=False)).measure(answer())["background"] == {"mode": "solid", "color": "#f0f4ff"}
+
+
+def test_grid_lines_are_found_with_their_color_and_no_grid_is_no_grid():
+    on = pixels.Picture(draw(gradient=False, grid=True)).measure(answer())["grid"]
+    assert on == {"horizontal": True, "vertical": True, "color": GRID}
+    off = pixels.Picture(draw()).measure(answer())["grid"]
+    assert off["horizontal"] is False and off["vertical"] is False
+
+
+def test_black_candles_that_are_the_inside_candles_are_recognised_and_others_are_not():
+    yes = pixels.Picture(draw()).measure(answer())["special_candles"]
+    assert yes["is_inside_bar"] is True and yes["special"] >= 15 and yes["special_inside"] == yes["special"]
+    no = pixels.Picture(draw(special="every ninth")).measure(answer())["special_candles"]
+    assert no["special"] >= 3 and no["is_inside_bar"] is False
+
+
+def test_the_watermark_size_comes_from_the_letters_not_from_the_box():
+    line = pixels.Picture(draw()).measure(answer())["watermark"]["lines"][0]
+    assert (line["top"], line["bottom"]) == (60, 102)
+    assert line["font_px"] == pytest.approx(42 / 0.70, abs=0.6)
+
+
+def test_boxes_follow_the_size_the_model_saw():
+    big = draw().resize((W * 2, H * 2), Image.NEAREST)
+    line = pixels.Picture(big).measure(answer(), 2.0)["watermark"]["lines"][0]
+    assert line["font_px"] == pytest.approx(2 * 42 / 0.70, abs=1.5)
+
+
+# ── the door ──
+
+class Client:
+    def __init__(self, body=None, stop="end_turn", usage=(3000, 900), error=None):
+        self.body, self.stop, self.usage, self.error = body, stop, usage, error
+        self.sent, self.messages = [], self
+
+    def create(self, **kw):
+        self.sent.append(kw)
+        if self.error:
+            raise self.error
+        u = self.usage and types.SimpleNamespace(input_tokens=self.usage[0], output_tokens=self.usage[1])
+        return types.SimpleNamespace(stop_reason=self.stop, usage=u or None,
+                                     content=[types.SimpleNamespace(type="text", text=json.dumps(self.body or answer()))])
+
+
+@pytest.fixture
+def ledger(monkeypatch, tmp_path):
+    monkeypatch.setenv("CATALYST_DB_PATH", str(tmp_path / "catalysts.db"))
+    for k in ("CATALYST_COST_HARD_CAP", "INTERACTIVE_AI_RESERVE_USD"):
+        monkeypatch.delenv(k, raising=False)
+    from api.services.catalyst import cost_guard, store
+    importlib.reload(store)
+    store._init_db()
+    importlib.reload(cost_guard)
+    monkeypatch.setattr(svc, "cost_guard", cost_guard)
+    svc._cache.clear()
+    yield store
+    svc._cache.clear()
+    monkeypatch.delenv("CATALYST_DB_PATH", raising=False)
+    importlib.reload(store)
+    importlib.reload(cost_guard)
+
+
+def read(client, data=None, **kw):
+    return svc.read_chart(image_bytes=data or png(draw()), media_type="image/png", user_id="u1", client=client, **kw)
+
+
+def test_one_picture_is_one_call_and_the_same_picture_again_is_free(ledger):
+    c = Client()
+    first = read(c)
+    assert first["ok"] and first["cached"] is False and 0 < first["cost_usd"] < 0.05
+    assert first["measured"]["special_candles"]["is_inside_bar"] is True
+    again = read(c)
+    assert again["ok"] and again["cached"] is True and again["cost_usd"] == 0 and len(c.sent) == 1
+    assert again["read"] == first["read"]
+
+
+def test_the_request_is_one_current_models_accept(ledger):
+    c = Client()
+    read(c, model="claude-haiku-5-5")
+    sent = c.sent[0]
+    assert "tool_choice" not in sent and "temperature" not in sent
+    assert sent["output_config"]["format"]["type"] == "json_schema" and sent["thinking"] == {"type": "disabled"}
+    d = Client()
+    read(d)
+    assert "thinking" not in d.sent[0] and d.sent[0]["model"] == svc.MODEL
+    assert UP in d.sent[0]["messages"][0]["content"][1]["text"]        # it is handed the measured colors
+
+
+def _objects(node):
+    if isinstance(node, dict):
+        if node.get("type") == "object":
+            yield node
+        for v in node.values():
+            yield from _objects(v)
+
+
+def test_every_object_in_the_schema_is_closed_and_fully_required():
+    objs = list(_objects(svc.schema()))
+    assert len(objs) > 8
+    for o in objs:
+        assert o["additionalProperties"] is False and o["required"] == list(o["properties"])
+
+
+def test_the_fixed_prompt_fits_the_reserved_worst_case():
+    palette = "x" * 45 * pixels.PALETTE_MAX
+    size = len((svc.system_prompt() + json.dumps(svc.schema()) + palette).encode())
+    assert size / 2 + 1000 <= svc.PROMPT_TOKENS_WORST, size
+
+
+@pytest.mark.parametrize("stop", ["refusal", "max_tokens", "schema_enforcement_failed"])
+def test_an_unfinished_answer_is_a_sentence_and_is_charged_and_not_remembered(ledger, stop):
+    c = Client(stop=stop)
+    out = read(c)
+    assert out["ok"] is False and out["cost_usd"] > 0
+    assert read(Client())["ok"] is True
+
+
+def test_a_picture_with_no_chart_says_so(ledger):
+    out = read(Client(answer(is_chart=False)))
+    assert out["ok"] is False and "No price chart" in out["reason"]
+
+
+def test_a_timeout_keeps_its_worst_case_on_the_ledger_and_the_members_day_is_bounded(ledger):
+    gates = [read(Client(error=TimeoutError("slow")), png(draw(mark=f"#a0b0{i:02x}")))["gate"] for i in range(20)]
+    assert gates[0] == "chart-picture:busy" and gates[-1] == "chart-picture:member-share"
+    assert gates.count("chart-picture:busy") <= svc.MEMBER_USD / svc.worst_case_usd(svc.MODEL) + 1
+
+
+@pytest.mark.parametrize("data,kind,gate", [
+    (b"", "image/png", "no-image"), (b"nope", "image/png", "unreadable"), (b"x", "image/gif", "image-type"),
+    (png(Image.new("RGB", (60, 60))), "image/png", "too-small"),
+])
+def test_a_file_that_is_not_a_picture_costs_nothing(ledger, data, kind, gate):
+    c = Client()
+    out = svc.read_chart(image_bytes=data, media_type=kind, user_id="u1", client=c)
+    assert out["gate"] == f"chart-picture:{gate}" and c.sent == []
+
+
+def _app(monkeypatch, role):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api.routers import chart_picture as door
+    seen = {}
+
+    def fake(**kw):
+        seen.update(kw)
+        return {"ok": True, "read": {}, "measured": {}, "model": "m", "cost_usd": 0.01, "ms": 5}
+    monkeypatch.setattr(door.svc, "read_chart", fake)
+    app = FastAPI()
+    app.include_router(door.router)
+    app.dependency_overrides[door.require_paid] = lambda: {"id": "u1", "role": role}
+    return TestClient(app), seen
+
+
+def test_only_an_admin_picks_the_model_or_sees_the_cost(monkeypatch):
+    for role, model, shown in (("member", None, False), ("admin", "claude-haiku-5-5", True)):
+        client, seen = _app(monkeypatch, role)
+        r = client.post("/api/chart-picture/read", files={"file": ("a.png", b"abc", "image/png")},
+                        data={"model": "claude-haiku-5-5"})
+        assert r.status_code == 200 and seen["model"] == model
+        assert ("cost_usd" in r.json()) is shown
