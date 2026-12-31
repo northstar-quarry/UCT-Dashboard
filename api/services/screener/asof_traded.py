@@ -86,13 +86,21 @@ COUNT = "shares_outstanding"
 #: What the lists have wrong of a few large companies' splits, by their own announcements: (the declared ones, the filings'),
 #: {TICKER: {day: the split, or None where there was none}}. Motorola made one share of seven the day it spun off its phones,
 #: Honeywell one of two with its aerospace business; Vodafone's six for eleven came with a payment; what Xerox gave out were
-#: warrants, one for two shares; ArcelorMittal had one split and not two, and Jacobs none in 2017. Ryanair's receipts became two and a
-#: half for one in September 2024, when Cybin (Helus today) made one share of 38; the one for 275 of Mobilicom's home shares left its
-#: receipts as they were.
+#: warrants, one for two shares; ArcelorMittal had one split and not two, and Jacobs none in 2017, no more than Sanofi, Alliance Data,
+#: Northeast Utilities, ACE (Chubb since), Copa and Healthcare Realty ever had those listed here. Ryanair's receipts became two and a
+#: half for one in September 2024, when Cybin (Helus today) made one share of 38, and Virios one of 25 the month after, as it became
+#: Dogwood; the one for 275 of Mobilicom's home shares left its receipts as they were. From TONX on: companies renamed since that
+#: traded under `NO_PENNY`, so that no old price of theirs is found; every chart of them has the split, the declared list has not.
 KNOWN = ({"MSI": {"2011-01-04": 1 / 7}, "VOD": {"2014-02-24": 6 / 11}, "MT": {"2014-10-02": None}, "J": {"2017-02-15": None},
-          "RYAAY": {"2024-09-30": 2.5}, "HELP": {"2024-09-19": 1 / 38}, "MOB": {"2025-10-10": None}, "NNDM": {"2020-06-29": None}},
-         {"MSI": {"2011-01-04": 1 / 7, "2008-01-29": None}, "HON": {"2026-06-29": 0.5}, "XRX": {"2026-02-09": None},
-          "MT": {"2017-05-26": None}, "RYAAY": {"2007-02-26": None}, "HELP": {"2024-09-19": 1 / 38}})
+          "SNY": {"2010-11-17": None, "2013-09-30": None}, "BFH": {"2006-06-06": None}, "ES": {"2013-04-30": None}, "CB": {"2006-04-19": None},
+          "MC": {"2014-08-29": None}, "CPA": {"2013-05-16": None}, "HR": {"2014-12-16": None}, "RYAAY": {"2024-09-30": 2.5}, "HELP": {"2024-09-19": 1 / 38}, "MOB": {"2025-10-10": None}, "NNDM": {"2020-06-29": None},
+          "DWTX": {"2024-10-09": 1 / 25}, "TONX": {"2024-10-09": 1 / 200}, "ALM": {"2025-07-07": 2 / 3}, "AZ": {"2024-10-08": 0.4},
+          "BDAI": {"2026-04-06": 1 / 50, "2026-05-29": 1 / 3, "2026-07-06": 1 / 25}, "COPR": {"2025-12-15": 1 / 20},
+          "CTXR": {"2024-11-26": 1 / 25}, "LCU": {"2026-09-14": 1 / 27}, "OMSW": {"2026-08-31": 1 / 50}, "YDKG": {"2025-11-14": 1 / 100},
+          "DRK": {"2017-07-12": 1 / 25, "2018-11-06": 1 / 8, "2023-06-29": 1 / 7, "2026-02-10": 1 / 10}},
+         {"MSI": {"2011-01-04": 1 / 7, "2008-01-29": None}, "HON": {"2026-06-29": 0.5}, "XRX": {"2026-02-09": None}, "CB": {"2006-04-19": None},
+          "MT": {"2017-05-26": None}, "RYAAY": {"2007-02-26": None}, "HELP": {"2024-09-19": 1 / 38}, "DWTX": {"2024-10-09": 1 / 25},
+          "TONX": {"2019-02-04": 1 / 15, "2023-04-19": 1 / 40, "2024-10-09": 1 / 200}})
 #: What a company files for each share, and their number: the column that rests on it, and the store's series.
 SERIES = {COUNT: "shares_outstanding", "eps_ttm": "eps_diluted_ttm", "dividend_yield": "dividends_per_share_ttm"}
 
