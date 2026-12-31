@@ -83,6 +83,17 @@ span also by cores and kind of press.
   * BOUNDED: one grouped read of the span through the table's key (it begins with the day; the table holds at most
     MAX_INTERACTION_ROWS), on a connection that cannot write, given up after PRESS_READ_MAX_S. A day is asked for once: a
     read that failed is printed as such and the next trading day's lines cover the span again.
+
+THE PREPARED CHART (2026-12-30; the same flag, PRINTING ONLY, `_say_prepared`). A press is fast when the next chart is
+drawn already, on the hidden layer: of 965 switches of that day 96% with such a chart were within 60 ms and 55% without,
+and those were a fifth of the switches and 82 of the 116 late ones. perf_beacon has counted since 2026-12-02 what became
+of it at each press (`buf:<kind of press>:<outcome>`); only an admin read showed it. Said per kind of press (PRESSES): the
+share of charts whose prepared one was shown, and for the rest the page's own reason, the most frequent first.
+  * PER CHART, not per press: every chart of a press decides for itself, so the counts are higher than the switches above.
+  * A chart that prepares nothing (a cell of a grid, the ticker popup) decides nothing and is in none of these counts; its
+    presses are in the switches above, by waiting chart, as `none`.
+  * WHEN: each trading day that is over once, the PRINT_DAYS calendar days up to it once per deploy, and today so far with
+    the hourly lines. Automated browsers are stored under a name of their own and are not in it.
 """
 from __future__ import annotations
 
@@ -396,6 +407,7 @@ def step(now: Optional[float] = None) -> List[str]:
                   f"{' UNDER TARGET (alert raised)' if a else ''}")
         _say_more(days, todo, now)
         _say_presses(now)
+        _say_prepared(now)
         return todo
     except Exception as e:  # noqa: BLE001 - a measurement's digest never takes the housekeeping thread down
         print(f"[field-digest] step failed (non-fatal): {type(e).__name__}")
@@ -637,6 +649,7 @@ def _say_more(days: Dict[str, dict], todo: List[str], now: float) -> None:
         if hour and _claim("hour", hour):
             dg = build_day(hour[:10])
             _say([today_line(dg, now), today_rest_line(dg, now), *live_lines(dg, _today(dg, now))])
+            _say(prepared_lines(prepared_rows(dg["day"], dg["day"]).get(dg["day"], {}), _today(dg, now)))   # (last: a read of its own)
     except Exception as e:  # noqa: BLE001 - a log line never costs the digest
         print(f"[field-digest] breakdown lines failed (non-fatal): {type(e).__name__}")
 
@@ -753,6 +766,72 @@ def _say_presses(now: float) -> None:
     except Exception as e:  # noqa: BLE001 - a log line never costs the digest or the beat
         print(f"[field-digest] press lines failed (non-fatal): {type(e).__name__}"
               + (f" ({e})" if isinstance(e, sqlite3.Error) else ""))      # ("interrupted" = PRESS_READ_MAX_S was over)
+
+
+# -- what became of the prepared chart (module doc "THE PREPARED CHART"): printing only ---------------------------------
+
+_SHOWN = "flip"      # of perf_beacon RUM_BUFFER: it was shown; every other outcome is the reason it was not
+_WHY_N = 12          # the reasons said by name per kind of press
+
+
+def prepared_rows(first: str, last: str) -> Dict[str, Dict[str, Dict[str, int]]]:
+    """{ET day: {kind of press: {outcome: charts}}} of the days `first` to `last`, summed over the clients. READ ONLY."""
+    conn = pb._connect()
+    try:
+        conn.execute("PRAGMA query_only=ON")
+        out: Dict[str, Dict[str, Dict[str, int]]] = {}
+        for day, name, n in conn.execute(
+                "SELECT day, name, SUM(n) FROM perf_switch_counters WHERE day >= ? AND day <= ? AND substr(name, 1, ?) = ?"
+                " GROUP BY day, name", (first, last, len(pb.BUFFER_PREFIX), pb.BUFFER_PREFIX)):
+            kind, _, why = name[len(pb.BUFFER_PREFIX):].partition(":")
+            if kind in PRESSES and why in pb.RUM_BUFFER and n > 0:
+                out.setdefault(day, {}).setdefault(kind, {})[why] = int(n)
+        return out
+    finally:
+        conn.close()
+
+
+def _prepared_part(words: str, by: Dict[str, int]) -> str:
+    """One kind of press: the share of its charts shown from the hidden layer, the count, and why the others were not."""
+    n, shown = sum(by.values()), by.get(_SHOWN, 0)
+    why = sorted(((k, v) for k, v in by.items() if k != _SHOWN), key=lambda kv: (-kv[1], kv[0]))
+    said = [f"{k} {v}" for k, v in why[:_WHY_N]]
+    if why[_WHY_N:]:
+        said.append(f"{len(why) - _WHY_N} more reasons {sum(v for _, v in why[_WHY_N:])}")
+    return f"{words} {round(100 * shown / n, 1)}% of {n}" + (f" (not: {', '.join(said)})" if said else "")
+
+
+def prepared_lines(got: Dict[str, Dict[str, int]], day: str) -> List[str]:
+    """One day of `prepared_rows` as log lines without the prefix: all presses together, then each kind. Pure."""
+    head = f"{day} prepared chart shown, per chart"
+    if not got:
+        return [f"{head}: none recorded"]
+    whole: Dict[str, int] = {}
+    for by in got.values():
+        for why, n in by.items():
+            whole[why] = whole.get(why, 0) + n
+    return _packed(f"{head}: ", [_prepared_part("all", whole), *(_prepared_part(k, got[k]) for k in PRESSES if k in got)])
+
+
+def _say_prepared(now: float) -> None:
+    """The newest trading day that is over, once; and once per deploy the PRINT_DAYS calendar days up to it. One web
+    process says each. Never raises."""
+    try:
+        due = _due_days(now)
+        if not due or pb._migrating.is_set():                 # (the store's one-time rebuild: the next beat says it)
+            return
+        last = date.fromisoformat(due[-1])
+        new_day = _claim("prepared", due[-1])
+        if _claim("prepared-deploy", os.environ.get("RAILWAY_DEPLOYMENT_ID") or "no-deployment-id"):
+            days = [(last - timedelta(days=i)).isoformat() for i in range(PRINT_DAYS - 1, -1, -1)]
+        elif new_day:
+            days = [due[-1]]
+        else:
+            return
+        got = prepared_rows(days[0], days[-1])
+        _say([s for d in days if d in got or _trading(d) for s in prepared_lines(got.get(d, {}), d)])
+    except Exception as e:  # noqa: BLE001 - a log line never costs the digest or the beat
+        print(f"[field-digest] prepared chart lines failed (non-fatal): {type(e).__name__}")
 
 
 def read(days: int = 14, now: Optional[float] = None) -> Dict[str, Any]:
