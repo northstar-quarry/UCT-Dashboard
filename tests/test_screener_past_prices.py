@@ -107,6 +107,7 @@ def test_p2_the_days_in_step_are_in_a_row():
 
 
 def test_p2_its_own_ticker_first_then_the_ones_before(monkeypatch):
+    monkeypatch.setattr(T, "former", dict)                             # as for a company whose former ticker nobody has written down
     days = list(range(20120601, 20120601 + DAYS))
     chart = {d: float(p) for d, p in zip(days, WALK)}
     closes = np.vstack([_cents(OTHER), _cents(WALK * 1.5887)])
@@ -128,7 +129,7 @@ def test_p2_a_former_ticker_that_is_known(monkeypatch):
     tape = np.vstack([_cents(np.where(np.arange(DAYS) > 12, WALK / 2.0, OTHER)), was, _cents(WALK * 1.5887)])
     on = lambda t="FURY", fund=False, chart=chart, row=row, tape=tape: T.paid_on(days, days, row, tape, t, chart, fund)
     assert not {days[5], days[11]} & on(fund=True).keys() and on()[days[5]] == tape[2, 5], "another company in step with the chart is taken"
-    monkeypatch.setattr(T, "FORMER", {"FURY": [("AUG", first, last)]})
+    monkeypatch.setattr(T, "former", lambda: {"FURY": [["AUG", first, last]]})
     want = {**{d: tape[2, i] for i, d in enumerate(days) if i < 2}, **{d: was[i] for i, d in enumerate(days) if 2 <= i <= 12}, **{d: tape[0, i] for i, d in enumerate(days) if i > 12}}
     monkeypatch.setattr(T, "FOUND", 10)
     monkeypatch.setattr(T, "RUN", 6)
@@ -147,9 +148,12 @@ def test_p2_a_former_ticker_that_is_known(monkeypatch):
 
 
 def test_p2_the_known_ones_follow_one_another():
-    assert all(a < b <= 20261231 and a >= 20060103 for v in T.FORMER.values() for _old, a, b in v)
-    assert all(x[2] < y[1] for v in T.FORMER.values() for x, y in zip(v, v[1:])) and not any(old == t for t, v in T.FORMER.items() for old, _a, _b in v)
-    assert T.FORMER["FURY"] == [("AUG", 20170717, 20201009)] and T.FORMER["GPUS"][1] == ("NILE", 20211213, 20221230)
+    former = T.former()
+    assert all(a < b <= 20261231 and a >= 20060103 for v in former.values() for _old, a, b in v)
+    assert all(x[2] < y[1] for v in former.values() for x, y in zip(v, v[1:])) and not any(old == t for t, v in former.items() for old, _a, _b in v)
+    assert former["FURY"] == [["AUG", 20170717, 20201009]] and former["GPUS"][1] == ["NILE", 20211213, 20221230]
+    assert former["ILLR"] == [["AGBA", 20190731, 20241015]] and former["OPHI"] == [["CLGN", 20180131, 20261112]]
+    assert list(former) == sorted(former) and T.FORMER_TICKERS.stat().st_size < 100_000
 
 
 def test_p10_days_on_which_the_chart_itself_is_off():
@@ -164,12 +168,13 @@ def test_p10_days_on_which_the_chart_itself_is_off():
     on = lambda t, tape=tape, fund=False: T.paid_on(days, days, {"RTX": 0, "UTX": 1}, tape, t, chart, fund)
     assert on("UTX") == {d: tape[1, i] for i, d in enumerate(days)} and T.paid(tape[1], np.array(list(chart.values())), 10) is None
     with pytest.MonkeyPatch.context() as m:                            # found by its moves alone, under another name
+        m.setattr(T, "former", dict)
         m.setattr(T, "FOUND", 8)
         assert on("RTX") == {d: tape[1, i] for i, d in enumerate(days) if not 9 <= i < 12} == on("NONE")
     some = lambda *at: T.paid_on([days[i] for i in at], days, {"UTX": 1}, tape, "UTX", chart, False).keys()
     assert some(8, 9, 10) == {days[8], days[9], days[10]} == some(9, 10, 8) and some(10) == set()            # the right one after it is beside the block
     with pytest.MonkeyPatch.context() as m:                            # one paid under a former ticker says nothing of today's
-        m.setattr(T, "FORMER", {"UTX": [("RTX", days[8], days[8])]})
+        m.setattr(T, "former", lambda: {"UTX": [["RTX", days[8], days[8]]]})
         assert T.paid_on([days[8], days[10]], days, {"RTX": 0, "UTX": 1}, tape, "UTX", chart, False) == {days[8]: tape[0, 8]}
     gone = tape.copy()
     gone[1, 10] = np.nan
