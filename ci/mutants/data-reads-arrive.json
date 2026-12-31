@@ -57,12 +57,12 @@
   },
   {
    "id": "DRA-7",
-   "mutant": "a later revision of the month UCT captured is let in",
+   "mutant": "a release UCT missed after its first capture is not filled",
    "file": "api/services/pine_financial_econ.py",
-   "from": "(t >= first_t or ps >= first_ps)",
-   "to": "False",
+   "from": "if t < held.get(str(r[0])[:10], float(\"inf\"))",
+   "to": "if t < min(held.values(), default=float(\"inf\"))",
    "rail": "python -m pytest -q tests/test_pine_financial_econ.py",
-   "expectRed": "earlier_releases_come_first"
+   "expectRed": "missed_or_captured_late"
   },
   {
    "id": "DRA-8",
@@ -72,6 +72,24 @@
    "to": "    return False",
    "rail": "python -m pytest -q tests/test_door_lint_each_event.py",
    "expectRed": "THE_LATEST_THAT"
+  },
+  {
+   "id": "DRA-9",
+   "mutant": "FRED's copy is read beside a release UCT held by then",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "if t < held.get(str(r[0])[:10], float(\"inf\"))",
+   "to": "if True",
+   "rail": "python -m pytest -q tests/test_pine_financial_econ.py",
+   "expectRed": "ucts_own_stand"
+  },
+  {
+   "id": "DRA-10",
+   "mutant": "a weekend repeat is read as a release",
+   "file": "api/services/pine_financial_econ.py",
+   "from": ".weekday() > 4",
+   "to": ".weekday() > 6",
+   "rail": "python -m pytest -q tests/test_pine_financial_econ.py",
+   "expectRed": "weekend_rate"
   }
  ]
 }
