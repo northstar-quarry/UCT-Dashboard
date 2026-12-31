@@ -1,11 +1,11 @@
 // Test-only: the daily, weekly and monthly charts of one small market as the server answers them at any moment of a Friday (LAST_DAY),
 // the weekend and the Monday after it (the rails of pressSwitch `dayReturn`). Both days are a trade a minute, 09:30 to 16:00, so their
 // candle is another one at every read. The answers have production's shapes, read 2026-12-30: a stock's days are dates (a week its Friday, a month
-// its first day) and its open candle comes in `developing` too; an index's (SPX) are unix seconds (a week its Monday), with `developing`
+// its first day) and its open candle comes in `developing` too; an index's (INDEXES) are unix seconds (a week its Monday), with `developing`
 // on the daily alone. Never imported by product code.
 import { et, steady } from './quietMarket'
 
-export const LAST_DAY = '2026-11-20'
+export const LAST_DAY = '2026-11-20', INDEXES = new Set(['SPX', 'VIX', 'RUT'])
 const NEXT_DAY = '2026-11-23'
 const newest = (at) => (at >= et(NEXT_DAY, 9, 31) ? NEXT_DAY : LAST_DAY)
 const shift = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
@@ -45,7 +45,7 @@ export const candleAt = (sym, tf, at) => { const { o, h, l, c } = dailyRows(sym,
 
 /** /api/bars/<sym>?tf=D|W|M at `at` (unix s). */
 export function dailyAnswer(sym, tf, at) {
-  const rows = dailyRows(sym, tf, at), index = sym === 'SPX'
+  const rows = dailyRows(sym, tf, at), index = INDEXES.has(sym)
   const bars = index ? rows.map((b) => ({ ...b, t: Date.parse(`${tf === 'W' ? shift(b.t, -4) : b.t}T00:00:00Z`) / 1000 })) : rows
   const day = newest(at), open = at >= et(day, 9, 31) && (tf === 'D' ? at < et(day, 16) : tf === 'W' ? day === NEXT_DAY || at < et(day, 24) : true)
   const last = bars[bars.length - 1]
