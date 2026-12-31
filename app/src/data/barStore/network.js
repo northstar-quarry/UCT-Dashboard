@@ -58,7 +58,7 @@ import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, 
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
 import { pauseOrLeft } from '../../lib/leftWork'
-import { pressLeftWorkOn } from '../../components/chart/pressSwitch'
+import { pressLeftWorkOn, pressRefusedCopyOn } from '../../components/chart/pressSwitch'
 import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS, besideDeltaFits, unaskedFrom } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
@@ -805,7 +805,8 @@ export function createNetwork({
     const p = parseKey(r.key)
     const gen = s.gen
     const session = _session(r)
-    const wanted = barsCountFor(r.key, { depth: Math.max(r.depth, s.depthFloor || 0), session, cover: r.cover })
+    const unseen = _refusedUnseen(r, s, p)
+    const wanted = barsCountFor(r.key, { depth: Math.max(r.depth, unseen ? 0 : s.depthFloor || 0), session, cover: r.cover })
     const split = _splitFor(r, p)
     let bars = split ? Math.min(wanted, dateCoverFor(p.tf, r.cover)) : wanted
     // (review of #3093) the cover page is at most DATE_COVER_MAX: `r.cover` is clamped to one page where it is written
@@ -925,7 +926,9 @@ export function createNetwork({
       // so the chart dropped to the answer's window and its depth came back through later windows: visible. Held here while
       // the NEW identity's deeper rows are fetched (bounded, STAGE_DEEP_MAX_MS), then the answer and those rows land in ONE
       // task: the old frame until then (never shown as the new series), the whole new depth after.
-      const stage = delta ? null : _stageDeep(r, gen, json)
+      // (`alone`: a refused copy nobody sees, `_refusedUnseen`: nothing on screen can vanish, so the answer waits for no older rows)
+      const alone = !delta && unseen && !_onScreen(r.key)
+      const stage = delta || alone ? null : _stageDeep(r, gen, json)
       const staged = stage ? await stage : null
       if (stage && !registry.has(r.key)) return { aborted: true, evicted: true }   // (E1: the key went while it waited)
       // a device join waiting for idle on this key goes first, in this task, when this answer can keep some of it
@@ -936,7 +939,7 @@ export function createNetwork({
       const refused = answerRefusal(registry.getSnapshot(r.key), json, { type, gen })
       _noteAnsweredKind(r.key, delta ? 'since' : p?.window ? 'to' : stage ? (isDateTf(p.tf) ? 'full+history' : 'full+to') : 'full')
       let after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
-        ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
+        ...(delta ? {} : { neverShrink: !alone, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
         // (review of #6538, F3) a regular-hours chart shows this key too: the extended answer's band cut waits (reducer rule 1)
         ...(!delta && (r.sessions.get('rth') || 0) > 0 ? { rthShown: true } : {}),
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars, ..._lakeMark(landed.lake) } : { json: landed.server, asked: landed.asked } } : {}) })
@@ -2893,6 +2896,20 @@ export function createNetwork({
    *  no AbortController. */
   /** Is `key` on a chart the member can see now? */
   function _onScreen(key) { const r = keys.get(key); return !!r && r.refs > 0 && !_hiddenOnly(r) }
+  /**
+   * ⭐⭐ (2026-12-31, the extended 1h chart of a busy ticker opened again the same day: 1 to 4 s) IS `s` A SAVED COPY THE SERVER REFUSED,
+   * AND NOBODY SEES IT? One rise of the ticker's history_rev since the copy was saved refuses it whole (reducer applyRest:
+   * 'restored_seal'), and any visit that reads old bars can raise it. It was then read again as deep as it had been (4,000 - 7,000 bars,
+   * 0.7 - 2.3 s), and the answer waited for its older rows as well (`_stageDeep`), so that nothing vanishes from a chart on
+   * screen. With no chart on screen nothing can: it is asked a first visit's bars (the view's own cover, where one is known), and the
+   * answer takes the copy's place at once.
+   * ⛔ NOTHING OF THE REFUSED COPY STAYS, but the rows the server itself says did not change (reducer keepsHeldBelow). The older rows
+   * follow as on a first visit (`_noteAnswered`: owed while hidden, paid once shown and quiet), in front of the oldest one held.
+   * ⛔ A chart on screen keeps the whole rule. It is asked again when the answer lands: a chart shown meanwhile never shrinks. So does a copy
+   * the server has answered on this page (a staged rise backs off on it, reducer `stagedRise`).
+   */
+  const _refusedUnseen = (r, s, p) => !!s?.needsFull && s.invalidatedFor === 'restored_seal' && isIntradayTf(p?.tf) && !p.window
+    && s.bars.length > 0 && !_onScreen(r.key) && pressRefusedCopyOn()
   /** Whose the lake pieces of `key` are, when no chart waits on them: a shown chart's depth, or a row's around it. */
   const _lakeRank = (key) => (_onScreen(key) ? 1 : 2)
   /** A chart began to wait: the pieces it wants that wait their turn go now (historyLake/lane.js). */
