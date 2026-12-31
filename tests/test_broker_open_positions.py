@@ -15,7 +15,7 @@ from api.services.journal_two.broker import (activities_store, balances, connect
                                              sync, untold)
 from api.services.journal_two.broker import snaptrade_client as snap
 from api.services.placeholder_stop import is_placeholder_stop
-from tests.test_broker_hand_over import at, broker, day, empty_file, order, record, run  # noqa: F401
+from tests.test_broker_hand_over import Broker, at, broker, day, empty_file, order, record, run  # noqa: F401
 from tests.test_broker_sync_against_its_books import Clock, _moment
 
 PLAN = {"setup": "Flag", "notes": "breakout over 198, out below the 10 day line", "stopPrice": 190.0}
@@ -288,6 +288,38 @@ def test_linked_again_while_it_is_held(desk):
     history = desk.links_again()
     night(desk, 3, *history, holds=[("NVDA", 10, 200.0)])
     assert held(desk, "setup", "notes", "stopPrice") == [("NVDA", 10, 200.0, *WRITTEN)] and position(desk)["id"] == ident
+
+
+@pytest.mark.parametrize("seen", (True, False), ids=("the look sees the sale", "the record alone tells of it"))
+def test_linked_again_and_sold_before_that(desk, seen):
+    """Bought at 10:30, and only the look has seen it. It is sold at 14:00, and at 15:00 the member links the broker again, whose list has none of it. The row
+    had the name of the link that was gone, nobody asked about it, and it stood open for good beside its own trade."""
+    night(desk, 6)
+    looks(desk, 5, "10:35", order("b", "BUY", 10, 200.0, at(5)))
+    write(desk)
+    now(5, "15:01")
+    desk.links_again()
+    desk.made = at(5, "15:00")
+    desk.syncs(full=True)
+    if seen:
+        looks(desk, 5, "15:05", order("b", "BUY", 10, 200.0, at(5)), order("s", "SELL", 10, 220.0, at(5, "14:00")))
+        assert held(desk) == []
+    night(desk, 4, record("r-b", "BUY", 10, 200.0, at(5)), record("r-s", "SELL", 10, 220.0, at(5, "14:00")))
+    assert (held(desk), sold(desk)) == ([], [(10, 220.0, *WRITTEN)])
+
+
+def test_a_position_at_another_broker_stays_out_of_it(desk):
+    """Both are linked, and the look saw the same stock at both. The version before could leave the row of the second in the account of the first. It goes back,
+    and the night of the first says nothing about it."""
+    night(desk, 6)
+    second = Broker(snap_id="S2")
+    run("UPDATE j2_accounts SET broker_balance_synced_at = ? WHERE id = ?", at(5, "02:30"), second.account)
+    now(5, "10:35")
+    desk.looks(order("b", "BUY", 10, 200.0, at(5)))
+    second.looks(order("c", "BUY", 4, 201.0, at(5)))
+    run("UPDATE j2_positions SET account_id = ? WHERE account_id = ?", desk.account, second.account)
+    night(desk, 4, record("r-b", "BUY", 10, 200.0, at(5)), record("r-s", "SELL", 10, 220.0, at(5, "16:30")))
+    assert (held(desk), [(p["shares"], p["provisional"]) for p in positions_service.list_open_positions("u1", account_id=second.account)]) == ([], [(4, True)])
 
 
 def test_a_note_and_the_ticked_rules_lead_to_the_trade(desk):

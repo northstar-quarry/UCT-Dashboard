@@ -73,13 +73,17 @@ def _rows(conn: sqlite3.Connection, user_id: str, j2_account_id: str, only: str,
 def put_right(conn: sqlite3.Connection, user_id: str, broker_account: dict) -> None:
     """Which stock an open row stands for, long or short, and in whose account: the broker says so, and the row's name keeps it. Until 2026-12-30
     the edit window could change the side, and trades moved to another account took the row along, still as the broker's. Then the holding was
-    not found under its name, the name was taken all the same, and no list of holdings got into that account any more."""
+    not found under its name, the name was taken all the same, and no list of holdings got into that account any more.
+    A row that only a fill told of, over a link that is gone, is the present link's: until then nobody asked about it again, and it stayed open."""
     links = {r["id"]: r["j2_account_id"] for r in conn.execute("SELECT id, j2_account_id FROM j2_broker_accounts WHERE user_id = ?", (user_id,))}
     links[broker_account["id"]] = broker_account["j2AccountId"]
     for r in conn.execute("SELECT id, symbol, side, account_id, external_id FROM j2_positions WHERE user_id = ? AND source = 'broker' "
                           "AND closed_at IS NULL AND external_id IS NOT NULL", (user_id,)).fetchall():
         link, _, what = r["external_id"].partition(":")[2].partition(":")
         symbol, _, side = what.rpartition(":")
+        if link not in links and r["external_id"].startswith("bkprov:") and r["account_id"] == broker_account["j2AccountId"]:
+            link = broker_account["id"]
+            conn.execute("UPDATE OR IGNORE j2_positions SET external_id = ? WHERE id = ?", (name(link, symbol, side, listed=False), r["id"]))
         if symbol and link in links and (r["symbol"], r["side"], r["account_id"]) != (symbol, side, links[link]):
             conn.execute("UPDATE j2_positions SET symbol = ?, side = ?, account_id = ? WHERE id = ?", (symbol, side, links[link], r["id"]))
 
