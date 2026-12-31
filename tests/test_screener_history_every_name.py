@@ -725,6 +725,7 @@ def test_a_note_the_nights_took_for_the_company_has_no_count():
     ("a price is rounded", {3: .3299, 4: .2819}, {3: .33, 4: .282}, False),
     ("a note at the share's price for a night", {3: 24.9, 4: 25.9, 8: 27.0}, {3: 24.9, 4: 25.0, 8: 25.1}, True),
     ("a second class as near as two are", {3: 58.1, 4: 57.0, 8: 59.0}, {3: 58.6, 4: 57.55, 8: 59.6}, True),                        # Zillow's: no count known
+    ("a preferred share that happens to stand beside it", {3: 24.9, 4: 25.0, 8: 25.1}, {3: 25.0, 4: 25.1, 8: 25.2}, True),
     ("a note that had gone before the share came", {10: 9.1, 11: 9.4}, {3: 24.9, 4: 25.0}, True),
     ("no night says at what price", {}, {}, True), ("no night says the share's price", {}, {3: 24.9}, True)])
 def test_a_company_under_its_new_ticker_is_not_taken_for_its_note(why, old, new, note):

@@ -463,6 +463,10 @@ def test_p7_what_the_lists_have_wrong_of_a_split():
         "FRGT": [("2022-02-15", 1 / 2.2)], "VABK": [("2026-11-20", 1.08)], "IMNN": [("2013-10-29", 1 / 4.5), ("2017-05-30", 1 / 14), ("2025-08-07", 1.15)],
         "GPUS": [("2024-01-17", 0.04), ("2024-11-25", 1 / 35)], "BGH": [], "PED": [("2017-04-10", 0.1)], "XTLB": [("2026-03-25", 0.25)],
         "PBHC": [("1998-02-06", 1.5), ("2014-10-17", 1.6472)]}                # Pathfinder Bancorp: 1.6472 new shares for each one, 16.75 and then 9.75
+    # one there never was, one no list has (Synaptogenix, TAO Synergies since: $0.18 and then $5.00), one put off by sixteen days
+    late, on_time = {"AZIO": [("2022-03-11", 1 / 15), ("2022-06-27", 0.05)], "TAOX": [], "VRAX": [("2026-06-26", 0.04), ("2026-12-14", 0.25)]}, [("2026-06-26", 0.04), ("2026-12-30", 0.25)]
+    assert T.announced(late, list(late), 0) == {"AZIO": [("2022-06-27", 0.05)], "TAOX": [("2024-04-05", 1 / 25)], "VRAX": on_time}
+    assert T.announced({"VRAX": late["VRAX"]}, ["AZIO", "TAOX", "VRAX"], 1) == {"TAOX": [("2024-04-05", 1 / 25)], "VRAX": on_time}
     assert T.announced(never, list(never), 0) == dict.fromkeys(never, []) and T.announced({"CB": [("2006-04-19", 2.0)]}, ["CB"], 1) == {"CB": []}
     assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
     assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)
