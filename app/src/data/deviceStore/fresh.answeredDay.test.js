@@ -49,6 +49,34 @@ describe('AD2b in the session a warm asks what the switch asks', () => {
   })
 })
 
+describe('AD4 a day that may change for 45 minutes: an index (barStore/indexFeed daySettleMs)', () => {
+  const settleMs = 45 * 60_000
+  it.each([
+    // [read, looked at, an index's behind, a stock's]
+    ['a normal day, read a second before the limit', [FRI, 16, 44, 59], [FRI, 17, 5], true, false],
+    ['...and at it', [FRI, 16, 45], [FRI, 17, 5], false, false],
+    ['read when a stock\'s day is final', [FRI, 16, 5], [FRI, 16, 45], true, false],
+    ['read a second before a stock\'s is', [FRI, 16, 4, 59], [FRI, 17, 5], true, true],
+    ['Saturday', [FRI, 16, 44, 59], [SAT, 10], true, false],
+    ['Monday in its session: Friday\'s candle is on that chart too', [FRI, 16, 44, 59], [MON, 11], true, false],
+    ['...read at the limit', [FRI, 16, 45], [MON, 11], false, false],
+    ['a half day, counted from its own close at 13:00', [HALF, 13, 44, 59], [HALF, 14], true, false],
+    ['...at the limit', [HALF, 13, 45], [HALF, 14], false, false],
+    ['the session it was read in', [FRI, 15, 40], [FRI, 15, 59, 59], false, false],
+  ])('%s', (_, read, at, index, stock) => {
+    expect([answeredDayBehind(et(...read), et(...at), { settleMs }), answeredDayBehind(et(...read), et(...at))]).toEqual([index, stock])
+  })
+  it('in that time an answer is good for 90 seconds, for the press and for a warm: a name the page expects is there at the press', () => {
+    const read = et(FRI, 16, 20)
+    for (const ahead of [false, true]) expect([0, 90, 91].map((ss) => answeredDayBehind(read, read + ss * 1000, { ahead, settleMs })), `ahead ${ahead}`).toEqual([false, false, true])
+  })
+  it('one answer from the limit on is enough: a press a minute from Friday 15:50 to Monday\'s open', () => {
+    const asked = []
+    for (let at = et(FRI, 15, 50), read = at; at < et(MON, 9, 30); at += 60_000) if (answeredDayBehind(read, at, { settleMs })) { asked.push(new Date(at - 5 * 3_600_000).toISOString().slice(0, 16)); read = at }
+    expect([asked.length, asked[0], ...asked.slice(-2)]).toEqual([24, `${FRI}T16:00`, `${FRI}T16:44`, `${FRI}T16:45`])
+  })
+})
+
 describe('AD3 one answer is enough, and an unknown time is not questioned', () => {
   it('a press a minute from Friday 15:50 to Monday\'s open asks four times, the last at 16:05', () => {
     const asked = []

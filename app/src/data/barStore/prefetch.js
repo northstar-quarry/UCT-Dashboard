@@ -65,7 +65,7 @@ import { drawnWithLookback, pageWindowLookback } from './windowLookback'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
 import { sessionClampApplies } from './extendedSession'
-import { createIndexFeed } from './indexFeed'
+import { createIndexFeed, daySettleMs } from './indexFeed'
 import { DAILY_POLL_MS, barsCountFor } from './network'
 import { appHeldVouch } from './heldVouchSwitch'
 import { legacyBars } from './adapter'
@@ -1717,7 +1717,7 @@ export function createPrefetch(o = {}) {
     if (!s?.restSeen || s.error != null || !(s.bars?.length || s.developing) || !pressDayReturnOn()) return false
     const p = parseKey(key)
     if (!p || p.window || !isDateTf(p.tf) || isBreadthSymbol(p.sym) || pairCandidate(p.sym)) return false
-    return answeredDayBehind(S().network?.lastAnsweredAt?.(key), now(), { ahead }) && S().persist?.releasedNow?.(key) !== true
+    return answeredDayBehind(S().network?.lastAnsweredAt?.(key), now(), { ahead, settleMs: daySettleMs(p.sym) }) && S().persist?.releasedNow?.(key) !== true
   }
   /** ...of the plain D / W / M chart of `sym`: for the switch (useSymbolHandoff) and the chart (useBarSnapshotBars). */
   function dayAnswerBehind(sym, tf) {
