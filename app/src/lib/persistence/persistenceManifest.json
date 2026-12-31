@@ -5029,6 +5029,17 @@
       ]
     },
     {
+      "key": "uct.research.onePage",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Research",
+      "kind": "internal",
+      "label": "Research page: its charts stay up from ticker to ticker, switch",
+      "files": [
+        "app/src/pages/research/researchAhead.js"
+      ]
+    },
+    {
       "key": "uct.restgate.off",
       "store": "localStorage",
       "scope": "device-local",
@@ -5303,6 +5314,17 @@
         "app/src/lib/authSnapshot.js",
         "app/src/lib/boardSnapshot.js",
         "app/src/lib/bootFetch.js"
+      ]
+    },
+    {
+      "key": "uct.solo.ownFrame",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Research, Review charts, Terminal: the chart drawn ahead is shown in the press's own frame, switch",
+      "files": [
+        "app/src/components/chart/useOwnFrame.js"
       ]
     },
     {
