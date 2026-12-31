@@ -1,0 +1,49 @@
+api.services.journal_two.test_note_connectors_authoritative_parity | test_the_two_lists_agree | AssertionError: assert ('obsidian' in set())
+tests.econ.test_service | test_status_snapshot_contents_and_no_secrets | AssertionError: assert '2027-12-31' == '2026-12-31'
+tests.pattern_engine.primitives.test_lift_ledger | test_the_ledger_is_not_stale | AssertionError: the lift ledger was measured 121 days ago (bound is 120). Re-run `python tools/run_lift_ledger.py` and commit the rewritten artifact.
+tests.test_address_space | test_every_owned_named_table_is_an_address_kind_or_exempt_with_a_reason | AssertionError: owned + named tables with no address and no exemption: ['discord_share_links'] -- give each an address kind in KINDS, or an EXEMPT line with its reason
+tests.test_auth_surface_reads | test_the_SERVED_app_has_no_UNRECORDED_open_read_and_no_stale_entry | AssertionError: NEW unauthenticated read(s) with no gate in the dependency tree and no baseline entry. Gate them, or record each one in api/auth_surface_read_baseline.json with a reason:
+tests.test_chart_edge_worker_interop | test_the_WORKER_test_suite_passes | AssertionError: TAP version 13
+tests.test_entity_master_admin.TestStatusShape | test_counts_and_figi_coverage_are_read_off_the_rows | assert 0 == 3
+tests.test_entity_master_admin.TestStatusShape | test_a_delisted_entity_is_counted_as_delisted | assert 0 == 1
+tests.test_entity_master_admin.TestStatusShape | test_a_genuine_alias_COLLISION_is_reported_not_hidden | AssertionError: a collision the store itself reports as ambiguous must be visible on the ops surface — that is PRD §13.1's defect signal
+tests.test_entity_master_admin.TestStatusShape | test_last_seed_and_last_reconcile_come_from_the_EVENT_TRAIL | assert None is not None
+tests.test_entity_master_admin.TestReconcileWrites | test_a_REAL_run_needs_dry_run_false_EXPLICITLY | assert 0 == 3
+tests.test_entity_master_admin.TestReconcileWrites | test_a_REAL_run_REPEATED_changes_nothing | assert 0 == 3
+tests.test_entity_master_member_path | test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2005-03-01-old] | AssertionError: {'aliases': [], 'asOf': '2005-03-01', 'candidates': [], 'entity': None, ...}
+tests.test_entity_master_member_path | test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2009-05-29-old] | AssertionError: {'aliases': [], 'asOf': '2009-05-29', 'candidates': [], 'entity': None, ...}
+tests.test_entity_master_member_path | test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2015-01-02-new] | AssertionError: {'aliases': [], 'asOf': '2015-01-02', 'candidates': [], 'entity': None, ...}
+tests.test_entity_master_member_path | test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2010-11-18-new] | AssertionError: {'aliases': [], 'asOf': '2010-11-18', 'candidates': [], 'entity': None, ...}
+tests.test_entity_master_member_path | test_b_no_as_of_means_NOW_and_the_dated_history_rides_with_the_entity | AssertionError: assert (None == 'ent_01MB6ZSGJY51GWC9TM2DX7J10J')
+tests.test_entity_master_member_path | test_real_tickers_that_are_ENGLISH_WORDS_resolve[GAP] | AssertionError: assert 'not_found' == 'resolved'
+tests.test_entity_master_member_path | test_real_tickers_that_are_ENGLISH_WORDS_resolve[RS] | AssertionError: assert 'not_found' == 'resolved'
+tests.test_entity_master_member_path | test_real_tickers_that_are_ENGLISH_WORDS_resolve[gap] | AssertionError: assert 'not_found' == 'resolved'
+tests.test_entity_master_member_path | test_real_tickers_that_are_ENGLISH_WORDS_resolve[ rs ] | AssertionError: assert 'not_found' == 'resolved'
+tests.test_entity_master_member_path | test_c_ARMED_ticker_search_rows_are_keyed_by_entity_including_the_DELISTED_one | AssertionError: assert ['GM', 'GM-OLD'] == []
+tests.test_entity_master_member_path | test_c_ARMED_resolve_route_is_keyed_by_entity_for_every_ticker_the_store_holds | AssertionError: assert ['GM', 'GAP', 'RS'] == []
+tests.test_entity_master_member_path | test_obs_admin_status_publishes_DENOMINATORS_and_member_path_counts | assert 0 == 4
+tests.test_ffseed_parallel | test_parallel_packs_are_byte_identical_to_the_serial_build | AssertionError: assert 729.1 <= 512
+tests.test_fixture_bar_rows_guard | test_no_fixture_holds_a_vendor_bar_dump | AssertionError: tests/fixtures/ast/var_held_from_reset_parity.json: 900 bar rows (> 500). Vendor bars are read from a local path, never committed
+tests.test_flat_top_golden | test_every_existing_drawing_is_byte_for_byte_unchanged | AssertionError: 15 scans moved: ['12:262', '12:268', '12:280', '14:274', '15:268', '17:280', '17:286', '18:286', '19:298', '1:286']
+tests.test_flat_top_golden | test_control_the_comparison_sees_the_stamp_when_it_is_kept | AssertionError: assert 17 <= 3
+tests.test_gitattributes_eol | test_every_derived_path_is_declared_text_unset | AssertionError: these blobs are stored with CR and nothing protects them:
+tests.test_gitattributes_eol | test_the_declared_list_is_still_the_derived_list | AssertionError: newly qualifying, undeclared: ['app/src/components/MobileNav.jsx', 'app/src/components/NavBar.jsx', 'app/src/components/mobile/MoreSheet.jsx', 'app/src/components/mobile/TickerHubSheet.jsx', 'app/src/components/search/pageCommands.js', 'app/src/hooks/useKeyboardVisible.js', 'app/src/pages/Calendar.jsx', 'app/src/pages/community/AckGate.jsx', 'app/src/pages/community/AckGate.test.jsx', 'app/src/pages/community/Community.module.css', 'app/src/surfaces/pageTitle.js', 'tests/test_contract_writer_shortfalls.py', 'tests/test_door_cluster_count.py', 'tests/test_door_crowded_marks.py', 'tests/test_door_depth_run_clock.py', 'tests/test_reply_brief.py']
+tests.test_no_cr_in_tracked_text_blobs | test_no_tracked_text_file_is_staged_with_cr_line_endings | AssertionError: these tracked files would be committed with CR line endings, which makes `git blame` attribute the whole file to one commit and turns any concurrent edit into a whole-file conflict:
+tests.test_notebook_campaign_clock | test_i4_every_channel_the_app_reads_is_on_the_kill_list_blank | AssertionError: outbound channels read in api/ but not blanked by the hub kill list: ['DISCORD_SHARE_CLIENT_SECRET']
+tests.test_notebook_campaign_clock | test_i4_apply_sandbox_env_blanks_each_channel_never_pops_it | AssertionError: assert {'ALPHA_GOLD_...URL': '', ...} == {'ALPHA_GOLD_...URL': '', ...}
+tests.test_number_watch | test_the_message_speaks_of_a_newly_wrong_number_only | AttributeError: 'NoneType' object has no attribute 'startswith'
+tests.test_open_reads_gate | test_v_the_census_reflects_the_gating | AssertionError: ([('GET', '/api/discord-share/callback')], [])
+tests.test_rate_limit_policy | test_vi_every_route_of_the_REAL_app_is_declared_or_exempt | AssertionError: these routes are in NO declared rate-limit family and are not exempt. Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to EXEMPT with a reason:
+tests.test_rate_limit_policy | test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME | AssertionError: unclassified=['/api/alert-sounds', '/api/alert-sounds/{sound_id}', '/api/alert-sounds/{sound_id}/audio', '/api/zz-brand-new-family/{x}'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy | AssertionError: unclassified=['/api/alert-sounds', '/api/alert-sounds/{sound_id}', '/api/alert-sounds/{sound_id}/audio'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt | AssertionError: unclassified=['/api/alert-sounds', '/api/alert-sounds/{sound_id}', '/api/alert-sounds/{sound_id}/audio'] stale=[] dist_only_undeclared=[]
+tests.test_rate_limit_policy | test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one | assert False is True
+tests.test_skill_whitelist | test_the_committed_whitelist_is_exactly_what_the_route_table_generates | AssertionError: whitelist drifted from the route table - regenerate (see module docstring)
+tests.test_strategy_authoring | test_the_rules_and_pins_are_read_from_the_engines_own_files | AssertionError: assert (frozenset({'B-AVERAGES', 'B-CANCEL', 'B-CARRIED', 'B-CLOSE', 'B-CLOSE-ANY', 'B-CLOSE-ENTER', ...}) and ({'B-AVERAGES', 'B-CANCEL', 'B-CARRIED', 'B-CLOSE', 'B-CLOSE-ANY', 'B-CLOSE-ENTER', ...} - frozenset({'B-AVERAGES', 'B-CANCEL', 'B-CARRIED', 'B-CLOSE', 'B-CLOSE-ANY', 'B-CLOSE-ENTER', ...})))
+tests.test_strategy_authoring | test_a_pin_landing_moves_the_brief_with_no_edit | IndexError: list index out of range
+tests.test_strategy_authoring | test_the_member_is_told_the_rule_in_the_engines_words | IndexError: list index out of range
+tests.test_strategy_authoring | test_the_member_told_of_an_unconfirmed_rule_is_offered_the_simulation | IndexError: list index out of range
+tests.test_ticker_resolver | test_no_second_resolver_and_the_baseline_only_shrinks | AssertionError: api/services/trade_alerts.py:200 parse_ticker() resolves tickers itself - call ticker_resolver.resolve_tickers
+tests.test_two_engines_do_not_agree | test_the_shipped_thresholds_have_not_moved | AssertionError: these thresholds changed since the agreement table was measured:
+tests.test_value_cases_blind_ratchet | test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale | AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+tests.test_web_jobs_census | test_every_registered_job_has_a_line_and_every_line_a_job | AssertionError: scheduled job(s) registered with no line in docs/web-scheduled-jobs.txt. Decide where each runs (leader | jobs | other) and say why; `python tools/web_jobs_census.py --write` adds the lines as `leader | UNDECIDED` for you to finish: ['api/main.py::analogues_keep']

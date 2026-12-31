@@ -1,0 +1,8 @@
+src/components/Layout.pageTitle.test.jsx :: a route CP2 does not cover leaves document.title exactly as it was
+    expected 'Admin — UCT Intelligence' to be 'Some Previous Title' // Object.is equality
+src/pages/terminal/functions.metricHistory.test.js :: METR's metrics are the server's > every metric is a Screener column with a format, and every column the server draws has a name here
+    expected [ 'accdis', 'adr_pct', …(83) ] to deeply equal [ 'accdis', 'asset_turnover', …(61) ]
+src/floor2/Floor2.states.test.jsx :: a failed Community feed > says the conversations did not load, with Retry, and never "Be the first to post"
+    [2mexpect([22m[31melement[39m[2m).toBeInTheDocument()[22m  [31melement could not be found in the document[39m
+src/floor2/Floor2.states.test.jsx :: a post that did not load > a failed read says it did not load (Retry); a 404 still says "Post not found"
+    [2mexpect([22m[31melement[39m[2m).toBeInTheDocument()[22m  [31melement could not be found in the document[39m

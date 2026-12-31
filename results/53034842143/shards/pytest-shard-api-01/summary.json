@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2402,
+  "passed": 2400,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 631.32,
+  "failed_files": [
+    "api/services/journal_two/test_note_connectors_authoritative_parity.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2400 passed, 1 skipped, 43 warnings in 631.32s (0:10:31)",
+  "ok": true
+}

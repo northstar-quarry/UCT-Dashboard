@@ -1,0 +1,546 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  5%]
+.......FFF.F.....FF.......................................FFFF.F.....FFF [  7%]
+F.FF..................F................................................. [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+.
+[evst] heavy study: 6662 sessions, 6661 episodes, 4 windows: 0.50s wall, 0.50s CPU (this process)
+....................................................................... [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+..................................                                       [100%]
+=================================== FAILURES ===================================
+_____ TestStatusShape.test_counts_and_figi_coverage_are_read_off_the_rows ______
+
+self = <tests.test_entity_master_admin.TestStatusShape object at 0x7f09820ab3e0>
+client = <starlette.testclient.TestClient object at 0x7f09719d71d0>
+
+    def test_counts_and_figi_coverage_are_read_off_the_rows(self, client):
+        _seed("AAPL", composite_figi="BBG000B9XRY4")
+        _seed("MSFT", composite_figi="BBG000BPH459")
+        _seed("NOFIGI")
+        with signed_in_as(ADMIN):
+            body = client.get(STATUS).json()
+>       assert body["entities"] == 3
+E       assert 0 == 3
+
+tests/test_entity_master_admin.py:321: AssertionError
+________ TestStatusShape.test_a_delisted_entity_is_counted_as_delisted _________
+
+self = <tests.test_entity_master_admin.TestStatusShape object at 0x7f09820abda0>
+client = <starlette.testclient.TestClient object at 0x7f09718dabd0>
+
+    def test_a_delisted_entity_is_counted_as_delisted(self, client):
+        eid = _seed("BSC-OLD")
+        assert em_api.apply_event(
+            "delisted", {"entity_id": eid, "lifecycle_since": "2008-05-30"},
+            dedup_key="test:delist:BSC-OLD", source="admin_manual").accepted
+        with signed_in_as(ADMIN):
+            body = client.get(STATUS).json()
+>       assert body["delisted"] == 1
+E       assert 0 == 1
+
+tests/test_entity_master_admin.py:336: AssertionError
+____ TestStatusShape.test_a_genuine_alias_COLLISION_is_reported_not_hidden _____
+
+self = <tests.test_entity_master_admin.TestStatusShape object at 0x7f098201c7a0>
+client = <starlette.testclient.TestClient object at 0x7f099da70380>
+
+    def test_a_genuine_alias_COLLISION_is_reported_not_hidden(self, client):
+        """PRD §17 AC-6's construction: seed the collision directly at the
+        SQLite layer, BELOW `apply_event`'s write-time guard, because the guard
+        is what makes it unreachable from application code. `ambiguous_count`
+        counts ALIASES, so two entities colliding on one alias is ONE."""
+        a = _seed("DUPE")
+        b = _seed("OTHER")
+        conn = em_store._conn()
+        conn.execute(
+            "INSERT INTO entity_aliases(entity_id, alias, valid_from, valid_to, source, created_at) "
+            "VALUES (?,?,?,NULL,?,?)",
+            (b, "DUPE", "2021-01-01", "test:direct", "2021-01-01T00:00:00Z"),
+        )
+        conn.commit()
+        em_store.rebuild_cache()
+        assert em_api.resolve("DUPE").status == "ambiguous"  # control
+        assert a != b
+    
+        with signed_in_as(ADMIN):
+            body = client.get(STATUS).json()
+>       assert body["ambiguous_count"] == 1, (
+            "a collision the store itself reports as ambiguous must be visible "
+            "on the ops surface — that is PRD §13.1's defect signal")
+E       AssertionError: a collision the store itself reports as ambiguous must be visible on the ops surface — that is PRD §13.1's defect signal
+E       assert 0 == 1
+
+tests/test_entity_master_admin.py:359: AssertionError
+_ TestStatusShape.test_last_seed_and_last_reconcile_come_from_the_EVENT_TRAIL __
+
+self = <tests.test_entity_master_admin.TestStatusShape object at 0x7f098201d6a0>
+client = <starlette.testclient.TestClient object at 0x7f09718d90d0>
+
+    def test_last_seed_and_last_reconcile_come_from_the_EVENT_TRAIL(self, client):
+        """Derived from the rows, by `source`, never from a counter kept beside
+        them (`lesson_health_check_reads_a_proxy_not_the_artifact`)."""
+        _seed("AAPL", source="admin_manual")
+        with signed_in_as(ADMIN):
+            body = client.get(STATUS).json()
+>       assert body["last_seed_at"] is not None
+E       assert None is not None
+
+tests/test_entity_master_admin.py:378: AssertionError
+______ TestReconcileWrites.test_a_REAL_run_needs_dry_run_false_EXPLICITLY ______
+
+self = <tests.test_entity_master_admin.TestReconcileWrites object at 0x7f0981a21340>
+client = <starlette.testclient.TestClient object at 0x7f099ed14d10>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f09718db140>
+
+    def test_a_REAL_run_needs_dry_run_false_EXPLICITLY(self, client, monkeypatch):
+        _use_real_reconciliation(monkeypatch)
+        with signed_in_as(ADMIN):
+            r = client.post(RECONCILE, params={"dry_run": "false"})
+            assert r.status_code == 200
+            assert r.json()["dry_run"] is False
+            assert _wait_until_idle()
+            body = client.get(STATUS).json()
+    
+>       assert body["entities"] == 3
+E       assert 0 == 3
+
+tests/test_entity_master_admin.py:538: AssertionError
+_________ TestReconcileWrites.test_a_REAL_run_REPEATED_changes_nothing _________
+
+self = <tests.test_entity_master_admin.TestReconcileWrites object at 0x7f0981a21d00>
+client = <starlette.testclient.TestClient object at 0x7f099da72660>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f099da71c40>
+
+    def test_a_REAL_run_REPEATED_changes_nothing(self, client, monkeypatch):
+        """🔴 IDEMPOTENCE, DRIVEN THROUGH THE ROUTE, NOT ASSERTED FROM THE
+        SERVICE'S DOCSTRING. Two full runs, same store; the second must create
+        nothing and leave every count identical."""
+        _use_real_reconciliation(monkeypatch)
+        with signed_in_as(ADMIN):
+            assert client.post(RECONCILE, params={"dry_run": "false"}).status_code == 200
+            assert _wait_until_idle()
+            first = client.get(STATUS).json()
+    
+            assert client.post(RECONCILE, params={"dry_run": "false"}).status_code == 200
+            assert _wait_until_idle()
+            second = client.get(STATUS).json()
+    
+>       assert first["entities"] == 3  # control: the first run really did write
+E       assert 0 == 3
+
+tests/test_entity_master_admin.py:557: AssertionError
+_ test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2005-03-01-old] _
+
+client = <starlette.testclient.TestClient object at 0x7f09719d52e0>
+armed = None
+gm = {'gap': 'ent_01MB6ZSGGNZ5CV47CASH5KW46N', 'new': 'ent_01MB6ZSGGNSF0MRCNH3B50BMZX', 'old': 'ent_01MB6ZSGGMX7TWE37N4GABGD93', 'rs': 'ent_01MB6ZSGGNV174KRH48T57K9VW'}
+as_of = '2005-03-01', who = 'old'
+
+    @pytest.mark.parametrize("as_of, who", [
+        ("2005-03-01", "old"),     # inside old GM's window
+        ("2009-05-29", "old"),     # its last trading day
+        ("2015-01-02", "new"),     # new GM
+        ("2010-11-18", "new"),     # new GM's first day
+    ])
+    def test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE(client, armed, gm, as_of, who):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": "gm", "as_of": as_of}).json()
+>       assert body["status"] == "resolved", body
+E       AssertionError: {'aliases': [], 'asOf': '2005-03-01', 'candidates': [], 'entity': None, ...}
+E       assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:197: AssertionError
+_ test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2009-05-29-old] _
+
+client = <starlette.testclient.TestClient object at 0x7f09719d6840>
+armed = None
+gm = {'gap': 'ent_01MB6ZSGH3QB5QM07PRS2VKHGH', 'new': 'ent_01MB6ZSGH355MRS2WZ3D3NFPP6', 'old': 'ent_01MB6ZSGH3BJA3V2JY18H91VK7', 'rs': 'ent_01MB6ZSGH39VBWEQ1AXYYS7GHZ'}
+as_of = '2009-05-29', who = 'old'
+
+    @pytest.mark.parametrize("as_of, who", [
+        ("2005-03-01", "old"),     # inside old GM's window
+        ("2009-05-29", "old"),     # its last trading day
+        ("2015-01-02", "new"),     # new GM
+        ("2010-11-18", "new"),     # new GM's first day
+    ])
+    def test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE(client, armed, gm, as_of, who):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": "gm", "as_of": as_of}).json()
+>       assert body["status"] == "resolved", body
+E       AssertionError: {'aliases': [], 'asOf': '2009-05-29', 'candidates': [], 'entity': None, ...}
+E       assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:197: AssertionError
+_ test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2015-01-02-new] _
+
+client = <starlette.testclient.TestClient object at 0x7f09718db8c0>
+armed = None
+gm = {'gap': 'ent_01MB6ZSGHJ8B351K3H18ZSHX3S', 'new': 'ent_01MB6ZSGHJG0YF1AVB4CS6W64T', 'old': 'ent_01MB6ZSGHH4M8109MMJ6YVMNFW', 'rs': 'ent_01MB6ZSGHJXWHYQ1E8QVWCCX96'}
+as_of = '2015-01-02', who = 'new'
+
+    @pytest.mark.parametrize("as_of, who", [
+        ("2005-03-01", "old"),     # inside old GM's window
+        ("2009-05-29", "old"),     # its last trading day
+        ("2015-01-02", "new"),     # new GM
+        ("2010-11-18", "new"),     # new GM's first day
+    ])
+    def test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE(client, armed, gm, as_of, who):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": "gm", "as_of": as_of}).json()
+>       assert body["status"] == "resolved", body
+E       AssertionError: {'aliases': [], 'asOf': '2015-01-02', 'candidates': [], 'entity': None, ...}
+E       assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:197: AssertionError
+_ test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2010-11-18-new] _
+
+client = <starlette.testclient.TestClient object at 0x7f099f10fb60>
+armed = None
+gm = {'gap': 'ent_01MB6ZSGJ0866QMFPFJQFTN9BX', 'new': 'ent_01MB6ZSGJ0PM6FDQVGWVNAJD77', 'old': 'ent_01MB6ZSGHZXA75R7RQBM2B5QWJ', 'rs': 'ent_01MB6ZSGJ0WYPSFHQNG23J9832'}
+as_of = '2010-11-18', who = 'new'
+
+    @pytest.mark.parametrize("as_of, who", [
+        ("2005-03-01", "old"),     # inside old GM's window
+        ("2009-05-29", "old"),     # its last trading day
+        ("2015-01-02", "new"),     # new GM
+        ("2010-11-18", "new"),     # new GM's first day
+    ])
+    def test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE(client, armed, gm, as_of, who):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": "gm", "as_of": as_of}).json()
+>       assert body["status"] == "resolved", body
+E       AssertionError: {'aliases': [], 'asOf': '2010-11-18', 'candidates': [], 'entity': None, ...}
+E       assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:197: AssertionError
+____ test_b_no_as_of_means_NOW_and_the_dated_history_rides_with_the_entity _____
+
+client = <starlette.testclient.TestClient object at 0x7f099f10c680>
+armed = None
+gm = {'gap': 'ent_01MB6ZSGJYPYPW350F0FKXZNQ8', 'new': 'ent_01MB6ZSGJY51GWC9TM2DX7J10J', 'old': 'ent_01MB6ZSGJXZTGPW8HEQXG0F395', 'rs': 'ent_01MB6ZSGJYYQ1PKSZ9F6FQDCM9'}
+
+    def test_b_no_as_of_means_NOW_and_the_dated_history_rides_with_the_entity(client, armed, gm):
+        with signed_in_as(PAID_MEMBER):
+            now = client.get(RESOLVE, params={"q": "GM"}).json()
+            then = client.get(RESOLVE, params={"q": "GM", "as_of": "2001-01-02"}).json()
+>       assert now["entityId"] == gm["new"] and now["asOf"] is None
+E       AssertionError: assert (None == 'ent_01MB6ZSGJY51GWC9TM2DX7J10J')
+
+tests/test_entity_master_member_path.py:214: AssertionError
+____________ test_real_tickers_that_are_ENGLISH_WORDS_resolve[GAP] _____________
+
+client = <starlette.testclient.TestClient object at 0x7f099de27b60>
+armed = None
+gm = {'gap': 'ent_01MB6ZSGMYYDACZ7DH9JYV989Z', 'new': 'ent_01MB6ZSGMYF0F5G6A78VD5XGP3', 'old': 'ent_01MB6ZSGMY1NRG0CGA6CTXESR5', 'rs': 'ent_01MB6ZSGMY6D8QK5XJJWR4VE2D'}
+word = 'GAP'
+
+    @pytest.mark.parametrize("word", ["GAP", "RS", "gap", " rs "])
+    def test_real_tickers_that_are_ENGLISH_WORDS_resolve(client, armed, gm, word):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": word}).json()
+>       assert body["status"] == "resolved"
+E       AssertionError: assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:248: AssertionError
+_____________ test_real_tickers_that_are_ENGLISH_WORDS_resolve[RS] _____________
+
+client = <starlette.testclient.TestClient object at 0x7f099de25040>
+armed = None
+gm = {'gap': 'ent_01MB6ZSGNC11S7F5NKX4DN3R52', 'new': 'ent_01MB6ZSGNCSHRXYDB1SKE3A720', 'old': 'ent_01MB6ZSGNCZXPJJ824SDSWQY48', 'rs': 'ent_01MB6ZSGNC7BZHH9DJ8EQ8TBD3'}
+word = 'RS'
+
+    @pytest.mark.parametrize("word", ["GAP", "RS", "gap", " rs "])
+    def test_real_tickers_that_are_ENGLISH_WORDS_resolve(client, armed, gm, word):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": word}).json()
+>       assert body["status"] == "resolved"
+E       AssertionError: assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:248: AssertionError
+____________ test_real_tickers_that_are_ENGLISH_WORDS_resolve[gap] _____________
+
+client = <starlette.testclient.TestClient object at 0x7f099ddb3410>
+armed = None
+gm = {'gap': 'ent_01MB6ZSGNTAGQTG8Y7ZYG85XK2', 'new': 'ent_01MB6ZSGNT25E5VJBT7M1FFX9Y', 'old': 'ent_01MB6ZSGNTW0RCF18RENN7TBR1', 'rs': 'ent_01MB6ZSGNTWAV38WJGPJ0KKR02'}
+word = 'gap'
+
+    @pytest.mark.parametrize("word", ["GAP", "RS", "gap", " rs "])
+    def test_real_tickers_that_are_ENGLISH_WORDS_resolve(client, armed, gm, word):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": word}).json()
+>       assert body["status"] == "resolved"
+E       AssertionError: assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:248: AssertionError
+____________ test_real_tickers_that_are_ENGLISH_WORDS_resolve[ rs ] ____________
+
+client = <starlette.testclient.TestClient object at 0x7f099ddb37a0>
+armed = None
+gm = {'gap': 'ent_01MB6ZSGPFQFM8M72GCTYA4QY0', 'new': 'ent_01MB6ZSGPFZQV6K3M8S9XXC7EG', 'old': 'ent_01MB6ZSGPFSDSVEG6HG7KPH36G', 'rs': 'ent_01MB6ZSGPFXD0KXWNQC4W2NHV4'}
+word = ' rs '
+
+    @pytest.mark.parametrize("word", ["GAP", "RS", "gap", " rs "])
+    def test_real_tickers_that_are_ENGLISH_WORDS_resolve(client, armed, gm, word):
+        with signed_in_as(PAID_MEMBER):
+            body = client.get(RESOLVE, params={"q": word}).json()
+>       assert body["status"] == "resolved"
+E       AssertionError: assert 'not_found' == 'resolved'
+E         
+E         - resolved
+E         + not_found
+
+tests/test_entity_master_member_path.py:248: AssertionError
+_ test_c_ARMED_ticker_search_rows_are_keyed_by_entity_including_the_DELISTED_one _
+
+client = <starlette.testclient.TestClient object at 0x7f099de25790>
+armed = None
+search_fixture = {'gap': 'ent_01MB6ZSGQ2WXNNCAAM1AP329T0', 'new': 'ent_01MB6ZSGQ2S458NTS5DJDA292C', 'old': 'ent_01MB6ZSGQ2V0BNE5QAEWK5H65M', 'rs': 'ent_01MB6ZSGQ2M6D54V3DAP33J533'}
+
+    def test_c_ARMED_ticker_search_rows_are_keyed_by_entity_including_the_DELISTED_one(client, armed, search_fixture):
+        body = client.get(SEARCH, params={"q": "GM"}).json()
+        rows = body["results"]
+        assert {r["ticker"] for r in rows} >= {"GM", "GME", "GM-OLD"}
+>       assert bare_ticker_rows(rows) == []
+E       AssertionError: assert ['GM', 'GM-OLD'] == []
+E         
+E         Left contains 2 more items, first extra item: 'GM'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'GM',
+E         +     'GM-OLD',
+E         + ]
+
+tests/test_entity_master_member_path.py:315: AssertionError
+_ test_c_ARMED_resolve_route_is_keyed_by_entity_for_every_ticker_the_store_holds _
+
+client = <starlette.testclient.TestClient object at 0x7f099de25d60>
+armed = None
+gm = {'gap': 'ent_01MB6ZSGQG78S8878WX1GPHT69', 'new': 'ent_01MB6ZSGQGJF2M53KGT51AXDKM', 'old': 'ent_01MB6ZSGQGTZ8XXGFYPAT0TEF4', 'rs': 'ent_01MB6ZSGQGFAGT4AEYY14H9PFC'}
+
+    def test_c_ARMED_resolve_route_is_keyed_by_entity_for_every_ticker_the_store_holds(client, armed, gm):
+        rows = []
+        with signed_in_as(PAID_MEMBER):
+            for q in ("GM", "GAP", "RS", "ZZZZ"):
+                b = client.get(RESOLVE, params={"q": q}).json()
+                rows.append({"ticker": q, "entity_id": b["entityId"]})
+>       assert bare_ticker_rows(rows) == []
+E       AssertionError: assert ['GM', 'GAP', 'RS'] == []
+E         
+E         Left contains 3 more items, first extra item: 'GM'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'GM',
+E         +     'GAP',
+E         +     'RS',
+E         + ]
+
+tests/test_entity_master_member_path.py:329: AssertionError
+_____ test_obs_admin_status_publishes_DENOMINATORS_and_member_path_counts ______
+
+client = <starlette.testclient.TestClient object at 0x7f09718daf60>
+armed = None
+gm = {'gap': 'ent_01MB6ZSGW7XTFC4N0R8WX8WPST', 'new': 'ent_01MB6ZSGW72SV3KG9MZ2T7E1K7', 'old': 'ent_01MB6ZSGW79RF6SYSHZ3ZH2988', 'rs': 'ent_01MB6ZSGW7NZ1GQ7KSEK0TYFP5'}
+
+    def test_obs_admin_status_publishes_DENOMINATORS_and_member_path_counts(client, armed, gm):
+        with signed_in_as(PAID_MEMBER):
+            client.get(RESOLVE, params={"q": "GM"})
+            client.get(RESOLVE, params={"q": "ZZZZ"})
+        with signed_in_as(ADMIN):
+            body = client.get("/api/admin/entity-master/status").json()
+>       assert body["figi_coverage_denominator"] == body["entities"] == 4
+E       assert 0 == 4
+
+tests/test_entity_master_member_path.py:403: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_entitlements.py::test_NOTHING_under_api_SLICES_A_SERIES_BY_A_TOOLKIT_NUMBER__BY_AST
+tests/test_entitlements.py::test_the_NUMBERS_live_in_exactly_ONE_place
+tests/test_entitlements_manifest.py::test_no_python_product_path_reads_the_manifest
+tests/test_feature_flag_ledger.py::test_every_off_by_default_gate_is_declared
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7544: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7547: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:185: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=7)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py::test_a_PAID_member_is_NOT_refused_on_any_route_gated_here
+tests/test_exposed_routes_gated.py::test_the_paid_pass_produces_REAL_successes_not_just_absence_of_refusal
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:558: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 7278 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 7278 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 22 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/sector_strength.py:65: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 22 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/sector_strength.py:66: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=calendar_days)).strftime("%Y-%m-%d")
+
+tests/test_exposed_routes_gated.py: 1 warning
+tests/test_ffseed_absent_npd.py: 10 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:5540: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = datetime.utcnow()
+
+tests/test_feature_flag_ledger.py::test_every_off_by_default_gate_is_declared
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+tests/test_feature_flag_ledger.py::test_the_ledger_does_not_describe_gates_that_no_longer_exist
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_entity_master_admin.py::TestStatusShape::test_counts_and_figi_coverage_are_read_off_the_rows - assert 0 == 3
+FAILED tests/test_entity_master_admin.py::TestStatusShape::test_a_delisted_entity_is_counted_as_delisted - assert 0 == 1
+FAILED tests/test_entity_master_admin.py::TestStatusShape::test_a_genuine_alias_COLLISION_is_reported_not_hidden - AssertionError: a collision the store itself reports as ambiguous must be visible on the ops surface — that is PRD §13.1's defect signal
+assert 0 == 1
+FAILED tests/test_entity_master_admin.py::TestStatusShape::test_last_seed_and_last_reconcile_come_from_the_EVENT_TRAIL - assert None is not None
+FAILED tests/test_entity_master_admin.py::TestReconcileWrites::test_a_REAL_run_needs_dry_run_false_EXPLICITLY - assert 0 == 3
+FAILED tests/test_entity_master_admin.py::TestReconcileWrites::test_a_REAL_run_REPEATED_changes_nothing - assert 0 == 3
+FAILED tests/test_entity_master_member_path.py::test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2005-03-01-old] - AssertionError: {'aliases': [], 'asOf': '2005-03-01', 'candidates': [], 'entity': None, ...}
+assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2009-05-29-old] - AssertionError: {'aliases': [], 'asOf': '2009-05-29', 'candidates': [], 'entity': None, ...}
+assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2015-01-02-new] - AssertionError: {'aliases': [], 'asOf': '2015-01-02', 'candidates': [], 'entity': None, ...}
+assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_b_a_ticker_that_CHANGED_HANDS_resolves_to_the_right_entity_for_the_right_DATE[2010-11-18-new] - AssertionError: {'aliases': [], 'asOf': '2010-11-18', 'candidates': [], 'entity': None, ...}
+assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_b_no_as_of_means_NOW_and_the_dated_history_rides_with_the_entity - AssertionError: assert (None == 'ent_01MB6ZSGJY51GWC9TM2DX7J10J')
+FAILED tests/test_entity_master_member_path.py::test_real_tickers_that_are_ENGLISH_WORDS_resolve[GAP] - AssertionError: assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_real_tickers_that_are_ENGLISH_WORDS_resolve[RS] - AssertionError: assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_real_tickers_that_are_ENGLISH_WORDS_resolve[gap] - AssertionError: assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_real_tickers_that_are_ENGLISH_WORDS_resolve[ rs ] - AssertionError: assert 'not_found' == 'resolved'
+  
+  - resolved
+  + not_found
+FAILED tests/test_entity_master_member_path.py::test_c_ARMED_ticker_search_rows_are_keyed_by_entity_including_the_DELISTED_one - AssertionError: assert ['GM', 'GM-OLD'] == []
+  
+  Left contains 2 more items, first extra item: 'GM'
+  
+  Full diff:
+  - []
+  + [
+  +     'GM',
+  +     'GM-OLD',
+  + ]
+FAILED tests/test_entity_master_member_path.py::test_c_ARMED_resolve_route_is_keyed_by_entity_for_every_ticker_the_store_holds - AssertionError: assert ['GM', 'GAP', 'RS'] == []
+  
+  Left contains 3 more items, first extra item: 'GM'
+  
+  Full diff:
+  - []
+  + [
+  +     'GM',
+  +     'GAP',
+  +     'RS',
+  + ]
+FAILED tests/test_entity_master_member_path.py::test_obs_admin_status_publishes_DENOMINATORS_and_member_path_counts - assert 0 == 4
+18 failed, 2752 passed, 14629 warnings in 451.64s (0:07:31)

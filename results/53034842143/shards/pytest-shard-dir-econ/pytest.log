@@ -1,0 +1,82 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  7%]
+........................................................................ [ 14%]
+........................................................................ [ 21%]
+........................................................................ [ 29%]
+........................................................................ [ 36%]
+........................................................................ [ 43%]
+........................................................................ [ 51%]
+........................................................................ [ 58%]
+........................................................................ [ 65%]
+........................................................................ [ 73%]
+........................................................................ [ 80%]
+.........................................................F.............. [ 87%]
+........................................................................ [ 95%]
+.................................................                        [100%]
+=================================== FAILURES ===================================
+_________________ test_status_snapshot_contents_and_no_secrets _________________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_status_snapshot_contents_0')
+keyed = 'TESTKEY-bls-0123456789abcdef'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f3dc1fd9730>
+
+    def test_status_snapshot_contents_and_no_secrets(tmp_path, keyed, monkeypatch):
+        monkeypatch.setenv("EIA_API_KEY", "EIAKEY-abcdefghijkl")
+        E = ents("USCPI", "USCPIMOM")
+        clock = Clock(CPI_OCT - 30)
+        from api.services.econ.model import SourceUnavailable
+        fa = FakeAdapter([SourceUnavailable(f"GET https://api.bls.gov/x?registrationkey={KEY} failed"),
+                          {"observations": [SEP]}], name="bls")
+        s, svc = make(tmp_path, E, fa, clock)
+        svc.boot()
+        svc.tick(CPI_OCT)                                               # fails (key in the error text)
+        st = svc.status()
+        blob = json.dumps(st)
+        assert KEY not in blob and "EIAKEY-abcdefghijkl" not in blob
+        assert st["keys_configured"] == {"bls": True, "bea": False, "census": False, "eia": True, "fred": False}
+        assert st["providers"]["bls"]["consecutive_failures"] == 1 and "[REDACTED]" in st["providers"]["bls"]["last_error"]
+        assert st["retry"][0]["symbol"] == "USCPI" and st["quota"]["bls"]["limit"] == 500
+        for k in ("service", "registry", "enabled_series", "states", "next_releases", "last_success_by_provider",
+                  "delayed", "validation_failures", "providers", "retry", "quota", "keys_configured", "calendars"):
+            assert k in st
+        assert st["service"]["version"] == svcmod.SERVICE_VERSION
+        nr = st["next_releases"][0]
+        assert nr["calendar_key"] == "bls:cpi" and nr["symbols"] == ["USCPI", "USCPIMOM"]
+        svc.tick(CPI_OCT + 40)                                           # backoff 30 s elapsed -> recovers
+        st = svc.status()
+        assert st["states"] == {"CURRENT": 2} and "bls" in st["last_success_by_provider"]
+>       assert [c for c in st["calendars"] if c["calendar_key"] == "bls:cpi"][0]["coverage_end"] == "2026-12-31"
+E       AssertionError: assert '2027-12-31' == '2026-12-31'
+E         
+E         - 2026-12-31
+E         ?    ^
+E         + 2027-12-31
+E         ?    ^
+
+tests/econ/test_service.py:85: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/econ/test_backup_and_ownership.py::test_only_econ_main_can_start_the_econ_scheduler
+tests/econ/test_fred_retired.py::test_no_module_imports_the_fred_stub_except_the_voice_tools
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/econ/test_isolation.py: 13 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/econ/test_service.py::test_status_snapshot_contents_and_no_secrets - AssertionError: assert '2027-12-31' == '2026-12-31'
+  
+  - 2026-12-31
+  ?    ^
+  + 2027-12-31
+  ?    ^
+1 failed, 984 passed, 16 warnings in 45.37s

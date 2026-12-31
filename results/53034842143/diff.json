@@ -1,0 +1,82 @@
+{
+  "verdict": "INVALID",
+  "counts": {
+    "new": 8,
+    "fixed": 4,
+    "unchanged": 45,
+    "missing": 4,
+    "baseline": 53,
+    "current": 53,
+    "current_ran": 259730,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 4
+  },
+  "arithmetic": "baseline 53 = unchanged 45 + fixed 4 + missing 4  |  current 53 = unchanged 45 + new 8 + new-but-flaky 0",
+  "invalid_because": [
+    "current: vitest collected 128817 with no totals line \u2014 the frontend suite did not finish",
+    "current: vitest shards_success 4 of 6",
+    "current: vitest shards_without_totals = ['1', '6']"
+  ],
+  "baseline_run_id": "52833029290",
+  "current_run_id": "53034842143",
+  "baseline_sha": "14f26a08104c463bc92c6c9812fc51983e32aa8e",
+  "current_sha": "7bf0f46ad6366529a77ce1357430b1fa391086de",
+  "commit_range": "14f26a08104c463bc92c6c9812fc51983e32aa8e..7bf0f46ad6366529a77ce1357430b1fa391086de",
+  "first_run": false,
+  "new": [
+    "pytest|tests.econ.test_service|test_status_snapshot_contents_and_no_secrets",
+    "pytest|tests.pattern_engine.primitives.test_lift_ledger|test_the_ledger_is_not_stale",
+    "pytest|tests.test_address_space|test_every_owned_named_table_is_an_address_kind_or_exempt_with_a_reason",
+    "pytest|tests.test_auth_surface_reads|test_the_SERVED_app_has_no_UNRECORDED_open_read_and_no_stale_entry",
+    "pytest|tests.test_notebook_campaign_clock|test_i4_apply_sandbox_env_blanks_each_channel_never_pops_it",
+    "pytest|tests.test_notebook_campaign_clock|test_i4_every_channel_the_app_reads_is_on_the_kill_list_blank",
+    "pytest|tests.test_open_reads_gate|test_v_the_census_reflects_the_gating",
+    "pytest|tests.test_skill_whitelist|test_the_committed_whitelist_is_exactly_what_the_route_table_generates"
+  ],
+  "missing": [
+    "pytest|tests.test_both_declined_says_the_script_reason|test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing",
+    "vitest|src/floor2/Floor2.back.test.jsx|The Floor: Back from a post > \"Back to feed\" closes the post and takes its entry back with it",
+    "vitest|src/floor2/Floor2.back.test.jsx|The Floor: Back from a post > CONTROL: on the feed itself there is no entry to pop",
+    "vitest|src/pages/journal-2-0/components/notebook/widgets/SetsDialog.test.jsx|SetsDialog > an unreadable value says so and offers nothing to change"
+  ],
+  "fixed": [
+    "pytest|tests.test_ask_for_missing_data|test_no_gap_family_is_a_family_a_formula_can_read",
+    "pytest|tests.test_the_assistant_writes_strategies|test_a_gate_refusal_for_an_unpinned_rule_is_converted_by_name",
+    "pytest|tests.test_token_slots|test_no_token_value_is_ever_written",
+    "pytest|tests.test_wm_source|test_one_owner_per_period_and_a_second_read_writes_nothing"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [
+    "pytest|tests.test_both_declined_says_the_script_reason|test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing",
+    "vitest|src/floor2/Floor2.back.test.jsx|The Floor: Back from a post > \"Back to feed\" closes the post and takes its entry back with it",
+    "vitest|src/floor2/Floor2.back.test.jsx|The Floor: Back from a post > CONTROL: on the feed itself there is no entry to pop",
+    "vitest|src/pages/journal-2-0/components/notebook/widgets/SetsDialog.test.jsx|SetsDialog > an unreadable value says so and offers nothing to change"
+  ],
+  "missing_buckets": {
+    "pytest|tests.test_both_declined_says_the_script_reason|test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing": [
+      "DE-COLLECTED",
+      "tests/test_both_declined_says_the_script_reason.py still exists and was neither deleted nor renamed in the diff \u2014 it stopped being COLLECTED"
+    ],
+    "vitest|src/floor2/Floor2.back.test.jsx|The Floor: Back from a post > \"Back to feed\" closes the post and takes its entry back with it": [
+      "UNATTRIBUTED",
+      "src/floor2/Floor2.back.test.jsx is absent and no deletion is attributable in the diff"
+    ],
+    "vitest|src/floor2/Floor2.back.test.jsx|The Floor: Back from a post > CONTROL: on the feed itself there is no entry to pop": [
+      "UNATTRIBUTED",
+      "src/floor2/Floor2.back.test.jsx is absent and no deletion is attributable in the diff"
+    ],
+    "vitest|src/pages/journal-2-0/components/notebook/widgets/SetsDialog.test.jsx|SetsDialog > an unreadable value says so and offers nothing to change": [
+      "UNATTRIBUTED",
+      "src/pages/journal-2-0/components/notebook/widgets/SetsDialog.test.jsx is absent and no deletion is attributable in the diff"
+    ]
+  },
+  "attribution": {},
+  "run_attempt": "1",
+  "rerun_flaky": []
+}
