@@ -371,6 +371,60 @@ def test_parts_of_a_share_and_a_trade_after_the_list_was_made(desk, how, units, 
     assert (seen, position(desk)["shares"]) == (left, left)
 
 
+# ── a split ───────────────────────────────────────────────────────────────────
+
+def split(units, when):
+    """What the records say of it: so many shares came, or went."""
+    return {**record("x", "BUY", units, 0.0, when), "type": "SPLIT"}
+
+
+@pytest.mark.parametrize("late", (False, True), ids=("the record on time", "the record a night after the list"))
+@pytest.mark.parametrize("many, price, stop, new, target", ((10, 200.0, 190.0, (20, 100.0, 95.0), 110.0), (100, 2.0, 1.8, (10, 20.0, 18.0), 24.0)),
+                         ids=("two for one", "one for ten"))
+def test_the_stop_follows_a_split(desk, many, price, stop, new, target, late):
+    """The number and the price were the new ones, the stop was not, and the trade got a wrong R from it, or none. It is sold with twice the risk as gain."""
+    night(desk, 9, record("b", "BUY", many, price, at(10)), holds=[("NVDA", many, price)])
+    write(desk, setup="Flag", stopPrice=stop, raiseToBreakeven=True, breakevenStop=price)
+    for back in (7, 6, 5):
+        night(desk, back, *([split(new[0] - many, at(8))] if back == (6 if late else 7) else []), holds=[("NVDA", *new[:2])])
+        assert held(desk, "setup", "stopPrice", "breakevenStop") == [("NVDA", *new[:2], "Flag", new[2], new[1])]
+    night(desk, 3, record("s", "SELL", new[0], target, at(4)))
+    assert [(t["entry_price"], t["original_stop"], t["r_multiple"]) for t in desk.shares()] == [(*new[1:], 2.0)]
+
+
+@pytest.mark.parametrize("many, price, new, stop, then", (
+    (10, 200.0, (20, 100.0), 95.0, 95.0), (10, 200.0, (20, 100.0), None, 100.0), (100, 200.0, (102, 196.08), 190.0, 186.2745), (1000, 200.0, (1003, 200.0), 190.0, 190.0),
+    (1000, 200.0, (997, 200.0), 190.0, 190.0)),
+    ids=("the member has put the new stop in", "there is no stop", "a dividend in shares", "three more", "three less"))
+def test_what_the_stop_is_after_the_number_changed(desk, many, price, new, stop, then):
+    """Of shares from before the records, which have nothing but the broker's list. A stop follows a split once, and nothing but that."""
+    night(desk, 6, holds=[("NVDA", many, price)])
+    if stop:
+        write(desk, stopPrice=stop)
+    for back in (5, 4):
+        night(desk, back, holds=[("NVDA", *new)])
+        assert held(desk, "stopPrice") == [("NVDA", *new, then)]
+
+
+def test_the_record_of_a_split_comes_a_night_before_the_list(desk):
+    """A hundred become ten. The look goes by the records, and shows ten at the old price until the list has the new number and the new price."""
+    night(desk, 9, record("b", "BUY", 100, 2.0, at(10)), holds=[("NVDA", 100, 2.0)])
+    write(desk, stopPrice=1.8)
+    night(desk, 7, split(-90, at(8)), holds=[("NVDA", 100, 2.0)])
+    looks(desk, 7, "10:35", order("a", "BUY", 5, 100.0, at(7), stock="AMD"))
+    assert held(desk, "stopPrice")[1] == ("NVDA", 10, 2.0, 1.8)
+    night(desk, 6, record("r-a", "BUY", 5, 100.0, at(7), stock="AMD"), holds=[("AMD", 5, 100.0), ("NVDA", 10, 20.0)])
+    assert held(desk, "stopPrice")[1] == ("NVDA", 10, 20.0, 18.0)
+
+
+def test_another_purchase_that_is_worth_the_same_is_no_split(desk):
+    """Ten are sold and twenty bought at half the price, on a day of which the broker gives no time. What the member wrote stays where it is, the stop too."""
+    night(desk, 5, record("b", "BUY", 10, 200.0, day(6)), holds=[("NVDA", 10, 200.0)])
+    write(desk)
+    night(desk, 3, record("s", "SELL", 10, 101.0, day(4)), record("b2", "BUY", 20, 100.0, day(4)), holds=[("NVDA", 20, 100.0)])
+    assert held(desk, "setup", "notes", "stopPrice") == [("NVDA", 20, 100.0, *WRITTEN)]
+
+
 # ── closed by hand ────────────────────────────────────────────────────────────
 
 def test_closed_by_hand_and_bought_again(desk):

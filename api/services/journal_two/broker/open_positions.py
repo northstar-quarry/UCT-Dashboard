@@ -25,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 from api.services.journal_two import timeutil, trade_refs
 from api.services.journal_two.broker import fill_match, hand_over
 from api.services.journal_two.trader_blocks import pre_entry_ref
+from api.services.placeholder_stop import is_placeholder_stop
 
 _GONE = "bkgone:"
 _NAMES = ("bkpos:", "bkprov:")
@@ -178,6 +179,25 @@ def _not_known_yet(conn: sqlite3.Connection, row: dict, bought: str | None, aver
     if day is None or today - day > hand_over.LIST_LAGS_DAYS or (bought and bought != row["entry_date"] and not before(bought, sold)):
         return False
     return (sure and bought == row["entry_date"]) or average is None or fill_match.same_price(average, row["entry_price"])
+
+
+def split(conn: sqlite3.Connection, row: dict, shares: float, entry: float) -> None:
+    """Is this row's number another one now, and worth the same at the new entry price? Then the stock was split, or paid a dividend in shares, and the
+    member's stops follow: they are prices, too. (Until 2026-12-30 a stop of 190 stayed beside a price of 100, and the trade got a wrong R from it.)
+    Some shares more or less change what it is worth as much as their number. After a large split a stop only follows when that brings it nearer
+    to the price: the member may have put the new one in already."""
+    was, ratio = row["original_shares"] * row["entry_price"], row["original_shares"] / shares if shares else 0.0
+    if not was or abs(ratio - 1) < 1e-6 or abs(shares * entry / was - 1) > min(0.005, abs(ratio - 1) / 10):
+        return
+
+    def away(stop):
+        return max(stop / entry, entry / stop)
+    for which in ("stop_price", "breakeven_stop"):
+        stop = row[which]
+        if not stop or (which == "stop_price" and is_placeholder_stop(stop, row["entry_price"])):      # that one goes with the entry price
+            continue
+        if 0.8 <= ratio <= 1.25 or away(stop * ratio) < away(stop):
+            conn.execute(f"UPDATE j2_positions SET {which} = ? WHERE id = ?", (round(stop * ratio, 4), row["id"]))
 
 
 def closed_today(conn: sqlite3.Connection, user_id: str, broker_account_id: str, symbol: str, side: str, bought: str, units: float) -> bool:

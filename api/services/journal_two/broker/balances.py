@@ -546,6 +546,8 @@ def reconcile_positions(
                     prior_entry is not None and prior_stop is not None
                     and is_placeholder_stop(prior_stop, prior_entry)
                 )
+                if not (fifo_match and open_positions.before(existing["updated_at"], fifo_match["entryDate"])):      # else all of it was bought since
+                    open_positions.split(conn, existing, shares, entry_price)
                 if entry_estimated == 0:
                     # Fresh real fills (FIFO agrees with the broker). Refresh the
                     # weighted-average entry + entry date + share count regardless
