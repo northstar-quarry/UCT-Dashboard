@@ -13,12 +13,14 @@
  *      once from its address is read again, and it opens at its top
  *   B7 a link opened directly, and a ticker there is no such stock of: the page names it, no candle of the last ticker stays, and the next one is drawn ahead
  *   B8 Enter as the browser sends it, outside `act`: the picture and the chart's name are in the press's own frame
- *   B11 (review of #7028) back at the address the page was first opened with, the same other tab open: it is the new ticker's
+ *   B11 (review of #7028) back at the address the page was first opened with, the same other tab open: it is the new ticker's, by a link and by Back
+ *   B12 (the same review) nothing of the last ticker while the new one's answers are out; the way back and the panel are those of each address
  *   B9 B10 CONTROL each switch off: the charts are built anew with the page (uct.research.onePage), the picture comes a task later (uct.solo.ownFrame)
  * Mutation proof: the header without its typed doors -> B1 red; the pick not handed to the chart -> B1 red; `arrived()` never called -> B1 red (Back);
  * `heard()` ignored -> B3 red; the switch, the line, the mouse not asked -> B4 red; the layers without the
  * widget's choices (chart/useSoloLayers.jsx) -> B5 red; useOnePage out of ResearchChart.jsx -> B1, B6 red; the cards or the header without their `key`, the page
- * not reading its address again, not opening at its top -> B6 red; useOwnFrame out of ResearchChart.jsx -> B8 red; its switch ignored -> B9 or B10 red; the other tabs without their `key` -> B11 red.
+ * not reading its address again, not opening at its top -> B6 red; useOwnFrame out of ResearchChart.jsx -> B8 red; its switch ignored -> B9 or B10 red; the other tabs without their `key` -> B11 red;
+ * `from` or `panel` not read again, the overview's reads keeping the last ticker's data -> B12 red.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Fragment } from 'react'
@@ -42,11 +44,13 @@ vi.mock('../../utils/barsIDB', async orig => ({ ...(await orig()), idbGet: async
 vi.mock('../../hooks/useRealtimeBars', () => ({ default: () => ({}) }))
 vi.mock('../../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFreshPrice: () => null }))
 vi.mock('../../hooks/useFilingWatch', () => ({ default: () => ({ enabled: false }) }))
-// (a card below the charts, the notices above them and one other tab, as things that keep what they were opened with)
+// (a card below the charts, the notices above them and two other tabs, as things that keep what they were opened with; the Depth tab says the panel it was sent to)
 const keeps = async (id) => { const { useState } = await import('react'); return { default: ({ sym }) => { const [born] = useState(sym); return <p data-testid={id}>{`${born} ${sym}`}</p> } } }
 vi.mock('../../components/mobile/StockContext', () => keeps('card'))
 vi.mock('./notices/ResearchNotices', () => keeps('notices'))
 vi.mock('./tabs/FinancialsTab', () => keeps('statements'))
+vi.mock('./tabs/OptionsChainTab', () => keeps('chain'))
+vi.mock('./depth/DepthTab', () => ({ default: ({ sym, focus }) => <p data-testid="panel">{`${sym} ${focus}`}</p> }))
 
 const two = { loaded: 0 }
 const mm = Object.getOwnPropertyDescriptor(window, 'matchMedia')
@@ -65,9 +69,9 @@ const days = (price, out = []) => {
 const box = { clientWidth: 1200, clientHeight: 800, offsetWidth: 600, offsetHeight: 400 }
 const at = k => (k.startsWith('offset') ? HTMLElement : Element).prototype
 const own = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnPropertyDescriptor(at(k), k)]))
-let M, asked
+let M, asked, silent // (`silent`: the ticker whose company name is never answered)
 beforeEach(() => {
-  localStorage.clear(); sessionStorage.clear(); lib.charts.length = 0; asked = []; two.loaded = 0; mouse(true)
+  localStorage.clear(); sessionStorage.clear(); lib.charts.length = 0; asked = []; silent = null; two.loaded = 0; mouse(true)
   // (registered again for each page load: a `vi.mock` factory's answer outlives the module reset, and the next page would get the last one's chart)
   vi.doMock('./ResearchChart', async orig => { two.loaded += 1; return await orig() })
   for (const [k, value] of Object.entries(box)) Object.defineProperty(at(k), k, { configurable: true, get: () => value })
@@ -75,6 +79,8 @@ beforeEach(() => {
     const url = String(u), t = /\/api\/bars(?:-history)?\/([A-Z]+)/.exec(url)?.[1]
     asked.push(url)
     const answer = body => ({ ok: true, status: 200, headers: { get: () => null }, clone() { return this }, json: async () => body, text: async () => JSON.stringify(body) })
+    const named = /\/api\/ticker-meta\/([A-Z]+)/.exec(url)?.[1]
+    if (named) return named === silent ? new Promise(() => {}) : answer({ name: `${named} Company` })
     return answer(t ? { ticker: t, tf: 'D', bars: PRICE[t] ? days(PRICE[t]) : [], newest_bar_is_forming: false } : {})
   })
 })
@@ -94,7 +100,7 @@ const open = async (path = '/research/NVDA', prepare = () => {}) => {
   const Where = () => { nav.go = useNavigate(); return <button data-testid="where" onClick={() => nav.go(-1)}>{useLocation().pathname}</button> }
   const { Page, AuthContext, usePageKey } = M
   const Shell = () => <Fragment key={usePageKey()}><Outlet /></Fragment>
-  render(<MemoryRouter initialEntries={[path]}><AuthContext.Provider value={{ user: { id: 'member-a' }, isPaid: true }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+  render(<MemoryRouter initialEntries={[path]}><AuthContext.Provider value={{ user: { id: 'member-a' }, isPaid: true, optionsChainEnabled: true, researchDepth: { call_replay_enabled: true } }}><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
     <Where /><Routes><Route element={<Shell />}><Route path="/research/:sym" element={<Page />} /><Route path="/else" element={<p>else</p>} /></Route></Routes></SWRConfig></AuthContext.Provider></MemoryRouter>)
 }
 const where = () => screen.getByTestId('where').textContent
@@ -204,15 +210,49 @@ describe('the research page with its real chart', () => {
     await waitFor(() => expect([where(), pricesOf(layer('front'))], why()).toEqual(['/research/AMD', [PRICE.AMD]]), { timeout: 15000 })
   }, 300_000)
 
-  test('B11 back at the address it was first opened with, the same other tab open: nothing of the last ticker under this one\'s name', async () => {
-    await up('/research/NVDA', PRICE.NVDA)
+  /** From the page on NVDA to AMD, typed, and there to another tab. */
+  const toTabOfAmd = async (name, id) => {
     await ahead('AMD'); enter()
     await waitFor(() => expect([where(), pricesOf(layer('front'))], why()).toEqual(['/research/AMD', [PRICE.AMD]]), { timeout: 15000 })
-    fireEvent.click(screen.getByRole('button', { name: 'Financials' }))
-    await waitFor(() => expect(screen.getByTestId('statements').textContent).toBe('AMD AMD'))
+    fireEvent.click(screen.getByRole('button', { name }))
+    await waitFor(() => expect(screen.getByTestId(id).textContent).toBe('AMD AMD'))
+  }
+
+  test('B11 back at the address it was first opened with, the same other tab open: nothing of the last ticker under this one\'s name', async () => {
+    await up('/research/NVDA', PRICE.NVDA)
+    await toTabOfAmd('Financials', 'statements')
     act(() => nav.go('/research/NVDA?section=financials'))
     await waitFor(() => expect([where(), tab(), header().textContent.includes('NVDA')]).toEqual(['/research/NVDA', 'Financials', true]))
-    expect(screen.getByTestId('statements').textContent).toBe('NVDA NVDA')
+    expect(screen.getByTestId('statements').textContent, 'by a link').toBe('NVDA NVDA')
+  }, 120_000)
+
+  test('B11b the same by Back, to a page that was opened on that tab', async () => {
+    await open('/research/NVDA?section=options')
+    await waitFor(() => expect(screen.getByTestId('chain').textContent).toBe('NVDA NVDA'), { timeout: 30000 })
+    fireEvent.click(screen.getByRole('button', { name: 'Overview' }))
+    await waitFor(() => expect([pricesOf(layer('front')), pricesOf(layer('shadow'))], why()).toEqual([[PRICE.NVDA], [PRICE.SPY]]), { timeout: 30000 })
+    await wait(500)
+    await toTabOfAmd('Options', 'chain')
+    act(() => nav.go(-1))
+    await waitFor(() => expect([where(), tab(), header().textContent.includes('NVDA')]).toEqual(['/research/NVDA', 'Options', true]))
+    expect(screen.getByTestId('chain').textContent, 'by Back').toBe('NVDA NVDA')
+  }, 120_000)
+
+  test('B12 nothing of the last ticker while the new one\'s answers are out, and each address its own way back and panel', async () => {
+    const wayBack = () => document.querySelector('[class*="returnLink"]')?.getAttribute('href') ?? null
+    const company = () => document.querySelector('[class*="hdrCo"]').textContent
+    silent = 'AMD'
+    const both = await up('/research/NVDA?from=trade:t1', PRICE.NVDA)
+    await waitFor(() => expect(company()).toContain('NVDA Company'))
+    expect(wayBack()).toBe('/journal-2-0/trade/t1')
+    await ahead('AMD'); enter(); await onIt('AMD', both)
+    expect([company().replace(/\W/g, ''), wayBack()], 'AMD is not answered').toEqual(['', null])
+    act(() => nav.go('/research/SPY?from=position:SPY')); await onIt('SPY', both)
+    await waitFor(() => expect(company()).toContain('SPY Company'))
+    expect(wayBack()).toBe('/journal-2-0/position/SPY')
+    act(() => nav.go('/research/NVDA?section=depth&panel=call_replay_enabled'))
+    await waitFor(() => expect(tab()).toBe('Depth'))
+    expect([screen.getByTestId('panel').textContent, wayBack()]).toEqual(['NVDA call_replay_enabled', null])
   }, 120_000)
 
   const enterAlone = () => frameOf(() => field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })), () => [pricesOf(layer('front')), where()])
