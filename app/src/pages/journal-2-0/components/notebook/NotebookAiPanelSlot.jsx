@@ -6,7 +6,7 @@
 // never reloads the page (the list, its filters and scroll stay as they are).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { RELOAD_TO_RECOVER, heldModule, pageReload, useHeldModule } from '../../lib/heldModule'
-import { PlainButton } from '../formParts'
+import { PlainButton } from '../FormWindow'
 import styles from './NotebookAiPanel.module.css'
 
 // A property, so a rail can hold or fail the fetch (jsdom cannot fetch a chunk).

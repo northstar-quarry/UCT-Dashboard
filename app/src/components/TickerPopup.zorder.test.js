@@ -12,7 +12,7 @@
 //     (`.menu`) and the touch bottom-sheet (Sheet's backdrop, elevated per-
 //     instance via the `zIndex` prop — see ChartContextMenu.jsx).
 //   - the window every form of the Journal opens in (FormWindow in
-//     formParts.jsx: AddPositionModal, PortfolioSettingsModal), which gives its
+//     FormWindow.jsx: AddPositionModal, PortfolioSettingsModal), which gives its
 //     Sheet a `zIndex` of its own.
 //   - ColorPicker's portaled swatch popup — reachable inside TickerPopup via
 //     ChartToolbar (candle/volume/background/grid/crosshair/watermark colors)
@@ -95,7 +95,7 @@ function resolveZ(raw) {
 const VIDEO_HOST_RAW = rawZIndex('components/video/GlobalVideoLayer.module.css', '.host')
 const POPUP_OVERLAY_RAW = rawZIndex('components/TickerPopup.module.css', '.overlay')
 const CTX_MENU_RAW = rawZIndex('components/chart/ChartContextMenu.module.css', '.menu')
-const FORM_WINDOW_RAW = rawJsxZIndex('pages/journal-2-0/components/formParts.jsx')
+const FORM_WINDOW_RAW = rawJsxZIndex('pages/journal-2-0/components/FormWindow.jsx')
 const COLOR_PICKER_RAW = rawZIndex('components/chart/ColorPicker.module.css', '.popup')
 const TOUCH_SHEET_RAW = rawJsConst('components/chart/ChartContextMenu.jsx', 'TOUCH_SHEET_Z_INDEX')
 
@@ -116,7 +116,7 @@ describe('CONTROL — the probes actually resolved something', () => {
     expect(VIDEO_HOST_RAW, 'GlobalVideoLayer .host has no z-index').not.toBeNull()
     expect(POPUP_OVERLAY_RAW, 'TickerPopup .overlay has no z-index').not.toBeNull()
     expect(CTX_MENU_RAW, 'ChartContextMenu .menu has no z-index').not.toBeNull()
-    expect(FORM_WINDOW_RAW, 'FormWindow (formParts.jsx) has no zIndex').not.toBeNull()
+    expect(FORM_WINDOW_RAW, 'FormWindow.jsx has no zIndex').not.toBeNull()
     expect(COLOR_PICKER_RAW, 'ColorPicker .popup has no z-index').not.toBeNull()
     expect(TOUCH_SHEET_RAW, 'ChartContextMenu.jsx has no TOUCH_SHEET_Z_INDEX const').not.toBeNull()
     expect(videoHost, `unresolvable: ${VIDEO_HOST_RAW}`).toEqual(expect.any(Number))
