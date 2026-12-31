@@ -90,6 +90,8 @@ export function initialState(key, ctx = {}) {
     // held rows reach back to it (prefetch holdsWholeSeries: an entry rebuilt or saved shorter proves nothing). Deltas keep
     // it; persist saves it with the copy (decodeEntry restores it)
     wholeFrom: null,
+    // (2026-12-31) the first row of the last FULL answer (`unaskedFrom`: is there a stretch between it and an older copy?)
+    fullFrom: null,
     // ⭐ (2026-12-22) WHERE THE SYMBOL'S INTRADAY SERIES STARTS, as the server stated it (`series_start`: `{ own, from }`,
     // seriesStart.js), or null: no statement (every symbol that never changed hands, every server whose rule is dry).
     // While set, no row keyed before it is held (`reduce`, below `_reduce`)
@@ -795,7 +797,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'deviceDayOk', 'priceDispute', 'verifiedAt', 'refreshedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom', 'seriesStart', 'extAnswered', 'extWhole', 'extCut']
+const META_FIELDS = ['deviceThrough', 'deviceDayOk', 'priceDispute', 'verifiedAt', 'refreshedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'fullFrom', 'keptFrom', 'seriesStart', 'extAnswered', 'extWhole', 'extCut']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -1675,6 +1677,7 @@ function applyRest(state, action, ctx, kind) {
     completeThrough: C, restFrom, sealedSpans,
     // (review of #3448) the oldest row a SERVER answer carried: never lowered by a lake or device copy
     serverFrom: rows.length ? Math.min(state.serverFrom ?? Infinity, rows[0].t) : state.serverFrom,
+    fullFrom: kind === 'full' && rows.length ? rows[0].t : state.fullFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through)),
     // (2026-12-08, review of #4348 F3) WHEN THE ANSWER THAT SET `verifiedThrough` LANDED (ms, the store's clock): the after-close
     // lag guard (prefetch `_closeProofLanded`) times THAT answer, never a later one that set nothing (a delta refused above
@@ -1787,6 +1790,29 @@ function _unseal(state) {
 }
 
 function _clean(r) { const { legacy: _legacy, ...b } = r; return b }
+
+/**
+ * ⭐ (2026-12-31, found by the reviewer of #6992) THE STRETCH NOBODY ASKED FOR, or null. A busy name seen yesterday at 10:00 and
+ * again today at 11:00: the saved copy ends at 10:00, the first answer reaches back its 960 candles, to yesterday 11:00, and the
+ * hour between belongs to neither. Every later request starts behind the newest candle, and older rows only ever join in front of
+ * the oldest one held, so the hour stayed out for good and was saved with the copy.
+ * The seals know it: the one that starts where that answer starts (`fullFrom`) does not meet the one before. Returned: where a
+ * `since=` request must start to close it (unix s), at the last row before it or where the older seal ends, whichever is earlier.
+ * Once it is answered the two are one seal, and this is null for good, also when nothing traded in between.
+ * ⛔ Only that one: a delta's seal starts where the client chose, behind quiet minutes the server was asked about (a thin name
+ * has those all day). Not a hole: no minute of the extended day lies between (a night), or the device's / the lake's rows
+ * stand before it (they come from the server's own files, and join only where they meet what is held). Pure.
+ */
+export function unaskedFrom(state) {
+  const start = state?.fullFrom, spans = state?.sealedSpans, i = start != null && spans ? spans.findIndex((x) => x[0] === start) : -1
+  if (i < 1) return null
+  const end = spans[i - 1][1]
+  let lo = 0, hi = state.bars.length
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (state.bars[mid].t < start) lo = mid + 1; else hi = mid }
+  const prev = state.bars[lo - 1]
+  if (!prev || prev.dv || prev.lk) return null
+  return liveGapStart({ ...state, verifiedThrough: end }, prev.t, start, 'eth') == null ? null : Math.min(prev.t, end)
+}
 
 /** Is the hole after the held bar at `t` (up to the next held bar) inside ONE sealed span? */
 function _absenceSealed(spans, bars, t) {
@@ -2307,6 +2333,7 @@ function _applyLocal(state, action, ctx, source) {
     restFrom: C != null ? (state.restFrom ?? (bars[0]?.t ?? null)) : state.restFrom,
     // (review of #3448) a restored copy's own marker (persist meta `serverFrom`; a lake / device copy names none: unchanged)
     serverFrom: finite(numOrNull(p.server_from)) ? Math.min(state.serverFrom ?? Infinity, numOrNull(p.server_from)) : state.serverFrom,
+    fullFrom: state.fullFrom ?? numOrNull(p.full_from),                 // (a copy saved before its stretch was asked for)
     // ⭐ (2026-12-09) a restored copy's whole-series mark (persist meta `wholeFrom`), where no server answer of this page
     // judged the series yet; a lake, device or older copy names none: unchanged
     // ⭐ (2026-12-09, FIX 2) ...AND A DEVICE COPY'S (the pack's `series_from`, the server's same statement): only on a seed or a

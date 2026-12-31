@@ -51,7 +51,7 @@ import {
 } from '../../utils/barsIDB'
 import { TAIL_ENTRY_MAX_BARS, HIST_PERSIST_MAX_BARS, historyLagsTail } from '../../utils/historyPrepend'
 import { ACTION, DEV_SRC, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
-import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince, copiesDisagree } from './reducer'
+import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince, copiesDisagree, unaskedFrom } from './reducer'
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, deviceCopyOfLastNight, savedWmBehind } from '../deviceStore/fresh'
@@ -264,6 +264,8 @@ function _metaOf(s, sealedT, sealedH) {
     serverFrom: s.serverFrom ?? null,
     // ⭐ (2026-12-09) optional: the oldest row of the name's whole series (reducer `wholeFrom`; older copies: absent -> unknown)
     wholeFrom: s.wholeFrom ?? null,
+    // (2026-12-31) only while a stretch between an older copy and the first answer is still to be asked for (reducer `unaskedFrom`)
+    ...(unaskedFrom(s) != null ? { fullFrom: s.fullFrom } : null),
     // ⭐ (2026-12-22) only for an entry under a series-start statement (reducer `seriesStart`): part of the record's stamp
     // (barsMerge `seriesStartStamp`), so this write REPLACES a record written before the statement, never merges into it.
     // Absent for every other entry: its meta, and so its stamp, are what they always were.
@@ -340,6 +342,7 @@ export function decodeEntry(key, entry, { extended = null } = {}) {
   // (2026-12-09) the whole-series mark comes back with the copy: a thin name reloaded paints whole at once, while the rows
   // restored still reach back to it (prefetch holdsWholeSeries)
   if (m.wholeFrom != null) out.whole_from = m.wholeFrom
+  if (m.fullFrom != null) out.full_from = m.fullFrom
   // (2026-12-22, review of #5884 item 4) the series-start statement the copy was written under (`_metaOf`): an entry under
   // the same statement takes its rows from `from` (reducer `_copyUnder`), so a stitched symbol keeps its stitched rows
   if (m.seriesStart && Number.isSafeInteger(m.seriesStart.own)) out.saved_series_start = { own: m.seriesStart.own, from: m.seriesStart.from ?? m.seriesStart.own }
