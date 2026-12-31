@@ -24,18 +24,19 @@ from __future__ import annotations
 
 import bisect
 import hashlib
+import json
 import math
 import re
 import sqlite3
 import uuid
 from collections import deque
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, NamedTuple
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import options as opt
 from api.services.journal_two import timeutil
-from api.services.journal_two.broker import activities_store, hand_over
+from api.services.journal_two.broker import activities_store, fill_match, hand_over
 # Imported as a MODULE, not `from … import _opt_contract_multiplier`: a
 # from-import binds the function object at import time and severs this module
 # from any patch/redefinition of the authority (lesson_from_import_severs_a_
@@ -154,8 +155,9 @@ def reconstruct_options(
 
     built: list[dict] = []  # strategy dicts ready to insert
     orphan_closes = 0
-    from_lists = {_contract(r): r for r in _from_lists(user_id, j2_account_id, conn)}
-    ends: list[tuple] = []      # what the records ended, and no opening record is known of: (contract, how, when, how many)
+    known = _from_lists(user_id, j2_account_id, conn)      # what only the broker's list knows, or knew
+    from_lists = {key: r for key, rs in known.items() for r in rs if r["status"] == "open" and not r.get("set_aside")}
+    ends: dict[tuple, list[_End]] = {}
 
     for ev in events:
         key = _contract_key(ev)
@@ -190,15 +192,15 @@ def reconstruct_options(
                     q.popleft()
             if not q:
                 side_of[key] = None
-            if remaining > 0 and key in from_lists:
-                ends.append((from_lists[key], status, date, remaining))
+            if remaining > 0:
+                ends.setdefault(key, []).append(_End(status, date, remaining))
             continue
 
         # A broker that writes a plain SELL: beside a row from its list that is the end of some of those, not a short of its own. (Until
         # 2026-12-30 five that only the list knew, two of them sold, stood here as five held and two written.)
-        row, plain = from_lists.get(key), cur is None and ev.get("openClose") not in ("open", "close")
-        listed = plain and row is not None and hand_over.moment(date)[1] >= hand_over.first_seen(row)
-        side, oc = _resolve_side_openclose(ev, ("long" if row["leg_side"] == "buy" else "short") if listed else cur)
+        plain = cur is None and ev.get("openClose") not in ("open", "close")
+        listed = next((r for r in known.get(key, ()) if _may_end(r, date, plain=True)), None) if plain else None
+        side, oc = _resolve_side_openclose(ev, ("long" if listed["leg_side"] == "buy" else "short") if listed else cur)
         if qty <= 0 or price is None:
             continue
 
@@ -206,8 +208,10 @@ def reconstruct_options(
             # Explicit close with no open position — the opening trade is
             # outside the broker's history window (e.g. Schwab's ~4-year cap).
             # Never fabricate a phantom lot from it; the P&L of a trade whose
-            # entry we can't see is unknowable.
+            # entry we can't see is unknowable, unless the broker's list had
+            # named what it held, and what that had cost (`_end_rows`).
             orphan_closes += 1
+            ends.setdefault(key, []).append(_End("closed", date, qty, price, fee, side))
             continue
 
         if cur is None or oc == "open":
@@ -230,6 +234,8 @@ def reconstruct_options(
                 q.popleft()
         if not q:
             side_of[key] = None
+        if remaining > 1e-9:      # more than the records had told of
+            ends.setdefault(key, []).append(_End("closed", date, remaining, price, fee * remaining / qty, side))
 
     # Leftover open lots → open strategies.
     open_built: list[dict] = []
@@ -253,49 +259,141 @@ def reconstruct_options(
 
     res = _persist(user_id, broker_account_id, j2_account_id, built + open_built, conn, since)
     res["orphanCloses"] = orphan_closes
-    if ends:
+    if any(r["status"] == "open" or hand_over.list_memory(r)["ended"] for key in ends for r in known.get(key, ())):
         _end_rows(user_id, j2_account_id, ends, conn)
     if stale_pins:
         _drop_holdings_memos(user_id, broker_account_id, stale_pins, conn)
     return res
 
 
-def _from_lists(user_id: str, j2_account_id: str, conn: sqlite3.Connection | None) -> list:
-    """The account's open option trades that only the broker's list of holdings knows."""
+def _as_open(t: dict) -> dict:
+    """A row as hand_over reads it, in the words of `_OPEN_BROKER_OPT_SQL`."""
+    return {**t, "s_entry": t["entry_date"], "s_created": t["created_at"], "strike": t["leg_strike"], "expiration": t["leg_expiration"], "contract_type": t["leg_type"]}
+
+
+def _from_lists(user_id: str, j2_account_id: str, conn: sqlite3.Connection | None) -> dict[tuple, list[dict]]:
+    """The account's option trades that only the broker's list of holdings knew, by contract, the oldest first: those that stand here, open or ended,
+    and then those that a list has left out since (`set_aside`)."""
     owned = conn is None
     conn = conn or get_connection()
     try:
-        return [r for r in conn.execute(_OPEN_BROKER_OPT_SQL, (user_id, j2_account_id)) if _is_carried(r)]
+        rows = [dict(r) for r in conn.execute(hand_over.OPTIONS + "WHERE s.user_id = ? AND s.account_id = ? AND s.source = 'broker' "
+                                              "AND s.external_id LIKE 'bkoptpos:%'", (user_id, j2_account_id))]
+        rows += hand_over.left_out(conn, user_id, j2_account_id)
     finally:
         if owned:
             conn.close()
+    out: dict[tuple, list[dict]] = {}
+    for r in sorted(map(_as_open, rows), key=lambda r: (bool(r.get("set_aside")), hand_over.first_seen(r), r["row_no"])):
+        out.setdefault(_contract(r), []).append(r)
+    return out
 
 
-def _end_rows(user_id: str, j2_account_id: str, ends: list[tuple], conn: sqlite3.Connection | None) -> None:
-    """The record of the end has come for options that only the list knew: they ran out, were assigned or exercised, as those the records
-    know of would. Until 2026-12-30 nothing was made of it, and the trade was gone, or stood open for good until the member ended it.
+class _End(NamedTuple):
+    """What the records ended, and no opening record is known of. `side`: that of the trade; None when they ran out, were assigned or exercised."""
+    how: str
+    when: str
+    many: float
+    price: float = 0.0
+    fee: float = 0.0
+    side: str | None = None
 
-    Not while the row may stand for trades that have ended here themselves, told of since or sold just before the list named it: they would
-    be counted twice. The next list says so (`reconcile_option_holdings`)."""
+
+def _may_end(row: dict, when: str | None, plain: bool = False) -> bool:
+    """May a sale of that time be one of what a row from the list stands for? Not before the row was first seen, nor after a list had left it out, or
+    it had ended: at that moment by its records, on that day by the member. A day alone may be the day it settled, but not of a `plain` one, which may
+    as well open something new."""
+    earliest, latest = hand_over.moment(when)
+    if plain and earliest < latest:
+        earliest = timeutil.day_span(when)[0]
+    if row.get("set_aside"):
+        until = timeutil.instant(row["set_aside"])
+    elif row["status"] == "open":
+        until = math.inf
+    elif hand_over.list_memory(row)["ended"]:
+        until = hand_over.moment(row["closed_at"])[1] + fill_match.SAME_MOMENT_SECONDS
+    else:
+        until = timeutil.day_span(row["closed_at"])[1]
+    return latest >= hand_over.first_seen(row) and earliest <= until
+
+
+def _surely_after(row: dict, end: _End) -> bool:
+    """Was that surely after the row was first seen? With the day alone: a sale, when the row was there before that day's market opened; what becomes of
+    an option on its last day comes after the market has shut."""
+    if timeutil.compute_hour_et(end.when) is not None:
+        return timeutil.instant(end.when) >= hand_over.first_seen(row)
+    return timeutil.day_span(end.when)[0] + (17 if end.side is None else 9.5) * 3600 >= hand_over.first_seen(row)
+
+
+def _its_end(row: dict, free: list[list]) -> tuple[list[tuple[_End, float]], float]:
+    """Of the ends of its contract (`free`: [end, how many of it are of no other row], the oldest first) those of this row, and how many of it have not
+    ended. It takes them until all are gone that lists have ever named of it: what a list took off it was sold as well (`went`). A row from before
+    that was written down has only those since a list last named it."""
+    memory, closes, its = hand_over.list_memory(row), "sell" if row["leg_side"] == "buy" else "buy", []
+    many = abs(float(row["leg_qty"] or 0.0)) + (memory["went"] or 0.0)
+    named = -math.inf if memory["went"] is not None else timeutil.instant(row["broker_mark_synced_at"])
+    for e in free:
+        end, left = e
+        take = min(left, many)
+        if (take > 1e-9 and end.side in (None, closes) and hand_over.moment(end.when)[1] > named and _may_end(row, end.when) and _surely_after(row, end)):
+            its.append((end, take))
+            e[1], many = left - take, many - take
+    return its, many
+
+
+def _counted_elsewhere(conn, row: dict, still: list[dict]) -> bool:
+    """May the row stand for trades that have ended here themselves, told of since or sold just before the list named it? Of one that a list has left
+    out, only for those that were bought before a list last named it."""
+    of, by = _told(conn, row, [r for r in still if _contract(r) == _contract(row)]), timeutil.instant(row["broker_mark_synced_at"] or row["s_created"])
+    lately = hand_over.first_seen(row) - hand_over.LIST_LAGS_DAYS * 86400
+    return bool(of["named"] or any(not row.get("set_aside") or hand_over.moment(t["entry_date"])[0] <= by for t in of["told"])
+                or any(hand_over.moment(t["closed_at"])[1] >= lately for t in of["before"]))
+
+
+def _end_rows(user_id: str, j2_account_id: str, ends: dict[tuple, list[_End]], conn: sqlite3.Connection | None) -> None:
+    """The records say how options ended that only the list knew: they were sold, ran out, were assigned or exercised, as those the records know of
+    would. One that a list had left out before its record came stands here again, ended. What was paid for it the list had said. Until 2026-12-30
+    nothing was made of it: the trade was gone, with its result and what the member had written on it, or stood open until they ended it.
+
+    Only when all of it has ended: of fewer the next list says how many are left. Not while it would be counted twice (`_counted_elsewhere`), nor
+    when nobody knows what it had cost. How the member ended one stays as they said; the record of a sale that a look had seen first may name
+    another price, and its fee."""
     owned = conn is None
     conn = conn or get_connection()
     try:
         with activities_store.writing(conn):
-            still = conn.execute(_OPEN_BROKER_OPT_SQL, (user_id, j2_account_id)).fetchall()
-            for row, status, when, many in ends:
-                now = conn.execute("SELECT * FROM j2_option_strategies WHERE id = ? AND status = 'open'", (row["id"],)).fetchone()
-                legs = conn.execute("SELECT * FROM j2_option_legs WHERE strategy_id = ?", (row["id"],)).fetchall()
-                if now is None or sum(abs(leg["qty"]) for leg in legs) > many + 1e-9:      # of an assignment of fewer the list says what is left
-                    continue
-                of = _told(conn, row, [r for r in still if _contract(r) == _contract(row)])
-                lately = hand_over.first_seen(row) - hand_over.LIST_LAGS_DAYS * 86400
-                if of["told"] or of["named"] or any(hand_over.moment(t["closed_at"])[1] >= lately for t in of["before"]):
-                    continue
-                opt.write_end(conn, now, legs, [0.0] * len(legs), status=status, closed_at=when, exit_fees=0.0)
-                conn.execute("UPDATE j2_option_strategies SET ended_by_member = NULL WHERE id = ?", (row["id"],))
+            still = [dict(r) for r in conn.execute(_OPEN_BROKER_OPT_SQL, (user_id, j2_account_id))]
+            for key, rows in _from_lists(user_id, j2_account_id, conn).items():
+                free = [[end, end.many] for end in ends.get(key, ())]
+                for row in rows if free else ():
+                    held, memory, stands = abs(float(row["leg_qty"] or 0.0)), hand_over.list_memory(row), row["status"] == "open"
+                    its, short = _its_end(row, free)
+                    if (short > 1e-9 or not its or not (stands or memory["ended"]) or (its[-1][0].side and not row["leg_entry"])
+                            or (stands and _counted_elsewhere(conn, row, still))):
+                        continue
+                    left, got, fees = held, 0.0, 0.0
+                    for end, many in reversed(its):      # the last ones: what went before them a list has taken off it
+                        take = min(left, many)
+                        left, got, fees = left - take, got + take * end.price, fees + end.fee * take / end.many
+                    last, price, fees = its[-1][0], round(got / held, 6), round(fees, 2)
+                    if not stands and (row["status"], row["closed_at"], row["leg_exit"], row["exit_fees"]) == (last.how, last.when, price, fees):
+                        continue
+                    if row.get("set_aside"):
+                        hand_over.put_back(conn, row, _free_name(conn, user_id, row["external_id"]))
+                    opt.write_end(conn, conn.execute("SELECT * FROM j2_option_strategies WHERE id = ?", (row["id"],)).fetchone(),
+                                  conn.execute("SELECT * FROM j2_option_legs WHERE strategy_id = ?", (row["id"],)).fetchall(),
+                                  [price], status=last.how, closed_at=last.when, exit_fees=fees)
+                    conn.execute("UPDATE j2_option_strategies SET ended_by_member = NULL, list_memory = ? WHERE id = ?",
+                                 (json.dumps({**memory, "ended": True}), row["id"]))
     finally:
         if owned:
             conn.close()
+
+
+def _free_name(conn, user_id: str, base: str) -> str:
+    """The name of a row from the list; with a number behind it when another row of the contract has it."""
+    return next(e for e in (base, *(f"{base}:{n}" for n in range(2, 100))) if conn.execute(
+        "SELECT 1 FROM j2_option_strategies WHERE user_id = ? AND external_id = ?", (user_id, e)).fetchone() is None)
 
 
 def _memo_key(key: tuple) -> str:
@@ -650,7 +748,7 @@ def held_by_contract(raw_option_holdings: list[dict] | None) -> dict[tuple, dict
 _OPEN_BROKER_OPT_SQL = """
     SELECT s.rowid AS row_no, s.id, s.user_id, s.account_id, s.external_id, s.status, s.underlying, s.net_entry,
            s.entry_date, s.entry_date AS s_entry, s.created_at, s.created_at AS s_created,
-           s.broker_current_value, s.broker_mark_synced_at, s.listed_more_at,
+           s.broker_current_value, s.broker_mark_synced_at, s.listed_more_at, s.list_memory,
            l.id AS leg_id, l.strike, l.expiration, l.contract_type,
            l.qty AS leg_qty, l.record_qty AS leg_record_qty,
            l.entry_price AS leg_entry, l.side AS leg_side
@@ -687,11 +785,11 @@ def _bought(entry, named) -> tuple[float, float]:
     return earliest, min(latest, timeutil.instant(named)) if named and earliest < latest else latest
 
 
-def _list_knows(conn, broker_account_id: str) -> Callable:
+def _list_knows(conn, broker_account_id: str, dated: bool = True) -> Callable:
     """(when bought, when a list last named it) -> must the broker's list of holdings know this purchase (True), can it not (False), or does
-    nothing say so (None)? One from before the list was made, and one made since; when it does not say when that was, one that a list has
-    named before, or that is older than these last days."""
-    r = conn.execute("SELECT holdings_synced_at FROM j2_broker_accounts WHERE id = ?", (broker_account_id,)).fetchone()
+    nothing say so (None)? One from before the list was made, and one made since; when it does not say when that was (`dated`: did it, this
+    time?), one that a list has named before, or that is older than these last days."""
+    r = conn.execute("SELECT holdings_synced_at FROM j2_broker_accounts WHERE id = ?", (broker_account_id,)).fetchone() if dated else None
     made, lately = timeutil.instant(r["holdings_synced_at"] if r else None), timeutil.instant(_now_iso()) - hand_over.LIST_LAGS_DAYS * 86400
 
     def knows(entry, named) -> bool | None:
@@ -752,12 +850,15 @@ def _ended(conn, row, when: str) -> list[dict]:
 def _told(conn, row, group: list) -> dict[str, list]:
     """`told`: the trades that the records have told of since this row from the list was last named beside the others (`group`: all open
     trades of its contract). What it stood for is one of them, or, when a later list named more of it, one that has been `named` beside
-    it since. `before`: those that were there before it, and have ended."""
-    at = timeutil.instant(row["broker_mark_synced_at"] or row["s_created"])
-    later = [r for r in group if not _is_carried(r) and r["leg_side"] == row["leg_side"]
+    it since. `before`: those that were there before it, and have ended. One that a list left out while the row stayed (`list_memory`) was
+    there before it too, but this list had named it beside the row: it is none of them. (Until 2026-12-30 the next rebuild made it anew, it
+    counted as told of since, and of two that were held the plan went to the one that had been sold.)"""
+    at, beside = timeutil.instant(row["broker_mark_synced_at"] or row["s_created"]), hand_over.list_memory(row)["beside"]
+    later = [r for r in group if not _is_carried(r) and r["leg_side"] == row["leg_side"] and hand_over.purchase(r) not in beside
              and (r["s_created"], r["row_no"]) > (row["s_created"], row["row_no"])]
     named = [r for r in later if timeutil.instant(r["broker_mark_synced_at"]) >= at]
-    return {"told": [r for r in later if r not in named] + _ended(conn, row, ">"), "named": named, "before": _ended(conn, row, "<=")}
+    return {"told": [r for r in later if r not in named] + [t for t in _ended(conn, row, ">") if hand_over.purchase(t) not in beside],
+            "named": named, "before": _ended(conn, row, "<=")}
 
 
 def _stood_in_for(conn, row, group: list, held: dict | None = None) -> dict[str, Any]:
@@ -775,7 +876,7 @@ def _told_of(conn, row, group: list) -> float:
     return sum(abs(_signed_qty(t)) for t in of["told"] + of["before"] if hand_over.moment(t["entry_date"])[0] <= by)
 
 
-def not_listed_yet(conn, broker_account_id: str, rows: list, held: dict[tuple, dict]) -> set[str]:
+def not_listed_yet(conn, broker_account_id: str, rows: list, held: dict[tuple, dict], knows: Callable | None = None) -> set[str]:
     """Which of the account's open option trades (`rows`: all of them, `_OPEN_BROKER_OPT_SQL`) the broker's list of holdings (`held`, by
     contract) cannot know: bought after the list was made (`_list_knows`). Not one that explains a row from the list: the list had named the
     contract, and its own record came later. When a later list had named more of it, and just as many have been told of, bought by then, it
@@ -784,7 +885,7 @@ def not_listed_yet(conn, broker_account_id: str, rows: list, held: dict[tuple, d
 
     Until 2026-12-30 an option bought since the list was made was taken for one that had ended. It was gone at the next sync, and stayed
     away until a list named it."""
-    knows, of = _list_knows(conn, broker_account_id), {}
+    knows, of = knows or _list_knows(conn, broker_account_id), {}
     for r in rows:
         of.setdefault(_contract(r), []).append(dict(r))
 
@@ -955,7 +1056,7 @@ def _roll_option_marks(conn, j2_account_id: str, session: str) -> None:
 
 def reconcile_option_holdings(
     user_id: str, broker_account: dict, raw_option_holdings: list[dict],
-    conn: sqlite3.Connection | None = None,
+    conn: sqlite3.Connection | None = None, *, dated: bool = True,
 ) -> dict[str, Any]:
     """Holdings-as-truth for OPEN options — the option analogue of
     balances.reconcile_positions. Guarantees every option contract the broker
@@ -975,7 +1076,8 @@ def reconcile_option_holdings(
     (`not_listed_yet`), which stays beside what it names, and how an option
     ended that has run out, which stays, worth nothing, until its record comes
     or the member ends it. (Until 2026-12-30 both were taken off, and at a
-    broker that books no expiry the loss was in no number.)"""
+    broker that books no expiry the loss was in no number.) `dated`: did the
+    broker say when it made this list?"""
     j2_account_id = broker_account["j2AccountId"]
     broker_account_id = broker_account["id"]
     if raw_option_holdings is None:
@@ -1018,7 +1120,8 @@ def reconcile_option_holdings(
             by_key.setdefault(_contract(r), []).append(r)
 
         now = _now_iso()
-        unknown, knows = not_listed_yet(conn, broker_account_id, rows, held), _list_knows(conn, broker_account_id)
+        knows = _list_knows(conn, broker_account_id, dated)
+        unknown = not_listed_yet(conn, broker_account_id, rows, held, knows)
 
         def _delete(row) -> None:
             """What the member gave it waits for the closed trade. By its leg: it may go by the id of a row from the list by now."""
@@ -1050,6 +1153,10 @@ def reconcile_option_holdings(
                 (stype, _direction(stype), net_entry,
                  round(sign * qty * mark * mult, 2), now, now, row["id"]),
             )
+
+        def _remembers(row, **what) -> None:
+            """What this list says of a row that only lists know (hand_over.list_memory)."""
+            conn.execute("UPDATE j2_option_strategies SET list_memory = ? WHERE id = ?", (json.dumps({**hand_over.list_memory(row), **what}), row["id"]))
 
         def _unpin(key) -> None:
             """The list names it, and nothing stands for it here: when one before it had left it out, its lots come back with the next rebuild."""
@@ -1196,6 +1303,9 @@ def reconcile_option_holdings(
                 """The trade shows `qty` contracts, at the broker's mark. A row from the list has its price as soon as a list has one. When fewer
                 are left at another price, they may have been bought since (`listed_more_at`)."""
                 from_the_list, was = _is_carried(r), r["leg_entry"]
+                if from_the_list and qty < abs(r["leg_qty"]) - 1e-9:
+                    before = hand_over.list_memory(r)["went"]
+                    _remembers(r, went=None if before is None else before + abs(r["leg_qty"]) - qty)
                 if abs(qty - abs(float(r["leg_qty"] or 0.0))) > 1e-9 or (from_the_list and not was and c["entry_price"]):
                     price = (_own_price(c, qty, on_it) if from_the_list else None) or was or c["entry_price"] or 0.0
                     _reseed(r, r["leg_side"], qty, price, mult, mark, 1 if r["leg_side"] == "buy" else -1, None if from_the_list else abs(_signed_qty(r)))
@@ -1240,7 +1350,7 @@ def reconcile_option_holdings(
             # entry_date placeholder, unless the list's average says otherwise
             # (`lots`).
             ordered = sorted(ours, key=lambda r: (not _is_carried(r) or (means is not None and r["id"] in lots), *_order(r)), reverse=True)
-            remaining = held_qty
+            remaining, left_out = held_qty, []
             kept_carried, goes_on = None, False
             for r in ordered:
                 take = min(abs(_signed_qty(r)), remaining)
@@ -1250,6 +1360,7 @@ def reconcile_option_holdings(
                         hand_over.from_holdings(conn, user_id, r["id"], **_stood_in_for(conn, r, group, c), explained=bool(means))
                     else:
                         _delete(r)
+                        left_out.append(r)
                     removed += 1
                     continue
                 fewer = abs(_signed_qty(r)) - take
@@ -1268,6 +1379,12 @@ def reconcile_option_holdings(
                 removed, remaining, kept_carried = removed + 1, round(remaining + kept_carried[1], 10), None
             if kept_carried is not None:
                 r, kept_qty = kept_carried
+                # What a list leaves out while the row stays was here before it. At the row's own price it could be either.
+                beside = [hand_over.purchase(t) for t in left_out if (t["s_created"], t["row_no"]) < (r["s_created"], r["row_no"])
+                          and r["leg_entry"] and abs((t["leg_entry"] or 0.0) - r["leg_entry"]) > _give(units, kept_qty)]
+                if beside:
+                    now_so = conn.execute("SELECT id, list_memory FROM j2_option_strategies WHERE id = ?", (r["id"],)).fetchone()
+                    _remembers(now_so, beside=sorted({*hand_over.list_memory(now_so)["beside"], *beside}))
                 was = [kept_qty, kept_qty * (r["leg_entry"] or 0.0)]
                 on_it = [on_it[0] + was[0], on_it[1] + was[1]]
             if remaining > 1e-9 and not goes_on:      # when a row goes on with fewer (`told_in_part`) the list knows of a purchase
@@ -1297,13 +1414,12 @@ def reconcile_option_holdings(
                             f"{c['expiration']}:{c['contractType']}:{held_side}")
                     # One that the member closed too early keeps its name, and the broker still holds the contract: this is another row. Under
                     # the same name it was refused, and with it everything this sync had to say about the account's other options (2026-12-30).
-                    ext = next(e for e in (base, *(f"{base}:{n}" for n in range(2, 100))) if conn.execute(
-                        "SELECT 1 FROM j2_option_strategies WHERE user_id = ? AND external_id = ?", (user_id, e)).fetchone() is None)
+                    ext = _free_name(conn, user_id, base)
                     _insert_strategy(conn, user_id, j2_account_id, s, ext,
                                      multiplier=mult)
                     conn.execute(
                         "UPDATE j2_option_strategies SET broker_current_value = ?, "
-                        "broker_mark_synced_at = ? "
+                        "broker_mark_synced_at = ?, list_memory = '{}' "
                         "WHERE user_id = ? AND external_id = ?",
                         (round(sign * remaining * mark * mult, 2), now, user_id, ext),
                     )

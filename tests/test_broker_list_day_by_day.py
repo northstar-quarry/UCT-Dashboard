@@ -532,3 +532,259 @@ def test_the_one_that_is_left_at_its_own_price_keeps_them(desk, dated):
     night(desk, 5, record("a", "OPEN", 2, 3.0, dated(9, "11:14")), record("b", "OPEN", 1, 3.10, dated(8, "11:14")),
           record("s", "CLOSE", 2, 3.2, dated(7, "10:00")), holds=[_holding(CALL, 1, 3.10)])
     assert trades(desk, "setup", "notes") == [(3.0, 2, "closed", None, None), (3.10, 1, "open", *PLAN.values())]
+
+
+# ── the records of an earlier trade come first ────────────────────────────────
+
+OWN = tuple(PLAN.values())      # the trade the member meant
+
+
+@DATED
+@pytest.mark.parametrize("units", (3, 1))
+@pytest.mark.parametrize("sold", ("seen by nobody", "and a sync says so", "and closed by hand"))
+def test_a_trade_that_was_over_before_the_row_was_there(desk, dated, units, sold):
+    """Every record comes two nights late. One is held over night, the plan is written on it, and it is sold the next day. The day before, some of the
+    same contract had been bought and sold again. That trade is booked first, and it took the plan with it."""
+    night(desk, 8)
+    night(desk, 7, holds=[_holding(CALL, 1, 3.0)])
+    write_on(row(desk), **PLAN)
+    now(6, "17:00")
+    if sold == "and closed by hand":
+        _by_hand(row(desk), 6, 3.5)
+    elif sold == "and a sync says so":
+        desk.syncs()
+        names(desk, (6, "16:50"))
+        assert len(_waits(desk)) == 1
+    night(desk, 6, record("a", "OPEN", units, 2.0, dated(8, "10:00")), record("sa", "CLOSE", units, 2.5, dated(8, "14:00")))
+    right = [(2.0, units, "closed", None, None), (3.0, 1, "closed", *OWN)]
+    if sold == "and closed by hand":
+        assert trades(desk, "setup", "notes") == right
+    night(desk, 5, record("b", "OPEN", 1, 3.0, dated(7, "11:00")))
+    night(desk, 4, record("sb", "CLOSE", 1, 3.5, dated(6, "11:00")))
+    assert (trades(desk, "setup", "notes"), _waits(desk)) == (right, [])
+
+
+@DATED
+@pytest.mark.parametrize("by_hand", (False, True), ids=("nobody saw the sale", "closed by hand"))
+@pytest.mark.parametrize("units", (3, 1))
+def test_what_was_written_today_is_not_about_yesterdays_trade(desk, dated, units, by_hand):
+    """The records come a night late. One is bought today, "Sync now" shows it, the plan is written, and it is sold in the afternoon."""
+    night(desk, 8)
+    now(7, "14:00")
+    desk.syncs()
+    names(desk, (7, "13:50"), _holding(CALL, 1, 3.0))
+    write_on(row(desk), **PLAN)
+    if by_hand:
+        now(7, "16:00")
+        _by_hand(row(desk), 7, 3.7)
+    night(desk, 7, record("a", "OPEN", units, 2.0, dated(8, "10:00")), record("sa", "CLOSE", units, 2.5, dated(8, "14:00")))
+    night(desk, 6, record("b", "OPEN", 1, 3.0, dated(7, "11:00")), record("sb", "CLOSE", 1, 3.7, dated(7, "15:00")))
+    right = [(2.0, units, "closed", None, None), (3.0, 1, "closed", *OWN)]
+    assert trades(desk, "setup", "notes") == right
+    for ago in (5, 4, 1):
+        night(desk, ago)
+    assert (trades(desk, "setup", "notes"), _waits(desk)) == (right, [])
+
+
+@DATED
+def test_nor_when_the_next_purchase_explains_the_list(desk, dated):
+    """The one with the plan is sold, and two others are bought, which the look sees: the list names those two. So nothing that it names is missing
+    here, and the plan went to the only trade that was told of that night, the one of the day before."""
+    night(desk, 8)
+    night(desk, 7, holds=[_holding(CALL, 1, 3.0)])
+    write_on(row(desk), **PLAN)
+    now(6, "16:00")
+    desk.looks(order("c", "OPEN", 2, 4.0, at(6, "15:00")))
+    two = _holding(CALL, 2, 4.0)
+    night(desk, 6, record("a", "OPEN", 1, 2.0, dated(8, "10:00")), record("sa", "CLOSE", 1, 2.5, dated(8, "14:00")), holds=[two])
+    night(desk, 5, record("b", "OPEN", 1, 3.0, dated(7, "11:00")), holds=[two])
+    night(desk, 4, record("sb", "CLOSE", 1, 3.5, dated(6, "11:00")), record("c", "OPEN", 2, 4.0, dated(6, "15:00")), holds=[two])
+    assert trades(desk, "setup", "notes") == [(2.0, 1, "closed", None, None), (3.0, 1, "closed", *OWN), (4.0, 2, "open", None, None)]
+
+
+@DATED
+@pytest.mark.parametrize("times", (1, 2), ids=("once", "twice"))
+@pytest.mark.parametrize("lots, price", ((((2, 2.0), (2, 2.05)), 2.1), (((1, 2.0),), 2.5)), ids=("two lots", "one contract"))
+def test_the_older_ones_are_sold_and_the_new_one_keeps_its_plan(desk, dated, times, lots, price):
+    """One more is bought, which only the list knows, and the plan is written on it. Then the older ones are sold: the list goes on naming the new one
+    alone. Those that it left out stood beside it when it was first named, so it never stood for one of them; asked a second time, it did."""
+    held = sum(units for units, _price in lots)
+    night(desk, 9, *(record(f"b{k}", "OPEN", units, cost, dated(11, f"1{k}:50")) for k, (units, cost) in enumerate(lots)),
+          holds=[_holding(CALL, held, sum(units * cost for units, cost in lots) / held)])
+    night(desk, 7, holds=[_holding(CALL, held + 1, (sum(units * cost for units, cost in lots) + price) / (held + 1))])
+    write_on(row(desk), **PLAN)
+    alone, new = _holding(CALL, 1, price), (price, 1, "open", *OWN)
+    for clock, made in (("12:30", "12:20"), ("14:30", "14:20"))[:times]:
+        now(6, clock)
+        desk.syncs()
+        names(desk, (6, made), alone)
+        assert trades(desk, "setup", "notes", status="open") == [new]
+    night(desk, 6, record("c", "OPEN", 1, price, dated(7, "14:26")), holds=[alone])
+    night(desk, 5, record("s", "CLOSE", held, 10.7, dated(6, "11:52")), holds=[alone])
+    assert trades(desk, "setup", "notes") == [*((cost, units, "closed", None, None) for units, cost in lots), new]
+
+
+# ── options from before the records ───────────────────────────────────────────
+
+@pytest.mark.parametrize("ending", ("it runs out", "sold, and a look sees it", "sold", "sold, and the record comes when a list has left it out"))
+def test_an_option_from_before_the_records_ends(desk, ending):
+    """What was paid for it the list has said, and its end is booked. It was taken off with its result and with what the member had written on it."""
+    contract, out = (LAST_DAY, True) if ending == "it runs out" else (CALL, False)
+    for ago in (20, 12, 6):
+        night(desk, ago, holds=[_holding(contract, 2, 5.0)])
+    write_on(row(desk), **PLAN)
+    review(row(desk))
+    sold = record("s", "CLOSE", 2, 8.0, at(5, "11:00"))
+    if out:
+        night(desk, 5, holds=[_holding(contract, 2, 5.0)])
+        night(desk, 4, {**record("e", "CLOSE", 2, 0.0, day(5), contract=contract), "type": "OPTIONEXPIRATION", "option_type": None})
+    else:
+        if "look" in ending:
+            now(5, "11:05")
+            desk.looks(order("s", "CLOSE", 2, 8.0, at(5, "11:00")))
+        night(desk, 5, *[sold] if ending == "sold" else [])
+        night(desk, 4, *[sold] if "look" in ending else [])
+        night(desk, 3, *[sold] if "left it out" in ending else [])
+    for ago in (2, 1):
+        night(desk, ago)
+    ended = (5.0, 2, "expired", -1000.0) if out else (5.0, 2, "closed", 600.0)
+    kept, = desk.options()
+    assert (trades(desk, "pnl_dollar", "setup", "notes"), [trade for trade, _body in reviews()], _waits(desk)) == ([(*ended, *OWN)], [kept["id"]], [])
+
+
+@DATED
+@pytest.mark.parametrize("late", (0, 1), ids=("booked that night", "a night later"))
+def test_it_is_sold_in_parts(desk, dated, late):
+    """Four at 5.00. One is sold, and the list says three. Then those three, in two orders. What was sold first was of no trade that is told."""
+    first = record("s1", "CLOSE", 1, 7.0, dated(8, "11:00"))
+    rest = [record("s2", "CLOSE", 2, 8.0, dated(5, "11:00")), record("s3", "CLOSE", 1, 8.5, dated(5, "12:00"))]
+    night(desk, 12, holds=[_holding(CALL, 4, 5.0)])
+    write_on(row(desk), **PLAN)
+    three = _holding(CALL, 3, 5.0)
+    night(desk, 8, *[] if late else [first], holds=[three])
+    night(desk, 7, *[first] if late else [], holds=[three])
+    night(desk, 6, holds=[three])
+    assert trades(desk, "notes") == [(5.0, 3, "open", "the plan")]
+    night(desk, 5, *[] if late else rest)
+    night(desk, 4, *rest if late else [])
+    for ago in (3, 2):
+        night(desk, ago)
+    assert (trades(desk, "pnl_dollar", "notes"), _waits(desk)) == ([(5.0, 3, "closed", 950.0, "the plan")], [])      # 2 x 300 and 350
+
+
+@DATED
+def test_part_of_what_is_written_is_assigned(desk, dated):
+    """Of four written ones two are assigned, and the list goes on naming the others. Read again the next night, the record ended those as well."""
+    def assigned(ident, days_ago):
+        return {**record(ident, "CLOSE", 2, 0.0, dated(days_ago, "16:00")), "type": "OPTIONASSIGNMENT", "option_type": None}
+    for ago in (12, 7):
+        night(desk, ago, holds=[_holding(CALL, -4, 5.0)])
+    write_on(row(desk), **PLAN)
+    for ago in (6, 5, 4):
+        night(desk, ago, *[assigned("e", 6)] if ago == 6 else [], holds=[_holding(CALL, -2, 5.0)])
+        assert trades(desk, "notes") == [(5.0, 2, "open", "the plan")]
+    for ago in (3, 2):
+        night(desk, ago, *[assigned("e2", 3)] if ago == 3 else [])
+        assert trades(desk, "pnl_dollar", "notes") == [(5.0, 2, "assigned", 1000.0, "the plan")]
+
+
+@DATED
+@pytest.mark.parametrize("late", (0, 1), ids=("booked that night", "a night later"))
+def test_sold_at_a_broker_that_does_not_say_whether_it_closes(desk, dated, late):
+    """A plain SELL of two that only the list knew. The next one, two days later, is one that is written."""
+    def plain(rec):
+        return {**rec, "option_type": None, "type": "SELL"}
+    night(desk, 12, holds=[_holding(CALL, 2, 5.0)])
+    sold, wrote = plain(record("s", "CLOSE", 2, 8.0, dated(6, "11:00"))), plain(record("w", "OPEN", 1, 9.0, dated(4, "11:00")))
+    night(desk, 6, *[] if late else [sold])
+    night(desk, 5, *[sold] if late else [])
+    assert trades(desk, "pnl_dollar") == [(5.0, 2, "closed", 600.0)]
+    for ago, came in ((4, [] if late else [wrote]), (3, [wrote] if late else []), (2, [])):
+        night(desk, ago, *came, holds=[_holding(CALL, -1, 9.0)])
+        assert trades(desk, "direction") == [(5.0, 2, "closed", "bullish"), (9.0, 1, "open", "bearish")]
+
+
+@pytest.mark.parametrize("price", (5.0, 6.0), ids=("at the same price", "at another price"))
+def test_the_same_contract_again_some_days_after_it_was_sold(desk, price):
+    """The plan was about the old ones, and stays with them."""
+    for ago in (20, 9):
+        night(desk, ago, holds=[_holding(CALL, 2, 5.0)])
+    write_on(row(desk), **PLAN)
+    night(desk, 8, record("s", "CLOSE", 2, 8.0, at(8, "11:00")))
+    night(desk, 7)
+    again = _holding(CALL, 2, price)
+    night(desk, 5, holds=[again])
+    night(desk, 4, record("b", "OPEN", 2, price, at(5, "11:00")), holds=[again])
+    night(desk, 3, holds=[again])
+    assert trades(desk, "setup", "notes") == [(5.0, 2, "closed", *OWN), (price, 2, "open", None, None)]
+
+
+@DATED
+def test_what_was_sold_before_it_was_written_down_ends_nothing(desk, dated):
+    """Five, three of them sold: the list says two. That was before a row kept what lists took off it (2026-12-31), and that sale is read again every
+    night. The two are ended by their own sale."""
+    night(desk, 20, holds=[_holding(CALL, 5, 5.0)])
+    two = _holding(CALL, 2, 5.0)
+    night(desk, 12, record("s", "CLOSE", 3, 8.0, dated(12, "11:00")), holds=[two])
+    night(desk, 11, holds=[two])
+    run("UPDATE j2_option_strategies SET list_memory = NULL")
+    for ago in (10, 9):
+        night(desk, ago, holds=[two])
+        assert trades(desk) == [(5.0, 2, "open")]
+    night(desk, 5, record("s2", "CLOSE", 2, 9.0, dated(5, "11:00")))
+    night(desk, 4)
+    assert trades(desk, "pnl_dollar") == [(5.0, 2, "closed", 800.0)]
+
+
+@DATED
+def test_one_sale_ends_one_trade(desk, dated):
+    """A list leaves two out, and the next one names two at another price. They are sold: those that were left out did not end that day."""
+    night(desk, 12, holds=[_holding(CALL, 2, 5.0)])
+    night(desk, 8)
+    night(desk, 7, holds=[_holding(CALL, 2, 5.1)])
+    night(desk, 6, record("s", "CLOSE", 2, 8.0, dated(6, "11:00")))
+    for ago in (5, 4):
+        night(desk, ago)
+        assert trades(desk, "pnl_dollar") == [(5.1, 2, "closed", 580.0)]
+
+
+@pytest.mark.parametrize("how", ("at once", "in two pieces"))
+def test_the_record_of_a_sale_that_a_look_saw_brings_its_fee(desk, how):
+    """And its price, to the cent. The trade had ended at what the look saw."""
+    night(desk, 9, holds=[_holding(CALL, 2, 5.0)])
+    write_on(row(desk), **PLAN)
+    now(5, "11:05")
+    desk.looks(order("s", "CLOSE", 2, 8.0, at(5, "11:00")))
+    assert trades(desk, "pnl_dollar", "exit_fees") == [(5.0, 2, "closed", 600.0, 0.0)]
+    booked = [record("r", "CLOSE", 2, 7.98, at(5, "11:00"))] if how == "at once" else [record(f"r{k}", "CLOSE", 1, price, at(5, "11:00")) for k, price in enumerate((7.97, 7.99))]
+    night(desk, 5, *({**rec, "fee": 1.3 / len(booked)} for rec in booked))
+    night(desk, 4)
+    assert trades(desk, "pnl_dollar", "exit_fees", "notes") == [(5.0, 2, "closed", 594.7, 1.3, "the plan")]
+
+
+def test_how_the_member_ended_it_stays(desk):
+    """They closed it by hand, at the price they had in mind. The record of its sale says something else, and ends nothing once more."""
+    night(desk, 9, holds=[_holding(CALL, 2, 5.0)])
+    now(5, "16:30")
+    _by_hand(row(desk), 5, 8.1)
+    night(desk, 5, record("s", "CLOSE", 2, 8.0, at(5, "15:00")))
+    night(desk, 4)
+    assert trades(desk, "pnl_dollar") == [(5.0, 2, "closed", 620.0)]
+
+
+@DATED
+@pytest.mark.parametrize("out", (False, True), ids=("booked that night", "when a list has left it out"))
+def test_the_record_of_the_sale_comes_before_that_of_the_purchase(desk, dated, out):
+    """Then it is one trade all the same, with the plan."""
+    two, sold = _holding(CALL, 2, 5.0), record("s", "CLOSE", 2, 8.0, dated(6, "11:00"))
+    for ago in (8, 7):
+        night(desk, ago, holds=[two])
+    write_on(row(desk), **PLAN)
+    night(desk, 6, *[] if out else [sold])
+    night(desk, 5, *[sold] if out else [])
+    right = [(5.0, 2, "closed", 600.0, "the plan")]
+    assert trades(desk, "pnl_dollar", "notes") == right
+    for ago in (4, 3):
+        night(desk, ago, *[record("p", "OPEN", 2, 5.0, dated(8, "11:00"))] if ago == 4 else [])
+        assert trades(desk, "pnl_dollar", "notes") == right
+    assert _waits(desk) == []

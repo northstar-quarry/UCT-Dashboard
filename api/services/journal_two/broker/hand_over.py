@@ -23,6 +23,7 @@ import contextlib
 import json
 import math
 import sqlite3
+import uuid
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -214,6 +215,18 @@ def _listed(t: dict) -> bool:
     return t.get("status") == "open" and _from_the_list(t)
 
 
+def list_memory(row) -> dict:
+    """What is known since of a row that only the broker's list knew. `went`: so many of it later lists named no more (None: it is from before
+    2026-12-31, and nobody wrote that down); `beside`: the purchases that were here before it was, and that a list has left out while it
+    stayed; `ended`: by its records, not by the member."""
+    return {"went": None if row["list_memory"] is None else 0.0, "beside": [], "ended": False, **json.loads(row["list_memory"] or "{}")}
+
+
+def purchase(t) -> str:
+    """How `list_memory` knows a purchase again: by its day and its price. The next rebuild gives the trade another id and another age."""
+    return f"{timeutil.compute_trading_day_et(t['entry_date'])}|{round(float(t['leg_entry'] or 0.0), 2)}"
+
+
 def _opened_apart(o: dict, n: dict) -> int | None:
     """So many days between the two purchases. One from the list was bought on the day it was first seen or before; a record with the day
     alone may name the day it settled."""
@@ -239,7 +252,7 @@ def _options_apart(o: dict, n: dict) -> tuple | None:
         return None
     held, holds = o["status"] == "open", n["status"] == "open"
     opened, ended, near = _opened_apart(o, n), _days(_ended(o), _ended(n)), _options_near(o, n)
-    if opened is None and _from_the_list(o):
+    if _from_the_list(o) and (opened is None or _over_before(o, n)):
         return None
     if o["status"] == n["status"] and ended == 0:
         kind, far = 0, opened or 0
@@ -285,9 +298,11 @@ def _stood_for(o: dict, n: dict, seen: float | None = None) -> tuple | None:
     not of as many, unless what the records tell explains the whole list by now (`explained`). `seen`: when a list named so many of it,
     when that was later than the first time.
 
+    Never one that was here before the row was: the list had named that one beside it.
+
     Until 2026-12-30 such a row was compared with open trades alone, and only by the list. Bought and sold in one night's records, the
     trade came without what the member had written; run out by then, the row stood open beside it, and its loss counted twice."""
-    if not _listed(o):
+    if not _listed(o) or (o.get("list_memory") and purchase(n) in list_memory(o)["beside"]):
         return None
     (bought, by_then), first = moment(n["entry_date"]), seen is None
     if first:
@@ -310,6 +325,20 @@ def _stood_for(o: dict, n: dict, seen: float | None = None) -> tuple | None:
 def first_seen(row) -> float:
     """When a list named it for the first time, at the latest."""
     return _instant(row["entry_date"]) if timeutil.compute_hour_et(row["entry_date"]) is not None else timeutil.day_span(row["entry_date"])[1]
+
+
+def _over_before(o: dict, n: dict) -> bool:
+    """Had this trade surely ended before the row from the list was first seen? Then the row is another purchase, whose record is still to
+    come. Not at the row's very price: a list that was behind had named it. (At another price it is asked about again once nothing else has
+    come for some days, `_overdue`, or when a later list gave the row another price.) Until 2026-12-30 the plan for today's option went to
+    yesterday's trade in it, when that was booked first."""
+    return (n["status"] not in ("open", "expired") and moment(n["closed_at"])[1] < first_seen(o)
+            and not (_at_its_very_price(o, n) or _overdue(o) or o.get("listed_more_at")))
+
+
+def _not_over_before(o: dict, n: dict) -> tuple | None:
+    gap = _stood_for(o, n)
+    return gap if gap and not _over_before(o, n) else None
 
 
 def _stood_for_until_ended(o: dict, n: dict) -> tuple | None:
@@ -347,7 +376,7 @@ def _at_its_very_price(o: dict, n: dict) -> bool:
 def _surely_by_then(o: dict, n: dict) -> tuple | None:
     """Surely bought by the day the row was first seen, whatever it cost and however many they are."""
     gap = _stood_for({**o, "explained": True}, n)
-    return gap if gap and moment(n["entry_date"])[1] <= first_seen(o) else None
+    return gap if gap and moment(n["entry_date"])[1] <= first_seen(o) and not _over_before(o, n) else None
 
 
 def _bought_first(o: dict, n: dict) -> tuple | None:
@@ -379,7 +408,8 @@ def _one_opening(o: dict, n: dict) -> tuple | None:
     or sold in part so far: only all of its parts together are the one that was there. Not one that had ended before the broker's list
     still named the contract: that was an earlier trade in it."""
     over = _ended(n)
-    if _listed(o) or _opened_apart(o, n) != 0 or (_from_the_list(o) and over is not None and over + LIST_LAGS_DAYS < _day(o["entry_date"])):
+    if _listed(o) or _opened_apart(o, n) != 0 or (_from_the_list(o) and (
+            _over_before(o, n) or (over is not None and over + LIST_LAGS_DAYS < _day(o["entry_date"])))):
         return None
     return 0, 0, n["status"] == "open", _days(_ended(o), over) or 0, *_options_near(o, n)
 
@@ -627,16 +657,33 @@ def _is_named(conn, user_id: str, t: dict) -> bool:
 
 def _set_aside(conn, user_id: str, t: dict) -> None:
     """The trade goes; what the member gave it waits for its successor: the broker's record may come after the day's fill was given up,
-    or after the broker's list of holdings said that an option is gone."""
-    if _written_on(t) or _real_stop(t) or _counts(t) is not None or _is_named(conn, user_id, t):
+    or after the broker's list of holdings said that an option is gone. One that only the list knew waits also when nothing is written on it
+    (`bare`), for the record that says how it ended (`left_out`)."""
+    given = _written_on(t) or _real_stop(t) or _counts(t) is not None or _is_named(conn, user_id, t)
+    if given or _listed(t):
         conn.execute("INSERT OR REPLACE INTO j2_broker_trades_aside (id, user_id, account_id, row_json, aside_at) VALUES (?, ?, ?, ?, ?)",
-                     (t["id"], user_id, t["account_id"], json.dumps(t), datetime.now(timezone.utc).isoformat()))
+                     (t["id"], user_id, t["account_id"], json.dumps({**t, "bare": not given}), datetime.now(timezone.utc).isoformat()))
 
 
-def _waiting(conn, user_id: str, j2_account_id: str, options: bool) -> list[dict]:
+def _waiting(conn, user_id: str, j2_account_id: str, options: bool, bare: bool = False) -> list[dict]:
     rows = [{**json.loads(r["row_json"]), "set_aside": r["aside_at"]} for r in conn.execute(
         "SELECT row_json, aside_at FROM j2_broker_trades_aside WHERE user_id = ? AND account_id = ? ORDER BY aside_at, rowid", (user_id, j2_account_id))]
-    return [r for r in rows if ("leg_qty" in r) == options]
+    return [r for r in rows if ("leg_qty" in r) == options and (bare or not r.get("bare"))]
+
+
+def left_out(conn, user_id: str, j2_account_id: str) -> list[dict]:
+    """The options that only the broker's list knew and that one has left out since. How they ended no record has said yet."""
+    return [t for t in _waiting(conn, user_id, j2_account_id, options=True, bare=True) if _listed(t)]
+
+
+def put_back(conn, t: dict, external_id: str) -> None:
+    """One of those stands here again, as it was when the list left it out, with what the member wrote on it."""
+    row = {**t, "external_id": external_id}
+    own = [c["name"] for c in conn.execute("PRAGMA table_info(j2_option_strategies)") if c["name"] in row]
+    conn.execute(f"INSERT INTO j2_option_strategies ({', '.join(own)}) VALUES ({', '.join('?' * len(own))})", [row[c] for c in own])
+    conn.execute("INSERT INTO j2_option_legs (id, strategy_id, leg_index, side, contract_type, strike, expiration, qty, entry_price) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)",
+                 (str(uuid.uuid4()), *(t[c] for c in ("id", "leg_side", "leg_type", "leg_strike", "leg_expiration", "leg_qty", "leg_entry"))))
+    conn.execute("DELETE FROM j2_broker_trades_aside WHERE id = ?", (t["id"],))
 
 
 @contextlib.contextmanager
@@ -942,13 +989,12 @@ def named_again(conn, user_id: str, external_id: str) -> None:
     """The broker's list names an option that only it knows, and that one before it had left out: the row is the one it was, since when it
     was, with what the member wrote on it. (Until its record came, or for good, those words were nowhere.)"""
     n = dict(conn.execute(OPTIONS + "WHERE s.user_id = ? AND s.external_id = ?", (user_id, external_id)).fetchone())
-    o = next((t for t in reversed(_waiting(conn, user_id, n["account_id"], options=True))
-              if _listed(t) and _contract(t) == _contract(n) and _at_its_very_price(t, n)), None)
+    o = next((t for t in reversed(left_out(conn, user_id, n["account_id"])) if _contract(t) == _contract(n) and _at_its_very_price(t, n)), None)
     if o:
         conn.execute("PRAGMA defer_foreign_keys = ON")
         _options_take(conn, user_id, [o], [{**n, "made": True, "entry_date": o["entry_date"]}], "")
-        conn.execute("UPDATE j2_option_strategies SET created_at = ?, entry_date = ?, listed_more_at = ? WHERE id = ?",
-                     (o["created_at"], o["entry_date"], o.get("listed_more_at"), o["id"]))
+        conn.execute("UPDATE j2_option_strategies SET created_at = ?, entry_date = ?, listed_more_at = ?, list_memory = ? WHERE id = ?",
+                     (o["created_at"], o["entry_date"], o.get("listed_more_at"), o.get("list_memory"), o["id"]))
         conn.execute("DELETE FROM j2_broker_trades_aside WHERE id = ?", (o["id"],))
 
 
@@ -973,7 +1019,8 @@ def from_holdings(conn, user_id: str, carried_id: str, told: list[str], *, named
     if explained and not found:
         found = of(told, _any_size, _certain_in_time) or of(named, _any_size, _certain_in_time)
     all_told = not stays or sum(_size(t) for t in _option_rows(conn, [*told]) if _stood_for(o, t)) > _size(o) - 1e-9
-    found = found or of(told, _size, _stood_for) or of(told, _any_size, _stood_for_fewer) or (of(told, _any_size, _stood_for) if all_told else None)
+    found = (found or of(told, _size, _not_over_before) or of(told, _any_size, _stood_for_fewer)
+             or (of(told, _any_size, _not_over_before) if all_told else None))
     if stays and not found and not (more and of(told, _size, lambda o, n: _stood_for(o, n, more))):
         return False
     if more and not found:
