@@ -1146,7 +1146,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
   // `rowPress`: the board's (widgets/ThemesWidget.jsx); null where there is none, and then nothing listens. Heard once, on the
   // table: a row's own pointer handlers are its press-and-hold. It asks for a row's bars too, once the mouse has stayed on it
   // (`hoverHeard`: the row itself then asks for none, where it asked for every row crossed).
-  const rowPointer = useListPointer(rowPress, el => el.closest?.('[data-theme-sym]')?.dataset.themeSym || null)
+  const rowPointer = useListPointer(rowPress, el => el.closest?.('[data-theme-sym]')?.dataset.themeSym || null, '[data-theme-sym]')
 
   function handleSelect(sym, name, themeTicker) {
     rowPress?.clickCame()   // (first: a press's drawing that has not started is dropped, the click is the switch)
