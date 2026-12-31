@@ -7,8 +7,10 @@
 //
 //   THE FRAME IS THE ANSWER TO A PRESS ON CHART IQ'S OWN BUTTON (`askChartIqFrame`), for the stock it was pressed on, once: the pattern it has just
 //     found is brought into view when it began left of it. Counted from the chart's own newest candle, never fewer candles than the view held, and
-//     not at all when the chart shows it already, the member moved the view since the press, or the answer ends on another day than the chart.
-//   A VIEW CHART IQ SET IS THAT STOCK'S ALONE (`carriedView`): the next one opens as wide as the member's own view was before it.
+//     not at all when the chart shows it already, the member moved the view since the press, the answer ends on another day than the chart, or it
+//     comes later than ASK_LIVES_MS after the press (one that failed, and was asked again by itself, moves nothing).
+//   A VIEW CHART IQ SET IS THAT STOCK'S ALONE (`carriedView`): the next one opens as wide as the member's own view was before it, and from then on
+//     the frame is forgotten (`leaveView`): a zoom by hand to just that width is the member's.
 //
 // ON for everyone. '0' in `uct.chartIq.frameOnPress` brings the old behaviour back in this browser, the server's chart speed kill for all.
 import { useEffect, useRef } from 'react'
@@ -27,6 +29,7 @@ export function chartIqFrameOnPress() {
 export function __setChartIqFrameOnPressForTests(v) { _on = v === null || v === undefined ? null : !!v }
 
 const RIGHT_PAD = 3
+export const ASK_LIVES_MS = 90_000   // how long after its press an answer may still move the chart
 const upper = (s) => String(s || '').toUpperCase()
 const spanOf = (r) => r.to - r.from
 const pxOf = (chart) => { try { const w = chart.timeScale().width?.(); return w > 0 ? w : null } catch { return null } }
@@ -57,13 +60,13 @@ export function pressFrame(view, want) {
   return { from: Math.min(view.last + 0.5 - bars, to - spanOf(view)), to }
 }
 
-const asked = new WeakMap()    // chart -> { sym, view }: its button was pressed on, and Chart IQ has not answered yet
+const asked = new WeakMap()    // chart -> { sym, view, at }: its button was pressed on (then), and Chart IQ has not answered yet
 const framed = new WeakMap()   // chart -> { span, px, was }: the view Chart IQ set, how wide the plot was, and the member's span before it
 
 /** Chart IQ's button was pressed on this chart: on for `sym`, or off (null). */
 export function askChartIqFrame(chart, series, sym) {
   if (!chart) return
-  if (sym && chartIqFrameOnPress()) asked.set(chart, { sym: upper(sym), view: viewOf(chart, series) })
+  if (sym && chartIqFrameOnPress()) asked.set(chart, { sym: upper(sym), view: viewOf(chart, series), at: Date.now() })
   else asked.delete(chart)
 }
 
@@ -75,6 +78,9 @@ export function carriedView(chart, r) {
   const px = pxOf(chart), k = px && f.px ? px / f.px : 1
   return Math.abs(spanOf(r) - f.span * k) <= 0.05 + f.span * k * 0.003 ? { ...r, from: r.to - f.was * k } : r
 }
+
+/** carriedView, as the chart goes over to another stock or timeframe: the frame was the last one's, and is forgotten. */
+export function leaveView(chart, r) { const v = carriedView(chart, r); if (chart) framed.delete(chart); return v }
 
 const moved = (a, b) => !!a && (Math.abs(spanOf(a) - spanOf(b)) > 0.5 || Math.abs((a.to - a.last) - (b.to - b.last)) > 0.5)
 
@@ -93,7 +99,7 @@ export function useChartIqFrame(chart, series, plan) {
       }
       const ask = asked.get(chart)
       if (!ask) return
-      if (ask.sym !== upper(plan.source?.ticker)) { asked.delete(chart); return }   // another stock was opened since the press
+      if (ask.sym !== upper(plan.source?.ticker) || Date.now() - ask.at > ASK_LIVES_MS) { asked.delete(chart); return }   // another stock was opened since the press, or it is long ago
       const view = viewOf(chart, series)
       if (!view || view.lastT !== plan.lastT) return   // (its candles are still coming: the plan is drawn again with them)
       asked.delete(chart)
