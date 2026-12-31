@@ -271,6 +271,8 @@ export const CHART_THEME_BY_ID = Object.fromEntries(CHART_THEMES.map(t => [t.id,
 
 // Perceived luminance (0..1) of a #rrggbb color. Used to decide whether the
 // OHLCV legend must be forced dark so it stays readable on a light canvas.
+const without = (o, ...keys) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !keys.includes(k)))
+
 function _luminance(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim())
   if (!m) return 0
@@ -407,11 +409,12 @@ export function applyThemeToSettings(settings, theme) {
     bgMode: bgGrad ? 'gradient' : 'solid',
     bgGradient: bgGrad ? { top: bgGrad.top, bottom: bgGrad.bottom } : (s.bgGradient),
     textColor: theme.text || s.textColor,
-    grid: { ...(s.grid || {}), color: theme.grid || (s.grid || {}).color },
+    // (a label color of the member's own belongs to the canvas it was made for: a theme puts the labels back on Auto)
+    grid: { ...without(s.grid, 'priceLabelColor', 'dateLabelColor'), color: theme.grid || (s.grid || {}).color },
     crosshair: { ...(s.crosshair || {}), color: theme.crosshair || theme.text || (s.crosshair || {}).color },
     // Candles
     candles: {
-      ...(s.candles || {}),
+      ...without(s.candles, 'insideColor'),
       upColor: up, downColor: down,
       upWick, downWick, upBorder, downBorder,
       oneColor: up,
