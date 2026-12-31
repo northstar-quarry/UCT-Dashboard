@@ -67,6 +67,7 @@ import { joinPartial } from './partialRows'
 import { windowEndOf } from './historyFeed'
 import { windowKeepFrom, keptFellShort } from './windowTrim'
 import { seriesStartOf, provenLakeFloor } from './seriesStart'
+import { copyStartOn } from './copyStartSwitch'
 import { _closeMismatch } from '../../utils/barsMerge'
 // (the date-window diagnostics' switch: the device diagnostics' key, the one the rig sets; diag.js imports nothing)
 import { DEVICE_DIAG_KEY } from '../deviceStore/diag'
@@ -434,6 +435,9 @@ export function createNetwork({
   // (key) => true when the entry already starts at its symbol's first served bar (index.js: persist.deviceWhole, the
   // full-depth daily device copy, zero-network PR 3.2): its deep history join is never due
   wholeHistory = null,
+  // (key, {urgent}) => the first bar (unix s) of the symbol's series as the device's whole copy states it, null where it states
+  // none, or a promise of either (index.js: persist.wholeStart): read once an answer has landed short (`_askCopyStart`)
+  copyStart = null,
   // (sym) => the symbol's listing as this browser holds it (index.js: the kept FINAL /api/ticker-ipo answer,
   // hooks/useTickerIpo `keptTickerIpo`), or null: a date window short of its rows that starts on the first trade day is the
   // whole series before the date (`_listingWhole`)
@@ -959,7 +963,7 @@ export function createNetwork({
       // own sealed-history rule proved nothing older exists) and the rows held reach back to it: the deep history has
       // nothing to join, so it is settled here, exactly as its own "nothing older" answer settles it. The switch's hold ends
       // on this answer (a young listing never covers a view, and waited for the history: 0.4-4 s on an edge MISS).
-      if (!delta && isDateTf(p.tf) && !refused && !riseHeld && _statedWhole(after, json)) _settleDeep(r.key)
+      if (!delta && isDateTf(p.tf) && !refused && !riseHeld) { if (_statedWhole(after, json)) _settleDeep(r.key); else _askCopyStart(r, after, _wholeAnswerStart(json, bars)) }
       if (riseHeld) { /* staged: the held frame stays */ }
       // (c) the deeper window never came: what the server proved has landed; the held depth is asked again now
       else if (staged && staged.failed) _deepenAfterStage(r, staged)
@@ -1747,6 +1751,40 @@ export function createNetwork({
   function _statedWhole(after, json) {
     const from = typeof json?.history_from === 'string' ? dateLabelToUnix(json.history_from) : NaN
     return Number.isFinite(from) && !!after?.bars?.length && after.bars[0].t <= from
+  }
+  /** Where does this D/W/M answer start (unix s), when it holds every row the server has: it gave FEWER than the `asked` rows? NaN
+   *  where it does not say so: as many as asked (older ones may exist), a part of an answer (`partial`, `filling`), no rows. */
+  function _wholeAnswerStart(json, asked) {
+    const rows = json?.bars
+    if (!Array.isArray(rows) || !rows.length || !(rows.length < asked) || json.partial === true || json.filling === true) return NaN
+    const t = rows[0]?.t
+    return typeof t === 'string' ? dateLabelToUnix(t) : Number(t)
+  }
+  const copyAsks = new Set()   // the keys whose device copy is being read for `_askCopyStart`
+  /**
+   * ⭐⭐ (2026-12-30, the market-hours runs: BTA D shown after 1,693 ms, its every row answered after 36; NHP D after 667) THE
+   * DEVICE'S COPY SAYS WHERE THE SERIES STARTS, WHERE THE SERVER CANNOT. A young listing never covers a view, so its D / W / M switch
+   * waited for the deep history to say "nothing older" (an edge MISS) wherever the answer stated no `history_from` (the server
+   * holds no listing date for it). The device holds that word for most of them: a nightly copy marked as the WHOLE series.
+   * It was read only for an entry the copy itself had filled (persist.deviceWhole), and a copy never joins one the server filled
+   * first. So an answer that holds every row the server has (`_wholeAnswerStart`) and starts on EXACTLY the day the copy starts
+   * settles the depth, as `history_from` does (`_statedWhole`).
+   * ⛔ ANY DIFFERENCE CLAIMS NOTHING, and the history is waited for as before: a server that holds older days starts earlier, one
+   * that lost days starts later, a copy not marked whole or not last night's states no start.
+   * ⛔ AND NOTHING IS HIDDEN: only the WAIT ends. A chart still asks its history, and an older row it holds still joins.
+   */
+  function _askCopyStart(r, after, from) {
+    const key = r.key
+    if (!copyStart || !Number.isFinite(from) || !copyStartOn() || copyAsks.has(key)) return
+    // (read again when the copy's word comes: the entry may have been rebuilt meanwhile, or its history joined)
+    const due = () => { const s = registry.peek(key); return !!s?.bars?.length && s.bars[0].t === from && !s.needsFull && api.deepPending(key) }
+    if (after?.needsFull || !due()) return
+    const settle = (first) => { copyAsks.delete(key); if (first === from && due()) _settleDeep(key) }
+    let said = null
+    try { said = copyStart(key, { urgent: r.refs > 0 || _wantedNow(key) }) } catch { return }
+    if (typeof said?.then !== 'function') { settle(said); return }
+    copyAsks.add(key)
+    said.then(settle, () => { copyAsks.delete(key) })
   }
   /** Queue the key's one history job. ⛔ (2026-12-10) A JOB THAT NEVER RAN, OR WAS ABORTED, ASKED NOTHING: `histAsked` is
    *  given back, so the key's next tail answer (or a waiting display, `_joinWanted`) asks it again. It stayed true, and a

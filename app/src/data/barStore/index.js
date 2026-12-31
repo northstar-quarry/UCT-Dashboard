@@ -92,6 +92,8 @@ export function createBarStore(o = {}) {
     },
     // a device copy that is the symbol's WHOLE series needs no deep history join (zero-network PR 3.2)
     wholeHistory: (key) => persist?.deviceWhole?.(key) === true,
+    // ...nor does an answer that starts where the device's whole copy starts (2026-12-30, network `_askCopyStart`)
+    copyStart: (key, opts) => persist?.wholeStart?.(key, opts) ?? null,
     // (2026-12-26) a date window that starts on the symbol's first trade day is whole however short (network `_listingWhole`)
     listingOf: o.listingOf !== undefined ? o.listingOf : keptTickerIpo,
     history,
