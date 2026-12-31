@@ -19,18 +19,22 @@ function read(file) {
   const F = { 1: [], 5: [] }, C = { 1: [], 5: [] }, CON = new Map()  // every frame and every change of the chart's newest candle (wall ms); connection -> { asked, open, close, pairs }
   const V = { 1: new Map(), 5: new Map() }                      // candle -> its volume on the chart when it was first seen 3 s or more after its end
   const newest = { 1: null, 5: null }, G = new Map(), firsts = [], seenPre = { 1: null, 5: null }
+  let loads = 0, perfWas = 0                                    // a page left alone loads itself again after a release (lib/quietReload.js): its connections are numbered from 1 again
   for (const r of rows) {
     if (!r.log) continue
-    const off = r.wall - r.perf, k = Math.floor(r.wall / (per * 60000)), now = etOf(Math.floor(r.wall / 1000) * 1000)
+    const off = r.wall - r.perf
+    if (r.perf < perfWas) { loads++; for (const c of CON.values()) if (!c.close) c.gone ??= off; firsts.push(`${iso(off)} THE PAGE LOADED ITSELF AGAIN`) }
+    perfWas = r.perf
+    const k = Math.floor(r.wall / (per * 60000)), now = etOf(Math.floor(r.wall / 1000) * 1000)
     if (!G.has(k)) G.set(k, { n: { 1: 0, 5: 0 }, asked: 0, closed: 0, samples: 0, behind: { c1: 0, c5: 0 }, worst: 0, heap: 0, gap: 0, last: null })
     const g = G.get(k)
     for (const [t, tf] of r.clog || []) C[tf]?.push(off + t)
     for (const [tf, key] of [[1, 't1'], [5, 't5']]) for (const b of r[key] || []) if (now >= b[0] + tf * 60 + 3 && !V[tf].has(b[0])) V[tf].set(b[0], b[5])
     for (const e of r.log) {
-      const at = off + e[0], c = CON.get(e[1]) || {}
-      if (e[2] === 'new') { CON.set(e[1], { asked: at, pairs: e[3] }); g.asked++; firsts.push(`${iso(at)} asked #${e[1]} ${e[3]}`) }
-      else if (e[2] === 'open') { c.open = at; firsts.push(`${iso(at)} open #${e[1]}`) }
-      else if (e[2] === 'close') { c.close = at; g.closed++; firsts.push(`${iso(at)} closed #${e[1]}`) }
+      const at = off + e[0], id = loads ? `${loads}.${e[1]}` : String(e[1]), c = CON.get(id) || {}
+      if (e[2] === 'new') { CON.set(id, { asked: at, pairs: e[3] }); g.asked++; firsts.push(`${iso(at)} asked #${id} ${e[3]}`) }
+      else if (e[2] === 'open') { c.open = at; firsts.push(`${iso(at)} open #${id}`) }
+      else if (e[2] === 'close') { c.close = at; g.closed++; firsts.push(`${iso(at)} closed #${id}`) }
       else if (e[2] === 'bar' && F[e[4]]) {
         const tf = e[4]
         F[tf].push(at); g.n[tf]++; if (g.last) g.gap = Math.max(g.gap, at - g.last); g.last = at
@@ -53,7 +57,7 @@ function read(file) {
   console.log('a connection that ended, 5 minutes old or more (1m chart, seconds): age | until the next was open | longest without a frame, without a change on the chart, from 2 s before to 10 s after | the 2 minutes before: 9 in 10 / longest, frames; chart')
   for (const [id, c] of CON) {
     if (!c.open || !c.close || c.close - c.open < 300000) continue
-    const rest = [...CON.values()].filter((x) => x !== c && x.open), other = rest.some((x) => x.open <= c.close && (!x.close || x.close > c.close)), next = Math.min(...rest.filter((x) => x.open > c.close).map((x) => x.open))
+    const rest = [...CON.values()].filter((x) => x !== c && x.open), other = rest.some((x) => x.open <= c.close && !((x.close ?? x.gone) <= c.close)), next = Math.min(...rest.filter((x) => x.open > c.close).map((x) => x.open))
     console.log(`  #${id} ${iso(c.close)}   ${s1(c.close - c.open).padStart(6)} | ${other ? 'one was open' : Number.isFinite(next) ? s1(next - c.close) : 'none'} | ${s1(still(F[1], c.close - 2000, c.close + 10000))}, ${s1(still(C[1], c.close - 2000, c.close + 10000))} | ${usual(F[1], c.close - 122000, c.close - 2000)}; ${usual(C[1], c.close - 122000, c.close - 2000)}`)
   }
   const end = rows.find((r) => r.end)?.end, server = { 1: new Map(), 5: new Map() }
