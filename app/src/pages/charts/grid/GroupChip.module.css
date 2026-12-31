@@ -22,6 +22,7 @@
 .head { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px 6px; }
 .title { font: 600 13.5px var(--font-sans); color: var(--menu-text-strong, var(--menu-text)); }
 .stats { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--menu-text-muted, var(--menu-text-dim)); font-variant-numeric: tabular-nums; }
+/* The panel is dark on every theme: the page's own green and red are the light theme's dark ones there. */
 .up { color: var(--menu-up); }
 .dn { color: var(--menu-down); }
 .sep { height: 1px; margin: 5px 4px; background: var(--menu-divider, #2c2e33); }

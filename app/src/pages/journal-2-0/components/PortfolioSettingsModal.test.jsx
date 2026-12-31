@@ -239,6 +239,15 @@ describe('PortfolioSettingsModal', () => {
     show({ ...baseSettings, breakevenRange: { enabled: true, unit: '$', value: 20 } })
     expect(screen.getByText('Within $20 either way: neither a win nor a loss.')).toBeInTheDocument()
   })
+  it('a breakeven range that was changed says that it changes no trade already closed', async () => {
+    const { user } = show({ ...baseSettings, breakevenRange: { enabled: true, unit: '$', value: 20 } })
+    await put(user, 'Counts as breakeven', '50')
+    expect(screen.getByText('Within $50 either way: neither a win nor a loss. Trades already closed keep their result.')).toBeInTheDocument()
+    await put(user, 'Counts as breakeven', '0')
+    expect(screen.getByText('Off: every trade is a win or a loss. Trades already closed keep their result.')).toBeInTheDocument()
+    await put(user, 'Counts as breakeven', '20')
+    expect(screen.getByText('Within $20 either way: neither a win nor a loss.')).toBeInTheDocument()
+  })
 
   it('Esc closes the window', () => {
     const { onClose } = show()

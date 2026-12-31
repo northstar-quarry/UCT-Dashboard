@@ -253,7 +253,7 @@ def test_nan_in_result_is_null():
 # -- empty, capped, ranges --------------------------------------------------------------------
 
 @pytest.mark.parametrize("source,measure,sentence", [
-    ("closed_trades", "net_pnl", "No closed share trades in this range. Widen the range, or log a trade."),
+    ("closed_trades", "net_pnl", "No closed trades in this range. Widen the range, or log a trade."),
     ("open_positions", "open_positions", "No open positions."),
     ("trading_days", "avg_day_pnl", "No sessions in this range."),
 ])
@@ -295,6 +295,14 @@ def test_last_n_trades_label_when_fewer(conn):
     out = run_real(conn, raw_plan(measures=("trades",), range={"token": "last_100_trades"}))
     assert out["count"] == 12
     assert out["rangeLabel"] == "Last 100 trades (you have 12)"
+
+
+def test_a_card_of_trading_days_never_counts_days_as_trades(conn):
+    """60 trades on 10 days: "Last 20 trades (you have 10)" stood on it."""
+    for i in range(60):
+        add_trade(conn, UID, day=f"2026-10-{(5, 6, 7, 8, 9, 12, 13, 14, 15, 16)[i % 10]:02d}")
+    out = run_real(conn, raw_plan(source="trading_days", measures=("avg_day_pnl",), range={"token": "last_20_trades"}))
+    assert out["count"] < 20 and out["rangeLabel"] == "Last 20 trades"
 
 
 def test_last_n_trades_label_when_enough():

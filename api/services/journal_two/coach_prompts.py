@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from api.services.journal_two import coach_words
+
 
 # ── SYSTEM PROMPT ─────────────────────────────────────────────────────────────
 #
@@ -93,6 +95,10 @@ These are not suggestions. Every Compass output MUST obey all five:
   setup/stop/R or treat that as undisciplined — coach them on execution and
   outcome only, and (when useful) invite the trader to add a stop/setup so R
   can be measured going forward.
+- Trades with an `option` (a table shows it after the symbol, as "NVDA (option:
+  Call debit spread)") are option trades. Shares, entry, exit, stop, mistakes,
+  emotions and regime are not recorded for them: never call one of these missing
+  or forgotten. Their R is the result against the most the trade could lose.
 
 ## 3. Domain knowledge (what a senior trading coach knows)
 
@@ -192,7 +198,7 @@ punch line of the week. Lead with the most important pattern, not the
 P&L number. If the week was unremarkable, say so.]
 
 ## Performance
-- Net P&L: $X.XX (Y.YY%)
+- Net P&L: $X.XX
 - Trades: N closed (W wins / L losses / B BE)
 - Win rate: XX% · Avg R: ±X.XX · Profit factor: X.XX
 - vs last week: [delta described in one sentence with directional context]
@@ -205,8 +211,8 @@ P&L number. If the week was unremarkable, say so.]
 - [One sentence if there's a pattern worth naming.]
 
 ## Setups
-- Best this week: [exact setup name] — N trades, XX%, +X.XR
-- Worst this week: [exact setup name] — N trades, XX%, -X.XR
+- Best this week: [exact setup name] — N trades, XX%, +X.XR (+$X.XX where its trades have no R)
+- Worst this week: [exact setup name] — N trades, XX%, -X.XR (-$X.XX where its trades have no R)
 - [One to two sentence pattern observation tied to the trader's data, not
   a generic claim. If sample is small, say so.]
 
@@ -219,7 +225,7 @@ P&L number. If the week was unremarkable, say so.]
 ## Risk
 - Max daily drawdown: -$X.XX (on YYYY-MM-DD)
 - Max concurrent open positions: N
-- Days at daily-loss limit: N · Days cooling-off triggered: N
+- Days at daily-loss limit: N · Pauses after a loss: N
 - [If anything risk-related is worth flagging, name it. Otherwise skip
   the bullet.]
 
@@ -241,10 +247,15 @@ Rules per section:
   vs-last-week comparison when prior-week data was provided.
 - Process: only include patterns that the data actually supports. If the
   week was clean on process, the bullet says so.
-- Setups: identify the best/worst by total R, not by trade count. If only
-  one setup was traded, say so and skip the comparison.
-- Psychology: if no mistake or emotion tags were applied this week, say
-  "Process tagging was thin this week — limits what I can read."
+- Setups: identify the best/worst by total R, not by trade count. A "—" is
+  no R at all, never a zero: many option trades have none. Where a setup's
+  trades have no R, or where an average R covers only a few of them, judge
+  that setup by its net P&L and quote the dollars. If only one setup was
+  traded, say so and skip the comparison.
+- Psychology: if there were share trades this week and no mistake or emotion
+  tag on them, say "Process tagging was thin this week — limits what I can
+  read." In a week of option trades alone, say nothing about tags: they cannot
+  be given to an option trade.
 - Risk: skip bullets that have no information. Don't pad.
 - This week's focus: ALWAYS one to two asks. Never more, never zero. They
   must be specific and behavioral, not generic.
@@ -431,7 +442,7 @@ def assemble_user_message(*, data: dict[str, Any]) -> str:
         for m in memory:
             obs = m.get("key_observations") or []
             obs_str = "\n  - " + "\n  - ".join(obs) if obs else ""
-            parts.append(f"- {m.get('week_start')}: {m.get('summary', '')}\n  Key observations:{obs_str}")
+            parts.append(f"- {m.get('week_start')}{_shares_only(m)}: {m.get('summary', '')}\n  Key observations:{obs_str}")
     else:
         parts.append("## Coach memory\nThis is the first weekly review for this account.")
 
@@ -465,13 +476,13 @@ def assemble_user_message(*, data: dict[str, Any]) -> str:
             parts.append(
                 f"- {s['setup']}: {s['trade_count']} trades, "
                 f"win rate {_pct(s.get('win_rate'))}, "
-                f"avg R {_signed(s.get('avg_r'))}, total R {_signed(s.get('total_r'))}"
+                f"avg R {average_r(s)}, total R {_signed(s.get('total_r'))}, net {_signed_money(s.get('net_pnl_dollar'))}"
             )
 
     # Psychology
     psych = week.get("psychology") or {}
     parts.append("### Psychology")
-    parts.append(_format_psychology(psych))
+    parts.append(_format_psychology(psych, trades))
 
     # Regime context per day
     regime_days = week.get("regime_by_day") or []
@@ -510,15 +521,15 @@ def _format_trades_table(trades: list[dict[str, Any]]) -> str:
     ]
     for t in trades:
         lines.append(
-            "| {sym} | {setup} | {side} | {entry} | {exit} | {r} | {pnl} | {hold}d | {ps} | {mt} | {et} | {reg} |".format(
-                sym=t.get("symbol", "-"),
+            "| {sym} | {setup} | {side} | {entry} | {exit} | {r} | {pnl} | {hold} | {ps} | {mt} | {et} | {reg} |".format(
+                sym=f"{t.get('symbol', '-')} (option: {t['option']})" if t.get("option") else t.get("symbol", "-"),
                 setup=t.get("setup", "-") or "-",
                 side=t.get("side", "-"),
                 entry=_money(t.get("entry_price")),
                 exit=_money(t.get("exit_price")),
                 r=_signed(t.get("r_multiple")),
                 pnl=_signed_money(t.get("pnl_dollar")),
-                hold=t.get("hold_days", "-"),
+                hold="-" if t.get("hold_days") is None else f"{t['hold_days']}d",
                 ps=t.get("process_score") if t.get("process_score") is not None else "-",
                 mt=", ".join(t.get("mistake_tags") or []) or "-",
                 et=", ".join(t.get("emotion_tags") or []) or "-",
@@ -528,15 +539,33 @@ def _format_trades_table(trades: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def average_r(agg: dict[str, Any]) -> str:
+    """The average R in words, with how many of the trades it covers when some have none (an option trade that a broker imported)."""
+    said, n, all_ = _signed(agg.get("avg_r")), agg.get("r_count"), agg.get("trade_count")
+    return f"{said} (over the {n} of {all_} trades that have an R)" if n and all_ and n < all_ else said
+
+
+def option_words(p: dict[str, Any]) -> str:
+    """An open option trade in words (a row of `coach_data_assembler._open_positions`): "long put, 1 contract, expires 2027-01-15"."""
+    n, ends = p.get("contracts"), str(p.get("expires") or "")[:10]
+    said = [p["option"].lower(), f"{n} contract{'' if n == 1 else 's'}" if n else "",
+            f"{'expired' if p.get('expired') else 'expires'} {ends}" if ends else ""]
+    return ", ".join(s for s in said if s)
+
+
+def _shares_only(written: dict[str, Any]) -> str:
+    """Said behind something Compass wrote before it counted option trades, for a member who has some (coach_data_assembler)."""
+    return " (written when only share trades were counted: its figures leave out the option trades)" if written.get("shares_only") else ""
+
+
 def _format_aggregates(agg: dict[str, Any]) -> str:
     return (
         f"- W/L/B: {agg.get('wins', 0)}/{agg.get('losses', 0)}/{agg.get('bes', 0)} "
         f"(net {agg.get('trade_count', 0)} trades)\n"
         f"- Win rate: {_pct(agg.get('win_rate'))}\n"
-        f"- Avg R: {_signed(agg.get('avg_r'))}\n"
-        f"- Profit factor: {agg.get('profit_factor') if agg.get('profit_factor') is not None else '—'}\n"
-        f"- Net P&L: {_signed_money(agg.get('net_pnl_dollar'))} "
-        f"({_signed(agg.get('net_pnl_pct'), suffix='%')})\n"
+        f"- Avg R: {average_r(agg)}\n"
+        f"- Profit factor: {coach_words.profit_factor(agg.get('profit_factor'))}\n"
+        f"- Net P&L: {_signed_money(agg.get('net_pnl_dollar'))}\n"
         f"- Process score avg: {agg.get('process_score_avg') if agg.get('process_score_avg') is not None else '—'}"
     )
 
@@ -545,13 +574,15 @@ def _format_discipline(d: dict[str, Any]) -> str:
     return (
         f"- Risk-cap breaches: {d.get('risk_cap_breaches', 0)} (overrides: {d.get('risk_cap_overrides', 0)})\n"
         f"- Daily-loss lockouts hit: {d.get('daily_loss_lockouts', 0)}\n"
-        f"- Cooling-off triggered: {d.get('cooling_off_fires', 0)}\n"
+        f"- Pauses after a loss: {d.get('cooling_off_fires', 0)}\n"
         f"- No-trade-window blocks: {d.get('no_trade_window_blocks', 0)}\n"
         f"- A+ setups taken: {d.get('a_plus_taken', 0)}"
     )
 
 
-def _format_psychology(p: dict[str, Any]) -> str:
+def _format_psychology(p: dict[str, Any], trades: list[dict[str, Any]] = ()) -> str:
+    if trades and all(t.get("option") for t in trades):
+        return "(only option trades this week, and mistakes and emotions cannot be recorded for them)"
     emotions = p.get("emotion_breakdown") or []
     mistakes = p.get("mistake_breakdown") or []
     parts = []
@@ -736,10 +767,10 @@ def assemble_eod_user_message(*, data: dict[str, Any]) -> str:
     if eod_summaries:
         parts.append("## Recent EOD summaries (last 2 days)")
         for m in eod_summaries:
-            parts.append(f"- {m.get('day')}: {m.get('summary', '')}")
+            parts.append(f"- {m.get('day')}{_shares_only(m)}: {m.get('summary', '')}")
     last_weekly = memory.get("last_weekly_summary") or ""
     if last_weekly:
-        parts.append("## Last weekly review summary\n\n" + last_weekly)
+        parts.append(f"## Last weekly review summary{_shares_only({'shares_only': memory.get('last_weekly_shares_only')})}\n\n" + last_weekly)
     focus = memory.get("this_weeks_focus")
     if focus:
         parts.append("## This week's focus (from Sunday's Weekly Review)\n\n" + focus)
@@ -772,17 +803,26 @@ def assemble_eod_user_message(*, data: dict[str, Any]) -> str:
         parts.append(_format_discipline(disc))
 
     open_positions = today.get("open_positions") or []
-    if open_positions:
+    held = [p for p in open_positions if not p.get("expired")]
+    if held:
         parts.append("### Open positions held overnight")
-        for p in open_positions:
-            r = p.get("unrealized_r")
+        for p in held:
+            r, days = p.get("unrealized_r"), p.get("days_held")
+            since = f", day {days}" if days is not None else ", opening day not known"
             r_str = _signed(r) + "R" if r is not None else "(current price unavailable)"
+            if p.get("option"):
+                parts.append(f"- {p.get('symbol')} option trade, {option_words(p)}{since}: {r_str}")
+                continue
             parts.append(
                 f"- {p.get('symbol')} {p.get('side')} {p.get('shares')} sh, "
-                f"entry {_money(p.get('entry_price'))}, day {p.get('days_held', '?')}: {r_str}"
+                f"entry {_money(p.get('entry_price'))}{since}: {r_str}"
             )
     else:
         parts.append("### Open positions held overnight\n\n(none)")
+    over = [p for p in open_positions if p.get("expired")]
+    if over:
+        parts.append("### Option trades that have expired and are not closed in the journal yet (held no more; no result is recorded for them)")
+        parts += [f"- {p.get('symbol')} option trade, {option_words(p)}" for p in over]
 
     # Week-to-date
     wtd = data.get("week_to_date") or {}

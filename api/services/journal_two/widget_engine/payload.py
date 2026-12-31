@@ -61,7 +61,7 @@ TRIM_BY_VIEW: dict[str, tuple[str, str]] = {
 
 #: The spec 5.9 empty sentence for each source this wave builds.
 S_EMPTY: dict[str, str] = {
-    "closed_trades": "No closed share trades in this range. Widen the range, or log a trade.",
+    "closed_trades": "No closed trades in this range. Widen the range, or log a trade.",
     "open_positions": "No open positions.",
     "trading_days": "No sessions in this range.",
     # wave 9 (Task 9.8)
@@ -171,12 +171,14 @@ def _upper_first(s: str) -> str:
     return s[:1].upper() + s[1:]
 
 
-def _mon_d(iso: str) -> str | None:
+def _mon_d(iso: str, today: str) -> str | None:
+    """"Aug 5"; and "Aug 5, 2025" when that is another year than `today`'s: a card of all time can begin years ago, and "From Aug 5"
+    is then read as this August."""
     try:
         d = date.fromisoformat(str(iso)[:10])
     except ValueError:
         return None
-    return f"{d.strftime('%b')} {d.day}"
+    return f"{d.strftime('%b')} {d.day}" + ("" if today.startswith(f"{d.year:04d}-") else f", {d.year}")
 
 
 def _values(gv: Any) -> dict:
@@ -194,7 +196,7 @@ def _values(gv: Any) -> dict:
 
 def _row(g: Any) -> dict:
     return {"label": _label(g.label), "label2": None if g.label2 is None else _label(g.label2),
-            **_values(g.values), "flagged": bool(g.flagged)}
+            **_values(g.values), "flagged": bool(g.flagged), **({"option": True} if g.option else {})}
 
 
 # -- the one reader of aggregate.Result ------------------------------------------------------------
@@ -268,14 +270,14 @@ def _cumulative(series: list[dict]) -> None:
             row["dd1"] = nw._num(round(t - peak, 6))
 
 
-def _drawdown(span: Any) -> dict:
+def _drawdown(span: Any, today: str) -> dict:
     """The max drawdown's days and the one line a number view shows under the value."""
     peak, trough, recovered = span.peak, span.trough, span.recovered
     if trough is None:
         line = S_DD_NONE
     else:
-        p, t = _mon_d(peak) if peak else S_DD_START, _mon_d(trough)
-        line = (S_DD_SPAN.format(peak=p, trough=t, recovered=_mon_d(recovered)) if recovered
+        p, t = _mon_d(peak, today) if peak else S_DD_START, _mon_d(trough, today)
+        line = (S_DD_SPAN.format(peak=p, trough=t, recovered=_mon_d(recovered, today)) if recovered
                 else S_DD_OPEN.format(peak=p, trough=t))
     return {"peak": peak, "trough": trough, "recovered": recovered, "line": line}
 
@@ -358,12 +360,13 @@ def _range_label(plan: dict, rng: Any, scan: Any, source_key: str, count: int) -
         return base
     if scan.capped:
         n, unit = _cap_n(scan, source_key), _CAP_UNIT[source_key]
-        day = _mon_d(scan.earliest_day) if scan.earliest_day else None
+        day = _mon_d(scan.earliest_day, rng.to_day) if scan.earliest_day else None
         if day:
             return S_CAPPED_RANGE.format(day=day, n=n, unit=unit)
         return S_CAPPED_RANGE_NO_DAY.format(n=n, unit=unit)
     label = _upper_first(base)
-    if rng.last_n is not None and count < rng.last_n:
+    # `count` is of the source's own rows: a card of trading days has 10 days in 60 trades, and said "you have 10" of the last 20 trades
+    if rng.last_n is not None and source_key != "trading_days" and count < rng.last_n:
         return S_YOU_HAVE.format(label=label, n=count)
     return label
 
@@ -668,7 +671,7 @@ def build_payload(*, result: Any, plan: dict, settings: dict | None, def_id: str
         footnotes.append(S_ROLLING.format(n=waggregate.rolling_of(plan)))
     if w10 and view in waggregate.DRAWDOWN_VIEWS and getattr(result, "drawdown", None) is not None \
             and count:
-        extra["drawdown"] = _drawdown(result.drawdown)
+        extra["drawdown"] = _drawdown(result.drawdown, rng.to_day)
     if display.get("targetGoal"):
         keys, goal_notices, goal_foot = _goal(
             wplan.GOAL_TOKENS[(plan.get("range") or {}).get("token")], goal)

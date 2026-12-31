@@ -70,6 +70,26 @@ def test_payload_shape_and_privacy():
     assert "a1" not in json.dumps(out["stats"])
 
 
+def test_the_page_is_of_share_trades_alone():
+    """Insights counts option trades too since 2026-12-30. A link was published by a member who saw their share trades on it, and the page
+    says that is what it shows: counting more is their decision, so no line of it may move with an option trade."""
+    from api.services.journal_two import analytics
+    conn = _conn()
+    _trade(conn, "t1", day="2026-08-04", pnl=200.0, result="Win")
+    _trade(conn, "t2", day="2026-08-05", pnl=-100.0, result="Loss")
+    tok = pp.create_or_rotate("u1", conn)["token"]
+    before = pp.track_record(tok, conn)
+    for n, (pnl, result) in enumerate(((5000.0, "Win"), (-700.0, "Loss"))):
+        conn.execute("INSERT INTO j2_option_strategies (id, user_id, account_id, underlying, strategy_type, direction, net_entry, entry_date, status, closed_at, "
+                     "pnl_dollar, r_multiple, result, created_at, updated_at, trading_day_et) VALUES (?, 'u1', 'a1', 'SPY', 'long_call', 'bullish', 500, "
+                     "'2026-08-03T14:00:00Z', 'closed', '2026-08-06T19:00:00Z', ?, ?, ?, 'x', 'x', '2026-08-06')", (f"o{n}", pnl, pnl / 500, result))
+    conn.commit()
+    assert analytics.get_analytics("u1", conn=conn)["tradeCount"] == 4
+    after = pp.track_record(tok, conn)
+    assert {k: v for k, v in after.items() if k != "generatedAt"} == {k: v for k, v in before.items() if k != "generatedAt"}
+    assert (after["stats"]["tradeCount"], after["curve"][-1]["date"]) == (2, "2026-08-05")
+
+
 def test_kill_switch_404s_existing_links(monkeypatch):
     conn = _conn()
     tok = pp.create_or_rotate("u1", conn)["token"]

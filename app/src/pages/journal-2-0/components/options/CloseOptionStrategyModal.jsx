@@ -71,7 +71,7 @@ export default function CloseOptionStrategyModal({ strategy, defaultFeePerContra
       foot={<><CancelButton onClick={onClose} disabled={saving} /><MainButton onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Close strategy'}</MainButton></>}
     >
       <p className={f.facts} data-testid="strategy-facts">
-        {strategy.entryDate ? `Opened ${dateWord(strategy.entryDate)} for ` : 'Opened for '}<span data-private>{money(Math.abs(strategy.netEntry))}</span>{way}
+        {strategy.entryDate && !strategy.entryEstimated ? `Opened ${dateWord(strategy.entryDate)} for ` : 'Opened for '}<span data-private>{money(Math.abs(strategy.netEntry))}</span>{way}
       </p>
       <div role="group" aria-label="Legs">
         <div className={o.legs} data-legs="close">

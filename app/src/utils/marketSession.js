@@ -11,7 +11,7 @@
 // prior weekday-only/16:00 behavior — never a guess, never a throw.
 import { hasCoverage, holidayOn, earlyCloseOn } from '../lib/marketClock/nyseCalendar'
 import { bucketStartUnix as _sharedBucketStartUnix, isRthBar, etDateOf, etMinuteOfDay, sixtyMinGridFor } from '../components/chart/barTime'
-import { pressExtHourOn } from '../components/chart/pressSwitch'
+import { pressExtHourOn, pressOffHoursOn } from '../components/chart/pressSwitch'
 import { etWallDate } from './etWall'
 // ⛔ (2026-12-10) EVERY DEFAULT CLOCK IN THIS MODULE IS THE SERVER'S (lib/serverClock; lib/oneClock.test.js): a member's PC
 // 48 s fast called a bar closed while it was still forming
@@ -583,9 +583,12 @@ export function expectedLatestCompletedBar(tf, nowMs = serverNow(), { session = 
   // has not elapsed since 09:30, yet the 09:30-10:00 bar HAS closed. Ask whether the
   // previous bucket starts inside the session instead of doing clock arithmetic.
   if (_etMinutesOfUnix(prevStart) < open) return null
-  // ⛔ (2026-12-30) ...NOR A BUCKET OF THE DAY BEFORE: from midnight to 01:00 the hour before this one is yesterday's 23:00. (The
-  // other charts read theirs so for one bucket after midnight, 5 minutes at 5m: left as it was.)
-  if (mins < open && _onClockHours(tfMin, session)) return null
+  // ⛔ (2026-12-30, the extended 1h chart; 2026-12-31 every chart, `uct.press.offHours`) ...NOR A BUCKET OF THE DAY BEFORE. In the first
+  // bucket after midnight the one before it is yesterday's 23:xx, late enough in its day to pass the line above: for a minute at 1m, five at
+  // 5m ... an hour at 60m "a candle was forming" at 00:00. Every copy was then counted short of 23:xx, and a timeframe press waited for the
+  // server whatever the chart held (the run of 12-31: 12 of the 26 pressed there, none of 214 at another hour). Before the open no
+  // candle of the day has closed: the frontier is the last close (barsBehindFrontier), as for the rest of the night.
+  if (mins < open && (pressOffHoursOn() || _onClockHours(tfMin, session))) return null
   return prevStart
 }
 

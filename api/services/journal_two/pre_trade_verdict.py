@@ -241,7 +241,7 @@ def _llm_verdict(
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=90)
     trades = coach_data_assembler._trades_in_range(conn, user_id, account_id, start, end)
-    setup_trades = [t for t in trades if t.get("setup") == setup_name] if setup_name else []
+    setup_trades = [t for t in trades if t.get("setup") == setup_name] if setup_name else trades
     setup_agg = coach_data_assembler._aggregate_trades(setup_trades)
 
     regime_label = None
@@ -304,8 +304,9 @@ def _llm_verdict(
         f"## Setup performance over last 90 days ({setup_name or 'all'})",
         f"- Trades: {setup_agg.get('trade_count', 0)}",
         f"- Wins/Losses: {setup_agg.get('wins', 0)}/{setup_agg.get('losses', 0)}",
-        f"- Avg R: {setup_agg.get('avg_r')}",
-        f"- Profit factor: {setup_agg.get('profit_factor')}",
+        f"- Avg R: {coach_prompts.average_r(setup_agg)}",
+        f"- Net P&L: {coach_prompts._signed_money(setup_agg.get('net_pnl_dollar'))}",
+        f"- Profit factor: {coach_words.profit_factor(setup_agg.get('profit_factor'))}",
         "",
     ]
     if arcs:

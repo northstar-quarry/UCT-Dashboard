@@ -39,7 +39,7 @@ from api.services.journal_two.timeutil import (
     compute_trading_day_et,
     compute_hour_et,
 )
-from api.services.journal_two.trade_refs import trade_ref_for_row
+from api.services.journal_two.trade_refs import FROM_A_BROKER, forget, trade_ref_for_row
 from api.services.journal_two import excursions_store
 
 # Strict 24-hour HH:MM (e.g. '09:45', '14:30'). Rejects '9:5', '25:00', '10:60'.
@@ -572,7 +572,10 @@ def update_trade(
     record) — only intent/risk metadata is editable."""
     owned_conn = conn is None
     conn = conn or get_connection()
+    ours = not conn.in_transaction
     try:
+        if ours:      # locked before it reads: the broker's records may be giving this id to a trade of another number right now
+            conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT * FROM j2_trades WHERE id = ? AND user_id = ?",
             (trade_id, user_id),
@@ -619,7 +622,10 @@ def update_trade(
         # FIX-C: let the user override the auto "excluded from stats" flag — a
         # heuristic phantom-short call CAN be wrong, so a false positive must be
         # recoverable. An un-flag survives every re-sync because bulk_insert
-        # SKIPS a duplicate external_id rather than re-stamping the row.
+        # SKIPS a duplicate external_id rather than re-stamping the row. The
+        # reason says that it was the member either way: when the broker's
+        # record gives the trade another external_id, their word goes along
+        # (hand_over._counts), and until 2026-12-30 it was excluded again.
         excl_now = (row["analytics_excluded"]
                     if "analytics_excluded" in keys and row["analytics_excluded"] is not None
                     else 0)
@@ -627,7 +633,7 @@ def update_trade(
                            if "analytics_excluded_reason" in keys else None)
         if "analyticsExcluded" in patch:
             analytics_excluded = 1 if patch["analyticsExcluded"] else 0
-            analytics_excluded_reason = "manual" if analytics_excluded else None
+            analytics_excluded_reason = "manual"
         else:
             analytics_excluded, analytics_excluded_reason = excl_now, excl_reason_now
 
@@ -656,6 +662,8 @@ def update_trade(
         ).fetchone()
         return _row_to_trade(new_row)
     finally:
+        if ours and conn.in_transaction:      # refused, or not there: nothing was written
+            conn.rollback()
         if owned_conn:
             conn.close()
 
@@ -664,17 +672,25 @@ def delete_trade(
     user_id: str,
     trade_id: str,
     conn: sqlite3.Connection | None = None,
+    *,
+    remove_files=None,
 ) -> bool:
-    """Hard-delete a single Trade. Returns True if deleted."""
+    """Hard-delete a single Trade with what was kept beside it (`trade_refs.forget`). Returns True if deleted.
+
+    `remove_files(user_id, ref, names)` takes its screenshots' files once that is committed. The router hands it in
+    (trade_attachments.remove_files): the service that serves the bars runs this module too, and has no screenshots."""
     owned_conn = conn is None
     conn = conn or get_connection()
     try:
-        cursor = conn.execute(
-            "DELETE FROM j2_trades WHERE id = ? AND user_id = ?",
-            (trade_id, user_id),
-        )
+        row = conn.execute("SELECT id, external_id, source, account_id FROM j2_trades WHERE id = ? AND user_id = ?", (trade_id, user_id)).fetchone()
+        if row is None:
+            return False
+        conn.execute("DELETE FROM j2_trades WHERE id = ? AND user_id = ?", (trade_id, user_id))
+        pictures = forget(user_id, row, conn)
         conn.commit()
-        return cursor.rowcount > 0
+        if pictures and remove_files:
+            remove_files(user_id, trade_ref_for_row(row), pictures)
+        return True
     finally:
         if owned_conn:
             conn.close()
@@ -808,10 +824,15 @@ def bulk_insert_trades(
     *,
     account_id: str | None = None,
     source: str | None = None,
+    regime_for_day=None,
 ) -> dict[str, Any]:
     """Bulk-insert pre-parsed trade dicts. account_id stamped on every
     inserted row (defaults to None if caller doesn't supply one — the
     router resolves the user's Default account before calling).
+
+    In a transaction of the caller's (`conn` is in one already) they are part
+    of it: the caller commits, and has read `regime_for_day`
+    (`_import_regime_lookup`) before it took the lock.
 
     Origin tagging (broker sync):
       - `source` (e.g. 'broker') is stamped on every inserted row.
@@ -833,10 +854,12 @@ def bulk_insert_trades(
     # stays NULL and the nightly fill (excursion_jobs._nightly -> regime_backfill) fills it
     # when it can. Only a trade closed TODAY on a non-broker import may take the current
     # regime: today's snapshot may not be written yet.
-    regime_for_day = _import_regime_lookup(source)
+    regime_for_day = regime_for_day or _import_regime_lookup(source)
 
+    in_theirs = conn.in_transaction
     try:
-        conn.execute("BEGIN")
+        if not in_theirs:
+            conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
         inserted = 0
         skipped = 0
         try:
@@ -852,7 +875,7 @@ def bulk_insert_trades(
                         # never UPDATE the existing row. That is exactly what
                         # preserves a user's manual un-flag (analytics_excluded
                         # = 0) across every re-sync. Do NOT "helpfully" re-stamp
-                        # analytics_excluded here.
+                        # analytics_excluded here. (A broker's fees do follow: broker/reconstruct.py `_fees_follow`.)
                         skipped += 1
                         continue
 
@@ -928,9 +951,11 @@ def bulk_insert_trades(
                     ),
                 )
                 inserted += 1
-            conn.commit()
+            if not in_theirs:
+                conn.commit()
         except Exception:
-            conn.rollback()
+            if not in_theirs:
+                conn.rollback()
             raise
         return {"imported": inserted, "skipped": skipped}
     finally:
@@ -941,18 +966,23 @@ def bulk_insert_trades(
 def delete_all_trades(
     user_id: str,
     conn: sqlite3.Connection | None = None,
+    *,
+    remove_files=None,
 ) -> int:
-    """Hard-delete every trade for the user. Returns count deleted.
+    """Hard-delete every trade for the user, each as `delete_trade` does it. Returns count deleted.
     The double-confirmation (type 'DELETE') is enforced at the router
     layer; this function unconditionally deletes if called."""
     owned_conn = conn is None
     conn = conn or get_connection()
     try:
-        cursor = conn.execute(
-            "DELETE FROM j2_trades WHERE user_id = ?", (user_id,)
-        )
+        rows = conn.execute("SELECT id, external_id, source, account_id FROM j2_trades WHERE user_id = ?", (user_id,)).fetchall()
+        conn.executemany("DELETE FROM j2_trades WHERE id = ? AND user_id = ?", [(r["id"], user_id) for r in rows])
+        pictures = [(trade_ref_for_row(r), forget(user_id, r, conn)) for r in rows]
         conn.commit()
-        return cursor.rowcount
+        for ref, names in pictures if remove_files else ():
+            if names:
+                remove_files(user_id, ref, names)
+        return len(rows)
     finally:
         if owned_conn:
             conn.close()
@@ -1139,7 +1169,7 @@ def get_trade_detail(
     provenance. Returns None when the trade doesn't exist or belongs to another
     user (option-strategy ids simply aren't in j2_trades → natural None → 404).
 
-    `brokerActivities` is populated ONLY for broker-source trades: rows from the
+    `brokerActivities` is populated ONLY for trades that a broker sent: rows from the
     raw j2_broker_activities ledger whose symbol matches and whose `occurred_at`
     falls inside the ± 1-day holding window. It is labeled best-effort
     (`matchBasis: "symbol+window"`) — a heuristic association, NOT a claim of
@@ -1160,7 +1190,7 @@ def get_trade_detail(
         activities: list[dict[str, Any]] = []
 
         keys = row.keys()
-        is_broker = "source" in keys and row["source"] == "broker"
+        is_broker = "source" in keys and row["source"] in FROM_A_BROKER
         if is_broker and trade.get("entryDate") and trade.get("exitDate"):
             bounds = _provenance_window(trade["entryDate"], trade["exitDate"])
             if bounds is not None:

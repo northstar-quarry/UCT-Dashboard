@@ -72,6 +72,34 @@ def test_consistent_book_passes_every_check():
     assert out["scope"]["includedTrades"] == 3
     assert out["scope"]["excludedTrades"] == 1
     assert out["scope"]["closedStrategies"] == 1
+    # 1,000 + 500 - 500, less three times $2, and the option trade's $150: the same sum from every surface
+    by = {c["name"]: c for c in out["checks"]}
+    assert [by[n]["actual"] for n in ("equity_realized", "distribution_net", "calendar_closure")] == [1144.0] * 3
+    assert by["r_sources_closure"]["actual"] == 4
+
+
+def test_a_curve_or_a_total_without_the_option_trades_fails(monkeypatch):
+    """The option trade opens the curve (Mar 4, before any share trade): recovering the start from share trades alone let a curve
+    that had it and an expectation that did not agree with each other."""
+    from api.services.journal_two import books_audit as ba
+    conn = _conn()
+    _seed_book(conn)
+    real = ba.analytics_service.get_analytics
+    monkeypatch.setattr(ba.analytics_service, "get_analytics", lambda uid, **kw: real(uid, **kw, options=False))
+    failed = {c["name"] for c in run_books_audit("u1", conn=conn)["checks"] if not c["pass"]}
+    assert failed == {"equity_realized", "distribution_net", "r_sources_closure", "options_headline"}
+
+
+def test_a_member_who_trades_only_options_is_swept_and_balances(monkeypatch):
+    from api.services.journal_two import books_audit as ba
+    conn = _conn()
+    _strategy(conn, "s1", pnl=150.0)
+    _strategy(conn, "s2", pnl=-40.0, closed="2026-03-06")
+    out = run_books_audit("u1", conn=conn)
+    assert out["ok"], [c for c in out["checks"] if not c["pass"]]
+    posted = []
+    monkeypatch.setattr(ba, "_post_discord_summary", lambda n, failures: posted.append((n, failures)))
+    assert ba.run_weekly_sweep(conn=conn) == {"users": 1, "failures": []} and posted == [(1, [])]
 
 
 def test_corrupted_stored_pnl_fails_tax_parity():

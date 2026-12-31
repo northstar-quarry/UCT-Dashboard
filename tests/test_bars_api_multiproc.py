@@ -405,3 +405,46 @@ def test_a_follower_reports_each_manifest_reload_size_and_parse_time(monkeypatch
     for name in (bars_rebuild.__name__, bars_corrections.__name__):
         r = roles.RELOADS[name]
         assert r["kb"] > 50 and r["ms"] >= 0
+
+
+# ── the published view: two threads of the leader publish at once ─────────────
+
+def test_two_threads_publishing_at_once_never_share_a_temp_file(monkeypatch, tmp_path):
+    """The publisher loop and a push's handler thread write the view at the same moment (the leader, 2026-12-30: about 8
+    "coverage view publish failed" a minute). Each needs its own temp file: with one name per PROCESS the second writer
+    replaces the file the first is still writing, and the first one's own replace finds nothing."""
+    path = str(tmp_path / ".bars-live-view.pkl")
+    both_open, names, errors = threading.Barrier(2, timeout=10), [], []
+    real_replace, one_at_a_time = os.replace, threading.Lock()
+
+    def replace(src, dst):
+        names.append(src)
+        both_open.wait()                    # both temp files are written, neither is renamed yet
+        with one_at_a_time:                 # (Windows refuses two renames onto one name at the same instant)
+            return real_replace(src, dst)
+    monkeypatch.setattr(roles.os, "replace", replace)
+
+    def write(body):
+        try:
+            roles._atomic_write(path, body)
+        except Exception as e:  # noqa: BLE001 - the thread's failure is the test's to report
+            errors.append(repr(e))
+    bodies = [b"a" * 200_000, b"b" * 150_000]
+    ts = [threading.Thread(target=write, args=(b,)) for b in bodies]
+    for x in ts:
+        x.start()
+    for x in ts:
+        x.join(20)
+    assert errors == []
+    assert len(set(names)) == 2, names
+    assert (tmp_path / ".bars-live-view.pkl").read_bytes() in bodies     # one of the two, whole
+    assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")] == []
+
+
+def test_a_failed_publish_leaves_no_temp_file_behind(monkeypatch, tmp_path):
+    def refuse(src, dst):
+        raise OSError("no")
+    monkeypatch.setattr(roles.os, "replace", refuse)
+    with pytest.raises(OSError):
+        roles._atomic_write(str(tmp_path / "x.pkl"), b"abc")
+    assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")] == []

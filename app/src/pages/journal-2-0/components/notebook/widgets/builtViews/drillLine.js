@@ -4,12 +4,9 @@
 import { money, rMultiple } from '../../../../../../lib/journal-2-0/format'
 import { hideIfPrivate } from '../../../../../../lib/privacyMode'
 import { noteHref } from '../../../../lib/noteHref'
-import { countNoun, dayLabel, strategyWords, tradeHref } from './builtModel'
+import { closedHref, optionHref } from '../../../../lib/tradeLinks'
+import { countNoun, dayLabel, strategyWords } from './builtModel'
 
-/** Wave 10 (Task 10.17): a drilled options strategy opens in the existing options drawer (ruling R-30: the Journal's
- *  trades tab opens the strategy its `openTrade` parameter names, `TradeJournalTab`), the door a note's linked
- *  strategy already uses (`NoteEditorPage`). */
-export const optionHref = (id) => `/journal?j2tab=journal&openTrade=${encodeURIComponent(String(id))}`
 const dayHref = (day) => `/journal-2-0/calendar/${encodeURIComponent(day)}`
 const positionHref = (sym) => `/journal-2-0/position/${encodeURIComponent(sym)}`
 export const chartHref = (sym) => `/charts?sym=${encodeURIComponent(sym)}`
@@ -47,11 +44,13 @@ export function drillLine(sourceKey, r, asOf) {
       return { name: day, part: text(r.stateLabel), why: text(r.label2) || text(r.label), href: toDay }
     case 'tracker_history':
       return { name: day, part: text(r.text), why: text(r.label), href: toDay }
-    default:
+    default: {      // closed trades: share trades and option trades, each with a door of its own
+      const option = text(r.strategyId)
       return {
-        name: text(r.symbol) || 'A trade', tag: text(r.side), part: day, why: r.flagged === true ? 'Flagged' : text(r.setup), flagged: r.flagged === true,
-        net: number(r.net), none: 'no data', last: rText(r.r), href: text(r.id) ? tradeHref(r.id) : null, sym: TICKER.test(r.symbol || '') ? r.symbol : null,
+        name: text(r.symbol) || 'A trade', tag: option ? text(r.strategy) || 'Option trade' : text(r.side), part: day, why: r.flagged === true ? 'Flagged' : text(r.setup),
+        flagged: r.flagged === true, net: number(r.net), none: 'no data', last: rText(r.r), href: closedHref(r), sym: TICKER.test(r.symbol || '') ? r.symbol : null,
       }
+    }
   }
 }
 

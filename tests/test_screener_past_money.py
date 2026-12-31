@@ -1346,6 +1346,9 @@ def test_m27_the_file_of_covers():
     ("TRLN", 20110421, 19.84, []), ("TRLN", 20121021, 25, []), ("TRLN", 20171022, 38.65, []), ("TRLN", 20240419, 375.3, []), ("AMBX", 20211013, 27.58, []), ("AMBX", 20240224, 42.91, []), ("BBBY", 20260722, 95.65, []),
     ("VBNK", 20260413, 32.33, []), ("VBNK", 20261026, 32.27, []), ("FDGX", 20260413, 27, []), ("OBMT", 20171004, 3.811, []), ("OBMT", 20171026, 5, []), ("OBMT", 20190208, 6.449, []), ("OBMT", 20220617, 8.059, []),
     ("TSGB", 20220722, 10.54, []), ("TSGB", 20221007, 17.29, []), ("TSGB", 20240508, 1.641, []), ("ENGY", 20230809, 6.955, []),
+    # each side of the day on which a ticker went over to another company, and a company under its former ticker
+    ("IR", 20181005, 199, []), ("CZR", 20160110, 46.79, []), ("CZR", 20181124, 77.39, []), ("CZR", 20200704, 98.53, []), ("WES", 20160117, 218.9, []), ("ACH", 20080216, 42.23, []),
+    ("ACH", 20180807, 62.11, []), ("ACH", 20261218, 2.564, []),
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
     assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)

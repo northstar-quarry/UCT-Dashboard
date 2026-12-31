@@ -55,6 +55,14 @@ describe('NoteLinkedTradeChips (Wave 3, Thesis-Trade Link)', () => {
     expect(navigateMock).toHaveBeenCalledWith('/journal?j2tab=positions')
   })
 
+  it('a position closed in several goes is called closed, and leads to the trades in its symbol', async () => {
+    mockLinks([{ tradeRef: 'p1', tradeRefType: 'position', resolution: { kind: 'position', id: 'p1', symbol: 'BRK/B', closed: true } }])
+    const user = userEvent.setup()
+    render(<MemoryRouter><NoteLinkedTradeChips noteId="n1" /></MemoryRouter>)
+    await user.click(await screen.findByText('BRK/B · closed position'))
+    expect(navigateMock).toHaveBeenCalledWith('/journal-2-0/position/BRK%2FB')
+  })
+
   it('an ambiguous legacy reference renders as an inert chip -- never navigates', async () => {
     mockLinks([{ tradeRef: '123', tradeRefType: null, resolution: { kind: 'ambiguous_legacy' } }])
     const user = userEvent.setup()

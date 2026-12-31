@@ -40,3 +40,12 @@ def resolve_account_scope(
         (user_id,),
     ).fetchall()
     return [r["id"] for r in rows]
+
+
+def filed_under(conn: sqlite3.Connection, user_id: str, account_id: str) -> list[str]:
+    """Where the texts and warnings stand that this coach looks back on: under the accounts it looks at, and under the id it was asked by.
+
+    For one account that is one id. What is written about all accounts together is filed under '_all_', which is no account, so
+    `resolve_account_scope` does not name it. Asked for that alone, the coach of all accounts never read its own reviews: the member's focus
+    was missing from the recap, and every weekly review was "the first" (until 2026-12-30)."""
+    return list(dict.fromkeys([account_id, *resolve_account_scope(conn, user_id, account_id)]))

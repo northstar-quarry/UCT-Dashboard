@@ -175,14 +175,19 @@ def test_merge_without_counts_weights_by_trade_count(monkeypatch):
 
 def test_merged_avg_r_weights_by_the_trades_that_carry_an_r(monkeypatch):
     """M-B: avg_r is a mean over R-bearing trades (_aggregate_trades), so the merge weights by
-    r_count, not trade_count. Bull Flag n=20 with 2 R (+2.0), flag n=10 all R (-1.0): pooled
-    (4 - 10) / 12 = -0.5R, never (40 - 10) / 30 = +1.0R."""
+    r_count, not trade_count. Bull Flag n=50 with 5 R (+2.0), flag n=25 all R (-1.0): pooled
+    (10 - 25) / 30 = -0.5R, never (100 - 25) / 75 = +1.0R."""
     monkeypatch.setattr(pe, "normalize_setup", lambda s: "FLAG")
-    rows = [{"key": "Bull Flag", "trade_count": 20, "r_count": 2, "avg_r": 2.0},
-            {"key": "flag", "trade_count": 10, "r_count": 10, "avg_r": -1.0}]
+    rows = [{"key": "Bull Flag", "trade_count": 50, "r_count": 5, "avg_r": 2.0},
+            {"key": "flag", "trade_count": 25, "r_count": 25, "avg_r": -1.0}]
     e = pe.edge_for_setups("u", setup_perf_fn=lambda uid, aid: rows)["FLAG"]
-    assert e["n"] == 30 and abs(e["avg_r"] - (-0.5)) < 1e-9
+    assert (e["n"], e["r_n"]) == (75, 30) and abs(e["avg_r"] - (-0.5)) < 1e-9
     assert e["verdict"] == "weak" and e["muted"] is True
+    # The verdict is about that mean, so the floor of 25 is asked of the trades in it: 60 trades, 20 with an R, are a small sample.
+    rows[1].update(trade_count=10, r_count=15)
+    e = pe.edge_for_setups("u", setup_perf_fn=lambda uid, aid: rows)["FLAG"]
+    assert (e["n"], e["r_n"], e["verdict"], e["muted"]) == (60, 20, "thin", False)
+    assert e["note"].startswith("small sample (20 of 60 trades have an R")
 
 
 def test_the_breakdown_rows_carry_r_count():

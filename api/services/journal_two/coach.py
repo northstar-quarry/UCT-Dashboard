@@ -24,6 +24,8 @@ from api.services.journal_two import coach_data_assembler
 from api.services.journal_two import coach_prompts
 from api.services.journal_two import coach_validation
 from api.services.journal_two import db as j2_db
+from api.services.journal_two import unified_coach
+from api.services.journal_two.coach_scope import is_unified
 
 
 # ---------------------------------------------------------------------------
@@ -244,6 +246,7 @@ def _generate_weekly_review_inner(
            AND account_id  = ?
            AND output_type = 'weekly_review'
            AND forgotten   = 0
+           AND body       != ''   -- a focus set before the first review is a row without one, and took its place (until 2026-12-30)
            AND json_extract(metadata, '$.week_start') = ?
          LIMIT 1
         """,
@@ -263,13 +266,9 @@ def _generate_weekly_review_inner(
     )
 
     # ------------------------------------------------------------------
-    # 3. Fetch current trader profile to include in prompts
+    # 3. Current trader profile to include in prompts
     # ------------------------------------------------------------------
-    acc_row = conn.execute(
-        "SELECT trader_profile FROM j2_accounts WHERE id = ? LIMIT 1",
-        (account_id,),
-    ).fetchone()
-    current_profile: str = (acc_row["trader_profile"] if acc_row else "") or ""
+    current_profile: str = data.get("trader_profile") or ""
 
     # ------------------------------------------------------------------
     # 4. Build prompts and call LLM for the weekly review
@@ -297,6 +296,7 @@ def _generate_weekly_review_inner(
             "week_start": week_start,
             "key_observations": key_observations,
             "this_weeks_focus": coach_validation.extract_this_weeks_focus(body),
+            **coach_data_assembler.COUNTS_ALL,
         }
     )
 
@@ -337,11 +337,15 @@ def _generate_weekly_review_inner(
                 """,
                 (pu_id, user_id, account_id, updated_profile, pu_metadata, now_iso),
             )
-            # Update j2_accounts.trader_profile (scoped by user_id for defense-in-depth)
-            conn.execute(
-                "UPDATE j2_accounts SET trader_profile = ? WHERE id = ? AND user_id = ?",
-                (updated_profile, account_id, user_id),
-            )
+            # The profile of all accounts together is no row of j2_accounts: what the review had learned was thrown away (until 2026-12-30)
+            if is_unified(account_id):
+                unified_coach.update_state(conn, user_id, trader_profile=updated_profile)
+            else:
+                # Update j2_accounts.trader_profile (scoped by user_id for defense-in-depth)
+                conn.execute(
+                    "UPDATE j2_accounts SET trader_profile = ? WHERE id = ? AND user_id = ?",
+                    (updated_profile, account_id, user_id),
+                )
             conn.commit()
     except Exception:
         pass  # Best-effort — review is already committed
@@ -365,7 +369,8 @@ def _generate_weekly_review_inner(
 # ---------------------------------------------------------------------------
 
 def list_weekly_reviews(user_id: str, account_id: str, *, conn=None) -> list[dict]:
-    """Return all non-forgotten weekly reviews for *account_id*, newest first."""
+    """Return all non-forgotten weekly reviews for *account_id*, newest first. A focus set before any review is a row of that kind without
+    a text, and no review."""
     _conn, _should_close = _get_conn(conn)
     try:
         rows = _conn.execute(
@@ -376,6 +381,7 @@ def list_weekly_reviews(user_id: str, account_id: str, *, conn=None) -> list[dic
                AND account_id  = ?
                AND output_type = 'weekly_review'
                AND forgotten   = 0
+               AND body       != ''
              ORDER BY created_at DESC
             """,
             (user_id, account_id),
@@ -569,7 +575,7 @@ def generate_eod_recap(
         # 3. Activity check — skip if nothing to recap
         today = data.get("today") or {}
         n_closed = (today.get("aggregates") or {}).get("trade_count", 0)
-        n_open = len(today.get("open_positions") or [])
+        n_open = sum(1 for p in today.get("open_positions") or [] if not p.get("expired"))
         if n_closed == 0 and n_open == 0:
             return {"skipped": True, "reason": "no_activity"}
 
@@ -608,6 +614,7 @@ def generate_eod_recap(
             "day": day,
             "validation": validation,
             "attempts": len(attempts),
+            **coach_data_assembler.COUNTS_ALL,
         }
         _conn.execute(
             """

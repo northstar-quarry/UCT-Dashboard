@@ -40,7 +40,7 @@ describe('figures say each thing once', () => {
     const p = { ...BASE, value: { ...v, n1: 61 }, coverage: [null, { have: 58, total: 63 }] }
     const out = boardFigures(p, ms, p.value, 'Edge')
     expect(out.figures.map(f => f.under)).toEqual(['', ''])
-    expect(out.foot.map(f => f.text)).toEqual(['Win rate: 61 trades', 'Average R: 58 of 63 trades, 5 have no stop'])
+    expect(out.foot.map(f => f.text)).toEqual(['Win rate: 61 trades', 'Average R: 58 of 63 trades, 5 have no R'])
   })
   it('with the counts switched off nothing is said about them', () => {
     const out = boardFigures({ ...BASE, value }, [net], value, 'Net P&L', false)

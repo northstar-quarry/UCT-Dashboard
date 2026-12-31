@@ -56,7 +56,7 @@ function LayerSwr({ vis, children }) {
  *   another one is not flipped to (left out: the member's chart settings alone)
  * @param {(i: number) => boolean} [o.counts]  does what hidden layer `i` just drew count (a host whose hidden chart follows a change later)?
  * @returns {{ on: boolean, settled: boolean }} and what <SoloLayers> needs. `settled`: this chart has drawn its bars and the browser has been idle since,
- *   once and for good: a name given sooner is built in front of the first paint (the double buffer does not hold a name for that).
+ *   or its hidden chart is up: a name given sooner is built in front of the first paint (the double buffer does not hold a name for that).
  */
 export function useSoloLayers({ sym: shown, member, scope, build = false, watch = false, vis = null, has = null, look = undefined, counts = null }) {
   const [eligible] = useState(() => soloLayersHere(scope, vis))
@@ -138,7 +138,10 @@ export function useSoloLayers({ sym: shown, member, scope, build = false, watch 
   const ready = drawn && idleOn === now
   useEffect(() => (waits ? awaitLayer(now, self, ready) : undefined), [waits, now, self, ready])
 
-  return { on: db.on, settled: idleOn !== null, db, choices, reporters, apiSinks, elSinks, paneRefs, rangeSinks }
+  // (2026-12-31, SCREENS1231: Review charts drew one chart ahead, the first, and none after it) ...or its hidden chart is up already: a list behind this
+  // screen had named the rows around the same ticker, so the hidden chart was built on one of them, before the browser was idle, and `idleOn`, which
+  // only a chart without one waits for, never came
+  return { on: db.on, settled: idleOn !== null || built, db, choices, reporters, apiSinks, elSinks, paneRefs, rangeSinks }
 }
 
 /** The two layers, stacked, filling their host's box. `children(at, i)` draws layer `i`: `at` is { sym, nonce, api, pane, onTimeRangeChange, front }. */

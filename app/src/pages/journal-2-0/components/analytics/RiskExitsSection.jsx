@@ -4,7 +4,8 @@
  *
  * The exit figures come from the day's price bars and are worked out at night. Until at least 10 trades and about 90% of
  * them are done the server sends none, and this says how far it is instead of drawing an empty chart; the risk part, which
- * has figures then, comes first. Everything is a share or an R, never invented dollars, and option trades are not in it.
+ * has figures then, comes first. Everything is a share or an R, never invented dollars. The exits are those of share trades
+ * (an option trade has no price path of its own); the risk part counts both kinds.
  */
 import { useMemo } from 'react'
 import { rMultiple } from '../../../../lib/journal-2-0'
@@ -19,9 +20,9 @@ const MIN_COMPUTED = 10
 const amountR = (v) => (v == null ? '—' : `${Math.abs(v).toFixed(1)}R`)
 const WHEN = 'It is worked out at night from the day\'s prices.'
 
-export default function RiskExitsSection({ data, risk, trueR = 0 }) {
+export default function RiskExitsSection({ data, risk, rFrom }) {
   const { eligible = 0, computed = 0, optionsExcluded = 0 } = data?.coverage || {}
-  const riskPart = <RiskBlock risk={risk} trueR={trueR} />
+  const riskPart = <RiskBlock risk={risk} from={rFrom} />
   if (data?.coverageReady && computed >= MIN_COMPUTED) {
     return (
       <>
@@ -36,10 +37,12 @@ export default function RiskExitsSection({ data, risk, trueR = 0 }) {
       <Part title="How much of the move you kept">
         <Nothing>
           {!eligible
-            ? 'No closed stock trades yet. Once you close one, this shows how much of the move you kept.'
+            ? optionsExcluded
+              ? `This is measured on share trades, and ${optionsExcluded === 1 ? 'this is an option trade' : 'all of these are option trades'}.`
+              : 'No closed share trades yet. Once you close one, this shows how much of the move you kept.'
             : data?.coverageReady
               ? `This needs ${MIN_COMPUTED} trades; ${computed} of ${eligible} are worked out so far. ${WHEN}`
-              : `${computed} of ${plural(eligible, 'trade')} worked out so far. ${WHEN}`}
+              : `${computed} of ${plural(eligible, optionsExcluded ? 'share trade' : 'trade')} worked out so far. ${WHEN}`}
         </Nothing>
       </Part>
     </>
@@ -71,7 +74,7 @@ function Exits({ data, eligible, computed, optionsExcluded }) {
   }, [actualVsPotential, kit, ink])
 
   const notes = [
-    `From ${computed} of ${plural(eligible, 'closed trade')}.`,
+    `From ${computed} of ${plural(eligible, optionsExcluded ? 'closed share trade' : 'closed trade')}.`,
     efficiencyExcludedNoFavorable > 0 && `${plural(efficiencyExcludedNoFavorable, 'trade')} never moved your way and ${efficiencyExcludedNoFavorable === 1 ? 'is' : 'are'} not in the average.`,
     optionsExcluded > 0 && `${plural(optionsExcluded, 'option trade')} ${optionsExcluded === 1 ? 'is' : 'are'} not in it.`,
   ].filter(Boolean).join(' ')

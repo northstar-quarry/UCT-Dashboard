@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import useJ2OptionMarks from '../../hooks/useJ2OptionMarks'
 import { fmtSignedDollar, fmtSignedPct, fmtSignedR, todayET } from '../../lib/calendar'
 import { money } from '../../../../lib/journal-2-0'
-import { strategyFace } from '../../lib/optionCalcs'
+import { dayInOnePiece, strategyFace } from '../../lib/optionCalcs'
 import { RESULTS } from '../../lib/tradeLog'
 import p from '../pageParts.module.css'
 import styles from './DayDetailPage.module.css'
@@ -42,7 +42,7 @@ export default function DayTrades({ trades, onOpen }) {
               <tr key={`${t.isOption ? 'o' : 's'}-${t.id}`} role="button" tabIndex={0} onClick={() => onOpen(t)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(t) } }}>
                 <td className={t.isOption ? styles.long : undefined}>
-                  <span className={styles.symbol}>{t.symbol}</span>
+                  <span className={styles.symbol}>{dayInOnePiece(t.symbol)}</span>
                   <span className={styles.under}>{[t.side, t.setup, t.result === 'BE' && RESULTS.BE].filter(Boolean).join(' · ')}</span>
                 </td>
                 <td data-spare="">{t.side}</td>
@@ -85,7 +85,7 @@ export function DayExpiring({ strategies, date }) {
           const made = Number.isFinite(worth) && Number.isFinite(s.netEntry) ? worth - s.netEntry : null
           return (
             <li key={s.id} className={styles.expiring}>
-              <span><span className={styles.symbol}>{face.symbol}</span> {[face.side, s.setup].filter(Boolean).join(' · ')}</span>
+              <span><span className={styles.symbol}>{dayInOnePiece(face.symbol)}</span> {[face.side, s.setup].filter(Boolean).join(' · ')}</span>
               {made != null && <span className={tone(made)} title="Open P&amp;L" data-private>{fmtSignedDollar(made)}</span>}
             </li>
           )

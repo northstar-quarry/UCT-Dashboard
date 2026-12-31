@@ -81,6 +81,8 @@ class SnapTransient(SnapError):
 
 # ── SDK client (lazy singleton, injectable for tests) ────────────────────────
 
+#: so long, in seconds, may it take to reach SnapTrade, and so long may an answer keep us waiting
+_PATIENCE = (10.0, 120.0)
 _sdk_client: Any = None  # cached real client
 _sdk_override: Any = None  # test injection
 
@@ -117,8 +119,18 @@ def _sdk() -> Any:
     from snaptrade_client import SnapTrade
     client = SnapTrade(consumer_key=consumer_key, client_id=client_id)
     _assert_credentials_applied(client)
+    _never_wait_for_ever(client)
     _sdk_client = client
     return _sdk_client
+
+
+def _never_wait_for_ever(client: Any) -> None:
+    """The SDK sets no time limit, and its methods offer none. The scheduled sync takes one account after the other: until 2026-12-31 a single
+    call that was never answered would have stopped it for every member, until the next restart."""
+    rest = getattr(getattr(getattr(client, "authentication", None), "api_client", None), "rest_client", None)
+    ask = getattr(rest, "request", None)
+    if ask is not None:
+        rest.request = lambda *args, timeout=None, **kwargs: ask(*args, timeout=timeout or _PATIENCE, **kwargs)
 
 
 def _sdk_configuration(client: Any) -> Any | None:
@@ -279,8 +291,11 @@ def set_retry_sleep(fn) -> None:
 async def _call(fn: Callable[..., Any], **kwargs) -> Any:
     """Run a blocking SDK call in a thread, throttled, with error mapping +
     bounded retry/backoff on rate-limit (honoring Retry-After) and transient
-    errors. Auth/secret/other errors are NOT retried. Returns the plain body."""
+    errors. Auth/secret/other errors are NOT retried, nor is one that was not
+    answered in time: the SDK has asked again already where that is safe.
+    Returns the plain body."""
     from snaptrade_client.exceptions import ApiException, OpenApiException
+    from urllib3.exceptions import HTTPError
 
     attempts = max(1, _MAX_RETRIES)
     delay = _RETRY_BASE_DELAY
@@ -297,6 +312,8 @@ async def _call(fn: Callable[..., Any], **kwargs) -> Any:
             err: SnapError = _map_api_exception(e)
         except OpenApiException as e:  # schema/client-config issues — not retryable
             raise SnapError(f"SnapTrade client error: {e}") from e
+        except HTTPError as e:      # urllib3's own: no connection, or no answer (`_PATIENCE`). It says the address, and that has the member's secret
+            raise SnapTransient(f"SnapTrade did not answer: {type(getattr(e, 'reason', None) or e).__name__}") from None
         except (TimeoutError, ConnectionError, OSError) as e:
             err = SnapTransient(f"SnapTrade network error: {e}")
 

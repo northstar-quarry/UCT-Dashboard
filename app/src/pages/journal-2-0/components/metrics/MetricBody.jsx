@@ -2,7 +2,7 @@
 import PrivateDollars from '../../../../components/a11y/PrivateDollars'
 import { dateWord, money, moneySigned, percent } from '../../../../lib/journal-2-0'
 import { monthLabel } from '../../lib/calendar'
-import { hourWord, plural, rateText, rText, tooFew, weekdayWord } from '../analytics/partWords'
+import { hourWord, listed, noTimeText, plural, rateText, rText, tooFew, weekdayWord } from '../analytics/partWords'
 import { Figure, Figures, Nothing, StatTable } from '../analytics/parts'
 import p from '../analytics/parts.module.css'
 
@@ -77,15 +77,15 @@ function Times({ d }) {
         {d.byWeekday?.length > 0 && <StatTable label="By weekday" columns={[NAME('Weekday', (r) => weekdayWord(r.weekday)), PNL, TRADES, WIN]} rows={d.byWeekday} keyOf={(r) => r.weekday} />}
         {held.length > 0 && <StatTable label="By time held" columns={[NAME('Time held', (r) => HELD[r.bucket] || r.bucket), PNL, TRADES, AVG_R]} rows={held} keyOf={(r) => r.bucket} />}
       </div>
-      {d.hourUnknown > 0 && <p className={p.foot}>{plural(d.hourUnknown, 'trade has', 'trades have')} no time of exit and {d.hourUnknown === 1 ? 'is' : 'are'} not in the hours.</p>}
+      {d.hourUnknown > 0 && <p className={p.foot}>{noTimeText(d.hourUnknown, d.byHour?.length > 0)}</p>}
     </>
   )
 }
 
 function Risk({ d }) {
-  const { stop = 0, trueR = 0, unknown = 0 } = d.sources || {}
-  if (d.median == null) return <Nothing>This needs trades with a stop.</Nothing>
-  const from = [stop && `the stop of ${plural(stop, 'trade')}`, trueR && `the R of ${plural(trueR, 'trade')}`].filter(Boolean).join(' and ')
+  const { stop = 0, trueR = 0, maxRisk = 0, unknown = 0 } = d.sources || {}
+  if (d.median == null) return <Nothing>This needs trades with a stop, or option trades that you closed in the Journal and whose loss is limited.</Nothing>
+  const from = listed([stop && `the stop of ${plural(stop, 'trade')}`, trueR && `the R of ${plural(trueR, 'trade')}`, maxRisk && `the most that ${plural(maxRisk, 'option trade')} could lose`].filter(Boolean))
   return (
     <>
       <Figures>
@@ -129,10 +129,13 @@ const sizeWords = (label) => String(label).replace(/^< /, 'Under ').replace(/^> 
 function Sizes({ d }) {
   if (!d.buckets?.length) return <Nothing>This needs at least 4 closed trades with a price and a number of shares.</Nothing>
   return (
-    <StatTable
-      label="Results by size at entry" columns={[NAME('Size at entry', (r) => <PrivateDollars text={sizeWords(r.label)} />), { ...PNL, bar: (r) => r.pnl }, TRADES, WIN]}
-      rows={d.buckets} keyOf={(r) => r.label} countOf={(r) => r.trades}
-    />
+    <>
+      <StatTable
+        label="Results by size at entry" columns={[NAME('Size at entry', (r) => <PrivateDollars text={sizeWords(r.label)} />), { ...PNL, bar: (r) => r.pnl }, TRADES, WIN]}
+        rows={d.buckets} keyOf={(r) => r.label} countOf={(r) => r.trades}
+      />
+      {d.optionTrades > 0 && <p className={p.foot}>{plural(d.optionTrades, 'option trade has', 'option trades have')} no share size and {d.optionTrades === 1 ? 'is' : 'are'} not in it.</p>}
+    </>
   )
 }
 

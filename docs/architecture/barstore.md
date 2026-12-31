@@ -43,6 +43,11 @@ source, restSeen, needsFull, error, invalidatedFor, gen, pendingHistoryRev, dept
 - `sealedSpans`: union of `[first row carried (delta: since), claim]` over server answers.
 - `deltaFrom`: where the next `since=` delta must start (first closed row after the newest
   sealed one, else the developing / last bar) — network.js reads it.
+- The stretch nobody asked for (`unaskedFrom`, 2026-12-31): the seal that starts at `fullFrom` (the first row of the last full answer)
+  does not meet the seal before it, when a saved copy ended further back than that answer reaches (1m only: 960 candles). No later
+  delta starts there. network.js then sends ONE more `since=` from the end of the older seal, once per visit, a second after the
+  first answer and only when the page is quiet and the chart is shown. The answer's seal joins the two, so nothing is asked twice,
+  also when nothing traded in between. A copy saved before that carries `fullFrom`, so the next visit asks.
 - `baseRev` +1 when bars / seal / identity fields change (persist + setData key);
   `devRev` +1 when only the developing bar changes (`update()`).
 - A no-op action returns the SAME object (subscribers compare with `===`); a merge or trim

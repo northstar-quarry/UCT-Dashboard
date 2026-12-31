@@ -22,4 +22,6 @@
   .lead > :not(:first-child) > :last-child::before { font-size: inherit; }
   .words { padding-top: 0; }
   .trade .price { width: 74px; }
+  /* With their pictures the three took the whole line, and the menu stood alone on the next one. */
+  .acts[data-more] > :not(:last-child) svg { display: none; }
 }

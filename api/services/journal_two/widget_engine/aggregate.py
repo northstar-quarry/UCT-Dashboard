@@ -50,6 +50,8 @@ FORMULA_MISSING = "no {name} value"
 #: mechanism for every split field, a formula's or the source's.
 S_SPLIT_NONE = "None of these {rows} have a value for {label} yet."
 S_SPLIT_NONE_ONE = "This {row} has no value for {label} yet."
+#: 2026-12-30: an option trade has no stop, no mistake tag... (`Field.option_lacks`): it is not "No stop set", it is not in the split.
+S_SPLIT_OPTIONS = "{n} option {rows} {have} {missing} and {are} not in this split."
 #: The views a max drawdown number carries its days on (spec 8 #9, W10-R11).
 DRAWDOWN_VIEWS = frozenset({"number", "compare"})
 
@@ -82,6 +84,7 @@ class Group:
     day: str | None = None     # a per-row group's day (List, Scatter)
     result: str | None = None  # a per-row group's result (Scatter)
     order: Any = None          # the field's `order_from` value (a tracker bucket's position)
+    option: bool = False       # an option trade among closed trades (List): "SPY  Oct 21" reads the same for both kinds
 
 
 @dataclass(frozen=True)
@@ -404,6 +407,13 @@ def _plural(n: int, one: str, many: str) -> str:
     return one if n == 1 else many
 
 
+def _stops_would_help(rows: list[dict]) -> bool:
+    """Do fewer than half of the trades a stop could be added to have an R? An option trade is none of them: its R is the result
+    against the most it could lose, and one that a broker imported has none."""
+    could = [r for r in rows if not r.get("is_option")]
+    return bool(could) and sum(1 for r in could if r.get("r") is not None) / len(could) < 0.5
+
+
 def _noun(unit: str, n: int) -> str:
     return _SINGULAR.get(unit, unit) if n == 1 else unit
 
@@ -538,6 +548,16 @@ def _missing_note(fld: Any, unit: str, n: int) -> str:
                                   missing=missing, are=_plural(n, "is", "are"))
 
 
+def _option_out(fld: Any, row: dict) -> bool:
+    """An option trade in a split by something an option trade never has (`Field.option_lacks`)."""
+    return bool(row.get("is_option")) and getattr(fld, "option_lacks", None) is not None
+
+
+def _option_note(fld: Any, unit: str, n: int) -> str:
+    return S_SPLIT_OPTIONS.format(n=n, rows=_noun(unit, n), have=_plural(n, "has", "have"),
+                                  missing=fld.option_lacks, are=_plural(n, "is", "are"))
+
+
 def _natural_key(fld: Any, key: str):
     if key == _NONE_KEY:
         return (2, 0, "")
@@ -666,14 +686,19 @@ def evaluate(rows: list[dict], plan: dict, catalog: Any, *,
                 key=str(i), label=_clip(str(r.get(label_key) or ""), LABEL_MAX),
                 values=GroupValues(group_cells, 0 if flagged else 1),
                 label2=_clip(str(r.get(label2_key) or ""), LABEL_MAX) or None,
-                flagged=flagged, day=r.get("day"), result=r.get("result")))
+                flagged=flagged, day=r.get("day"), result=r.get("result"), option=bool(r.get("is_option"))))
         groups = _sort(groups, plan, None)
     elif by is not None:
         buckets: dict[tuple[str, str], list[dict]] = {}
         labels: dict[tuple[str, str], tuple[str, str | None]] = {}
         out_by = out_then = 0
+        options_out: dict[str, int] = {}          # the split field an option trade never has -> how many left it
         for r in counted:
             ticker.tick()
+            lacking = next((f for f in (by, then) if f is not None and _option_out(f, r)), None)
+            if lacking is not None:
+                options_out[lacking.key] = options_out.get(lacking.key, 0) + 1
+                continue
             k1s = _keys_of(by, r)
             if k1s == [None] and by.none_label is None:
                 out_by += 0 if _quiet(by, r) else 1
@@ -693,11 +718,15 @@ def evaluate(rows: list[dict], plan: dict, catalog: Any, *,
                     if key not in labels:
                         labels[key] = (_label(by, k1, r),
                                        _label(then, k2, r) if then is not None else None)
-        if counted and not buckets and out_by + out_then == len(counted):
+        gone = out_by + out_then + sum(options_out.values())
+        if counted and not buckets and gone == len(counted):
             # every counted row lacks the split value: say so as the card's empty sentence, never
             # an empty table under a count (I-1). One row with a value and this never fires.
-            split_empty = _none_sentence(by if out_by else then, src.unit, len(counted))
+            split_empty = _none_sentence(by if out_by or by.key in options_out else then, src.unit, len(counted))
         else:
+            for f in (by, then):
+                if f is not None and options_out.get(f.key):
+                    notes.append(_option_note(f, src.unit, options_out[f.key]))
             if out_by:
                 notes.append(_missing_note(by, src.unit, out_by))
             if out_then:
@@ -725,11 +754,12 @@ def evaluate(rows: list[dict], plan: dict, catalog: Any, *,
     for m, cell in zip((measure_of(plan, catalog, x, compiled) for x in plan["measures"]),
                        total_cells):
         # the rows this measure read (an options "Strategies" count reads open ones too)
-        measure_rows = len(wmeasures.rows_for(m, source_key, counted))
+        read = wmeasures.rows_for(m, source_key, counted)
+        measure_rows = len(read)
         if m.needs:
             have = int(cell.have or 0)
-            hint = (HINT_ADD_STOPS if "r" in m.needs and measure_rows
-                    and have / measure_rows < 0.5 else None)
+            # nobody can give an option strategy a stop, so a card about strategies has no such advice
+            hint = HINT_ADD_STOPS if "r" in m.needs and source_key != "options_strategies" and _stops_would_help(read) else None
             coverage.append(Coverage(have, measure_rows, hint))
         else:
             coverage.append(Coverage(measure_rows, measure_rows, None))

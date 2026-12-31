@@ -7,17 +7,19 @@ likely-same pairs (j2_broker_dup_flags) for the user to Merge or Dismiss.
 
 Match heuristic (per user, across accounts): same symbol + side, with a
 confidence score from how closely shares / entry-date / exit-date / prices
-align. Pairs scoring >= THRESHOLD are flagged.
+align. Pairs scoring >= THRESHOLD are flagged. A trade that was moved here from another
+broker's account is compared with the brokers' trades and with the typed ones, and only the
+very same numbers are asked about.
 
 Merge keeps the BROKER trade (it carries the stable external_id, so it won't
-re-duplicate on the next sync) and copies the user's manual enrichment
-(setup / notes / original stop / tags) onto it, then deletes the manual row.
+re-duplicate on the next sync) and moves everything the member gave the typed
+one onto it (hand_over.keep_one), then deletes the manual row.
 Dismiss just records the user's decision; both rows stay.
 """
 
 from __future__ import annotations
 
-import json
+import math
 import sqlite3
 import threading
 import uuid
@@ -25,6 +27,9 @@ from datetime import datetime, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
+from api.services.journal_two import timeutil
+from api.services.journal_two.broker import hand_over
+from api.services.journal_two.trade_refs import FROM_A_BROKER
 
 THRESHOLD = 0.70
 
@@ -34,12 +39,9 @@ def _now_iso() -> str:
 
 
 def _days_apart(a: str, b: str) -> float:
-    try:
-        da = datetime.fromisoformat((a or "").replace("Z", "+00:00"))
-        db = datetime.fromisoformat((b or "").replace("Z", "+00:00"))
-        return abs((da - db).total_seconds()) / 86400.0
-    except (ValueError, AttributeError):
-        return 999.0
+    """999: one of them cannot be read. (One stamp without a time zone stopped the whole search until 2026-12-31.)"""
+    apart = abs(timeutil.instant(a) - timeutil.instant(b)) / 86400.0
+    return apart if math.isfinite(apart) else 999.0
 
 
 def _close_ratio(a: float, b: float) -> float:
@@ -92,7 +94,7 @@ def scan_for_duplicates(user_id: str, conn: sqlite3.Connection | None = None) ->
     conn = conn or get_connection()
     try:
         manual, broker = _load_trades(conn, user_id)
-        if not manual or not broker:
+        if not manual:
             return {"flagged": 0}
         flagged = 0
         # Only a broker trade of the same symbol and side can match (`confidence` is 0 for any
@@ -101,12 +103,22 @@ def scan_for_duplicates(user_id: str, conn: sqlite3.Connection | None = None) ->
         by_key: dict[tuple, list[dict]] = {}
         for b in broker:
             by_key.setdefault((b["symbol"], b["side"]), []).append(b)
+        moved: dict[tuple, list[dict]] = {}      # until 2026-12-30 one typed in beside a moved one counted twice, and nobody asked
+        for m in manual:
+            if m["source"] == "moved":
+                moved.setdefault((m["symbol"], m["side"]), []).append(m)
         # every pair already flagged, in any state (pending, merged, dismissed): one read
         seen = {(r["manual_trade_id"], r["broker_trade_id"]) for r in conn.execute(
             "SELECT manual_trade_id, broker_trade_id FROM j2_broker_dup_flags WHERE user_id = ?",
             (user_id,)).fetchall()}
         for m in manual:
-            for b in by_key.get((m["symbol"], m["side"]), ()):
+            key = (m["symbol"], m["side"])
+            for b in (*by_key.get(key, ()), *(moved.get(key, ()) if m["source"] != "moved" else ())):
+                # A broker sent the moved one too. It is there twice only if that broker was linked again and sent it once more, or if it is
+                # typed in as well, and then its numbers are the same. The same idea in two accounts is two trades, and "Keep one" would take
+                # one away.
+                if "moved" in (m["source"], b["source"]) and any(abs(m[k] - b[k]) > 0.005 for k in ("shares", "entry_price", "exit_price")):
+                    continue
                 c = confidence(m, b)
                 if c < THRESHOLD:
                     continue
@@ -207,12 +219,13 @@ class DupFlagError(Exception):
 
 def resolve_flag(user_id: str, flag_id: str, action: str,
                  conn: sqlite3.Connection | None = None) -> dict[str, Any]:
-    """action='merge' → copy the manual trade's enrichment onto the broker
-    trade (which keeps its external_id, so no re-duplication) and delete the
-    manual row. action='dismiss' → just record the decision. Both idempotent-ish
+    """action='merge' → what the member gave the manual trade moves onto the broker
+    trade (which keeps its external_id, so no re-duplication) and the
+    manual row goes. action='dismiss' → just record the decision. Both idempotent-ish
     (a resolved flag won't re-resolve)."""
     if action not in ("merge", "dismiss"):
         raise DupFlagError("action must be 'merge' or 'dismiss'")
+    files: list[tuple[str, str]] = []
     owned = conn is None
     conn = conn or get_connection()
     try:
@@ -225,35 +238,20 @@ def resolve_flag(user_id: str, flag_id: str, action: str,
         if f["status"] != "pending":
             return {"id": flag_id, "status": f["status"], "noop": True}
 
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")
         try:
             if action == "merge":
-                m = conn.execute(
-                    "SELECT setup, notes, original_stop, mistake_tags, emotion_tags "
-                    "FROM j2_trades WHERE id = ? AND user_id = ?",
-                    (f["manual_trade_id"], user_id),
-                ).fetchone()
-                if m is not None:
-                    # Copy manual enrichment onto the broker trade (only fill
-                    # fields the broker trade lacks; broker facts stay).
-                    conn.execute(
-                        """
-                        UPDATE j2_trades
-                           SET setup = COALESCE(NULLIF(setup, ''), ?),
-                               notes = COALESCE(NULLIF(notes, ''), ?),
-                               original_stop = ?,
-                               mistake_tags = COALESCE(mistake_tags, ?),
-                               emotion_tags = COALESCE(emotion_tags, ?)
-                         WHERE id = ? AND user_id = ?
-                        """,
-                        (m["setup"], m["notes"], m["original_stop"],
-                         m["mistake_tags"], m["emotion_tags"],
-                         f["broker_trade_id"], user_id),
-                    )
-                    conn.execute(
-                        "DELETE FROM j2_trades WHERE id = ? AND user_id = ?",
-                        (f["manual_trade_id"], user_id),
-                    )
+                typed, kept = (conn.execute("SELECT * FROM j2_trades WHERE id = ? AND user_id = ?", (i, user_id)).fetchone()
+                               for i in (f["manual_trade_id"], f["broker_trade_id"]))
+                if kept is None or kept["source"] not in FROM_A_BROKER:
+                    raise DupFlagError("Your broker's trade is no longer there. Nothing was deleted.")
+                if typed is not None:
+                    now, files = hand_over.keep_one(conn, user_id, dict(typed), dict(kept))
+                    # Another pair with the typed one is no question any more; one with the broker's goes on under the id it has now.
+                    conn.execute("DELETE FROM j2_broker_dup_flags WHERE user_id = ? AND manual_trade_id = ? AND id != ? AND status = 'pending'",
+                                 (user_id, typed["id"], flag_id))
+                    for side in ("broker_trade_id", "manual_trade_id"):      # a moved one stands on either
+                        conn.execute(f"UPDATE OR IGNORE j2_broker_dup_flags SET {side} = ? WHERE user_id = ? AND {side} = ?", (now, user_id, kept["id"]))
                 new_status = "merged"
             else:
                 new_status = "dismissed"
@@ -265,6 +263,7 @@ def resolve_flag(user_id: str, flag_id: str, action: str,
         except Exception:
             conn.rollback()
             raise
+        hand_over.move_files(user_id, files)
         return {"id": flag_id, "status": new_status}
     finally:
         if owned:

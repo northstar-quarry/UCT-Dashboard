@@ -1,5 +1,5 @@
 // What an account trades: shares and options, or one of the two (Account settings, "This account trades"). What it leaves out is
-// hidden, never deleted. With All accounts chosen every row goes by the account it is in: the settings at hand are then the first
+// hidden from the lists, never deleted, and a hidden trade still counts in every result, as in the account's balance. With All accounts chosen every row goes by the account it is in: the settings at hand are then the first
 // account's, and "Options only" there hid the shares of all the others (2026-12-28). The same rule for the file: trade_log.py.
 const of = (x) => x?.tradingMode ?? 'both'
 
@@ -22,11 +22,14 @@ export const keepShown = (rows, shows) => (rows.every(shows) ? rows : rows.filte
 
 const NAMES = { position: ['share position', 'option position'], trade: ['share trade', 'option trade'] }
 
-/** What an empty list says when it is empty only because of that setting, or null: "nothing here" would be untrue. */
-export function leftOutWords({ shares = 0, options = 0 }, what) {
+const WHY = { shares: 'only shares are shown', options: 'only options are shown', both: 'some of your accounts show one kind only' }
+
+/** What an empty list says when it is empty only because of that setting, or null: "nothing here" would be untrue. `mode`: what is on
+ *  offer as a whole, from tradingMode. Where that is both kinds and something is hidden, one of several accounts hides it. */
+export function leftOutWords({ shares = 0, options = 0 }, what, mode) {
   const n = shares + options
   if (!n) return null
-  const [name, why] = shares && options ? [what, 'each account shows one kind only']
-    : shares ? [NAMES[what][0], 'only options are shown'] : [NAMES[what][1], 'only shares are shown']
-  return `${n} ${name}${n === 1 ? ' is' : 's are'} hidden: ${why}. Change it in the menu at the top, under Account settings.`
+  const name = shares && options ? what : NAMES[what][shares ? 0 : 1]
+  const counted = what !== 'trade' ? '' : `, but still count${n === 1 ? 's' : ''} in your results`
+  return `${n} ${name}${n === 1 ? ' is' : 's are'} hidden${counted}: ${WHY[mode]}. Change it in the menu at the top, under Account settings.`
 }

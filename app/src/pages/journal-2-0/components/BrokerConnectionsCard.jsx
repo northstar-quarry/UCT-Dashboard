@@ -30,7 +30,7 @@ export default function BrokerConnectionsCard() {
   const [readError, setReadError] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [connecting, setConnecting] = useState(false)   // the consent window is open
+  const [connecting, setConnecting] = useState(false)   // the consent window is open ('again': for an account that is here)
   // Disconnect asks in the page (ConfirmModal), never a native window.confirm: the phone shells cannot show one,
   // and the destructive half (also delete what was imported) is a separate, unticked choice inside the same dialog.
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
@@ -58,12 +58,14 @@ export default function BrokerConnectionsCard() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     if (params.get('broker') !== 'connected') return
+    // An account that was deleted here comes back when its member makes that very connection, not when one that is here is connected again.
+    const made = params.get('again') ? null : params.get('connection_id')
     let cancelled = false
     ;(async () => {
       setBusy(true)
       const failed = 'Your broker is connected, but the first import did not work. Press Sync now to try again.'
       try {
-        const rr = await fetch('/api/j2/broker/accounts/refresh', {
+        const rr = await fetch(`/api/j2/broker/accounts/refresh${made ? `?connection=${encodeURIComponent(made)}` : ''}`, {
           method: 'POST', credentials: 'include',
         })
         if (!rr.ok) {
@@ -78,6 +80,7 @@ export default function BrokerConnectionsCard() {
         setError(failed)
       }
       params.delete('broker')
+      params.delete('again')
       const qs = params.toString()
       window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : ''))
       if (!cancelled) { await load(); setBusy(false) }
@@ -87,7 +90,8 @@ export default function BrokerConnectionsCard() {
 
   // Self-heal: connection exists but ZERO accounts are mapped on our side —
   // the stranded state left behind when a portal return never reached this
-  // card's handler. Import the accounts once on sight.
+  // card's handler. Import the accounts once on sight. One that was deleted
+  // here stays away (service.refresh_accounts), but another may have come.
   const autoRefreshed = useRef(false)
   useEffect(() => {
     if (autoRefreshed.current) return
@@ -133,7 +137,10 @@ export default function BrokerConnectionsCard() {
     try {
       // full=1 re-fetches ALL history (catches activities SnapTrade backfilled
       // after the first sync, e.g. options); force=1 also bypasses the cooldown.
-      const r = await fetch('/api/j2/broker/sync?full=1&force=1', { method: 'POST', credentials: 'include' })
+      // A sync asks only about the accounts that are here. With none yet, they are asked for first, as the card says.
+      const none = !(status?.accounts || []).length
+      const asked = none ? await fetch('/api/j2/broker/accounts/refresh', { method: 'POST', credentials: 'include' }) : null
+      const r = asked && !asked.ok ? asked : await fetch('/api/j2/broker/sync?full=1&force=1', { method: 'POST', credentials: 'include' })
       if (r.ok) setSaid(broughtWords(syncCounts(await r.json())))
       else setError(refusedWords(r.status, failed))
     } catch {
@@ -213,6 +220,7 @@ export default function BrokerConnectionsCard() {
   if (status.snaptradeConfigured === false) return card(<p className={c.lead}>Connecting a broker is not possible right now. You can import a CSV file in the Journal.</p>)
 
   const accounts = status.accounts || []
+  const deleted = status.accountsDeletedHere || 0
   const twice = status.dupFlagsPending || 0
 
   return card(
@@ -229,11 +237,15 @@ export default function BrokerConnectionsCard() {
       ) : (
         <>
           {accounts.length === 0 && (
-            <p className={c.lead}>{busy ? 'Bringing in your accounts…' : 'Your broker is connected, but no account has come in yet. Press Sync now to ask again.'}</p>
+            <p className={c.lead}>
+              {busy ? 'Bringing in your accounts…'
+                : deleted > 0 ? `You deleted your broker’s account${deleted > 1 ? 's' : ''} here. Disconnect and connect again to bring ${deleted > 1 ? 'them' : 'it'} back.`
+                  : 'Your broker is connected, but no account has come in yet. Press Sync now to ask again.'}
+            </p>
           )}
           <ul className={c.rows}>
             {accounts.map((a) => (
-              <AccountRow key={a.id} account={a} busy={busy} onToggle={() => toggleSync(a)} onConnect={() => setConnecting(true)} onFailed={setError} onSaved={load} />
+              <AccountRow key={a.id} account={a} busy={busy} onToggle={() => toggleSync(a)} onConnect={() => setConnecting('again')} onFailed={setError} onSaved={load} />
             ))}
             {twice > 0 && dupFlags === null && (
               <li className={c.row}>
@@ -261,13 +273,14 @@ export default function BrokerConnectionsCard() {
           <div className={c.foot}>
             <button type="button" className={c.btn} disabled={busy} onClick={syncNow}>{busy ? 'Syncing…' : 'Sync now'}</button>
             <button type="button" className={c.btn} disabled={busy} onClick={() => setConnecting(true)}>Connect another</button>
-            {said && !busy && <p className={c.said} role="status">{said}</p>}
+            {/* With no account here the words above say how it stands: "Up to date, nothing new" beside them is no answer. */}
+            {said && !busy && accounts.length > 0 && <p className={c.said} role="status">{said}</p>}
             <button type="button" className={c.plain} disabled={busy} onClick={() => { setPurgeTrades(false); setConfirmDisconnect(true) }}>Disconnect</button>
           </div>
         </>
       )}
 
-      {connecting && <ConnectWindow onClose={() => setConnecting(false)} />}
+      {connecting && <ConnectWindow again={connecting === 'again'} onClose={() => setConnecting(false)} />}
       {confirmDisconnect && (
         <ConfirmModal
           title="Disconnect all brokers?"
@@ -276,7 +289,7 @@ export default function BrokerConnectionsCard() {
               <p>New trades stop coming in. The trades that came in stay in your Journal, unless you tick the box.</p>
               <label className={f.tick} style={{ marginTop: 14 }}>
                 <input type="checkbox" checked={purgeTrades} onChange={(e) => setPurgeTrades(e.target.checked)} />
-                <span className={f.tickWords}>Also delete all trades and positions that came from a broker. This can’t be undone.</span>
+                <span className={f.tickWords}>Also delete all trades and positions that came from a broker. Those you moved out of your broker’s account stay. This can’t be undone.</span>
               </label>
             </>
           }
@@ -353,7 +366,7 @@ function AccountRow({ account: a, busy, onToggle, onConnect, onFailed, onSaved }
 }
 
 /** What a member agrees to before the broker's own login opens. */
-function ConnectWindow({ onClose }) {
+function ConnectWindow({ again, onClose }) {
   const [agreed, setAgreed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -374,7 +387,7 @@ function ConnectWindow({ onClose }) {
           // Connections section of the sectioned Settings page. Without it
           // the return lands on Account, nothing imports the new accounts,
           // and the connection looks dead (Webull incident 2026-07-15).
-          customRedirect: `${window.location.origin}/settings?section=connections&broker=connected`,
+          customRedirect: `${window.location.origin}/settings?section=connections&broker=connected${again ? '&again=1' : ''}`,
         }),
       })
       if (!r.ok) { setProblem(refusedWords(r.status, failed)); setBusy(false); return }
