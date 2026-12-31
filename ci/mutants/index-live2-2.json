@@ -1,0 +1,94 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "I02",
+   "mutant": "future prices kept",
+   "file": "api/services/index_live.py",
+   "from": "not received - MAX_AGE_S <= t <= received + 2",
+   "to": "not received - MAX_AGE_S <= t",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I10",
+   "mutant": "two far prices that do not agree",
+   "file": "api/services/index_live.py",
+   "from": "and (held is None or abs(p / held - 1) > far):",
+   "to": "and held is None:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I18",
+   "mutant": "a gap at the start",
+   "file": "api/services/index_live.py",
+   "from": "if m[0] + m[5] - at > gap or m[7] > gap:",
+   "to": "if m[7] > gap:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I26",
+   "mutant": "off shows it",
+   "file": "api/services/index_live.py",
+   "from": "if series and step and mode() == \"on\" else None",
+   "to": "if series and step else None",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I34",
+   "mutant": "RUT and VIX as fast as the others",
+   "file": "api/services/index_live.py",
+   "from": "LATE_S = {\"^RUT\": 1000, \"^VIX\": 1000}",
+   "to": "LATE_S = {}",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I42",
+   "mutant": "the last hour runs on",
+   "file": "api/services/index_live.py",
+   "from": "end = min(start + step, closes)",
+   "to": "end = start + step",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I50",
+   "mutant": "four times as far is fine",
+   "file": "api/services/index_live.py",
+   "from": "max(moved / 2,",
+   "to": "max(moved * 2,",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I58",
+   "mutant": "a torn file is said every time",
+   "file": "api/services/index_live.py",
+   "from": "        _state[\"read\"] = stamp\n        with open",
+   "to": "        with open",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I66",
+   "mutant": "any symbol kept",
+   "file": "api/services/index_live.py",
+   "from": "if isinstance(r, dict) and r.get(\"symbol\") in ASKED]",
+   "to": "if isinstance(r, dict) and r.get(\"symbol\")]",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I74",
+   "mutant": "started twice",
+   "file": "api/services/index_live.py",
+   "from": "if mode() == \"off\" or _state[\"asking\"]:",
+   "to": "if mode() == \"off\":",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I82",
+   "mutant": "fast for ever",
+   "file": "api/index_bars.py",
+   "from": "if live[\"live\"] else {})}",
+   "to": "if True else {})}",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  }
+ ]
+}

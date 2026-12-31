@@ -1,0 +1,94 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "I06",
+   "mutant": "back in time kept",
+   "file": "api/services/index_live.py",
+   "from": "if t < before or (t == before and p == was):",
+   "to": "if t == before and p == was:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I14",
+   "mutant": "no high",
+   "file": "api/services/index_live.py",
+   "from": "last[2:5] = max(last[2], p), min(last[3], p), p",
+   "to": "last[2:5] = last[2], min(last[3], p), p",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I22",
+   "mutant": "a later candle with a hole",
+   "file": "api/services/index_live.py",
+   "from": "if not _covered(mine, start, gap) or (end <= now and end - until > gap):",
+   "to": "if not mine or (end <= now and end - until > gap):",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I30",
+   "mutant": "still there in the evening",
+   "file": "api/services/index_live.py",
+   "from": "if session is None or now >= session[1] + AFTER_CLOSE_S:",
+   "to": "if session is None:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I38",
+   "mutant": "no low for the newest",
+   "file": "api/services/index_live.py",
+   "from": "\"h\": max(newest[\"h\"], made[\"h\"]), \"l\": min(newest[\"l\"], made[\"l\"]), \"c\": close}",
+   "to": "\"h\": max(newest[\"h\"], made[\"h\"]), \"l\": newest[\"l\"], \"c\": close}",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I46",
+   "mutant": "the running candle counts",
+   "file": "api/services/index_live.py",
+   "from": "if b[\"t\"] >= session[0]][:-1]",
+   "to": "if b[\"t\"] >= session[0]]",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I54",
+   "mutant": "not written",
+   "file": "api/services/index_live.py",
+   "from": "        os.replace(tmp, _path())\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I62",
+   "mutant": "late for the open",
+   "file": "api/services/index_live.py",
+   "from": "return min(60.0, max(0.5, session[0] - now)) if session and now < session[0] else 60.0",
+   "to": "return 60.0",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I70",
+   "mutant": "not saved",
+   "file": "api/services/index_live.py",
+   "from": "    if any(kept):\n        _save()\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I78",
+   "mutant": "D gets it",
+   "file": "api/index_bars.py",
+   "from": "if series and tf in _INTRADAY_UI_TFS and info",
+   "to": "if series and info",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I86",
+   "mutant": "another path",
+   "file": "api/services/fmp_client.py",
+   "from": "_fetch(\"/stable/batch-quote\", {\"symbols\": \",\".join(syms)},\n                   source_activity=\"fmp_client.get_index_quotes\"",
+   "to": "_fetch(\"/stable/quote\", {\"symbols\": \",\".join(syms)},\n                   source_activity=\"fmp_client.get_index_quotes\"",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  }
+ ]
+}

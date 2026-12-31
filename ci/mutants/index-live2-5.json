@@ -1,0 +1,94 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "I05",
+   "mutant": "the close itself kept",
+   "file": "api/services/index_live.py",
+   "from": "not session[0] <= t < session[1]:\n        return False",
+   "to": "not session[0] <= t <= session[1]:\n        return False",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I13",
+   "mutant": "a far one waits for ever",
+   "file": "api/services/index_live.py",
+   "from": "        _waiting.pop(sym, None)\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I21",
+   "mutant": "a gap at the end of a later candle",
+   "file": "api/services/index_live.py",
+   "from": "if not _covered(mine, start, gap) or (end <= now and end - until > gap):",
+   "to": "if not _covered(mine, start, gap):",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I29",
+   "mutant": "yesterday may be cut",
+   "file": "api/services/index_live.py",
+   "from": "(index_bars._intraday_bar_end(t, tf) or 0) >= index_bars._close_ts(before)",
+   "to": "index_bars._et_date(t) == before",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I37",
+   "mutant": "no high for the newest",
+   "file": "api/services/index_live.py",
+   "from": "\"h\": max(newest[\"h\"], made[\"h\"]), \"l\": min(newest[\"l\"], made[\"l\"]), \"c\": close}",
+   "to": "\"h\": newest[\"h\"], \"l\": min(newest[\"l\"], made[\"l\"]), \"c\": close}",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I45",
+   "mutant": "an ETF proves it",
+   "file": "api/services/index_live.py",
+   "from": "if entry.get(\"proxy\") is not False:",
+   "to": "if False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I53",
+   "mutant": "too little to judge takes it away",
+   "file": "api/services/index_live.py",
+   "from": "        if len(pairs) < PROOF_LEAST:\n            continue\n",
+   "to": "        if len(pairs) < PROOF_LEAST:\n            _proven.discard(sym)\n            continue\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I61",
+   "mutant": "asks all night",
+   "file": "api/services/index_live.py",
+   "from": "    if session is None or not session[0] <= now < session[1]:\n        return min(",
+   "to": "    if session is None:\n        return min(",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I69",
+   "mutant": "checked every time",
+   "file": "api/services/index_live.py",
+   "from": "if now - _state[\"checked\"] >= CHECK_S:",
+   "to": "if True:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I77",
+   "mutant": "the ETF gets it from the disk",
+   "file": "api/index_bars.py",
+   "from": "        info[\"proxy\"] = disk.get(\"proxy\")\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I85",
+   "mutant": "one name too often",
+   "file": "api/services/fmp_client.py",
+   "from": "syms = list(dict.fromkeys(_fmp_index_symbol(s) for s in index_symbols))",
+   "to": "syms = [_fmp_index_symbol(s) for s in index_symbols]",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  }
+ ]
+}

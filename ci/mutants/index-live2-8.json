@@ -1,0 +1,86 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "I08",
+   "mutant": "a far price at once",
+   "file": "api/services/index_live.py",
+   "from": "if pause <= 60 and abs(p / was - 1) > far and (held is None or abs(p / held - 1) > far):",
+   "to": "if False:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I16",
+   "mutant": "no pause",
+   "file": "api/services/index_live.py",
+   "from": "max(last[7], round(pause, 1))",
+   "to": "0.0",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I24",
+   "mutant": "shown unproven",
+   "file": "api/services/index_live.py",
+   "from": "if sym in _proven else []",
+   "to": "if True else []",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I32",
+   "mutant": "not divided",
+   "file": "api/services/index_live.py",
+   "from": "    sym, divisor = index_bars.INDEX_MAP[name]\n    minutes",
+   "to": "    sym, divisor = index_bars.INDEX_MAP[name][0], 1\n    minutes",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I40",
+   "mutant": "an old price closes the newest",
+   "file": "api/services/index_live.py",
+   "from": "close = made[\"c\"] if until >= min(saved, end) - MAX_AGE_S else newest[\"c\"]",
+   "to": "close = made[\"c\"]",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I48",
+   "mutant": "two candles are enough",
+   "file": "api/services/index_live.py",
+   "from": "CHECK_S, PROOF_LEAST, PROOF_MOST = 60.0, 4, 6",
+   "to": "CHECK_S, PROOF_LEAST, PROOF_MOST = 60.0, 2, 6",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I56",
+   "mutant": "nobody reads the file",
+   "file": "api/services/index_live.py",
+   "from": "    if not _state[\"asking\"]:\n        _read()\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I64",
+   "mutant": "an empty answer is fine",
+   "file": "api/services/index_live.py",
+   "from": "        if not rows:\n            raise LookupError(\"no quote\")\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I72",
+   "mutant": "the thread dies",
+   "file": "api/services/index_live.py",
+   "from": "        except Exception as e:  # noqa: BLE001 - the thread outlives any one turn",
+   "to": "        except ZeroDivisionError as e:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I80",
+   "mutant": "withheld on top",
+   "file": "api/index_bars.py",
+   "from": "out = live[\"bars\"] if live else _settled_partial_withheld(",
+   "to": "out = _settled_partial_withheld(live[\"bars\"], tf, info.get(\"saved_at\"), now) if live else _settled_partial_withheld(",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  }
+ ]
+}

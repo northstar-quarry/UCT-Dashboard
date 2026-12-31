@@ -1,0 +1,94 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "I04",
+   "mutant": "prices outside the session kept",
+   "file": "api/services/index_live.py",
+   "from": "if session is None or not session[0] <= t < session[1]:\n        return False\n    p, minute",
+   "to": "if session is None:\n        return False\n    p, minute",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I12",
+   "mutant": "VIX as calm as the others",
+   "file": "api/services/index_live.py",
+   "from": "JUMP = {\"^VIX\": 0.15}",
+   "to": "JUMP = {}",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I20",
+   "mutant": "nothing covers it",
+   "file": "api/services/index_live.py",
+   "from": "    return bool(mine)\n",
+   "to": "    return True\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I28",
+   "mutant": "any day before",
+   "file": "api/services/index_live.py",
+   "from": "(index_bars._intraday_bar_end(t, tf) or 0) >= index_bars._close_ts(before)",
+   "to": "True",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I36",
+   "mutant": "withheld whatever the prices say",
+   "file": "api/services/index_live.py",
+   "from": "if saved < end <= now and not (whole and end - until <= gap):",
+   "to": "if saved < end <= now:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I44",
+   "mutant": "current after the close",
+   "file": "api/services/index_live.py",
+   "from": "\"live\": now < closes and now - at <= gap}",
+   "to": "\"live\": now - at <= gap}",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I52",
+   "mutant": "proven for ever",
+   "file": "api/services/index_live.py",
+   "from": "if good != (sym in _proven):",
+   "to": "if good and sym not in _proven:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I60",
+   "mutant": "a start without the file",
+   "file": "api/services/index_live.py",
+   "from": "    _read()\n    _state[\"asking\"] = True\n",
+   "to": "    _state[\"asking\"] = True\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I68",
+   "mutant": "never checked",
+   "file": "api/services/index_live.py",
+   "from": "        check(now)\n    if any",
+   "to": "        pass\n    if any",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I76",
+   "mutant": "the ETF gets it from the memory",
+   "file": "api/index_bars.py",
+   "from": "        info[\"proxy\"] = mem.get(\"proxy\")\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I84",
+   "mutant": "nobody starts it",
+   "file": "api/index_bars.py",
+   "from": "    index_live.start()\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  }
+ ]
+}

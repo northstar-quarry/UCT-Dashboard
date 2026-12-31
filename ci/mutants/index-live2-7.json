@@ -1,0 +1,94 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "I07",
+   "mutant": "the same price again kept",
+   "file": "api/services/index_live.py",
+   "from": "if t < before or (t == before and p == was):",
+   "to": "if t < before:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I15",
+   "mutant": "no low",
+   "file": "api/services/index_live.py",
+   "from": "last[2:5] = max(last[2], p), min(last[3], p), p",
+   "to": "last[2:5] = max(last[2], p), last[3], p",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I23",
+   "mutant": "VIX without its own gap",
+   "file": "api/services/index_live.py",
+   "from": "GAP_S = {\"^VIX\": 35.0}",
+   "to": "GAP_S = {}",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I31",
+   "mutant": "gone at the close",
+   "file": "api/services/index_live.py",
+   "from": "now >= session[1] + AFTER_CLOSE_S",
+   "to": "now >= session[1]",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I39",
+   "mutant": "the newest keeps Yahoo's close",
+   "file": "api/services/index_live.py",
+   "from": "close = made[\"c\"] if until >= min(saved, end) - MAX_AGE_S else newest[\"c\"]",
+   "to": "close = newest[\"c\"]",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I47",
+   "mutant": "a candle with a hole counts",
+   "file": "api/services/index_live.py",
+   "from": "if _covered(mine, b[\"t\"], gap) and b[\"t\"] + 300 - mine[-1][0] - mine[-1][6] <= gap:",
+   "to": "if mine:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I55",
+   "mutant": "who asks reads the file too",
+   "file": "api/services/index_live.py",
+   "from": "if not _state[\"asking\"]:\n        _read()",
+   "to": "if True:\n        _read()",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I63",
+   "mutant": "as fast after failures",
+   "file": "api/services/index_live.py",
+   "from": "return min(SLOWEST_S, TICK_S * 2 ** min(_state[\"failed\"], 3))",
+   "to": "return TICK_S",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I71",
+   "mutant": "says nothing",
+   "file": "api/services/index_live.py",
+   "from": "        _say(now)\n    return max",
+   "to": "        pass\n    return max",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I79",
+   "mutant": "a fault costs the chart",
+   "file": "api/index_bars.py",
+   "from": "        except Exception as e:  # noqa: BLE001 - never a chart lost to its live price",
+   "to": "        except KeyError as e:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  },
+  {
+   "id": "I87",
+   "mutant": "the pairs' refusal mark",
+   "file": "api/services/fmp_client.py",
+   "from": "timeout=timeout, forbidden_scope=_INDEX_QUOTE_SCOPE)",
+   "to": "timeout=timeout)",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_index_live.py"
+  }
+ ]
+}
