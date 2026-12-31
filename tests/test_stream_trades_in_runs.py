@@ -616,6 +616,20 @@ def test_r4_a_ticker_s_first_trade_wakes_its_seed_and_one_after_a_gap_asks_for_a
     assert (woken.n, s.rt._flow_events, asked, s.rt.counters["reseeds_on_flow"]) == (1, {}, ["ZZTB"], 1)
 
 
+@pytest.mark.parametrize("bell, counts", (("09:30:00", (True, False)), ("16:00:00", (False, True))))
+def test_r4_a_run_over_a_bell_is_judged_minute_by_minute(monkeypatch, bell, counts):
+    """A trade reported late ([12]) makes a high and a low outside the session, and none inside it: on the candle and in the day's count."""
+    t, got = et(bell), []
+    for runs in (True, False):
+        s = Server(runs, t, monkeypatch)
+        s.want("edge-1", NAMES[:1], ("1",), nhnl=NAMES[:1])
+        s.read(t + 50, [(0, [frame(*(trade(i, t=t + i, p=p, c=[12]) for i, p in ((-2, 103.0), (-1, 97.0), (1, 104.0), (2, 96.0))))])])
+        day, mins = s.rt.side._nh["ZZTA"], s.rt.bc._minutes["ZZTA"]
+        got.append((day["hod"], day["lod"], (mins[t - MIN].h, mins[t - MIN].l), (mins[t].h, mins[t].l)))
+    before, after = (103.0, 97.0), (104.0, 96.0)
+    assert got[0] == got[1] == (*(before if counts[0] else after), before if counts[0] else (None, None), after if counts[1] else (None, None))
+
+
 # ── R5: the work ─────────────────────────────────────────────
 
 def test_r5_once_for_each_ticker_and_nothing_for_the_other_connections_copies(monkeypatch):
