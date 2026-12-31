@@ -1,9 +1,10 @@
 // A screen's own chart asks for its hidden chart the moment it is given the ticker that one holds (useOwnFrame.js), and never otherwise. The real
 // switch and its rules; the hidden chart is a stand-in that says what it holds. (The three screens themselves, in the press's own frame:
 // pages/research/ResearchChart.realChart, pages/screener/shell/ReviewChart.realChart, pages/terminal/TerminalShell.realChart.)
-// Mutation proof: the hook not called -> O1 red; `same` ignored -> O2 red; the switch ignored -> O3 red; no render after the swap -> O1 red.
+// Mutation proof: the hook not called -> O1 red; `same` ignored -> O2 red; the switch ignored -> O3 red; no render of its own after the swap -> O5 red.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { renderHook } from '@testing-library/react'
+import { useState } from 'react'
+import { cleanup, render, renderHook, screen } from '@testing-library/react'
 
 const st = vi.hoisted(() => ({ held: [] }))
 vi.mock('./barStoreSwitch', () => ({ BARSTORE: true }))
@@ -20,6 +21,7 @@ import useSoloSwitch from './useSoloSwitch'
 import { setFlipSwap } from './flipReady'
 import { __setGridOwnFrameForTests } from './pressSwitch'
 import { __resetChartSpeedForTests } from '../../lib/chartSpeed'
+import { frameOf } from '../../testing/ownTask'
 
 const EXT = { current: false }
 let asked, commits
@@ -30,7 +32,7 @@ const chart = () => {
   return h
 }
 beforeEach(() => { asked = []; commits = []; st.held = ['BBB']; localStorage.clear(); __setSoloOwnFrameForTests(null); __setGridOwnFrameForTests(true); __resetChartSpeedForTests() })
-afterEach(() => { __setSoloOwnFrameForTests(null); __setGridOwnFrameForTests(null); document.cookie = 'uct_chart_speed=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'; __resetChartSpeedForTests() })
+afterEach(() => { cleanup(); __setSoloOwnFrameForTests(null); __setGridOwnFrameForTests(null); document.cookie = 'uct_chart_speed=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'; __resetChartSpeedForTests() })
 
 describe("a screen's own chart, given a ticker", () => {
   it('O1 its hidden chart holds: shown once, in the commit that brings the ticker, and named in the render right after it', () => {
@@ -62,5 +64,13 @@ describe("a screen's own chart, given a ticker", () => {
     const { rerender, result } = chart()
     rerender({ s: 'CCC', tf: 'D' })
     expect([asked, result.current.sym]).toEqual([['CCC'], 'CCC'])
+  })
+  it("O5 by a click as the browser sends it: the picture and the chart's name are both in the click's own frame", async () => {
+    let member = null
+    const Chart = () => { const [s, pick] = useState('AAA'); const own = useSoloSwitch(s, 'D', EXT); useOwnFrame(own, s, 'D'); member = own.member; return <button onClick={() => pick('BBB')}>{own.sym}</button> }
+    render(<Chart />)
+    setFlipSwap(member, { can: (s) => st.held.includes(s), apply: (s) => { asked.push(`shown ${s}`); return true } })
+    const button = screen.getByRole('button')
+    expect(await frameOf(() => button.dispatchEvent(new MouseEvent('click', { bubbles: true })), () => [asked, button.textContent])).toEqual([['shown BBB'], 'BBB'])
   })
 })
