@@ -26,7 +26,6 @@ from __future__ import annotations
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import asyncio
-import gc
 import json
 import logging
 import os
@@ -354,9 +353,6 @@ RUN_BYTES = 2_000_000
 #: most) left more behind: both sockets are emptied before the next run, for READ_ON_S at most since the last one.
 LOOK_FULL = 128_000
 READ_ON_S = 0.1
-#: ⛔ And Python's collector waits until a run is over. A run holds up to 17,000 events at once and nothing of them afterwards; the
-#: collector takes them for something that lasts and goes through the whole memory for them, again and again: a quarter of the
-#: work, and stops of 0.2 s and more. One at a time an event is gone before the next one comes.
 #: text waiting in the line at most (at Wednesday's close, the busiest half minute measured, 11 MB a second came in)
 LINE_MAX_BYTES = 512_000_000
 #: ...and how long the oldest may wait: a minute's file comes 5 s after its minute, and the pages ask for one that is late for
@@ -483,16 +479,11 @@ class FrameLine:
                         size += len(run[-1][1])
                     self.bytes -= size
                     n += len(run)
-                    collects = gc.isenabled()
-                    gc.disable()
                     try:
                         ingest_core.apply_frames(run, arrived_at)
                     except Exception:  # noqa: BLE001 - it cannot; if it did, one at a time is the way that is known to work
                         self.runs = False
                         _logger.exception("[bar_stream] a run of trades failed: one at a time from here on (INGEST_TRADE_RUNS)")
-                    finally:
-                        if collects:
-                            gc.enable()
                     if mono() >= end:
                         break
                     continue

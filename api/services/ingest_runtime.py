@@ -144,8 +144,12 @@ def first_candle_at_once() -> bool:
 #: longest ago goes first. They are held like any pod's wish, by a client of the union that is this process itself (KEEP_CLIENT),
 #: brought up to date once per CHART_KEEP_EVERY_S: one change of the union costs ~4 ms (3,600 tickers), as much as a chart's own.
 CHART_KEEP_S = float(os.environ.get("INGEST_CHART_KEEP_S", "1800"))
-#: the longest step in which candles and prices are told while trades wait (`_in_steps`)
-BURST_STEP_MS = 250
+#: ⭐ (2026-12-31) WHILE TRADES WAIT, WHAT THEY CHANGE IS TOLD LESS OFTEN. Every chart server is told 20 times a second which candles
+#: and prices changed. With more trades than one core can take in, that telling is most of the work and the trades wait for it: at
+#: 14:50 ET and at the close that day a live price was up to 12.8 s old. So from one telling to the next it is as long as the oldest
+#: frame has waited (bar_stream READ FIRST), and this long at most (`_in_steps`). Nothing waits: 50 ms, as ever.
+#: INGEST_BURST_STEP_MS=0 (and a restart of stream-ingest): always 50 ms, as before.
+BURST_STEP_MS = int(os.environ.get("INGEST_BURST_STEP_MS", "250"))
 CHART_KEEP_MAX = int(os.environ.get("INGEST_CHART_KEEP_MAX", "500"))
 CHART_KEEP_EVERY_S = 1.0
 KEEP_CLIENT = "stream-ingest-keep"
@@ -347,7 +351,7 @@ class IngestRuntime:
         self._added_ref: dict = {}               # (client_id, sym, key) -> the symbol's trade-time mark when it was added
         self._resuming: set = set()              # client_ids whose connection has not applied its first `desired` yet
         self._price_dirty: set = set()
-        self._told_ms = 0.0
+        self._told_ms = 0.0                      # when it was told last (`_in_steps`)
         self._price_sent: dict = {}              # (client_id, sym) -> last price dict offered
         self._pool: Optional[ThreadPoolExecutor] = None
         self._seed_sem: Optional[asyncio.Semaphore] = None
@@ -785,9 +789,8 @@ class IngestRuntime:
             # STALLED: the server closes that client 1013 at its next flush
 
     def _in_steps(self) -> bool:
-        """While trades wait (a burst: ingest_core, TRADES IN RUNS), what they change is told in longer steps: a step is as long as they
-        wait, BURST_STEP_MS at most. Is it too soon for the next one? Every candle and price sent is work the waiting trades wait for."""
-        wait_ms = min(BURST_STEP_MS, bar_stream.behind_s() * 1000.0) if bar_stream.TRADE_RUNS else 0.0
+        """BURST_STEP_MS: is it too soon to tell what changed? Candles go by the same step; one that ended waits for none."""
+        wait_ms = min(BURST_STEP_MS, bar_stream.behind_s() * 1000.0)
         self.bc.emit_no_sooner_than(wait_ms)
         now_ms = time.monotonic() * 1000.0
         if now_ms - self._told_ms < wait_ms:

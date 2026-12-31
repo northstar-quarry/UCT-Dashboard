@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import collections
-import gc
 import json
 import logging
 import random
@@ -502,7 +501,7 @@ def test_r2_a_listener_hears_every_trade_as_before():
     assert heard == old and len(old) == 2 and old[0][1]["c"] == [14, 41]
 
 
-# ── R3: longer steps while trades wait ───────────────────────────────────
+# ── R3: longer steps while trades wait (more of them in tests/test_stream_told_in_steps.py) ──
 
 @pytest.mark.parametrize("waited, prices, candles", ((0.0, (50, 50), (100, 110)), (0.12, (120, 160), (120, 170)), (0.18, (180, 210), (180, 210)),
                                                      (9.0, (250, 260), (250, 260))))
@@ -538,16 +537,6 @@ def test_r3_while_trades_wait_they_are_told_in_steps_and_then_all_of_it(monkeypa
     assert s.rt._price_sent[("edge-1", "ZZTA")]["price"] == 103.0 == s.rt.bc._last_sent[("ZZTA", "5")][T0 // (5 * MIN) * 5 * MIN]["c"]
 
 
-@pytest.mark.parametrize("env, base", ((None, 100), ("50", 50), ("400", 400)))
-def test_r3_never_sooner_than_the_setting_and_back_to_it(monkeypatch, env, base):
-    monkeypatch.setenv("BARS_EMIT_THROTTLE_MS", env) if env else None
-    b = bbm.BarBroadcaster()
-    assert b._emit_throttle_ms == base
-    for ms, want in ((0, base), (120.7, max(base, 120)), (250, max(base, 250)), (0, base)):
-        b.emit_no_sooner_than(ms)
-        assert b._emit_throttle_ms == want
-
-
 def test_r3_a_closed_candle_waits_for_no_step(monkeypatch):
     s = Server(True, T0, monkeypatch)
     s.want("edge-1", NAMES[:1], ("1",))
@@ -566,16 +555,6 @@ def test_r3_a_closed_candle_waits_for_no_step(monkeypatch):
 
 
 # ── R4: the switch, and who it is for ─────────────────────────────────────
-
-@pytest.mark.parametrize("on", (True, False))
-def test_r4_the_switch(monkeypatch, on):
-    """INGEST_TRADE_RUNS=0: nothing is told in longer steps (and the reader gives each trade to `on_bar`: the next test)."""
-    s = Server(False, T0, monkeypatch)
-    monkeypatch.setattr(bs, "TRADE_RUNS", on)
-    monkeypatch.setattr(bs, "behind_s", lambda: 9.0)
-    s.rt.before_flush()
-    assert (s.rt.bc._emit_throttle_ms, s.rt._in_steps()) == ((250, True) if on else (100, False))
-
 
 @pytest.mark.parametrize("on, read_first, given, runs", ((True, True, True, True), (False, True, True, False), (True, False, True, False),
                                                          (True, True, False, False)))
@@ -674,35 +653,6 @@ def test_r5_the_frames_of_a_look_are_read_together(monkeypatch):
     read.clear()
     core.apply_frames([(2.0, f, h.sockets[0]) for f in (frame(trade(200)), "[", frame(trade(201)))], h.arrived)
     assert len(h.all[-1][2]) == 2 and len(read) == 3, "each by itself when they cannot be read together"
-
-
-@pytest.mark.parametrize("on, fails", ((True, False), (True, True), (False, False)))
-def test_r5_the_collector_waits_until_a_run_is_over(monkeypatch, on, fails):
-    during, heard, was = [], [], (gc.isenabled(), gc.get_threshold())
-    line = bs.FrameLine(SimpleNamespace(call_soon=lambda fn: None), mono=lambda: 1.0, wall=lambda: 1.0)
-    line.runs = True
-
-    def apply_frames(frames, arrived):
-        n = len(heard)
-        kept = [[i] for i in range(500)]                         # (fifty times what the collector waits for)
-        during.append((gc.isenabled(), len(heard) - n, len(kept)))
-        if fails:
-            raise ZeroDivisionError
-    monkeypatch.setattr(core, "apply_frames", apply_frames)
-    hear = lambda phase, info: heard.append(phase)               # noqa: E731
-    gc.callbacks.append(hear)
-    try:
-        gc.set_threshold(10)
-        (gc.enable if on else gc.disable)()
-        line.put_all([frame(trade(1))], None)
-        line.work()
-        assert during == [(False, 0, 500)] and gc.isenabled() is on
-        n, kept = len(heard), [[i] for i in range(500)]
-        assert (len(heard) > n) is on and len(kept) == 500, "afterwards it collects again, if it did before"
-    finally:
-        gc.callbacks.remove(hear)
-        gc.set_threshold(*was[1])
-        (gc.enable if was[0] else gc.disable)()
 
 
 # ── R6: the sockets come first (review by a76c) ────────────────────────────────
