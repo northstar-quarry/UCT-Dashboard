@@ -48,7 +48,7 @@ describe('the press shows the hidden chart itself', () => {
     st.columns = false
     expect(result.current.showNow('BBB')).toBe(false)
     Object.assign(st, { columns: true, ready: false })
-    expect([result.current.showNow('BBB'), swaps]).toEqual([false, []])
+    expect([result.current.showNow('BBB'), swaps, st.told]).toEqual([false, [], []])
   })
   it('N4 what was shown once stands for that one write: a later press of the same ticker is asked anew', () => {
     const { result, rerender } = chart()
