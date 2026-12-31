@@ -7,10 +7,12 @@ the weeks from the first day of that range on when it is a January 1 (Sunday 201
      January 1: every week under its Monday, once, with its own prices, ten years of them; the question names a Monday and no range
   W2 a week dated on the Saturday or Sunday before it gets its Monday; one cut on any other day is refused, and so is the answer; a last row alone on
      such a day is the running quote and is left to the day
-  W3 the copy stored on that evening is right from the first request on, with nobody asked
+  W3 ⛔ the first answer after the restart is Mondays under the new key, never Sundays under it: from the copy on disk (bars-api, web), from the memory
+     web brings over a restart (`cache_snapshot`), and with nobody asked; an answer web hands on keeps the key it was made with
   W4 Yahoo cuts on another day all the same: the last good copy stays, and Monday's chart is that copy and the running week made from the day
   W5 the answer's `cache_key` names the six weekly series anew: a page that holds weeks under the older key replaces them whole
 """
+import asyncio
 import datetime as dt
 import json
 from types import SimpleNamespace
@@ -21,8 +23,8 @@ import pytest
 
 from api import index_bars
 from api.routers import bars
-from api.services import bar_contract, yf_util
-from api.services.cache import cache
+from api.services import bar_contract, cache_snapshot, yf_util
+from api.services.cache import TTLCache, cache
 from tests.test_index_developing_bar import _Clock, _et, _fives, _utc_midnight
 
 SIX = ("SPX", "NDX", "RUT", "DJX", "XSP", "XND")
@@ -153,15 +155,27 @@ def store_days(now):
     return days
 
 
+@pytest.mark.parametrize("where", ["disk", "memory"])
 @pytest.mark.parametrize("now, newest", [(EVE, "2026-12-28"), (MONDAY, "2027-01-04")], ids=["that evening", "Monday"])
-def test_the_copy_stored_that_evening_is_right_from_the_first_request_on(yahoo, now, newest):
+def test_the_copy_held_from_that_evening_is_right_from_the_first_request_on(yahoo, tmp_path, now, newest, where):
     yahoo.pin(now)
     sundays = weeks(dt.date(2017, 1, 1), EVE.date(), dt.date(2017, 1, 1))
     assert dates(sundays)[-1] == dt.date(2026, 12, 27)
     sundays[-1]["c"] += 5.0                                             # (Yahoo's own close of the week, not the day's)
-    index_bars._save_disk("SPX", "W", sundays, False, saved_at=EVE.replace(tzinfo=dt.timezone.utc).timestamp() - 3600)
+    saved_at = EVE.replace(tzinfo=dt.timezone.utc).timestamp() - 3600
+    if where == "disk":
+        index_bars._save_disk("SPX", "W", sundays, False, saved_at=saved_at)
+    else:                                                               # the old process's memory, saved and restored as web does
+        old, path = TTLCache(), str(tmp_path / "snapshot.json")
+        old.set("idxbars_SPX_W", {"saved_at": saved_at, "series": sundays, "proxy": False}, ttl=86400)
+        cache_snapshot.save(old, path)
+        cache_snapshot.restore(cache, path)
+        assert dates(cache.get("idxbars_SPX_W")["series"])[-1] == dt.date(2026, 12, 27), "the Sundays did come back"
+    held = index_bars.held_index_bars("SPX", "W")
+    assert {d.weekday() for d in dates(held)} == {0} and len(held) == 523
     days, out = store_days(yahoo.now), serve("SPX")
     got = dates(out["bars"])
+    assert out["cache_key"] == "b2:SPX:W:plain"
     assert all(b - a == 7 * DAY and b.weekday() == 0 for a, b in zip(got, got[1:])), "every week once, under its Monday"
     assert got[-1] == dt.date.fromisoformat(newest) and yahoo.asked == [], "and nobody was asked"
     if now == EVE:
@@ -169,6 +183,17 @@ def test_the_copy_stored_that_evening_is_right_from_the_first_request_on(yahoo, 
     else:
         five = _fives("2027-01-04", "09:30", "10:50")
         assert (out["bars"][-1]["o"], out["bars"][-1]["c"]) == (five[0]["o"], five[-1]["c"]), "the running week is made from the day"
+
+
+def test_an_answer_handed_on_keeps_the_key_it_was_made_with(monkeypatch):
+    """While one server still runs the older code, web hands on its Sundays: byte for byte, under the older key."""
+    body = orjson.dumps({"ticker": "SPX", "tf": "W", "cache_key": "b1:SPX:W:plain", "bars": weeks(dt.date(2017, 1, 1), EVE.date(), dt.date(2017, 1, 1))})
+
+    class Tier:
+        async def get(self, url, params=None, headers=None):
+            return SimpleNamespace(status_code=200, content=body, headers={"content-type": "application/json"})
+    monkeypatch.setattr(bars, "_bars_proxy_client", Tier())
+    assert asyncio.run(bars._proxy_bars_to_tier("SPX", "W", 600, "", "", 0, "http://tier")).body == body
 
 
 def test_yahoo_cutting_on_another_day_leaves_the_last_good_copy_and_the_running_week(yahoo, tmp_path):

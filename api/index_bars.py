@@ -375,8 +375,8 @@ def _weekday_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 # carried its Sunday. A page that held the Mondays drew each week twice, and `with_this_period`, which finds a week by its Monday, took
 # the close no longer from the day and would have added no week of January 4.
 #   - The weeks are asked for from a start date on, a Monday: Yahoo labels each with its Monday then, at the same prices.
-#   - A week that carries the Saturday or Sunday before it holds the same sessions: it gets its Monday, in an answer and in the
-#     stored copy, which is right from the first request on.
+#   - A week that carries the Saturday or Sunday before it holds the same sessions: it gets its Monday, in an answer and in every copy
+#     held from before, on disk (`_load_disk`) and in memory (`_in_memory`): right from the first request on.
 #   - Weeks cut on another day hold parts of two: no new series. The stored copy stays and says so (`refresh_state`).
 #   - A last row alone on another day is the running quote, which Yahoo gives apart under its own day: left out, the day makes that week.
 def _weeks_start(period: str) -> str:
@@ -389,11 +389,21 @@ def _weeks_start(period: str) -> str:
 def _monday_weeks(weeks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """`weeks` (keyed by UTC midnights), each under its Monday; [] when one before the last is cut on another day than Saturday, Sunday or Monday."""
     ahead = [-(int(b["t"]) // 86400 + 3) % 7 for b in weeks]      # days from its key to the next Monday, 0 on one
-    if ahead and ahead[-1] > 2:
+    if not any(ahead):
+        return weeks
+    if ahead[-1] > 2:
         weeks, ahead = weeks[:-1], ahead[:-1]
     if any(n > 2 for n in ahead):
         return []
     return [dict(b, t=b["t"] + n * 86400) if n else b for b, n in zip(weeks, ahead)]
+
+
+def _in_memory(sym: str, tf: str) -> Optional[dict]:
+    """This process's memory copy of (sym, tf). Its weeks may be from the code before this process: web brings its memory over a
+    restart (`cache_snapshot`), where Sundays would go out under the new `cache_key` and a page would draw both."""
+    from api.services.cache import cache
+    entry = cache.get(f"idxbars_{sym}_{tf}")
+    return dict(entry, series=_monday_weeks(entry.get("series") or [])) if entry and tf in ("W", "w") else entry
 
 
 # ── ⭐ VIX'S HOUR IS MADE FROM ITS HALF HOURS (2026-12-30) ──────────────────────────────────
@@ -2024,7 +2034,7 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         info["saved_at"] = entry.get("saved_at")
         info["repair"] = entry.get("repair")
 
-    mem = _follower_fresh_or_none(cache.get(mkey), tf, ttl, now)
+    mem = _follower_fresh_or_none(_in_memory(sym, tf), tf, ttl, now)
     if mem and mem.get("series"):
         info["saved_at"] = mem.get("saved_at")
         info["repair"] = mem.get("repair")
@@ -2095,11 +2105,10 @@ def _freshness(sym: str, tf: str, tier: str, saved_at) -> dict:
 def held_index_bars(ticker: str, tf: str = "D", bars: int = 600) -> Optional[list]:
     """(2026-12-12) The index bars this server already holds (memory, then disk), as `fetch_index_bars` serves them (its
     unfinished newest bar withheld the same way), and NEVER a vendor call or a refresh. None when none are held."""
-    from api.services.cache import cache
     sym = (ticker or "").upper().strip()
     if sym not in INDEX_MAP or not TF_MAP.get(tf):
         return None
-    entry = cache.get(f"idxbars_{sym}_{tf}") or _load_disk(sym, tf) or {}
+    entry = _in_memory(sym, tf) or _load_disk(sym, tf) or {}
     if not entry.get("series"):
         return None
     out = _settled_partial_withheld(entry["series"], tf, entry.get("saved_at"), _now())
