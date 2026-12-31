@@ -137,6 +137,22 @@ def _overnight_live() -> bool:
     return os.environ.get("OVERNIGHT_LIVE_FRAMES_DISABLED", "").strip() != "1"
 
 
+def print_counts(conditions, t_ms: int) -> tuple:
+    """What a print may move, (high / low, last, volume): `trade_conditions.classify3`, and one rule on top of it.
+
+    ⭐ A PRINT THAT ADDS NO SHARES SETS NO PRICE OUTSIDE THE REGULAR SESSION (2026-12-31). At 19:00 ET the listing market
+    reports a NYSE name's official close once more (condition 38, Corrected Consolidated Close). The vendor's table lets
+    it move open / close and high / low but not the volume, so it opened a flat live candle at a price nobody traded at:
+    KO on 2026-12-30 at 94.11, where the last trade was 94.20 and the next one, at 19:19, 94.2655 (BHP and BCS alike;
+    OWL's 19:00 half hour opened at 9.27 instead of 9.3379). It moved the last price of lists and headers the same way.
+    The vendor's own minute bars leave it out, alone in its minute or not: of 302 bars of 19:00 ET with real trades in
+    them (48 NYSE names, 48 days) 7 % open at the official close, as in the minutes around it (3 to 6 %)."""
+    hl_ok, last_ok, vol_ok = trade_conditions.classify3(conditions, ts_ms=t_ms)
+    if not vol_ok and not trade_conditions.in_regular_session(t_ms):
+        return False, False, False
+    return hl_ok, last_ok, vol_ok
+
+
 def _key_for(tf: str, session: str = "rth") -> str:
     if tf != "1" and tf not in ROLLUP_TFS:
         raise ValueError(f"Unsupported tf: {tf!r}")
@@ -671,7 +687,7 @@ class BarBroadcaster:
                     if t0 < self._t_requested.get(sym, 0) - _STRAGGLER_MS:
                         return    # stamped well before T was asked for: a straggler, not the flow
                     self._first_trade(sym, t0)
-                hl_ok, last_ok, vol_ok = trade_conditions.classify3(payload.get("c"), ts_ms=int(payload["t"]))
+                hl_ok, last_ok, vol_ok = print_counts(payload.get("c"), int(payload["t"]))
                 minute = self._apply_trade(sym, int(payload["t"]), payload["p"],
                                            payload.get("s") or 0, hl_ok, last_ok, vol_ok)
             else:
@@ -868,7 +884,7 @@ class BarBroadcaster:
                         e = _Minute()
                         for (t, p, s, conds) in gap_trades:
                             if prev <= t < gap[0]:
-                                hl_ok, last_ok, vol_ok = trade_conditions.classify3(conds, ts_ms=t)
+                                hl_ok, last_ok, vol_ok = print_counts(conds, t)
                                 self._fold_trade(e, t, p, s, hl_ok, last_ok, vol_ok)
                         e.auth = True
                         mins[prev] = e
@@ -896,7 +912,7 @@ class BarBroadcaster:
                 if not st.auth:
                     for (t, p, s, conds) in gap_trades:
                         if m0 <= t <= b0:      # through B's own ms (the feed keeps t > B)
-                            hl_ok, last_ok, vol_ok = trade_conditions.classify3(conds, ts_ms=t)
+                            hl_ok, last_ok, vol_ok = print_counts(conds, t)
                             self._fold_trade(st, t, p, s, hl_ok, last_ok, vol_ok)
                     st.seeded = True
                 self._cover_from.pop(su, None)
