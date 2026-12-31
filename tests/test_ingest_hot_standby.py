@@ -14,6 +14,7 @@ feeds), and:
   * flag off: exactly one socket, as before.
 """
 import asyncio
+import copy
 import json
 
 import pytest
@@ -135,10 +136,16 @@ def world(monkeypatch):
     monkeypatch.setattr(bs, "_PING_EVERY_S", 3600)
     monkeypatch.setattr(bs, "_live_sockets", set())
     monkeypatch.setattr(bs, "_hot", {"enabled": False, "dedup": None, "connects": [0, 0], "gaps": 0})
+    names = ("_active", "_active_channels", "_sub_owners", "_pending_subscribe", "_pending_unsubscribe")
     with bs._state_lock:
+        saved = {n: copy.deepcopy(getattr(bs, n)) for n in names}
         bs._pending_subscribe.clear()
         bs._pending_unsubscribe.clear()
-    return {"sockets": sockets, "marks": marks}
+    yield {"sockets": sockets, "marks": marks}
+    with bs._state_lock:                   # (2026-12-30) XYZ and ZZZ stayed subscribed for every test file that ran after this one
+        for n in names:
+            getattr(bs, n).clear()
+            getattr(bs, n).update(saved[n])
 
 
 async def _until(cond, timeout=3.0):

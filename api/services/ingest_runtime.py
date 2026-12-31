@@ -774,8 +774,11 @@ class IngestRuntime:
             return
         dirty, self._price_dirty = self._price_dirty, set()
         for sym in dirty:
-            for client in self._sym_routes.get(sym, ()):
-                self._offer_price(client, sym)
+            clients = self._sym_routes.get(sym)
+            if clients:
+                lp = self.bc.get_last_price(sym)     # once, however many chart servers hold it (2026-12-30: it was once for each)
+                for client in clients:
+                    self._offer_last(client, sym, lp)
 
     # ── the no-trade watermark (WM_ENV; see the module constants) ────────────
 
@@ -947,7 +950,10 @@ class IngestRuntime:
         self._wm_last.pop(client.client_id, None)
 
     def _offer_price(self, client, sym: str) -> None:
-        lp = self.bc.get_last_price(sym)
+        self._offer_last(client, sym, self.bc.get_last_price(sym))
+
+    def _offer_last(self, client, sym: str, lp: Optional[dict]) -> None:
+        """`lp` (the broadcaster's last price of `sym`, or None) into `client`'s next batch, when it is not what it was sent last."""
         if lp is None:
             return
         k = (client.client_id, sym)
