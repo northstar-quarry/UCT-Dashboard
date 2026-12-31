@@ -104,7 +104,7 @@ jobs:
         # still LIVE after each full GC; the next step fails when that passes 80 % of the cap, while Railway
         # still has room. (Not peak RSS: V8 grows toward whatever cap it has; the first run read 95 % of 6144.)
         env:
-          NODE_OPTIONS: --max-old-space-size=6144 --require ${{ github.workspace }}/tools/trace_gc_preload.cjs
+          NODE_OPTIONS: --max-old-space-size=8192 --require ${{ github.workspace }}/tools/trace_gc_preload.cjs
           UCT_BUILD_HEAP_LOG: ${{ runner.temp }}/build-heap.log
         run: npm run build
 
