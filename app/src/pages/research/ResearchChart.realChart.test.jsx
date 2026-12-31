@@ -13,11 +13,11 @@
  *      once from its address is read again, and it opens at its top
  *   B7 a link opened directly, and a ticker there is no such stock of: the page names it, no candle of the last ticker stays, and the next one is drawn ahead
  *   B8 Enter as the browser sends it, outside `act`: the picture and the chart's name are in the press's own frame
- *   B9 CONTROL each switch off: the charts are built anew with the page (uct.research.onePage), the picture comes a task later (uct.solo.ownFrame)
+ *   B9 B10 CONTROL each switch off: the charts are built anew with the page (uct.research.onePage), the picture comes a task later (uct.solo.ownFrame)
  * Mutation proof: the header without its typed doors -> B1 red; the pick not handed to the chart -> B1 red; `arrived()` never called -> B1 red (Back);
  * `heard()` ignored -> B3 red; the switch, the line, the mouse not asked -> B4 red; the layers without the
  * widget's choices (chart/useSoloLayers.jsx) -> B5 red; useOnePage out of ResearchChart.jsx -> B1, B6 red; the cards or the header without their `key`, the page
- * not reading its address again, not opening at its top -> B6 red; useOwnFrame out of ResearchChart.jsx -> B8 red; either switch ignored -> B9 red.
+ * not reading its address again, not opening at its top -> B6 red; useOwnFrame out of ResearchChart.jsx -> B8 red; its switch ignored -> B9 or B10 red.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Fragment } from 'react'
@@ -41,7 +41,10 @@ vi.mock('../../utils/barsIDB', async orig => ({ ...(await orig()), idbGet: async
 vi.mock('../../hooks/useRealtimeBars', () => ({ default: () => ({}) }))
 vi.mock('../../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFreshPrice: () => null }))
 vi.mock('../../hooks/useFilingWatch', () => ({ default: () => ({ enabled: false }) }))
-vi.mock('../../components/mobile/StockContext', async () => { const { useState } = await import('react'); return { default: ({ sym }) => { const [born] = useState(sym); return <p data-testid="card">{`${born} ${sym}`}</p> } } })
+// (a card below the charts and the notices above them, as things that keep what they were opened with)
+const keeps = async (id) => { const { useState } = await import('react'); return { default: ({ sym }) => { const [born] = useState(sym); return <p data-testid={id}>{`${born} ${sym}`}</p> } } }
+vi.mock('../../components/mobile/StockContext', () => keeps('card'))
+vi.mock('./notices/ResearchNotices', () => keeps('notices'))
 
 const two = { loaded: 0 }
 const mm = Object.getOwnPropertyDescriptor(window, 'matchMedia')
@@ -147,11 +150,15 @@ describe('the research page with its real chart', () => {
   }
   const header = () => screen.getByRole('button', { name: /click to search a different ticker/ })
   const tab = () => screen.getByRole('navigation').querySelector('[class*="tabOn"]').textContent
-  /** Is the page `t`'s: its address, its header, its cards (born with it), its chart, on the same two charts? */
+  /** Is the page `t`'s: its address, its header, its cards (new ones, born with it), its chart, on the same two charts? */
+  let last = []
   const onIt = async (t, two) => {
     await waitFor(() => expect([where(), pricesOf(layer('front'))], why()).toEqual([`/research/${t}`, [PRICE[t]]]), { timeout: 15000 })
     await wait(300)
-    expect([header().textContent.includes(t), screen.getByTestId('card').textContent, tab(), document.querySelector('[class*="page"]').scrollTop]).toEqual([true, `${t} ${t}`, 'Overview', 0])
+    expect([header().textContent.includes(t), screen.getByTestId('notices').textContent, screen.getByTestId('card').textContent, tab(), document.querySelector('[class*="page"]').scrollTop]).toEqual([true, `${t} ${t}`, `${t} ${t}`, 'Overview', 0])
+    const now = [header(), document.querySelector('section'), screen.getByTestId('notices'), screen.getByTestId('card')]
+    expect(now.map(el => last.includes(el)), `${t}: the header, the first card, the notices, the last card are not the last ticker's`).toEqual([false, false, false, false])
+    last = now
     expect([layer('front'), layer('shadow')].every(el => two.includes(el)), `${t}: the same two charts`).toBe(true)
   }
   const down = () => { document.querySelector('[class*="page"]').scrollTop = 120 }
@@ -166,6 +173,13 @@ describe('the research page with its real chart', () => {
     act(() => nav.go(1)); await onIt('AMD', both)
     act(() => nav.go('/research/SPY?from=nothing')); await onIt('SPY', both)
     expect(lib.charts.length, 'no other chart was built').toBe(charts)
+    // its other tabs, and back: the page is not built anew by that
+    const head = header()
+    fireEvent.click(screen.getByRole('button', { name: 'News' }))
+    await waitFor(() => expect([tab(), layer('front')]).toEqual(['News', null]))
+    fireEvent.click(screen.getByRole('button', { name: 'Overview' }))
+    await waitFor(() => expect([tab(), pricesOf(layer('front'))], why()).toEqual(['Overview', [PRICE.SPY]]), { timeout: 15000 })
+    expect(header()).toBe(head)
     // a link to another tab of the next ticker opens that tab, and from there every ticker is a page of its own again, on its first tab
     act(() => nav.go('/research/AMD?section=news'))
     await waitFor(() => expect([where(), tab(), layer('front')]).toEqual(['/research/AMD', 'News', null]))
@@ -202,13 +216,15 @@ describe('the research page with its real chart', () => {
     expect([new Set(shown.drawn.slice(drew - 1)).size, stats().flips - was], why()).toEqual([1, 1])
   }, 300_000)
 
-  test('B9 CONTROL with each switch off, as before', async () => {
+  test('B9 CONTROL uct.research.onePage off: every ticker is a page of its own, as before', async () => {
     const both = await up('/research/NVDA', PRICE.NVDA, () => localStorage.setItem('uct.research.onePage', '0'))
     await ahead('AMD'); enter()
     await waitFor(() => expect([where(), pricesOf(layer('front'))], why()).toEqual(['/research/AMD', [PRICE.AMD]]), { timeout: 15000 })
     expect(both.includes(layer('front')), 'a page of its own').toBe(false)
-    await wait(600); cleanup(); lib.charts.length = 0
-    await up('/research/NVDA', PRICE.NVDA, () => { localStorage.removeItem('uct.research.onePage'); localStorage.setItem('uct.solo.ownFrame', '0') })
+  }, 300_000)
+
+  test('B10 CONTROL uct.solo.ownFrame off: the picture comes a task after its key, as before', async () => {
+    await up('/research/NVDA', PRICE.NVDA, () => localStorage.setItem('uct.solo.ownFrame', '0'))
     await ahead('AMD')
     expect(await enterAlone(), why()).toEqual([[PRICE.NVDA], '/research/NVDA'])
     await waitFor(() => expect([where(), pricesOf(layer('front'))], why()).toEqual(['/research/AMD', [PRICE.AMD]]), { timeout: 15000 })
