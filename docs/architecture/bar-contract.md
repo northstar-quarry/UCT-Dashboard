@@ -61,7 +61,8 @@ The canonical, server-issued key of the ROW SERIES. Keyed on `grid`, not on `ses
 an rth and an eth 5m chart hold byte-identical rows (only `tail_status` differs) and
 share one entry; the two 60m grids cannot be converted into each other and never share.
 Clients MUST use this value as their cache identity and never build their own.
-Version prefix `b1` changes only if row identity semantics change.
+Version prefix `b1` changes only if row identity semantics change. One series can change alone (`bar_contract._SERIES_VERSION`):
+VIX's regular 60m is `b2`, its hours start at 09:30 since 2026-12-30 and were the clock's before.
 
 ### series_rev
 Revision of the STORED source series (bars.db `series_meta.rev`, keyed `(ticker, tf)`;

@@ -2,7 +2,8 @@
 // or monthly chart in the session, and it is pressed again later. The real chart behind the real switch, store and facade, plain and
 // with charts waiting behind the shown one; the server is one made-up market (data/barStore/testing/dailyMarket), and it keeps the second answer until the
 // first picture has been looked at.
-//   DC1 after the close, on Saturday and on Monday before the open: the old candle is never the first picture; the day's own is
+//   DC1 after the close, on Saturday and on Monday before the open: the old candle is never the first picture; the day's own is. An index's day is
+//       corrected once more half an hour after the close: one read in the 45 minutes after it is such an old candle too (a stock's: 5)
 //   DC2 the same for a timeframe pressed on the shown name, also for a week or month built from the daily held, and for a key another chart keeps alive
 //   DC3 in the session nothing waits, and the open candle holds the newer price the page already has, never an older one
 //   DC4 off: the old candle first, as before, and no price of the page on it
@@ -148,10 +149,11 @@ const READ = [FRI, 15, 40]
 describe('DC1 a name read at 15:40 and pressed later is first drawn with the day\'s own candle', () => {
   const cases = []
   for (const tf of ['D', 'W', 'M']) for (const [when, at] of tf === 'D' ? LATER : LATER.slice(0, 1)) for (const sym of ['QQ', 'SPX']) for (const swap of [false, true]) cases.push([tf, sym, when, swap ? 'a chart behind the shown one' : 'one chart', at, swap])
-  it.each(cases)('%s %s %s, %s', async (tf, sym, when, _, at, swap) => {
-    const w = await page(READ, { swap, tf })
+  for (const tf of ['D', 'W']) for (const swap of [false, true]) cases.push([tf, 'SPX', 'after the close, read at 16:20', swap ? 'a chart behind the shown one' : 'one chart', [FRI, 17, 5], swap, [FRI, 16, 20]])
+  it.each(cases)('%s %s %s, %s', async (tf, sym, when, _, at, swap, read = READ) => {
+    const w = await page(read, { swap, tf })
     const seen = await w.back(sym)
-    expect(near(seen.b), 'NON-VACUITY: it was drawn with the candle of 15:40').toEqual(day(sym, tf, READ))
+    expect(near(seen.b), 'NON-VACUITY: it was drawn with the candle of its read').toEqual(day(sym, tf, read))
     w.later(at)
     if (sym === 'QQ') await w.price(sym, at)   // (its row carries an after-hours price: never in the candle)
     if (swap) {
@@ -166,6 +168,29 @@ describe('DC1 a name read at 15:40 and pressed later is first drawn with the day
     const shown = w.drawn()
     expect(first.sym === 'QQ' ? near(first.b) : 'waits', 'before the answer').toBe('waits')
     expect(near(shown.b), 'the first picture').toEqual(day(sym, tf, at))
+    expect(day(sym, tf, at), 'NON-VACUITY: another candle than the read one').not.toEqual(day(sym, tf, read))
+  }, 120_000)
+  it('an index the page expects next is asked ahead in those 45 minutes: the press draws the candle of that minute at once', async () => {
+    const w = await page(READ, { swap: true })
+    await w.back('SPX')
+    w.later([FRI, 16, 20])
+    w.open()
+    await w.expectNext('SPX')
+    const then = JSON.stringify(day('SPX', 'D', [FRI, 16, 20])), says = (i) => { const x = w.drawn(i); return x && JSON.stringify(near(x.b)) }
+    await w.until(() => w.behind('SPX') != null && says(w.behind('SPX')) === then, 'the chart behind draws it')
+    await wait(300)
+    w.server.gate = new Promise(() => {})   // (from here the server says nothing more)
+    await w.press('SPX')
+    await wait(60)
+    expect([w.drawn().sym, says()]).toEqual(['QQ', then])
+  }, 120_000)
+  it('a stock read at 16:20 waits for nothing at 17:05', async () => {
+    const w = await page([FRI, 16, 20])
+    await w.back('QQ')
+    w.later([FRI, 17, 5])
+    await w.press('QQ')
+    await wait(60)
+    expect(near(w.drawn().b), 'before any answer').toEqual(day('QQ', 'D', [FRI, 17, 5]))
   }, 120_000)
 })
 

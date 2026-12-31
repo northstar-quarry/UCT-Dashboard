@@ -10,6 +10,8 @@
 //   IC6 a late name the page does not know is late: asked, never shown half-made
 //   IC7 off, and under the server's kill: every press as before
 //   IC8 what the store keeps: the time of the newest answer; none for a day chart
+//   IC9 VIX's regular 1h chart: the clock's hours the server sent until it made them from the open are not judged (every press as before); its first
+//       answer with the new ones leaves none of the old on a day it covers, and is judged from then on
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -17,6 +19,7 @@ import { keyOf } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { et, steady, rowsOf, endOf } from './testing/quietMarket'
+import { isRthBar } from '../../components/chart/barTime'
 import { memClear } from '../../utils/barsMemCache'
 import { setViewShowExtended } from '../../utils/viewSession'
 import { __resetChartSpeedForTests } from '../../lib/chartSpeed'
@@ -33,19 +36,22 @@ let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers() })
 afterEach(() => {
+  oldHours = false
   vi.useRealTimers(); setViewShowExtended(false); __setPressIndexClockForTests(null)
   document.cookie = `${KILL}=; Max-Age=0; path=/`; __resetChartSpeedForTests()
 })
 
-/** The server's answer at `at` from the copy it read of its source at `read` (api/index_bars.py, services/bar_contract.py `_developing`). */
+let oldHours = false   // IC9: the server before api/index_bars.py `_vix_hours`
+/** The server's answer at `at` from the copy it read of its source at `read` (api/index_bars.py, services/bar_contract.py `_developing`): VIX's rows
+ *  before the open and after the close too, whatever the view; its hours from the open under a key of their own. */
 function answer(sym, tf, ext, at, read) {
-  const slot = ext && tf === '60' ? '60e' : tf, day = tf === 'D'
-  let bars = day ? [] : rowsOf(NAMES[sym].trades, slot, { upto: read - NAMES[sym].late, rth: !ext })
+  const slot = tf === '60' && (ext || oldHours) ? '60e' : tf, day = tf === 'D'
+  let bars = day ? [] : rowsOf(NAMES[sym].trades, slot, { upto: read - NAMES[sym].late, rth: false })
   const last = bars.at(-1), end = last && endOf(last.t, slot), open = !!last && end > at
   if (last && !open && end > read) bars = bars.slice(0, -1)
   if (day) bars = [THU, FRI].map((t, i) => ({ t, o: 1, h: 2, l: 1, c: 1.5 + i, v: 0 }))
   const grid = tf === '60' && !ext ? 'rth-tv' : 'eth-clock'
-  return { ticker: sym, tf, bars, contract: 1, grid, session: ext ? 'eth' : 'rth', cache_key: `b1:${sym}:${tf}:${grid}`, series_rev: null, history_rev: null, verified_through: null,
+  return { ticker: sym, tf, bars, contract: 1, grid, session: ext ? 'eth' : 'rth', cache_key: `${sym === 'VIX' && tf === '60' && !ext && !oldHours ? 'b2' : 'b1'}:${sym}:${tf}:${grid}`, series_rev: null, history_rev: null, verified_through: null,
     complete_through: null, developing: open ? { ...last, rev: at * 1000 } : null, refreshed_at: read, refresh_state: 'fresh' }
 }
 /** One page on `sym`. */
@@ -101,6 +107,7 @@ const YES = [true, true, true]
 describe('IC1 the day is over', () => {
   it.each([
     ['SPX', '1', true, [THU, 16, 33]], ['SPX', '5', true, [THU, 16, 33]], ['SPX', '30', true, [THU, 16, 33]], ['SPX', '5', false, [THU, 16, 18]], ['SPX', '60', false, [THU, 16, 18]], ['SPX', '60', true, [THU, 16, 33]],
+    ['VIX', '30', false, [THU, 16, 18]], ['VIX', '60', false, [THU, 16, 18]],
   ])('%s %s minutes (extended hours: %s) read at %s: shown at every press until the next open', async (sym, tf, ext, read) => {
     const w = page(sym, tf, { ext })
     await w.answered(et(...read))
@@ -260,5 +267,36 @@ describe('IC8 what the store keeps', () => {
     await d.answered(et(THU, 11, 0, 30))
     expect([d.held().bars.length > 0, d.held().refreshedAt]).toEqual([true, null])
     d.end()
+  })
+})
+
+describe('IC9 the regular 1h chart of VIX', () => {
+  const drawn = (w) => { const s = w.held(); return [...s.bars, ...(s.developing ? [s.developing] : [])].filter((b) => isRthBar(b.t)).map((b) => b.t) }
+  const hours = (d, m, n) => Array.from({ length: n }, (_, i) => et(d, 9 + (m ? 0 : 1) + i, m))
+  it('the clock\'s hours: every press as with the switch off; the first answer from the open leaves none of them', async () => {
+    const seen = []
+    for (const on of [true, false]) {
+      __setPressIndexClockForTests(on); oldHours = true
+      const w = page('VIX', '60', { ext: false })
+      await w.answered(et(THU, 16, 40))
+      expect(drawn(w), 'NON-VACUITY: no first half hour').toEqual(hours(THU, 0, 6))
+      seen.push([await w.looks(et(THU, 17, 30)), await w.looks(et(THU, 20, 0)), await w.looks(et(FRI, 4, 30))])
+      oldHours = false
+      await w.pressed(et(FRI, 4, 31))
+      expect(drawn(w)).toEqual(hours(THU, 30, 7))
+      if (on) expect([await w.looks(et(FRI, 9, 0)), w.asked()], '...and is judged (asked: the newest rows, then all of the new series)').toEqual([YES, 3])
+      w.end()
+    }
+    expect(seen[0]).toEqual(seen[1])
+  })
+  it('in the session, from the open: shown while its source has nothing newer, asked once a candle is finished there', async () => {
+    const w = page('VIX', '60', { ext: false })
+    await w.answered(et(THU, 11, 0, 30))
+    expect([drawn(w), w.held().developing?.t]).toEqual([[et(THU, 9, 30), et(THU, 10, 30)], et(THU, 10, 30)])
+    expect((await w.looks(et(THU, 11, 44, 50)))[0]).toBe(true)
+    expect((await w.looks(et(THU, 11, 45, 10)))[0]).toBe(false)
+    expect(await w.pressed(et(THU, 11, 46)), 'one answer').toBe(1)
+    expect((await w.looks(et(THU, 11, 50)))[0], 'and shown again').toBe(true)
+    w.end()
   })
 })
