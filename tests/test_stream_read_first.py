@@ -280,7 +280,83 @@ def test_one_socket_goes_while_frames_wait_and_nothing_is_lost(both_ways):
     assert both_ways["marks"] == [1], "the other one was live all along: no new epoch"
 
 
+@pytest.mark.parametrize("end", ["DROP", None])
+def test_too_many_connections_is_heard_before_the_wait_is_chosen(both_ways, end):
+    """The vendor says `max_connections` and closes, and 200 frames still wait here before those words: the rule that picks the wait
+    (30 s at least, or the vendor turns us away again) must have heard them."""
+    waits = []
+
+    class Policy(mr.MaxConnLadder):
+        def disconnect_delay(self, *a):
+            waits.append(super().disconnect_delay(*a))
+            return waits[-1]
+
+        def normal_close_delay(self):
+            waits.append(super().normal_close_delay())
+            return waits[-1]
+    S, n = both_ways["sockets"], [0]
+
+    def slow(sym, b, kind):
+        n[0] += 1
+        end_at = time.perf_counter() + 0.0005
+        while time.perf_counter() < end_at:
+            pass
+
+    async def go():
+        task = asyncio.create_task(bs._run_websocket(slow, policy=Policy(min_gap_s=0.05), standby_policy=mr.MaxConnLadder(min_gap_s=0.05)))
+        try:
+            await _until(lambda: len(bs._live_sockets) == 2, 5)
+            for i in range(200):
+                S[0].q.put_nowait(trade(i))
+            S[0].q.put_nowait(json.dumps([{"ev": "status", "status": "max_connections", "message": "Maximum number of websocket connections exceeded."}]))
+            S[0].q.put_nowait(end)
+            await _until(lambda: waits, 10)
+        finally:
+            task.cancel()
+            try:
+                await task
+            except BaseException:  # noqa: BLE001
+                pass
+    asyncio.run(go())
+    assert n[0] == 200 and len(waits) == 1 and waits[0] >= 30, waits
+
+
 # ── F5, F6: the end of the memory, an error, a stop ───────────────────────────────────────────────────
+
+def test_the_memory_ends_with_seconds_too(monkeypatch):
+    """The oldest frame may wait `max_s`; what is taken again only when bytes AND seconds are down to half."""
+    async def go():
+        clock, seen, went = Clock(), [], []
+        line = line_of(monkeypatch, clock, seen, cost_s=1.0, turn_s=0.5, max_bytes=1000, max_s=30.0)        # a frame a turn, a second each
+        line.put("a", None)
+        clock.at += 29.0
+        line.put("b", None)
+        assert not line.full
+        clock.at += 1.0
+        line.put_all(["c", "d", "e"], None)
+        assert line.full and line.behind_s() == 30
+        line.when_room(lambda: went.append((len(seen), line.behind_s())))
+        assert not went, "not at once"
+        line._turn()                                         # "a" is done; "b" has waited 2 s: half of 30 s is enough
+        assert went == [(1, 2.0)] and not line.full
+        big = line_of(monkeypatch, clock, seen, cost_s=0.0, turn_s=0.0, max_bytes=100, max_s=30.0)
+        big.put_all(["x" * 40, "y" * 40, "z" * 40], None)
+        assert big.full
+        big.when_room(lambda: went.append(big.bytes))
+        big._turn()
+        assert went[1:] == [], "80 of 100 bytes still wait"
+        big._turn()
+        assert went[1:] == [40]
+        old = line_of(monkeypatch, clock, seen, cost_s=1.0, turn_s=0.5, max_bytes=1000, max_s=30.0)
+        for _ in range(4):
+            old.put("q", None)
+            clock.at += 10.0
+        old.when_room(lambda: went.append(("old", old.behind_s())))
+        for _ in range(3):
+            old._turn()
+        assert went[2:] == [("old", 13.0)], "the bytes were down long before; the seconds were not"
+    asyncio.run(go())
+
 
 def test_with_enough_waiting_nothing_more_is_taken_until_half_is_done(both_ways, monkeypatch):
     one = len(trade(100))
@@ -857,6 +933,7 @@ def test_a_minute_whose_bars_wait_is_the_frame_it_would_have_been(monkeypatch, a
     monkeypatch.setattr(bs, "_line", r.line)
     monkeypatch.setattr(mfp, "_publisher", pub)
     ctx = ingest_core.FrameContext(on_bar=lambda *a: None, active=set(), trade_listeners=[], universe=True, on_universe_am=mfp.on_am)
+    before = list(pub.first_lag)
     clock["ms"] = end + 1200
     for s in TEN:
         r.line.put(json.dumps([{"ev": "AM", "sym": s, "s": m0 * 60000, "e": end, "o": 1, "h": 1, "l": 1, "c": 1, "v": 5, "av": 5}]), ctx)
@@ -874,7 +951,8 @@ def test_a_minute_whose_bars_wait_is_the_frame_it_would_have_been(monkeypatch, a
         assert [(f["minute"], f["complete"], len(f["blocks"][0][2]), len(f["blocks"])) for f in built] == [(m0, True, 10, 1)]
         assert pub.stats["burst_missing"] == pub.stats["late"] == 0 and _unp(pub) == set()
         assert pub.stats["frames_held"] == 0, "judged as if nothing had waited"
-        assert pub.next_wait_s() <= 1.0
+        assert [b - a for a, b in zip(before, pub.first_lag)] == [10 * (i == mfp._edge_index(mfp.FIRST_LAG_EDGES_MS, 1200)) for i in range(len(before))], \
+            "a bar's lateness is its arrival's"
     elif handled:
         assert [(f["complete"], len(f["blocks"][0][2])) for f in built] == [(True, 5)], "the control: whole, it says, with half of them"
     else:
