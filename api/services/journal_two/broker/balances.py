@@ -31,7 +31,7 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import timeutil
-from api.services.journal_two.broker import open_positions
+from api.services.journal_two.broker import open_positions, untold
 from api.services.journal_two.broker.snaptrade_adapter import normalize_symbol
 from api.services.placeholder_stop import is_placeholder_stop
 
@@ -361,13 +361,14 @@ def held_by_symbol(raw_positions: list[dict]) -> dict[str, dict[str, Any]]:
 
 def held_by_now(listed: float, ours: float, since: list[float]) -> float:
     """How many are held by now. The broker's list was made at some time, and these purchases and sales (`since`, in their order) came later:
-    without the last of them, or the last two, ... ours is the list's number, so it is ours that holds. When neither fits, the list does."""
+    without the last of them, or the last two, ... ours is the list's number, so it is ours that holds. When neither fits, the list does.
+    Ours has four digits behind the point, the broker may have six (until 2026-12-30 such a purchase was gone again within the hour)."""
     left = ours
-    if abs(listed - ours) <= 1e-6:
+    if abs(listed - ours) <= untold._SAME:
         return listed
     for units in reversed(since):
         left -= units
-        if abs(listed - left) <= 1e-6:
+        if abs(listed - left) <= untold._SAME:
             return ours
     return listed
 

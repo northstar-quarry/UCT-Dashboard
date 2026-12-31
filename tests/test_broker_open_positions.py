@@ -241,6 +241,28 @@ def test_a_stock_in_two_lines_of_the_list(desk):
     assert held(desk) == [("AMD", 4, 95.0), ("NVDA", 10, 200.0)]
 
 
+@pytest.mark.parametrize("units", (0.1234, 0.123412), ids=("four digits", "six digits"))
+def test_a_part_of_a_share_that_the_list_does_not_know_yet(desk, units):
+    """Bought for 25 dollars. An hour later the member opens the Journal, and that starts a sync: the broker's list is still the one of last night. With six
+    digits behind the point, as Robinhood has them, the position was gone again, until a list named it."""
+    night(desk, 5)
+    looks(desk, 5, "10:35", order("b", "BUY", units, 200.0, at(5)))
+    ident = write(desk)
+    now(5, "11:30")
+    desk.syncs()
+    assert held(desk, "setup") == [("NVDA", 0.1234, 200.0, "Flag")] and position(desk)["id"] == ident
+
+
+@pytest.mark.parametrize("how, units, left", (("SELL", 2, 3.2346), ("BUY", 1, 6.2346)), ids=("two are sold", "one is bought"))
+def test_parts_of_a_share_and_a_trade_after_the_list_was_made(desk, how, units, left):
+    """The look had the new number, and the night's list, made at noon, put the old one back."""
+    night(desk, 7, record("b", "BUY", 5.234567, 200.0, at(8)), holds=[("NVDA", 5.234567, 200.0)])
+    looks(desk, 6, "15:05", order("m", how, units, 210.0, at(6, "15:00")))
+    seen = position(desk)["shares"]
+    night(desk, 5, record("r-m", how, units, 210.0, at(6, "15:00")), holds=[("NVDA", 5.234567, 200.0)], made=(6, "12:00"))
+    assert (seen, position(desk)["shares"]) == (left, left)
+
+
 # ── closed by hand ────────────────────────────────────────────────────────────
 
 def test_closed_by_hand_and_bought_again(desk):
