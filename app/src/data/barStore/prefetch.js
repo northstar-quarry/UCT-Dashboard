@@ -154,8 +154,9 @@ export const EARLY_LIVE_MS = 5000
 export const EARLY_LIVE_MAX_KEYS = 4
 /** ...and a ticker the text is most likely only passing through (AA on the way to AAPL) goes on it once the text held this long. */
 export const EARLY_PASSING_MS = 160
-/** (2026-12-30) ...and at most this many other tickers the text may be share the connection of its likeliest one (`typedBeside`). */
-export const EARLY_BESIDE_MAX = 2
+/** (2026-12-30) ...and at most this many other tickers the text may be share the connection of its likeliest one (`typedBeside`; two of them
+ *  until 2026-12-31: components/chart/typedLocal TYPED_LIVE_K). */
+export const EARLY_BESIDE_MAX = 4
 /** (2026-12-30) `tfsAhead`: the ticker on show leaves the live stream at its other timeframes this long after the mouse was last on their
  *  buttons... */
 export const TFS_LIVE_MS = 15_000

@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
-import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedOthers, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS } from './typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedOthers, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LIVE_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS } from './typedLocal'
 import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests } from './typedPace'
 import { __setPressNameAheadForTests } from './pressSwitch'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
@@ -36,9 +36,12 @@ const openSearch = async (props = {}) => {
   return { input: screen.getByRole('textbox', { name: 'Search symbol or company' }), onTypedLocal, onTypedCandidates }
 }
 
+/** what "cr" tells: the three that are read, and beside them the five for the live stream (2026-12-31) */
+const CR = [['CRM', 'CRWD', 'CRBG'], { live: ['CRM', 'CRWD', 'CRBG', 'CRS', 'CRBN'] }]
+
 describe('TL1 SymbolSearch tells three completions with no pause', () => {
   it('the budget: three, no delay, and more than the fetch lane tells', () => {
-    expect(TYPED_LOCAL_K).toBe(3)
+    expect([TYPED_LOCAL_K, TYPED_LIVE_K]).toEqual([3, 5])
     expect(TYPED_LOCAL_DELAY_MS).toBe(0)
     expect(TYPED_LOCAL_K).toBeGreaterThan(TYPED_CANDIDATES_K)
     expect(TYPED_CANDIDATES_DEBOUNCE_MS).toBeGreaterThan(30)       // the control below needs a real pause to stand inside
@@ -47,7 +50,7 @@ describe('TL1 SymbolSearch tells three completions with no pause', () => {
     const { input, onTypedLocal, onTypedCandidates } = await openSearch()
     fireEvent.change(input, { target: { value: 'cr' } })
     await wait(20)
-    expect(onTypedLocal.mock.calls).toEqual([[['CRM', 'CRWD', 'CRBG']]])
+    expect(onTypedLocal.mock.calls).toEqual([CR])
     // CONTROL: the fetch lane has not spoken yet at this instant, and does after its pause
     expect(onTypedCandidates).not.toHaveBeenCalled()
     await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
@@ -62,7 +65,14 @@ describe('TL1 SymbolSearch tells three completions with no pause', () => {
     fireEvent.change(input, { target: { value: 'crbg' } }); await wait(15)
     fireEvent.change(input, { target: { value: 'crbg ' } }); await wait(15)
     // (2026-12-17) CRBG is decided (the ticker, and no longer one starts with it): told so
-    expect(onTypedLocal.mock.calls).toEqual([[['CRM', 'CRWD', 'CRBG']], [['CRBG', 'CRBN']], [['CRBG'], { decided: true }]])
+    expect(onTypedLocal.mock.calls).toEqual([CR, [['CRBG', 'CRBN']], [['CRBG'], { decided: true }]])
+  })
+  it('(red first, 2026-12-31) the names for the live stream go with a decided text too', async () => {
+    const { input, onTypedLocal } = await openSearch()
+    for (const v of ['crwd', 'crw', 'cr']) { fireEvent.change(input, { target: { value: v } }); await wait(15) }
+    expect(onTypedLocal.mock.calls.at(-1), 'NON-VACUITY: CRM was not on top a letter before').toEqual(CR)
+    for (const v of ['crm', 'cr']) { fireEvent.change(input, { target: { value: v } }); await wait(15) }
+    expect(onTypedLocal.mock.calls.at(-1)).toEqual([CR[0], { decided: true, ...CR[1] }])
   })
   it('a paste is one change: told at once, the pasted ticker first', async () => {
     const { input, onTypedLocal } = await openSearch()
@@ -86,7 +96,7 @@ describe('TL1 SymbolSearch tells three completions with no pause', () => {
     const again = await openSearch()
     fireEvent.change(again.input, { target: { value: 'cr' } }); await wait(15)
     fireEvent.keyDown(again.input, { key: 'Escape' }); await wait(15)
-    expect(again.onTypedLocal.mock.calls).toEqual([[['CRM', 'CRWD', 'CRBG']], [null]])
+    expect(again.onTypedLocal.mock.calls).toEqual([CR, [null]])
     cleanup()
     await wait(5)
     expect(again.onTypedLocal).toHaveBeenCalledTimes(2)
@@ -467,7 +477,7 @@ describe('TL5d the search tells an emptied text', () => {
     fireEvent.change(input, { target: { value: 'cr' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
     fireEvent.change(input, { target: { value: '' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
     fireEvent.change(input, { target: { value: 'zq' } }); await wait(TYPED_CANDIDATES_DEBOUNCE_MS + 30)
-    expect(onTypedLocal.mock.calls).toEqual([[['CRM', 'CRWD', 'CRBG']], [[]]])
+    expect(onTypedLocal.mock.calls).toEqual([CR, [[]]])
     expect(told(onTypedCandidates)).toEqual([[['CRM', 'CRWD']], [[]]])
   })
 })
@@ -655,7 +665,7 @@ describe("TK the keystroke's own task, the letter's cache read", () => {
   it("TK1 the list is told before the keystroke's task ends (no timer)", async () => {
     const { input, onTypedLocal } = await openSearch()
     fireEvent.change(input, { target: { value: 'cr' } })
-    expect(onTypedLocal.mock.calls, 'told from a later task').toEqual([[['CRM', 'CRWD', 'CRBG']]])
+    expect(onTypedLocal.mock.calls, 'told from a later task').toEqual([CR])
   })
   it("TK2 a one-letter top goes to the device cache, not the store's urgent read; its hold still takes back an older name", async () => {
     const ahead = []

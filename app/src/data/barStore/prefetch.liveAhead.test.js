@@ -351,11 +351,11 @@ describe('the tickers a typed text may be', () => {
   const told = (w) => { const all = [], plain = w.stream.subscribe; w.stream.subscribe = (sym, tf, cbs) => { all.push(`${sym}:${tf}`); return plain(sym, tf, cbs) }; return all }
 
   it('L24 (red first) they go on the stream with the likeliest one; the next text rules some out, and the rest stays as it is', async () => {
-    const w = boot(), [BAC, BA, BABA, MORE] = [w.nm(), w.nm(), w.nm(), w.nm()]
+    const w = boot(), [BAC, BA, BABA, BAX, BAM, MORE] = Array.from({ length: 6 }, () => w.nm())
     const all = told(w)
-    tell(w, BAC, [BA.toLowerCase(), BABA, BA, BAC, MORE])       // (at most EARLY_BESIDE_MAX, each once, never itself)
-    expect(w.on(), 'in the very task the likeliest one is told').toEqual(both(BAC, BA, BABA))
-    expect(EARLY_BESIDE_MAX).toBe(2)
+    tell(w, BAC, [BA.toLowerCase(), BABA, BA, BAC, BAX, BAM, MORE])   // (at most EARLY_BESIDE_MAX, each once, never itself)
+    expect(w.on(), 'in the very task the likeliest one is told').toEqual(both(BAC, BA, BABA, BAX, BAM))
+    expect(EARLY_BESIDE_MAX).toBe(4)
     expect(w.server.calls.filter((c) => c.url.startsWith('/api/bars/') && [BA, BABA].includes(c.q.sym)), 'the stream alone').toEqual([])
     await w.run(200)
     tell(w, BABA, [])                                           // the next letter: BABA, and nothing else
@@ -364,7 +364,7 @@ describe('the tickers a typed text may be', () => {
     expect(w.on(), 'told again, its time starts again').toEqual(both(BABA))
     await w.run(200)
     expect(w.on()).toEqual([])
-    expect(all.sort(), 'asked once each').toEqual(both(BAC, BA, BABA))
+    expect(all.sort(), 'asked once each').toEqual(both(BAC, BA, BABA, BAX, BAM))
   })
 
   it('L25 (red first) the text\'s own ticker is one of them: on at once, on every chart it is told for, and kept while it is told', async () => {

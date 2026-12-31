@@ -65,6 +65,10 @@ export function typedLocalList(query, { sym = null, breadthAll = null, k = TYPED
 
 /** How many completions of an undecided text are read a letter early (typedMore). */
 export const TYPED_MORE_K = 8
+/** (2026-12-31) ...and how many are told for the live stream alone (`typedOthers`): no read is made for them, and they share one connection.
+ *  ⛔ With the TYPED_LOCAL_K that are read, one in four of the 900 busiest tickers was asked for at its LAST letter; from far away its current
+ *  candle came ~150 ms after Enter. */
+export const TYPED_LIVE_K = 5
 
 /**
  * ⭐ (2026-12-30) THE NAMES THE NEXT LETTER MAY PICK: the first TYPED_MORE_K completions of an undecided text, for the page's memory
@@ -174,7 +178,8 @@ export function typedLikely(list, opts = null, sym = null) {
 /**
  * ⭐ (2026-12-30) THE OTHER TICKERS A TOLD TEXT MAY BE, `likely` (typedLikely) aside: the text itself when it is a ticker a longer one
  * extends (BA, the guess BAC), then the next completions, best first; for a decided text too (VRT, on the way to VRTX). For the live
- * stream only (prefetch `typedBeside`: they share the connection the likeliest one takes). Pure.
+ * stream only (prefetch `typedBeside`: they share the connection the likeliest one takes). Pure. `list`: the longer one, where the text has more
+ * completions than are read (`opts.live`, useTypedLocalReport).
  */
 export function typedOthers(list, likely, sym = null) {
   if (!likely) return []
@@ -194,7 +199,8 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
   const toldRef = useRef(null)     // the handler that was told a list and has not been told null since
   useEffect(() => {
     if (!open || !onTypedLocal || chip === 'economic' || chip === 'breadth') return undefined
-    const list = typedLocalList(query, { sym, breadthAll })
+    const names = typedLocalList(query, { sym, breadthAll, k: TYPED_LIVE_K })
+    const list = names.slice(0, TYPED_LOCAL_K)
     const sig = list.join(',')
     // (2026-12-11) a text with no completions after one that had some (Backspace to nothing, a text no ticker starts
     // with): told `[]` once, so the host takes back the name of the text the member deleted
@@ -212,7 +218,8 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
     topRef.current = list[0] ?? null
     if (list.length) toldRef.current = onTypedLocal
     const more = decided ? null : typedMore(query, list, { sym, breadthAll, ahead })
-    try { if (decided) onTypedLocal(list, { decided: true }); else if (ahead || more) onTypedLocal(list, { ...(ahead ? { ahead } : null), ...(more ? { more } : null) }); else onTypedLocal(list) } catch { /* a warm never breaks search */ }
+    const live = names.length > list.length ? { live: names } : null   // (`typedOthers`: every name of it for the live stream alone)
+    try { if (decided) onTypedLocal(list, { decided: true, ...live }); else if (ahead || more || live) onTypedLocal(list, { ...(ahead ? { ahead } : null), ...(more ? { more } : null), ...live }); else onTypedLocal(list) } catch { /* a warm never breaks search */ }
     return undefined
   }, [query, open, chip, onTypedLocal, breadthAll, sym, openRef])
   const end = () => {
