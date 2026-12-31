@@ -1,0 +1,14 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "SC16",
+   "mutant": "the child goes on after a frame it could not follow",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "                if wrong is not None:\n                    conn.send({\"wrong\": wrong})\n                    continue\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  }
+ ]
+}
