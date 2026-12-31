@@ -1938,6 +1938,24 @@ export function financialNeeded(def) {
   return dataReadsNeeded(def, true)
 }
 
+/** ⭐⭐ (2026-12-30) The current levels this document reads of the chart's own symbol, as the request names them ('gex,posn'; ''
+ *  for none): the server works each out for a chart that reads it (`api/services/level_asks.py`, the same table). */
+const LEVEL_GROUPS = Object.freeze({ call_wall: 'gex', put_wall: 'gex', zero_gamma: 'gex', busiest_strike: 'gex',
+  dark_pool_level: 'dpl', dark_pool_zone_low: 'dpl', dark_pool_zone_high: 'dpl', max_pain: 'posn' })
+export function currentLevelsNeeded(def) {
+  if (def && !isPineOriginDoc(def)) {
+    const vouched = formulaDataReadsOf(def)
+    return vouched.length ? currentLevelsNeeded(vouchedDataDoc(def, vouched)) : ''
+  }
+  if (!def || !def.meta || !Array.isArray(def.meta.otherSymbols)) return ''
+  const out = new Set()
+  for (const { ticker } of otherSymbolRequestsOf(def)) {
+    const r = financialReadOf(ticker)
+    if (r && !r.symbol && r.current === true && LEVEL_GROUPS[r.series]) out.add(LEVEL_GROUPS[r.series])
+  }
+  return [...out].sort().join(',')
+}
+
 function dataReadsNeeded(def, financial) {
   if (def && !isPineOriginDoc(def)) {                       // ⭐⭐ E106: a formula's vouched reads, as the Pine lane's
     const vouched = formulaDataReadsOf(def)

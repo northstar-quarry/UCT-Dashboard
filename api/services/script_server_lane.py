@@ -830,6 +830,30 @@ def uct_read_of(table: Mapping[str, str], value: Any) -> Optional[str]:
     return table.get(t) or (t if t in table.values() else None)
 
 
+#: ⭐⭐ (2026-12-30) what ``bar.options()`` reads (``jsLane/optionsNow.js``, the same two names)
+OPTIONS_READ = "EV-FOS-D0"
+OPTIONS_NOW_KEY = OPTIONS_READ + "|now"
+
+
+def options_now_column(now: Optional[Mapping[str, Any]], n: int) -> List[Optional[float]]:
+    """The options picture as it stands now, at the end of a column of ``n`` values, newest bar first
+    (``optionsNow.js::optionsNowColumn``): asOf in ms, spot, the two walls, zero gamma, how many strikes, then five numbers a
+    strike. A run too short for every strike keeps those with the most open interest."""
+    def num(v: Any) -> Optional[float]:
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+    out: List[Optional[float]] = [None] * n
+    if not isinstance(now, Mapping) or not isinstance(now.get("strikes"), list):
+        return out
+    rows = [r for r in now["strikes"] if isinstance(r, (list, tuple)) and len(r) == 5 and all(num(v) is not None for v in r)]
+    kept = sorted(sorted(rows, key=lambda r: -(r[1] + r[2]))[:max(0, (n - 6) // 5)], key=lambda r: r[0])
+    as_of = num(now.get("asOf"))
+    flat = [None if as_of is None else as_of * 1000, num(now.get("spot")), num(now.get("callWall")), num(now.get("putWall")),
+            num(now.get("zeroGamma")), len(kept), *(v for r in kept for v in r)]
+    for k, v in enumerate(flat[:n]):
+        out[n - 1 - k] = v
+    return out
+
+
 def data_field_key(read_id: str, field: str) -> str:
     """The key a run is handed one field of a data read under (``deepvueReads.js::dataFieldKey``)."""
     return read_id if field == "close" else f"{read_id}|{field}"

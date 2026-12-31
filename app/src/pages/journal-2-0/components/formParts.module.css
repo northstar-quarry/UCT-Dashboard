@@ -28,6 +28,7 @@
 .moneyInput { flex: 1; min-width: 0; height: 100%; padding: 0 10px 0 0; border: 0; border-radius: 0 6px 6px 0; background: none; color: var(--set-text); font: inherit; font-variant-numeric: tabular-nums; }
 .input::placeholder, .area::placeholder, .moneyInput::placeholder { color: var(--set-dim); font-weight: 400; opacity: 1; }
 .input:disabled { border-color: var(--set-edge); background: var(--set-soft); color: var(--set-text); -webkit-text-fill-color: currentColor; opacity: 1; }
+.money:has(:disabled) { border-color: var(--set-edge); background: var(--set-soft); }
 /* The ring is round the whole field, the dollar sign included. */
 .input:focus-visible, .area:focus-visible, .money:focus-within { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .moneyInput:focus-visible { outline: none; }

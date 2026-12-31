@@ -37,6 +37,7 @@ import UnreadableNoteNotice from '../../journal-2-0/lib/UnreadableNoteNotice'
 import {
   mergeNotebookWidgetSettings, notebookWidgetStyleVars, notebookDefaultsForTheme,
 } from './notebookWidgetSettings'
+import { FooterShotButton } from '../share/WidgetShotButton'
 import styles from './NotebookWidget.module.css'
 import { useWidgetDoor } from '../widgetDoors'
 import { createPortal } from 'react-dom'
@@ -634,6 +635,7 @@ export default function NotebookWidget({ opts, onOptsChange }) {   // `color` un
               <a className={styles.uFootBtn} href={journalUrl} target="_blank" rel="noreferrer">
                 <UIcon name="popOut" size={11} gold={false} /> Open in Journal
               </a>
+              <FooterShotButton />
             </div>
           </>
         )}

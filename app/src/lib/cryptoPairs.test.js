@@ -320,8 +320,9 @@ describe('what a surface says about a quote', () => {
       expect([5 * 3600000, 65 * 86400000, 0].map((ago) => ago ? agedPriceText(NOW - ago, NOW) : agedPriceText(null))).toEqual(['5-hour-old price', '2-month-old price', null])
       expect(pairSourceTitle(view)).toBe('Source: FMP. Last traded 38 days ago (Oct 7, 8:00 AM ET). This is the coin\'s last price, not today\'s: it has not traded since.')
     })
-    it('CONTROL: a coin that trades reads as before', () => {
-      expect(pairNoteText(pairQuoteView(QUOTE))).toBe('41,234.50 · FMP, Nov 14, 7:00 AM ET')
+    it('CONTROL: a coin that trades has no note, wide or narrow (owner 12-30), but CoinGecko\'s credit', () => {
+      expect(pairNoteText(pairQuoteView(QUOTE))).toBe(null)
+      expect(pairNoteText(pairQuoteView({ ...QUOTE, source: 'CoinGecko' }))).toBe('Data provided by CoinGecko')
       expect(pairNoteText(pairQuoteView(QUOTE), true)).toBe(null)
       expect(pairNoteText(pairQuoteView({ ...QUOTE, source: 'CoinGecko' }), true)).toBe('Data provided by CoinGecko')
       expect(pairNoteText(pairQuoteView(null))).toBe(null)

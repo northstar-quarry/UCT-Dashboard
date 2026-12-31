@@ -13,6 +13,7 @@
 import { createElement, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import UIcon from '../../../components/ui/UIcon'
+import { FooterShotButton } from '../share/WidgetShotButton'
 import styles from './CalendarTimeline.module.css'
 
 // "8:30am" / "2:00pm" → minutes since midnight; unknown → end of day.
@@ -279,6 +280,7 @@ export default function CalendarTimeline({
         <span className={styles.count}><b>{items.length}</b> {items.length === 1 ? 'event' : 'events'}{reporting > 0 && show.earn ? <> · <b>{reporting}</b> reporting</> : null}</span>
         <span className={styles.sp} />
         <a className={styles.fbtn} href={`/calendar?week=${selected}`} target="_blank" rel="noreferrer"><UIcon name="popOut" size={11} gold={false} /> Full calendar</a>
+        <FooterShotButton />
       </div>
     </div>
   )

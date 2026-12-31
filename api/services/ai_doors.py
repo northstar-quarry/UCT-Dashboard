@@ -356,6 +356,11 @@ DOORS: dict[str, Door] = {
         "member", "POST /api/indicator-vision/candidates (INDICATOR_VISION_ENABLED, on in production)",
         "10/hour/member on the durable ledger + catalyst member budget, reserved at worst case",
         gap="no population cap; the $4 interactive reservation is the global bound"),
+    "api/services/chart_from_picture.py": Door(
+        "member", "POST /api/chart-picture/read (Chart Settings -> Create from picture)",
+        "20/hour/member and $1/member/ET day on the durable ledger, reserved at worst case; "
+        "the same picture again is answered from memory; one call, 0 HTTP retries",
+        gap="no population cap; the $4 interactive reservation is the global bound"),
     "api/services/uct_agent/knowledge/evidence.py": Door(
         "operator", "inside POST /api/agent/turn while Brain knowledge is on (off in production)",
         "budget.Meter per call: Agent daily cap, shared stop, per-turn dollars; off the 2-call ceiling"),

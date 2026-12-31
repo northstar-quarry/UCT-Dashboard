@@ -819,6 +819,21 @@ const PANEL_MANIFESTS = {
     reconstructable: false,                     // the member's own values on the newest close: not replayable
   },
 
+  portfolio: {
+    // The member's accounts on the board (2026-12-30): value, open positions, P&L calendar, activity and risk, from the
+    // Journal. `pf` = this widget's own choices (tab, accounts, columns, what is hidden). No Notebook capture (it is the
+    // member's money, and live); offered to members, not to UCT Agent's widget.add (PICKER_ONLY_WIDGETS below).
+    labels: { header: 'Portfolio', menu: 'Portfolio', tab: 'Portfolio' },
+    defaults: { w: 8, h: 12, minW: 4, minH: 5 },
+    menus: _ON_BOARD,
+    paramsSchema: [
+      _key('pf', 'json'),
+      _SETTINGS,
+    ],
+    plainText: () => '[portfolio]',
+    reconstructable: false,
+  },
+
   tradeExchangeNews: {
     // "News": the Trade Exchange breaking-news feed (one shared, seq-ordered stream
     // for every instance). NOT the per-stock `news` (News & Catalysts) widget, which
@@ -1189,7 +1204,7 @@ export const JOURNAL_MENU_TYPES_ALL = WIDGET_IDS.filter(id => WIDGET_REGISTRY[id
 // the Agent's list pushed widget.add's description past the 1000-character cap and
 // broke the golden manifest. Releasing a widget to members is not releasing it to
 // the Agent -- that is a separate, reviewed Agent change.
-export const PICKER_ONLY_WIDGETS = Object.freeze(['tradeExchangeNews', 'researchLibrary', 'indicators'])
+export const PICKER_ONLY_WIDGETS = Object.freeze(['tradeExchangeNews', 'researchLibrary', 'indicators', 'portfolio'])
 // ⚰️ HIDDEN WIDGETS (owner 2026-11-13). Taken out of every MEMBER add menu on /charts
 // (workspace, add-tab, phone sheet, menuGroups). UCT Agent's widget.add/addTab lists are
 // NOT filtered: the Agent is admin-only, and its lists are a separate reviewed contract
@@ -1217,7 +1232,7 @@ export const THEME_FOLLOW_TYPES = WIDGET_IDS.filter(id => WIDGET_REGISTRY[id].th
 // order within each are the menu order.
 export const WIDGET_CATEGORIES = [
   { key: 'charts',    label: 'Charts',                 items: ['chart', 'indicators'] },
-  { key: 'lists',     label: 'Watchlists & screening', items: ['watchlist', 'themes', 'scanner', 'scatter'] },
+  { key: 'lists',     label: 'Watchlists & screening', items: ['watchlist', 'portfolio', 'themes', 'scanner', 'scatter'] },
   // "Market Internals" is the home for the real-time, market-wide tools — the growing
   // NH/NL-style family. Renamed from "Breadth & Momentum" as that family expands.
   { key: 'internals', label: 'Market internals',       items: ['indexes', 'breadth', 'marketcontext', 'nhnl', 'nhnlPulse', 'volumescan'] },
@@ -1235,6 +1250,7 @@ export const WIDGET_CATEGORIES = [
 export const WIDGET_CATALOG = {
   chart:        { icon: 'chart',    blurb: 'Candles, drawings, indicators & timeframes.' },
   watchlist:    { icon: 'star',     blurb: 'Your symbols with live prices & columns.' },
+  portfolio:    { icon: 'dollar',   blurb: 'Your accounts, open positions, P&L and risk.', live: true },
   themes:       { icon: 'markets',  blurb: 'Theme & sector performance leaderboard.' },
   scanner:      { icon: 'screener', blurb: 'Build & run scans on your own criteria.' },
   fundamentals: { icon: 'scale',    blurb: 'Earnings, valuation & key financials.' },

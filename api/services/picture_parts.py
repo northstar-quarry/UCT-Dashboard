@@ -82,7 +82,7 @@ from api.services.door_build_rules import SHAPE_RULE as SHAPE_RULES  # noqa: E40
 #: the source calls that draw each kind, Pine and JavaScript together
 _T = r"\btype\s*:\s*['\"](?:{})['\"]"          # a JavaScript output of these types
 _DRAWS = {
-    "table": r"\btable\.new\s*\(|\bbar\s*\.\s*table\s*\(",
+    "table": r"\btable\.new\s*\(|\bbar\s*\.\s*(?:table|rows)\s*\(",
     "label": r"\blabel\.new\s*\(|\bbar\s*\.\s*label\s*\(|\bplot(?:shape|char)\s*\([^)]*\btext\s*=|\btext\s*:\s*['\"]",
     "box": r"\bbox\.new\s*\(|\bbar\s*\.\s*box\s*\(",
     "segment": r"\bline\.new\s*\(|\bbar\s*\.\s*line\s*\(",
@@ -359,7 +359,7 @@ PLAN_EFFORT = "low"
 PLAN_TIMEOUT_S = 25.0
 NOT_HELD_MAX = 4
 #: data a picture may show that UCT does not hold (`data_catalogue.CLAIMS`' note, and the registry's not-served list)
-NOT_HELD_DATA = ("float (free-float shares)", "a stock borrow fee", "an options chain by strike",
+NOT_HELD_DATA = ("float (free-float shares)", "a stock borrow fee", "an options chain contract by contract",
                  "analysts' forward growth estimates")
 
 

@@ -18,6 +18,8 @@
 // The "Price label on the scale" row writes the existing `showPriceLabels` key — it already IS the price series'
 // last-value label — so it needs no key here.
 
+import { WHOLE_NUMBER_FORMAT } from './engine/wholeNumberFormat.js'
+
 export const LINE_STYLE_NUM = { solid: 0, dotted: 1, dashed: 2 }   // lightweight-charts LineStyle
 export const PRICE_LINE_STYLES = [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]
 export const GRID_LINES = [['off', 'Off'], ['horizontal', 'Horizontal'], ['vertical', 'Vertical'], ['both', 'Both']]
@@ -163,7 +165,7 @@ export function priceDecimalsOf(cs) { return intIn(cs?.scaleTime?.priceDecimals,
 
 /** A lightweight-charts priceFormat for N decimals. */
 export function priceFormatForDecimals(n) {
-  return { type: 'price', precision: n, minMove: n === 0 ? 1 : Number((10 ** -n).toFixed(n)) }
+  return n === 0 ? WHOLE_NUMBER_FORMAT : { type: 'price', precision: n, minMove: Number((10 ** -n).toFixed(n)) }
 }
 /** lightweight-charts' own default priceFormat — what "Auto" puts back. */
 export const AUTO_PRICE_FORMAT = Object.freeze({ type: 'price', precision: 2, minMove: 0.01 })

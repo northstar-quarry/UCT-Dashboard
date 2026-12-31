@@ -85,7 +85,7 @@ def test_the_registry_holds_what_its_sources_say():
     assert "UCTNL" in served["new_highs_lows"]["reads"] and "EV-FDV-D0" in served["dark_pool"]["reads"]
     nots = {n["id"] for n in data["not_served"]}
     assert {"order_flow", "order_book", "quote_spread", "future", "currency_prices", "futures_prices",
-            "dark_pool_by_trade", "options_by_strike", "holdings_per_fund"} <= nots
+            "dark_pool_by_trade", "options_by_contract", "holdings_per_fund"} <= nots
     # what UCT serves is never listed as not served (the aggregate dark pool, 13F, insider buying, implied volatility)
     assert not nots & {"dark_pool", "holdings", "insider", "implied_volatility"}
 

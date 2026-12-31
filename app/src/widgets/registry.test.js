@@ -54,6 +54,8 @@ const IDS = [
   'periodsort', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter',
   // (2026-12-28) My Indicators: the member's saved indicators as a board panel (picker-only, no capture).
   'indicators',
+  // (2026-12-30) Portfolio: the member's accounts and positions (picker-only, no capture).
+  'portfolio',
   'tradeExchangeNews', 'researchLibrary',
   // G-040 (wave 10, lane CX): the three CAPTURE-ONLY Notebook kinds. Registered so
   // a capture can store `widgetId` + `params`; bound by the journal host alone.
@@ -114,7 +116,7 @@ describe('widget registry — metadata pins', () => {
       aisearch: 'AI Search', news: 'News', notebook: 'Notebook', profile: 'Profile',
       alerts: 'Alerts', calendar: 'Calendar', optionsflow: 'Options Flow',
       periodsort: 'Period Sort', nhnl: 'New Highs / Lows', nhnlPulse: 'H/L Pulse',
-      volumescan: 'Volume Surge', scatter: 'Market Map', indicators: 'My Indicators', tradeExchangeNews: 'News', researchLibrary: 'UCT News',
+      volumescan: 'Volume Surge', scatter: 'Market Map', indicators: 'My Indicators', portfolio: 'Portfolio', tradeExchangeNews: 'News', researchLibrary: 'UCT News',
       screener: 'Screener', visual: 'Picture', cot: 'COT Positioning', modelbook: 'Model Book', tradeExchangeHeadline: 'UCT News headline',
       myWatchlistToday: 'My watchlist today', myNamesReporting: 'My names reporting',
       tickerCard: 'Ticker card', myPnlStats: 'My P&L and stats', myPositionsRisk: 'My open positions and risk',
@@ -148,7 +150,7 @@ describe('widget registry — metadata pins', () => {
       aisearch: 'AI Search', news: 'News & Catalysts', notebook: 'Notebook', profile: 'Stock Profile',
       alerts: 'Alerts', calendar: 'Calendar', optionsflow: 'Options Flow',
       periodsort: 'Period Sort', nhnl: 'New Highs / Lows', nhnlPulse: 'H/L Pulse',
-      volumescan: 'Volume Surge', scatter: 'Market Map', indicators: 'My Indicators', tradeExchangeNews: 'News', researchLibrary: 'Research Library',
+      volumescan: 'Volume Surge', scatter: 'Market Map', indicators: 'My Indicators', portfolio: 'Portfolio', tradeExchangeNews: 'News', researchLibrary: 'Research Library',
       screener: 'Screener', visual: 'Picture', cot: 'COT Positioning', modelbook: 'Model Book', tradeExchangeHeadline: 'UCT News headline',
       myWatchlistToday: 'My watchlist today', myNamesReporting: 'My names reporting',
       tickerCard: 'Ticker card', myPnlStats: 'My P&L and stats', myPositionsRisk: 'My open positions and risk',
@@ -182,7 +184,7 @@ describe('widget registry — metadata pins', () => {
       aisearch: 'AI Search', news: 'News', notebook: 'Notebook', profile: 'Profile',
       alerts: 'Alerts', calendar: 'Calendar', optionsflow: 'Flow',
       periodsort: 'Period Sort', nhnl: 'NH / NL', nhnlPulse: 'H/L Pulse',
-      volumescan: 'Volume', scatter: 'Map', indicators: 'Indicators', tradeExchangeNews: 'News', researchLibrary: 'News',
+      volumescan: 'Volume', scatter: 'Map', indicators: 'Indicators', portfolio: 'Portfolio', tradeExchangeNews: 'News', researchLibrary: 'News',
       screener: 'Screener', visual: 'Picture', cot: 'COT', modelbook: 'Model Book', tradeExchangeHeadline: 'Headline',
       myWatchlistToday: 'My watchlist today', myNamesReporting: 'My names reporting',
       tickerCard: 'Ticker card', myPnlStats: 'My P&L and stats', myPositionsRisk: 'My open positions and risk',
@@ -232,6 +234,7 @@ describe('widget registry — metadata pins', () => {
       volumescan:   { w: 6,  h: 12, minW: 2, minH: 5 },
       scatter:      { w: 10, h: 12, minW: 5, minH: 6 },
       indicators:   { w: 5,  h: 9,  minW: 3, minH: 4 },
+      portfolio:    { w: 8,  h: 12, minW: 4, minH: 5 },
       tradeExchangeNews: { w: 4, h: 10, minW: 2, minH: 4 },
       researchLibrary: { w: 4, h: 10, minW: 2, minH: 4 },
       screener:     { w: 6,  h: 10, minW: 3, minH: 4 },
@@ -296,7 +299,7 @@ describe('widget registry — metadata pins', () => {
     expect(WORKSPACE_MENU_TYPES_ALL).toEqual([
       'chart', 'watchlist', 'themes', 'scanner', 'fundamentals', 'breadth',
       'indexes', 'marketcontext',
-      'aisearch', 'news', 'notebook', 'profile', 'alerts', 'calendar', 'optionsflow', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'indicators', 'tradeExchangeNews',
+      'aisearch', 'news', 'notebook', 'profile', 'alerts', 'calendar', 'optionsflow', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'indicators', 'portfolio', 'tradeExchangeNews',
     ])
     expect(TAB_MENU_TYPES_ALL).toEqual(WORKSPACE_MENU_TYPES_ALL)
   })
@@ -314,7 +317,7 @@ describe('widget registry — metadata pins', () => {
     // the menus is its id in HIDDEN_WIDGETS, like the seven hidden on 11-13.
     expect(WORKSPACE_PICKER_TYPES).toEqual([
       'chart', 'watchlist', 'themes', 'scanner', 'breadth',
-      'notebook', 'alerts', 'calendar', 'optionsflow', 'nhnl', 'indicators', 'tradeExchangeNews',
+      'notebook', 'alerts', 'calendar', 'optionsflow', 'nhnl', 'indicators', 'portfolio', 'tradeExchangeNews',
     ])
     expect(TAB_PICKER_TYPES).toEqual(WORKSPACE_PICKER_TYPES)
     expect(WORKSPACE_PICKER_TYPES.length).toBeLessThan(WORKSPACE_MENU_TYPES_ALL.length)

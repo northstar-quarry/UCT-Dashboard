@@ -82,6 +82,51 @@
       "to": "",
       "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScripts.test.js --maxWorkers=2",
       "expectRed": "EX11"
+    },
+    {
+      "id": "EP-10",
+      "mutant": "the opening range counts one bar too many",
+      "file": "app/src/components/chart/builder/editor/exampleScriptsByStyle.js",
+      "from": "const building = now < 570 + bar.input.minutes",
+      "to": "const building = now <= 570 + bar.input.minutes",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScriptsByStyle.test.js --maxWorkers=2",
+      "expectRed": "XS3"
+    },
+    {
+      "id": "EP-11",
+      "mutant": "a trailing stop moves away",
+      "file": "app/src/components/chart/builder/editor/exampleScriptsByStyle.js",
+      "from": "s.stop = s.up ? Math.max(s.stop, bar.close - away)",
+      "to": "s.stop = s.up ? Math.min(s.stop, bar.close - away)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScriptsByStyle.test.js --maxWorkers=2",
+      "expectRed": "XS5"
+    },
+    {
+      "id": "EP-12",
+      "mutant": "a distribution day is never dropped by a rise",
+      "file": "app/src/components/chart/builder/editor/exampleScriptsByStyle.js",
+      "from": " && bar.high < d.close * (1 + bar.input.gone / 100))",
+      "to": ")",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScriptsByStyle.test.js --maxWorkers=2",
+      "expectRed": "XS8"
+    },
+    {
+      "id": "EP-13",
+      "mutant": "the groups are not kept apart",
+      "file": "app/src/components/chart/builder/studio/ScriptExamples.jsx",
+      "from": "for (const x of rows) by.set(x.group || DISPLAYS, [...(by.get(x.group || DISPLAYS) || []), x])",
+      "to": "for (const x of rows) by.set(DISPLAYS, [...(by.get(DISPLAYS) || []), x])",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptExamples.test.jsx --maxWorkers=2",
+      "expectRed": "SE4b"
+    },
+    {
+      "id": "EP-14",
+      "mutant": "the chart one is for is not said",
+      "file": "app/src/components/chart/builder/studio/ScriptExamples.jsx",
+      "from": "{FOR[x.needs] || ''}",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptExamples.test.jsx --maxWorkers=2",
+      "expectRed": "SE4b"
     }
   ]
 }

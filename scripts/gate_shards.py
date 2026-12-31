@@ -529,6 +529,7 @@ GATE_READ_PATHS = (
     "api/services/alert_series.py",
     "api/services/ast_interpret.py",
     "api/services/implied_move.py",
+    "api/services/chart_from_picture.py",  # picture/pictureTemplate.test.js reads its two tables
     "api/services/indicator_alert_evaluator.py",
     "api/services/indicator_alert_service.py",
     # READ BY app/src/components/chart/IndicatorAlertPopover.defaults.test.jsx (f046960587, 2026-12-21), which readFileSync's

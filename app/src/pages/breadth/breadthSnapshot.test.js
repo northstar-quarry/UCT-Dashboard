@@ -4,7 +4,7 @@
  * relative so they neither double nor lose the FTD tag's anchor, footer strip appended).
  */
 import { describe, it, expect, afterEach } from 'vitest'
-import { breadthSnapshotFilename, breadthSnapshotFooter, visibleRowIndexes, buildSnapshotClone } from './breadthSnapshot'
+import { breadthSnapshotFilename, breadthSnapshotLabel, visibleRowIndexes, buildSnapshotClone } from './breadthSnapshot'
 
 const rect = (top, height) => ({ top, bottom: top + height, height, left: 0, right: 800, width: 800, x: 0, y: top })
 
@@ -45,9 +45,9 @@ describe('breadthSnapshot', () => {
     expect(breadthSnapshotFilename(null, 'LIVE', new Date(2026, 10, 19))).toBe('uct-breadth-uct-2026-11-19.png')
   })
 
-  it('footer: UCT Breadth · <Universe> · <date>', () => {
-    expect(breadthSnapshotFooter('Nasdaq', '2026-11-18')).toBe('UCT Breadth · Nasdaq · 2026-11-18')
-    expect(breadthSnapshotFooter('UCT', null)).toBe('UCT Breadth · UCT')
+  it('names the universe only when it is not UCT', () => {
+    expect(breadthSnapshotLabel('nasdaq', 'Nasdaq')).toBe('Breadth · Nasdaq')
+    expect(breadthSnapshotLabel('uct', 'UCT')).toBe('Breadth')
   })
 
   it('only the rows under the header and inside the window are in view (never the spacer)', () => {
@@ -59,7 +59,7 @@ describe('breadthSnapshot', () => {
 
   it('the clone keeps the visible rows, un-sticks header + Date column, and carries the footer', () => {
     const { wrap, page } = sheet()
-    const { holder, rows } = buildSnapshotClone(wrap, { footer: 'UCT Breadth · Nasdaq · 2026-11-18' })
+    const { holder, rows } = buildSnapshotClone(wrap, { label: 'Breadth · Nasdaq', now: new Date('2026-12-30T19:13:00Z') })
     expect(rows).toBe(9)
     expect(holder.parentElement).toBe(page)       // inside the page: the theme roles resolve
     const t = holder.querySelector('table')
@@ -69,7 +69,7 @@ describe('breadthSnapshot', () => {
     expect(t.tHead.style.position).toBe('relative')
     expect(t.querySelector('th').style.position).toBe('relative')
     expect(t.tBodies[0].rows[0].cells[0].style.position).toBe('relative')
-    expect(holder.lastChild.textContent).toBe('UCT Breadth · Nasdaq · 2026-11-18')
+    expect(holder.lastChild.textContent).toBe('UCT Intelligence  ·  Breadth · NasdaqDec 30, 2026  ·  2:13 PM ET')
     // The live sheet is untouched.
     expect(wrap.querySelector('tbody').rows).toHaveLength(15)
     holder.remove()

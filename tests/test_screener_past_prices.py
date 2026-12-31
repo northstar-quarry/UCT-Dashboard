@@ -394,9 +394,20 @@ def test_p7_what_the_lists_have_wrong_of_a_split():
         "MSI": [("2011-01-04", 1 / 7)], "MT": [("2017-05-22", 1 / 3)], "HON": [("2025-10-30", 1.061), ("2026-06-29", 0.5), ("2031-01-02", 2.0)],
         "XRX": [("2017-06-15", 0.25)]}
     # Ryanair's receipts, which the filings' list has right for 2024 and twice for 2007; Cybin in neither; Mobilicom's home shares alone
-    names, twice = ["RYAAY", "HELP", "MOB"], [("2007-02-28", 2.0), ("2024-09-30", 2.5)]
-    assert T.announced({"RYAAY": twice[:1], "HELP": [], "MOB": [("2025-10-10", 1 / 275)]}, names, 0) == {"RYAAY": twice, "HELP": [("2024-09-19", 1 / 38)], "MOB": []}
-    assert T.announced({"RYAAY": [("2007-02-26", 2.0), *twice]}, names, 1) == {"RYAAY": twice, "HELP": [("2024-09-19", 1 / 38)]}
+    names, twice, doge = ["RYAAY", "HELP", "MOB", "DWTX"], [("2007-02-28", 2.0), ("2024-09-30", 2.5)], {"DWTX": [("2024-10-09", 1 / 25)]}
+    assert T.announced({"RYAAY": twice[:1], "HELP": [], "MOB": [("2025-10-10", 1 / 275)], "DWTX": []}, names, 0) == {"RYAAY": twice, "HELP": [("2024-09-19", 1 / 38)], "MOB": [], **doge}
+    assert T.announced({"RYAAY": [("2007-02-26", 2.0), *twice]}, names, 1) == {"RYAAY": twice, "HELP": [("2024-09-19", 1 / 38)], **doge}
+    # companies renamed since, which traded under $2: nothing but the list tells their old prices. DarkHorse four times, TON Strategy (Verb) once more
+    dark = [("2017-07-12", 1 / 25), ("2018-11-06", 1 / 8), ("2023-06-29", 1 / 7), ("2026-02-10", 1 / 10)]
+    verb = [("2019-02-04", 1 / 15), ("2023-04-19", 1 / 40), ("2024-10-09", 1 / 200)]
+    assert T.announced({"DRK": [], "TONX": verb[:2]}, ["DRK", "TONX"], 0) == {"DRK": dark, "TONX": verb} and T.announced({"TONX": []}, ["TONX", "DRK"], 1) == {"TONX": verb}
+    # splits the declared list has of companies that had none: Sanofi's receipts were half a share all the time, Chubb's was the old Chubb's and the chart ACE's
+    never = {"SNY": [("2010-11-17", 10.0), ("2013-09-30", 5.0)], "BFH": [("2006-06-06", 0.25)], "ES": [("2013-04-30", 2.0)], "CB": [("2006-04-19", 0.5)],
+             "MC": [("2014-08-29", 0.5)], "CPA": [("2013-05-16", 0.5)], "HR": [("2014-12-16", 0.5)]}
+    # AgeX (Serina since) and Creek Road Miners (Prairie) made one share of 35.17 and of 28.57 at $0.45 and $0.37, a fund one of 11, and MINT none at all
+    small = {"SER": [("2015-05-06", 16 / 15)], "PROP": [("2020-02-27", 0.05)], "LDDR": [], "MINT": [("2015-04-17", 1 / 1.1), ("2012-04-09", 1 / 1.1)]}
+    assert T.announced(small, list(small), 0) == {"SER": [("2015-05-06", 16 / 15), ("2024-03-15", 1 / 35.17)], "PROP": [("2020-02-27", 0.05), ("2023-10-16", 1 / 28.5714)], "LDDR": [("2025-02-03", 1 / 11)], "MINT": []}
+    assert T.announced(never, list(never), 0) == dict.fromkeys(never, []) and T.announced({"CB": [("2006-04-19", 2.0)]}, ["CB"], 1) == {"CB": []}
     assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
     assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)
     assert T.announced({"MSI": [["2000-06-02", 3.0]]}, ["MSI"], 0) == {"MSI": [["2000-06-02", 3.0], ("2011-01-04", 1 / 7)]}      # as a file has them

@@ -13270,7 +13270,7 @@ function StockChartBody({
   // shows the answer with no render of this body. `withWatermark`: also re-hand the watermark its lines (updateChart
   // sets them with the rest of the watermark's options).
   const _watermarkLinesOf = (watermarkMeta) => ((cs.watermark.visible && !hideWatermark && !hideBaseRef.current)
-    ? composeWatermarkLines(watermark ?? sym, watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf))
+    ? composeWatermarkLines(watermark ?? sym, watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf), watermarkCompact ? null : cs.watermark.lineSizes)
     : [])
   const _drawMeta = (view, fresh, withWatermark) => {
     if (withWatermark && wmCtrlRef.current) {
@@ -13954,7 +13954,9 @@ function StockChartBody({
             : { type: ColorType.Solid, color: themeColors.background },
         // Auto-contrast ink derived from the canvas — deliberately NOT the user's
         // scale color (see axisAuto).
-        textColor: axisAuto.ink,
+        // The one exception is a color the member set for the labels themselves (`grid.dateLabelColor` /
+        // `grid.priceLabelColor`, absent = Auto): a chart made from a picture keeps the picture's.
+        textColor: (userCanvas && cs.grid?.dateLabelColor) || axisAuto.ink,
         // Tabular-figures build first so canvas-drawn axis labels (price + MA
         // last-value chips) are equal-width and their boxes line up; falls back to
         // the proportional face for any non-latin glyph. See index.html @font-face.
@@ -14009,6 +14011,7 @@ function StockChartBody({
       leftPriceScale: { minimumWidth: _axisMinWidth },
       rightPriceScale: {
         borderColor: themeColors.borderColor,
+        textColor: (userCanvas && (cs.grid?.priceLabelColor || cs.grid?.dateLabelColor)) || axisAuto.ink,
         // No vertical separator line between the plot and the axis — the values sit
         // right against the plot (also lets the volume-pane scale align cleanly under
         // the price scale, since both panes are now borderless).
@@ -14194,7 +14197,7 @@ function StockChartBody({
     }
     {
       const wmLines = (cs.watermark.visible && !hideWatermark && !hideBaseRef.current)
-        ? composeWatermarkLines(watermark ?? sym, _metaNowRef.current().watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf))
+        ? composeWatermarkLines(watermark ?? sym, _metaNowRef.current().watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf), watermarkCompact ? null : cs.watermark.lineSizes)
         : []
       // centerWatermarkOnPlot: pin the horizontal center to the middle of the
       // WHOLE widget — the candle plot PLUS the right price-axis gutter — measured
@@ -14217,6 +14220,7 @@ function StockChartBody({
         // symbol — DIA's long name can't widen it and MU's extra rows can't push its
         // top edge up under the legend.
         fields: cs.watermark.lines,
+        lineSizes: watermarkCompact ? null : (cs.watermark.lineSizes || null),
         boxW: cs.watermark.boxW ?? DEFAULT_BOX_W,
         color: cs.watermark.color,
         opacity: watermarkOpacity ?? cs.watermark.opacity,
@@ -14323,6 +14327,8 @@ function StockChartBody({
         hollow: (canvasTheme === 'sunrise' || cs.chartType === 'hollow')
           && (cs.chartType === 'candles' || cs.chartType === 'hollow'),
         insideBlack: canvasTheme === 'sunrise',
+        // The member's inside-day color (absent = off). Sunrise keeps its own black.
+        insideColor: (userCandleColors && canvasTheme !== 'sunrise' && cs.candles.insideColor) || null,
         // Chart Settings → Price style → Colors → Body off (candles / hollow only): every body transparent, so
         // the borders and wicks (each with its own on/off) are what draws. Absent = on, as before.
         noBody: (cs.chartType === 'candles' || cs.chartType === 'hollow') && !candlePartsOf(cs).body,
@@ -25577,7 +25583,7 @@ function StockChartBody({
       {/* blankVolume (breadth): a plain "Volume" label so the empty pane still reads
           as the volume pane (TC2000-style), with no $ Vol / Avg values. */}
       {blankVolume && showVolLegend && cs.volume?.labelVisible !== false && chartReady && (
-        <div ref={volLegendRef} className={styles.volLegend}>
+        <div ref={volLegendRef} className={styles.volLegend} data-legend-volume="">
           <span className={styles.volLegItem}>
             <span className={styles.volLegLabel}>{_coin?.source === 'CoinGecko' ? `Volume: none. ${COINGECKO_CREDIT}` : 'Volume'}</span>
           </span>
@@ -25612,7 +25618,7 @@ function StockChartBody({
         const volPaneRows = volPaneRowsOf(crosshairData)
         return !blankVolume && showVolLegend && cs.volume?.labelVisible !== false && chartReady
         && crosshairData && volPaneRows.length > 0 && (
-        <div ref={volLegendRef} className={styles.volLegend}>
+        <div ref={volLegendRef} className={styles.volLegend} data-legend-volume="">
           {volPaneRows.map((r, ri) => (
             /* ⭐ Owner 11-16 (Option C) — A STUDY STACK, LIKE EVERY PANE READOUT: `vertical`
                rows with the indicator hover strip (Hide · Settings · ⋯) on an editable

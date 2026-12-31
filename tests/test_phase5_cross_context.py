@@ -88,8 +88,9 @@ def test_P5_the_python_lane_no_longer_computes_THROUGH_a_missing_other_symbol_ba
 
 # ═══ 2. the alert lane supplies another symbol ═════════════════════════════════
 
-#: ⭐⭐ (2026-11-30, gap #1) thirteen distinct tickers: one past the fetch budget (`maxOtherSymbols` = 12)
-THIRTEEN = ["SPY", "QQQ", "IWM", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB", "XLC"]
+#: ⭐⭐ (2026-11-30, gap #1) one distinct ticker past the fetch budget (`maxOtherSymbols`: 40 since 2026-12-30)
+OVER = ["SPY", "QQQ", "IWM", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB", "XLC"] \
+    + [f"AA{a}{b}" for a in "AB" for b in "ABCDEFGHIJKLMN"]
 
 
 def _sum_of(tickers):
@@ -144,7 +145,7 @@ def test_P5_alert_lane_class_share_is_read_under_the_stores_key(monkeypatch):
 
 @pytest.mark.parametrize("tree,code", [
     (op("/", CLOSE, sym("VIX")), aus.OTHER_SYMBOL_AMBIGUOUS),
-    (_sum_of(THIRTEEN), aus.OTHER_SYMBOL_FAN_OUT),
+    (_sum_of(OVER), aus.OTHER_SYMBOL_FAN_OUT),
     (op("/", CLOSE, sym("SPY;DROP")), aus.OTHER_SYMBOL_UNSERVABLE),
 ], ids=["ambiguous", "fan-out", "unservable"])
 def test_P5_alert_lane_refuses_what_it_cannot_supply_BY_NAME(tree, code):
@@ -209,7 +210,7 @@ def test_P5_the_models_schema_offers_the_scope_wrappers_with_their_bounds(conv):
 
 @pytest.mark.parametrize("tree,gate", [
     (op(">", CLOSE, sym("VIX")), "unsupported:symbol-ambiguous"),
-    (op(">", _sum_of(THIRTEEN), sym("IWM")), "unsupported:symbol-count"),
+    (op(">", _sum_of(OVER), sym("IWM")), "unsupported:symbol-count"),
 ], ids=["ambiguous", "fan-out"])
 def test_P5_the_scope_bounds_refuse_terminally_and_by_name(conv, model, tree, gate):
     client = model([emits(env(1, [{"op": "set_output_tree", "output": "value", "tree": tree}]))])
@@ -339,8 +340,8 @@ def test_P5_security_bounds_are_ONE_file_shared_with_the_browser():
     assert cp.cross_context() == CROSS
     from api.services import definition_conversation as dconv
     assert dconv.cross_context() == CROSS
-    # ⭐⭐ (2026-11-30, gap #1) 12: one indicator's fetch budget, the formula and JavaScript lanes alike
-    assert CROSS["maxOtherSymbols"] == 12
+    # ⭐⭐ (2026-11-30, gap #1; 40 since 2026-12-30) one indicator's fetch budget, the formula and JavaScript lanes alike
+    assert CROSS["maxOtherSymbols"] == 40
     assert CROSS["tfCodes"] == ["W", "M"] and CROSS["tfLiveCodes"] == ["W", "M"]
     assert "1" not in CROSS["calculationTimeframes"]
 

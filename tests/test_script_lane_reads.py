@@ -33,6 +33,10 @@ DEF_ID = "u_a1a1a1a1a1a1"
 SECTORS = ["XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB", "XLRE", "XLC"]
 
 
+#: (2026-12-30) the whole budget: the eleven sectors, SPY and 28 more
+FULL = SECTORS + ["SPY"] + [f"AA{a}{b}" for a in "AB" for b in "ABCDEFGHIJKLMN"]
+
+
 def _doc(symbols=None, timeframes=None, source="indicator({ outputs: { a: {} }, compute(bar) { return { a: bar.close } } })"):
     compute = {"kind": "script", "source": source}
     if symbols is not None:
@@ -67,7 +71,7 @@ def _formula(tree, symbols=None):
 # ─── the plan, the trees and the bounds: one file, the chart's rule ──────────────────────────────────────────────────
 
 def test_the_plan_and_trees_are_the_charts_rule_from_the_one_bounds_file():
-    assert CROSS["maxOtherSymbols"] == 12
+    assert CROSS["maxOtherSymbols"] == 40
     assert CROSS["scriptTimeframes"] == ["W", "M", "D", "5", "10", "15", "30", "60", "120", "240"]
     assert CROSS["scriptReadFields"] == ["open", "high", "low", "close", "volume"]
     plan = ssl.read_plan(["SPY"], ["W"])
@@ -83,7 +87,7 @@ def test_the_plan_and_trees_are_the_charts_rule_from_the_one_bounds_file():
 
 
 @pytest.mark.parametrize("symbols,timeframes,guard", [
-    (SECTORS + ["SPY", "QQQ"], None, aus.OTHER_SYMBOL_FAN_OUT),
+    (FULL + ["QQQ"], None, aus.OTHER_SYMBOL_FAN_OUT),
     (["SPY;DROP"], None, aus.OTHER_SYMBOL_UNSERVABLE),
     (["VIX"], None, aus.OTHER_SYMBOL_AMBIGUOUS),
     (["SPY"], ["45"], ssl.GUARD_TIMEFRAME),
@@ -98,10 +102,10 @@ def test_a_declaration_the_lane_cannot_supply_is_refused_whole_by_name(store, sy
     assert store == []                                   # nothing was read for it
 
 
-def test_twelve_symbols_are_inside_the_budget():
-    assert ssl.read_refusal(_doc(SECTORS + ["SPY"], ["W"])) is None
-    assert aus.cross_symbol_refusal(SECTORS + ["SPY"]) is None
-    assert aus.cross_symbol_refusal(SECTORS + ["SPY", "QQQ"]) == aus.OTHER_SYMBOL_FAN_OUT
+def test_forty_symbols_are_inside_the_budget():
+    assert ssl.read_refusal(_doc(FULL, ["W"])) is None
+    assert aus.cross_symbol_refusal(FULL) is None
+    assert aus.cross_symbol_refusal(FULL + ["QQQ"]) == aus.OTHER_SYMBOL_FAN_OUT
 
 
 # ─── the supply IS the formula lane's, bar by bar ─────────────────────────────────────────────────────────────────────

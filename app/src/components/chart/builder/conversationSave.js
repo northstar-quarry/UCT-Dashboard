@@ -128,6 +128,14 @@ export function changedInputDefaults(base, stored) {
   return out
 }
 
+/** ⭐⭐ (2026-12-30) THE OUTPUTS A PROGRAM PUTS IN THE CHART'S HEADER BAR (`header: true`), by key: all of them on a create; on
+ *  an edit only the ones that edit put there, so a value the member took out of the header stays out. */
+export function headerPlots(doc, base = null) {
+  const asks = (d) => ((d && Array.isArray(d.plots) ? d.plots : []).filter((p) => p && p.header === true && p.hidden !== true)).map((p) => p.key)
+  const had = new Set(asks(base))
+  return asks(doc).filter((key) => !had.has(key))
+}
+
 /**
  * Install the stored document, add it to the chart on a create (the Builder's
  * own behaviour), and fulfil the info-value requests against the INSTALLED
@@ -205,7 +213,9 @@ export function attachConversation({ storedDoc, created, requests, settings, reg
   } else if (calc) {
     outcomes.push({ kind: 'calc_timeframe', ok: false, text: `Not calculated on ${calcTimeframeLabel(calc)}: it is not on this chart.` })
   }
-  for (const v of (requests && requests.infoValues) || []) {
+  const asked = (requests && requests.infoValues) || []
+  const own = instanceId ? headerPlots(installed[0], created ? null : base).filter((key) => !asked.some((v) => v.plotKey === key)) : []
+  for (const v of [...asked, ...own.map((plotKey) => ({ plotKey }))]) {
     const req = requestInfoValue(cs, infoValueRefFor({ instanceId, plotKey: v.plotKey, format: v.format || 'auto' }), registry.getDefinition)
     if (req.added) cs = req.settings
     outcomes.push({

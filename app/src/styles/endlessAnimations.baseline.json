@@ -99,6 +99,7 @@
   "pages/charts/widgets/dockPanels.module.css::.mValSkel",
   "pages/charts/widgets/dockPanels.module.css::.nwSkelMeta, .nwSkelHead",
   "pages/charts/widgets/dockPanels.module.css::.spinner",
+  "pages/charts/widgets/portfolio/PortfolioWidget.module.css::.spin",
   "pages/cot/PositioningRail.module.css::.narrativeSkeleton span",
   "pages/journal-2-0/components/BrokerImportingBanner.module.css::.spin",
   "pages/journal-2-0/components/VoiceInputButton.module.css::.recording",

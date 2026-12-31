@@ -53,6 +53,8 @@ _PRICING = {
     # 2026-12-12: Opus 5.5 in FAST mode is twice its price. Charged only when the answer reports usage.speed == "fast"
     # (`door_speed.priced_as`); its cache multipliers are the base model's (looked up by the dated-alias strip).
     "claude-opus-5-5-fast": {"input": 8.0, "output": 40.0},
+    "claude-opus-5-6":   {"input": 4.0,  "output": 20.0},
+    "claude-sonnet-5-6": {"input": 2.0,  "output": 10.0},
     "claude-sonnet-5-5": {"input": 2.0,  "output": 10.0},
     "claude-haiku-5-5":  {"input": 0.10, "output": 0.50},
     "claude-opus-5":     {"input": 5.0,  "output": 25.0},
@@ -66,7 +68,8 @@ _PRICING = {
 #: Cache reads bill at 0.1x input, except where the vendor prices them lower. Opus 5.5's $0.20 per 1M (0.05x) was checked
 #: on 2026-12-12 against 1,500 billed calls (to $0.00001); Sonnet 5.5's is `narrative_cost_guard`'s. The door re-reads
 #: about 70,000 cached tokens a call, so the family rule would have tripped a member's daily limit early.
-_CACHE_READ_MULT = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}
+_CACHE_READ_MULT = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05,
+                    "claude-opus-5-6": 0.05, "claude-sonnet-5-6": 0.05}
 
 # Server-side web_search tool: $10 per 1,000 searches. Result tokens are
 # billed as normal input tokens and already flow through estimate_cost().
@@ -150,9 +153,9 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int,
 #: utilisation for the rollout (owner, 2026-10-07).
 #:
 #: ⭐ FAIL SAFE FOR NEW LANES: a ticker is INTERACTIVE only if it carries one of the
-#: two prefixes below. Anything else -- including a lane added tomorrow -- is
+#: prefixes below. Anything else -- including a lane added tomorrow -- is
 #: BACKGROUND and therefore capped at $11; a new lane cannot reach the reservation.
-INTERACTIVE_LANE_PREFIXES = ("concierge:", "indicator-vision:")
+INTERACTIVE_LANE_PREFIXES = ("concierge:", "indicator-vision:", "chart-picture:")
 #: The old name for the same tuple; existing readers keep working.
 MEMBER_LANE_PREFIXES = INTERACTIVE_LANE_PREFIXES
 
@@ -177,6 +180,8 @@ def lane_name(ticker: str) -> str:
         return "concierge"
     if t.startswith("indicator-vision:"):
         return "vision"
+    if t.startswith("chart-picture:"):
+        return "chart_picture"
     if t in _SUPPORT_JOBS:
         return "scheduled_support"
     if ":" in t or t.startswith("_"):
@@ -202,7 +207,7 @@ def background_limit_usd() -> float:
 def spend_by_kind(market_date: str) -> dict:
     """Today's ledger split by kind (and by report bucket). READ-ONLY."""
     out = {"total": 0.0, INTERACTIVE: 0.0, BACKGROUND: 0.0, "lanes": {
-        "concierge": 0.0, "vision": 0.0, "synthesis": 0.0,
+        "concierge": 0.0, "vision": 0.0, "chart_picture": 0.0, "synthesis": 0.0,
         "scheduled_support": 0.0, "other_background": 0.0}}
     with _UNRECORDED_LOCK:
         unrecorded = [(t, u) for (d, t), u in _UNRECORDED.items() if d == market_date]

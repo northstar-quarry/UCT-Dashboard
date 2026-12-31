@@ -1,0 +1,96 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) The parts of a finished program are listed by name, and a tap starts a message about one.",
+  "mutants": [
+    {
+      "id": "PL-1",
+      "mutant": "a hidden column is listed",
+      "file": "app/src/components/chart/builder/studio/programParts.js",
+      "from": "typeof p.key === 'string' && !p.hidden &&",
+      "to": "typeof p.key === 'string' &&",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/programParts.test.js",
+      "expectRed": "names each drawn output"
+    },
+    {
+      "id": "PL-2",
+      "mutant": "a call in a comment or a string counts as drawn",
+      "file": "app/src/components/chart/builder/studio/programParts.js",
+      "from": "const code = codeOnly(def.compute.source)",
+      "to": "const code = def.compute.source",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/programParts.test.js",
+      "expectRed": "names each drawn output"
+    },
+    {
+      "id": "PL-3",
+      "mutant": "the table of bar.rows is not listed",
+      "file": "app/src/components/chart/builder/studio/programParts.js",
+      "from": "(?:table|rows)",
+      "to": "(?:table)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/programParts.test.js",
+      "expectRed": "names each drawn output"
+    },
+    {
+      "id": "PL-4",
+      "mutant": "a formula is listed as a program",
+      "file": "app/src/components/chart/builder/studio/programParts.js",
+      "from": " || def.compute.kind !== 'script' || typeof def.compute.source !== 'string'",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/programParts.test.js",
+      "expectRed": "is for programs only"
+    },
+    {
+      "id": "PL-5",
+      "mutant": "a build of one line gets a list",
+      "file": "app/src/components/chart/builder/studio/programParts.js",
+      "from": "if (names.length < PARTS_MIN) return null",
+      "to": "if (!names.length) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/programParts.test.js",
+      "expectRed": "needs enough parts"
+    },
+    {
+      "id": "PL-6",
+      "mutant": "one part is left out and counted",
+      "file": "app/src/components/chart/builder/studio/programParts.js",
+      "from": "names.length === PARTS_MAX + 1 ? names : names.slice",
+      "to": "names.slice",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/programParts.test.js",
+      "expectRed": "never leaves out just one"
+    },
+    {
+      "id": "PL-7",
+      "mutant": "the member's own words are thrown away",
+      "file": "app/src/components/chart/builder/studio/programParts.js",
+      "from": "if (!written.trim() || STARTED.test(written))",
+      "to": "if (written !== null)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/programParts.test.js",
+      "expectRed": "keeps what the member has already written"
+    },
+    {
+      "id": "PL-8",
+      "mutant": "an older card keeps its list",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "{live && <PartsList",
+      "to": "{js.definition && <PartsList",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.parts.test.jsx",
+      "expectRed": "on one card only"
+    },
+    {
+      "id": "PL-9",
+      "mutant": "a tap does not reach the message box",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "setMessage((m) => messageAbout(name, m)); inputRef.current?.focus()",
+      "to": "setMessage((m) => messageAbout(name, m))",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.parts.test.jsx",
+      "expectRed": "a tap starts a message"
+    },
+    {
+      "id": "PL-10",
+      "mutant": "a change is offered where asking cannot make one",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "onPick={laneClosedNote ? null : aboutPart}",
+      "to": "onPick={aboutPart}",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.parts.test.jsx",
+      "expectRed": "never offered as a change"
+    }
+  ]
+}

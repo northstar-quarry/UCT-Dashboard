@@ -23,6 +23,14 @@ describe('a script output names its own legend value', () => {
     expect(out.map((c) => c.label)).toEqual(['Keltner', 'Keltner', 'Keltner', 'Keltner'])
     expect(out.map((c) => c.plotName)).toEqual(['Upper band', 'Middle', undefined, undefined])
   })
+  it('⭐ (2026-12-30) a line named by its length is named at the length this copy is on', () => {
+    const d = { ...def('script'), inputs: [{ key: 'len', type: 'int', default: 50 }] }
+    d.plots = [{ key: 'up', label: 'EMA 50', style: 'line', legend: { decimals: 2 } }, { key: 'mid', label: 'Middle', style: 'line', legend: { decimals: 2 } }]
+    const at = (inputs) => chipsFrom(d.plots.map((p, i) => ({ defId: d.id, plotKey: p.key, series: {}, lastValue: i + 1, instanceId: 'i1' })),
+      new Map(), registryOf(d), () => inputs).map((c) => c.plotName)
+    expect(at({ len: 20 })).toEqual(['EMA 20', 'Middle'])
+    expect(at({ len: 50 })).toEqual(['EMA 50', 'Middle'])
+  })
   it('the control: a definition of any other kind carries none', () => {
     for (const c of chips(def('ast'))) expect('plotName' in c).toBe(false)
   })

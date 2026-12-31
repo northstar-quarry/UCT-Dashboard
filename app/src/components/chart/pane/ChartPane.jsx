@@ -1097,6 +1097,22 @@ function ChartPane({
   const historyUserId = useHistoryUserId()
   const indicatorHistoryKey = chartId ? `chart:${chartId}` : null
   const updateChartSettingsRef = useRef(null)
+  /** This chart's plot in CSS px, without its price and date scales (Create from picture sizes the watermark by it). */
+  const measurePlot = useCallback(() => {
+    const box = paneRef.current?.querySelector('.tv-lightweight-charts')?.getBoundingClientRect()
+    return box && box.width > 200 && box.height > 150 ? { w: box.width - 76, h: box.height - 28 } : null
+  }, [])
+
+  // ⛔ A template and its timeframe are two writes of ONE options object, each built from the options the chart was last
+  // rendered with: made together, the second would put the old settings back. The timeframe waits for the render that
+  // carries the new settings.
+  const [pickedTf, setPickedTf] = useState(null)
+  useEffect(() => {
+    if (pickedTf == null) return
+    setPickedTf(null)
+    onTfChange?.(pickedTf)
+  }, [pickedTf, onTfChange])
+
   const updateFromSettingsModal = useCallback((next) => {
     if (indicatorHistoryKey) {
       try {
@@ -1982,9 +1998,8 @@ function ChartPane({
           // its source. The source is the FIRST thing a narrow row sheds (the change's hover text still names it): held on
           // to, it cut BTCUSD to "BTCU" and clipped the buttons. CoinGecko's price keeps its credit, which their plan requires.
           // (2026-12-27) Nor does it shed the age of a price nobody has traded at for an hour or more.
-          sourceNote={isPair ? (rowLevel >= 1 && oneRowMode && !pairNoteText(pairView, true) ? null
-            // whose price it is, and that the newest candle follows it (`cryptoPairs.pairSourceTitle`)
-            : pairNote(pairView, pairNoteText(pairView, rowLevel >= 1 && oneRowMode) || `${pair.source || 'FMP'} bars`)) : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
+          // (owner 12-30) Nothing else follows the change: the price is on the axis, its source in the change's hover text.
+          sourceNote={isPair ? pairNote(pairView, pairNoteText(pairView, rowLevel >= 1 && oneRowMode)) : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
           dayGainColors={{
             up: _hdrInk.dayChangeUp,
             down: _hdrInk.dayChangeDown,
@@ -2275,6 +2290,8 @@ function ChartPane({
         {...indicatorDoors}
         chartFeatures={chartFeatures}
         onIndicatorFirstAdd={onSettingsFirstAdd}
+        onPickTimeframe={onTfChange ? setPickedTf : null}
+        measurePane={measurePlot}
       />
       {/* The Create Indicator dock host. Always mounted (so the panel can portal
           into it the moment it opens) and `display: none` while empty, so a closed

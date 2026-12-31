@@ -271,6 +271,8 @@ export const CHART_THEME_BY_ID = Object.fromEntries(CHART_THEMES.map(t => [t.id,
 
 // Perceived luminance (0..1) of a #rrggbb color. Used to decide whether the
 // OHLCV legend must be forced dark so it stays readable on a light canvas.
+const without = (o, ...keys) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !keys.includes(k)))
+
 function _luminance(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim())
   if (!m) return 0
@@ -407,11 +409,12 @@ export function applyThemeToSettings(settings, theme) {
     bgMode: bgGrad ? 'gradient' : 'solid',
     bgGradient: bgGrad ? { top: bgGrad.top, bottom: bgGrad.bottom } : (s.bgGradient),
     textColor: theme.text || s.textColor,
-    grid: { ...(s.grid || {}), color: theme.grid || (s.grid || {}).color },
+    // (a label color of the member's own belongs to the canvas it was made for: a theme puts the labels back on Auto)
+    grid: { ...without(s.grid, 'priceLabelColor', 'dateLabelColor'), color: theme.grid || (s.grid || {}).color },
     crosshair: { ...(s.crosshair || {}), color: theme.crosshair || theme.text || (s.crosshair || {}).color },
     // Candles
     candles: {
-      ...(s.candles || {}),
+      ...without(s.candles, 'insideColor'),
       upColor: up, downColor: down,
       upWick, downWick, upBorder, downBorder,
       oneColor: up,
@@ -512,6 +515,7 @@ const _WIDGET_THEME_MAP = {
   volumescan:   { text: ['textColor'],              updown: true },
   scatter:      { text: ['textColor'],              updown: true },
   indicators:   { text: ['textColor'] },
+  portfolio:    { text: ['textColor'],              updown: true },
   aisearch:     { text: ['textColor'] },
   indexes:      { text: ['textColor'],              updown: true },
   marketcontext: { text: ['textColor'],             updown: true },
@@ -542,7 +546,7 @@ export const WIDGET_GLOBAL_PREF_KEYS = {
   breadth: 'breadth_widget_settings',
   aisearch: 'aisearch_settings',
 }
-const _PER_WIDGET_TYPES = new Set(['watchlist', 'scanner', 'optionsflow', 'calendar', 'alerts', 'profile', 'news', 'notebook', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'indicators', 'tradeExchangeNews', 'researchLibrary', 'screenResults', 'screenWhy', 'screenList', 'screenNumber', 'screenGroups', 'screenSpread', 'screenPlot', 'screenHeat', 'screenDays', 'screenCompare', 'screenOptList', 'screenOptVolume', 'screenOptRank', 'screenOptInterest', 'screenOptContract', 'indexes', 'marketcontext', 'periodsort'])
+const _PER_WIDGET_TYPES = new Set(['watchlist', 'scanner', 'optionsflow', 'calendar', 'alerts', 'profile', 'news', 'notebook', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'indicators', 'portfolio', 'tradeExchangeNews', 'researchLibrary', 'screenResults', 'screenWhy', 'screenList', 'screenNumber', 'screenGroups', 'screenSpread', 'screenPlot', 'screenHeat', 'screenDays', 'screenCompare', 'screenOptList', 'screenOptVolume', 'screenOptRank', 'screenOptInterest', 'screenOptContract', 'indexes', 'marketcontext', 'periodsort'])
 const _hex6 = (c) => /^#[0-9a-f]{6}$/i.test(c || '')
 
 export function mapThemeToWidgetSettings(base, theme, type) {
@@ -625,17 +629,23 @@ export function chartThemeToAppTheme(chartId) {
   return APP_THEME_BY_ID[appId] ? 'uct:' + appId : null
 }
 
+/** A chart theme on an app theme's surface. A GRADIENT theme keeps its gradient: it is what the theme is (owner 2026-12-30:
+ *  "the gradient themes are not working for widgets"). Since 12-14 every chart theme has an app twin, and the twin's flat
+ *  surface had replaced all ten. The one rule for the board's applies, new widgets, untouched widgets and the drill board. */
+export function onAppSurface(theme, surf) {
+  return surf && !theme.bgGradient ? { ...theme, bg: surf.bg, bgGradient: null } : theme
+}
+
 // Given a CHART theme object, if its id mirrors an app theme, return a clone whose canvas (`bg`) is
 // that app theme's SURFACE tone (solid — a lifted card): the very --bg-surface the site's rail and
 // panels paint, under the same --border, so a chart or widget themed like the app matches the site.
-// Chart themes with no app twin pass through unchanged (they keep their own designed background).
+// Gradient themes and chart themes with no app twin pass through unchanged (they keep their own designed background).
 // appThemes.widgetParity.test.js holds this for every app ⇄ widget pair.
 export function themeWithAppSurface(theme) {
   if (!theme || !theme.id) return theme
   const app = chartThemeToAppTheme(theme.id)
   if (!app) return theme
-  const surf = appThemeSurface(app)
-  return surf ? { ...theme, bg: surf.bg, bgGradient: null } : theme
+  return onAppSurface(theme, appThemeSurface(app))
 }
 
 // THE all-charts theme apply — what Chart Settings → 🎨 does with scope "all charts"
@@ -676,8 +686,8 @@ export function widgetDefaultsForAppTheme(type, appTheme, base) {
   if (!id) id = surf?.family === 'light' ? 'light' : 'graphite'
   const theme = CHART_THEME_BY_ID[id]
   if (!theme) return base
-  // Swap the canvas to the app theme's surface (solid — a lifted card, no gradient).
-  const themed = surf ? { ...theme, bg: surf.bg, bgGradient: null } : theme
+  // The canvas is the app theme's surface (a lifted card), or a gradient theme's own gradient.
+  const themed = onAppSurface(theme, surf)
   return mapThemeToWidgetSettings(base, themed, type)
 }
 

@@ -59,7 +59,7 @@ VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is
 
 #: ⭐ THE CLAIMS A REPLY MAY NOT MAKE: (what the member reads, a pattern for the words, the read that holds it). A
 #: sentence is a false claim when it says UCT, the engine or a script does not have / serve / read the thing and the
-#: thing is one of these. ⛔ Only what UCT HOLDS is here: float, a borrow fee, an options chain by strike and analysts'
+#: thing is one of these. ⛔ Only what UCT HOLDS is here: float, a borrow fee, an options chain contract by contract and analysts'
 #: forward growth are not held, and a reply saying so is true.
 CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("shares outstanding", r"shares?[\s-]+outstanding|share[\s-]+count|outstanding[\s-]+shares", "EV-FSO-Q0"),
@@ -248,7 +248,9 @@ _CHOICE_AFTER = re.compile(
 _CHOICE_BEFORE = re.compile(
     r"\b(?:left\s+out|leav(?:es?|ing)\s+out|omit(?:s|ted|ting)?|skip(?:s|ped|ping)?|exclud(?:es?|ed|ing)|"
     r"(?:does|did|do)\s+not\s+(?:include|add|build)|(?:doesn|didn|don)['’]t\s+(?:include|add|build)|"
-    r"not\s+(?:included|built|added))\b[^.;:!?]{0,40}$", re.I)
+    # ⭐ (2026-12-30, "Pullback signals are now skipped when the stock's next scheduled earnings report is 7 days away or
+    # less") what stands after when / if / unless is the RULE the build goes by, not a part left out of it
+    r"not\s+(?:included|built|added))\b(?:(?!\b(?:when|whenever|if|unless|while|until|where)\b)[^.;:!?]){0,40}$", re.I)
 #: ... or around it ("I left the RS Rating rule out").
 _LEFT_BEFORE = re.compile(r"\b(?:left|leav(?:es?|ing))\b[^.;:!?]{0,30}$", re.I)
 _OUT_AFTER = re.compile(r"^(?:\s+[\w%≥>=-]+){0,4}?\s+out\b", re.I)

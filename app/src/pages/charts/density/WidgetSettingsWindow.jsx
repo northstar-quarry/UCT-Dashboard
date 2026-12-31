@@ -30,7 +30,7 @@ import styles from './WidgetSettingsWindow.module.css'
 // Widget types whose ⚙ has settings to dock (drawn in the window's settings column).
 export const HAS_OWN_SETTINGS = new Set(['news', 'alerts', 'aisearch', 'calendar', 'notebook', 'optionsflow', 'profile',
   'tradeExchangeNews', 'researchLibrary', 'breadth', 'fundamentals', 'nhnl', 'nhnlPulse', 'scatter', 'volumescan',
-  'themes', 'watchlist', 'scanner', 'indexes', 'marketcontext', 'indicators', 'periodsort', 'screenResults', 'screenWhy', 'screenList',
+  'themes', 'watchlist', 'scanner', 'indexes', 'marketcontext', 'indicators', 'portfolio', 'periodsort', 'screenResults', 'screenWhy', 'screenList',
   'screenNumber', 'screenGroups', 'screenSpread', 'screenPlot', 'screenHeat', 'screenDays', 'screenCompare',
   'screenOptList', 'screenOptVolume', 'screenOptRank', 'screenOptInterest', 'screenOptContract'])
 

@@ -34,6 +34,7 @@ const DEFAULTS_FOR = {
   indexes: nhnlDefaultsForTheme,         // density/BasicLookSettings
   marketcontext: nhnlDefaultsForTheme,
   indicators: nhnlDefaultsForTheme,
+  portfolio: nhnlDefaultsForTheme,
   screenResults: nhnlDefaultsForTheme,   // the Screener boards' own (screener/workspace/widgetLook.js)
   screenWhy: nhnlDefaultsForTheme,
   screenList: nhnlDefaultsForTheme,

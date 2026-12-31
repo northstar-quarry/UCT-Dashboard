@@ -276,7 +276,9 @@ def test_a_friday_level_is_stale_from_monday_and_an_after_close_one_is_the_next_
 def test_nothing_held_is_none_by_name_and_nothing_is_computed():
     f = pu.current_fields("NVDA", held={"gxw": None, "dpl": None, "posn": None})
     assert {v["state"] for v in f.values()} == {"none"}
-    assert "Dark Pool Levels overlay" in f["UCT_DARK_POOL_LEVEL:D"]["why"]
+    assert "no current dark-pool zone" in f["UCT_DARK_POOL_LEVEL:D"]["why"]
+    # (2026-12-30) a level is worked out because it is read (`level_asks`): no sentence sends a member to open an overlay
+    assert not any("overlay" in v["why"] or "panel" in v["why"] for v in f.values())
     err = pu.current_fields("NVDA", held={"gxw": {"error": "vendor down", "levels": []}, "dpl": None, "posn": None})
     assert err["UCT_GEX_CALL_WALL:D"]["state"] == "none"
 

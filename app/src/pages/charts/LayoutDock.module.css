@@ -436,18 +436,18 @@
 }
 
 /* Option E: the library's show-in-toolbar eye (owner 12-21). */
-.libraryHint { margin-left: auto; font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--menu-text-muted, var(--text-muted)); }
+.libraryHint { margin-left: auto; font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--menu-text-muted, var(--menu-text-dim)); }
 .libraryHead { display: flex; align-items: center; gap: 8px; }
 .libraryEye {
   flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; border: none; border-radius: 6px; background: transparent; cursor: pointer;
   color: var(--menu-text-muted, #7d7a72);
 }
-.libraryEye:hover:not(:disabled) { background: var(--menu-hover, color-mix(in srgb, var(--text-bright) 7%, transparent)); color: var(--menu-text-strong, var(--text-bright)); }
-.libraryEyeOn { color: var(--menu-text, var(--text)); }
+.libraryEye:hover:not(:disabled) { background: var(--menu-hover); color: var(--menu-text-strong, var(--menu-text)); }
+.libraryEyeOn { color: var(--menu-text); }
 .libraryEye:disabled { cursor: default; opacity: 0.5; }
 .libraryEye:focus-visible { outline: 2px solid color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 40%, transparent); outline-offset: 1px; }
-.pickHidden { color: var(--menu-text-muted, var(--text-muted)); }
+.pickHidden { color: var(--menu-text-muted, var(--menu-text-dim)); }
 
 /* ═══ UCT Signature · Quiet Pro (owner 2026-12-21, docs/uct-signature-style.md §2c) ═══
    Tabs float centred in the row. The open one is a soft pill, a step lighter with a hairline ring;

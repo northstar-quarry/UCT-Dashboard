@@ -17,6 +17,7 @@ import CompassAssistButton from '../../../components/voice/CompassAssistButton'
 import { useIsPaid } from '../../../context/AuthContext'
 import { computeDefaultShares, computeSuggestedTarget, prefillStop } from '../lib/disciplineGuards'
 import { regimeWord } from '../lib/blocks/regimeWords'
+import { stopInProfit } from '../../../lib/journal-2-0'
 import { buildWidgetEmbedAttrs } from '../lib/widgetEmbedCore'
 import { settleNoteWrite } from '../lib/offline/settleNoteWrite'
 import { todayET } from '../lib/calendar'
@@ -37,7 +38,7 @@ import SecuritySymbolInput from './SecuritySymbolInput'
 import SetupStatsPanel from './SetupStatsPanel'
 import ThesisNoteField from './ThesisNoteField'
 import VoiceInputButton from './VoiceInputButton'
-import { AreaField, CancelButton, FormField, FormRow, FormWindow, MainButton, NumberField, PlainButton, SetupField, SideField, TextField } from './formParts'
+import { AreaField, CancelButton, ChoiceField, FormField, FormRow, FormWindow, MainButton, NumberField, PlainButton, SetupField, SideField, TextField } from './formParts'
 import f from './formParts.module.css'
 
 const FIVE_DAYS = 5 * 86400
@@ -56,7 +57,7 @@ function stopHint(rule, side, prefill) {
   return ''
 }
 
-export default function AddPositionModal({ settings, onSave, onClose, prefill, accountName, preEntryChecklist = false }) {
+export default function AddPositionModal({ settings, onSave, onClose, prefill, accountName, preEntryChecklist = false, accountChoice = null }) {
   const notesId = useId()
   const [symbol, setSymbol] = useState(prefill?.symbol || '')
   const [side, setSide] = useState('Long')
@@ -78,7 +79,10 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
   const { accountId } = useJ2SelectedAccount()
   const note = useAccountNote(accountName)
   const { run: runVerdict, verdict, isLoading: verdictLoading, error: verdictError, reset: resetVerdict } = usePreTradeVerdict(accountId)
-  const guards = useEntryGuards({ settings, accountId, setup, shares, entryPrice, stopPrice, side })
+  // Already moved into profit: it is saved as where the stop is now, and nothing measures the first risk from it.
+  const moved = stopInProfit(side, entryPrice, stopPrice)
+  const firstStop = moved ? '' : stopPrice
+  const guards = useEntryGuards({ settings, accountId, setup, shares, entryPrice, stopPrice: firstStop, side })
   const { stats: setupStats } = useJ2SetupStats(accountId, setup)
   const { regime } = useJ2CurrentRegime()
   const { interventions, dismiss: dismissIntervention } = useInterventions(accountId)
@@ -118,8 +122,6 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
     if (stopPrice === '') return null
     const stop = Number(stopPrice)
     if (!(stop >= 0)) return { field: 'stopPrice', words: 'A stop can’t be below zero.' }
-    if (side === 'Long' && stop >= entry) return { field: 'stopPrice', words: 'On a long position the stop goes below the entry.' }
-    if (side === 'Short' && stop <= entry) return { field: 'stopPrice', words: 'On a short position the stop goes above the entry.' }
     return null
   }
 
@@ -183,7 +185,8 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
         entryDate,
         shares: Number(shares),
         entryPrice: Number(entryPrice),
-        stopPrice: stopPrice === '' ? null : Number(stopPrice),
+        stopPrice: firstStop === '' ? null : Number(firstStop),
+        ...(moved && { raiseToBreakeven: true, breakevenStop: Number(stopPrice) }),
         setup: setup.trim() || null,
         notes: notes.trim() || null,
         // What Compass said, when it was asked: the closed trade carries it on.
@@ -217,8 +220,8 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
   }
   const saveTicksAgain = async () => { if ((await checklist.retry()) && checklist.isOpen()) close() }
 
-  const target = computeSuggestedTarget({ side, entryPrice, stopPrice, rMultiple: settings?.defaultRMultipleTarget })
-  const canCheck = !!(symbol && shares && entryPrice && stopPrice)
+  const target = computeSuggestedTarget({ side, entryPrice, stopPrice: firstStop, rMultiple: settings?.defaultRMultipleTarget })
+  const canCheck = !!(symbol && shares && entryPrice && firstStop)
   const check = () => {
     runVerdict({ symbol: symbol.trim().toUpperCase(), side, shares: Number(shares) || 0, entry_price: Number(entryPrice) || 0, stop_price: Number(stopPrice) || 0, setup: setup || undefined })
     fetch('/api/j2/telemetry', {
@@ -255,6 +258,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
         </>
       )}
     >
+      {accountChoice && <ChoiceField label="Account" {...accountChoice} />}
       <DisciplineLockBanner state={guards.lock} overrideArmed={guards.lockAllowed} onArmOverride={guards.allowLock} />
       {isPaid && <InterventionBanner interventions={interventions} onDismiss={dismissIntervention} />}
       <FormRow>
@@ -271,11 +275,11 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
       </FormRow>
       <FormRow>
         <NumberField label="Stop price" money value={stopPrice} onChange={(v) => { setStopPrice(v); setStopTyped(true) }} wrong={wrong?.field === 'stopPrice'}
-          hint={[!stopTyped && stopPrice !== '' && stopHint(defaultStop, side, prefill), target != null && `Target at ${settings.defaultRMultipleTarget}R: $${/* privacy: price */ target.toFixed(2)}.`].filter(Boolean).join(' ')} />
+          hint={moved ? 'This stop locks in profit. To see R, add your first stop later in Edit.' : [!stopTyped && stopPrice !== '' && stopHint(defaultStop, side, prefill), target != null && `Target at ${settings.defaultRMultipleTarget}R: $${/* privacy: price */ target.toFixed(2)}.`].filter(Boolean).join(' ')} />
         <TextField label="Entry date" needed type="date" value={entryDate} onChange={setEntryDate} max={todayET()} wrong={wrong?.field === 'entryDate'} />
       </FormRow>
       <div>
-        <SetupField value={setup} setups={settings?.setups ?? []} onChange={setSetup} />
+        <SetupField typed value={setup} setups={settings?.setups ?? []} onChange={setSetup} />
         <SetupStatsPanel stats={setupStats} isAPlus={guards.aPlus} />
       </div>
       {checklist.on && <LogTradeChecklistSlot {...checklist.slotProps} />}

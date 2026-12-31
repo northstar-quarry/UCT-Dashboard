@@ -81,7 +81,7 @@
    "from": "const NEWEST_COST = 25",
    "to": "const NEWEST_COST = 0",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-   "expectRed": "newest bars"
+   "expectRed": "a legend and buttons"
   },
   {
    "id": "TP-14",
@@ -99,7 +99,7 @@
    "from": "now[1] - best[1] < WORTH_MOVING",
    "to": "now[1] - best[1] < 1",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
-   "expectRed": "only for a clear gain"
+   "expectRed": "is not a clear gain: it stays"
   },
   {
    "id": "TP-16",

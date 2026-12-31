@@ -73,6 +73,7 @@ export const LABEL_ANCHOR = Object.freeze({
   *  number, and two private copies is how they stop meaning one number. */
 import { drawingDash } from './tvDashes.js'
 import { spreadLabels, leftEdgeShift, paneEdgeShift, fitSideways } from './objectLabelSpread.js'
+import { AHEAD_ROOM_BARS as AHEAD_BARS_MAX } from '../labelRoom.js'
 import { staggerLabels, STAGGER_CAP } from './objectLabelStagger.js'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
 import { paintTradeMarkers } from './tradeMarkerPaint.js'
@@ -542,7 +543,7 @@ function labelLifts(ctx, state, { xy, priceToY, top, height, dx, levels }) {
     const [near, far] = own ? (anchor.dy < 0 ? [own.h, own.l] : [own.l, own.h]).map(priceToY) : []
     const farY = Number.isFinite(near) && Number.isFinite(far) && Math.abs(near - p0.y) <= 3 ? far - nudge : null
     const o = farY === null ? null : labelBody(ctx, lb, p.x, farY, lines, g, { ...anchor, dy: -anchor.dy }, wide)
-    const b = { lb, all: [lb], farYs: [farY], nudged: nudge !== 0, x: p0.x, x0: r.bx, x1: r.bx + r.w, y0: r.by, y1: r.by + r.h, dir: anchor.dy, other: o ? { y0: o.by, y1: o.by + o.h } : null }
+    const b = { lb, all: [lb], farYs: [farY], nudged: nudge !== 0, at: p0.y, x: p0.x, x0: r.bx, x1: r.bx + r.w, y0: r.by, y1: r.by + r.h, dir: anchor.dy, other: o ? { y0: o.by, y1: o.by + o.h } : null }
     // ⭐⭐ (2026-12-22, N023: "+22.37%", 24 px over its swing's price by the script's own offsetY, was drawn on top of it) LABELS ONE
     // POINT HOLDS, that the script itself set apart, move as one: its gap is kept. Ones that would lie on each other do not.
     if (points === null) { of.push(b); continue }
@@ -763,8 +764,11 @@ export function paintObjects(ctx, state, m) {
   // labels with a BODY (`label_center` and the pointed styles, Fred's), whose width is already measured: a text-only
   // label adds no canvas call for it (the painter's calls are pinned by golden).
   let labelOverflowRight = 0
-  const overflowsAt = (anchorX, rightEdge) => {
-    if (!(anchorX >= 0 && anchorX <= plotRight) || !Number.isFinite(rightEdge)) return
+  // ⭐ (2026-12-30: "how it traded after its last 5 breakouts" ends each path on its date, 61 bars ahead: the paths got their room and
+  // the dates fell off the edge) a label placed ahead of the newest bar is counted wherever its point stands, as a line there is
+  const ahead = (bi) => !!fr && Number.isInteger(bi) && bi > fr.n - 1 && bi <= fr.n - 1 + AHEAD_BARS_MAX
+  const overflowsAt = (anchorX, rightEdge, bi) => {
+    if (!(anchorX >= 0 && (anchorX <= plotRight || ahead(bi))) || !Number.isFinite(rightEdge)) return
     if (rightEdge - plotRight > labelOverflowRight) labelOverflowRight = rightEdge - plotRight
   }
   // ⭐⭐ (2026-12-17, dev asks K020, K024, K027: "the projected channel is cut off by the chart's right margin", "only a few
@@ -772,9 +776,8 @@ export function paintObjects(ctx, state, m) {
   // path placed past the last bar by bar position (a channel carried 20 bars on, a cloud shifted ahead, a profile's
   // flat edge) ended under the price scale. It asks for the same room a label does, through the same report, with the
   // same cap (`labelRoom.js`). ⛔ Not an EXTENDED line or box (it has no end), and not one more than this far ahead.
-  const AHEAD_BARS_MAX = 60
   const reachesAhead = (x, bi) => {
-    if (!fr || !Number.isInteger(bi) || bi <= fr.n - 1 || bi > fr.n - 1 + AHEAD_BARS_MAX || !finite(x)) return
+    if (!ahead(bi) || !finite(x)) return
     if (x - plotRight > labelOverflowRight) labelOverflowRight = x - plotRight
   }
   const clipped = typeof ctx.rect === 'function' && typeof ctx.clip === 'function'
@@ -1042,6 +1045,13 @@ export function paintObjects(ctx, state, m) {
     return lb.yloc === 'abovebar' ? Math.min(y - BAR_GAP, used === undefined ? Infinity : used - STACK_GAP)
       : Math.max(y + BAR_GAP, used === undefined ? -Infinity : used + STACK_GAP)
   }
+  // (2026-12-30) where each label's words stand, for a host that asks: a table nobody placed keeps off them (`objectTableCorner.js`)
+  const stood = typeof m.onLabelBox === 'function'
+    ? (left, right, top, bottom) => { if (right > 0 && left < plotRight) m.onLabelBox({ left, right, top, bottom }) } : null
+  const textBoxOf = (lines, x, align) => {
+    const w = Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0)))
+    return align === 'left' ? [x, x + w] : align === 'right' ? [x - w, x] : [x - w / 2, x + w / 2]
+  }
   const takes = (lb, y0, y1) => {
     if (m.ownPane === true || !finite(lb.at)) return
     const key = `${lb.x}|${lb.yloc}`
@@ -1122,6 +1132,7 @@ export function paintObjects(ctx, state, m) {
         ctx.fillStyle = lb.textcolor || lb.color || '#2962FF'
         const tx = p.x + textInFromLeft(lines, p.x, ctx.textAlign)
         lines.forEach((t, i) => { if (t) ctx.fillText(t, tx, y + g.glyphTop - (n - 1 - i) * g.pitch) })
+        if (stood) stood(...textBoxOf(lines, tx, ctx.textAlign), y + g.glyphTop - (n - 1) * g.pitch, gy1)
       }
       ctx.restore()
       seen(gx0, gy0); seen(gx1, gy1)
@@ -1145,6 +1156,7 @@ export function paintObjects(ctx, state, m) {
         }
         ctx.fillStyle = lb.textcolor || '#FFFFFF'
         lines.forEach((t, i) => { if (t) ctx.fillText(t, tx, lineTop(i)) })
+        if (stood) stood(...textBoxOf(lines, tx, ctx.textAlign), lineTop(0), lineTop(n - 1) + g.pitch)
       }
       ctx.restore()
       seen(p.x, y)
@@ -1206,8 +1218,9 @@ export function paintObjects(ctx, state, m) {
     }
     ctx.restore()
     seen(bx, by); seen(bx + w, by + h)
+    if (stood && text) stood(bx, bx + w, by, by + h)
     takes(lb, Math.min(y, by), Math.max(y, by + h))
-    if (text) overflowsAt(p.x, bx + w)
+    if (text) overflowsAt(p.x, bx + w, lb.bx)
     drawn.label += 1
   }
 

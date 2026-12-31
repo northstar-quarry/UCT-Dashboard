@@ -62,12 +62,52 @@ def _denying_clauses(said: str) -> List[set]:
     return out
 
 
+#: small words of three letters, which say nothing of what was left out
+_SMALL = frozenset({"and", "the", "for", "per", "any", "uct", "you", "not", "are", "its", "was", "has", "but", "all"})
+
+
+def _said_words(text: str) -> set:
+    return {_stem(w) for w in re.findall(r"[a-z]{3,}", text.lower()) if w not in _FILLER and w not in _SMALL}
+
+
+def _own_list(said: str) -> set:
+    """(2026-12-30, an order book ask: "Not included: the real bid, ask and order book pressure. UCT holds no quotes or
+    Level 2 depth. Not included: order book pressure: ...; the real bid, ask and quoted spread: ...") the words of a "Not
+    included:" sentence the WRITER put in its own reply, and of the sentence after it, which says why. It opens as UCT's
+    line does, so `_denying_clauses` passes it by."""
+    from api.services import reply_voice                 # noqa: PLC0415
+    parts = [s.strip() for s in reply_voice.sentences(said)]
+    out: set = set()
+    for i, s in enumerate(parts):
+        if s.lower().startswith("not included:"):
+            out |= _said_words(s) | (_said_words(parts[i + 1]) if i + 1 < len(parts) and not parts[i + 1].endswith("?") else set())
+    return out
+
+
+def estimate_said(item: Any, said: Any) -> bool:
+    """Does the reply's own text, which calls something an estimate, already hold what this item of the "Estimates, not
+    read values" line says (`SAID_SHARE` of its words)? False when off, or for anything it cannot read."""
+    try:
+        if not on() or not isinstance(item, str) or not isinstance(said, str) or not re.search(r"\bestimat", said, re.I):
+            return False
+        # (2026-12-30: "Rows are estimates: each bar's volume is spread over its range. Estimates, not read values: Each price
+        # row's volume is an estimate: each bar's volume spread over ...") the word itself is no part of WHAT is estimated,
+        # nor is the aside that says what it stands in for
+        words = {w for w in _said_words(re.split(r",?\s+(?:standing in|in place of|instead of)\b", item)[0]) if not w.startswith("estimat")}
+        return len(words) >= 2 and len(words & _said_words(said)) >= SAID_SHARE * len(words)
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
 def already_said(item: Any, said: Any) -> bool:
     """Does one denying clause of ``said`` hold at least `SAID_SHARE` of ``item``'s content words (its part before a
     colon: the why after it is not what was left out)? False when off, or for anything it cannot read."""
     try:
         if not on() or not isinstance(item, str) or not isinstance(said, str):
             return False
+        listed, own = _said_words(item.split(": ")[0]), _own_list(said)
+        if listed and len(listed & own) >= SAID_SHARE * len(listed):
+            return True
         words = _content(item.split(": ")[0])
         if len(words) < 2:
             return False

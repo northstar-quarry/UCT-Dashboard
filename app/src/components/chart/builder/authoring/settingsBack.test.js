@@ -63,10 +63,13 @@ describe('the words', () => {
     expect(otherBody).not.toBe(BASE_JS)
     expect(settingsBackWords(js(otherBody), js(BASE_JS))).toBe('')
   })
-  it('caps a long list at three names', () => {
+  it('caps a long list, and never leaves out just one', () => {
     const many = jsOf(`{ a: { label: 'Alpha', default: 1 }, b: { label: 'Bravo', default: 1 }, c: { label: 'Charlie', default: 1 },
       d: { label: 'Delta', default: 1 }, e: { label: 'Echo', default: 1 } }`)
-    expect(settingsBackWords(js(jsOf('{}')), js(many))).toBe('Settings back: Alpha, Bravo, Charlie and 2 more.')
+    expect(settingsBackWords(js(jsOf('{}')), js(many))).toBe('Settings back: Alpha, Bravo, Charlie, Delta and Echo.')
+    const NAMES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
+    expect(listWords(NAMES)).toBe('A, B, C, D, E, F and 2 more')
+    expect(listWords(NAMES.slice(0, 7))).toBe('A, B, C, D, E, F and G')
     expect(listWords(['A', 'B'])).toBe('A and B')
     expect(listWords(['A', 'B', 'C'])).toBe('A, B and C')
   })

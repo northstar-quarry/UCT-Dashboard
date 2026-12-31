@@ -29,7 +29,7 @@ const BAR_BASE = Object.freeze([
   ['count', null, 'number', 'how many bars are loaded'],
   ['isFirst', null, 'true | false', 'true on the oldest bar loaded'],
   ['isLast', null, 'true | false', 'true on the newest bar: draw a table or a summary here'],
-  ['session', null, '{day, minute, weekday, regular, opens, isNew, ismarket, ispremarket, ispostmarket}', "this bar's New York trading session"],
+  ['session', null, '{day, minute, weekday, regular, opens, isNew, halfDay, beforeHoliday, afterHoliday, ismarket, ispremarket, ispostmarket}', "this bar's New York trading session"],
   ['input', null, 'object', 'the settings you declared in inputs, by key: bar.input.length'],
   ['state', null, 'object', 'one object kept from bar to bar, for running values'],
   ['ta', null, 'object', 'the indicator helpers: bar.ta.sma, bar.ta.rsi, ...'],

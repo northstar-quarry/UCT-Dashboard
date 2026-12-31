@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) The examples the script writer is handed put each earnings report on the right day.",
+  "mutants": [
+    {
+      "id": "ED-1",
+      "mutant": "the gap tracker measures the day before the reaction",
+      "file": "api/data/js_example_bank.json",
+      "from": "const cc = bar.open > 0 ? (bar.close / bar.open - 1) * 100 : null",
+      "to": "const cc = bar.open > 0 ? (bar.past('close', 1) / bar.past('open', 1) - 1) * 100 : null",
+      "rail": "python -m pytest tests/test_js_examples_earnings_days.py -q -p no:cacheprovider -k \"test_the_gap_tracker\"",
+      "expectRed": "test_the_gap_tracker"
+    },
+    {
+      "id": "ED-2",
+      "mutant": "a before-the-open report is drawn a day early",
+      "file": "api/data/js_example_bank.json",
+      "from": "const back = d === 0 ? 0 : 1",
+      "to": "const back = 1",
+      "rail": "python -m pytest tests/test_js_examples_earnings_days.py -q -p no:cacheprovider -k \"test_the_lines_example\"",
+      "expectRed": "test_the_lines_example"
+    },
+    {
+      "id": "ED-3",
+      "mutant": "the dots example counts a report only when the EPS changes",
+      "file": "api/data/js_example_bank.json",
+      "from": "const isNew = bar.earnings().reported ",
+      "to": "const isNew = e !== null && e !== bar.past('close', 1) && bar.index === 40 ",
+      "rail": "python -m pytest tests/test_js_examples_earnings_days.py -q -p no:cacheprovider -k \"test_the_dots_example\"",
+      "expectRed": "test_the_dots_example"
+    },
+    {
+      "id": "ED-4",
+      "mutant": "the guide lets the reaction day be shifted",
+      "file": "api/data/script_lane_contract.md",
+      "from": "; `bar.earnings().reported` is already on the reaction day.",
+      "to": ".",
+      "rail": "python -m pytest tests/test_js_examples_earnings_days.py -q -p no:cacheprovider -k \"test_the_contract\"",
+      "expectRed": "test_the_contract"
+    }
+  ]
+}
