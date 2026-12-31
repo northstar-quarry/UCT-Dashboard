@@ -136,6 +136,43 @@ describe('AD6 in the session an index\'s answer from before the open is behind t
   })
 })
 
+describe('AD7 ...and after those first minutes one is good for five minutes, until the close (barStore/indexFeed dayGoodMs)', () => {
+  const before = { settleMs: 45 * 60_000, againMs: [190 * 60_000, 370 * 60_000], openMs: 7 * 60_000 }, o = { ...before, goodMs: 5 * 60_000 }
+  it.each([
+    // [read, looked at, behind]
+    ['read at 09:50, five minutes later', [MON, 9, 50], [MON, 9, 55], false],
+    ['...and a second more', [MON, 9, 50], [MON, 9, 55, 1], true],
+    ['...at 14:00', [MON, 9, 50], [MON, 14], true],
+    ['read at 13:57, at 14:00', [MON, 13, 57], [MON, 14], false],
+    ['read as the first minutes end, five minutes later', [MON, 9, 37], [MON, 9, 42], false],
+    ['...and a second more', [MON, 9, 37], [MON, 9, 42, 1], true],
+    ['read at 15:54, a second before the close', [MON, 15, 54], [MON, 15, 59, 59], true],
+    ['...at 15:55', [MON, 15, 55], [MON, 15, 59, 59], false],
+    ['a half day, read at 12:00, a second before its close at 13:00', [HALF, 12], [HALF, 12, 59, 59], true],
+    ['a half day, read 45 minutes after its close, at 15:00', [HALF, 13, 45], [HALF, 15], false],
+  ])('%s', (_, read, at, want) => {
+    for (const ahead of [false, true]) expect(answeredDayBehind(et(...read), et(...at), { ...o, ahead }), `ahead ${ahead}`).toBe(want)
+    expect(answeredDayBehind(et(...read), et(...at), before), 'CONTROL: without it').toBe(false)
+  })
+  it('it changes nothing before the open, in the first minutes, after the close and on a day without a session, for an answer of any age', () => {
+    let more = 0, same = 0
+    for (let at = et(FRI, 9); at < et(FRI, 9) + 10 * 86_400_000; at += 7 * 60_000) for (const age of [0, 60_000, 120_000, 299_000, 301_000, 3_600_000, 20 * 3_600_000]) {
+      const was = answeredDayBehind(at - age, at, before), is = answeredDayBehind(at - age, at, o)
+      if (was === is) { same++; continue }
+      more++
+      expect([is, age > 300_000, inRegularSession(at), inRegularSession(at - 7 * 60_000)], `${new Date(at).toISOString()}, ${age / 1000} s old`).toEqual([true, true, true, true])
+    }
+    expect([more > 300, same > 3000], `NON-VACUITY: ${more} asked now, ${same} as before`).toEqual([true, true])
+  })
+  it('a press every ten seconds: five questions in the first minutes, one at their end, and then never two within five minutes', () => {
+    const asked = []
+    for (let at = et(MON, 9, 29), read = et(MON, 9); at < et(MON, 16); at += 10_000) if (answeredDayBehind(read, at, o)) { asked.push((at - et(MON, 9, 30)) / 1000); read = at }
+    const later = asked.filter((s) => s >= 420)
+    expect([asked.length - later.length, later[0], later.length]).toEqual([5, 420, 75])
+    expect([...new Set(later.slice(1).map((s, i) => s - later[i]))], 'seconds between two').toEqual([310])
+  })
+})
+
 describe('AD3 one answer is enough, and an unknown time is not questioned', () => {
   it('a press a minute from Friday 15:50 to Monday\'s open asks four times, the last at 16:05', () => {
     const asked = []

@@ -1,7 +1,7 @@
 // TODAY'S CANDLE WHEN A MEMBER COMES BACK TO A TICKER (2026-12-30, pressSwitch `dayReturn`). A D / W / M chart the server had answered in
 // this page's life was shown at once, however old: read at 15:40 and pressed at 17:05, with 15:40's candle.
 //   DR1 an answer from before the last close is refused to the switch (`dailyCopyRefused`) and to the swap to a hidden chart
-//       (`savedHold`), on D, W and M, of a stock and of an index, on the day's evening, on Saturday and on Monday before the open; in the session never (an index: DR8)
+//       (`savedHold`), on D, W and M, of a stock and of an index, on the day's evening, on Saturday and on Monday before the open; in the session never (an index: DR8, DR9)
 //   DR2 the switch's own ask and its prepare really go to the server, though the copy reads 'current'; one answer is enough
 //   DR3 ahead of the press: the rows ahead, a typed name and its linked charts, and a hover ask it once after the close is settled, not before
 //   DR4 never held for it: a request that failed, a wait that ran out, breadth, a crypto pair, a chart at a date
@@ -10,6 +10,7 @@
 //   DR7 ...but for one question after each of two later reads of the server, 3 h 10 and 6 h 10 after the close; a stock's day is never asked for again
 //   DR8 in the session an index's answer from before the open is asked again first (the page has no price to draw today's candle with), and a server that has none yet
 //       is asked at most every 90 seconds, and not after the first minutes
+//   DR9 ...but once it is more than five minutes old, until the close (DR8 is the rule without this part, the index clock at `open`)
 // (the rule's hours: data/deviceStore/fresh.answeredDay.test.js; the real chart: components/StockChart.dayReturn.test.jsx)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
@@ -76,11 +77,11 @@ const HELD = [true, 'behind'], SHOWN = [false, null]
 const NAMES = ['QQ', 'SPX'].flatMap((sym) => ['D', 'W', 'M'].map((tf) => [sym, tf]))
 
 describe('DR1 an answer from before the last close is not shown as it is', () => {
-  it.each(NAMES)('%s %s: held in the evening, on Saturday and on Monday, in its session too; not in the session it was read in', async (sym, tf) => {
+  it.each(NAMES)('%s %s: held in the evening, on Saturday and on Monday, in its session too; not in the session it was read in, an index\'s for five minutes', async (sym, tf) => {
     const w = world(et(FRI, 15, 39))
     await w.read([[sym, tf]], et(FRI, 15, 40))
     expect(w.refused(sym, tf), 'just read').toEqual(SHOWN)
-    for (const [at, want] of [[et(FRI, 15, 59, 50), SHOWN], [et(FRI, 17, 5), HELD], [et(SAT, 10), HELD], [et(MON, 8), HELD], [et(MON, 9, 31), HELD], [et(MON, 11), HELD]]) {
+    for (const [at, want] of [[et(FRI, 15, 44, 50), SHOWN], [et(FRI, 15, 59, 50), sym === 'SPX' ? HELD : SHOWN], [et(FRI, 17, 5), HELD], [et(SAT, 10), HELD], [et(MON, 8), HELD], [et(MON, 9, 31), HELD], [et(MON, 11), HELD]]) {
       await w.go(at)
       expect(w.refused(sym, tf), new Date(at * 1000).toISOString()).toEqual(want)
     }
@@ -306,6 +307,7 @@ describe('DR7 an index\'s day is asked for once more after two later reads of th
 })
 
 describe('DR8 in the session an index\'s answer from before the open is asked again first', () => {
+  beforeEach(() => __setPressIndexClockForTests('open'))
   it.each(['D', 'W', 'M'])('SPX %s read at 09:00: shown until the open, asked for at the first press after it, and shown with today\'s candle until the close; a stock waits for nothing', async (tf) => {
     const w = world(et(MON, 8, 58))
     await w.read([['SPX', tf], ['QQ', tf]], et(MON, 9))
@@ -339,6 +341,56 @@ describe('DR8 in the session an index\'s answer from before the open is asked ag
       expect(w.refused('SPX', 'D'), `${asked.at(-1)}: shown, whatever the answer holds`).toEqual(SHOWN)
     }
     expect(asked).toEqual(['09:30:00 none yet', '09:31:40 none yet', '09:33:20 none yet', '09:35:00 none yet', '09:36:40 today', '09:37:00 today'])
+  })
+})
+
+describe('DR9 after the first minutes an index\'s answer is good for five minutes, until the close', () => {
+  it.each(['D', 'W', 'M'])('SPX %s read at 09:50: shown for five minutes, asked for once at 14:00 and shown with the candle of then for the next five; a stock waits for nothing', async (tf) => {
+    const w = world(et(MON, 9, 48), { cut: true })
+    await w.read([['SPX', tf], ['QQ', tf]], et(MON, 9, 50))
+    const was = w.close('SPX', tf), then = dailyAnswer('SPX', tf, et(MON, 14)).bars.at(-1).c
+    expect(was, 'NON-VACUITY: another candle').not.toBe(then)
+    await w.go(et(MON, 9, 55))
+    expect(w.refused('SPX', tf), 'five minutes old').toEqual(SHOWN)
+    await w.go(et(MON, 14))
+    expect([w.refused('SPX', tf), w.refused('QQ', tf)], 'at 14:00').toEqual([HELD, SHOWN])
+    expect(await w.during(() => w.pf.askForDisplay('SPX', tf))).toContain(`SPX ${tf}`)
+    expect([w.refused('SPX', tf), w.close('SPX', tf)], 'after its answer').toEqual([SHOWN, then])
+    await w.go(et(MON, 14, 5))
+    expect([w.refused('SPX', tf), await w.during(() => w.pf.askForDisplay('SPX', tf))], 'it is right: nothing waits, nothing is asked').toEqual([SHOWN, []])
+    await w.go(et(MON, 14, 5, 2))
+    expect(w.refused('SPX', tf), 'more than five minutes old').toEqual(HELD)
+  })
+  it.each(AHEAD)('%s asks for it then too, its older days held, so the press finds the candle of that minute and asks nothing', async (_, ask) => {
+    const w = world(et(MON, 9, 48), { cut: true })
+    await w.go(et(MON, 9, 50))
+    const rows = w.pf.createNeighborHold()
+    rows.set(['AAA', 'SPX'], 'D', { deep: ['SPX'] })
+    await w.step(6000)
+    rows.clear()
+    expect(w.held('SPX', 'D').bars.length, 'NON-VACUITY: more than the 600 of one answer').toBeGreaterThan(1000)
+    await w.go(et(MON, 9, 54))
+    w.asked.length = 0
+    ask(w, 'SPX')
+    await w.step(2000)
+    expect(w.asked, 'CONTROL: not while its answer is good').toEqual([])
+    await w.go(et(MON, 14))
+    expect(w.refused('SPX', 'D'), 'before').toEqual(HELD)
+    ask(w, 'SPX')
+    await w.step(2000)
+    expect([w.refused('SPX', 'D'), w.close('SPX', 'D')]).toEqual([SHOWN, dailyAnswer('SPX', 'D', et(MON, 14)).bars.at(-1).c])
+    expect(await w.during(() => w.pf.askForDisplay('SPX', 'D'))).toEqual([])
+  })
+  it('presses all day long: what is shown is never more than five minutes old, and once the first minutes are over no two questions are within five minutes', async () => {
+    const w = world(et(MON, 9), { cut: true }), asked = []
+    await w.read([['SPX', 'D']], et(MON, 9, 10))
+    for (let at = et(MON, 9, 30); at < et(MON, 16); at += at < et(MON, 10) ? 10 : 60) {
+      await w.go(at)
+      if (w.refused('SPX', 'D')[0]) { asked.push(at); expect(await w.during(() => w.pf.askForDisplay('SPX', 'D'))).toContain('SPX D') }
+      expect([w.refused('SPX', 'D')[0], at - w.store.network.lastAnsweredAt(w.key('SPX', 'D')) / 1000 <= 300], new Date(at * 1000).toISOString()).toEqual([false, true])
+    }
+    const later = asked.filter((t) => t >= et(MON, 9, 37)), gaps = later.slice(1).map((t, i) => t - later[i])
+    expect([asked.length - later.length, later[0] - et(MON, 9, 30), Math.min(...gaps) > 300, Math.max(...gaps) <= 360], `${later.length} questions after the first minutes`).toEqual([5, 420, true, true])
   })
 })
 
