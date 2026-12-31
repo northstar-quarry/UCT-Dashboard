@@ -1350,6 +1350,9 @@ def test_m27_the_file_of_covers():
     # each side of the day on which a ticker went over to another company, and a company under its former ticker
     ("IR", 20181005, 199, []), ("CZR", 20160110, 46.79, []), ("CZR", 20181124, 77.39, []), ("CZR", 20200704, 98.53, []), ("WES", 20160117, 218.9, []), ("ACH", 20080216, 42.23, []),
     ("ACH", 20180807, 62.11, []), ("ACH", 20261218, 2.564, []),
+    # days under a former ticker that had no size, or one off the covers (Cree, ZAIS Financial, Ambac, Westport, Glowpoint, Ritter, Communications Systems)
+    ("WOLF", 20101014, 108.46, []), ("RC", 20130301, 7.971, []), ("OSG", 20160701, 45.08, []), ("AETR", 20161101, 110.11, []), ("TWAV", 20150302, 37.77, []), ("FFR", 20161101, 10.73, []),
+    ("SUNE", 20160301, 8.761, []), ("AVX", 20210802, 14.98, []), ("FIEE", 20210811, 45.83, []), ("RIOT", 20120713, 7.7165, []), ("MF", 20240912, 27.0, []),
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
     assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)

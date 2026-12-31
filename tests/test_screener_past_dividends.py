@@ -112,12 +112,55 @@ def test_d4_two_halves_on_one_day_are_two_payments():
     second = [(day, 0.075) for day in days for _half in (1, 2)]
     first = [r for day in days[:3] for r in ([day, 0.075, 0], [day, 0.075, V.SPECIAL])] + [[day, 0.075, 0] for day in days[3:]]
     assert year(20230801, first, second) == year(20221231, first, second) == year(20220901, first + [[20211013, 0.15, 0]], second) == pytest.approx(0.6)
-    # once or twice is not its way
+    # once or twice is not its way: the second source has Host Hotels' of 2007-12-27 twice
+    assert year(20161201, QUARTERLY[1:5], sorted([*SECOND, SECOND[2]])) == pytest.approx(2.08)
     assert year(20221231, first[:4] + first[6:], second[:4] + second[6::2]) == pytest.approx(0.225)
     assert year(20221101, first, second[:7]) == pytest.approx(0.525)
     # two under one ticker are two; the same one filed under both spellings is one
     paid = {"FCX": pay((20220113, 0.075), (20220113, 0.075)), "HEI-A": pay((20220103, 0.09)), "HEIA": pay((20220103, 0.09), (20220701, 0.09))}
     assert days_of(V._under("FCX", paid)) == [20220113, 20220113] and days_of(V._under("HEI-A", paid)) == [20220103, 20220701]
+
+
+YEARS = [y * 10000 + 510 for y in range(2012, 2022)]
+
+
+@pytest.mark.parametrize("rows, dollars, american, splits", [
+    # UBS: three years the vendor has the half from its reserves alone, the whole before and after
+    ({2015: (0.30, 0.60), 2016: (0.325, 0.65), 2017: (0.35, 0.70)}, {2015: 0.60, 2016: 0.65, 2017: 0.70}, False, None),
+    ({2015: (0.30, 0.60), 2016: (0.325, 0.65), 2017: (0.35, 0.70)}, {2015: 0.30, 2016: 0.325, 2017: 0.35}, True, None),        # an American one
+    ({2015: (0.60, 0.30), 2016: (0.65, 0.325), 2017: (0.70, 0.35)}, {2015: 0.60, 2016: 0.65, 2017: 0.70}, False, [("2020-01-02", 2.0)]),
+    # the double is a slip of the second source's: the vendor's runs on
+    ({2015: (0.60, 1.20), 2016: (0.65, 1.30), 2017: (0.70, 1.40)}, {2015: 0.60, 2016: 0.65, 2017: 0.70}, False, None),
+    # no half: another payment, or a tax
+    ({2015: (0.36, 0.60), 2016: (0.39, 0.65), 2017: (0.42, 0.70)}, {2015: 0.36, 2016: 0.39, 2017: 0.42}, False, None),
+    # Petrobras: what it pays swings, so no run says which; five in a row are no slip, and four may be
+    ({2014: (0.45, 0.9), 2015: (0.6, 1.2), 2016: (0.1, 0.2), 2017: (0.4, 0.8), 2018: (0.25, 0.5)}, {2014: 0.9, 2015: 1.2, 2016: 0.2, 2017: 0.8, 2018: 0.5}, False, None),
+    ({2014: (0.45, 0.9), 2015: (0.6, 1.2), 2016: (0.1, 0.2), 2017: (0.4, 0.8)}, {2014: 0.45, 2015: 0.6, 2016: 0.1, 2017: 0.4}, False, None),
+    # ... and the last ones
+    ({2019: (0.40, 0.80), 2020: (0.42, 0.84), 2021: (0.44, 0.88)}, {2019: 0.80, 2020: 0.84, 2021: 0.88}, False, None)])
+def test_d4_a_part_of_what_a_company_abroad_paid(rows, dollars, american, splits):
+    """`rows`: the years the two differ in, the rest runs on; each payment is that year's yield."""
+    usual = {day // 10000: 0.5 + 0.03 * i for i, day in enumerate(YEARS)}
+    first = [[day, rows.get(day // 10000, (usual[day // 10000],))[0], 0] for day in YEARS]
+    second = [(day, rows.get(day // 10000, (0, usual[day // 10000] / (2.0 if splits and day < 20200102 else 1.0)))[1]) for day in YEARS]
+    got = {y: year(y * 10000 + 601, first, second, splits, american) for y in usual}
+    assert got == pytest.approx({**usual, **dollars})
+
+
+def test_d4_anothers_payments_do_not_make_a_hole():
+    """What is usual is the time between two of the second source's: a fund's monthly ones in the vendor's record are no rhythm of it."""
+    monthly = pay((20160304, 0.1), (20160404, 0.1), (20160604, 0.1), (20160704, 0.1), (20160904, 0.1), (20161004, 0.1))
+    assert year(20161201, sorted([*QUARTERLY[1:5], *monthly]), SECOND) == pytest.approx(2.08)
+
+
+def test_d4_the_filings_bear_witness_without_the_second_sources_own_numbers():
+    """The store's series has the second source's quarters where the filings have none; some are filed below zero."""
+    stamp = lambda day: datetime.datetime.fromisoformat(day + "T21:00:00+00:00").timestamp()
+    points = [[stamp("2012-05-01"), 1.0, "2012-03-31"], [stamp("2012-08-01"), 1.05, "2012-06-30", fmp_history.METHOD], [stamp("2012-11-01"), -0.2, "2012-09-30"],
+              [stamp("2013-02-20"), 1.2, "2012-12-31", "x"]]
+    filed = V.by_filings({"dividends_per_share_ttm": points, "eps_diluted_ttm": [[stamp("2012-05-01"), 9.0, "2012-03-31"]]})
+    assert [filed(day) for day in (20120430, 20120502, 20120802, 20121102, 20130221)] == [None, 1.0, 1.0, None, 1.2]
+    assert V.by_filings(None)(20120502) is None is V.by_filings({"dividends_per_share_ttm": [[stamp("2012-05-01"), None, "2012-03-31"]]})(20120502)
 
 
 def test_d4_a_spin_off_within_a_hole_is_placed_by_the_filings():
@@ -154,6 +197,7 @@ def test_d4_the_second_source_calls_none_special():
         assert year(20161201, special, sorted([*SECOND, (20160803, once)])) == pytest.approx(1.6)
     assert year(20161201, special, sorted([*SECOND, (20160725, 1.0)])) == pytest.approx(2.6)                          # another day's
     assert year(20161201, special, SECOND) == pytest.approx(1.6)                           # it does not list it: the ordinary one stays
+    assert year(20161201, special, [(20160805, 1.0)]) == year(20161201, special, [(20160803, 0.8)]) == 0.0         # and it paid nothing else
     assert year(20161201, special, sorted([*SECOND, (20160803, 0.5)]), [("2018-01-02", 2.0)]) == pytest.approx(3.2)
     assert year(20161201, [], [*SECOND, (20160925, 30.0)]) == pytest.approx(1.6) and year(20161201, [], [*SECOND, (20160925, 1.1)]) == pytest.approx(2.7)
     assert year(20161201, [], [*SECOND, (20160925, 30.0)], american=False) == pytest.approx(31.6)
@@ -176,6 +220,47 @@ def test_d5_the_payments_are_of_the_company_and_not_of_the_ticker(monkeypatch):
     assert days(V.whose("BNY", record, 20260521)) == [[20260130, 20260727], [20260206]]
     assert V.of(["BNY", "XYZ"], record).keys() == {"BNY", "BK"}
     assert days(V.whose("NEW", {"NEW": pay((20160601, 1.0), (20190601, 1.0))}, 20180102)) == [[20190601], [20160601]]
+
+
+def test_d5_two_companies_that_pay_at_the_same_time(monkeypatch):
+    """Barrick's of its days as ABX are on record under GOLD, and Barnes' under B; the Spanish Santander's under SAN, and the Chilean one's
+    of its days as SAN under BSAC. The second source says whose are meant."""
+    former = {"B": [["ABX", 20060103, 20181231], ["GOLD", 20190102, 20250508]], "BSAC": [["SAN", 20060103, 20120411]]}
+    monkeypatch.setattr(asof_traded, "former", lambda: former)
+    quarters = lambda days, dollars: pay(*((y * 10000 + md, dollars) for y in (2009, 2010) for md in days))
+    barrick, later = quarters((226, 529, 827, 1127), 0.1), pay((20190530, 0.04), (20250530, 0.15))
+    record = {"B": quarters((225, 523, 826, 1126), 0.12) + later[1:], "GOLD": barrick + later[:1], "ABX": pay((20261201, 9.0))}
+    got = lambda t, second=(): V.whose(t, record, 20060103, [[d, 1.0] for d in second])[0]
+    assert got("B", days_of(barrick)) == got("B") == barrick + later                        # near both, or not known: the old ticker's
+    chilean = pay((20090421, 2.0), (20090921, 0.1), (20100420, 2.7), (20100920, 0.1), (20130422, 1.0))
+    record = {"SAN": quarters((127, 427, 727, 1027), 0.17), "BSAC": chilean}
+    assert got("BSAC", days_of(chilean)) == got("BSAC", (20090421, 20100420)) == chilean                 # half of them do
+    assert got("BSAC", (20090421,)) == record["SAN"] + chilean[-1:]
+    # one company under both, each with holes: the one after the other
+    record = {"B": pay((20190530, 0.04), (20190830, 0.05), (20250530, 0.15)), "GOLD": pay((20190228, 0.03), (20190529, 0.04))}
+    assert got("B", (20190228, 20190530, 20190830)) == pay((20190228, 0.03), (20190529, 0.04), (20190830, 0.05), (20250530, 0.15))
+
+
+def test_d5_a_former_owners_payments_under_the_ticker(monkeypatch):
+    """Both sources have Regal's of its days as RBC under RBC, which is RBC Bearings (ROLL to 2022), and the old Ingersoll-Rand's of the
+    days on which today's was Gardner Denver; Callaway's CALY was a fund's."""
+    former = {"RBC": [["ROLL", 20060103, 20220923]], "RRX": [["RBC", 20060103, 20211004]], "CALY": [["MODG", 20220907, 20260115]], "XYZ": [["ABC", 20060103, 20100101]]}
+    monkeypatch.setattr(asof_traded, "former", lambda: former)
+    regal = pay((20190627, 0.3), (20190926, 0.3), (20220330, 0.33), (20220929, 0.35), (20230330, None))
+    record = V.of(["RBC"], {"RRX": regal, "RBC": regal + pay((20220929, 9.0)), "ROLL": pay((20140528, 2.0)), "XYZ": regal})
+    assert record.keys() == {"RBC", "ROLL", "RRX"}                                          # it goes to the process with the name
+    listed = [[20140528, 2.0], [20190627, 0.301], [20190926, 0.3], [20220330, 0.4], [20220930, 0.35]]
+    assert V.its_own("RBC", listed, record) == [listed[0], *listed[3:]]                     # another amount, or another day, is another payment
+    assert V.whose("RBC", record, 20060103, listed)[0] == pay((20140528, 2.0), (20220929, 9.0), (20230330, None))
+    assert V.its_own("RRX", listed, record) == listed == V.its_own("OLD", listed, record) and V.its_own("RBC", None, {}) == []
+    fund = [[20230801, 0.1], [20251219, 0.11]]
+    assert V.its_own("CALY", [[20200526, 0.01], *fund, [20260401, 0.02]], {}) == [[20200526, 0.01], [20260401, 0.02]]
+    # and on a rebuilt day, though nothing it paid is known: none
+    statics = {"RBC": {"country": "US", "security_type": "Stock", asof_money.SETTLED: "USD"}}
+    given = lambda: B._given({20191001: ["RBC"]}, statics, {}, {"RBC": 20060103}, record, {"RBC": {fmp_history.PAID: listed[:3]}})
+    assert given() == {20191001: {"RBC": (0.0, True)}}
+    monkeypatch.setattr(asof_traded, "former", lambda: {**former, "RRX": []})
+    assert given() == {20191001: {"RBC": (0.6, True)}}
 
 
 def test_d5_a_second_kind_of_share_is_filed_with_and_without_its_dot():
@@ -212,14 +297,15 @@ def row(ticker, day, dollars, kind="CD", currency="USD", frequency=4):
 
 
 def test_d6_the_record_is_read_once_and_its_newest_weeks_again(monkeypatch, tmp_path):
-    rows = [row("KO", "2005-03-13", 0.28), row("BF.B", "2005-03-14", 0.2), row("COST", "2005-03-14", 7.0, "SC"), row("TM", "2005-03-15", 90.0, currency="JPY"), row("KO", "2005-06-13", 0.28)]
+    rows = [row("KO", "2005-03-13", 0.28), row("BF.B", "2005-03-14", 0.2), row("COST", "2005-03-14", 7.0, "SC"), row("TM", "2005-03-15", 90.0, currency="JPY"), row("KO", "2005-06-13", 0.28),
+            row("COST", "2005-06-14", 10.0, frequency=0)]
     vendor = Vendor(monkeypatch, tmp_path, rows)
     got = V.fetch(datetime.date(2005, 6, 30))
-    assert got == {"KO": pay((20050313, 0.28), (20050613, 0.28)), "BF-B": pay((20050314, 0.2)), "COST": pay((20050314, 7.0), kind=V.SPECIAL), "TM": pay((20050315, None))}
+    assert got == {"KO": pay((20050313, 0.28), (20050613, 0.28)), "BF-B": pay((20050314, 0.2)), "COST": [[20050314, 7.0, V.SPECIAL], [20050614, 10.0, V.ONCE]], "TM": pay((20050315, None))}
     assert vendor.asked[0][0] == "2005-01-01" and vendor.asked[-1][1] == "2005-06-30"
     assert all(a[1] < b[0] for a, b in zip(vendor.asked, vendor.asked[1:]))                 # every day once
     # weeks later: the newest are asked for again, and what the vendor has put right there replaces what is kept
-    rows[-1] = row("KO", "2005-06-14", 0.29)
+    rows[-2] = row("KO", "2005-06-14", 0.29)
     rows.append(row("KO", "2005-07-01", 0.3))
     vendor.asked.clear()
     assert V.fetch(datetime.date(2005, 7, 5))["KO"] == pay((20050313, 0.28), (20050614, 0.29), (20050701, 0.3))
@@ -279,3 +365,13 @@ def test_d9_the_second_sources_list_comes_with_the_statements(tmp_path):
     assert fmp_history.merged("TEST", {"equity": [[1.0, 2.0, "2009-03-31", "x"]]}, None, str(tmp_path), want) == {
         "equity": [[1.0, 2.0, "2009-03-31", "x"]], fmp_history.PAID: [[20090215, 0.24], [20090515, 0.25]]}
     assert fmp_history.PAID not in fmp_history.merged("TEST", {}, None, str(tmp_path), {"eps_diluted_ttm"})
+
+
+def test_d9_a_run_asks_for_the_second_sources_list(monkeypatch):
+    from api.services.screener import fund_trends
+    asked, art = [], {"cik": 21344, "metrics": {"dividends_per_share_ttm": [[1.0, 0.98, "2008-12-31"]], "goodwill": [[1.0, 5.0, "2008-12-31"]]}}
+    monkeypatch.setattr(fund_trends, "artifact_reader", lambda: (lambda t: (art, True), lambda: None, "store"))
+    monkeypatch.setattr(fmp_history, "active_root", lambda: "kept")
+    monkeypatch.setattr(fmp_history, "merged", lambda t, keep, cik, root, want, receipt: asked.append((t, cik, root, want)) or {**keep, **{k: [[20090215, 0.24]] for k in want if k == fmp_history.PAID}})
+    assert B._w_fund_metrics(["KO"]) == {"KO": {"dividends_per_share_ttm": [[1.0, 0.98, "2008-12-31"]], fmp_history.PAID: [[20090215, 0.24]]}}
+    assert asked[0][:3] == ("KO", 21344, "kept") and fmp_history.BESIDE in asked[0][3]

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime
 import gzip
+import itertools
 import json
 import logging
 import math
@@ -42,9 +43,10 @@ AGAIN = datetime.timedelta(days=45)
 SPECIAL, ONCE = 1, 2
 #: Days two sources are apart on one payment, and the part of the usual time between two within which there is no second one.
 NEAR, A_GAP = 5, 0.6
-#: One and the same ratio of the two sources; how often a payment comes in two halves on one day before that is its way; and by when the
-#: filings count one.
-ONE_RATIO, HALVES, FILED_BY = 0.03, 3, datetime.timedelta(days=120)
+#: One and the same ratio of the two sources; how often a payment comes in two halves on one day before that is its way; by when the
+#: filings count one; up to what part of the one the other is a part of it, and how many of them in a row are no slip; and by how much
+#: less one of two rows of amounts must jump to be the one that runs on.
+ONE_RATIO, HALVES, FILED_BY, A_PART, IN_A_ROW, RUNS_ON = 0.03, 3, datetime.timedelta(days=120), 0.55, 5, 0.3
 #: Between two questions, and after a refusal.
 PAUSE_S, WAITS_S = 0.25, (20.0, 60.0, 120.0)
 
@@ -109,9 +111,10 @@ def fetch(until: datetime.date) -> dict:
 
 
 def of(tickers, paid: dict) -> dict:
-    """What `whose` needs of the record for these names: their own payments, and those of the tickers they had before."""
+    """What `whose` and `its_own` need of the record for these names: their own payments, those of the tickers they had before, and those
+    of the companies that had their tickers."""
     from . import asof_traded
-    wanted = {*tickers, *(old for t in tickers for old, _since, _until in asof_traded.former().get(t) or ())}
+    wanted = {*tickers, *(old for t in tickers for old, _since, _until in asof_traded.former().get(t) or ()), *(o for t in tickers for o in _had(t))}
     return {t: rows for t in wanted if (rows := _under(t, paid))}
 
 
@@ -123,20 +126,59 @@ def _under(ticker: str, paid: dict) -> list:
     return sorted([*mine, *(r for r in also if not any(r[:2] == o[:2] for o in mine))], key=lambda r: r[0])
 
 
-def whose(ticker: str, paid: dict, begins: int) -> tuple:
+def _near(a, b) -> bool:
+    """Whether two payments can be one: `NEAR` days apart at most."""
+    return abs((_date(a[0]) - _date(b[0])).days) <= NEAR
+
+
+def _had(ticker: str) -> list:
+    """The companies of today that had this ticker before the present one took it over from them."""
+    from . import asof_traded
+    former = asof_traded.former()
+    return [t for t, runs in former.items() if t != ticker and any(old == ticker for old, _since, _until in runs)] if ticker in former else []
+
+
+#: Days on which both sources file a fund's payments under a ticker the company took over later: CALY, Callaway's since January 2026.
+A_FUNDS = {"CALY": (20230714, 20251231)}
+
+
+def its_own(ticker: str, rows, paid: dict) -> list:
+    """Those of the payments filed under `ticker` that are not of a company that had it before the present one: Regal's under RBC, the old
+    Ingersoll Rand's (Trane today) of the days on which today's was GDI. They stand in that company's record too, on the day and in
+    the amount."""
+    since, until = A_FUNDS.get(ticker, (0, 0))
+    others = {}
+    for r in (r for other in _had(ticker) for r in paid.get(other) or ()):
+        others.setdefault(r[0], []).append(r[1])
+    same = lambda r: any(a and r[1] and abs(r[1] / a - 1.0) < 0.01 for a in others.get(r[0], ()))
+    return [r for r in rows or () if not since <= r[0] <= until and not same(r)]
+
+
+def _of_one(filed: list, second) -> list:
+    """One company's payments out of those some days have under several tickers (`filed`: a list for each, its own of then first). Two that
+    pay at the same time are two companies: the ones the `second` source knows at least half of are meant, or else the first."""
+    known = [rows for rows in filed if 2 * sum(any(_near(r, o) for o in second) for r in rows) >= len(rows)] if second else []
+    out = []
+    for rows in known or filed:
+        out = sorted(out + [r for r in rows if not (out and out[0][0] < r[0] < out[-1][0]) and not any(_near(r, o) for o in out)], key=lambda r: r[0])
+    return out
+
+
+def whose(ticker: str, paid: dict, begins: int, second=()) -> tuple:
     """(the payments of the company the ticker is today, those of the one that had it before). `begins`: the first day of its chart; before
-    it the ticker was another company's. On the days of a ticker it had before (`asof_traded.former`) those under that one; the
-    vendor has filed many of them under the new one alone (Bath & Body Works', Ball's), or from some year on (Trane's from 2011)."""
+    it the ticker was another company's. On the days of a ticker it had before (`asof_traded.former`) they are filed under that one, or
+    under a later one (Bath & Body Works', Ball's; Barrick's of its days as ABX under GOLD), or from some year on (Trane's from 2011),
+    beside those of the company that had that ticker then (Barnes' under B, the Spanish Santander's under the Chilean's SAN)."""
     from . import asof_traded
     begins = begins if begins > WHOLE else 0
     runs = [(old, since if since > WHOLE else 0, until) for old, since, until in asof_traded.former().get(ticker) or ()]
-    own, mine = paid.get(ticker) or [], []
-    for old, since, until in runs:
-        those = [r for r in paid.get(old) or () if since <= r[0] <= until]
-        days = [_date(r[0]) for r in those]
-        mine += those + [r for r in own if max(since, begins) <= r[0] <= until and not any(abs((_date(r[0]) - d).days) <= NEAR for d in days)]
+    own, mine = its_own(ticker, paid.get(ticker), paid), []
+    for i, (_old, since, until) in enumerate(runs):
+        filed = [[r for r in paid.get(name) or () if since <= r[0] <= until] for name in [old for old, _s, _u in runs[i:]]]
+        filed.append([r for r in own if max(since, begins) <= r[0] <= until])
+        mine += _of_one([rows for rows in filed if rows], second)
     mine += [r for r in own if r[0] >= begins and not any(since <= r[0] <= until for _old, since, until in runs)]
-    return sorted(mine, key=lambda r: r[0]), [r for r in own if r[0] < begins]
+    return sorted(mine, key=lambda r: r[0]), [r for r in paid.get(ticker) or () if r[0] < begins]
 
 
 def _ordinary(first: list, second: list, share) -> tuple:
@@ -178,6 +220,36 @@ def _through(hole: list, was: float, now: float, theirs: dict, filed) -> dict:
     return {day: was if i < at else now for i, day in enumerate(hole)} if says else {}
 
 
+def by_filings(metrics):
+    """`together`'s `filed` from a company's series. ⛔ Without the second source's own numbers that stand among them where the filings have
+    none: it would bear witness for itself (Honeywell's $1.03 of 2023, which it has at $1.08). Some are filed below zero."""
+    from . import asof_backfill, fmp_history
+    own = {"dividends_per_share_ttm": [p for p in (metrics or {}).get("dividends_per_share_ttm") or ()
+                                       if (p[1] or 0.0) >= 0.0 and fmp_history.METHOD not in p[3:]]}
+    return lambda session: asof_backfill._in_force(own, session, "dividends_per_share_ttm")
+
+
+def _in_part(ours: dict, theirs: dict, both: dict, share) -> set:
+    """The ex-dates on which the vendor has a part of what a company abroad paid and the second source the whole: UBS' half from its
+    reserves (2020 to 2024), Petrobras' of 2022 to 2024 for one share where a receipt is two.
+
+    Five in a row are no slip. Of fewer, what was paid runs on from one payment to the next, and a part of it falls and comes back; so does
+    the double of a slip of the second source's (the Korean banks' of 2017), and there the vendor's runs on. ⛔ None from before a split:
+    which of the two is on whose shares is not known there (with them Tidewater paid $32 a year for $1). And none of an American company:
+    one it lacks is what was paid once (no yield: `_ordinary`), and where it has the less for years, a merger of shares is not declared
+    (Hilton's $0.07 of 2016)."""
+    mine, its = lambda d: sum(ours[d]), lambda d: theirs[both[d]]
+    days, out = sorted(d for d in both if None not in ours[d] and mine(d) > 0 and its(d) > 0), set()
+    for low, run in itertools.groupby(range(len(days)), key=lambda i: mine(days[i]) <= A_PART * its(days[i])):
+        run = list(run)
+        if low and share(_ymd(days[run[0]])) == 1.0:
+            ends = [(days[i], days[j]) for i, j in ((run[0], run[0] - 1), (run[-1], run[-1] + 1)) if 0 <= j < len(days)]
+            jump = lambda of: sum(abs(math.log(of(a) / of(b))) for a, b in ends)
+            if len(run) >= IN_A_ROW or jump(its) < jump(mine) - RUNS_ON:
+                out.update(days[i] for i in run)
+    return out
+
+
 def together(first: list, second: list, splits, american: bool, filed=None) -> list:
     """A company's payments, each once: [[ex-date, dollars on a share of that day or None, ONCE where only the second source has it], ...],
     of an `american` one without what it paid once.
@@ -185,10 +257,10 @@ def together(first: list, second: list, splits, american: bool, filed=None) -> l
     `first`: the vendor's under the tickers the company had, [[ex-date, dollars or None, kind], ...]; `second`: the second source's, [[ex-date,
     dollars on today's shares], ...]; `splits`: the declared ones, [(day, new shares for one old), ...]; `filed(session)`: a year's
     dividends by the filings known then, on today's shares, where they are in dollars and for this share.
-    - What both have, within `NEAR` days, is what the vendor says was paid. It files another company's under the same ticker as well
-      (AT&T's $0.3225 beside the old AT&T's $0.2375): the one at the ratio the two sources stand at around then is meant, or all of that
-      day's. The second lists some twice (Honeywell's of 2023-11-09 on the 8th too, at double the amount); where it has two on one day
-      again and again and the vendor one, there are two (Freeport's base and variable halves).
+    - What both have, within `NEAR` days, is what the vendor says was paid, but where that is a part of it: the second has two on one day
+      again and again, and it one (Freeport's base and variable halves), or `_in_part`. It files another company's under the same ticker
+      as well (AT&T's $0.3225 beside the old AT&T's $0.2375): the one at the ratio the two sources stand at around then is meant, or all
+      of that day's. The second lists some twice (Honeywell's of 2023-11-09 on the 8th too, at double the amount).
     - What only one has counts where it fills a hole of the other: none of the other's within `A_GAP` of the usual time between two. The
       second's amount is put on what was paid by that ratio: it cuts it down by every spin-off since."""
     from .asof_backfill import split_factor
@@ -212,8 +284,8 @@ def together(first: list, second: list, splits, american: bool, filed=None) -> l
         elif not near:
             alone.append(day)
     halves = {d for d, day in both.items() if day in pairs and len(ours[d]) == 1}
-    halves = halves if len(halves) >= HALVES else set()
-    ratios = {d: ours[d][0] / theirs[day] for d, day in both.items() if d not in halves and len(ours[d]) == 1 and ours[d][0] and theirs[day] > 0}
+    parts = (halves if len(halves) >= HALVES else set()) | (set() if american else _in_part(ours, theirs, both, share))
+    ratios = {d: ours[d][0] / theirs[day] for d, day in both.items() if d not in parts and len(ours[d]) == 1 and ours[d][0] and theirs[day] > 0}
 
     def one(days):
         """The ratio two of these payments agree on."""
@@ -234,7 +306,7 @@ def together(first: list, second: list, splits, american: bool, filed=None) -> l
         gaps = sorted(g for a, b in zip(days, days[1:]) if (g := (b - a).days) > NEAR)
         return all(apart(day)(d) >= A_GAP * (gaps[(len(gaps) - 1) // 2] if gaps else 90) for d in others)
     for d, day in both.items():
-        paid = [v for v in ours[d] if v] if d not in halves else []
+        paid = [v for v in ours[d] if v] if d not in parts else []
         out[d] = [min((*paid, sum(paid)), key=lambda v: abs(math.log(v / theirs[day] / ratio(day)))) if paid and theirs[day] > 0 else
                   theirs[day] * ratio(day), 0]                                   # else it was paid in another currency
     for d in sorted(ours.keys() - both.keys()):

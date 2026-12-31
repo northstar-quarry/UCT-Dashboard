@@ -541,9 +541,10 @@ def _given(there: dict, statics: dict, splits: dict, begins: dict, dividends: di
                 continue
             american, its = facts.get("country") == "US", facts.get("security_type") != "ADR" and facts.get(asof_money.SETTLED) in (None, "USD")
             if t not in payments:
-                own, before = asof_dividends.whose(t, dividends, first)
-                second = [r for r in (fund.get(t) or {}).get(fmp_history.PAID) or () if first <= asof_dividends.WHOLE or r[0] >= first]
-                filed = (lambda day, m=fund.get(t): _in_force(m, day, "dividends_per_share_ttm")) if its else None
+                second = [r for r in asof_dividends.its_own(t, (fund.get(t) or {}).get(fmp_history.PAID), dividends)
+                          if first <= asof_dividends.WHOLE or r[0] >= first]
+                own, before = asof_dividends.whose(t, dividends, first, second)
+                filed = asof_dividends.by_filings(fund.get(t)) if its else None
                 payments[t] = (asof_dividends.together(own, second, splits.get(t), american, filed),
                                asof_dividends.together(before, [], None, american))
             own, before = payments[t]

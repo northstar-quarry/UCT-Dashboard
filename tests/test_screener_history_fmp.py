@@ -174,6 +174,12 @@ def test_c5_a_company_under_a_new_registration_number_is_one_company():
         got = F.of_the_company(other, 9999)
         assert len(ends(got)) == 4 and ends(got) == [r["date"] for r in other["income"]][8:] and len(got["balance"]) == len(got["cash"]) == 4
     assert ends(F.of_the_company(_changed(8, assets=1.7), 9999)) == whole
+    twice = _changed(8, assets=2.5)                                       # and before that one it was a third one's
+    for r in twice["income"][:4] + twice["balance"][:4] + twice["cash"][:4]:
+        r["cik"] = "0000008888"
+    for r in twice["balance"][:4]:
+        r["totalAssets"] *= 9
+    assert ends(F.of_the_company(twice, 9999)) == whole[8:]
     assert F.of_the_company(_changed(8), None) is None                    # the store does not know the ticker: nothing says which
     assert F.for_ticker(_changed(8), {}, 9999).keys() == F.for_ticker(_doc(), {}, 1234).keys() - {"shares_outstanding"}      # its size stands by its covers
 
