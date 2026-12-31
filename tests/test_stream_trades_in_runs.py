@@ -491,6 +491,15 @@ def test_r2_a_copy_is_one_however_long_it_waited_and_is_none_half_a_minute_later
     assert h.all[1:] == [("run", "ZZTA", [1])] and h.filter.dropped == 3
 
 
+def test_r2_a_run_goes_under_the_name_the_router_gives_its_ticker(monkeypatch):
+    monkeypatch.setattr(core, "route_name", lambda s: s + ".R")          # (today it changes no name; the rule lives there alone)
+    told = []
+    h = Heard()
+    h.sockets[0].trade_listeners = [lambda s, x: told.append(s)]
+    core.apply_frames([(1.0, frame(trade(1), trade(2)), h.sockets[0])], h.arrived)
+    assert h.all == [("run", "ZZTA.R", [1, 2])] and told == ["ZZTA.R", "ZZTA.R"]
+
+
 def test_r2_a_listener_hears_every_trade_as_before():
     h, heard = Heard(), []
     h.sockets[0].trade_listeners.append(lambda s, x: heard.append((s, x)))
