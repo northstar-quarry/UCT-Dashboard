@@ -481,6 +481,8 @@ class Publisher:
                  late_keep_min: Optional[int] = None, with_av: Optional[bool] = None,
                  prefix: Optional[str] = None, epoch: Optional[int] = None,
                  now_ms: Optional[Callable[[], int]] = None,
+                 worked_off_ms: Optional[Callable[[], int]] = None,
+                 arrived_ms: Optional[Callable[[], int]] = None,
                  daily: Optional[Callable[[int], Optional[dict]]] = None,
                  repair: Optional[Callable[[dict, Callable[[dict], None]], None]] = None,
                  early_s: Optional[float] = None,
@@ -531,6 +533,10 @@ class Publisher:
         self.with_av = _with_av() if with_av is None else bool(with_av)
         self.prefix = prefix or _prefix()
         self._now = now_ms or (lambda: int(time.time() * 1000))
+        # ⛔ A minute is judged by the moment up to which every bar that arrived has been worked off, and a burst by when its
+        # bars ARRIVED: under load they wait in the reader's memory first (`_worked_off_to_ms`)
+        self._worked_off = worked_off_ms or self._now
+        self._arrived = arrived_ms or self._now
         self.epoch = int(epoch if epoch is not None else self._now() // 1000) & 0xFFFFFFFF
         self.started_ms = self._now()
         # day -> {sym: (o, h, l, c, v)} of the newest server daily rows (None: off / none yet)
@@ -654,7 +660,7 @@ class Publisher:
 
     def _note_first(self, minute: int) -> int:
         """Count a (symbol, minute)'s first AM bar by how late it arrived (O(1): ~10 edges). Returns the clock it read."""
-        now = self._now()
+        now = self._arrived()
         self.first_lag[_edge_index(FIRST_LAG_EDGES_MS, now - (minute + 1) * 60000)] += 1
         return now
 
@@ -778,7 +784,7 @@ class Publisher:
     def day_needed(self, now_ms: Optional[int] = None) -> Optional[int]:
         """The ET day the next due frame belongs to, when it is not the day held (so the loop
         can `load_day` it on a worker thread before `tick` reaches it)."""
-        now = int(now_ms if now_ms is not None else self._now())
+        now = int(now_ms if now_ms is not None else self._worked_off())
         m = self._first_minute(now)
         if m is None:
             return None
@@ -794,7 +800,7 @@ class Publisher:
     def next_wait_s(self, now_ms: Optional[int] = None) -> float:
         """How long the loop sleeps before its next tick: until the next frame is due (a minute's end + the grace),
         never more than a second (the beat also retries uploads and loads a new day), never less than 20 ms."""
-        now = int(now_ms if now_ms is not None else self._now())
+        now = int(now_ms if now_ms is not None else self._worked_off())
         due = ((now - self.grace_ms) // 60000 + 1) * 60000 + self.grace_ms
         if self.early_ms:                                  # ...or the next EARLY file, when that comes first
             due = min(due, ((now - self.early_ms) // 60000 + 1) * 60000 + self.early_ms)
@@ -822,7 +828,7 @@ class Publisher:
     def tick(self, now_ms: Optional[int] = None) -> list:
         """Build every frame that is due. Returns the frames built, as dicts for the tests and
         the status page; the bytes to upload are queued on `self.uploads`."""
-        now = int(now_ms if now_ms is not None else self._now())
+        now = int(now_ms if now_ms is not None else self._worked_off())
         if not self.live():
             self.last_not_live_ms = now
         due_through = (now - self.grace_ms) // 60000 - 1     # newest minute whose end + grace passed
@@ -2032,6 +2038,20 @@ def _socket_live() -> bool:
     return bool(bar_stream._running)
 
 
+def _bar_arrived_ms() -> int:
+    from api.services import bar_stream
+    return bar_stream.arrived_ms()
+
+
+def _worked_off_to_ms() -> int:
+    """⛔ THE CLOCK A MINUTE IS JUDGED BY (2026-12-31, review by a76c). Under load bar_stream's frames wait in memory before they
+    are worked off (READ FIRST there). By the wall clock a minute's grace then ends while its bars wait: 13.5 s behind, a frame
+    called complete lacked half the tickers, and at 14 s "no burst" left a hole. By the moment up to which everything that
+    arrived has been worked off, every minute is judged as if nothing had waited; its file is only that much later."""
+    from api.services import bar_stream
+    return bar_stream.worked_off_to_ms()
+
+
 # ── the server's daily rows, read in a child process from the open ─────────────
 
 SNAPSHOT_PATH = "/v2/snapshot/locale/us/markets/stocks/tickers"
@@ -2234,6 +2254,7 @@ def publisher() -> Publisher:
             except Exception as e:  # noqa: BLE001 - no daily section, the frames go on
                 _log.warning("[minute-frames] daily feed did not start: %s", e)
         _publisher = Publisher(put=_default_put, get=_default_get, live=_socket_live, daily=daily,
+                               worked_off_ms=_worked_off_to_ms, arrived_ms=_bar_arrived_ms,
                                repair=spawn_repair if _repair_on() else None,
                                snapshot=_snapshot_on(), snap_spawn=_thread_spawn, delete=_default_delete)
     return _publisher

@@ -315,6 +315,7 @@ class BarBroadcaster:
         # frame twice (e.g. the closed bucket re-marked at the boundary).
         self._last_sent: dict[tuple[str, str], dict[int, dict]] = {}
         self._emit_throttle_ms: int = emit_throttle_ms_from_env()
+        self._emit_base_ms: int = self._emit_throttle_ms
         # `rest_post_close` on the frames it applies to (see `_rest_post_close_ended`); BARS_REST_POST_CLOSE_MARK_ENABLED=1
         # on stream-ingest (over the feed it rides in the batch's `ext.rpc`: no deploy order)
         self._mark_rpc: bool = (mark_rest_post_close if mark_rest_post_close is not None
@@ -629,7 +630,8 @@ class BarBroadcaster:
             mins = self._minutes.get(su)
             if not mins:
                 return None
-            for m in sorted(mins, reverse=True):
+            m = max(mins)         # nearly always priced: only else the whole map (up to three hours of minutes) is put in order
+            for m in ((m,) if mins[m].c is not None else sorted(mins, reverse=True)):
                 st = mins[m]
                 if st.c is not None:
                     trade_ts = st.last_ts if st.auth else (st.c_ts if st.last_ts is not None else None)
@@ -703,6 +705,105 @@ class BarBroadcaster:
             if minute is None:
                 return
             work = self._mark_dirty(sym, [minute], prev_hwm, force=(kind == "AM"))
+        self._run_flushes(sym, work)
+
+    def emit_no_sooner_than(self, ms: float) -> None:
+        """For now: a running candle goes out at most every `ms` (never sooner than BARS_EMIT_THROTTLE_MS says)."""
+        self._emit_throttle_ms = max(self._emit_base_ms, int(ms))
+
+    def push_trades(self, sym: str, trades: list) -> None:
+        """TRADES IN RUNS (ingest_core.apply_frames): one ticker's trades [(t, p, s, conditions: a tuple or None)] in the order they
+        came. The map is what `push_aggregate` for each of them leaves; its candles are looked at once, after the last one."""
+        sym = sym.upper()
+        self._last_tick_wall_ms[sym] = int(_time.monotonic() * 1000)
+        with self._lock:
+            if self._cover_from.get(sym) == _COVER_PENDING:
+                since = self._t_requested.get(sym, 0) - _STRAGGLER_MS
+                first = next((i for i, tr in enumerate(trades) if tr[0] >= since), None)
+                if first is None:
+                    return                   # stamped well before T was asked for: stragglers, not the flow
+                self._first_trade(sym, trades[first][0])
+                if first:
+                    trades = trades[first:]
+            hwm, floor, pruned = self._hwm.get(sym), self._t_floor.get(sym), self._pruned_at.get(sym)
+            mins = self._minutes.get(sym)
+            judged: dict = {}                # conditions -> what such a print may move in the minute in hand
+            touched: list = []               # the minutes that took one
+            jumps: list = []                 # (the mark before, after) wherever one of those moved it into another minute
+            at = st = None                   # the minute in hand, and its state
+            open_ = False                    # is it one of this ticker's sessions?
+            for t, p, s, c in trades:
+                m = t // _MINUTE_MS * _MINUTE_MS
+                if m != at:
+                    at, st, judged, open_ = m, None, {}, _session_minute_ok(sym, m)
+                hl_ok = last_ok = vol_ok = True
+                if c:
+                    counts = judged.get(c)
+                    if counts is None:
+                        counts = judged[c] = print_counts(c, t)
+                    if counts is IGNORED:
+                        continue
+                    hl_ok, last_ok, vol_ok = counts
+                if not open_ or (hwm is not None and m < hwm - _RETAIN_MS):
+                    continue                 # `_accept_minute`
+                before = hwm
+                if floor is not None and t < floor:
+                    if hwm is None or t > hwm:
+                        hwm = t
+                        if m != pruned:
+                            self._bump_hwm(sym, t)
+                            pruned = m
+                    continue                 # coverage: at / before the first live trade: the seed's tape holds it
+                if st is None:
+                    if mins is None:
+                        mins = self._minutes.setdefault(sym, {})
+                    st = mins.get(m)
+                    if st is None:
+                        st = mins[m] = _Minute()
+                if hwm is None or t > hwm:
+                    hwm = t
+                    if m != pruned:
+                        self._bump_hwm(sym, t)
+                        pruned = m
+                st.seed_only = False
+                if st.last_ts is None or t > st.last_ts:
+                    st.last_ts = t
+                if st.auth:
+                    continue                 # the AM / completed REST bar for this minute already includes it
+                # `_fold_trade`
+                if vol_ok:
+                    st.v += s or 0
+                if last_ok:
+                    if st.o is None or t < st.o_ts:
+                        st.o, st.o_ts = p, t
+                    if st.c is None or t >= st.c_ts:
+                        st.c, st.c_ts = p, t
+                if hl_ok:
+                    if st.h is None or p > st.h:
+                        st.h = p
+                    if st.l is None or p < st.l:
+                        st.l = p
+                if m not in touched:
+                    touched.append(m)
+                if before is not None and before // _MINUTE_MS != hwm // _MINUTE_MS:
+                    jumps.append((before, hwm))
+            if hwm is not None:
+                self._bump_hwm(sym, hwm)
+            if not touched:
+                return
+            work = []
+            for k in self._sym_keys.get(sym) or ():       # `_mark_dirty`
+                tf, sess = _KEY_SPEC[k]
+                d = self._dirty.setdefault((sym, k), set())
+                for m in touched:
+                    d.add(tv_bucket_bounds(m, tf, sess)[0])
+                force = False
+                for old, new in jumps:
+                    was = tv_bucket_bounds(old, tf, sess)[0]
+                    if tv_bucket_bounds(new, tf, sess)[0] != was:
+                        d.add(was)
+                        force = True
+                work.append((k, force))
         self._run_flushes(sym, work)
 
     def push_minute_bar(self, sym: str, bar: dict) -> None:

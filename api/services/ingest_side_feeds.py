@@ -255,6 +255,36 @@ class SideFeeds:
             self._agg[sym] = a
             self._agg_dirty.add(sym)
 
+    def on_trades(self, sym: str, trades: list) -> None:
+        """`on_event` for one ticker's trades [(t, p, s, conditions: a tuple or None)], in the order they came
+        (ingest_core.apply_frames)."""
+        st = self._nh.get(sym)
+        if st is not None:
+            last, hi, lo = None, st["hod"] * (1 + _EPS), st["lod"] * (1 - _EPS)
+            at, judged = None, {}                            # the minute in hand: conditions -> may such a print move high / low?
+            for t, p, _s, c in trades:
+                if not 0 < p < math.inf:                     # (`_num`; a price that is none compares false)
+                    continue
+                if c:
+                    if t // 60_000 != at:
+                        at, judged = t // 60_000, {}
+                    hl_ok = judged.get(c)
+                    if hl_ok is None:
+                        hl_ok = judged[c] = trade_conditions.classify3(c, ts_ms=t)[0]
+                    if not hl_ok:
+                        continue
+                last = float(p)
+                if last > hi or last < lo:
+                    self._extreme(st, last, t)
+                    hi, lo = st["hod"] * (1 + _EPS), st["lod"] * (1 - _EPS)
+            if last is not None:
+                st["last"] = last
+                self._nh_dirty.add(sym)
+        targets = self._tas_routes.get(sym)
+        if targets:
+            for t, p, s, c in trades:
+                self._tas(sym, {"t": t, "p": p, "s": s, "c": c}, targets)
+
     def _count(self, sym: str, trade: dict) -> None:
         p = _num(trade.get("p"))
         if p is None or p <= 0:
@@ -266,7 +296,12 @@ class SideFeeds:
         if not hl_ok:
             return
         st = self._nh[sym]
-        ms = trade.get("t")
+        self._extreme(st, p, trade.get("t"))
+        st["last"] = p
+        self._nh_dirty.add(sym)
+
+    def _extreme(self, st: dict, p: float, ms) -> None:
+        """Is `p` a new high or low of its ticker's day? Then it counts."""
         if p > st["hod"] * (1 + _EPS):
             st["nh"] += 1
             st["hod"] = p
@@ -281,8 +316,6 @@ class SideFeeds:
             self.rt["lo"] += 1
             self._rt_dirty = True
             self.counters["nhnl_events"] += 1
-        st["last"] = p
-        self._nh_dirty.add(sym)
 
     def _tas(self, sym: str, trade: dict, targets) -> None:
         conds = trade.get("c")

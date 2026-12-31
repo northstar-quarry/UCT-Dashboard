@@ -144,6 +144,8 @@ def first_candle_at_once() -> bool:
 #: longest ago goes first. They are held like any pod's wish, by a client of the union that is this process itself (KEEP_CLIENT),
 #: brought up to date once per CHART_KEEP_EVERY_S: one change of the union costs ~4 ms (3,600 tickers), as much as a chart's own.
 CHART_KEEP_S = float(os.environ.get("INGEST_CHART_KEEP_S", "1800"))
+#: the longest step in which candles and prices are told while trades wait (`_in_steps`)
+BURST_STEP_MS = 250
 CHART_KEEP_MAX = int(os.environ.get("INGEST_CHART_KEEP_MAX", "500"))
 CHART_KEEP_EVERY_S = 1.0
 KEEP_CLIENT = "stream-ingest-keep"
@@ -345,6 +347,7 @@ class IngestRuntime:
         self._added_ref: dict = {}               # (client_id, sym, key) -> the symbol's trade-time mark when it was added
         self._resuming: set = set()              # client_ids whose connection has not applied its first `desired` yet
         self._price_dirty: set = set()
+        self._told_ms = 0.0
         self._price_sent: dict = {}              # (client_id, sym) -> last price dict offered
         self._pool: Optional[ThreadPoolExecutor] = None
         self._seed_sem: Optional[asyncio.Semaphore] = None
@@ -723,6 +726,21 @@ class IngestRuntime:
         self._price_dirty.add(su)
         self.side.on_event(su, payload, kind)
 
+    def on_trades(self, sym: str, trades: list) -> None:
+        """TRADES IN RUNS (ingest_core.apply_frames): `on_bar` for one ticker's trades [(t, p, s, conditions)], in the order they came."""
+        for name in tuple(self._asked_as.get(sym) or (sym,)):
+            self.bc.push_trades(name, trades)
+            su = name.upper()
+            if self._flow_events:
+                ev = self._flow_events.pop(su, None)
+                if ev is not None:
+                    ev.set()
+            for s in self.bc.take_reseeds():
+                self.counters["reseeds_on_flow"] += 1
+                self._schedule_seed(s)
+            self._price_dirty.add(su)
+            self.side.on_trades(su, trades)
+
     def _publish(self, sink, loop, msg: dict) -> None:
         """BarBroadcaster's publisher: called under its lock, in dispatch order."""
         if sink is not self.sink:   # a queue subscriber: not expected in this process
@@ -766,8 +784,21 @@ class IngestRuntime:
                 self.counters["bars_superseded"] += 1
             # STALLED: the server closes that client 1013 at its next flush
 
+    def _in_steps(self) -> bool:
+        """While trades wait (a burst: ingest_core, TRADES IN RUNS), what they change is told in longer steps: a step is as long as they
+        wait, BURST_STEP_MS at most. Is it too soon for the next one? Every candle and price sent is work the waiting trades wait for."""
+        wait_ms = min(BURST_STEP_MS, bar_stream.behind_s() * 1000.0) if bar_stream.TRADE_RUNS else 0.0
+        self.bc.emit_no_sooner_than(wait_ms)
+        now_ms = time.monotonic() * 1000.0
+        if now_ms - self._told_ms < wait_ms:
+            return True
+        self._told_ms = now_ms
+        return False
+
     def before_flush(self) -> None:
         """Once per batch tick: the side feeds, then the changed quotes."""
+        if self._in_steps():
+            return
         self._keep_charts()
         self.side.flush()
         if not self._price_dirty:
@@ -905,7 +936,8 @@ class IngestRuntime:
         n = int(getattr(client, "desired_n", 0))
         if not force and last is not None and last[1] == n and now_mono - last[0] < WM_EVERY_S:
             return None
-        now_ms = int(self.bc._clock_ms())
+        # ⛔ (2026-12-31) not the wall clock: a bar that arrived may still wait to be worked off (bar_stream, READ FIRST)
+        now_ms = int(self.bc._clock_ms() - bar_stream.behind_s() * 1000)
         m = wm_through_ms(wm_ms, now_ms)
         if m is None:
             return None
@@ -1271,12 +1303,18 @@ class IngestRuntime:
                 log.info("[stream-ingest] first Massive connect in %.0fs (deploy handoff grace)", grace)
                 await asyncio.sleep(grace)
             # HOT STANDBY (INGEST_HOT_STANDBY=1): a second socket with the same subscriptions, its own
-            # reconnect ladder; its connects never re-seed (bar_stream: only a gap does).
+            # reconnect ladder. Only a gap re-seeds (bar_stream: `notify`), and WHICHEVER OF THE TWO IS BACK
+            # FIRST ends it, so this one is listened to as well. (2026-12-31, review of #7062) Nobody did: at
+            # 14:30:07Z it was the first one back, no chart started over, and every running candle lacked the
+            # trades of the break until its minute bar came.
             self.standby_policy = (massive_reconnect.MaxConnLadder()
                                    if bar_stream._hot_standby_enabled() else None)
+            if self.standby_policy is not None:
+                self.standby_policy.on_connected = self._on_vendor_connected
             # ONE socket-opening call (test_the_one_vendor_socket_path_is_behind_every_gate); the
             # standby argument rides along only when the standby is on.
-            standby = {"standby_policy": self.standby_policy} if self.standby_policy is not None else {}
+            standby = ({"standby_policy": self.standby_policy, "on_trades": self.on_trades}
+                       if self.standby_policy is not None else {})
             await bar_stream._run_websocket(self.on_bar, policy=self.policy, **standby)
 
         self._reader = loop.create_task(read())

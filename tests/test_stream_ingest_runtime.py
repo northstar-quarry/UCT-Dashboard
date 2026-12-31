@@ -702,6 +702,54 @@ def test_the_first_connect_waits_the_deploy_handoff_grace(monkeypatch):
     assert ir.CONNECT_GRACE_S >= 30, "the default grace must outlast SIGTERM + Massive's reap"
 
 
+@pytest.mark.parametrize("back_first", ["policy", "standby_policy"])
+def test_whichever_connection_is_back_first_every_chart_starts_over(monkeypatch, back_first):
+    """(2026-12-31, review of #7062) Both connections are cut and two trades pass nobody hears. The first one back ends the
+    break: the chart's running candle is read again, those two in it. The standby was listened to by nobody, so after half of
+    the breaks the candle went on without them until its minute bar came."""
+    from api.services import vendor_socket_guard as g
+    for name, value in (("STREAM_INGEST_CONNECT", "1"), ("MASSIVE_API_KEY", "k-not-real"), ("INGEST_HOT_STANDBY", "1")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(g, "may_open", lambda v: (True, ""))
+    told = {}
+
+    async def fake_reader(on_bar, policy=None, standby_policy=None, on_trades=None):
+        told.update(policy=policy, standby_policy=standby_policy)
+        assert (on_bar, on_trades) == (rig.rt.on_bar, rig.rt.on_trades)
+        await asyncio.Event().wait()
+    monkeypatch.setattr(bs, "_run_websocket", fake_reader)
+    rig = Rig(seeding=True)
+    m5 = T0 + 5 * MIN
+    rig.now[0] = m5
+
+    def last(c):
+        rig.flush_timers()
+        got = [u.bar for u in bars_in(c, ("ZZA", "1")) if u.bar["t"] == m5]
+        return got and tuple(got[-1][k] for k in ("h", "l", "c", "v"))
+
+    async def go():
+        assert rig.rt.start_reader(grace_s=0) is True
+        await until(lambda: told)
+        c = FakeConn([hello(), desired(1, OWN, frozenset({("ZZA", "1")}))])
+        t = await run_until(c, rig.srv, lambda: ("ZZA", "1") in rig.rt._key_routes)
+        told["policy"].connected(notify=True)                 # the start, as bar_stream tells it
+        told["standby_policy"].connected(notify=False)
+        rig.trade("ZZA", m5 + 3_000, 10.0, 100)
+        await until(lambda: last(c) == (10.0, 10.0, 10.0, 100))
+        assert rig.rt.counters["reseeds"] == 1 and rig.rt.bc.covered("ZZA")
+        rig.tape += [(m5 + 5_000, 12.0, 50, []), (m5 + 6_000, 9.0, 50, [])]      # while both are down
+        told[back_first].connected(notify=True)
+        rig.trade("ZZA", m5 + 7_000, 11.0, 25)
+        await until(lambda: last(c) == (12.0, 9.0, 11.0, 225))
+        assert rig.rt.counters["reseeds"] == 2
+        told["standby_policy" if back_first == "policy" else "policy"].connected(notify=False)
+        assert rig.rt.counters["reseeds"] == 2, "the other one joins: there was no second break"
+        await c.close()
+        await asyncio.wait_for(t, 2)
+        await rig.rt.stop_reader()
+    asyncio.run(go())
+
+
 def test_no_seeds_while_the_connection_is_not_requested():
     rig = Rig(seeding=False, fetcher=lambda s: pytest.fail("must not fetch"))
 
