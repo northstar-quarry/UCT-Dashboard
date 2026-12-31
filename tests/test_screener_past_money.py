@@ -1298,6 +1298,12 @@ def test_m27_the_file_of_covers():
     ("DOMH", 20080815, 14.29, []), ("DOMH", 20110601, 2.5625, []), ("DOMH", 20121008, 0.208, []), ("CZFS", 20080815, 2.833, []), ("CZFS", 20150601, 3.029, []),
     # a stock dividend of a twenty-fifth or a twentieth every year, which only one of the two lists of splits has
     ("LARK", 20120601, 2.783, []), ("LARK", 20180601, 4.126, []), ("HWBK", 20070601, 4.17, []), ("HWBK", 20160801, 5.631, []), ("FNRN", 20080815, 8.611, []),
+    ("SFST", 20080115, 2.948, []), ("SFST", 20110601, 3.474, []), ("MBBC", 20230801, 2.156, []),
+    # outside both of the company's own covers before and after that day, though these two agree
+    ("MT", 20220110, 910.9, []), ("LAR", 20210615, 119.9, []), ("CVBF", 20260420, 176.5, []), ("CVBF", 20091201, 106.2, []), ("RGA", 20200515, 61.65, []), ("RGA", 20200615, 67.85, []), ("IMTX", 20230201, 76.67, []),
+    ("ARIS", 20250110, 171.0, []), ("FJET", 20260226, 44.04, []), ("PDYN", 20250310, 35.4, []), ("ADMA", 20180131, 45.31, []), ("ADMA", 20180618, 45.99, []), ("VZLA", 20230301, 207.6, []), ("CITR", 20260210, 18.93, []),
+    ("PRE", 20251215, 16.7, []), ("BHB", 20140615, 5.918, []), ("GTBP", 20210303, 20.44, []), ("GTBP", 20210714, 28.8, []), ("HIND", 20211215, 18.0, []), ("HIND", 20220901, 23.0, []), ("ASMB", 20160601, 17.23, []),
+    ("RNAC", 20180415, 22.37, []), ("BON", 20220315, 8.363, []), ("WORX", 20190603, 6.61, []), ("RKTO", 20210415, 23.02, []), ("TOON", 20160115, 11.09, []), ("MTVA", 20170110, 9.272, []), ("LSTA", 20110915, 101.7, []),
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
     assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)
