@@ -1254,6 +1254,12 @@ def test_m27_the_file_of_covers():
     ("AIOT", 20060103, 7.86, []), ("AIOT", 20140314, 12.2, []), ("AIOT", 20191014, 29.6, []),             # before October 2019 its reports stand under its predecessor's number
     ("BNED", 20240530, 53.156, []), ("BNED", 20240617, 26.2, []), ("NMM", 20211101, 30.197, []), ("AMRO", 20261120, 29.4, []), ("SPCE", 20190605, 86.25, []),
     ("YAAS", 20250620, 24.6 * 0.0125 / 30, [(20250930, 0.0125), (20260730, 0.2), (20261127, 1 / 6)]),    # the new shares came in one day, in July
+    ("PLUG", 20210119, 468.3, []), ("PLUG", 20210210, 500.7, []), ("CORZ", 20240705, 187.9, []), ("CORZ", 20240723, 256.8, []),          # a placement, or a conversion, on the day it closed
+    ("NAKA", 20250812, 7.606, []), ("NAKA", 20250828, 427.1, []), ("ORBS", 20250828, 3.045, []), ("ORBS", 20250916, 187.1, []), ("BNC", 20250812, 43.0, []),
+    ("HPP", 20250620, 379.0, []), ("USAS", 20250114, 597.0, []), ("EU", 20230306, 143.3, []), ("NKTR", 20260220, 28.69, []), ("CUZ", 20130820, 189.7, []),
+    ("SENS", 20210127, 377.9, []), ("DNTH", 20240215, 29.35, []), ("VERA", 20230110, 44.26, []), ("ZOOZ", 20250910, 14.6, []), ("BWMX", 20200615, 34.45, []),
+    ("SF", 20110609, 53.72, []), ("GILT", 20251121, 64.5, []), ("PCVX", 20221031, 77.9, []), ("NRIX", 20251121, 101.7, []), ("DKNG", 20191120, 50.0, []), ("RNW", 20210520, 43.1, []), ("OSW", 20180615, 41.25, []),       # a blank-check company is not yet the business it buys
+    ("GOSS", 20190220, 65.6, []), ("RLYB", 20210805, 32.13, []), ("CLVT", 20181029, 86.25, []), ("KPLT", 20200615, 31.43, []),                                # first weeks, and the days before a merger
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
     assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)
