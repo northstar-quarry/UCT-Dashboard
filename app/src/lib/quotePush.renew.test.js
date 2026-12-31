@@ -3,7 +3,8 @@
 //   Q1  past 13 minutes a second one opens beside it, and the first closes when the second has said hello and that its feed is live: the
 //       health never changes, nobody is told, the prices of both land, none older over a newer one. Then the second is replaced in its turn
 //   Q2  each in a minute of its own, 13:00 to 14:10
-//   Q3  one that is refused, or is cut before it stands: the old one goes on, and it is tried again. The cut, if it comes: as before
+//   Q3  one that is refused, or is cut before it stands: the old one goes on, and it is tried again. The cut, if it comes: as before,
+//       and the 13 minutes start anew. One that is lost and stays away is asked for at its own pace, not by this
 //   Q4  one that opens and never says hello, says another version's, has no live feed, or never opens: given up after 20 seconds, the
 //       old one goes on
 //   Q5  the old one is cut while the new one is on its way: the new one takes its place, and no third one stays. A server that never says
@@ -106,6 +107,9 @@ describe('a connection of the lists is replaced before the host ends it', () => 
     made[2].stand()
     expect(open()).toEqual([made[2]])
     expect(told).toEqual([])
+    made[2].cut()                                     // and one that took a place is a connection like any other
+    pass(2000)
+    expect(made).toHaveLength(4)
   })
 
   it.each([[0, 13 * MIN], [0.5, 13.5 * MIN], [0.999, 14 * MIN]])('Q2 at %d of its minute', (r, due) => {
@@ -140,11 +144,22 @@ describe('a connection of the lists is replaced before the host ends it', () => 
     expect(made).toHaveLength(4)
     made[3].stand()
     expect([open(), told]).toEqual([[made[3]], [false, true]])
+    pass(5 * MIN)
+    expect(made).toHaveLength(4)
+  })
+
+  it('Q3 one that is lost and stays away is asked for at its own pace', () => {
+    const [a] = start()
+    pass(12 * MIN)
+    a.cut()
+    for (let s = 0; s < 300; s++) { pass(1000); for (const e of open()) if (e.readyState === 0) e.cut() }
+    expect(made.length, 'after 2, 4, 8, 16, 32 and then every 60 seconds').toBeLessThan(11)
+    expect(made.length).toBeGreaterThan(6)
   })
 
   it.each([
     ['opens and says nothing', (e) => e.open()],
-    ["says another version's hello", (e) => { e.open(); e.say('hello', { v: qp.WIRE_VERSION + 1 }) }],
+    ["says another version's hello", (e) => { e.open(); e.say('hello', { v: qp.WIRE_VERSION + 1 }); e.say('status', { live: true }) }],
     ['stands without a live feed', (e) => e.stand(false)],
     ['never opens', () => {}],
   ])('Q4 the new one %s: given up', (_name, act) => {

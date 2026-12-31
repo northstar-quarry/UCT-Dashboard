@@ -154,8 +154,7 @@ function _rebuild() {
   }
   const keepOld = wasHealthy && next.some((b) => !_ready(b))
   for (const gone of byKey.values()) {
-    _letGo(gone)
-    if (keepOld) _retiring.push(gone)
+    if (keepOld) { _letGo(gone); _retiring.push(gone) }
     else _teardown(gone)
   }
   _buckets = next
@@ -190,7 +189,6 @@ function _letGo(b) {
   if (!n) return
   b.next = null
   b.renewAt = Date.now() + RENEW_AGAIN_MS
-  n.of = null
   _teardown(n)
 }
 
