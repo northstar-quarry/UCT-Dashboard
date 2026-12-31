@@ -5,6 +5,7 @@ import PendingSwitchCue, { usePendingCue } from '../../../components/chart/Pendi
 import { PaintMemberContext } from '../../../components/chart/paintLog'
 import useSoloSwitch from '../../../components/chart/useSoloSwitch'
 import { SoloLayers, soloLayersHere, useSoloLayers } from '../../../components/chart/useSoloLayers'
+import useOwnFrame from '../../../components/chart/useOwnFrame'
 import useNameNextRows from '../../../components/chart/useNameNextRows'
 import { listPressOn } from '../../../components/chart/listPressSwitch'
 import { lineToSpare } from '../../../lib/spareLine'
@@ -47,9 +48,11 @@ const OneChart = memo(function OneChart({ sym, layered = false, nonce = 0, api, 
 
 function TwoCharts({ symbols, index }) {
   const sym = symbols[index]
-  const { sym: shown, member } = useSoloSwitch(sym, 'D', NO_SESSION)
+  const own = useSoloSwitch(sym, 'D', NO_SESSION)
+  const { sym: shown, member } = own
   const cue = usePendingCue(sym, shown)
   const layers = useSoloLayers({ sym: shown, member, scope: REVIEW_SHADOW_SCOPE, watch: true })
+  useOwnFrame(own, sym, 'D')
   useNameNextRows({ sym, order: symbols, index, on: layers.settled })
   return (
     <PaintMemberContext.Provider value={member}>

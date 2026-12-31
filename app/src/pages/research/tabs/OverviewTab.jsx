@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { Fragment, lazy, Suspense, useState } from 'react'
 import FundamentalSnapshot from '../../../components/FundamentalSnapshot'
 import DeskCoverage from '../DeskCoverage'
 import TeamCoverage from '../TeamCoverage'
@@ -152,6 +152,9 @@ export default function OverviewTab({ sym, stats, analyst, ai, row, reportState,
           <button type="button" className={styles.basisBtn} onClick={() => mutate && mutate()}>Retry</button>
         </div>
       )}
+      {/* (2026-12-31) `key`: everything but the chart is built anew per ticker. The chart is not, so this tab stays up from one to the next
+          (ResearchChart.jsx) and nothing of the last ticker may stay in a card. */}
+      <Fragment key={`above ${sym}`}>
       <section className={styles.card}>
         <FundamentalSnapshot sym={sym} showResearchLink={false} />
       </section>
@@ -167,6 +170,7 @@ export default function OverviewTab({ sym, stats, analyst, ai, row, reportState,
       {/* What the trading team has CALLED on this name (the trader archive), with each
           call's measured outcome. Renders null when the team never called it. */}
       <TeamCoverage sym={sym} />
+      </Fragment>
       <section className={`${styles.card} ${styles.chartCard}`}>
         <div className={styles.ovChart}>
           {/* tf="D" is hardcoded — this page has no timeframe state and no
@@ -184,7 +188,7 @@ export default function OverviewTab({ sym, stats, analyst, ai, row, reportState,
           )}
         </div>
       </section>
-      <div className={styles.cardGrid}>
+      <div className={styles.cardGrid} key={`below ${sym}`}>
       {!fund && <section className={styles.card}>
         <div className={styles.ct}>Latest report{row?.label ? ` · ${row.label}` : ''}</div>
         <table className={styles.tbl} aria-label="Latest report">
