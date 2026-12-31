@@ -1,0 +1,126 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "RF02",
+   "mutant": "one look's frames weigh nothing",
+   "file": "api/services/bar_stream.py",
+   "from": "        self.bytes += size\n        return size\n",
+   "to": "        return size\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF06",
+   "mutant": "a trade's lag starts with the work",
+   "file": "api/services/bar_stream.py",
+   "from": "                _ing_recv_ms = (arrived + to_wall) * 1000.0\n",
+   "to": "                _ing_recv_ms = (mono() + to_wall) * 1000.0\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF10",
+   "mutant": "taken again too early (seconds)",
+   "file": "api/services/bar_stream.py",
+   "from": " and self.behind_s() <= self._max_s / 2:",
+   "to": ":",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF14",
+   "mutant": "dropped: down before its last frame",
+   "file": "api/services/bar_stream.py",
+   "from": "    except Exception:\n        await line.passed()\n        raise\n",
+   "to": "    except Exception:\n        raise\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF18",
+   "mutant": "work while the library holds more",
+   "file": "api/services/bar_stream.py",
+   "from": "            elif not held:                                   # all of it",
+   "to": "            else:                                            # all of it",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF22",
+   "mutant": "the library stops at 16 frames",
+   "file": "api/services/bar_stream.py",
+   "from": "                first[\"max_queue\"] = LIBRARY_QUEUE\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF26",
+   "mutant": "those who wait for room are forgotten",
+   "file": "api/services/bar_stream.py",
+   "from": "                for go_on in waiting:                        # (their sockets come before our next turn)\n                    go_on()\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF03",
+   "mutant": "plain ones overtake what the library just got",
+   "file": "api/services/bar_stream.py",
+   "from": "                    if self.held:\n                        sink = None\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF07",
+   "mutant": "half a length is read",
+   "file": "api/services/bar_stream.py",
+   "from": "                        if end - j < 2:\n                            break\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF11",
+   "mutant": "a rest at the end is dropped",
+   "file": "api/services/bar_stream.py",
+   "from": "            if rest:\n                library_takes(self, rest)\n            return library_ends(self)\n",
+   "to": "            return library_ends(self)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF15",
+   "mutant": "the socket is never read again",
+   "file": "api/services/bar_stream.py",
+   "from": "            line.when_room(ws.transport.resume_reading)\n",
+   "to": "            line.plan()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hangs_up and (light or memory)\""
+  },
+  {
+   "id": "LF19",
+   "mutant": "an older library gets the shortcut too",
+   "file": "api/services/bar_stream.py",
+   "from": "        return None                                          # an older library's `connect` (or a test's)\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "CL03",
+   "mutant": "arrived = now",
+   "file": "api/services/bar_stream.py",
+   "from": "    return int(_ing_recv_ms) if _line is not None else int(time.time() * 1000)\n",
+   "to": "    return int(time.time() * 1000)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "CL07",
+   "mutant": "a bar's lateness is the work's",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        now = self._arrived()\n",
+   "to": "        now = self._now()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "CL11",
+   "mutant": "the watermark goes while bars wait",
+   "file": "api/services/bars_live_ingest.py",
+   "from": " if complete and not _reader_behind() else None,\n",
+   "to": " if complete else None,\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_ingest.py"
+  }
+ ]
+}

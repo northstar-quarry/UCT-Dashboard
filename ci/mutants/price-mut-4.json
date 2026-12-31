@@ -1,0 +1,126 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "RF04",
+   "mutant": "a new frame overtakes the plan",
+   "file": "api/services/bar_stream.py",
+   "from": "        if not self._planned:\n            self._turn()\n",
+   "to": "        self._turn()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF08",
+   "mutant": "what is left gets no turn",
+   "file": "api/services/bar_stream.py",
+   "from": "            if q:\n                self.plan()\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF12",
+   "mutant": "the memory has no end in bytes",
+   "file": "api/services/bar_stream.py",
+   "from": "return self.bytes >= self._max or (bool(q)",
+   "to": "return (bool(q)",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF16",
+   "mutant": "a stopped reader works on",
+   "file": "api/services/bar_stream.py",
+   "from": "        self._q.clear()\n        self.bytes = 0\n",
+   "to": "        self.bytes = 0\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF20",
+   "mutant": "the switch does nothing",
+   "file": "api/services/bar_stream.py",
+   "from": "if READ_FIRST else None\n        dedup",
+   "to": "if True else None\n        dedup",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF24",
+   "mutant": "no line in the log",
+   "file": "api/services/bar_stream.py",
+   "from": "            _say_behind(w)\n            _ing_prev, w = w,",
+   "to": "            _ing_prev, w = w,",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF01",
+   "mutant": "the first piece of a message is taken for a whole one",
+   "file": "api/services/bar_stream.py",
+   "from": "if buf[i] == 0x81 and sink is not None:",
+   "to": "if buf[i] & 15 == 1 and sink is not None:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF05",
+   "mutant": "a frame's first half is lost",
+   "file": "api/services/bar_stream.py",
+   "from": "            self._rest = buf[i:]\n",
+   "to": "            self._rest = b\"\"\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF09",
+   "mutant": "any size is waited for",
+   "file": "api/services/bar_stream.py",
+   "from": "                    if n > self.light_max or buf[i + 1] > 127:\n",
+   "to": "                    if buf[i + 1] > 127:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF13",
+   "mutant": "the answer must come in one piece",
+   "file": "api/services/bar_stream.py",
+   "from": "                head = self._rest + data\n",
+   "to": "                head = data\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF17",
+   "mutant": "frames of the shortcut are not in the measure",
+   "file": "api/services/bar_stream.py",
+   "from": "        _feed_frames += len(got)\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "CL01",
+   "mutant": "nobody waits",
+   "file": "api/services/bar_stream.py",
+   "from": "    return line.behind_s() if line is not None else 0.0\n",
+   "to": "    return 0.0\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "CL05",
+   "mutant": "...and a burst too",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "                               worked_off_ms=_worked_off_to_ms, arrived_ms=_bar_arrived_ms,\n",
+   "to": "                               worked_off_ms=_worked_off_to_ms,\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "CL09",
+   "mutant": "the day by the wall clock",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        now = int(now_ms if now_ms is not None else self._worked_off())\n        m = self._first_minute(now)\n",
+   "to": "        now = int(now_ms if now_ms is not None else self._now())\n        m = self._first_minute(now)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "CL13",
+   "mutant": "a capped push names it again",
+   "file": "api/services/bars_live_ingest.py",
+   "from": " if complete and not _reader_behind() else None,\n",
+   "to": " if not _reader_behind() else None,\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_ingest.py"
+  }
+ ]
+}

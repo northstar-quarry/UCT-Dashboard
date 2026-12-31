@@ -1,0 +1,126 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "RF03",
+   "mutant": "a turn has no end",
+   "file": "api/services/bar_stream.py",
+   "from": "                if mono() >= end:\n                    break\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF07",
+   "mutant": "a bad frame stops the line",
+   "file": "api/services/bar_stream.py",
+   "from": "                except Exception as e:  # noqa: BLE001 - apply_frame never raises; if it did, the line must not stop for it\n",
+   "to": "                except ZeroDivisionError as e:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF11",
+   "mutant": "the memory has no end in seconds",
+   "file": "api/services/bar_stream.py",
+   "from": " or (bool(q) and q[-1][0] - q[0][0] >= self._max_s)",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF15",
+   "mutant": "closed: down before its last frame",
+   "file": "api/services/bar_stream.py",
+   "from": "        raise\n    await line.passed()\n",
+   "to": "        raise\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF19",
+   "mutant": "a full line takes more",
+   "file": "api/services/bar_stream.py",
+   "from": "            if line.full:\n                await line.room()\n            elif held is None:\n",
+   "to": "            if held is None:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF23",
+   "mutant": "how far behind is not noted",
+   "file": "api/services/bar_stream.py",
+   "from": "            w[\"behind_s\"] = behind\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "RF27",
+   "mutant": "the line stays after the end",
+   "file": "api/services/bar_stream.py",
+   "from": "                line.clear()\n                _line = None\n",
+   "to": "                line.clear()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF04",
+   "mutant": "plain ones overtake what the library still holds",
+   "file": "api/services/bar_stream.py",
+   "from": "None if self.held else self.sink, []",
+   "to": "self.sink, []",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF08",
+   "mutant": "half a long length is read",
+   "file": "api/services/bar_stream.py",
+   "from": "                        if end - j < 8:\n                            break\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF12",
+   "mutant": "any answer is a websocket",
+   "file": "api/services/bar_stream.py",
+   "from": "                self._in_frames = head.startswith(b\"HTTP/1.1 101 \")\n",
+   "to": "                self._in_frames = True\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF16",
+   "mutant": "frames of the shortcut look like silence",
+   "file": "api/services/bar_stream.py",
+   "from": "        frames[0] += len(got)\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF20",
+   "mutant": "the shortcut is never used",
+   "file": "api/services/bar_stream.py",
+   "from": "                    first[\"create_connection\"] = _light_connection()\n",
+   "to": "                    pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hangs_up and (light or memory)\""
+  },
+  {
+   "id": "CL04",
+   "mutant": "the running publisher goes by the wall clock",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "                               worked_off_ms=_worked_off_to_ms, arrived_ms=_bar_arrived_ms,\n",
+   "to": "                               arrived_ms=_bar_arrived_ms,\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "CL08",
+   "mutant": "the sleep by the wall clock",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        now = int(now_ms if now_ms is not None else self._worked_off())\n        due = ",
+   "to": "        now = int(now_ms if now_ms is not None else self._now())\n        due = ",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "CL12",
+   "mutant": "the watermark stops at once",
+   "file": "api/services/bars_live_ingest.py",
+   "from": "    return bar_stream.behind_s() > bar_stream.WATERMARK_BEHIND_S\n",
+   "to": "    return bar_stream.behind_s() > 0\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_ingest.py"
+  }
+ ]
+}
