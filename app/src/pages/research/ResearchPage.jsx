@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { parseResearchReturnParam, researchReturnTarget, researchReturnLabel } from '../../lib/journal-2-0'
@@ -171,9 +171,11 @@ export default function ResearchPage() {
   // (ResearchChart.jsx useOnePage), so what it reads once from its address is read again here, it opens at its top, and everything else it shows is
   // keyed by the ticker below. (With a chart window open elsewhere the page has always stayed as it was: lib/routePageKey.js.)
   const [seededFor, setSeededFor] = useState(rawSym)
+  const [page, setPage] = useState(0)
   if (seededFor !== rawSym) {
     setSeededFor(rawSym)
     if (!hasOpenPopouts()) {
+      setPage((n) => n + 1)
       setActive(sectionTab())
       setReturnTo(parseResearchReturnParam(searchParams.get('from')))
       setDepthFocus(searchParams.get('panel') || null)
@@ -258,6 +260,9 @@ export default function ResearchPage() {
           >{t}</button>
         ))}
       </nav>
+      {/* (every tab but the charts' own is built anew per ticker. The shell's page key does not do it for a page that was kept: back at the address it was
+          first opened with, that key is the one it still has, and a tab left open would keep the other ticker's content) */}
+      <Fragment key={active === 'Overview' ? 'charts' : `tab ${page}`}>
       {active === 'Overview' && <OverviewTab sym={sym} pick={pick} stats={data.stats} analyst={data.analyst} ai={data.ai} row={report.row} reportState={report.state} reportReason={report.reason} retryReport={report.retry} analystMissing={data.analystMissing} error={data.error} mutate={data.mutate} statsState={data.statsState} retryStats={data.retryStats} loading={data.loading} aiLoading={data.aiLoading} />}
       {active === 'News' && <NewsTab sym={sym} />}
       {active === 'Catalysts' && <CatalystsTab sym={sym} />}
@@ -285,6 +290,7 @@ export default function ResearchPage() {
       {active === 'My Research' && (
         <TickerResearchWorkspace symbol={sym} showBackLink={false} onOpenNote={(note) => navigate(notePath(note.id))} />
       )}
+      </Fragment>
     </div>
   )
 }

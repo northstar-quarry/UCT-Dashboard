@@ -13,11 +13,12 @@
  *      once from its address is read again, and it opens at its top
  *   B7 a link opened directly, and a ticker there is no such stock of: the page names it, no candle of the last ticker stays, and the next one is drawn ahead
  *   B8 Enter as the browser sends it, outside `act`: the picture and the chart's name are in the press's own frame
+ *   B11 (review of #7028) back at the address the page was first opened with, the same other tab open: it is the new ticker's
  *   B9 B10 CONTROL each switch off: the charts are built anew with the page (uct.research.onePage), the picture comes a task later (uct.solo.ownFrame)
  * Mutation proof: the header without its typed doors -> B1 red; the pick not handed to the chart -> B1 red; `arrived()` never called -> B1 red (Back);
  * `heard()` ignored -> B3 red; the switch, the line, the mouse not asked -> B4 red; the layers without the
  * widget's choices (chart/useSoloLayers.jsx) -> B5 red; useOnePage out of ResearchChart.jsx -> B1, B6 red; the cards or the header without their `key`, the page
- * not reading its address again, not opening at its top -> B6 red; useOwnFrame out of ResearchChart.jsx -> B8 red; its switch ignored -> B9 or B10 red.
+ * not reading its address again, not opening at its top -> B6 red; useOwnFrame out of ResearchChart.jsx -> B8 red; its switch ignored -> B9 or B10 red; the other tabs without their `key` -> B11 red.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Fragment } from 'react'
@@ -41,10 +42,11 @@ vi.mock('../../utils/barsIDB', async orig => ({ ...(await orig()), idbGet: async
 vi.mock('../../hooks/useRealtimeBars', () => ({ default: () => ({}) }))
 vi.mock('../../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFreshPrice: () => null }))
 vi.mock('../../hooks/useFilingWatch', () => ({ default: () => ({ enabled: false }) }))
-// (a card below the charts and the notices above them, as things that keep what they were opened with)
+// (a card below the charts, the notices above them and one other tab, as things that keep what they were opened with)
 const keeps = async (id) => { const { useState } = await import('react'); return { default: ({ sym }) => { const [born] = useState(sym); return <p data-testid={id}>{`${born} ${sym}`}</p> } } }
 vi.mock('../../components/mobile/StockContext', () => keeps('card'))
 vi.mock('./notices/ResearchNotices', () => keeps('notices'))
+vi.mock('./tabs/FinancialsTab', () => keeps('statements'))
 
 const two = { loaded: 0 }
 const mm = Object.getOwnPropertyDescriptor(window, 'matchMedia')
@@ -201,6 +203,17 @@ describe('the research page with its real chart', () => {
     await ahead('AMD'); enter()
     await waitFor(() => expect([where(), pricesOf(layer('front'))], why()).toEqual(['/research/AMD', [PRICE.AMD]]), { timeout: 15000 })
   }, 300_000)
+
+  test('B11 back at the address it was first opened with, the same other tab open: nothing of the last ticker under this one\'s name', async () => {
+    await up('/research/NVDA', PRICE.NVDA)
+    await ahead('AMD'); enter()
+    await waitFor(() => expect([where(), pricesOf(layer('front'))], why()).toEqual(['/research/AMD', [PRICE.AMD]]), { timeout: 15000 })
+    fireEvent.click(screen.getByRole('button', { name: 'Financials' }))
+    await waitFor(() => expect(screen.getByTestId('statements').textContent).toBe('AMD AMD'))
+    act(() => nav.go('/research/NVDA?section=financials'))
+    await waitFor(() => expect([where(), tab(), header().textContent.includes('NVDA')]).toEqual(['/research/NVDA', 'Financials', true]))
+    expect(screen.getByTestId('statements').textContent).toBe('NVDA NVDA')
+  }, 120_000)
 
   const enterAlone = () => frameOf(() => field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })), () => [pricesOf(layer('front')), where()])
 
