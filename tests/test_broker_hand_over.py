@@ -335,8 +335,21 @@ def test_a_kept_clock_of_another_day_is_not_the_records(broker, option):
     broker.syncs(full=True)
     size, ended, rows = ("qty", "closed_at", broker.options) if option else ("shares", "exit_date", broker.shares)
     sold = [t for t in rows() if t[ended]]
-    assert sorted((t["entry_price"], t["exit_price"], t[size]) for t in sold) == [(3.0, 4.0, 1), (3.0, 4.0, 2), (3.1, 5.0, 1), (3.2, 5.0, 2)]
+    last = [(3.1, 5.0, 1), (3.2, 5.0, 2)] if option else [(3.1667, 5.0, 3)]      # one sale of shares is one trade
+    assert sorted((round(t["entry_price"], 4), t["exit_price"], t[size]) for t in sold) == [(3.0, 4.0, 1), (3.0, 4.0, 2), *last]
     assert {t["entry_date"] for t in sold if t["entry_price"] == 3.0} == {at(5, "10:19")}      # and the others go on having theirs
+
+
+def test_equal_orders_of_a_day_go_on_having_a_kept_clock_between_them(broker):
+    """Three purchases of one, and the version before kept one clock for them. This broker dates by settlement: a purchase without a clock stands a
+    day after the sale of what it bought. The two that were sold that day, and the third the day after, stay what they were."""
+    broker.syncs(record("b1", "OPEN", 1, 3.09, day(4)), record("b2", "OPEN", 1, 3.10, day(4)), record("s", "CLOSE", 2, 3.12, day(4)),
+                 record("b3", "OPEN", 1, 3.13, day(4)), record("s2", "CLOSE", 1, 3.14, day(3)))
+    for how, units, dated, clock in (("OPEN", 1, 4, at(5, "10:23")), ("CLOSE", 2, 4, at(5, "11:17")), ("CLOSE", 1, 3, at(4, "13:42"))):
+        _kept_by_the_version_before(broker, how, units, dated, clock)
+    broker.syncs(full=True)
+    assert sorted((o["entry_price"], o["exit_price"], o["qty"], o["status"]) for o in broker.options()) == [
+        (3.09, 3.12, 1, "closed"), (3.10, 3.12, 1, "closed"), (3.13, 3.14, 1, "closed")]
 
 
 @pytest.mark.parametrize("dated, clock, its", ((2, at(3, "11:00"), True), (3, at(3, "11:00"), False), (1, at(3, "11:00"), True)))

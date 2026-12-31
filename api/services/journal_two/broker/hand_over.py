@@ -926,6 +926,18 @@ def told_in_part(conn, user_id: str, carried_id: str, told: list[str], fewer: fl
     return True
 
 
+def told_in_full(conn, user_id: str, carried_id: str, told: list[str]) -> bool:
+    """A list names more of a row first seen in one before it, and the records have `told` of at least as many as it had since, surely bought by
+    then: it stood for those, and they take its place, with all that was written on it. What the list has beside them was bought since and is
+    another row. (Until 2026-12-30 it was the same one, and its note went to what had been bought the day after.) Did it go?"""
+    o = _option_rows(conn, [carried_id])[0]
+    part = [{**n, "made": False} for n in _option_rows(conn, told) if _contract(n) == _contract(o) and _certain_in_time(o, n)]
+    if sum(map(_size, part)) < _size(o) - 1e-9:
+        return False
+    _makes_room(conn, user_id, o, ([o], part))
+    return True
+
+
 def named_again(conn, user_id: str, external_id: str) -> None:
     """The broker's list names an option that only it knows, and that one before it had left out: the row is the one it was, since when it
     was, with what the member wrote on it. (Until its record came, or for good, those words were nowhere.)"""

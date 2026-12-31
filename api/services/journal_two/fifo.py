@@ -97,9 +97,10 @@ def reconstruct_trades(fills: list[Fill], *, allow_shorts: bool = False,
     shorts / bogus P&L for the symbol.
 
     'untold' (broker/untold.py): shares that came, or went, without a record;
-    date None: before all records. Nobody knows what they cost, so they are no
-    lot, and their sale is no trade. They are what a sale takes from when no
-    known lot is left, before it opens a short. {spare: {symbol: how many of
+    date None: before all records; certain None: nobody can say since when.
+    What they cost is not known, so they are no lot, and their sale is no
+    trade. They are what a sale takes from when no known lot is left, before
+    it opens a short. {spare: {symbol: how many of
     them are left}} is returned beside the open positions."""
     if allow_shorts:
         return _reconstruct_with_shorts(fills, adjustments or [])

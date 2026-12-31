@@ -96,6 +96,20 @@ def test_one_more_after_a_sale_and_nobody_saw_either(desk):
 
 
 @BOTH_WAYS
+def test_the_list_names_more_once_the_first_ones_have_been_told_of(desk, way, sign):
+    """One is sold and two are bought, five more the next day, and nobody saw any of it. The records are a night behind the list, and have the day
+    alone. The row that stood for the first two went on for the five, and its note ended on one of those."""
+    night(desk, 5, way(record("a", "OPEN", 1, 3.0, day(5))), holds=[_holding(CALL, sign, 3.0)])
+    night(desk, 4, holds=[_holding(CALL, 2 * sign, 3.04)])
+    write_on(row(desk), notes="on the first two")
+    seven = _holding(CALL, 7 * sign, (2 * 3.04 + 3 * 3.05 + 2 * 3.07) / 7)
+    night(desk, 3, way(record("s", "CLOSE", 1, 3.01, day(4))), way(record("b", "OPEN", 2, 3.04, day(4))), holds=[seven])
+    assert [(round(price, 3), *rest) for price, *rest in trades(desk, "notes", status="open")] == [(3.04, 2, "open", "on the first two"), (3.058, 5, "open", None)]
+    night(desk, 2, way(record("c", "OPEN", 3, 3.05, day(3))), way(record("d", "OPEN", 2, 3.07, day(3))), holds=[seven])
+    assert trades(desk, "notes", status="open") == [(3.04, 2, "open", "on the first two"), (3.05, 3, "open", None), (3.07, 2, "open", None)]
+
+
+@BOTH_WAYS
 def test_two_more_after_a_sale_at_a_price_that_some_had_cost(desk, way, sign):
     """Four at 5.00 and two at 3.00, three are sold, and the next day two more are bought at 3.00. Of the six that are known no five can have cost
     3.40 on average, so the list does not flicker: they are five, and not the three of the day before. Which five the records say, a night later."""

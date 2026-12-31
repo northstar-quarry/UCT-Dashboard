@@ -597,7 +597,7 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
             raw_positions = await snap.get_positions(
                 bu["snaptradeUserId"], bu["userSecret"], ba["snaptradeAccountId"]
             )
-            listed = {s: h["units"] for s, h in balances.held_by_symbol(raw_positions).items()}, made
+            listed = balances.held_by_symbol(raw_positions), made
         except Exception as e:
             holdings_failed = e
 

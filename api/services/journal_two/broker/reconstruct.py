@@ -111,9 +111,10 @@ def _history_truncated(
 def _clocks(activities: list[dict], own: dict[str, list[str]], waited: dict[str, dict[str, str]], memo: dict[str, str]) -> dict[int, str]:
     """When each record that has the day alone was filled, as far as we know, by its place in `activities`. A clock is one record's and no
     other's. First come those with a fill of their own, then those that waited when the broker was linked again (by words and price: each
-    record's own, else the earliest left), and last the older ones, which name a record by its words alone: of two equal sales of a day only
-    one can have it. The version before gave them to records up to two days off. So a day counts only if it is one this broker gives: the
-    day of the trade, or a later one if it dates by settlement (what most of its records say), never an earlier one."""
+    record's own, else the earliest left), and last the older ones, which name a record by its words alone: equal orders of a day go on having
+    one between them, for without it an order dated by its settlement stands a day after the sale of what it bought. The version before gave
+    them to records up to two days off. So a day counts only if it is one this broker gives: the day of the trade, or a later one if it dates
+    by settlement (what most of its records say), never an earlier one."""
     alone = [i for i, act in enumerate(activities) if isinstance(act, dict) and "T00:00:00" in str(adapter.normalize_date(act) or "")]
     ident = {i: str(activities[i].get("id") or "") for i in alone}
     clocks = {i: min(own[ident[i]], key=timeutil.instant) for i in alone if ident[i] in own}
@@ -145,7 +146,7 @@ def _clocks(activities: list[dict], own: dict[str, list[str]], waited: dict[str,
                 known.setdefault(words, []).extend(own.get(ident[i]) or [clocks[i]])
             elif words in memo:
                 asking.setdefault(words, []).append(i)
-        older = {of[0]: memo[words] for words, of in asking.items() if not any(same_moment(memo[words], clock) for clock in known.get(words, ()))}
+        older = {i: memo[words] for words, of in asking.items() if not any(same_moment(memo[words], clock) for clock in known.get(words, ())) for i in of}
         apart = {i: later(i, clock) for i, clock in older.items()}
         dated = [later(i, clock) for i, clock in clocks.items()] + [*apart.values()]
         by_trade, by_settlement = sum(d == 0 for d in dated), sum(d > 0 for d in dated)
@@ -238,16 +239,16 @@ def reconstruct_account(
     settings: dict[str, Any],
     conn: sqlite3.Connection | None = None,
     transfer_price_fn=None,
-    listed: tuple[dict[str, float], str | None] | None = None,
+    listed: tuple[dict[str, dict], str | None] | None = None,
 ) -> dict[str, Any]:
     """Reconstruct + persist equity/short round-trip trades from this
     account's activities. Returns a summary including the leftover open
     positions and the option events (for later phases).
 
-    `listed`: what the broker says is held, {stock: how many, below 0 for sold
-    short}, and when it made that list: shares nobody told of show there
-    (broker/untold.py). The look for new fills asks for none and goes by the
-    lists before."""
+    `listed`: what the broker says is held, {stock: {units, below 0 for sold
+    short, average}}, and when it made that list: shares nobody told of show
+    there (broker/untold.py). The look for new fills asks for none and goes by
+    the lists before."""
     activities = _enrich_precise_times(user_id, broker_account_id, activities, conn)
     part = adapter.partition(activities)
     purchases, dividends = adapter.share_income(activities, part["equity_fills"])
@@ -257,7 +258,8 @@ def reconstruct_account(
         _resolve_transfer_basis(adjustments, transfer_price_fn or _daily_close_near)
     adjustments = adjustments + dividends
     movements = adapter.share_movements(fills, adjustments)
-    came, explained = untold.read(user_id, broker_account_id, movements, listed, conn)
+    cost = [(f.price, f.price + (f.fee or 0.0) / f.shares) if f.shares else () for f in fills] + [()] * len(adjustments)
+    came, explained = untold.read(user_id, broker_account_id, [(*m, *c) for m, c in zip(movements, cost)], listed, conn)
     fifo_out = fifo.reconstruct_trades(fills, allow_shorts=True, adjustments=adjustments + came)
     trades = fifo_out["trades"]
     assign_external_ids(broker_account_id, trades)
@@ -269,13 +271,15 @@ def reconstruct_account(
     # skip it, and the user can un-flag it. external_id is unaffected (it hashes
     # only symbol/side/dates/shares/prices), so idempotency is preserved.
     # Where the broker's list of holdings is explained there is nothing to
-    # suspect: what was held before the records is known, and was sold first.
+    # suspect: what was held before the records is known, and was sold first
+    # (unless nobody can say yet whether it was there before them).
     truncated = _history_truncated(
         user_id, broker_account_id, part["equity_fills"], conn=conn
     )
     phantom_suspects = 0
+    clear = (explained or set()) - {a["symbol"] for a in came if a["certain"] is None}
     for t in trades:
-        flagged = bool(t.get("phantomShortSuspect")) and truncated and t["symbol"] not in (explained or ())
+        flagged = bool(t.get("phantomShortSuspect")) and truncated and t["symbol"] not in clear
         t["analyticsExcluded"] = flagged
         if flagged:
             phantom_suspects += 1

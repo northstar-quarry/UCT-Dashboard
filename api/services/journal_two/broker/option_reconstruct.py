@@ -1263,6 +1263,9 @@ def reconcile_option_holdings(
                     kept_carried = (r, take)
                 elif r["id"] not in beyond:
                     on_it = [on_it[0] + take, on_it[1] + take * (r["leg_entry"] or 0.0)]
+            if kept_carried is not None and remaining > 1e-9 and not goes_on and hand_over.told_in_full(
+                    conn, user_id, kept_carried[0]["id"], _stood_in_for(conn, kept_carried[0], group)["told"]):
+                removed, remaining, kept_carried = removed + 1, round(remaining + kept_carried[1], 10), None
             if kept_carried is not None:
                 r, kept_qty = kept_carried
                 was = [kept_qty, kept_qty * (r["leg_entry"] or 0.0)]
