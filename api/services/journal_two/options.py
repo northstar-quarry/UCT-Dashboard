@@ -26,7 +26,7 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two.filters import FilterSpec, strategies_where
-from api.services.journal_two.timeutil import compute_trading_day_et
+from api.services.journal_two.timeutil import compute_trading_day_et, is_over
 from api.services.journal_two.trade_refs import comes_back, forget, trade_ref_for_row
 
 
@@ -355,6 +355,10 @@ def _validate_create_payload(payload: dict[str, Any]) -> dict[str, Any]:
 def _row_to_strategy(row: sqlite3.Row, legs: list[dict[str, Any]]) -> dict[str, Any]:
     keys = row.keys() if hasattr(row, "keys") else []
     bcv = row["broker_current_value"] if "broker_current_value" in keys else None
+    # Of a moved one no broker's list says any more that it has run out, and is worth nothing until its member ends it (option_marks).
+    if bcv is None and "source" in keys and row["source"] == "moved" and row["status"] == "open" and is_over(
+            max((leg["expiration"] for leg in legs), default=None)):
+        bcv = 0.0
     # The broker's PRIOR-session mark. Stored + served as EVIDENCE for the
     # disputed LEAP move (our feed 675->665 vs the broker's 655->665 on
     # 2026-08-29); deliberately NOT consumed by Today — see

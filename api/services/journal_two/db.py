@@ -1805,6 +1805,20 @@ CREATE TABLE IF NOT EXISTS j2_broker_trades_aside (
 CREATE INDEX IF NOT EXISTS idx_j2_broker_trades_aside_user
     ON j2_broker_trades_aside(user_id, account_id);
 
+-- The links to a broker's account that have ended, and how (broker/connections.end_link): 'account deleted' or 'disconnected'. What came
+-- over one of them goes over to the next link that brings it again (broker/activities_store.store_activities); one that ended before this
+-- table came (2026-12-30) is not in it, and keeps what it brought. An account that was deleted here is not made again by itself
+-- (broker/service.refresh_accounts). Under `j2_account_id` the last fills of a broker that was disconnected wait.
+CREATE TABLE IF NOT EXISTS j2_broker_links_gone (
+    user_id              TEXT NOT NULL,
+    broker_account_id    TEXT NOT NULL,
+    snaptrade_account_id TEXT NOT NULL,
+    j2_account_id        TEXT,
+    how                  TEXT NOT NULL,
+    gone_at              TEXT NOT NULL,
+    PRIMARY KEY (user_id, broker_account_id)
+);
+
 -- The names a trade went by before (trade_refs.rename): a note or a review written meanwhile still finds it.
 CREATE TABLE IF NOT EXISTS j2_trade_former_refs (
     user_id            TEXT NOT NULL,

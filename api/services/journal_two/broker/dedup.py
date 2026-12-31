@@ -8,7 +8,8 @@ likely-same pairs (j2_broker_dup_flags) for the user to Merge or Dismiss.
 Match heuristic (per user, across accounts): same symbol + side, with a
 confidence score from how closely shares / entry-date / exit-date / prices
 align. Pairs scoring >= THRESHOLD are flagged. A trade that was moved here from another
-broker's account counts as a typed one, and only the very same numbers are asked about.
+broker's account is compared with the brokers' trades and with the typed ones, and only the
+very same numbers are asked about.
 
 Merge keeps the BROKER trade (it carries the stable external_id, so it won't
 re-duplicate on the next sync) and moves everything the member gave the typed
@@ -94,7 +95,7 @@ def scan_for_duplicates(user_id: str, conn: sqlite3.Connection | None = None) ->
     conn = conn or get_connection()
     try:
         manual, broker = _load_trades(conn, user_id)
-        if not manual or not broker:
+        if not manual:
             return {"flagged": 0}
         flagged = 0
         # Only a broker trade of the same symbol and side can match (`confidence` is 0 for any
@@ -103,15 +104,21 @@ def scan_for_duplicates(user_id: str, conn: sqlite3.Connection | None = None) ->
         by_key: dict[tuple, list[dict]] = {}
         for b in broker:
             by_key.setdefault((b["symbol"], b["side"]), []).append(b)
+        moved: dict[tuple, list[dict]] = {}      # until 2026-12-30 one typed in beside a moved one counted twice, and nobody asked
+        for m in manual:
+            if m["source"] == "moved":
+                moved.setdefault((m["symbol"], m["side"]), []).append(m)
         # every pair already flagged, in any state (pending, merged, dismissed): one read
         seen = {(r["manual_trade_id"], r["broker_trade_id"]) for r in conn.execute(
             "SELECT manual_trade_id, broker_trade_id FROM j2_broker_dup_flags WHERE user_id = ?",
             (user_id,)).fetchall()}
         for m in manual:
-            for b in by_key.get((m["symbol"], m["side"]), ()):
-                # A broker sent this one too. It is there twice only if that broker was linked again and sent it once more, and then its
-                # numbers are the same. The same idea in two accounts is two trades, and "Keep one" would take one away.
-                if m["source"] == "moved" and any(abs(m[k] - b[k]) > 0.005 for k in ("shares", "entry_price", "exit_price")):
+            key = (m["symbol"], m["side"])
+            for b in (*by_key.get(key, ()), *(moved.get(key, ()) if m["source"] != "moved" else ())):
+                # A broker sent the moved one too. It is there twice only if that broker was linked again and sent it once more, or if it is
+                # typed in as well, and then its numbers are the same. The same idea in two accounts is two trades, and "Keep one" would take
+                # one away.
+                if "moved" in (m["source"], b["source"]) and any(abs(m[k] - b[k]) > 0.005 for k in ("shares", "entry_price", "exit_price")):
                     continue
                 c = confidence(m, b)
                 if c < THRESHOLD:
@@ -244,8 +251,8 @@ def resolve_flag(user_id: str, flag_id: str, action: str,
                     # Another pair with the typed one is no question any more; one with the broker's goes on under the id it has now.
                     conn.execute("DELETE FROM j2_broker_dup_flags WHERE user_id = ? AND manual_trade_id = ? AND id != ? AND status = 'pending'",
                                  (user_id, typed["id"], flag_id))
-                    conn.execute("UPDATE OR IGNORE j2_broker_dup_flags SET broker_trade_id = ? WHERE user_id = ? AND broker_trade_id = ?",
-                                 (now, user_id, kept["id"]))
+                    for side in ("broker_trade_id", "manual_trade_id"):      # a moved one stands on either
+                        conn.execute(f"UPDATE OR IGNORE j2_broker_dup_flags SET {side} = ? WHERE user_id = ? AND {side} = ?", (now, user_id, kept["id"]))
                 new_status = "merged"
             else:
                 new_status = "dismissed"

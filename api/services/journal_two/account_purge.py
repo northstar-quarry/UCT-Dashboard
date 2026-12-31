@@ -150,6 +150,7 @@ _DIRECT_USER_TABLES = (
     "j2_broker_precise_times",
     "j2_broker_fill_records",
     "j2_broker_trades_aside",
+    "j2_broker_links_gone",
     "j2_broker_live_checks",
     # Wave 6 (lane E, member templates) — a member's own "Save as template"
     # copies (note_templates.py); a copy, never a link to the note it was

@@ -3,6 +3,7 @@
 Each of these lost trades of the member's, or put them where no page shows them (review of 2026-12-30)."""
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import threading
@@ -19,11 +20,12 @@ from api.services.journal_two import (account_results, accounts, coach_data_asse
                                       public_profile, trade_refs)
 from api.services.journal_two import options as options_service
 from api.services.journal_two import trades as trades_service
-from api.services.journal_two.broker import activities_store, balances, connections, dedup, option_marks, sync
+from api.services.journal_two.broker import activities_store, balances, connections, dedup, option_marks, service, sync
+from api.services.journal_two.broker import snaptrade_client as snap
 from api.services.journal_two.widget_engine import plan as board_plan
 from api.services.journal_two.widget_engine import sources as board_sources
-from tests.test_broker_hand_over import (CALL, Broker, _held, _holding, _lists, _trip, _two_sales_of_as_many, at, broker, day,  # noqa: F401
-                                         empty_file, on, order, record, review, reviews, run, write_on)
+from tests.test_broker_hand_over import (CALL, Broker, _Group, _held, _holding, _lists, _Say, _trip, _two_sales_of_as_many, at, broker,  # noqa: F401
+                                         day, empty_file, on, order, record, review, reviews, run, write_on)
 
 
 def another(name="Another"):
@@ -97,7 +99,7 @@ def _filed_under():
 def test_trades_moved_to_another_account_stay_there(broker, option, to):  # noqa: F811
     """The member deletes one of two accounts and has its trades moved to the other. The broker of that one did not know them: its next sync
     deleted them, and gave what was written on them to a trade of its own. What is moved is the member's own now, and nobody takes it away."""
-    two = None if to == "no broker" else Broker(snap_id="S2")
+    two = None if to == "no broker" else Broker(snap_id="S2", number="2")
     goes, stays = (two, broker) if to == "a broker linked before" else (broker, two)
     target, rows = stays.account if stays else another(), goes.options if option else goes.shares
     goes.syncs(*_trip("g", 5, option=option, what=record, sold=7.0), full=True)
@@ -122,7 +124,7 @@ def test_a_moved_trade_has_what_is_filed_beside_it_until_its_member_deletes_it(b
     broker.syncs(*_trip("g", 5, option=False, what=record), full=True)
     trade, = broker.shares()
     ref, page = _beside(trade), trades_service.get_trade_detail("u1", trade["id"])
-    stays = Broker(snap_id="S2")
+    stays = Broker(snap_id="S2", number="2")
     accounts.move_all_to("u1", broker.account, stays.account)
     assert accounts.delete_account("u1", broker.account)
     stays.syncs(*_trip("s", 5, option=False, what=record, stock="AMD"), full=True)
@@ -139,14 +141,14 @@ def test_open_shares_that_were_moved_are_no_brokers_either(broker, monkeypatch, 
     """A broker names no stop, and the entry price stands for "none" on a broker's row alone: on one of the member's own it would be a stop at
     what they had paid, and a mail would say that it is reached. Neither broker's list of holdings changes it: the other one does not have it,
     and its own comes once more when the account could not be deleted."""
-    two, stop = Broker(snap_id="S2"), 45.0 if units > 0 else 55.0
+    two, stop = Broker(snap_id="S2", number="2"), 45.0 if units > 0 else 55.0
     _holds(broker, ("AMD", units, 50.0), ("NVDA", units, 100.0))
     run("UPDATE j2_positions SET stop_price = ? WHERE symbol = 'AMD'", stop)
     accounts.move_all_to("u1", broker.account, two.account)
     for _ in range(2):
         _holds(two, ("TSLA", units, 30.0))
         _holds(broker, ("NVDA", 2 * units, 90.0))
-    name = "Schwab ••1 (2)"
+    name = "Schwab ••2"
     assert everywhere("source", "shares", "entry_price", "stop_price", "broker_price", table="j2_positions") == [
         (name, "AMD", "moved", 10, 50.0, stop, None), (name, "NVDA", "moved", 10, 100.0, 0, None), (name, "TSLA", "broker", 10, 30.0, 30.0, 31.0)]
     run("CREATE TABLE watchlists (id, user_id)"), run("CREATE TABLE watchlist_items (watchlist_id, sym)")
@@ -159,7 +161,7 @@ def test_open_shares_that_were_moved_are_no_brokers_either(broker, monkeypatch, 
 @pytest.mark.parametrize("told", ("by its record", "by the list alone"))
 def test_an_open_option_that_was_moved_stays_open_until_its_member_ends_it(broker, monkeypatch, told):  # noqa: F811
     """The other broker's list does not name it, which is how one looks that was sold. It is worth what the market says, as before."""
-    two = Broker(snap_id="S2")
+    two = Broker(snap_id="S2", number="2")
     if told == "by its record":
         _held(broker, CALL)
     _lists(broker, _holding(CALL, average=3.0))
@@ -178,6 +180,25 @@ def test_an_open_option_that_was_moved_stays_open_until_its_member_ends_it(broke
     options_service.close_strategy("u1", option["id"], {"exitPrices": {"0": 5.0}, "exitDate": on(1), "status": "closed"})
     now = goes_on()
     assert (now["status"], now["pnl_dollar"]) == ("closed", 400.0)
+
+
+def test_a_moved_option_that_has_run_out_is_worth_nothing(broker, monkeypatch):  # noqa: F811
+    """No broker's list says so any more. It went on at its last price for as long as the contract's last days are found, and then had none."""
+    main = another("Main")
+    _held(broker, CALL)
+    _lists(broker, _holding(CALL, average=3.0))
+    option, = broker.options()
+    accounts.move_all_to("u1", broker.account, main)
+    monkeypatch.setattr(option_marks, "_snapshot_for", lambda *_a: {"day": {"close": 6.0, "previous_close": 5.5}})
+
+    def worth():
+        now, = options_service.list_strategies("u1", account_id=main)
+        return option_marks.get_option_marks("u1").get(option["id"], {}).get("currentValue"), now["brokerCurrentValue"]
+    assert worth() == (1200.0, None)
+    run("UPDATE j2_option_legs SET expiration = ?", on(2))
+    assert worth() == (None, 0)
+    options_service.mark_expired("u1", option["id"])
+    assert [(o["status"], o["pnl_dollar"], o["broker_current_value"]) for o in run("SELECT * FROM j2_option_strategies")] == [("expired", -600.0, None)]
 
 
 def test_moved_in_two_goes_nothing_is_there_twice(broker):  # noqa: F811
@@ -252,7 +273,7 @@ def test_a_moved_trade_that_its_broker_sends_again_is_asked_about_like_a_typed_o
 def test_the_same_idea_in_two_accounts_is_two_trades(broker):  # noqa: F811
     """A trade typed in that looks much like the broker's is most likely the same one. One that another broker sent is not: a member who trades
     alike in two accounts would be asked about every trade once the one is moved into the other, and "Keep one" would take a real one away."""
-    two = Broker(snap_id="S2")
+    two = Broker(snap_id="S2", number="2")
     broker.syncs(*_trip("a", 5, option=False, what=record), full=True)
     accounts.move_all_to("u1", broker.account, two.account)
     two.syncs(*_trip("b", 5, option=False, what=record, sold=5.01), full=True)
@@ -270,6 +291,213 @@ def test_a_question_asked_before_the_move_is_still_answered_after_it(broker):  #
     flag, = dedup.list_flags("u1")
     dedup.resolve_flag("u1", flag["id"], "merge")
     assert everywhere("notes", "external_id") == [("Main", "NVDA", "typed in that evening", theirs["external_id"])]
+
+
+def _once_more(trade, how, account, **otherwise):
+    """The member logs that trade as well: typed in, or out of a file of theirs, both with the days alone."""
+    mine = {"symbol": trade["symbol"], "side": trade["side"], "shares": trade["shares"], "entryPrice": trade["entry_price"], "accountId": account,
+            "exitPrice": trade["exit_price"], "entryDate": f"{trade['entry_date'][:10]}T00:00:00Z", "exitDate": f"{trade['exit_date'][:10]}T00:00:00Z",
+            "fees": 0, "notes": "from my own list", **otherwise}
+    if how == "typed in":
+        trades_service.create_trade_manual("u1", mine, accounts.get_account_settings("u1", account))
+    else:
+        trades_service.assign_csv_external_ids([mine])
+        trades_service.bulk_insert_trades("u1", [mine], accounts.get_account_settings("u1", account), account_id=account, source="csv")
+    dedup.scan_for_duplicates("u1")
+
+
+@pytest.mark.parametrize("how", ("typed in", "from a file"))
+def test_a_moved_trade_that_the_member_logs_as_well_is_asked_about(broker, how):  # noqa: F811
+    """They moved the broker's trades to "Main" and deleted the account. Weeks later they type one of them in, or import a file that has it: both
+    counted, and nobody asked. "Keep one" keeps the one that the broker sent, where it is now, with what was written on either. Only the very
+    same numbers are asked about."""
+    main = another("Main")
+    broker.syncs(*_trip("g", 5, option=False, what=record), full=True)
+    trade, = broker.shares()
+    write_on(trade, setup="Flag")
+    accounts.move_all_to("u1", broker.account, main)
+    assert accounts.delete_account("u1", broker.account)
+    _once_more(trade, how, main, exitPrice=trade["exit_price"] + 0.02)
+    assert dedup.list_flags("u1") == []
+    _once_more(trade, how, main)
+    flag, = dedup.list_flags("u1")
+    assert flag["manual"]["source"] != "moved" and flag["broker"]["id"] == trade["id"]
+    dedup.resolve_flag("u1", flag["id"], "merge")
+    now, _other = sorted(run("SELECT * FROM j2_trades"), key=lambda t: t["exit_price"])
+    assert (now["account_id"], now["source"], now["external_id"], now["setup"], now["notes"]) == (
+        main, "moved", trade["external_id"], "Flag", "from my own list")
+
+
+def test_what_was_answered_about_a_moved_trade_is_not_asked_again(broker):  # noqa: F811
+    """Its broker was linked again and sent it once more: "Keep both", said the member. Then they typed it in, wrote a review of that one, and
+    kept one of the two. It goes by the id of the typed one from then on, and is the same trade."""
+    main = another("Main")
+    broker.syncs(*_trip("g", 5, option=False, what=record), full=True)
+    trade, = broker.shares()
+    accounts.move_all_to("u1", broker.account, main)
+    assert accounts.delete_account("u1", broker.account)
+    broker.link()
+    broker.syncs(full=True)
+    dedup.resolve_flag("u1", dedup.list_flags("u1")[0]["id"], "dismiss")
+    _once_more(trade, "typed in", main)
+    typed, = run("SELECT * FROM j2_trades WHERE source IS NULL")
+    review(typed)
+    flag, = [f for f in dedup.list_flags("u1") if f["broker"]["id"] == trade["id"]]
+    dedup.resolve_flag("u1", flag["id"], "merge")
+    dedup.scan_for_duplicates("u1")
+    assert dedup.list_flags("u1") == [] and sorted(t["source"] for t in run("SELECT * FROM j2_trades")) == ["broker", "moved"]
+
+
+# ── one account at the broker, two here ───────────────────────────────────────
+
+HELD = {**CALL, "strike_price": 300.0}
+
+
+def _is_held(one):
+    _holds(one, ("TSLA", 10, 100.0))
+    _lists(one, _holding(HELD, average=3.0))
+
+
+def _has_the_history(one, ident, *more):
+    """A share trade, an option trade, an option that is still held, and ten shares of another stock."""
+    one.syncs(*_trip(ident + "s", 5, option=False, what=record), *_trip(ident + "o", 5, what=record),
+              record(ident + "h", "OPEN", 2, 3.0, at(4), contract=HELD), *more, full=True)
+    _is_held(one)
+
+
+def _in_the_journal(*words):
+    """The trades, the option trades, and the positions that are open."""
+    return [[r[2:] for r in everywhere(*words, table=table)] for table in ("j2_trades", "j2_option_strategies")] + [
+        [tuple(r.values()) for r in run(f"SELECT {', '.join(words)} FROM j2_positions WHERE closed_at IS NULL")]]
+
+
+@pytest.mark.parametrize("left", ("its connection broke", "it was disconnected"))
+@pytest.mark.parametrize("on", ("the old one", "the second", "both"))
+def test_two_accounts_that_are_one_at_the_broker_become_one(broker, left, on):  # noqa: F811
+    """The broker was connected anew and SnapTrade gave the account another id: it is a second one here, "(2)", with the whole history once more.
+    The member moves what the old one has into it, and deletes the old one. Everything stood there twice for good. Now it is there once, with
+    what was written on either, and the sync goes on with it."""
+    _has_the_history(broker, "a")
+    second = Broker(snap_id="S2")
+    if left == "it was disconnected":
+        run("DELETE FROM j2_broker_activities"), run("DELETE FROM j2_broker_accounts WHERE id = ?", broker.ba["id"])
+    _has_the_history(second, "b")
+    for one, setup, notes in ((broker, "Flag", "the plan"), (second, "Breakout", "held too long")):
+        for table in ("j2_trades", "j2_option_strategies", "j2_positions") if on in ("both", "the old one" if one is broker else "the second") else ():
+            run(f"UPDATE {table} SET setup = ?, notes = ? WHERE account_id = ?", setup, notes, one.account)
+    review(broker.shares()[0])
+    accounts.move_all_to("u1", broker.account, second.account)
+    assert accounts.delete_account("u1", broker.account)
+    said = ("broker", "Flag", "the plan") if on == "the old one" else ("broker", "Breakout", "held too long")
+    said = said if on != "both" else (*said[:2], "held too long\n\nthe plan")
+    for _ in range(2):
+        assert _in_the_journal("source", "setup", "notes") == [[said], [said, said], [said]]
+        assert reviews() == {(second.shares()[0]["id"], "held too long")}
+        second.syncs()
+        _is_held(second)
+
+
+def _written_on_both(first, second):
+    for one, *words, since in ((first, "Flag", "the plan", 90, at(8)), (second, "Breakout", "held too long", 95, at(2))):
+        run("UPDATE j2_positions SET setup = ?, notes = ?, stop_price = ?, created_at = ?, updated_at = ? WHERE account_id = ?", *words, since, since, one.account)
+
+
+@pytest.mark.parametrize("named", (False, True), ids=("no note names one", "a note names the second"))
+def test_what_is_on_both_open_positions_goes_to_the_trade(broker, named):  # noqa: F811
+    """The same ten shares stood open in both accounts, and the member had written on both. When they were sold, the trade had what was on the
+    old one, and what the member had read on the position until then was gone."""
+    second = Broker(snap_id="S2")
+    for one in (broker, second):
+        one.syncs(record(f"b{one.account}", "BUY", 10, 100.0, at(9)), full=True)
+        _holds(one, ("NVDA", 10, 100.0))
+    _written_on_both(broker, second)
+    seconds, = run("SELECT id FROM j2_positions WHERE account_id = ?", second.account)
+    if named:
+        run("INSERT INTO j2_note_embeds (note_id, user_id, position, widget_id, symbol, trade_ref, trade_ref_type) VALUES ('n1', 'u1', 0, 'w1', 'NVDA', ?, 'position')", seconds["id"])
+    accounts.move_all_to("u1", broker.account, second.account)
+    assert accounts.delete_account("u1", broker.account)
+    _holds(second, ("NVDA", 10, 100.0))
+    words = ("Breakout", "held too long\n\nthe plan", 95)
+    held, = run("SELECT * FROM j2_positions")
+    assert (held["setup"], held["notes"], held["stop_price"]) == words and (held["id"] == seconds["id"]) == named
+    second.syncs(record("s", "SELL", 10, 120.0, at(1)))
+    _holds(second)
+    assert [(t["setup"], t["notes"], t["original_stop"]) for t in second.shares()] == [words]
+
+
+def test_what_the_second_account_holds_was_bought_after_the_first_was_sold(broker):  # noqa: F811
+    """The connection of the old one was broken for days when its ten shares were sold and five bought again. What was written on the ten is
+    about their trade, and what was written on the five is about the five, also when those are sold."""
+    second = Broker(snap_id="S2")
+    broker.syncs(record("b1", "BUY", 10, 100.0, at(9)), full=True)
+    _holds(broker, ("NVDA", 10, 100.0))
+    second.syncs(record("b2", "BUY", 10, 100.0, at(9)), record("s2", "SELL", 10, 120.0, at(5)), record("b3", "BUY", 5, 130.0, at(3)), full=True)
+    _holds(second, ("NVDA", 5, 130.0))
+    _written_on_both(broker, second)
+    accounts.move_all_to("u1", broker.account, second.account)
+    assert accounts.delete_account("u1", broker.account)
+    second.syncs()
+    _holds(second, ("NVDA", 5, 130.0))
+    second.syncs(record("s3", "SELL", 5, 140.0, at(1)))
+    _holds(second)
+    assert sorted((t["entry_price"], t["setup"], t["notes"]) for t in second.shares()) == [(100.0, "Flag", "the plan"), (130.0, "Breakout", "held too long")]
+
+
+@pytest.mark.parametrize("told", ("by its record", "by the list alone"))
+def test_what_the_old_account_still_holds_was_sold_since(broker, told):  # noqa: F811
+    """Its connection had been broken for days when the shares and the option were sold. What was written on them is about the trades that the
+    second account has of them by now, and they are not held any more."""
+    broker.syncs(record("b", "BUY", 10, 100.0, at(9)), *[record("h", "OPEN", 2, 3.0, at(9), contract=HELD)] if told == "by its record" else [], full=True)
+    _holds(broker, ("NVDA", 10, 100.0))
+    _lists(broker, _holding(HELD, average=3.0))
+    run("UPDATE j2_positions SET setup = 'Flag', notes = 'the plan', created_at = ?, updated_at = ?", at(8), at(8))
+    run("UPDATE j2_option_strategies SET setup = 'Flag', notes = 'the plan', entry_date = ?", at(9 if told == "by its record" else 8))
+    second = Broker(snap_id="S2")
+    second.syncs(record("b2", "BUY", 10, 100.0, at(9)), record("s2", "SELL", 10, 120.0, at(3)), record("h2", "OPEN", 2, 3.0, at(9), contract=HELD),
+                 record("c2", "CLOSE", 2, 5.0, at(3), contract=HELD), full=True)
+    accounts.move_all_to("u1", broker.account, second.account)
+    assert accounts.delete_account("u1", broker.account)
+    second.syncs()
+    _holds(second), _lists(second)
+    assert _in_the_journal("source", "setup", "notes") == [[("broker", "Flag", "the plan")], [("broker", "Flag", "the plan")], []]
+    assert [o["status"] for o in second.options()] == ["closed"]
+
+
+@pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))
+def test_what_the_second_account_does_not_know_is_kept(broker, option):  # noqa: F811
+    """Its history may come later: then the trade is that one, with what was written on it. Another trade of that day is another trade: the one
+    with the member's words is their own from now on, and no sync takes it away."""
+    broker.syncs(*_trip("a", 5, option=option, what=record), *_trip("b", 9, option=option, what=record), full=True)
+    rows, trades = (broker.options, "j2_option_strategies") if option else (broker.shares, "j2_trades")
+    for trade in rows():
+        write_on(trade, notes=f"sold on {(trade.get('exit_date') or trade.get('closed_at'))[:10]}")
+    second = Broker(snap_id="S2")
+    second.syncs(*_trip("c", 5, option=option, what=record, sold=6.0), full=True)
+    accounts.move_all_to("u1", broker.account, second.account)
+    assert accounts.delete_account("u1", broker.account)
+    second.syncs(*_trip("d", 9, option=option, what=record), full=True)
+    assert sorted((r[2:] for r in everywhere("source", "notes", table=trades)), key=str) == [
+        ("broker", f"sold on {at(9)[:10]}"), ("broker", None), ("moved", f"sold on {at(5)[:10]}")]
+
+
+def test_put_together_in_two_goes_nothing_is_there_twice(broker):  # noqa: F811
+    """The old one was still linked, and a trade came between the move and the deletion: the member is asked to try again. Its sync went on
+    until then, and found the names of its positions taken."""
+    _has_the_history(broker, "a", *_trip("x", 7, option=False, what=record, stock="AMD"))
+    second = Broker(snap_id="S2")
+    _has_the_history(second, "b")
+    run("UPDATE j2_trades SET notes = 'the plan' WHERE account_id = ?", broker.account)
+    accounts.move_all_to("u1", broker.account, second.account)
+    broker.syncs(*_trip("y", 1, option=False, what=record, stock="AMD"), full=True)
+    _is_held(broker)
+    with pytest.raises(accounts.AccountConflictError):
+        accounts.delete_account("u1", broker.account)
+    accounts.move_all_to("u1", broker.account, second.account)
+    assert accounts.delete_account("u1", broker.account)
+    second.syncs(*_trip("z", 1, option=False, what=record, stock="AMD"))
+    _is_held(second)
+    assert _in_the_journal("source", "notes") == [
+        [("broker", "the plan"), ("broker", None), ("broker", "the plan")], [("broker", None)] * 2, [("broker", None)]]
 
 
 def _boards(conn):
@@ -376,13 +604,71 @@ def test_an_account_was_deleted_and_its_trades_come_again_with_its_broker(broker
     assert rows() == was
 
 
-def test_the_fills_of_the_day_come_again_too(broker):  # noqa: F811
+@pytest.mark.parametrize("first", (False, True), ids=("deleted", "disconnected, then deleted"))
+def test_the_fills_of_the_day_come_again_too(broker, first):  # noqa: F811
     another()
     broker.looks(*_trip("o", 1))
+    if first:
+        broker.disconnects()
+        connections.save_broker_user("u1", "snap-again", "secret")
     accounts.delete_account("u1", broker.account, purge=True)
     broker.link()
     broker.looks(*_trip("o", 1))
     assert len(broker.options()) == 1
+
+
+def _asks_for_the_accounts(connection=None):
+    """What the page with the connections asks for: two accounts at one broker, and one at another. Returns those that are linked then."""
+    named = [{"id": ident, "name": theirs, "number": "1", "institution_name": theirs, "brokerage_authorization": f"at {theirs}"}
+             for ident, theirs in (("S1", "Schwab"), ("S2", "Schwab"), ("S3", "Webull"))]
+    snap.configure(_Group(account_information=_Group(list_user_accounts=lambda **_kw: _Say(named))))
+    return [a["snaptradeAccountId"] for a in asyncio.run(broker_sync.refresh_accounts({"id": "u1"}, connection=connection))["accounts"]]
+
+
+@pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))
+@pytest.mark.parametrize("moved", (False, True), ids=("deleted with them", "they were moved before"))
+def test_an_account_that_was_deleted_does_not_come_back_by_itself(broker, option, moved):  # noqa: F811
+    """Its broker is still connected, and SnapTrade goes on naming it. The page with the connections asked for it as soon as it was opened, and
+    so did whatever looked for another account: it was there again, with every trade. Now it comes when its member connects that very broker
+    again, in the window of its connection or after a disconnect."""
+    main, rows, table = another("Main"), broker.options if option else broker.shares, "j2_option_strategies" if option else "j2_trades"
+    broker.syncs(*_trip("g", 5, option=option, what=record), full=True)
+
+    def deletes_it():
+        if moved:
+            accounts.move_all_to("u1", broker.account, main)
+        accounts.delete_account("u1", broker.account, purge=True)
+    deletes_it()
+    left = everywhere("source", table=table)
+    assert _asks_for_the_accounts() == _asks_for_the_accounts("at Webull") == ["S2", "S3"]
+    assert service.status("u1")["accountsDeletedHere"] == 1 and everywhere("source", table=table) == left
+    assert _asks_for_the_accounts("at Schwab") == _asks_for_the_accounts() == ["S1", "S2", "S3"]
+    broker.link()
+    broker.syncs(full=True)
+    assert len(rows()) == 1 and service.status("u1")["accountsDeletedHere"] == 0
+    deletes_it()
+    assert _asks_for_the_accounts() == ["S2", "S3"]
+    broker.disconnects()
+    connections.save_broker_user("u1", "snap-again", "secret")
+    assert _asks_for_the_accounts() == ["S1", "S2", "S3"]
+
+
+@pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))
+def test_trades_that_were_moved_by_the_version_before_do_not_come_a_second_time(broker, option):  # noqa: F811
+    """It changed their account alone, and wrote down no link that was gone. When its broker was linked again, by the member or by the page, no
+    trade from before came: each record counted as seen. So it stays for these. In the first night of this version all of them would have come
+    once more, beside the ones that the member had moved and written on."""
+    main, table = another("Main"), "j2_option_strategies" if option else "j2_trades"
+    broker.syncs(*_trip("g", 30, option=option, what=record), full=True)
+    trade, = broker.options() if option else broker.shares()
+    write_on(trade, setup="Flag")
+    run(f"UPDATE {table} SET account_id = ? WHERE account_id = ?", main, broker.account)
+    run("DELETE FROM j2_broker_accounts"), run("DELETE FROM j2_accounts WHERE id = ?", broker.account)
+    broker.link()
+    broker.syncs(full=True)
+    assert everywhere("setup", table=table) == [("Main", "NVDA", "Flag")]
+    broker.syncs(*_trip("n", 3, option=option, what=record), full=True)
+    assert everywhere("setup", table=table) == [("Main", "NVDA", "Flag"), ("Schwab ••1", "NVDA", None)]
 
 
 @pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))

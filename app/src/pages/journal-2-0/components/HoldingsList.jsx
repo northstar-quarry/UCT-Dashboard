@@ -133,6 +133,9 @@ export default function HoldingsList({ positions = NONE, optionStrategies = NONE
   )
 }
 
+/** Why there is no result yet. No sync brings a price for an option that was moved out of its broker's account. */
+const noPriceOf = (p) => (!p.isOption ? 'There is no price for it right now.' : p.source === 'moved' ? 'No price for it yet.' : 'Its price comes with your broker’s next sync.')
+
 /** One row. `rowKey`: what the joystick knows it by (hub/sections/journalSection.js); an option strategy has none in this list. */
 function Row({ of: p, rowKey, chip = null, held, spark = null, made, madePct, dp, price, today = null, choicesFor, here }) {
   const toChart = useBoardPick()
@@ -146,7 +149,7 @@ function Row({ of: p, rowKey, chip = null, held, spark = null, made, madePct, dp
         : <Link className={l.cover} to={to} aria-label={`${p.symbol} position detail`} data-hub-pos={rowKey ?? undefined} data-row-key={String(p.id)} />}
       name={toChart && !here ? <Link className={l.open} to={to} title="Open the position" data-row-key={String(p.id)}>{dayInOnePiece(p.symbol)}</Link> : dayInOnePiece(p.symbol)}
       middle={<Sparkline values={spark} width={96} height={28} />}
-      made={made} pct={madePct} dp={dp} why={p.isOption ? 'Its price comes with your broker’s next sync.' : 'There is no price for it right now.'}
+      made={made} pct={madePct} dp={dp} why={noPriceOf(p)}
       beneath={<>{price == null ? 'No price' : /* privacy: price */ money(price)}{today != null && <> · {percent(today, { dp: 2, signed: true, isRatio: false })} today</>}</>}
       menu={choicesFor && <RowMenu name={p.symbol} items={choicesFor(p)} rowKey={here ? String(p.id) : null} />}
     />
