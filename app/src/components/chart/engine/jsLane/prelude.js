@@ -4910,7 +4910,13 @@ var __trades = (function () {
     if (c !== null) eq *= 1 + (st.open.banked + st.open.left * pctOf(st.open, c)) / 100;
     return 100 * eq;
   }
-  Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });
+  // (2026-12-30, the standard set's strategy-008: "Trades 2, -26.98%" beside an equity curve up 61%) the open trade says where it
+  // stands, marked at this bar's close as the equity is: stats() counts closed trades only, and a table can now say the rest
+  Object.defineProperty(api, "open", { get: function () {
+    var o = view(st.open), c = o ? __at("close", __i) : null;
+    if (o) o.pct = c === null ? null : st.open.banked + st.open.left * pctOf(st.open, c);
+    return o;
+  }, enumerable: true });
   Object.defineProperty(api, "last", { get: function () { return view(st.last); }, enumerable: true });
   // ⭐⭐ (2026-12-21, capability N535: "the stop runs straight from one trade's stop into the next, tall vertical connectors")
   // THE STOP TO DRAW: the open trade's stop, and null while no trade is held AND on a bar a trade closed on. A trade that
