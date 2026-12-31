@@ -10,14 +10,16 @@ What is pinned here (each proven able to fail):
      worker's store knows
   C  every other record stays byte for byte and every count stands; a fault changes nothing; no record waits in memory
   R  the seconds: a budget of its own, each pack its share, inside the pre-open pass's room behind the other two
-  O  in the build: the wider list's packs alone; the one writer keeps off the listed copies
+  O  in the build: the wider list's packs alone; the one writer keeps off the listed copies in the list's days
   K  the kept candles (FFSEED_SERVER_CANDLES=keep): the builds after one with `1` hold them again without a read and without
      a second of the build's reading time; only where the candle has the prices it had; no file, or one that is not what it
      says, puts nothing in and the line says why; the file is written whole or not at all
 """
+import gzip
 import json
 import logging
 import os
+import sqlite3
 
 import numpy as np
 import pytest
@@ -423,6 +425,40 @@ def test_O1_the_wider_pack_alone_in_one_build_and_the_one_writer_keeps_off_the_l
     assert one_writer.packed_symbols(plain["manifest"], "5", _pack_bytes(plain), set()) == ["AAA", "X", "Y", "Z"]
 
 
+@pytest.mark.parametrize("sessions", [1, 3])
+def test_O2_after_the_lists_last_day_the_one_writer_hands_over_the_rows_a_listed_copy_holds(monkeypatch, sessions):
+    """Both together, two builds in a row (`1`, `keep`), the list ending the day before the newest session: every row the one
+    writer sends of a listed copy is the row of its record in the pack, and none is from the list's days."""
+    from api.services import one_writer
+    good = _rows(_days(9))
+    old = {50, len(good) - 100}                                         # (78 candles a session: both lie before the newest)
+    mine = _off(good, old | {len(good) - 10})
+    table = {(s, "5"): mine for s in ("AAA", "X", "Y")}
+    door = Server()
+    door.rows = {("X", "5"): good}
+    _put({"5": {"X": ()}}, until=DAYS[-2])
+    real = lo.Reads
+    monkeypatch.setattr(lo, "Reads", lambda **kw: real(fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep, **kw))
+    monkeypatch.setattr(lo, "LakeIndex", lambda: LakeIndex(lambda: Tree({})))
+    monkeypatch.setenv("ONE_WRITER_TFS", "5")
+    monkeypatch.setenv("ONE_WRITER_SESSIONS", str(sessions))
+    store = sqlite3.connect(":memory:")
+    store.execute("CREATE TABLE ohlcv (ticker, tf, ts, o, h, l, c, v)")
+    store.executemany("INSERT INTO ohlcv VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                      [(s, tf, *(b[k] for k in "tohlcv")) for (s, tf), rows in table.items() for b in rows])
+    for how in ("1", "keep"):
+        monkeypatch.setenv("FFSEED_SERVER_CANDLES", how)
+        built = _build(table, lo.begin, syms=("AAA",), ext_symbols=["X", "Y"], complete=lambda s, tf: True)
+        pack, sent = fmt.read_served(built["packs"][KEY], "X"), {}
+        assert pack == [good[i] if i in old else b for i, b in enumerate(mine)]
+        idx = one_writer.publish(built["manifest"], put=lambda k, b, ct: sent.update({k: b}) is None,
+                                 pack_bytes=_pack_bytes(built), conn=store)
+        lines = {x[0]: x for x in map(json.loads, gzip.decompress(sent[idx["tfs"]["5"]["key"]]).splitlines())}
+        assert [dict(zip("tohlcv", r)) for r in lines["X"][1]] == pack[-78:]
+        assert lines["X"][2:] == ([idx["windows"][-1:]] if sessions == 3 else []) and idx["tfs"]["5"]["listed"] == 1
+        assert [len(lines[s][1]) for s in ("AAA", "Y")] == [78 * sessions] * 2
+
+
 # ---- K: the kept candles ---------------------------------------------------------------------------------
 
 def _by_1(mine, theirs, stay=()):
@@ -577,23 +613,27 @@ def test_K6_it_needs_no_second_and_takes_none_from_the_other_steps(monkeypatch):
     assert run.fill(KEY, data, {})[0] == new
 
 
-@pytest.mark.parametrize("what", ["the disk is full", "dry", "a fault"])
+@pytest.mark.parametrize("what", ["the disk is full", "no memory", "dry", "a fault"])
 def test_K7_the_file_is_written_whole_or_not_at_all_and_never_costs_the_pack(monkeypatch, what):
     good = _rows(_days(5))
     data, _new, _run1 = _by_1(_off(good, {0, 200}), good)
     with open(cd.kept_path("5"), "rb") as f:
         was = f.read()
 
-    def full(*_a):
-        raise OSError("no space")
+    failed = {"the disk is full": "OSError", "no memory": "MemoryError"}.get(what)
+
+    def full(*_a, **_kw):
+        raise MemoryError if what == "no memory" else OSError("no space")
     if what == "the disk is full":
         monkeypatch.setattr(os, "replace", full)
+    elif what == "no memory":
+        monkeypatch.setattr(np, "savez_compressed", full)
     elif what == "a fault":
         monkeypatch.setattr(lo, "added_fault", lambda *a: "X: a record the pack held changed")
     other = _off(good, {7}, by=1.02)
     _data, new, run = _one(_off(good, {0, 200}), other, how="dry" if what == "dry" else "on")
-    assert (fmt.read_served(new, "X") == other) == (what == "the disk is full")
-    assert run.report[KEY].get("keeps") == ({"failed": "OSError"} if what == "the disk is full" else None)
+    assert (fmt.read_served(new, "X") == other) == bool(failed)
+    assert run.report[KEY].get("keeps") == ({"failed": failed} if failed else None)
     with open(cd.kept_path("5"), "rb") as f:
         assert f.read() == was
 
@@ -643,3 +683,29 @@ def test_K10_in_the_build_and_the_one_writer_keeps_off_the_listed_copies(monkeyp
     assert m["ext"]["5"]["left_out"]["server_candles"] == {"list": "2026-11-19", "copies": 2, "candles": 2}
     stood = set()
     assert one_writer.packed_symbols(m, "5", _pack_bytes(second), stood) == ["AAA", "Y"] and stood == {"X", "Z"}
+
+
+def test_K11_a_candle_in_which_only_the_volume_was_another_is_kept_too():
+    good = _rows(_days(5))
+    data, new, run = _by_1(_off(good, {0, 200}, by=1), good)
+    assert run.report[KEY]["keeps"]["candles"] == 2
+    again, _st, rep = _by_keep(data)
+    assert again == new and fmt.read_served(again, "X") == good and (rep["taken"], rep["candles"]) == (1, 2)
+
+
+def test_K12_a_copy_the_next_build_with_1_does_not_reach_keeps_what_it_had(monkeypatch):
+    good = _rows(_days(5))
+    names = [f"N{i}" for i in range(4)]
+    _put({"5": {s: () for s in names}})
+    data, stats = _pack({s: _off(good, {5}) for s in names})
+    door = Server(latency=1.0)
+    door.rows = {(s, "5"): good for s in names}
+    assert _run(door).fill(KEY, data, stats)[2] == set(names)
+    other = _off(good, {5}, by=1.02)                                    # (the server's own candle was mended meanwhile)
+    door.rows = {(s, "5"): other for s in names}
+    monkeypatch.setenv("FFSEED_SERVER_CANDLES_BUDGET_S", "2.5")
+    run = _run(door)
+    assert run.fill(KEY, data, stats)[2] == {"N0", "N1", "N2"}
+    assert run.report[KEY]["refused"] == {"not_reached": 1} and run.report[KEY]["keeps"]["copies"] == 4
+    again, _st, _rep = _by_keep(data)
+    assert [fmt.read_served(again, s) for s in names] == [other, other, other, good]
