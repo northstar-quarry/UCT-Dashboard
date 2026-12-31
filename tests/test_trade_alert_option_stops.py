@@ -96,7 +96,8 @@ def test_a_stop_on_the_stock_is_as_it_was(desk, vendor, monkeypatch):           
     c = card(desk.entry(contract="145c 1/15", stop="138", size="2%"))
     assert "Stop NVDA at $138.00" in c["description"] and held() == (138.0, "")
     facts = {f.label: (f.value, f.hint) for f in drawn[-1].facts}
-    assert facts["Stop"] == ("$138.00", "stock price") and facts["Risk"] == ("2%", "at most")
+    assert facts["Stop"] == ("$138.00", "stock price")
+    assert "Risk" not in facts, "a share price says nothing about the option's, and its size is there already"
     assert [(m.label, m.price) for m in drawn[-1].marks][1] == ("Stop", 138.0)
     desk.exit(price="3.20")
     assert drawn[-1].beside == "", "a stop on the stock is not a risk in dollars of the option"

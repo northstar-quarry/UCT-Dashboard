@@ -6,6 +6,7 @@ is still on; followers are pinged for a new stop and for nothing else; Undo leav
 from __future__ import annotations
 
 import json
+from fractions import Fraction
 
 import pytest
 
@@ -62,7 +63,7 @@ def test_a_note_posts_how_the_trade_is_doing_and_pings_nobody(d):
     now = card(said)
     assert now["title"] == "Update · Long $NVDA" and now["author"]["name"] == "TSDR TRADING"
     lines = now["description"].split("\n")
-    assert lines[0] == "Now @ $110.00 · +10.0% · +2.0R" and lines[1] == "Entry @ $100.00 · Held 0m"
+    assert lines[0] == "Now @ $110.00 · +10.0% · +2.0R" and lines[1] == "Entry @ $100.00"
     assert lines[2:] == ["Stop $95.00 (-5.0%)", "holding for 150", f"[See the entry]({ta.message_link(held())})"]
     assert said["data"]["allowed_mentions"] == {"parse": []} and not said["data"]["content"]
     assert held().stop == 95 and held().remaining == 1 and "components" not in said["data"]
@@ -122,14 +123,15 @@ def test_the_picture():
     news = store.Update("u", "t1", 110.0, "", 105.0, "", "[]", t.opened_at + 3 * 86400)
     spec = ta.update_chart(t, news, "D")
     assert (spec.headline, spec.number, spec.number_tone, spec.beside) == ("Update long", "+10.0%", chart.UP, "+2.0R")
-    assert spec.mood is None and not spec.boxed, "nothing is shaded: it is still on"
+    assert spec.joined and spec.tone == chart.MUTED
     assert [(f.label, f.value, f.hint) for f in spec.facts] == [
-        ("Entry", "$100.00", ""), ("Now", "$110.00", ""), ("Stop", "$105.00", "locks in 5.0%"), ("Still on", "All", "5%"),
-        ("Held", "3d", "")]
+        ("Stop", "$105.00", "locks in 5.0%"), ("Size", "5%", "of account")]
     assert [(m.label, m.price) for m in spec.marks] == [("Entry", 100.0), ("Now", 110.0), ("Stop", 105.0)]
-    risk = ta.update_chart(share(stop=99.0, first_stop=95.0), news, "D").facts[2]
+    risk = ta.update_chart(share(stop=99.0, first_stop=95.0), news, "D").facts[0]
     assert risk.hint == "10.0% away", "how far the price now is from it, not the price paid"
-    assert ta.update_chart(share(stop=None), news, "D").facts[2].value == ""
+    assert ta.update_chart(share(stop=None), news, "D").facts[0].value == ""
+    trimmed = share(fills=(store.Fill("f", "t1", 105.0, Fraction(1, 3), "", t.opened_at + 60),))
+    assert [(f.label, f.value) for f in ta.update_chart(trimmed, news, "D").facts][-1] == ("Still on", "2/3")
 
 
 # ── what is refused ──────────────────────────────────────────────────────────
@@ -263,7 +265,8 @@ def test_an_option_is_told_in_its_own_price(d, vendor, monkeypatch):            
     assert "NVDA $140.00 → $144.00" in drawn["description"] and "Stop $2.35 on the call (break even)" in entry["description"]
     spec = specs[0]
     assert [(m.label, m.price) for m in spec.marks] == [("NVDA", 140.0), ("NVDA", 144.0)], "no option price on the stock's chart"
-    assert spec.headline == "Update $145 call · Jan 15" and spec.tone == chart.INK
+    assert spec.headline == "Update $145 call · Jan 15"
+    assert [(f.label, f.value) for f in spec.facts][:2] == [("Entry", "$2.35"), ("Now", "$3.55")], "its own prices are nowhere else on the picture"
 
 
 def test_an_options_stop_on_the_stock_says_so(d, vendor):                                          # noqa: F811

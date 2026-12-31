@@ -134,7 +134,7 @@ def test_an_option_entry_posts_the_option_and_draws_the_stock(desk, vendor, monk
     spec, = drawn
     assert spec.symbol == "NVDA" and spec.headline == "$145 call · Jan 15"
     assert [(m.label, m.price) for m in spec.marks] == [("NVDA", 140.0)], "the level on the stock's chart is the stock's, and says so"
-    assert [(f.label, f.value) for f in spec.facts] == [("Stop", ""), ("Size", "1%"), ("Risk", "1%"), ("Setup", "")]
+    assert [(f.label, f.value) for f in spec.facts] == [("Stop", ""), ("Size", "1%")]
     assert spec.number == "$2.35", "the big number is what was paid for the option"
     assert desk.discord.of("PATCH", image=True) and {s for s, _ in desk.bar_calls} == {"NVDA"}
 
@@ -252,7 +252,7 @@ def test_the_result_is_the_options_and_the_picture_the_stocks(desk, vendor, monk
     ta._warm.clear()
     c = card(desk.exit("nvda"))
     assert c["title"] == "Exit · $NVDA $145 calls · Jan 15" and c["color"] == ta.GREEN
-    assert c["description"].startswith("Exit @ $3.90 · +66.0%\nEntry @ $2.35 · Held 0m\nNVDA $140.00 → $143.50")
+    assert c["description"].startswith("Exit @ $3.90 · +66.0%\nEntry @ $2.35\nNVDA $140.00 → $143.50")
     assert [(m.label, m.price) for m in drawn[-1].marks] == [("NVDA", 140.0), ("NVDA", 143.5)]
     assert drawn[-1].number == "+66.0%" and drawn[-1].beside == ""
 
@@ -414,22 +414,24 @@ def trade(**kw):
                                  opened_at=NOW), **kw})
 
 
-@pytest.mark.parametrize("kw,stop,risk", [
-    ({}, ("", ""), ("", "")),
-    ({"size": "5%"}, ("", ""), ("", "")),
-    ({"stop": 96.0}, ("$96.00", "4.0% away"), ("4.0%", "to the stop")),
-    ({"stop": 96.0, "size": "5%"}, ("$96.00", "4.0% away"), ("0.20%", "")),
-    ({"stop": 90.0, "size": "25%"}, ("$90.00", "10.0% away"), ("2.5%", "")),
-    ({"stop": 96.0, "size": "<0.1%"}, ("$96.00", "4.0% away"), ("<0.01%", "")),
-    ({"stop": 96.0, "size": "<5%"}, ("$96.00", "4.0% away"), ("<0.20%", "")),
-    ({"stop": 96.0, "size": "half"}, ("$96.00", "4.0% away"), ("4.0%", "to the stop")),
-    ({"stop": 104.0, "size": "5%", "side": "short", "sign": -1}, ("$104.00", "4.0% away"), ("0.20%", "")),
-    ({"contract": "O:NVDA270115C00145000", "size": "1%", "stop": 138.0}, ("$138.00", "stock price"), ("1%", "at most")),
+@pytest.mark.parametrize("kw,facts", [
+    ({}, [("Stop", "", "")]),
+    ({"size": "5%"}, [("Stop", "", ""), ("Size", "5%", "of account")]),
+    ({"stop": 96.0}, [("Stop", "$96.00", "4.0% away")]),
+    ({"stop": 96.0, "size": "5%"}, [("Stop", "$96.00", "4.0% away"), ("Size", "5%", "of account"), ("Risk", "0.20%", "")]),
+    ({"stop": 90.0, "size": "25%", "setup": "VCP"},
+     [("Stop", "$90.00", "10.0% away"), ("Size", "25%", "of account"), ("Risk", "2.5%", ""), ("Setup", "VCP", "")]),
+    ({"stop": 96.0, "size": "<0.1%"}, [("Stop", "$96.00", "4.0% away"), ("Size", "<0.1%", "of account"), ("Risk", "<0.01%", "")]),
+    ({"stop": 96.0, "size": "<5%"}, [("Stop", "$96.00", "4.0% away"), ("Size", "<5%", "of account"), ("Risk", "<0.20%", "")]),
+    ({"stop": 96.0, "size": "half size"}, [("Stop", "$96.00", "4.0% away"), ("Size", "half", "")]),
+    ({"stop": 104.0, "size": "5%", "side": "short", "sign": -1},
+     [("Stop", "$104.00", "4.0% away"), ("Size", "5%", "of account"), ("Risk", "0.20%", "")]),
+    ({"contract": "O:NVDA270115C00145000", "size": "1%", "stop": 138.0},
+     [("Stop", "$138.00", "stock price"), ("Size", "1%", "of account")]),
 ])
-def test_stop_and_risk_on_the_card(kw, stop, risk):
-    facts = {f.label: (f.value, f.hint) for f in ta.entry_facts(trade(**kw))}
-    assert list(facts) == ["Stop", "Size", "Risk", "Setup"], "the same four places every time"
-    assert (facts["Stop"], facts["Risk"]) == (stop, risk)
+def test_the_facts_on_an_entrys_card(kw, facts):
+    """What the trader gave and what follows from it. Only a missing stop is worth saying."""
+    assert [(f.label, f.value, f.hint) for f in ta.entry_facts(trade(**kw))] == facts
 
 
 @pytest.mark.parametrize("kw,tone,words", [
