@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "WK01",
+   "mutant": "to the cent at every hour (before the change)",
+   "file": "api/services/flow_card_ops.py",
+   "from": "    return (w[\"v\"] >= before + d[\"v\"] / 2 and abs(w[\"c\"] - d[\"c\"]) <= 0.01 * d[\"c\"] and w[\"h\"] >= 0.99 * d[\"h\"])\n",
+   "to": "    return False\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_discord_render_ops.py -k \"smoke or week or shipped_defect or healthy or day_that_is_over\""
+  },
+  {
+   "id": "WK02",
+   "mutant": "fair in the evening too",
+   "file": "api/services/flow_card_ops.py",
+   "from": "    if not market_hours(now) or str(d[\"t\"])[:10] != today.isoformat():\n",
+   "to": "    if str(d[\"t\"])[:10] != today.isoformat():\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_discord_render_ops.py -k \"smoke or week or shipped_defect or healthy or day_that_is_over\""
+  },
+  {
+   "id": "WK03",
+   "mutant": "fair for a day that is over",
+   "file": "api/services/flow_card_ops.py",
+   "from": "    if not market_hours(now) or str(d[\"t\"])[:10] != today.isoformat():\n",
+   "to": "    if not market_hours(now):\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_discord_render_ops.py -k \"smoke or week or shipped_defect or healthy or day_that_is_over\""
+  },
+  {
+   "id": "WK04",
+   "mutant": "the volume is not asked",
+   "file": "api/services/flow_card_ops.py",
+   "from": "    return (w[\"v\"] >= before + d[\"v\"] / 2 and abs(w[\"c\"] - d[\"c\"]) <= 0.01 * d[\"c\"] and w[\"h\"] >= 0.99 * d[\"h\"])\n",
+   "to": "    return (abs(w[\"c\"] - d[\"c\"]) <= 0.01 * d[\"c\"] and w[\"h\"] >= 0.99 * d[\"h\"])\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_discord_render_ops.py -k \"smoke or week or shipped_defect or healthy or day_that_is_over\""
+  },
+  {
+   "id": "WK05",
+   "mutant": "any volume of today is enough",
+   "file": "api/services/flow_card_ops.py",
+   "from": "    return (w[\"v\"] >= before + d[\"v\"] / 2 and abs(w[\"c\"] - d[\"c\"]) <= 0.01 * d[\"c\"] and w[\"h\"] >= 0.99 * d[\"h\"])\n",
+   "to": "    return (w[\"v\"] >= before + d[\"v\"] / 200 and abs(w[\"c\"] - d[\"c\"]) <= 0.01 * d[\"c\"] and w[\"h\"] >= 0.99 * d[\"h\"])\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_discord_render_ops.py -k \"smoke or week or shipped_defect or healthy or day_that_is_over\""
+  },
+  {
+   "id": "WK06",
+   "mutant": "any close will do",
+   "file": "api/services/flow_card_ops.py",
+   "from": "    return (w[\"v\"] >= before + d[\"v\"] / 2 and abs(w[\"c\"] - d[\"c\"]) <= 0.01 * d[\"c\"] and w[\"h\"] >= 0.99 * d[\"h\"])\n",
+   "to": "    return (w[\"v\"] >= before + d[\"v\"] / 2 and w[\"h\"] >= 0.99 * d[\"h\"])\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_discord_render_ops.py -k \"smoke or week or shipped_defect or healthy or day_that_is_over\""
+  },
+  {
+   "id": "WK07",
+   "mutant": "any high will do",
+   "file": "api/services/flow_card_ops.py",
+   "from": "    return (w[\"v\"] >= before + d[\"v\"] / 2 and abs(w[\"c\"] - d[\"c\"]) <= 0.01 * d[\"c\"] and w[\"h\"] >= 0.99 * d[\"h\"])\n",
+   "to": "    return (w[\"v\"] >= before + d[\"v\"] / 2 and abs(w[\"c\"] - d[\"c\"]) <= 0.01 * d[\"c\"])\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_discord_render_ops.py -k \"smoke or week or shipped_defect or healthy or day_that_is_over\""
+  },
+  {
+   "id": "WK08",
+   "mutant": "the days of the week before count too",
+   "file": "api/services/flow_card_ops.py",
+   "from": "for x in days[:-1] if str(x[\"t\"])[:10] >= monday)",
+   "to": "for x in days[:-1])",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_discord_render_ops.py -k \"smoke or week or shipped_defect or healthy or day_that_is_over\""
+  },
+  {
+   "id": "WK09",
+   "mutant": "the check does not use it",
+   "file": "api/services/flow_card_ops.py",
+   "from": "if not week_is_its_days(fetch_bars(sym, \"D\", 6), fetch_bars(sym, \"W\", 2), now):",
+   "to": "if not (fetch_bars(sym, \"D\", 6) and fetch_bars(sym, \"W\", 2)):",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_discord_render_ops.py -k \"smoke or week or shipped_defect or healthy or day_that_is_over\""
+  }
+ ]
+}
