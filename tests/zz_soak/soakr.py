@@ -5,8 +5,11 @@ sys.path.insert(0, repo)
 os.environ.update(MASSIVE_WS_URL=f"wss://localhost:{port}", MASSIVE_API_KEY='local-test', INGEST_HOT_STANDBY='1', STREAM_SCOPED_CHANNELS='1', UNIVERSE_STREAM_ENABLED='0')
 logs = collections.Counter()
 class Seen(logging.Handler):
-    def emit(self, r): logs[r.getMessage()[:70]] += 1
-logging.basicConfig(level=logging.WARNING, handlers=[Seen()])
+    def emit(self, r):
+        logs[r.getMessage()[:70]] += 1
+        if r.name.endswith('bar_stream') and ('onnect' in r.getMessage() or 'no frame' in r.getMessage() or 'auth' in r.getMessage()): when.append(time.strftime('%H:%M:%S', time.gmtime()) + ' ' + r.getMessage()[13:75])
+when = []
+logging.basicConfig(level=logging.WARNING, handlers=[Seen()]); logging.getLogger('api.services.bar_stream').setLevel(logging.INFO)
 ssl.create_default_context = lambda *a, **k: ssl._create_unverified_context()
 from api.services import bar_stream as bs, ingest_runtime as ir
 rt = ir.IngestRuntime(seeding=False); on = rt.on_bar
@@ -42,6 +45,6 @@ async def main():
     for i, k in enumerate(sorted(M)):
         m = M[k]; w = want.get(str(k), [0, 0]); l = sorted(m['late']) or [0]
         rows.append('%d: %s late %d/%d/%d wait %.2f beat %d mem %d am %d' % (i, 'all' if [m['n'], m['v']] == w else '%d of %d' % (m['n'], w[0]), l[len(l) // 2], l[int(len(l) * .99)], l[-1], wait.get(k, 0), beat[k] * 1000, mem.get(k, 0), m['am']))
-    print('reader minutes (late ms middle/99 in 100/most, longest wait s, beat ms, memory MB, minute bars) ' + ' ; '.join(rows) + ' | gaps %s told %s | cpu %.0f s | log %s' % (bs._hot['gaps'], told, time.process_time(), dict(logs.most_common(6))), flush=True)
+    print('reader minutes (late ms middle/99 in 100/most, longest wait s, beat ms, memory MB, minute bars) ' + ' ; '.join(rows) + ' | gaps %s told %s | cpu %.0f s | log %s | when %s' % (bs._hot['gaps'], told, time.process_time(), dict(logs.most_common(6)), when), flush=True)
     os._exit(0)
 asyncio.run(main())

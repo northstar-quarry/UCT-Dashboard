@@ -43,8 +43,8 @@ async def main():
     async with serve(handler, '127.0.0.1', port, compression=None, max_size=None, ping_interval=5, ping_timeout=20, ssl=ctx):
         print('ready', flush=True)
         while len(conns) < 2: await asyncio.sleep(0.01)
-        start = int(time.time()) + 6; secs = minutes * 60 - start % 60 + 0; q = mp.Queue(12)
-        p = mp.Process(target=maker, args=(q, start, secs), daemon=True); p.start()
+        ctx2 = mp.get_context('spawn'); start = int(time.time()) + 6; secs = minutes * 60 - start % 60 + 0; q = ctx2.Queue(12)
+        p = ctx2.Process(target=maker, args=(q, start, secs), daemon=True); p.start()
         sent = collections.defaultdict(lambda: [0, 0]); hung = []; late = 0.0; first_min = start // 60; most = 0
         for s in range(secs):
             at, fr, n, vol = await asyncio.get_running_loop().run_in_executor(None, q.get)
