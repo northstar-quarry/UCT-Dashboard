@@ -196,14 +196,8 @@
 }
 .rdTab:hover { color: var(--text, #d8d2c2); }
 .rdTabOn { color: var(--text-bright, #eee7d4); }
-.rdTabOn::after {
-  content: '';
-  position: absolute;
-  left: 8px; right: 8px; bottom: -1px;
-  height: 2px;
-  background: var(--accent, #c9a84c);
-  border-radius: 2px 2px 0 0;
-}
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+.rdTabOn { font-weight: 700; }
 
 /* Search — a small, clean square control that sits directly after the tabs (no
    ⌘K text, no close X), spaced exactly like one more tab. */

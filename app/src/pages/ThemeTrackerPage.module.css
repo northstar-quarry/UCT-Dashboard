@@ -773,7 +773,7 @@
   font-size: calc(10px * var(--tt-font-scale, 1));
   color: var(--tt-text, var(--text-muted));
   border-top: 1px solid var(--widget-divider-strong, var(--tt-divider-strong, color-mix(in srgb, var(--text-heading) 11%, transparent)));
-  background: var(--tt-bg, var(--bg));
+  background: var(--widget-foot, var(--tt-bg, var(--bg)));
   white-space: nowrap;
   overflow: hidden;
 }
@@ -1382,16 +1382,8 @@
   font-weight: 700;
   background: none;
 }
-:global(.uct-frame) .periodTabActive::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--widget-accent, var(--accent, #dcbb5e));
-}
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+:global(.uct-frame) .periodTab:not(.periodTabActive):not(:hover) { opacity: 0.62; }
 :global(.uct-frame) .basisToggle { border: none; border-radius: 0; gap: 2px; }
 :global(.uct-frame) .basisBtn {
   position: relative;
@@ -1404,16 +1396,7 @@
 }
 :global(.uct-frame) .basisBtnActive,
 :global(.uct-frame) .basisBtnActive:hover { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); font-weight: 700; background: none; }
-:global(.uct-frame) .basisBtnActive::after {
-  content: '';
-  position: absolute;
-  left: 5px;
-  right: 5px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--widget-accent, var(--accent, #dcbb5e));
-}
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
 :global(.uct-frame) .settingsBtn { width: 24px; height: 22px; padding: 0; border-radius: 6px; opacity: 0.85; color: var(--widget-text, var(--tt-text, var(--text-muted))); }
 :global(.uct-frame) .settingsBtn:hover,
 :global(.uct-frame) .settingsBtnActive { opacity: 1; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.07)); }

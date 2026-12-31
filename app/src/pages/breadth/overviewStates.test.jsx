@@ -13,7 +13,7 @@ vi.mock('echarts-for-react', () => ({ default: () => <div data-testid="echart" /
 vi.mock('../CotData', () => ({ default: () => <div /> }))
 vi.mock('../BreadthCharts', () => ({ default: () => <div /> }))
 vi.mock('../../components/tiles/MarketBreadth', () => ({ default: () => <div /> }))
-vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'user' } }) }))
+vi.mock('../../context/AuthContext', async () => ({ AuthContext: (await import('react')).createContext(null), useAuth: () => ({ user: { role: 'user' } }) }))
 vi.mock('../../hooks/useFlagged', () => ({
   useFlagged: () => ({ flagged: [], toggle: () => {}, remove: () => {}, isFlagged: () => false,
                        isShared: false, toggleShare: () => {}, flaggedName: 'Flagged',

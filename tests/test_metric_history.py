@@ -369,6 +369,26 @@ def test_a_size_on_record_is_drawn_by_the_day(store, monkeypatch):
     assert size("ABROAD") == [60] * 7 + [45, 45] and _drawn("ps", "ABROAD") == [None] * 7 + [4.0] * 2
 
 
+def test_a_size_on_record_before_the_chart_begins(store, monkeypatch):
+    """The ticker was another company's then: at the price of the day's own row, on the shares of that day."""
+    days = [20240328, 20240628, 20240930, 20241231, 20261204]
+    rows = {s: {t: {"price": 12.0, "market_cap": size, "shares_outstanding": size / 12.0} for t, size in (("LATER", 3e8), ("APART", 3e8))} for s in days}
+    rows[20240628]["LATER"] = {"price": 11.0}
+    monkeypatch.setattr(asof_money, "REPORTED", {})
+    monkeypatch.setattr(asof_money, "mergers", dict)
+    monkeypatch.setattr(asof_money, "held", dict)
+    monkeypatch.setattr(asof_money, "covers", lambda: {"LATER": [[[20240328, 90e6], [20241231, 90e6]]]})
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {t: {asof_money.SHARES: 25e6} for t in ("LATER", "APART")})
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204})
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): 24.0 for t in ts for d in ds if d >= 20241231})
+    monkeypatch.setattr(asof_money, "_declared", lambda ts: {t: [(20230103, 3.0), (20250701, 0.5)] for t in ts})
+    monkeypatch.setattr(ss, "_load_once", lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
+    monkeypatch.setattr(mh, "_weekly", lambda ds: list(range(len(ds))))
+    _update(days, rows, columns=("market_cap", "price"))
+    assert [v and round(v / 1e8, 2) for v in _drawn("market_cap", "LATER")] == [10.8, 9.9, 10.8, 10.8, 3.0]
+    assert [v and round(v / 1e8, 2) for v in _drawn("market_cap", "APART")] == [3.0] * 5
+
+
 def test_a_receipt_is_set_against_the_price_that_was_paid(store, monkeypatch):
     """Santander stood at $2.44 in June 2020 and stands at $1.41 on the chart, which carries a spin-off since: by the chart its
     $42 billion were twice today's receipts. Diageo's filing counts four shares to a receipt, whatever was paid."""

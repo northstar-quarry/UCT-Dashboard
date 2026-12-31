@@ -330,3 +330,18 @@ describe('C7 a window that is MOVED (Origin with older rows behind its bar, 2026
     expect(handed.length).toBeLessThan(1500)
   })
 })
+
+describe('the member\'s inside-day color (2026-12-30)', () => {
+  const bars = [{ time: 1, open: 10, high: 20, low: 5, close: 15 }, { time: 2, open: 12, high: 18, low: 8, close: 16 }, { time: 3, open: 16, high: 17, low: 9, close: 11 }, { time: 4, open: 11, high: 30, low: 9, close: 25 }]
+  const paint = (nc) => paintNetFrom(bars, 0, () => ({ ...NC_NET, ...nc }))
+  it('paints only the inside candles, hollow when they closed up on a hollow chart', () => {
+    const out = paint({ insideColor: '#0000ff', hollow: true })
+    expect([out[1].borderColor, out[1].wickColor, out[1].color]).toEqual(['#0000ff', '#0000ff', 'rgba(0,0,0,0)'])
+    expect(out[2].color).toBe('#0000ff')
+    expect(out[3].borderColor).toBe('#33bb33')
+  })
+  it('works in every color mode, and with no color set nothing changes', () => {
+    for (const mode of ['openclose', 'onecolor', 'netchange']) expect(paint({ mode, insideColor: '#0000ff' })[2].color).toBe('#0000ff')
+    expect(paint({ insideColor: null })).toEqual(paint({}))
+  })
+})

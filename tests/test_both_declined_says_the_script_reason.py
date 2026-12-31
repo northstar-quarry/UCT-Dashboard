@@ -34,12 +34,14 @@ def test_THE_CASE_the_false_formula_sentence_never_reaches_the_member(conv, clea
     assert "isn't available here" not in json.dumps(r, ensure_ascii=False)
 
 
-def test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing(conv, clean_env, model, lane):
+def test_CONTROL_a_script_with_no_answer_says_it_failed_and_to_ask_again(conv, clean_env, model, lane):
     client = model([emits(env(0, [], disposition="unsupported", reply="A formula cannot hold that.")),
                     prose("I am not sure."), prose("Still not sure.")])
     r = ask(conv, THE_REQUEST)
     assert len(client.calls) >= 2
-    assert r.get("gate") != sc.DECLINED_GATE and r.get("reply") == "A formula cannot hold that."
+    # (2026-12-30) the member is told the script lane's own failure, never the formula's "cannot": the next try may build it
+    assert r["ok"] is False and r.get("gate") == "script:shape" and r.get("reply") != "A formula cannot hold that."
+    assert "Ask again" in r["reason"] and "A formula cannot" not in r["reason"], r["reason"]
 
 
 def test_CONTROL_a_decline_with_no_words_of_its_own_says_nothing_new(conv, clean_env, model, lane):

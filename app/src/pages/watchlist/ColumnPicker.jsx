@@ -16,6 +16,8 @@ import { showUnfinished } from '../../lib/unfinished'
 const PRESETS_LS = 'uct.watchlist.colPresets'
 // G11 - the group the indicator columns fold under (last, after the library's own groups)
 const INDICATOR_GROUP = { key: 'indicators', label: 'Indicators' }
+// The member's own position in the stock (the "My positions" list only): first, it is what that list is for
+const POSITION_GROUP = { key: 'positions', label: 'Your position' }
 const W = 268
 const H = 480
 // Words members use that a label does not spell.
@@ -183,7 +185,7 @@ export default function ColumnPicker({
       ? <><div className={styles.gh}>{matches.length} {matches.length === 1 ? 'match' : 'matches'}</div>{matches.map(row)}</>
       : <div className={styles.empty}>No column matches “{q.trim()}”.<br />Try short, earnings, RS or extended.</div>
   } else {
-    body = [...COLUMN_GROUPS, INDICATOR_GROUP].map((g) => {
+    body = [POSITION_GROUP, ...COLUMN_GROUPS, INDICATOR_GROUP].map((g) => {
       const list = catalog.filter((c) => c.group === g.key)
       if (!list.length) return null
       const used = list.filter((c) => shown.has(c.key)).length

@@ -47,20 +47,27 @@ export function watermarkFit(paneW, paneH, placed = false) {
   return Math.min(1, Math.max(FIT_MIN, Math.min(paneW / full.w, paneH / full.h)))
 }
 
+// (2026-12-30) A mark may carry its own size per line (`watermark.lineSizes`, px @ sizeScale 1.0; absent = the sizes
+// above): a chart made from a picture has the picture's proportions, and those differ from ours.
+export function roleSize(role, sizes = null) {
+  const v = Number(sizes && sizes[role])
+  return Number.isFinite(v) && v >= 6 && v <= 240 ? v : ROLE_SIZE[role]
+}
+
 // Returns [{ text, size, role }] — size = px @ sizeScale 1.0, fixed per role.
-export function composeWatermarkLines(sym, meta, lines, intervalLabel = null) {
+export function composeWatermarkLines(sym, meta, lines, intervalLabel = null, sizes = null) {
   const out = []
   if (lines.ticker && sym) {
     // "Interval" field (default ON) appends ", <timeframe>" to the ticker line
     // (e.g. "ARM, 1D"); off only when explicitly disabled.
     const showInterval = lines.interval !== false
     const t = (showInterval && intervalLabel) ? `${sym}, ${intervalLabel}` : String(sym)
-    out.push({ text: t, size: ROLE_SIZE.ticker, role: 'ticker' })
+    out.push({ text: t, size: roleSize('ticker', sizes), role: 'ticker' })
   }
-  if (lines.company && meta?.name) out.push({ text: meta.name, size: ROLE_SIZE.company, role: 'company' })
-  if (lines.sector && meta?.sector) out.push({ text: meta.sector, size: ROLE_SIZE.sector, role: 'sector' })
-  if (lines.industry && meta?.industry) out.push({ text: meta.industry, size: ROLE_SIZE.industry, role: 'industry' })
-  if (lines.theme && meta?.theme) out.push({ text: meta.theme, size: ROLE_SIZE.theme, role: 'theme' })
+  if (lines.company && meta?.name) out.push({ text: meta.name, size: roleSize('company', sizes), role: 'company' })
+  if (lines.sector && meta?.sector) out.push({ text: meta.sector, size: roleSize('sector', sizes), role: 'sector' })
+  if (lines.industry && meta?.industry) out.push({ text: meta.industry, size: roleSize('industry', sizes), role: 'industry' })
+  if (lines.theme && meta?.theme) out.push({ text: meta.theme, size: roleSize('theme', sizes), role: 'theme' })
   return out
 }
 
@@ -93,7 +100,7 @@ export function watermarkFontPx(line, sizeScale) {
 // has no sector/industry), so line 1's top edge lands at the same y on every
 // symbol. Returns 0 when fields are unknown — the caller then falls back to the
 // measured content height (legacy behaviour).
-export function reservedBlock(fields, sizeScale) {
+export function reservedBlock(fields, sizeScale, sizes = null) {
   if (!fields) return 0
   const scale = sizeScale || 1
   let h = 0
@@ -101,7 +108,7 @@ export function reservedBlock(fields, sizeScale) {
   // `logo`/`interval` are modifiers on the ticker line, not rows of their own.
   ROLE_ORDER.forEach((role) => {
     if (!fields[role]) return
-    const fp = Math.round(ROLE_SIZE[role] * scale)
+    const fp = Math.round(roleSize(role, sizes) * scale)
     for (let i = 0; i < ROLE_ROWS[role]; i += 1) { h += fp; rows += 1 }
   })
   return rows ? h + (rows - 1) * LINE_GAP * scale : 0
@@ -225,7 +232,7 @@ export function wrapToRows(ctx, text, maxW, maxRows) {
 // Factory → { primitive, setOptions, setArmed, getRect }.
 // opts: { lines:[{text,size,role}], fields, boxW, color, opacity, sizeScale, fit, x, y }
 export function createWatermarkPrimitive(initial) {
-  let opts = { lines: [], fields: null, boxW: DEFAULT_BOX_W, color: '#a8a290', opacity: 0.07, sizeScale: 1, weight: 700, x: 0.5, y: 0.5, padX: EDGE_PAD, padTop: 0, hardCenterXPx: null, align: 'center', custom: false, anchor: null, logoEnabled: false, logoImg: null, logoScale: 1, ...initial }
+  let opts = { lines: [], fields: null, lineSizes: null, boxW: DEFAULT_BOX_W, color: '#a8a290', opacity: 0.07, sizeScale: 1, weight: 700, x: 0.5, y: 0.5, padX: EDGE_PAD, padTop: 0, hardCenterXPx: null, align: 'center', custom: false, anchor: null, logoEnabled: false, logoImg: null, logoScale: 1, ...initial }
   // the last value handed for each key, as a snapshot (see setOptions): a key never handed always applies
   const handed = {}
   let lastRect = null            // {x,y,w,h} in pane media px from last draw
@@ -309,7 +316,7 @@ export function createWatermarkPrimitive(initial) {
     })
     return {
       w: Math.max(boxW, contentW),
-      h: Math.max(reservedBlock(opts.fields, scale), contentH),
+      h: Math.max(reservedBlock(opts.fields, scale, opts.lineSizes), contentH),
       rows,
       gap: LINE_GAP * scale,
     }

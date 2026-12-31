@@ -51,7 +51,7 @@ _ENTRY = re.compile(r"""(['"]?)([A-Za-z_$][\w$]*)\1\s*:\s*\{([^{}]*)\}""")
 _TYPE = re.compile(r"""\btype\s*:\s*['"](\w+)['"]""")
 _LABEL = re.compile(r"""\blabel\s*:\s*(['"])\s*\S[^'"]*\1""")
 _LEGEND_KEY = re.compile(r"\blegend\s*:")
-_TABLE_CALL = re.compile(r"\.\s*table\s*\(")
+_TABLE_CALL = re.compile(r"\.\s*(?:table|rows)\s*\(")
 _LEGEND_WORD = re.compile(r"\blegend", re.I)
 #: the output types that draw nothing with a reading of their own
 _QUIET_TYPES = ("value", "fill")

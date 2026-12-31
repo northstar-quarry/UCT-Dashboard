@@ -10,6 +10,7 @@ import styles from './ChartsWorkspace.module.css'
 import Input from '../../components/ui/Input'
 import { nextGroup, isSuspendedGroup } from './colorGroups'
 import useExtraGroupsEnabled from './useExtraGroupsEnabled'
+import { HeaderShotButton } from './share/WidgetShotButton'
 
 // 'N' = grey "not linked": the widget syncs its ticker with nothing. The cycle
 // (A B C D [E F G H] N) comes from colorGroups.js — E-H only while
@@ -51,6 +52,7 @@ export default function WidgetHeader({
   onFloatToTab,         // (floating) (targetId) => move this widget into that widget's tabs
   linkedToChart = false, // (floating) a grey dot that still follows ONE chart, itself not linked (FloatingListWindow)
   onHeaderDragStart,    // (floating) pointerdown on the grip → the panel begins dragging
+  onShot = null,        // (button) => open the "share a picture" window (share/widgetShotContext.js)
 }) {
   const extraGroupsOn = useExtraGroupsEnabled()
   const host = useContext(HostWidgetsContext)   // the page's own widget types, offered as tabs too (hostWidgets.js)
@@ -454,6 +456,7 @@ export default function WidgetHeader({
     // charts-no-drag, so the gaps between buttons can't start a widget drag.
     return (
       <span className={`${styles.ctrlGroup} charts-no-drag`} data-guide="widget.controls">
+        <HeaderShotButton onShot={onShot} className={styles.popOutBtn} />
         {addControl}
         {onFloat && (
           <button
@@ -496,6 +499,7 @@ export default function WidgetHeader({
   const ico = (name) => <UIcon name={name} size={15} strokeWidth={1.9} gold={false} />
   const windowButtons = (iconic) => (
     <>
+      <HeaderShotButton onShot={onShot} className={styles.popOutBtn} />
       {addControl}
       {/* Grid mode: pop this widget out to float on top of another widget. */}
       {!floating && onFloat && (

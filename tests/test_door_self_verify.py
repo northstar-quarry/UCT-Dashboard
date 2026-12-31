@@ -598,3 +598,10 @@ def test_one_marker_silent_beside_markers_that_fire_is_said_by_its_name():
     few = [1 if i % 40 == 0 else None for i in range(N)]                      # 3 fires: a rare signal set, not judged
     assert dsv.check_events(meta, {"buy": few, "stop": [None] * N, "bg": [0] * N}, EVENTS) == []
     assert dsv.check_events(meta, {"buy": buy, "stop": [None] * 30, "bg": [0] * N}, EVENTS) == []   # too short to judge
+
+
+def test_a_row_of_dots_that_says_its_state_in_its_colour_is_not_a_flat_line():
+    # (2026-12-30, canary multi_part-002) the asked squeeze dots sit on zero and turn red or grey
+    flat = {"a": [0.0] * N}
+    assert dsv.check_plots(LINE_META, {**flat, "a__color": [float(i % 2) for i in range(N)]}, NO) == []
+    assert codes(dsv.check_plots(LINE_META, {**flat, "a__color": [1.0] * N}, NO)) == ["plots-flat"]

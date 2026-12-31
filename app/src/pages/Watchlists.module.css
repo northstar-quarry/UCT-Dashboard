@@ -246,7 +246,7 @@
   font-size: calc(10px * var(--wl-font-scale, 1));
   color: var(--wl-text, var(--text-muted));
   border-top: 1px solid var(--widget-divider-strong, var(--wl-divider-strong, var(--border)));
-  background: var(--wl-bg-solid, var(--wl-bg, var(--bg)));
+  background: var(--wl-bg-foot, var(--wl-bg, var(--bg)));
   white-space: nowrap;
   overflow: hidden;
 }
@@ -258,7 +258,7 @@
 .wlCredit {
   flex: 0 0 auto;
   padding: 2px 16px 3px;
-  background: var(--wl-bg-solid, var(--wl-bg, var(--bg)));
+  background: var(--wl-bg-foot, var(--wl-bg, var(--bg)));
 }
 .wlCredit > a { margin-top: 0; }
 /* On a touch screen (a phone, a tablet at any width) the words are read at arm's length: the phone chart's own credit
@@ -1884,6 +1884,9 @@
   background: color-mix(in srgb, var(--loss, #f0525a) 60%, transparent);
 }
 :global(.uct-frame) .wlBreadthBar i { display: block; height: 100%; background: var(--gain, #3fd47a); }
+/* The share picture's own rows (charts/share), off-screen for the moment it is made. */
+.shareRows { position: fixed; left: -100000px; top: 0; width: 1200px; pointer-events: none; }
+:global(.uct-frame) .wlCopied ~ [data-shot-btn], [data-shot-btn] ~ .wlFooterMenu { margin-left: 2px !important; }
 /* Footer list-options button + copy note (UCT frame only; hidden on the /watchlists page). */
 .wlFooterMenu, .wlCopied { display: none; }
 :global(.uct-frame) .wlCopied { display: inline; margin-left: auto; font-weight: 600; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
@@ -2259,12 +2262,13 @@
 :global(.uct-frame) .wlCountFooter { min-height: 30px; font-size: calc(11px * var(--wl-font-scale, 1)); }
 
 /* RTH · EXT switch in the board widget's title row (owner 11-14) — the chart header's session
-   switch: quiet text buttons, the active one in white with a gold underline. */
+   switch: quiet text buttons, the active one in white. */
 .sessSeg { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; padding-right: 6px; border-right: 1px solid var(--widget-divider, var(--border, #2a2c31)); }
 .sessBtn { position: relative; height: 22px; padding: 0 5px; border: none; border-radius: 5px; background: none; cursor: pointer; font: 700 11px var(--font-sans); letter-spacing: 0.02em; color: var(--widget-text, var(--text-muted, #cfcac0)); opacity: 0.8; }
 .sessBtn:hover { opacity: 1; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
 .sessBtnOn { opacity: 1; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
-.sessBtnOn::after { content: ''; position: absolute; left: 5px; right: 5px; bottom: 1px; height: 2px; border-radius: 2px; background: var(--widget-accent, var(--accent, #dcbb5e)); }
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+.sessBtn:not(.sessBtnOn):not(:hover) { opacity: 0.55; }
 .sessBtnIdle:not(.sessBtnOn) { opacity: 0.45; }
 /* Column library: Day Range (owner 11-14) — a thin track with the price marked. */
 .rangeBar { display: inline-block; position: relative; width: 52px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--wl-text, var(--text-bright, #f8f7f3)) 14%, transparent); vertical-align: middle; }

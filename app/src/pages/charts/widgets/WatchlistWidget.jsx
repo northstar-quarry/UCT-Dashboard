@@ -2,6 +2,8 @@ import { memo, useMemo, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { AuthContext } from '../../../context/AuthContext'
 import Watchlists from '../../Watchlists'
 import WatchlistPicker from './WatchlistPicker'
+import PositionsList from './PositionsList'
+import { POSITIONS_PICK } from './positionsPick'
 import { ChartsSymContext } from '../ChartsSymContext'
 import { createSymStore } from '../symStore'
 import { useWorkspace, useListLinkedSym } from '../WorkspaceContext'
@@ -105,6 +107,11 @@ const ListPane = memo(function ListPane({
     ><UIcon name="columns" size={15} gold={false} /></button>
   ) : null
   const listView = useMemo(() => ({ type: 'watchlist', color, key: watchKey }), [color, watchKey])
+  // what the member holds: no saved list, so it follows the Journal (PositionsList.jsx)
+  if (watchKey === POSITIONS_PICK.key) return (
+    <PositionsList embedded onExitPick={onExitPick} pickTitleBefore={railToggle} activeRef={activeRef} widgetKey={widgetKey} listView={listView} settingsOverride={settingsOverride}
+      onSettingsPersist={onSettingsPersist} sessionMode={sessionMode} onSessionMode={onSessionMode} />
+  )
   return (
       <Watchlists
         embedded

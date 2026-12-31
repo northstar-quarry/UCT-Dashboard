@@ -380,7 +380,7 @@ def test_F3_a_busy_turn_is_classed_rate_limited_and_worded_for_members(conv):
 # ═══ G. LANE CLASSIFICATION ═══════════════════════════════════════════════
 
 @pytest.mark.parametrize("ticker,kind", [
-    ("concierge:u1", "interactive"), ("indicator-vision:u1", "interactive"),
+    ("concierge:u1", "interactive"), ("indicator-vision:u1", "interactive"), ("chart-picture:u1", "interactive"),
     ("AAPL", "background"), ("_CURATOR", "background"), ("__hunter__", "background"),
     ("_RULE_LEARNER", "background"), ("sector:Technology", "background"),
     # ⛔ unknown / near-miss lanes FAIL SAFE: background, capped at $11
@@ -463,7 +463,7 @@ def test_H1_the_report_reconciles_and_names_no_one(ledger, auth_store):
     assert p["interactive_spend"] == pytest.approx(1.5) and p["background_spend"] == pytest.approx(6.9)
     assert p["interactive_spend"] + p["background_spend"] == pytest.approx(p["total_spend"])
     assert sum(p["lanes"].values()) == pytest.approx(p["total_spend"])
-    assert p["lanes"] == pytest.approx({"concierge": 1.0, "vision": 0.5, "synthesis": 6.0,
+    assert p["lanes"] == pytest.approx({"concierge": 1.0, "vision": 0.5, "chart_picture": 0.0, "synthesis": 6.0,
                                         "scheduled_support": 0.7, "other_background": 0.2})
     assert p["interactive_remaining"] == pytest.approx(2.5)
     assert p["background_remaining"] == pytest.approx(4.1)

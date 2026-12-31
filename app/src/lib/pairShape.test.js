@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isPairShaped, quoteDollarVolume } from './pairShape'
+import { isPairShaped, quoteDollarVolume, quoteUnitVolume } from './pairShape'
 import { coinRvol } from './volumeCurve'
 import { resolveHeaderField } from '../components/chart/headerFields'
 import { watchlistRvol } from '../pages/watchlist/watchlistRvol'
@@ -81,5 +81,19 @@ describe('indicators that ask what a day or a year is', () => {
     const hv = (sym, step) => computeFor(defOf('historicalVolatility'), bars(step), {}, { sym, tf: step === 1 ? 'D' : 'W' }).hv[59]
     expect(hv('ETHUSD', 1) / hv('NVDA', 1)).toBeCloseTo(Math.sqrt(365 / 252), 9)
     expect(hv('ETHUSD', 7)).toBe(hv('NVDA', 7))
+  })
+})
+
+describe('quoteUnitVolume', () => {
+  it('a coin\'s dollars become coins; a stock\'s shares stay as they are', () => {
+    expect(quoteUnitVolume({ price: 50000, volume: 26e9 }, 'BTCUSD')).toBe(520000)
+    expect(quoteUnitVolume({ price: 50000, volume: 26e9, asset_class: 'crypto' })).toBe(520000)
+    expect(quoteUnitVolume({ price: 50000, volume: 125000 }, 'BTCUSD')).toBe(2.5)
+    expect(quoteUnitVolume({ price: 100, volume: 1000 }, 'NVDA')).toBe(1000)
+  })
+  it('no price or no volume: nothing, never dollars', () => {
+    expect(quoteUnitVolume({ volume: 26e9 }, 'BTCUSD')).toBeNull()
+    expect(quoteUnitVolume({ price: 50000 }, 'BTCUSD')).toBeNull()
+    expect(quoteUnitVolume(null, 'BTCUSD')).toBeNull()
   })
 })

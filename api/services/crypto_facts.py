@@ -6,8 +6,8 @@ coin list the board already keeps (`crypto_markets`). Nothing here asks a vendor
 known is None and the page shows its dash.
 
 A coin's day is a UTC day and its year 365 of them, so "30 days" is 30 days where a stock's is 30 sessions.
-⭐ ITS VOLUME IS IN DOLLARS ALREADY (measured on FMP, 2026-12-26: Bitcoin 26.2 billion on 12-25), so the average volume and
-the average dollar volume are one number, and nothing here multiplies a volume by a price."""
+⭐ ITS VOLUME IS IN DOLLARS ALREADY (measured on FMP, 2026-12-26: Bitcoin 26.2 billion on 12-25), so the average
+dollar volume is their mean, the average volume is each day's over its close, and nothing here multiplies a volume by a price."""
 from __future__ import annotations
 
 import datetime as _dt
@@ -63,6 +63,12 @@ def _avg_volume(bars: List[dict], days: int) -> Optional[float]:
     today = _today()
     vols = [b["v"] for b in bars if b["t"] < today][-days:]
     return sum(vols) / days if len(vols) == days and sum(vols) > 0 else None
+
+
+def _avg_coins(bars: List[dict], days: int) -> Optional[float]:
+    """The same in coins, each day's dollars over that day's close (owner 2026-12-30: the average volume and the average
+    dollar volume read as one number)."""
+    return _avg_volume([{"t": b["t"], "v": b["v"] / b["c"] if b["c"] and b["c"] > 0 else 0.0} for b in bars], days)
 
 
 def usual_volume_by_hour(pair: str) -> Optional[list]:
@@ -151,7 +157,7 @@ def column_facts(sym) -> dict:
     if len(year) == YEAR:
         row["dist_52w_high_pct"] = _change(price, max(b["h"] for b in year))
         row["dist_52w_low_pct"] = _change(price, min(b["l"] for b in year if b["l"] > 0))
-    row["avg_volume_30d"] = row["dollar_vol_30d"] = _avg_volume(bars, 30)
+    row["avg_volume_30d"], row["dollar_vol_30d"] = _avg_coins(bars, 30), _avg_volume(bars, 30)
     return row
 
 

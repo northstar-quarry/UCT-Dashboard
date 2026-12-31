@@ -13,7 +13,8 @@ import { instanceDocumentForFetch } from './symbolInputs.js'
 import { OTHER_SYMBOL_BUDGET, OTHER_SYMBOL_FAN_OUT } from './crossSymbolCode.js'
 import './jsLane/install.js'
 
-const FUNDS = ['XLK', 'XLF', 'XLV', 'XLY', 'XLP', 'XLE', 'XLI', 'XLB', 'XLU', 'XLRE', 'XLC']
+const FUNDS = ['XLK', 'XLF', 'XLV', 'XLY', 'XLP', 'XLE', 'XLI', 'XLB', 'XLU', 'XLRE', 'XLC',
+  ...Array.from({ length: 28 }, (_, i) => `AA${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`)]
 const DAYS = Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(2026, 0, 5 + i)).toISOString().slice(0, 10))
 const CHART = DAYS.map((t, i) => ({ t, o: 100 + i, h: 101 + i, l: 99 + i, c: 100 + i, v: 1000 }))
 const doc = (id, symbols) => ({ id, name: 'Beat or lag', version: 1,
@@ -33,7 +34,7 @@ describe('one fetch budget for the door and the chart', () => {
     expect(FUNDS.length + 1).toBe(OTHER_SYMBOL_BUDGET)
   })
 
-  it('⭐⭐ THE CASE: eleven funds, a symbol setting and a data read are all fetched', () => {
+  it('⭐⭐ THE CASE: one short of the budget, a symbol setting and a data read are all fetched', () => {
     const fetched = fetchableOtherSymbols(instanceDocumentForFetch(doc('u_jsbudget', FUNDS), { inputs: {} }))
     for (const t of [...FUNDS, 'SMH', 'SECTOR:ETF']) expect(fetched).toContain(t)
   })
@@ -48,6 +49,6 @@ describe('one fetch budget for the door and the chart', () => {
     expect(fetchableOtherSymbols(instanceDocumentForFetch(over, { inputs: {} }))).not.toContain('XLK')
     const err = Object.values(columnErrors(computeFor(over, CHART, {}, ctx)))[0]
     expect(err && err.guard).toBe(OTHER_SYMBOL_FAN_OUT)
-    expect(err.message).toMatch(/may read at most 12/)
+    expect(err.message).toMatch(new RegExp(`may read at most ${OTHER_SYMBOL_BUDGET}`))
   })
 })

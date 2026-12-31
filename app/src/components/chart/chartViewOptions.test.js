@@ -1,5 +1,6 @@
 // The seven formerly-Soon Chart Settings rows: settings → lightweight-charts options, defaults = today's look,
 // old blobs still parse, and the merged blob is untouched for a chart that never set one.
+import { WHOLE_NUMBER_FORMAT } from './engine/wholeNumberFormat.js'
 import { describe, it, expect } from 'vitest'
 import { mergeChartSettings, CHART_DEFAULTS } from './chartDefaults'
 import {
@@ -77,7 +78,7 @@ describe('settings → lightweight-charts options', () => {
     expect(candlePartsOf({ candles: { showBody: false, showWick: false } })).toEqual({ body: false, borders: true, wick: false })
   })
   it('price decimals → priceFormat', () => {
-    expect(priceFormatForDecimals(0)).toEqual({ type: 'price', precision: 0, minMove: 1 })
+    expect(priceFormatForDecimals(0)).toBe(WHOLE_NUMBER_FORMAT)
     expect(priceFormatForDecimals(2)).toEqual({ type: 'price', precision: 2, minMove: 0.01 })
     expect(priceFormatForDecimals(4)).toEqual({ type: 'price', precision: 4, minMove: 0.0001 })
     expect(priceDecimalsOf({ scaleTime: { priceDecimals: 3 } })).toBe(3)

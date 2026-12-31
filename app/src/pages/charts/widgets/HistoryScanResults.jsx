@@ -14,6 +14,7 @@ import { useListSymContext } from '../listSymTracker'
 import { WL_COLS_LS } from '../../watchlist/watchlistTemplates'
 import { historyCriteriaColumns, historyDefaultCols, scanColumnsFor, specKey } from './scanColumns'
 import { fmtDay } from './scanLibrary'
+import { FooterShotButton } from '../share/WidgetShotButton'
 import styles from './HistoryScanResults.module.css'
 
 const POLL_MS = 1500
@@ -231,6 +232,7 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   const scanFooter = result && !result.refused ? (
     <div className={styles.footer} data-chrome="footer">
       <span className={styles.footText}>{symbols.length.toLocaleString()} {symbols.length === 1 ? 'stock' : 'stocks'} · {fmtDay(result.session)}</span>
+      <FooterShotButton />
     </div>
   ) : null
 

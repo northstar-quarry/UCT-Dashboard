@@ -603,6 +603,9 @@ function tailAheadFor(sym, tf, sess, guess = false) {
   try { return storePrefetch.tailAhead(sym, base, { showExtended: sess?.showExtended, lane: guess ? 'guess' : 'typed' }) } catch { return undefined }
 }
 
+/** (2026-12-31) The charts go to `sym` (prefetch switchedTo): its live price keeps its place on the stream, other tickers' leave it. */
+const tellSwitch = (sym) => { if (BARSTORE) try { storePrefetch.switchedTo?.(sym) } catch { /* what was asked ahead, nothing else */ } }
+
 /** ⭐ (2026-11-21, the cold switch) Wake `cb` on each change of the entry (sym, tf) shows, instead of polling it
  *  every POLL_MS; null under the legacy source (no store to watch: the caller polls). */
 // ⛔ DEVICE STORE ON ONLY (2026-11-21, to ship in the chart train): with the device store off, every waiter keeps
@@ -645,6 +648,7 @@ const NO_DECISION = () => null
 export function swapInPress(member, sym, tf, showExtended) {
   const sess = sessOf(showExtended, member, tf)
   if (decisionGateFor(sym, tf, sess, null, null, viewNeed(member, tf), member) !== null || !flipSwapApply(member, sym)) return false
+  tellSwitch(sym)
   const r = noteDeviceFor(sym, tf, sess, null, null, null)
   if (r) { r.shown = r.at; r.quiet = quietFor(sym, tf) }
   return true
