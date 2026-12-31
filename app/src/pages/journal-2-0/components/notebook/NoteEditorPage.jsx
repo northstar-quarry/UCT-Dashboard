@@ -33,7 +33,6 @@ import HeroImagePicker from './HeroImagePicker'
 import NoteVideoHero, { getNoteVideoTime } from './NoteVideoHero'
 import { NoteRailLeft, NoteRailRight, seekNoteVideo } from './NoteVideoRails'
 import { warmTickerPopup } from './TickerPopupDoor'
-import TranscriptPanel from '../../../../components/video/TranscriptPanel'
 import { useDeskVideoByYoutube } from '../../../../hooks/useDeskVideoByYoutube'
 import { useVideoInsights } from '../../../../hooks/useVideoInsights'
 import linkifyTimestamps from '../../lib/linkifyTimestamps'
@@ -187,6 +186,8 @@ const DETAILS_TAGS_SHOWN = 3
 // sent the first failure straight to the route boundary -- the whole Notebook blanked
 // over an optional control. Railed tree-wide in tabs/NotebookTab.lazyViews.test.js.
 const VoiceInputButton = lazyChunk(() => import('../VoiceInputButton'))
+// The words of a saved video. LAZY: only a note opened on a video of ours shows it.
+const TranscriptPanel = lazyChunk(() => import('../../../../components/video/TranscriptPanel'))
 // Import a tweet's sheet host. LAZY, and mounted only while its flag is on, so a member without
 // the flag never fetches it (`docs/notebook/perf-budgets.json`).
 const TweetInsertHost = lazyChunk(() => import('./TweetDoors'))
@@ -5519,12 +5520,14 @@ export default function NoteEditorPage({
             <NoteVideoHero youtubeId={ytId} watchUrl={note.heroImageUrl} />
             {deskVideo && (
               <div className={styles.noteTranscript}>
-                <TranscriptPanel
-                  videoId={deskVideo.id}
-                  hasTranscript={insights.hasTranscript}
-                  onSeek={seekNoteVideo}
-                  getTime={getNoteVideoTime}
-                />
+                <Suspense fallback={null}>
+                  <TranscriptPanel
+                    videoId={deskVideo.id}
+                    hasTranscript={insights.hasTranscript}
+                    onSeek={seekNoteVideo}
+                    getTime={getNoteVideoTime}
+                  />
+                </Suspense>
               </div>
             )}
           </>
