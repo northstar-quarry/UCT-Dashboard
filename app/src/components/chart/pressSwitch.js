@@ -88,6 +88,10 @@
 //     board's hidden charts do: Enter shows it when the double buffer's own proofs allow. Only with the lasting axis share above on.
 //     Read when the grid opens.
 //     ⭐ ON FOR EVERYONE since 2026-12-31, with the early fit's ways back: '0' in the key, VITE_GRID_TYPED_LAYER=0, the server's kill.
+//   ENTER IN A GRID'S CELL SHOWS THE HIDDEN CHART IN THE PRESS'S OWN FRAME   localStorage 'uct.grid.ownFrame'   (no build constant)
+//     (2026-12-31) The cell swaps to its hidden chart in the key's own task (hooks/useSymbolHandoff swapInPress), as a linked board's
+//     charts do, instead of after React's second render, one or two screen frames later. Only where the typed layer above is.
+//     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the ones marked ON: no member gets a change until its count test and the
@@ -482,3 +486,20 @@ export function gridTypedLayerOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setGridTypedLayerForTests(v) { _gridTypedLayer = v === null || v === undefined ? null : !!v }
+
+export const GRID_OWN_FRAME_KEY = 'uct.grid.ownFrame'
+
+function _storedGridOwnFrame() {
+  try { return globalThis.localStorage?.getItem(GRID_OWN_FRAME_KEY) ?? null } catch { return null }
+}
+
+let _gridOwnFrame = null
+/** Does Enter in a Multi Chart cell show the hidden chart that holds the ticker in the press's own task (hooks/useSymbolHandoff
+ *  swapInPress)? Yes, unless the browser turned it off; never under the server's kill, as above. */
+export function gridOwnFrameOn() {
+  if (chartSpeedKilled()) return false
+  if (_gridOwnFrame === null) _gridOwnFrame = resolvePressSwitchOn({ stored: _storedGridOwnFrame() })
+  return _gridOwnFrame
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setGridOwnFrameForTests(v) { _gridOwnFrame = v === null || v === undefined ? null : !!v }
