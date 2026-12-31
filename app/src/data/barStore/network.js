@@ -3507,6 +3507,27 @@ export function createNetwork({
       return !finite(lakeFirst) || first >= lakeFirst
     },
     /**
+     * ⭐ (2026-12-31, a range press on a young monthly chart waited 6 s) D/W/M: DID `key`'s DEEP HISTORY SETTLE HERE WITH NOTHING OLDER
+     * TO JOIN, at the depth held now? Its sealed answer joined (as historyComplete), or the server's own answer said where the
+     * series starts and the rows held reach it (`_statedWhole`): that one may leave the history unasked, so historyComplete
+     * never comes. ⛔ Never a row count, and not once a history failed or answered partial, whatever was stated before (its rows
+     * may be the ones the statement did not know of).
+     */
+    historySettled(key) {
+      const r = keys.get(key)
+      return !r?.splitOff && !r?.partialSettled && _deepJoinedAt(key, registry.peek(key)?.bars.length || -1)
+    },
+    /**
+     * ⛔ (2026-12-31, review of #7029) D/W/M: ARE OLDER ROWS OF `key` STILL TO COME THOUGH NO READ MAY BE OUT THIS MOMENT? Its history failed
+     * and the full read asked instead is due (`fullDue`: not brought yet, or refused under load and asked again), or its history answered
+     * partial and is asked again within PARTIAL_RETRY_MS[0]. A read of the newest bars that ends meanwhile is not the history's last word.
+     * False once that full read settled either way, and from the second partial answer on (asked again too late for a press to wait).
+     */
+    historyComing(key) {
+      const r = keys.get(key)
+      return !!r && (r.splitOff ? !!r.fullDue : !!r.partialSettled && (r.partialTries || 0) <= 1)
+    },
+    /**
      * ⛔ (follow-up of #3381, F1) D/W/M: is the deep history UNAVAILABLE for `key` now, as opposed to settled? deepPending
      * reads false in three cases that are not "nothing more exists": the split-off key's full read failed, or was shed
      * (`fullFailed`), or a partial answer was the last word while its retry is due (`partialSettled`). A chart short of its
