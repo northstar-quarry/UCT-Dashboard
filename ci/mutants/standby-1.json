@@ -1,0 +1,38 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "SB01",
+   "mutant": "nobody listens to the second one (before the change)",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                self.standby_policy.on_connected = self._on_vendor_connected\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_ingest_runtime.py -k \"back_first\""
+  },
+  {
+   "id": "SB02",
+   "mutant": "only the second one is listened to",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                self.standby_policy.on_connected = self._on_vendor_connected\n",
+   "to": "                self.standby_policy.on_connected = self._on_vendor_connected\n                self.policy.on_connected = lambda n: None\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_ingest_runtime.py -k \"back_first\""
+  },
+  {
+   "id": "SB03",
+   "mutant": "both say so",
+   "file": "api/services/bar_stream.py",
+   "from": "                        policy.connected(notify=gap)\n",
+   "to": "                        policy.connected(notify=True)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_ingest_hot_standby.py -k \"back_first or gap\""
+  },
+  {
+   "id": "SB04",
+   "mutant": "the second one never says so",
+   "file": "api/services/bar_stream.py",
+   "from": "                        policy.connected(notify=gap)\n",
+   "to": "                        policy.connected(notify=gap and slot == 0)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_ingest_hot_standby.py -k \"back_first or gap\""
+  }
+ ]
+}
