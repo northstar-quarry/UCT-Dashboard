@@ -5218,6 +5218,22 @@
       "owner": "chart speed",
       "note": "DARK until armed after its independent review and a dry night: THE SHORT COPIES NOBODY CALLS WHOLE (api/services/ffseed_short_copies.py). A press waits for the network when the device's copy has fewer than 600 regular rows and its pack does not name it whole (rth_whole); the worker names a copy by its own requests alone, and on 2026-12-29 6,958 copies were short and unnamed (1m 4,057, 5m 98, 15m 811, 30m 906, 60m 1,086). Behind the left-out names (FFSEED_LEFT_OUT; each works without the other) of a regular-session intraday pack, main and ext, each such copy is asked of the public door like a left-out name and becomes the server's answer where the page would paint it at once: 600 regular rows, or fewer where nothing older exists on the server (the answer was not cut) or in the history lake, and then it is marked rth_whole. `lake`: also with the lake's older rows below the answer's. Never where the pack's copy starts earlier or ends later than the answer. The mark lives one build: every build starts from the worker's own copies and asks again, nothing is taken over from an earlier one. `dry` reads, judges, prints one line a pack ([ffseed-short-copies]) and publishes the pack it was given. Any failure publishes the pack it was given. FFSEED_SHORT_COPIES_MAX (500) is the most copies asked of one pack, FFSEED_SHORT_COPIES_BUDGET_S (1200) the longest its reads may take in a build; the whole build is out later by what they take, so it is meant for a weekend's build, not for a trading night's. UNDO: unset it; the next build is the worker's own again."
     },
+    "FFSEED_SERVER_CANDLES": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ffseed_server_candles.py::mode, read once per main build on the worker (ffseed.build_and_publish -> ffseed_left_out.begin)",
+      "kind": "mode",
+      "status": "dark",
+      "since": "2026-12-31",
+      "default": "unset = 0 (off: the build is byte for byte what it was)",
+      "values": [
+        "0",
+        "dry",
+        "1"
+      ],
+      "where": [],
+      "owner": "chart speed",
+      "note": "DARK until armed after its independent review and with its list merged: THE SERVER'S CANDLES IN LISTED WIDER COPIES (api/services/ffseed_server_candles.py). The wider list's packs are made of this worker's own rows, whose 30m and 1h of the months up to 2026-12-08 hold candles that were never traded like that (the vendor's 15m of those days; bars-api has made its own again since): on build 20261231T0243Z 4,806 of 9,731 copies at 1h and 3,146 at 30m hold at least one in their newest 600, and the picture changes a moment after the press. Behind the short copies (FFSEED_SHORT_COPIES; each step works without the others) of a wider regular-session pack, each copy the list names (api/data/ffseed_server_candles.json: tickers and times, no price; all or nothing) is read once from the public door, and every candle that BOTH hold takes the answer's prices and volume. No candle comes or goes and the marks stay, so a shorter or cut answer is no reason against it. Never touched: the times the list keeps (there the copy is nearer to the vendor's minute files), any day after the list's last one, a copy on another price scale. Every other record stays byte for byte. The one writer never gives bars-api this worker's rows of a listed ticker (one_writer.server_names), in that build and in the next build's changed days. FFSEED_SERVER_CANDLES_BUDGET_S (2400): the seconds its reads may take in one build. LASTS ONE BUILD, and the whole build is out later by its reads: for a weekend's build, off on a trading night. dry reads and judges and changes nothing. Way back: 0, the next build is the worker's own rows."
+    },
     "FFSEED_1M_DEPTH": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ffseed_onemin_depth.py::enabled, read in every builder-loop wait on the worker (ffseed._rest -> ffseed_onemin_depth.rest_turn -> due)",
