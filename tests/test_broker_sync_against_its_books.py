@@ -216,8 +216,9 @@ class Books:
         return -o.ago, (0 if o.buys else 24 * 60) if unknown else o.minute, o.n
 
     def says(self):
-        """First in, first out, of what the journal has been told: {(what, bought, sold): (units, cost)}, and {what: units held}."""
-        lots, closed = defaultdict(list), defaultdict(lambda: [0, 0.0])
+        """First in, first out, of what the journal has been told: {(what, bought, sold): (units, cost)}, {what: units held}, and of the options
+        what was sold beyond the purchases it has been told of, {what: [[units, price]]}, the last first."""
+        lots, closed, beyond = defaultdict(list), defaultdict(lambda: [0, 0.0]), defaultdict(list)
         for o in sorted((o for o in self.orders if o.n in self.told), key=self._place):
             if o.buys:
                 lots[o.what].append([o.price, o.units])
@@ -231,8 +232,9 @@ class Books:
                 left, lot[1] = left - took, lot[1] - took
                 if not lot[1]:
                     lots[o.what].pop(0)
+            beyond[o.what].insert(0, [left, o.price])
         return {k: (u, round(c, 2)) for k, (u, c) in closed.items()}, {w: [p for p, _u in left] for w, left in lots.items() if left}, {
-            w: sum(u for _p, u in left) for w, left in lots.items() if left and STRIKES[w]}
+            w: sum(u for _p, u in left) for w, left in lots.items() if left and STRIKES[w]}, beyond
 
     def rows(self):
         """The journal's trades."""
@@ -259,13 +261,19 @@ class Books:
             self.orders[n].what for n in self.listed_ended if any(o.what == self.orders[n].what and o.n not in self.booked for o in self.orders[:n])}
         closed, held = defaultdict(lambda: [0, 0.0]), Counter()
         rows = [r for r in self.rows() if r.what not in apart]
+        want, lots, still, beyond = self.says()
         for r in rows:
             if r.sold is None:
                 held[r.what] += r.units
+            elif self._from_the_list(r):      # nobody saw its purchase, but a list had named it: the sales that were seen have ended it, at their prices
+                left, got = r.units, 0.0
+                for sale in beyond[r.what]:
+                    took = min(left, sale[0])
+                    left, got, sale[0] = left - took, got + took * sale[1], sale[0] - took
+                assert not left and abs(got / r.units - r.sold) < 1e-4, "\n".join([step, *self.story, f"{r.row['external_id']}: {r[:5]}"])
             else:
                 entry = closed[(r.what, r.bought, r.sold)]
                 entry[0], entry[1] = entry[0] + r.units, entry[1] + r.cost
-        want, lots, still = self.says()
         want = {k: v for k, v in want.items() if k[0] not in apart}
         lots, still = ({what: v for what, v in part.items() if what not in apart} for part in (lots, still))
         step = "\n".join([step, *self.story, *(f"{r.row['external_id']}: {r[:5]}, {r.row['setup']}" for r in rows)])

@@ -35,7 +35,7 @@ from typing import Any, Callable, Iterable, NamedTuple
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import options as opt
-from api.services.journal_two import timeutil
+from api.services.journal_two import timeutil, trade_refs
 from api.services.journal_two.broker import activities_store, fill_match, hand_over
 # Imported as a MODULE, not `from … import _opt_contract_multiplier`: a
 # from-import binds the function object at import time and severs this module
@@ -259,8 +259,8 @@ def reconstruct_options(
 
     res = _persist(user_id, broker_account_id, j2_account_id, built + open_built, conn, since)
     res["orphanCloses"] = orphan_closes
-    if any(r["status"] == "open" or hand_over.list_memory(r)["ended"] for key in ends for r in known.get(key, ())):
-        _end_rows(user_id, j2_account_id, ends, conn)
+    if any(hand_over.list_memory(r)["ended"] or (key in ends and r["status"] == "open") for key in lots for r in known.get(key, ())):
+        _end_rows(user_id, j2_account_id, {key: ends.get(key, []) for key in lots}, conn)
     if stale_pins:
         _drop_holdings_memos(user_id, broker_account_id, stale_pins, conn)
     return res
@@ -357,7 +357,9 @@ def _end_rows(user_id: str, j2_account_id: str, ends: dict[tuple, list[_End]], c
 
     Only when all of it has ended: of fewer the next list says how many are left. Not while it would be counted twice (`_counted_elsewhere`), nor
     when nobody knows what it had cost. How the member ended one stays as they said; the record of a sale that a look had seen first may name
-    another price, and its fee."""
+    another price, and its fee.
+
+    `ends`: of every contract that the records know. When they no longer end all of a row, it stands open again (`_open_again`)."""
     owned = conn is None
     conn = conn or get_connection()
     try:
@@ -365,9 +367,16 @@ def _end_rows(user_id: str, j2_account_id: str, ends: dict[tuple, list[_End]], c
             still = [dict(r) for r in conn.execute(_OPEN_BROKER_OPT_SQL, (user_id, j2_account_id))]
             for key, rows in _from_lists(user_id, j2_account_id, conn).items():
                 free = [[end, end.many] for end in ends.get(key, ())]
-                for row in rows if free else ():
+                for row in rows if key in ends else ():
                     held, memory, stands = abs(float(row["leg_qty"] or 0.0)), hand_over.list_memory(row), row["status"] == "open"
+                    was = [[*e] for e in free]
                     its, short = _its_end(row, free)
+                    if memory["ended"] and not stands and (short > 1e-9 or not its):      # the record may name a later moment than the look did
+                        free = was
+                        its, short = _its_end({**row, "status": "open"}, free)
+                        if short > 1e-9 or not its:
+                            _open_again(conn, row, memory)
+                            continue
                     if (short > 1e-9 or not its or not (stands or memory["ended"]) or (its[-1][0].side and not row["leg_entry"])
                             or (stands and _counted_elsewhere(conn, row, still))):
                         continue
@@ -388,6 +397,14 @@ def _end_rows(user_id: str, j2_account_id: str, ends: dict[tuple, list[_End]], c
     finally:
         if owned:
             conn.close()
+
+
+def _open_again(conn, row: dict, memory: dict) -> None:
+    """The records had ended this row, and do no longer: they know of a purchase by now that the look had missed, and count the sale as that one's.
+    It would stand in both. The next list says what is left of the row."""
+    opt.write_open(conn, row["id"])
+    trade_refs.forget_measured(row["user_id"], f"id:{row['id']}", conn)
+    conn.execute("UPDATE j2_option_strategies SET list_memory = ? WHERE id = ?", (json.dumps({**memory, "ended": False}), row["id"]))
 
 
 def _free_name(conn, user_id: str, base: str) -> str:
@@ -811,7 +828,7 @@ def _list_knows(conn, broker_account_id: str, dated: bool = True) -> Callable:
 #: so near is an average price that the broker has rounded: it gives what a whole contract cost, to the cent
 _ROUNDED = 0.0006
 #: and so near one that has the fees in it, or that is rounded to the cent of a share
-_ABOUT = 0.015
+_ABOUT = hand_over.AVERAGE_GIVE
 
 
 def _give(units: float, many: float) -> float:
@@ -883,7 +900,8 @@ def _told(conn, row, group: list) -> dict[str, list]:
     named = [r for r in later if timeutil.instant(r["broker_mark_synced_at"]) >= at and not r.get("whole_again")]
     since, seen = [(hand_over.stood_beside(row, t), t) for t in _ended(conn, row, ">")], hand_over.first_seen(row)
     return {"told": [r for r in later if r not in named] + [t for beside, t in since if not beside], "named": named,
-            "before": _ended(conn, row, "<=") + [t for beside, t in since if beside and hand_over.moment(t["closed_at"])[0] <= seen]}
+            "before": _ended(conn, row, "<=") + [t for beside, t in since if beside and hand_over.moment(t["closed_at"])[0] <= seen
+                                                  and not hand_over.stood_beside(row, t, "off")]}
 
 
 def _stood_in_for(conn, row, group: list, held: dict | None = None) -> dict[str, Any]:
@@ -1322,6 +1340,13 @@ def reconcile_option_holdings(
                     lots = {r["id"] for r in from_lists if not told[r["id"]]}
                     maybe = _may_be_listed(conn, user_id, j2_account_id, c)
                     means = _as_listed(c, [r for r in ours if not _is_carried(r) or r["id"] in lots], maybe, knows)
+                # As many as the list has, but by chance: its average is clearly another. A row that has been told of in full since the last
+                # list was those, and what this one has beside them was bought since: that is another row.
+                row = from_lists[0] if len(from_lists) == 1 and not means and abs(all_of_them - abs(units)) <= 1e-9 else None
+                if row and row["leg_entry"] and c["entry_price"] and abs(hand_over._average(ours) - c["entry_price"]) > _ABOUT and hand_over.told_in_full(
+                        conn, user_id, row["id"], _stood_in_for(conn, row, group)["told"]):
+                    removed, all_of_them = removed + 1, all_of_them - abs(_signed_qty(row))
+                    ours, group = ([r for r in rows if r is not row] for rows in (ours, group))
             if means:      # no row from the list is needed beside what we know
                 held_units, beyond = sign * means[0], means[1]
             else:
