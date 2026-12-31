@@ -84,12 +84,18 @@ export function isDarkCanvas(canvas) {
   return !rgb || luminance(rgb) <= 0.5
 }
 
+/** The ground of a light chart's header on a LIGHT app theme: the chart's own colour, never the page's white panel, which
+ *  changed with every app theme (owner 2026-12-30; ChartsWorkspace.module.css). `initial` = no such canvas, so a dark chart inside another chart's frame does not take that one's. */
+export function lightHeadVars(canvas) {
+  return { '--chart-light-canvas': isDarkCanvas(canvas) ? 'initial' : canvas }
+}
+
 /** A chart header's style vars: the canvas's chrome, with the site's header ink on a dark canvas. */
 // ⛔ (12-20, a LIGHT main chart) the title's built-in ink is the header's own strong text on a light canvas: the fixed white
 // title was near-invisible on a cream header (multi chart cells, breadth grid cards). Set on EVERY header scope, light or
 // dark, so a header never inherits another scope's title ink.
 export function chartHeaderStyleVars(chrome, opts) {
   const base = chromeStyleVars(chrome, opts)
-  if (isDarkCanvas(chrome?.canvas)) return { ...(base || {}), ...SITE_HEADER_INK }
-  return base ? { ...base, '--chart-title-ink': base['--widget-text-strong'] || 'var(--widget-text-strong)' } : base
+  if (isDarkCanvas(chrome?.canvas)) return { ...(base || {}), ...SITE_HEADER_INK, ...lightHeadVars(chrome?.canvas) }
+  return base ? { ...base, '--chart-title-ink': base['--widget-text-strong'] || 'var(--widget-text-strong)', ...lightHeadVars(chrome.canvas) } : base
 }

@@ -246,7 +246,7 @@
   font-size: calc(10px * var(--wl-font-scale, 1));
   color: var(--wl-text, var(--text-muted));
   border-top: 1px solid var(--widget-divider-strong, var(--wl-divider-strong, var(--border)));
-  background: var(--wl-bg-solid, var(--wl-bg, var(--bg)));
+  background: var(--wl-bg-foot, var(--wl-bg, var(--bg)));
   white-space: nowrap;
   overflow: hidden;
 }
@@ -258,7 +258,7 @@
 .wlCredit {
   flex: 0 0 auto;
   padding: 2px 16px 3px;
-  background: var(--wl-bg-solid, var(--wl-bg, var(--bg)));
+  background: var(--wl-bg-foot, var(--wl-bg, var(--bg)));
 }
 .wlCredit > a { margin-top: 0; }
 /* On a touch screen (a phone, a tablet at any width) the words are read at arm's length: the phone chart's own credit

@@ -1,4 +1,4 @@
-import { appThemeToChartTheme, appThemeSurface, CHART_THEME_BY_ID } from '../../../components/chart/chartThemes'
+import { appThemeToChartTheme, appThemeSurface, CHART_THEME_BY_ID, onAppSurface } from '../../../components/chart/chartThemes'
 
 // ⚡ ITS OWN MODULE SO THE TODAY TAB DOES NOT CARRY THE CHART ENGINE (2026-12-27, phone speed).
 // Today (the tab a phone lands on) only needs the app theme's chart colours. It used to import
@@ -18,5 +18,5 @@ export function appLook(appTheme) {
   const id = appThemeToChartTheme(appTheme)
   const theme = CHART_THEME_BY_ID[id] || CHART_THEME_BY_ID[fallback]
   if (!theme) return null
-  return surf ? { ...theme, bg: surf.bg, bgGradient: null } : theme
+  return onAppSurface(theme, surf)
 }

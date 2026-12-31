@@ -681,21 +681,21 @@
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-day-gain='up'],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-day-gain='up'],
 :global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-day-gain='up'],
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-day-gain='up'] { color: var(--success-ink) !important; }
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]) .chartWidget > .chartHeaderTop [data-day-gain='up'] { color: var(--success-ink) !important; }
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-day-gain='down'],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-day-gain='down'],
 :global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-day-gain='down'],
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-day-gain='down'] { color: var(--danger-ink) !important; }
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]) .chartWidget > .chartHeaderTop [data-day-gain='down'] { color: var(--danger-ink) !important; }
 :global([data-ticker-hub-chart]) .chartDayGainExt,
 :global([data-ticker-popup-chart]) .chartDayGainExt,
 :global([data-theme='light']) .paneHeadScope .chartHeaderTop .chartDayGainExt,
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop .chartDayGainExt { background: var(--bg-surface); }
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]) .chartWidget > .chartHeaderTop .chartDayGainExt { background: var(--bg-surface); }
 /* The delisted badge's gold is an inline literal (#c9a84c, 2.3:1 on white): on an app-surface
    header it takes the surface's own gold, with its border and wash derived from it. */
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-delisted],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-delisted],
 :global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-delisted],
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-delisted] {
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]) .chartWidget > .chartHeaderTop [data-delisted] {
   color: var(--ut-gold) !important;
   border-color: color-mix(in srgb, var(--ut-gold) 45%, transparent) !important;
   background: color-mix(in srgb, var(--ut-gold) 10%, transparent) !important;
@@ -717,19 +717,19 @@
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-testid='sym-label'],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-testid='sym-label'],
 :global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-testid='sym-label'],
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-testid='sym-label'] { color: var(--text-bright) !important; }
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]) .chartWidget > .chartHeaderTop [data-testid='sym-label'] { color: var(--text-bright) !important; }
 :global([data-ticker-hub-chart]) .chartMetaVal,
 :global([data-ticker-popup-chart]) .chartMetaVal,
 :global([data-theme='light']) .paneHeadScope .chartMetaVal,
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal { color: var(--text-bright) !important; }
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]) .chartWidget > .tfBar .chartMetaVal { color: var(--text-bright) !important; }
 :global([data-ticker-hub-chart]) .chartMetaVal[data-sign='pos'],
 :global([data-ticker-popup-chart]) .chartMetaVal[data-sign='pos'],
 :global([data-theme='light']) .paneHeadScope .chartMetaVal[data-sign='pos'],
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-sign='pos'] { color: var(--success-ink) !important; }
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]) .chartWidget > .tfBar .chartMetaVal[data-sign='pos'] { color: var(--success-ink) !important; }
 :global([data-ticker-hub-chart]) .chartMetaVal[data-sign='neg'],
 :global([data-ticker-popup-chart]) .chartMetaVal[data-sign='neg'],
 :global([data-theme='light']) .paneHeadScope .chartMetaVal[data-sign='neg'],
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-sign='neg'] { color: var(--danger-ink) !important; }
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]) .chartWidget > .tfBar .chartMetaVal[data-sign='neg'] { color: var(--danger-ink) !important; }
 
 /* The hub's 1D/1W/1M chips measured 32-35 x 40 (390) and x 18 (834) in WebKit: on the touch
    tier, and on any coarse pointer, they clear `--tap-min`. Three chips in a row, so the extra
@@ -1202,10 +1202,20 @@
   --pg-shadow-modal: var(--shadow-modal);
   --pg-shadow-popover: var(--shadow-popover);
 }
+/* ⭐ (2026-12-30, owner) A CHART'S HEADER HAS THE CHART'S COLOUR, WHATEVER THE APP THEME IS, as every other widget's has. It
+   stood on the page's white panel and changed with each app theme. A light chart's rows stand on its own canvas
+   (`--chart-light-canvas`, headerChrome.js lightHeadVars) in the page's inks, which read there; a dark chart's
+   (`data-dark-chart`, WidgetHost) take none of this and keep the dark header they have on a dark app theme. */
+:global([data-theme='light']) [data-charts-theme='default'] .widget[data-dark-chart] .chartWidget {
+  --text-muted: var(--menu-text-dim);
+  --text-bright: var(--menu-text);
+  --widget-text: var(--menu-text-dim);
+  --widget-text-strong: var(--menu-text);
+}
 /* The three rows are ChartPane's direct children. (The drag bar has its own rule below.) */
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartTabStrip,
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop,
-:global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar {
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]) .chartWidget > .chartTabStrip,
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]) .chartWidget > .chartHeaderTop,
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]) .chartWidget > .tfBar {
   --bg: var(--pg-bg);
   --bg-surface: var(--pg-bg-surface);
   --bg-elevated: var(--pg-bg-elevated);
@@ -1252,7 +1262,7 @@
   /* The canvas-derived chrome family WidgetHost publishes inline on .widget (session
      toggle, clock, leverage pill, the holdings panel's snapshot): on these rows it is
      the page's, so nothing on them is tuned to a canvas they no longer sit on. */
-  --widget-canvas: var(--pg-bg-elevated);
+  --widget-canvas: var(--chart-light-canvas, var(--pg-bg-elevated));
   --widget-divider: var(--pg-border);
   --widget-divider-strong: var(--pg-border-accent);
   /* the ticker beside a company's name: a dark canvas's white was white on this white row */
@@ -1264,7 +1274,7 @@
   --widget-row-hover: var(--pg-bg-hover);
   --widget-popup-bg: var(--pg-bg-elevated);
   --widget-popup-border: var(--pg-border-accent);
-  background: var(--pg-bg-elevated);
+  background: var(--chart-light-canvas, var(--pg-bg-elevated));
   border-color: var(--pg-border);
 }
 /* The chart widget's drag bar (grip, link dot, widget tabs, window buttons). It follows the ACTIVE tab: a slot showing
@@ -1272,7 +1282,7 @@
    A CLASS THE HOST SETS (WidgetHost `.widgetHasChart`: its active tab is a mounted chart), never by `:has(.chartWidget)`:
    a `:has()` over the whole widget subtree is re-searched on every restyle of an ancestor. It carries the tokens its
    children read. */
-:global([data-theme='light']) [data-charts-theme='default'] .widget.widgetHasChart > .widgetHeader {
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]).widgetHasChart > .widgetHeader {
   --bg-elevated: var(--pg-bg-elevated);
   --bg-hover: var(--pg-bg-hover);
   --border: var(--pg-border);
@@ -1282,7 +1292,7 @@
   --text-bright: var(--pg-text-bright);
   --ut-gold: var(--pg-ut-gold);
   --accent: var(--pg-ut-gold);
-  --widget-canvas: var(--pg-bg-elevated) !important;
+  --widget-canvas: var(--chart-light-canvas, var(--pg-bg-elevated)) !important;
   --widget-divider: var(--pg-border) !important;
   --widget-divider-strong: var(--pg-border-accent) !important;
   --widget-text: var(--pg-text-muted) !important;
@@ -1294,7 +1304,7 @@
      over a GRADIENT canvas carries them INLINE (WidgetHost headerStyle), and only a
      stylesheet `!important` out-ranks an inline value. Without it the bar turned white
      here while its tab labels kept the dark canvas's light grey: light on white. */
-  background: var(--pg-bg-elevated);
+  background: var(--chart-light-canvas, var(--pg-bg-elevated));
   border-color: var(--pg-border);
 }
 
@@ -2385,8 +2395,8 @@
 :global([data-theme='light']) .widgetIntegrated { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.08); }
 /* In a light theme the title row is the page's and the canvas keeps its own colour (B2). The frame's ground is the canvas's,
    and round the two top corners it showed through as a dark arc: behind the title row it is the row's colour. */
-:global([data-theme='light']) [data-charts-theme='default'] .widget.widgetIntegrated:not(.paneHeadScope) {
-  background: linear-gradient(var(--pg-bg-elevated) 20px, transparent 20px) no-repeat, var(--widget-canvas, var(--bg-elevated));
+:global([data-theme='light']) [data-charts-theme='default'] .widget:not([data-dark-chart]).widgetIntegrated:not(.paneHeadScope) {
+  background: linear-gradient(var(--chart-light-canvas, var(--pg-bg-elevated)) 20px, transparent 20px) no-repeat, var(--widget-canvas, var(--bg-elevated));
   background-clip: padding-box;      /* the see-through edge shows the page, not the dark ground */
 }
 :global(.react-grid-item[data-widget-type='chart']) .rzCorner::after,
@@ -2807,7 +2817,7 @@
    Rail: pages/charts/lightChrome.b2.test.js. */
 :global([data-theme='light']) .widgetIntegrated.paneHeadScope {
   box-shadow: none;
-  --widget-canvas: var(--bg-elevated) !important;
+  --widget-canvas: var(--chart-light-canvas, var(--bg-elevated)) !important;
   --widget-divider: var(--border) !important;
   --widget-divider-strong: var(--border-accent) !important;
   --chart-title-ink: var(--text-bright) !important;
