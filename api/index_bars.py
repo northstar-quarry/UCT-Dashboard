@@ -175,8 +175,9 @@ def _fetch_yf(yahoo_sym: str, interval: str, period: str,
     stores the whole series and the serve fn slices."""
     try:
         # ⛔ `yf_util.download`, never `yf.download`: two of those at once mix their answers (`yf_util._own_download`).
-        df = yf_util.download(yahoo_sym, period=period, interval=interval,
-                              auto_adjust=False, prepost=False, progress=False, threads=False)
+        span = {"start": _weeks_start(period)} if interval == "1wk" else {"period": period}
+        df = yf_util.download(yahoo_sym, interval=interval, auto_adjust=False, prepost=False, progress=False,
+                              threads=False, **span)
     except Exception as e:
         logger.error(f"[index_bars] yfinance.download failed {yahoo_sym} {interval} {period}: {e}")
         return []
@@ -204,6 +205,11 @@ def _fetch_yf(yahoo_sym: str, interval: str, period: str,
         if any(x != x for x in (o, h, l, c)):
             continue
         out.append({"t": t, "o": o, "h": h, "l": l, "c": c, "v": v})
+    if interval == "1wk":
+        weeks = _monday_weeks(out)
+        if out and not weeks:
+            logger.warning(f"[index_bars] {yahoo_sym}: Yahoo cut its weeks on another day than Monday; not taken")
+        return weeks
     return out
 
 
@@ -361,6 +367,33 @@ def _weekday_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     history holds one, 2025-04-26, a flat copy of Friday's close. ⛔ Weekends only: VIX really trades on most NYSE holidays
     (23 of them in its history), so an exchange closure is no reason to drop a row."""
     return [b for b in rows if (int(b["t"]) // 86400 + 3) % 7 < 5]
+
+
+# ── ⭐ A WEEK CARRIES ITS MONDAY (2026-12-31) ───────────────────────────────────────────────
+# Asked for "10y", Yahoo cut the weeks from the first day of that range on when it was a January 1. Ten years back from the last
+# session of 2026 begin on Sunday 2017-01-01: from 21:30 UTC of that evening every week of every index but VIX (an exchange in Chicago)
+# carried its Sunday. A page that held the Mondays drew each week twice, and `with_this_period`, which finds a week by its Monday, took
+# the close no longer from the day and would have added no week of January 4.
+#   - The weeks are asked for from a start date on, a Monday: Yahoo labels each with its Monday then, at the same prices.
+#   - A week that carries the Saturday or Sunday before it holds the same sessions: it gets its Monday, in an answer and in the
+#     stored copy, which is right from the first request on.
+#   - Weeks cut on another day hold parts of two: no new series. The stored copy stays and says so (`refresh_state`).
+#   - A last row alone on another day is the running quote, which Yahoo gives apart under its own day: left out, the day makes that week.
+def _weeks_start(period: str) -> str:
+    """The Monday on or before the day `period` ("10y") begins today, as an ISO date."""
+    import datetime as _dt
+    first = _dt.datetime.fromtimestamp(time.time(), _dt.timezone.utc).date() - _dt.timedelta(days=int(period[:-1]) * 1461 // 4)
+    return (first - _dt.timedelta(days=first.weekday())).isoformat()
+
+
+def _monday_weeks(weeks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """`weeks` (keyed by UTC midnights), each under its Monday; [] when one before the last is cut on another day than Saturday, Sunday or Monday."""
+    ahead = [-(int(b["t"]) // 86400 + 3) % 7 for b in weeks]      # days from its key to the next Monday, 0 on one
+    if ahead and ahead[-1] > 2:
+        weeks, ahead = weeks[:-1], ahead[:-1]
+    if any(n > 2 for n in ahead):
+        return []
+    return [dict(b, t=b["t"] + n * 86400) if n else b for b, n in zip(weeks, ahead)]
 
 
 # ── ⭐ VIX'S HOUR IS MADE FROM ITS HALF HOURS (2026-12-30) ──────────────────────────────────
@@ -1589,6 +1622,8 @@ def _load_disk(sym: str, tf: str) -> Optional[dict]:
         # request reads again instead of answering it.
         if sym == "VIX" and tf in ("60", "1h") and not any(b["t"] % 3600 for b in (entry.get("series") or [])[-40:]):
             entry["saved_at"] = 0
+        if tf in ("W", "w"):
+            entry["series"] = _monday_weeks(entry.get("series") or [])
         return entry
     except FileNotFoundError:
         return None

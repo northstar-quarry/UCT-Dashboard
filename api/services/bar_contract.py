@@ -49,8 +49,10 @@ _ET = ZoneInfo("America/New_York")
 _CACHE_KEY_VERSION = "b1"
 #: A row series made anew under its old name and grid has its own version: a page that holds the older rows replaces them whole
 #: with its next answer (the bar store resets on another key) and never draws a day of both. VIX's regular 1h rows start at 09:30
-#: since 2026-12-30 and were the clock's hours until then (`index_bars._vix_hours`).
-_SERIES_VERSION = {("VIX", "60", "rth-tv"): "b2"}
+#: since 2026-12-30 and were the clock's hours until then (`index_bars._vix_hours`). The weeks of the six other indexes carried their
+#: Sundays from the evening of 2026-12-31 until this version and carry their Mondays again (`index_bars._monday_weeks`).
+_SERIES_VERSION = {("VIX", "60", "rth-tv"): "b2",
+                   **{(sym, "W", "plain"): "b2" for sym in ("SPX", "NDX", "RUT", "DJX", "XSP", "XND")}}
 
 
 # ── identity ─────────────────────────────────────────────────────────────────
