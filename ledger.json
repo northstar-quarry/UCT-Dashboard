@@ -49638,6 +49638,72 @@
     "META",
     "SPY"
    ]
+  },
+  {
+   "id": "cloud/52919978085-1/LIVE-m5h1-typed-drawn",
+   "at": "2026-12-31T07:13:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ]
+  },
+  {
+   "id": "cloud/52919978085-1/LIVE-m1-typed-drawn",
+   "at": "2026-12-31T07:13:01+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "META",
+    "SPY"
+   ]
   }
  ]
 }
