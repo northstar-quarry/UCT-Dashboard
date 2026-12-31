@@ -7,7 +7,7 @@
   min-height: 0;
   font-family: var(--font-sans);
   color: var(--widget-text-strong, #ededed);
-  background: var(--wl-bg-solid, var(--widget-canvas, #111214));
+  background: var(--wl-bg, var(--widget-fill, var(--widget-canvas, #111214)));
 }
 .loading { padding: 16px; font-size: 12.5px; color: var(--widget-text, #a9a59b); }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 12px; scrollbar-width: thin; }

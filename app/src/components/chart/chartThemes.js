@@ -629,17 +629,23 @@ export function chartThemeToAppTheme(chartId) {
   return APP_THEME_BY_ID[appId] ? 'uct:' + appId : null
 }
 
+/** A chart theme on an app theme's surface. A GRADIENT theme keeps its gradient: it is what the theme is (owner 2026-12-30:
+ *  "the gradient themes are not working for widgets"). Since 12-14 every chart theme has an app twin, and the twin's flat
+ *  surface had replaced all ten. The one rule for the board's applies, new widgets, untouched widgets and the drill board. */
+export function onAppSurface(theme, surf) {
+  return surf && !theme.bgGradient ? { ...theme, bg: surf.bg, bgGradient: null } : theme
+}
+
 // Given a CHART theme object, if its id mirrors an app theme, return a clone whose canvas (`bg`) is
 // that app theme's SURFACE tone (solid — a lifted card): the very --bg-surface the site's rail and
 // panels paint, under the same --border, so a chart or widget themed like the app matches the site.
-// Chart themes with no app twin pass through unchanged (they keep their own designed background).
+// Gradient themes and chart themes with no app twin pass through unchanged (they keep their own designed background).
 // appThemes.widgetParity.test.js holds this for every app ⇄ widget pair.
 export function themeWithAppSurface(theme) {
   if (!theme || !theme.id) return theme
   const app = chartThemeToAppTheme(theme.id)
   if (!app) return theme
-  const surf = appThemeSurface(app)
-  return surf ? { ...theme, bg: surf.bg, bgGradient: null } : theme
+  return onAppSurface(theme, appThemeSurface(app))
 }
 
 // THE all-charts theme apply — what Chart Settings → 🎨 does with scope "all charts"
@@ -680,8 +686,8 @@ export function widgetDefaultsForAppTheme(type, appTheme, base) {
   if (!id) id = surf?.family === 'light' ? 'light' : 'graphite'
   const theme = CHART_THEME_BY_ID[id]
   if (!theme) return base
-  // Swap the canvas to the app theme's surface (solid — a lifted card, no gradient).
-  const themed = surf ? { ...theme, bg: surf.bg, bgGradient: null } : theme
+  // The canvas is the app theme's surface (a lifted card), or a gradient theme's own gradient.
+  const themed = onAppSurface(theme, surf)
   return mapThemeToWidgetSettings(base, themed, type)
 }
 

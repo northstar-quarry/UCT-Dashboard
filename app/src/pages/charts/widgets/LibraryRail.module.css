@@ -7,7 +7,7 @@
   height: 100%;
   width: 100%;
   font-family: var(--font-sans);
-  background: var(--wl-bg-solid, var(--widget-canvas, var(--bg, #101012)));
+  background: var(--wl-bg, var(--widget-fill, var(--widget-canvas, var(--bg, #101012))));   /* the member's canvas, a gradient too */
   border-right: 1px solid var(--widget-divider, var(--border, #24262b));
 }
 /* Narrow widget: the rail slides over the list instead of squeezing it. */

@@ -49,7 +49,7 @@ import { UctHeaderSlotContext, UCT_ONE_ROW_MIN_W, UCT_ICON_ONLY_TITLE } from './
 import { WidgetChromeContext } from './widgetChromeContext'
 import { chromeStyleVars } from './widgetChrome'
 import { holdsCanvas } from './widgets/nhnlSettings'
-import { SITE_HEADER_INK, isDarkCanvas } from '../../components/chart/pane/headerChrome'
+import { SITE_HEADER_INK, isDarkCanvas, lightHeadVars } from '../../components/chart/pane/headerChrome'
 import { WidgetLookContext } from './widgetLookContext'
 import { editsOwnLook } from './matchChartLook'
 import { effectiveGroup } from './colorGroups'
@@ -547,11 +547,13 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   const widgetStyle = uct && !integrated
     ? {
         ...(widgetStyle0 || {}),
+        // the whole canvas for a screen that covers the body (the list and scan libraries): a gradient as it is, and its other end
+        ...(chrome?.canvas ? { '--widget-fill': chrome.bottom?.canvas ? `linear-gradient(to bottom, ${chrome.canvas} 0%, ${chrome.bottom.canvas} 100%)` : chrome.canvas, '--widget-foot': chrome.bottom?.canvas || chrome.canvas } : {}),
         '--uct-recess': uctDark ? 'rgba(0, 0, 0, 0.28)' : 'rgba(0, 0, 0, 0.045)',
         '--uct-recess-shadow': uctDark ? 'inset 0 6px 8px -6px rgba(0, 0, 0, 0.7)' : 'inset 0 6px 8px -6px rgba(0, 0, 0, 0.16)',
         '--uct-gold': uctDark ? '#dcbb5e' : '#8a6a14',
       }
-    : widgetStyle0
+    : integrated || active.type === 'chart' ? { ...(widgetStyle0 || {}), ...lightHeadVars(chrome?.canvas) } : widgetStyle0
   // Merged mode keeps NO header chrome, but a multi-tab slot still needs its tab
   // strip or the tabs become unreachable. This renders ONLY the strip (returns null
   // for a single-tab slot, so the seamless look is untouched there).
@@ -652,6 +654,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
       <div
         ref={widgetRootRef}
         data-shot-root=""
+        data-dark-chart={active.type === 'chart' && chrome?.canvas && darkCanvas ? '' : undefined}
         className={`${styles.widget}${merged ? ' ' + styles.widgetMerged : ''}${integrated ? ' ' + styles.widgetIntegrated + ' uct-chart-frame' : ''}${uct && !integrated ? ' ' + styles.widgetUct + ' uct-frame' : ''}${mounted && active.type === 'chart' ? ' ' + styles.widgetHasChart : ''}${
           frozenLightOn
             ? ' ' + styles.widgetFrozenLight            /* UNCUSTOMIZED light placement → force light chrome regardless of app theme */

@@ -70,7 +70,7 @@ import { BASIC_WIDGET_DEFAULTS, mergeBasicWidgetSettings, basicDefaultsForTheme 
 import { mergeChartSettings, CHART_DEFAULTS, chartDefaultsForTheme } from '../../components/chart/chartDefaults'
 import { applyAppearanceToOtherCharts, countOtherCharts } from './chartAppearanceAll'
 import { BoardChartsContext, boardChartCount } from './boardCharts'
-import { patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, tagAppTheme, resolveGlobalPrefSettings, themeWithAppSurface } from '../../components/chart/chartThemes'
+import { onAppSurface, patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, tagAppTheme, resolveGlobalPrefSettings, themeWithAppSurface } from '../../components/chart/chartThemes'
 import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../utils/dividerColor'
 import { widgetOwnChrome, chartTypeCanvasEntry } from './widgetChrome'
 import useToolbarMenuDismiss from './useToolbarMenuDismiss'
@@ -352,7 +352,7 @@ function themeNewWidgetOpts(type, opts, stored, seed) {
   if (stored.appSurface) {
     // Seed derived from the CURRENT app theme → use that app theme's surface.
     const surf = appThemeSurface(stored.appSurface)
-    if (surf) theme = { ...theme, bg: surf.bg, bgGradient: null }
+    theme = onAppSurface(theme, surf)
   } else {
     // Seed from a layout theme set via the gallery → if it mirrors an app theme
     // (Graphite/Slate/Carbon/Navy…, Electric/Ember…), still use the app surface as the canvas,

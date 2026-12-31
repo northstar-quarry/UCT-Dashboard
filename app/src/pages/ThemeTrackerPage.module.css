@@ -773,7 +773,7 @@
   font-size: calc(10px * var(--tt-font-scale, 1));
   color: var(--tt-text, var(--text-muted));
   border-top: 1px solid var(--widget-divider-strong, var(--tt-divider-strong, color-mix(in srgb, var(--text-heading) 11%, transparent)));
-  background: var(--tt-bg, var(--bg));
+  background: var(--widget-foot, var(--tt-bg, var(--bg)));
   white-space: nowrap;
   overflow: hidden;
 }
