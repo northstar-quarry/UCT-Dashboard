@@ -248,7 +248,9 @@ _CHOICE_AFTER = re.compile(
 _CHOICE_BEFORE = re.compile(
     r"\b(?:left\s+out|leav(?:es?|ing)\s+out|omit(?:s|ted|ting)?|skip(?:s|ped|ping)?|exclud(?:es?|ed|ing)|"
     r"(?:does|did|do)\s+not\s+(?:include|add|build)|(?:doesn|didn|don)['’]t\s+(?:include|add|build)|"
-    r"not\s+(?:included|built|added))\b[^.;:!?]{0,40}$", re.I)
+    # ⭐ (2026-12-30, "Pullback signals are now skipped when the stock's next scheduled earnings report is 7 days away or
+    # less") what stands after when / if / unless is the RULE the build goes by, not a part left out of it
+    r"not\s+(?:included|built|added))\b(?:(?!\b(?:when|whenever|if|unless|while|until|where)\b)[^.;:!?]){0,40}$", re.I)
 #: ... or around it ("I left the RS Rating rule out").
 _LEFT_BEFORE = re.compile(r"\b(?:left|leav(?:es?|ing))\b[^.;:!?]{0,30}$", re.I)
 _OUT_AFTER = re.compile(r"^(?:\s+[\w%≥>=-]+){0,4}?\s+out\b", re.I)

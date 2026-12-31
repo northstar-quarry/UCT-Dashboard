@@ -431,6 +431,11 @@ ITEM_MAX = 140
 _DANGLING = re.compile(r"(?:[\s,;:(]+(?:a|an|the|of|for|with|and|or|to|by|in|on|at|from|as|than|is|are|its|their|that|which|because|standing|so|but))+$", re.I)
 
 
+#: the rest of a list cut at one of its commas: up to four more names, then "and <the last name>" where a clause ends
+_LIST_REST = re.compile(r"(?:, [\w%'’-]+(?: [\w%'’-]+){0,2}?){1,4},? (?:and|or) [\w%'’-]+(?: [\w%'’-]+){0,3}(?=[,;:.(]| \(|$)")
+LIST_ROOM = 60
+
+
 def whole_item(text: str, limit: int = ITEM_MAX) -> str:
     """``text`` within ``limit``, ended where a CLAUSE ends. ⚰️ (2026-12-12, 7 saved replies and 6 of the round's ideas) cut at a whole
     word it read "each bar's whole volume is placed at its average of high, low and close, standing in for the."."""
@@ -438,6 +443,11 @@ def whole_item(text: str, limit: int = ITEM_MAX) -> str:
         return text
     head = text[:limit + 1]
     end = max(head.rfind(mark) for mark in (", ", "; ", ": ", " ("))
+    # ⭐ (2026-12-30: "... estimates the bid-ask spread from each bar's high.") a comma INSIDE a list of names ("high, low and
+    # the previous close") ends no clause: the list is said to its last name, a little past the limit
+    rest = _LIST_REST.match(text, end) if end > 40 and text.startswith(", ", end) else None
+    if rest and rest.end() <= limit + LIST_ROOM:
+        return text[:rest.end()]
     if end <= 40:
         space = head.rfind(" ")
         end = space if space > 40 else limit
@@ -503,6 +513,8 @@ def with_estimates(said: Any, answer: Any, cap: Optional[int] = None) -> str:
     if stands and _STAND_IN.search(str(said or "")):
         parts = [p for p in parts if p not in stands or len(_words_of(p) & told) < 0.6 * max(1, len(_words_of(p)))]
         stands = [p for p in stands if p in parts]
+    from api.services import not_built_said        # (2026-12-30) an estimate the reply already calls one is said once
+    parts = [p for p in parts if not not_built_said.estimate_said(p, said)]
     if not parts:
         return str(said or "")
     lead = STAND_IN_LINE if len(stands) == len(parts) else ESTIMATES_LINE

@@ -453,10 +453,12 @@ class _Program:
         t = re.search(r"\btype\s*:\s*['\"](\w+)['\"]", inner)
         label = re.search(r"\blabel\s*:\s*(['\"`])((?:(?!\1).){1,60})\1", inner)
         colour = re.search(r"\bcolou?r\s*:\s*['\"`]([^'\"`]{1,30})['\"`]", inner)
+        held = re.search(r"\bcolou?r\s*:\s*(" + _IDENT + r"(?:\." + _IDENT + r")?)\s*(?:,|$)", inner)
         show = re.search(r"\bshowWhen\s*:\s*['\"](" + _IDENT + r")['\"]", inner)
         self.outputs.append({"key": key, "type": t.group(1) if t else "line",
                              "label": label.group(2).strip() if label else "",
                              "colour": colour.group(1).strip() if colour else "",
+                             "colour_from": held.group(1) if held and not colour else "",
                              "show_when": show.group(1) if show else "",
                              "hidden": bool(re.search(r"\b(?:hidden\s*:\s*true|visible\s*:\s*false)\b", inner))})
 
@@ -835,6 +837,11 @@ def js_items(source: Any, said: Iterable[Any] = ()) -> List[str]:
                 continue                                 # drawn only while a setting is on, and it is off (or unread)
             leaves = program.output(o["key"])
             declared = o["colour"]
+            if not declared and o["colour_from"]:
+                # (2026-12-30: "line = Peer 1; line = Peer 2") a colour kept in a named list (`color: COLS.p1`), read as
+                # one in `compute` is; one that cannot be settled leaves the line without a colour, as before
+                named_one = program.colours(o["colour_from"], _Env())
+                declared = named_one[0] if len(named_one) == 1 and _rgba(named_one[0]) is not None else ""
             if _PLAIN in leaves:
                 rgba = _rgba(declared)
                 if not declared:
