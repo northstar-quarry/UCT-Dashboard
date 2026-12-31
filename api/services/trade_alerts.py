@@ -608,7 +608,7 @@ def exit_embed(trade: Trade, fill: Fill) -> dict:
     left, whole = trade.remaining, fill.fraction == 1
     verb = "Exit" if not left else f"Trim {fmt_fraction(fill.fraction)}"
     lines = [f"Exit @ {money(trade, fill.price)} · {fmt_result(trade, fill.price)}",
-             f"{_cost_word(trade)} @ {cost(trade)} · Held {fmt_held(fill.at - trade.opened_at)}"]
+             f"{_cost_word(trade)} @ {cost(trade)}"]
     if trade.contract and trade.under_entry and fill.under:
         lines.append(f"{trade.ticker} ${chart.fmt_price(trade.under_entry)} → ${chart.fmt_price(fill.under)}")
     if left:
@@ -632,7 +632,7 @@ def update_embed(trade: Trade, news: Update) -> dict:
     link = message_link(trade)
     return _embed(trade, f"Update · {headline(trade)}",
                   [f"Now @ {money(trade, news.price)} · {fmt_result(trade, news.price)}",
-                   f"{_cost_word(trade)} @ {cost(trade)} · Held {fmt_held(news.at - trade.opened_at)}", stock,
+                   f"{_cost_word(trade)} @ {cost(trade)}", stock,
                    f"{fmt_fraction(trade.remaining)} still on" if trade.fills else "", stop, news.note,
                    f"[See the entry]({link})" if link else ""], _color(trade.pct(news.price)))
 
@@ -655,35 +655,35 @@ def _fine_pct(v: float) -> str:
 def _stop_fact(trade: Trade, base: float, now: float | None = None) -> chart.Fact:
     """The stop, and how far off it is: from the price paid, or from the price `now`, until it is at the money or better."""
     if not trade.stop:
-        return chart.Fact("Stop", "", wide=1.1)
+        return chart.Fact("Stop", "")
     value, hint = f"${chart.fmt_price(trade.stop)}", "stock price"
     if trade.stop_on or not trade.contract:
         value = money(trade, trade.stop)
         v = _stop_pct(trade, base)
         hint = "break even" if _even(v) else f"locks in {v:.1f}%" if v > 0 else f"{-_stop_pct(trade, now or base):.1f}% away"
-    return chart.Fact("Stop", value, hint, chart.DOWN, wide=1.1)
+    return chart.Fact("Stop", value, hint)
 
 
-def _risk(trade: Trade) -> tuple[str, str]:
-    """The house rule, position size x stop distance, as a share of the account. A bought option can lose
-    what was paid and no more, so its risk is its size, unless its stop is a price of the option too."""
+def _risk(trade: Trade) -> str:
+    """The house rule, position size x stop distance, as a share of the account; "" without both. A bought option can
+    lose what was paid and no more: unless its stop is a price of the option too, its risk is its size, said already."""
     size = _size_pct(trade.size)
-    if trade.contract and not trade.stop_on:
-        return (trade.size, "at most") if size else ("", "")
-    if not trade.stop:
-        return "", ""
+    if not size or not trade.stop or trade.contract and not trade.stop_on:
+        return ""
     away = max(0.0, -_stop_pct(trade, trade.entry))
-    if not size or away < 0.05:
-        return f"{away:.1f}%" if away >= 0.05 else "0%", "to the stop"
+    if away < 0.05:
+        return "0%"
     share = _fine_pct(size * away / 100)
-    return share if share[0] == "<" or trade.size[0] not in "<>~" else trade.size[0] + share, ""
+    return share if share[0] == "<" or trade.size[0] not in "<>~" else trade.size[0] + share
+
+
+def _facts(*facts: chart.Fact) -> tuple:
+    """The line under a card's chart. What the trader did not say is left out; that there is no stop is said."""
+    return tuple(f for f in facts if f.value or f.label == "Stop")
 
 
 def entry_facts(trade: Trade) -> tuple:
-    """The boxes under an entry's chart. What was paid is the card's big number, so it is not one of them."""
-    value, hint = _risk(trade)
-    return (_stop_fact(trade, trade.entry), _size_fact(trade.size), chart.Fact("Risk", value, hint, wide=0.9),
-            _setup_fact(trade))
+    return _facts(_stop_fact(trade, trade.entry), _size_fact(trade.size), chart.Fact("Risk", _risk(trade)), _setup_fact(trade))
 
 
 def _picture_words(trade: Trade) -> str:
@@ -694,11 +694,11 @@ def _picture_words(trade: Trade) -> str:
 
 
 def _setup_fact(trade: Trade) -> chart.Fact:
-    return chart.Fact("Setup", trade.setup.split(" (")[0], wide=1.4)    # "U&R (Undercut & Rally)" is "U&R" in a small space
+    return chart.Fact("Setup", trade.setup.split(" (")[0])    # "U&R (Undercut & Rally)" is "U&R" in a small space
 
 
 def _size_fact(size: str) -> chart.Fact:
-    return chart.Fact("Size", size, wide=0.75)
+    return chart.Fact("Size", size.removesuffix(" size"), "of account" if _size_pct(size) else "")      # "Size half", not "half size"
 
 
 def _tag(trade: Trade, word: str) -> str:
@@ -708,7 +708,7 @@ def _tag(trade: Trade, word: str) -> str:
 
 
 def _side_color(trade: Trade) -> tuple:
-    """The tag beside the ticker: green for long, red for short. A contract is named in plain black."""
+    """The words beside a new trade's ticker: green for long, red for short. A contract is named in plain black."""
     return chart.INK if trade.contract else chart.DOWN if trade.side == "short" else chart.UP
 
 
@@ -733,48 +733,50 @@ def add_chart(trade: Trade, more: Add, tf: str) -> chart.Spec:
     return chart.Spec(
         symbol=trade.instrument, headline=f"Add {word.lower() if word in ('Long', 'Short') else word}",
         signature=trade.user_name, member=bool(trade.member), tone=_side_color(trade), number=money(trade, more.price), tf=tf,
-        facts=(chart.Fact("Average", cost(trade), "" if sized else "if equal shares", wide=1.2),
-               _size_fact(size_now(trade)), _stop_fact(trade, trade.average), _setup_fact(trade)),
+        facts=_facts(chart.Fact("Average", cost(trade), "" if sized else "if equal shares"), _size_fact(size_now(trade)),
+                     _stop_fact(trade, trade.average), _setup_fact(trade)),
         marks=tuple(m for m in marks if m.price))
+
+
+def _own_prices(trade: Trade, word: str, price: float) -> tuple:
+    """What an option was bought at and is worth. Shares have both on the chart already."""
+    return (chart.Fact(_cost_word(trade), cost(trade)), chart.Fact(word, money(trade, price))) if trade.contract else ()
+
+
+def _result(trade: Trade, price: float) -> dict:
+    """The big number of a trade that has a result: green or red, with the R multiple after it."""
+    pct, r = trade.pct(price), trade.r_multiple(price)
+    return {"number": fmt_pct(pct), "number_tone": chart.INK if _even(pct) else chart.UP if pct > 0 else chart.DOWN,
+            "beside": f"{r:+.1f}R" if r is not None else ""}
+
+
+def _from_to(trade: Trade, word: str, price: float, under: float | None, at: float) -> tuple:
+    """The two marks of a trade that has a result: where it began, and where it was at `at`."""
+    pct, start, end = trade.pct(price), *((trade.under_entry, under) if trade.contract else (trade.average, price))
+    return (chart.Mark(_tag(trade, _cost_word(trade)), start or 0, trade.opened_at),
+            chart.Mark(_tag(trade, word), end or 0, at, chart.MUTED if _even(pct) else chart.UP if pct > 0 else chart.DOWN, line=False))
 
 
 def exit_chart(trade: Trade, fill: Fill, tf: str) -> chart.Spec:
-    pct, r = trade.pct(fill.price), trade.r_multiple(fill.price)
-    good, bad = pct >= 0.05, pct <= -0.05
     verb = "Exit" if not trade.remaining else f"Trim {fmt_fraction(fill.fraction)}"
-    word = _picture_words(trade)
-    word = word.lower() if word in ("Long", "Short") else word
-    start, end = (trade.under_entry, fill.under) if trade.contract else (trade.average, fill.price)
-    mood = chart.UP if good else chart.DOWN if bad else None
-    marks = (chart.Mark(_tag(trade, _cost_word(trade)), start or 0, trade.opened_at),
-             chart.Mark(_tag(trade, verb.split()[0]), end or 0, fill.at, mood or chart.MUTED, line=False))
+    word, marks = _picture_words(trade), _from_to(trade, verb.split()[0], fill.price, fill.under, fill.at)
     return chart.Spec(
-        symbol=trade.instrument, headline=f"{verb} {word}", signature=trade.user_name, member=bool(trade.member), tf=tf,
-        number=fmt_pct(pct), number_tone=mood or chart.INK, beside=f"{r:+.1f}R" if r is not None else "", mood=mood, boxed=True,
-        facts=(chart.Fact(_cost_word(trade), cost(trade)), chart.Fact(verb.split()[0], money(trade, fill.price)),
-               chart.Fact("Held", fmt_held(fill.at - trade.opened_at)), _size_fact(full_size(trade)), _setup_fact(trade)),
-        marks=tuple(m for m in marks if m.price))
+        symbol=trade.instrument, headline=f"{verb} {word.lower() if word in ('Long', 'Short') else word}",
+        signature=trade.user_name, member=bool(trade.member), tf=tf, **_result(trade, fill.price),
+        facts=_facts(*_own_prices(trade, verb.split()[0], fill.price), _size_fact(full_size(trade)), _setup_fact(trade)),
+        joined=all(m.price for m in marks), marks=tuple(m for m in marks if m.price))
 
 
 def update_chart(trade: Trade, news: Update, tf: str) -> chart.Spec:
-    """An exit's picture for a trade that is still on: no shade, and the stop on it."""
-    pct, r, word = trade.pct(news.price), trade.r_multiple(news.price), _picture_words(trade)
-    mood = None if _even(pct) else chart.UP if pct > 0 else chart.DOWN
-    start, now = (trade.under_entry, news.under) if trade.contract else (trade.average, news.price)
-    marks = [chart.Mark(_tag(trade, _cost_word(trade)), start or 0, trade.opened_at),
-             chart.Mark(_tag(trade, "Now"), now or 0, news.at, mood or chart.MUTED, line=False)]
-    if trade.stop and not trade.stop_on:
-        marks.append(chart.Mark("Stop", trade.stop, color=chart.DOWN))
-    left = size_now(trade)
+    """An exit's picture for a trade that is still on, with the stop on it."""
+    word, marks = _picture_words(trade), _from_to(trade, "Now", news.price, news.under, news.at)
+    stop = (chart.Mark("Stop", trade.stop, color=chart.DOWN),) if trade.stop and not trade.stop_on else ()
+    size = chart.Fact("Still on", fmt_fraction(trade.remaining)) if trade.fills else _size_fact(size_now(trade))
     return chart.Spec(
         symbol=trade.instrument, headline=f"Update {word.lower() if word in ('Long', 'Short') else word}",
-        signature=trade.user_name, member=bool(trade.member), tf=tf, number=fmt_pct(pct), number_tone=mood or chart.INK,
-        beside=f"{r:+.1f}R" if r is not None else "",
-        facts=(chart.Fact(_cost_word(trade), cost(trade)), chart.Fact("Now", money(trade, news.price)),
-               _stop_fact(trade, trade.average, news.price),
-               chart.Fact("Still on", fmt_fraction(trade.remaining) if trade.fills else "All", left, wide=0.95),
-               chart.Fact("Held", fmt_held(news.at - trade.opened_at))),
-        marks=tuple(m for m in marks if m.price))
+        signature=trade.user_name, member=bool(trade.member), tf=tf, **_result(trade, news.price),
+        facts=_facts(*_own_prices(trade, "Now", news.price), _stop_fact(trade, trade.average, news.price), size),
+        joined=all(m.price for m in marks), marks=(*(m for m in marks if m.price), *stop))
 
 
 def _button(label: str, action: str, row_id: str, uid: str, style: int = 2) -> dict:
