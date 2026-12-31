@@ -177,7 +177,9 @@ class Picture:
         x0, y0, x1, y1 = pane
         skip = [k for k in (from_hex(h) for h in not_these) if k is not None]
         near = [t for t in (from_hex(t["hex"]) for t in self.tags(x1 - max(8, self.w // 100)) if y0 <= t["y"] <= y1)
-                if _hue_gap(t, c) <= 16 and not any(np.abs(t - k).max() <= 16 for k in skip)]
+                if _hue_gap(t, c) <= 16 and not any(np.abs(t - k).max() <= 16 for k in skip)
+                # the last price's tag is a candle's color, a little off in a compressed picture
+                and not any(np.abs(t - k).max() <= 28 and _hue_gap(t, k) <= 4 and np.abs(t - k).sum() < np.abs(t - c).sum() for k in skip)]
         if near:
             return to_hex(min(near, key=lambda t: int(np.abs(t - c).sum())))
         look = int(c.max()) - int(c.min())
@@ -197,12 +199,19 @@ class Picture:
         for k in skip:
             if np.abs(k - c).max() > 24:
                 mine &= np.abs(area - k).max(axis=1) > 20
+                of_k = k - ground                                  # nor the soft edge of a candle, which fades along ITS ray
+                mine &= along >= (d @ of_k) / (np.maximum(size, 1) * max(1.0, float(np.sqrt((of_k ** 2).sum()))))
         if mine.sum() < max(12, (x1 - x0) // 25):
             return value.lower()
         size, d = size[mine], d[mine]
         ray = np.median(d[size >= np.percentile(size, 85)], axis=0)
         far = float((ray @ want) / max(1.0, float(ray @ ray)))
-        return to_hex(np.clip(ground + ray * min(1.6, max(1.0, far)), 0, 255))
+        found = np.clip(ground + ray * min(1.6, max(1.0, far)), 0, 255)
+        # Compression smears a thin line's hue into its neighbors'. Pixels that agree to the value are a clean picture and
+        # win; pixels that don't, and sit in another hue than the one seen or are far more vivid, are the smear.
+        if (_hue_gap(found, c) > 14 or found.max() - found.min() > look * 1.35) and (np.abs(area[mine] - found).max(axis=1) <= 2).mean() < 0.1:
+            return value.lower()
+        return to_hex(found)
 
     def line_thickness(self, value: str, not_these: Iterable[str], pane: tuple[int, int, int, int]) -> Optional[float]:
         """How thick a drawn line is, in the picture's pixels: per column, the share of the line's color summed over its

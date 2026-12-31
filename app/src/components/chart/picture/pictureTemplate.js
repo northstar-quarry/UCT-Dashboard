@@ -235,7 +235,12 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
   // A line is as thick against the chart as in the picture; one the pixels can't say takes the reader's word.
   const room = pane?.w > 0 && pane?.h > 0 ? pane : USUAL_PANE
   const shrink = price ? Math.min(room.w / (price[2] - price[0]), room.h / (price[3] - price[1])) : 1
-  const widthOf = (item) => Math.max(1, Math.min(4, Math.round(item.thickness > 0 && price ? item.thickness * shrink : item.line_width || 1)))
+  // Lines that measure within an eighth of the next one were drawn the same: they share one width, never one rounded up
+  // beside one rounded down.
+  const sizes = [...new Set((read.indicators || []).map((i) => i.thickness).filter((t) => t > 0))].sort((a, b) => a - b)
+  const alike = sizes.reduce((sets, t) => { const last = sets.at(-1); if (last && t <= last.at(-1) * 1.125) last.push(t); else sets.push([t]); return sets }, [])
+  const drawn = (t) => { const set = alike.find((s) => s.includes(t)) || [t]; return set[Math.floor((set.length - 1) / 2)] }
+  const widthOf = (item) => Math.max(1, Math.min(4, Math.round(item.thickness > 0 && price ? drawn(item.thickness) * shrink : item.line_width || 1)))
   const holds = (n) => read.lower_panes?.[n - 1]?.holds || []
   const hosts = {}         // pane number in the picture → the key of the pane that stands for it here
   ;(read.lower_panes || []).forEach((p, i) => { if (v.visible && !v.on_price_pane && holds(i + 1).includes('volume')) hosts[i + 1] = VOLUME_PANE })
@@ -277,7 +282,8 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
     if (item.id === 'avwap') { missing.push('Anchored VWAP starts from a date on one stock, so a template can\'t hold it. Add it with the Anchored VWAP drawing tool'); return }
     const inPane = def.placement?.target === 'pane'
     // a pane study with no pane in the picture is only a number printed on the chart
-    if (inPane && item.pane_number === 0) {
+    // (a dollar volume in the volume bars' own legend is a number too: nothing is drawn for it)
+    if (inPane && (item.pane_number === 0 || (PRINTED[item.id] && hosts[item.pane_number] === VOLUME_PANE))) {
       if (PRINTED[item.id]) printed.push(PRINTED[item.id])
       else missing.push(`${def.meta?.name || item.label}: the picture shows only its number`)
       return
