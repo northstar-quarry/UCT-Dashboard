@@ -70,7 +70,7 @@ function GridChartCell({
   badge,              // {changePct, tier, rationale, engine} | null — Groups mode scanner badge (Task 15; engine = provenance dot, T8)
   rationale,          // static rationale string, mirrors badge.rationale — used as the badge's title tooltip
   scanning,           // bool — Groups Mode toggle is ON; empty cells show the scan-prompt copy
-  onChange,           // (nextCell) => void — container merges + debounce-persists
+  onChange,           // (nextCell, {show}?) => void — container merges + debounce-persists; `show()` puts a new ticker's hidden chart on screen at once, called right before the write
   crosshairBus,       // {emit(sourceId,payload), subscribe(fn)} | null (null = sync off)
   rangeBus,           // {emit(sourceId,payload), subscribe(fn)} | null (null = sync off) — mirrors crosshairBus for visible time-range
   axisTextMax = null, // px cap on the axes' text (MultiChartGrid's density)
@@ -102,7 +102,7 @@ function GridChartCell({
   // until the new one can paint whole (hooks/useSymbolHandoff), and every identity reader below reads it (ChartWidget's
   // rule: never a new name over old candles). `cell.sym` stays the request and the only symbol anything writes.
   const extRef = useRef(true)   // this cell's extended-hours setting (resolved below), read when a switch starts
-  const { sym, member, search, primeTf, nearTfs } = useSoloSwitch(cell.sym || null, cell.tf, extRef)
+  const { sym, member, search, primeTf, nearTfs, showNow } = useSoloSwitch(cell.sym || null, cell.tf, extRef)
   const pendingCueSym = usePendingCue(cell.sym || null, sym)
   // ⚡ (2026-12-30) ...and named for this chart's hidden layer while it has the grid's (gridTypedLayer), as a /charts chart's search does
   const typingRef = useRef(null)
@@ -180,12 +180,13 @@ function GridChartCell({
   const cellKeyRef = useRef(null)   // the region's own key handler, for a key pressed before the refocus (refocusAfterPaint)
   const handleSymbolChange = useCallback((s) => {
     if (!s) return
-    onChange({ ...cell, sym: String(s).toUpperCase() })
+    const next = String(s).toUpperCase()
+    onChange({ ...cell, sym: next }, { show: () => showNow(next) })
     // Refocus the chart region so pick-ticker → type-next-ticker flows without
     // re-clicking (ChartWidget parity).
     if (gridAxisKeepOn()) refocusAfterPaint(() => focusableRef.current, (e) => cellKeyRef.current?.(e))
     else requestAnimationFrame(() => focusableRef.current?.focus({ preventScroll: true }))
-  }, [cell, onChange])
+  }, [cell, onChange, showNow])
 
   const handleTfChange = useCallback((tf) => {
     if (tf === cell.tf) return
