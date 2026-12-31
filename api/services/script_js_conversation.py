@@ -723,9 +723,23 @@ def _probe_data_columns(ids: Any, n: int) -> Dict[str, List[Optional[float]]]:
         for k, i in enumerate(list(ids or [])):
             out[str(i)] = [None if j < PROBE_DATA_BLANK else round(100.0 + 10.0 * math.sin((j // 5) / 3.0 + k), 4)
                            for j in range(n)]
+        out.update(_probe_options(n) if OPTIONS_READ in out else {})
         return out
     except Exception:                              # noqa: BLE001
         return {}
+
+
+OPTIONS_READ = "EV-FOS-D0"                      # ``script_server_lane.OPTIONS_READ``: what ``bar.options()`` reads
+
+
+def _probe_options(n: int) -> Dict[str, List[Optional[float]]]:
+    """A made options picture around the probe's price, as ``bar.options()`` is handed it: 21 strikes, a wall either side."""
+    from api.services import script_server_lane as ssl
+    rows = [[float(PROBE_PRICE * (0.9 + 0.01 * k)), 1000.0 + 300 * (k % 5), 900.0 + 250 * (k % 4), 2e6 + 1e5 * k, -2e6 + 5e4 * k]
+            for k in range(21)]
+    return {ssl.OPTIONS_NOW_KEY: ssl.options_now_column({
+        "asOf": 1_700_000_000, "spot": PROBE_PRICE, "callWall": rows[15][0], "putWall": rows[5][0], "zeroGamma": rows[9][0],
+        "strikes": rows}, n)}
 
 
 #: ⭐⭐ (2026-12-10, picture round 5) the sandbox's refusals of an OUTPUT's value or declaration (`prelude.js`

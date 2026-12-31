@@ -918,7 +918,7 @@
    "earnings": 2,
    "econ": 30,
    "econ_fred": 68,
-   "financial": 237,
+   "financial": 238,
    "fred": 37,
    "index": 4,
    "mi_breadth": 56,
@@ -932,7 +932,7 @@
    "uct_universe_symbol": 12,
    "uct_volume_breadth": 4
   },
-  "reads_total": 917,
+  "reads_total": 918,
   "breadth": [
    {
     "id": "ADD",
@@ -1526,7 +1526,7 @@
   "fundamentals_events": {
    "dividends": 1,
    "earnings": 2,
-   "financial": 237,
+   "financial": 238,
    "splits": 2,
    "uct_screener_symbol": 94,
    "uct_universe_symbol": 12
@@ -1593,12 +1593,13 @@
    },
    {
     "id": "gex",
-    "what": "GEX call wall, put wall and zero gamma level",
-    "words": "\\bgex\\b|\\bgamma\\s+(?:exposure|walls?|levels?|flip)\\b|\\bzero[\\s-]+gamma\\b|\\b(?:call|put)\\s+walls?\\b",
+    "what": "GEX call wall, put wall and zero gamma level, and open interest and gamma by strike as it stands now (a program's `bar.options()`)",
+    "words": "\\bgex\\b|\\bgamma\\s+(?:exposure|walls?|levels?|flip)\\b|\\bzero[\\s-]+gamma\\b|\\b(?:call|put)\\s+walls?\\b|\\b(?:open\\s+interest|gamma|puts?|calls?)\\s+(?:by|per|at\\s+each)\\s+strikes?\\b",
     "reads": [
      "EV-FGC-D0",
      "EV-FGP-D0",
-     "EV-FGZ-D0"
+     "EV-FGZ-D0",
+     "EV-FOS-D0"
     ],
     "source": "formula_data_reads"
    },
@@ -1698,9 +1699,9 @@
     "source": "narrower than the served read EV-FDV-D0"
    },
    {
-    "id": "options_by_strike",
-    "what": "an options chain by strike or contract, Greeks, a volatility surface (UCT serves at-the-money implied volatility, IV rank, open interest and put/call by symbol)",
-    "words": "\\b(?:by|per|each|every|at\\s+each)[\\s-]+strikes?\\b|\\boptions?\\s+chains?\\b|\\b(?:individual|single|each)\\s+(?:option\\s+)?contracts?\\b|\\bvolatility\\s+(?:surface|smile)\\b|\\bgreeks?\\b|\\b(?:delta|gamma|vega|theta)\\s+of\\s+(?:each|an?)\\s+option\\b",
+    "id": "options_by_contract",
+    "what": "one option contract's price or volume, Greeks, a volatility surface, or open interest by strike on past days (UCT serves open interest and gamma by strike as it stands now, at-the-money implied volatility, IV rank, and open interest and put/call by symbol)",
+    "words": "\\boptions?\\s+chains?\\b|\\b(?:individual|single|each)\\s+(?:option\\s+)?contracts?\\b|\\bvolatility\\s+(?:surface|smile)\\b|\\bgreeks?\\b|\\b(?:delta|gamma|vega|theta)\\s+of\\s+(?:each|an?)\\s+option\\b",
     "stand_in": null,
     "source": "narrower than the served read EV-FIV-D0"
    },

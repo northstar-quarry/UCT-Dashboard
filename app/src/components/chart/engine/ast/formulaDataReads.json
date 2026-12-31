@@ -1848,6 +1848,20 @@
       ]
     },
     {
+      "ticker": "EV-FOS-D0",
+      "family": "financial",
+      "field": "UCT_OPTIONS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current busiest option strike (the strike with the most open interest, calls and puts together, among the options expiring within the next week and within 15 percent of the price; the CURRENT reading only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values; a program reads every strike of it with bar.options())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
       "ticker": "EV-FPT-D0",
       "family": "financial",
       "field": "UCT_PRICE_TARGET",

@@ -59,7 +59,7 @@ VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is
 
 #: ⭐ THE CLAIMS A REPLY MAY NOT MAKE: (what the member reads, a pattern for the words, the read that holds it). A
 #: sentence is a false claim when it says UCT, the engine or a script does not have / serve / read the thing and the
-#: thing is one of these. ⛔ Only what UCT HOLDS is here: float, a borrow fee, an options chain by strike and analysts'
+#: thing is one of these. ⛔ Only what UCT HOLDS is here: float, a borrow fee, an options chain contract by contract and analysts'
 #: forward growth are not held, and a reply saying so is true.
 CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("shares outstanding", r"shares?[\s-]+outstanding|share[\s-]+count|outstanding[\s-]+shares", "EV-FSO-Q0"),
