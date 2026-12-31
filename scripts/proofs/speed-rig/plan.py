@@ -130,17 +130,20 @@ def live_passes() -> list[dict]:
     files = {**dict(BOARDS), "four": "mem4-board"}
     out = []
 
-    def add(name, board, args, lst, typed, kind):
+    def add(name, board, args, lst, typed, kind, typed_from=0):
         for sfx, ls in (("", []), ("-off", ["uct.liveSoon=0"]), ("-drawn", ["uct.drawnRows=1"])):
             out.append({"name": f"LIVE-{board}-{name}{sfx}", "args": [f"--board={BOARDS_DIR}/{files[board]}.json", *args, "--stream-log=1", *J],
-                        "list": lst, "typed": typed, "kind": kind, "board": board, "zoom": "live", "ls": ls})
+                        "list": lst, "typed": typed, "typed_from": typed_from, "kind": kind, "board": board, "zoom": "live", "ls": ls})
     typed = ["--pattern=typed", "--dwell=2500", *FC]
     add("typed", "m5h1", typed, 3, 12, "typed")
     add("typed", "m1", typed, 3, 12, "typed")
     add("typed-ext", "m5h1", [*typed, "--ext-hours=1"], 3, 12, "typed")
+    add("typed-ext-b", "m5h1", [*typed, "--ext-hours=1"], 3, 12, "typed", 12)      # (the next dozen of the names given)
     add("typed-slow", "m5h1", [*typed, "--cpu-throttle=3"], 3, 12, "typed")
     for board, sfx, ms in (("m5h1", "", 1000), ("m5h1", "-fast", 500), ("m1", "-scan", 200)):
         add(f"arrows{sfx}", board, ["--pattern=down", "--flips=12", f"--dwell={ms}", "--jump-in-dwell=1"], 13, 0, "arrows")
+    # (2026-12-31) ...and a row a second with the extended hours shown, as members have it until they switch them off
+    add("arrows-ext", "m5h1", ["--pattern=down", "--flips=12", "--dwell=1000", "--jump-in-dwell=1", "--ext-hours=1"], 13, 0, "arrows")
     # (2026-12-30) the timeframe buttons of the 5m chart, by a hand's mouse: a timeframe new to the ticker and back to 5m, on three rows
     tfs = ["--pattern=tf", "--tf-syms=3", "--tf-seq=15,5,60,5,30,5,1,5", "--tf-back=1", "--tf-mouse=1", "--dwell=2500"]
     add("tf", "m5h1", tfs, 3, 0, "tf")
@@ -357,7 +360,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
         for p in sel:
             if p["name"].startswith("LIVE-"):   # a LIVE pass TYPES the names it is given, or WALKS them
                 names = [t for t in fixed if t not in LIVE_LIST]
-                picks[p["name"]].update(list=list(LIVE_LIST) if p["typed"] else LIVE_LIST[:1] + names, typed=names[:p["typed"]])
+                picks[p["name"]].update(list=list(LIVE_LIST) if p["typed"] else LIVE_LIST[:1] + names, typed=names[p.get("typed_from", 0):][:p["typed"]])
         at = L.now()
         for p in sel:
             led.setdefault("runs", []).append({"id": f"cloud/{args.sweep_id}/{p['name']}", "at": at, "source": "cloud", "tickers": list(fixed), "reused": list(fixed)})
