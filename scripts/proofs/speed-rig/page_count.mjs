@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { readRun, TFS } from './live_after_switch.mjs'
+import { readRun, TFS, wall } from './live_after_switch.mjs'
 
 /** Runs before the page's own scripts: whatever the page takes of its counts (lib/perfBeacon.js, once a report is queued) is kept. */
 export const PAGE_COUNT_JS = `(()=>{let real=null;const kept=window.__pageCountKept=[];Object.defineProperty(window,'__uctSwitchSpeed',{configurable:true,enumerable:true,
@@ -58,8 +58,8 @@ function selfCheck() {
   window.__uctSwitchSpeed = { take: () => { const r = left; left = null; return r }, peek: () => left }
   window.__uctSwitchSpeed.take(); window.__uctSwitchSpeed.take()
   if (JSON.stringify(new Function('window', `return ${PAGE_COUNT_READ}`)(window)) !== '{"kept":[{"live":[1]}],"rest":null}') throw new Error('self-check: what the page took is lost')
-  const fr = (t, hs, nb) => ({ t, c: { 'flip-chart': { hs, nb } } }), T = 1800000000
-  const press = { sym: 'QQQ', key: 1000, frames: [fr(990, 'OLD', [T, 50]), fr(1033, 'QQQ', [T, 400]), fr(1550, 'QQQ', [T, 401])], stream: [[950, 2, 'new', 'QQQ:5', ''], [990, 2, 'open'], [1540, 2, 'bar', 'QQQ', '5', T * 1000, 401, 0]] }
+  const fr = (t, hs, nb) => ({ t, c: { 'flip-chart': { hs, nb } } }), T = 1800000000, W = wall(T * 1000)
+  const press = { sym: 'QQQ', key: 1000, frames: [fr(990, 'OLD', [W, 50]), fr(1033, 'QQQ', [W, 400]), fr(1550, 'QQQ', [W, 401])], stream: [[950, 2, 'new', 'QQQ:5', ''], [990, 2, 'open'], [1540, 2, 'bar', 'QQQ', '5', T * 1000, 401, 0]] }
   const rig = rigRows([press], ['5'])
   if (rig.picture[3] !== 1 || rig.candle[10] !== 1 || rig.never !== 0) throw new Error(`self-check: the rig's rows ${JSON.stringify(rig)}`)
   console.log('page_count: ok')
