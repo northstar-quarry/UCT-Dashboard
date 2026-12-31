@@ -59,7 +59,7 @@ import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHist
 import { nextTask } from '../historyLake/source'
 import { pauseOrLeft } from '../../lib/leftWork'
 import { pressLeftWorkOn } from '../../components/chart/pressSwitch'
-import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS, besideDeltaFits } from './reducer'
+import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS, besideDeltaFits, unaskedFrom } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { coinPushLive, onCoinPush, PUSH_BACKSTOP_MS, PUSH_MIN_GAP_MS } from '../../lib/coinPush'
@@ -237,6 +237,10 @@ export const STAGE_DEEP_MAX_BARS = 60_000
 export const RISE_PAGE_MAX = 5
 /** The pagers' chains kept at once (`pageRuns`: key -> the chain of its staged rev), oldest dropped first. */
 const PAGE_RUNS_MAX = 4
+
+/** (2026-12-31, reducer `unaskedFrom`) The oldest stretch between a saved copy and the first answer that is still asked for: a copy in
+ *  this browser is at most one session old (barsIDB `_entryReadable`), a page left open over a long weekend a little more. */
+export const UNASKED_MAX_S = 5 * 86400
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 
@@ -838,12 +842,13 @@ export function createNetwork({
     // (`newest`: only the rows from the server's newest one on, prefetch.recheckTail. A handful, however long ago that row
     // was: no budget to check. The rows before it are re-read by the key's ordinary polls.)
     const newestT = newest && isIntradayTf(p.tf) && !p.window && s.restSeen && !s.needsFull ? serverTailOf(s) : null
-    const from = newestT ?? deltaStartFor(s, p, livePairKeys.has(r.key) ? PAIR_MUTABLE_WINDOW_S : MUTABLE_WINDOW_S)
+    const unasked = r.unaskedDue && !side && !full && newestT == null ? _unasked(s) : null
+    const from = unasked ?? newestT ?? deltaStartFor(s, p, livePairKeys.has(r.key) ? PAIR_MUTABLE_WINDOW_S : MUTABLE_WINDOW_S)
     // (FIX E, above) a short copy's first request of a CHART's record asks the whole window. A one-shot ask alone (a warm, the
     // switch's prepare) keeps its delta: the prepare's own short-copy rule (prefetch holdsWholeSeries) asks the full read
     // when the copy is not proven whole, and paints at once when the lake proves it is
     const shortFirst = !side && r.refs > 0 && !r.answered && from != null && _copyShort(r, s, p, session)
-    const delta = !full && !shortFirst && from != null && (newestT != null || deltaWithinBudget(p.tf, from, now(), bars))
+    const delta = !full && !shortFirst && from != null && (newestT != null || unasked != null || deltaWithinBudget(p.tf, from, now(), bars))
     lastDelta.delete(r.key)
     lastDelta.set(r.key, !!delta)
     if (lastDelta.size > 1000) lastDelta.delete(lastDelta.keys().next().value)
@@ -999,6 +1004,11 @@ export function createNetwork({
       // ⭐ (review of #2947, N1) a window's `filling` answer (bars_fetch `to-filling`: Retry-After 3 is a HEADER only, the
       // body has no retry_after) is asked again (`_armFillRetry`, in bounded rounds) until it is complete
       const filling = json.filling === true
+      if (unasked != null) r.unaskedDue = false
+      else if (!r.unaskedSeen && r.refs > 0 && _unasked(after) != null) {   // (once a visit: the record goes with its last chart)
+        r.unaskedSeen = true
+        setTimer(() => { if (keys.get(r.key) === r && r.refs > 0) _deferShown(r, 'unasked') }, SHOWN_DEPTH_QUIET_MS)   // (after the first pictures)
+      }
       if (pairCandidate(p.sym) && Number(json.live_poll_ms) > 0) {
         livePairKeys.add(r.key)
         if (livePairKeys.size > 1000) livePairKeys.delete(livePairKeys.values().next().value)
@@ -2820,6 +2830,7 @@ export function createNetwork({
     if (owed.has('prime')) _deferShown(r, 'prime')
     if (owed.has('lake')) _deferShown(r, 'lake')
     if (owed.has('depth')) _deferShown(r, 'depth')
+    if (owed.has('unasked')) _deferShown(r, 'unasked')
   }
   // ── (SHOWN_DEPTH_QUIET_MS) a shown key's depth, once the page has been free of presses that long, then in idle time ──
   // ⭐ (2026-12-04, production: ~80-95 /api/hist requests a click on a 5m + 60m board, for symbols the member had left)
@@ -2827,6 +2838,8 @@ export function createNetwork({
   // pieces still out are aborted, a decode still queued is dropped and a join not yet landed is not applied (lakeSeed
   // `own`), unless another caller that must not lose the load has joined it (lakeSeed `strong`).
   function _payShown(r, what) {
+    // the stretch between a saved copy and the first answer (`_unasked`): the key's next poll, sent now, starts there
+    if (what.has('unasked')) { r.unaskedDue = true; _schedule(r, 0) }
     const signal = _leaveSignal(r)
     const seed = () => api.lakeSeed(r.key, signal ? { signal, own: true } : undefined)
     if (what.has('prime') && history?.prime && _lakeCarries(r)) { try { if (signal) history.prime(r.key, { signal }); else history.prime(r.key) } catch { /* a warm only */ } }
@@ -2851,6 +2864,8 @@ export function createNetwork({
     if (!r.leaveCtl) r.leaveCtl = new AbortController()
     return r.leaveCtl.signal
   }
+  /** Where the request for the stretch nobody asked for starts (reducer `unaskedFrom`), or null: none, or too long ago. */
+  const _unasked = (s) => { const t = unaskedFrom(s); return t != null && now() / 1000 - t <= UNASKED_MAX_S ? t : null }
   function _deferShown(r, what) {
     if (!r.shownOwed) r.shownOwed = new Set()
     r.shownOwed.add(what)
