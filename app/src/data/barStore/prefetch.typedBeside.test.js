@@ -10,6 +10,13 @@
 //   B8  the names not chosen: nothing the stream still says of them after the press reaches a chart, the store or a price
 //   B9  (red first in extended hours) a letter that is a ticker, then a text that is none: QQQ through Q and QQ, SPY through S and SP
 //   B11 (red first in extended hours) shown in the press's own task (no pin), then a click on a list row: the names not chosen have left
+// ...(2026-12-31) and THE MOUSE ON A LIST (rowsNear, by the clock of components/chart/useRowPress: 40 ms on a row, its bars at 120):
+//   M1  (red first) a member's click: 100 ms on the row, a press, 90 ms: the current candle is there, in both sessions, where a row takes one
+//       connection (M5: where it takes two)
+//   M2  (red first) a row beside the one the mouse slowed down on: there with the first connection, nothing opened for it
+//   M3  a mouse drawn slowly over thirty rows and stopped: the row it stops on is there at the click, as without `rowsNear`
+//   M4  (red first) one click after another, each shown in its own press: every current candle is there
+//   M5  CONTROL a row that takes both connections (5m and 1h in extended hours): connection for connection as without `rowsNear`
 //   B10 (red first in extended hours) the pointer rested on a list row a second before the first letter: another ticker, or one of those names
 //   B12 CONTROL (review) a row under the pointer, a key to another ticker and back to that row, by a click or a key: its candle is there
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -61,15 +68,15 @@ afterEach(async () => {
 })
 
 let nth = 0
-/** A board on SPY that has stood for a while, and a member who types. `ext`: extended hours. */
-async function board(ext) {
+/** A board on SPY that has stood for a while, and a member who types. `ext`: extended hours. `tfs`: its charts. */
+async function board(ext, tfs = ['5', '60']) {
   const prices = fakePrices(), priced = [], plain = prices.subscribe
   prices.subscribe = (t, cb) => { priced.push(...[].concat(t)); return plain(t, cb) }
   const store = createBarStore({ stream, candle: fakeCandle(), prices, pushEnabled: () => true, history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
   const pf = createPrefetch({ store, tickerMeta: () => {}, quoteAhead: () => {}, extended: () => ext, visible: () => true })
-  const session = ext ? 'eth' : 'rth', o = { showExtended: ext }, tfs = ['5', '60']
-  const salt = String.fromCharCode(65 + nth++)                  // (what one board asked of the server is not another's)
-  const name = (s) => s + 'Q' + salt
+  const session = ext ? 'eth' : 'rth', o = { showExtended: ext }
+  const salt = 'QX'[Math.floor(nth / 26)] + String.fromCharCode(65 + nth++ % 26)   // (what one board asked of the server is not another's)
+  const name = (s) => s + salt
   let heard = 0
   const charts = (s) => tfs.map((tf) => store.subscribe(pf.keyFor(name(s), tf, o), () => { heard++ }, { session, shown: true }))
   let shown = charts('SPY')
@@ -96,6 +103,22 @@ async function board(ext) {
       return tfs.map((tf) => stream.getStatus(name(s), tf, session).delivering)
     },
     run,
+    /** the mouse goes over `rows`, `each` ms on every one but the last, where it stays `stay` ms and clicks (`hold` ms of button) */
+    async mouse(rows, { each = 30, stay = 60, hold = 90, near = true } = {}) {
+      const at = (i) => rows[i] && name(rows[i])
+      for (let i = 0; i < rows.length; i++) {
+        const last = i === rows.length - 1, ms = last ? stay : each, was = es.length
+        for (let t = 5; t <= ms; t += 5) {
+          await run(5); count()
+          if (near && t === 40) pf.rowsNear(at(i), [at(i + 1), at(i - 1), at(i + 2), at(i - 2)].filter(Boolean), tfs, o)
+          if (t === 120) for (const tf of tfs) pf.liveAhead(at(i), tf, { ...o, lane: 'hover' })
+        }
+        if (!last) continue
+        for (const tf of tfs) pf.liveAhead(at(i), tf, { ...o, lane: 'hover' })         // (the button goes down: its bars are asked for at once)
+        for (let t = 0; t < hold; t += 5) { await run(5); count() }
+        this.opened4 = es.length - was
+      }
+    },
     /** the pointer rests on a list row of `s` */
     hover(s) { for (const tf of tfs) pf.liveAhead(name(s), tf, { ...o, lane: 'hover' }) },
     /** their copies are in the store, as after a click on each earlier */
@@ -201,6 +224,67 @@ describe.each([['extended hours', true], ['regular hours', false]])('typed lette
     b.hover('ROW'); await b.run(170)                            // (its live price asked at 120 ms on the row; the click 170 ms later)
     expect(b.press('ROW', true)).toEqual([true, true])
     b.end()
+  })
+
+  // (a row that takes one connection: in extended hours without a 1h chart beside the other)
+  const list = () => board(ext, ext ? ['5', '15'] : ['5', '60'])
+  it('M1 (red first) a member\'s click on a list row: the current candle is there', async () => {
+    const b = await list()
+    await b.mouse(['AAA', 'BBB', 'CCC', 'DDD', 'EEE'], { stay: 100, hold: 90 })
+    expect(b.press('EEE')).toEqual([true, true])
+    expect(b.connections()).toEqual({ most: 1, reopened: 0 })
+    const w = await list()                                  // (without: asked for at the button, 90 ms before the click)
+    await w.mouse(['AAA', 'BBB', 'CCC', 'DDD', 'EEE'], { stay: 100, hold: 90, near: false })
+    expect(w.press('EEE'), 'NON-VACUITY').toEqual([false, false])
+    b.end(); w.end()
+  })
+
+  it('M2 (red first) the row beside the one the mouse slowed down on: there already, with nothing opened for it', async () => {
+    const b = await list()
+    await b.mouse(['AAA', 'BBB', 'CCC'], { each: 100 })
+    expect(b.opened4, 'the last row\'s own').toBe(0)
+    expect(b.press('CCC')).toEqual([true, true])
+    b.end()
+  })
+
+  it('M3 a mouse drawn slowly over thirty rows, then a click: never later than without', async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => `R${i}X`)
+    for (const near of [true, false]) {
+      const b = await list()
+      await b.mouse(rows, { each: 50, stay: 200, hold: 90, near })
+      expect(b.press('R29X'), `rows near: ${near}`).toEqual([true, true])
+      expect(b.connections().reopened).toBe(0)
+      b.end()
+    }
+  })
+
+  it('M4 (red first) one click after another, six rows apart, each shown in its own press: every current candle is there', async () => {
+    const b = await list(), rows = Array.from({ length: 40 }, (_, i) => `R${i}Y`)
+    for (let i = 0; i < 5; i++) {
+      await b.mouse(rows.slice(i * 6, i * 6 + 7), { each: 25, stay: 130, hold: 80 })
+      expect(b.press(rows[i * 6 + 6], true), `click ${i + 1}`).toEqual([true, true])
+      await b.run(700)
+    }
+    expect(b.connections().reopened).toBe(0)
+    b.end()
+  })
+
+  it('M5 CONTROL a row that takes both connections (5m and 1h in extended hours): as without `rowsNear`, one by one', async () => {
+    const runs = []
+    for (const near of [true, false]) {
+      const b = await board(true), n = es.length, t0 = Date.now()
+      await b.mouse(['AAA', 'BBB', 'CCC', 'DDD'], { each: 90, stay: 200, hold: 90, near })
+      const seen = [b.press('DDD', true)]
+      await b.run(300)
+      await b.mouse(['EEE', 'FFF'], { each: 130, stay: 130, hold: 80, near })
+      seen.push(b.press('FFF', true))
+      await b.run(300); await b.type('B'); await b.type('BA', 'BAC', ['BA', 'BABA'])
+      seen.push(b.press('BA', true))
+      runs.push([seen, es.slice(n).map((e) => [e.at - t0, e.pairs.map((p) => p.replace(/..:/, ':')).join()])])
+      b.end()
+    }
+    expect(runs[0]).toEqual(runs[1])
+    expect(runs[0][1].length, 'NON-VACUITY').toBeGreaterThan(4)
   })
 
   it('B8 the names not chosen: nothing the stream still says of them after the press reaches the page', async () => {
