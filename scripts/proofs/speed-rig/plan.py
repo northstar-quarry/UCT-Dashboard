@@ -55,7 +55,7 @@ FC = ["--focus-check=1", "--human-type=1"]
 BOARDS = [("dd", "test-board"), ("tc", "tc2000-sw-board"), ("m1", "one-fifteen-board"), ("m5h1", "m5h1-board"),
           ("d30", "d30-board"), ("h4h2", "h4h2-board"), ("wm", "wm-board")]
 #: a pass's wall time on the PC (2026-11-28 coverage run: ~85-95 s a switching pass, ~150 s the tab pass), for lanes
-SECONDS = {"arrows": 90, "typed": 92, "reopen": 92, "tabs": 155, "zoom": 100, "date": 95, "mem": 175, "tf": 200, "tf-scan": 480, "act": 150, "act-long": 330}
+SECONDS = {"arrows": 90, "typed": 92, "reopen": 92, "tabs": 155, "zoom": 100, "date": 95, "mem": 175, "tf": 200, "tf-scan": 480, "act": 150, "act-long": 330, "stay": 1300}
 
 
 def passes() -> list[dict]:
@@ -161,6 +161,9 @@ def live_passes() -> list[dict]:
     for board in ("m5h1", "m1"):
         add("after", board, after, 3, 12, "typed")
         add("after-zo", board, [*after, "--zoom-out-max=1"], 3, 12, "typed")
+    # (2026-12-31) A CHART NOBODY TOUCHES, longer than the servers' host lets a connection live (15 minutes): both sides open at once on one
+    # machine, on the first name given (stay_open.mjs; read by stay_ab.mjs): the live price and every minute's volume at the connection's end
+    out.append({"name": "LIVE-stay", "args": ["--minutes=20"], "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": []})
     return out
 
 

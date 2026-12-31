@@ -205,7 +205,7 @@ def runs_of(plan: dict, lane: dict, sides: list[dict], reps: int = 1) -> list:
         kind = name.rsplit("-", 1)[-1]
         nth = seen.get(kind, 0)
         seen[kind] = nth + 1
-        if not sides:
+        if not sides or name.startswith("LIVE-stay"):   # (its sides run at the same time: run_stay)
             out.append((name, None, 0))
             continue
         a, b = sides
@@ -218,11 +218,50 @@ def runs_of(plan: dict, lane: dict, sides: list[dict], reps: int = 1) -> list:
     return out
 
 
+STAY_TIMEOUT_S = 2400
+
+
+def run_stay(a, name: str, spec: dict, sides: list[dict]) -> int:
+    """LIVE-stay (stay_open.mjs): a page nobody touches, every side's at the same time and on this one machine, so both meet the same
+    trades and the same network. One browser a side: with an A/B this lane is two browsers on its account."""
+    h0, t0, sess, running = production(), time.time(), session_now(), []
+    for i, side in enumerate(sides or [None]):
+        d = os.path.join(a.out, side["side"]) if side else a.out
+        os.makedirs(d, exist_ok=True)
+        log = open(os.path.join(d, f"{name}.log"), "w", encoding="utf-8")
+        cmd = ["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "stay_open.mjs"), os.path.join(d, f"{name}.jsonl"),
+               *[x for x in spec["args"] if not x.startswith("--port=")],   # (the plan's own port is one for all: each side needs its own)
+               *([f"--dist={side['dist']}"] if side and side["dist"] else []), f"--port={9431 + i}"]
+        running.append((side, d, log, subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)))
+        print(f"{datetime.now(timezone.utc):%H:%M:%SZ} start {name} [{side['side'] + ': ' + side['label'] if side else 'production'}] [{sess}]", flush=True)
+        time.sleep(5)   # one sign-in after the other
+    worst = 0
+    for side, d, log, p in running:
+        try:
+            rc = p.wait(timeout=max(1, STAY_TIMEOUT_S - (time.time() - t0)))
+        except subprocess.TimeoutExpired:
+            p.kill()
+            rc = 124
+        log.close()
+        h1 = production()
+        json.dump({"pass": name, "run": 1, "lane": a.lane, "side": side["side"] if side else None, "build": side["label"] if side else "production", "exit": rc,
+                   "seconds": round(time.time() - t0), "session": sess, "before": h0, "after": h1, "deploys": deploys(h0, h1), "deployDuring": bool(deploys(h0, h1))},
+                  open(os.path.join(d, f"{name}.health.json"), "w", encoding="utf-8"), indent=1)
+        print(f"{datetime.now(timezone.utc):%H:%M:%SZ} {name} [{side['side'] if side else ''}] exit {rc}", flush=True)
+        worst = max(worst, 0 if rc == 0 else 1)
+    if scrub_dir(a.out):
+        worst = 3
+    return worst
+
+
 def run_passes(a, plan, lane, rig, sides=(), reps: int = 1) -> int:
     worst = 0
     runs = runs_of(plan, lane, list(sides), reps)
     for position, (name, side, k) in enumerate(runs):
         spec = plan["passes"][name]
+        if name.startswith("LIVE-stay"):
+            worst = max(worst, run_stay(a, name, spec, list(sides)))
+            continue
         d = os.path.join(a.out, side["side"]) if side else a.out
         os.makedirs(d, exist_ok=True)
         fname = f"{name}@{k}" if side else name
@@ -260,6 +299,13 @@ def run_passes(a, plan, lane, rig, sides=(), reps: int = 1) -> int:
     return worst
 
 
+def _dist_for_check(d: str) -> str:
+    p = os.path.join(d, "distS")
+    os.makedirs(p, exist_ok=True)
+    open(os.path.join(p, "index.html"), "w").write("<html></html>")
+    return p
+
+
 def self_check() -> int:
     """The scrub on a fake secret: redacts text, redacts token-like values, deletes a binary that holds the secret, and
     keeps a clean file. The control (no secret in the environment) must leave the secret in place: a scrub that
@@ -293,6 +339,12 @@ def self_check() -> int:
         ok = (leaks == 1 and not os.path.exists(os.path.join(d, "c.png")) and fake not in a_log and "abc123def" not in a_log
               and "uct_session=[redacted]" in a_log and fake not in b_json and os.path.exists(os.path.join(d, "d.json")))
         print(f"self-check {'ok' if ok else 'FAILED'}: leaks={leaks} a.log={a_log!r}")
+        # LIVE-stay: one run for both sides (they run at the same time), whatever stands beside it in the lane
+        two = parse_sides(["A=production", f"B={_dist_for_check(d)}"], [])
+        st = runs_of({}, {"passes": ["LIVE-stay", "P-typed"]}, two)
+        sok = st[0] == ("LIVE-stay", None, 0) and [x[0] for x in st[1:]] == ["P-typed"] * 4
+        print(f"self-check {'ok' if sok else 'FAILED'}: LIVE-stay {st[0]}")
+        ok = ok and sok
         # a deploy of EITHER build mid-pass is flagged, and named
         a = {"apiCommit": "aaa", "apiUptime": 50, "webBuild": "fff", "webBuildId": "assets/index-1.js"}
         dk = [deploys(a, a), deploys(a, {**a, "webBuild": "ggg"}), deploys(a, {**a, "webBuildId": "assets/index-2.js"}),
