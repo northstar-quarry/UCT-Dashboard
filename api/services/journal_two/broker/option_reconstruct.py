@@ -901,7 +901,7 @@ def _told(conn, row, group: list) -> dict[str, list]:
     since, seen = [(hand_over.stood_beside(row, t), t) for t in _ended(conn, row, ">")], hand_over.first_seen(row)
     return {"told": [r for r in later if r not in named] + [t for beside, t in since if not beside], "named": named,
             "before": _ended(conn, row, "<=") + [t for beside, t in since if beside and hand_over.moment(t["closed_at"])[0] <= seen
-                                                  and not hand_over.stood_beside(row, t, "off")]}
+                                                  and not hand_over.was_off_the_list(row, t)]}
 
 
 def _stood_in_for(conn, row, group: list, held: dict | None = None) -> dict[str, Any]:

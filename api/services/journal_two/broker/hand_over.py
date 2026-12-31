@@ -220,8 +220,8 @@ def _listed(t: dict) -> bool:
 def list_memory(row) -> dict:
     """What is known since of a row that only the broker's list knew. `went`: so many of it later lists named no more (None: it is from before
     2026-12-31, and nobody wrote that down); `first`: how many the first list had of it, and at what price; `beside`: the purchases that were
-    here before it was, `off`: those of them that a list had left out by then; `ended`: by its records, not by the member."""
-    return {"went": None if row["list_memory"] is None else 0.0, "first": None, "beside": [], "off": [], "ended": False,
+    here before it was, `off`: those of them that a list had left out by then, and when; `ended`: by its records, not by the member."""
+    return {"went": None if row["list_memory"] is None else 0.0, "first": None, "beside": [], "off": {}, "ended": False,
             **json.loads(row["list_memory"] or "{}")}
 
 
@@ -231,11 +231,19 @@ def purchase(t, day: bool = True) -> str:
     return f"{timeutil.compute_trading_day_et(t['entry_date']) if day else ''}|{round(float(t['leg_entry'] or 0.0), 2)}"
 
 
-def stood_beside(row, t, how: str = "beside") -> bool:
+def stood_beside(row, t) -> bool:
     """Was this purchase here before the row from the list was? The list had named it beside the row, or had left it out: it is none of
-    those that the row stands for. `how="off"`: had a list left it out before the row came?"""
-    those = list_memory(row)[how]
-    return bool(those) and (purchase(t) in those or purchase(t, day=False) in those)
+    those that the row stands for."""
+    beside = list_memory(row)["beside"]
+    return bool(beside) and (purchase(t) in beside or purchase(t, day=False) in beside)
+
+
+def was_off_the_list(row, t) -> bool:
+    """Had a list left this purchase out before the row from the list came, and after it had ended? Then the lists knew of its end. (One that
+    left it out while it was still held was behind, and says nothing.)"""
+    off = list_memory(row)["off"]
+    left_out = [off[p] for p in (purchase(t), purchase(t, day=False)) if p in off]
+    return bool(left_out) and moment(t["closed_at"])[0] <= max(map(_instant, left_out))
 
 
 def as_first_seen(o: dict) -> dict:
@@ -1049,9 +1057,9 @@ def named_again(conn, user_id: str, external_id: str) -> None:
     o = next((t for t in reversed(waits) if _listed(t) and _at_its_very_price(t, n)), None)
     if waits and not o:
         memory = list_memory(n)
-        beside = {purchase(was, day=not _listed(t)) for t in waits for was in (t, as_first_seen(t)) if not _at_its_very_price(was, n)}
+        beside = {purchase(was, day=not _listed(t)): t["set_aside"] for t in waits for was in (t, as_first_seen(t)) if not _at_its_very_price(was, n)}
         conn.execute("UPDATE j2_option_strategies SET list_memory = ? WHERE id = ?", (json.dumps({
-            **memory, "beside": sorted({*memory["beside"], *beside}), "off": sorted({*memory["off"], *beside})}), n["id"]))
+            **memory, "beside": sorted({*memory["beside"], *beside}), "off": {**memory["off"], **beside}}), n["id"]))
     if o:
         conn.execute("PRAGMA defer_foreign_keys = ON")
         _options_take(conn, user_id, [o], [{**n, "made": True, "entry_date": o["entry_date"]}], "")
