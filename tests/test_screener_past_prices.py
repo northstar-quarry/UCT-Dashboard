@@ -397,6 +397,10 @@ def test_p7_what_the_lists_have_wrong_of_a_split():
     names, twice, doge = ["RYAAY", "HELP", "MOB", "DWTX"], [("2007-02-28", 2.0), ("2024-09-30", 2.5)], {"DWTX": [("2024-10-09", 1 / 25)]}
     assert T.announced({"RYAAY": twice[:1], "HELP": [], "MOB": [("2025-10-10", 1 / 275)], "DWTX": []}, names, 0) == {"RYAAY": twice, "HELP": [("2024-09-19", 1 / 38)], "MOB": [], **doge}
     assert T.announced({"RYAAY": [("2007-02-26", 2.0), *twice]}, names, 1) == {"RYAAY": twice, "HELP": [("2024-09-19", 1 / 38)], **doge}
+    # companies renamed since, which traded under $2: nothing but the list tells their old prices. DarkHorse four times, TON Strategy (Verb) once more
+    dark = [("2017-07-12", 1 / 25), ("2018-11-06", 1 / 8), ("2023-06-29", 1 / 7), ("2026-02-10", 1 / 10)]
+    verb = [("2019-02-04", 1 / 15), ("2023-04-19", 1 / 40), ("2024-10-09", 1 / 200)]
+    assert T.announced({"DRK": [], "TONX": verb[:2]}, ["DRK", "TONX"], 0) == {"DRK": dark, "TONX": verb} and T.announced({"TONX": []}, ["TONX", "DRK"], 1) == {"TONX": verb}
     assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
     assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)
     assert T.announced({"MSI": [["2000-06-02", 3.0]]}, ["MSI"], 0) == {"MSI": [["2000-06-02", 3.0], ("2011-01-04", 1 / 7)]}      # as a file has them

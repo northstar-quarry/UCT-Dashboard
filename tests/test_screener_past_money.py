@@ -1497,8 +1497,8 @@ def test_m11_sandisk_after_the_dataset_ends():
 
 
 def test_m11_a_count_filed_in_thousands():
-    # Teva in June 2016: 1.02 million shares, and $19,000 of sales for each of them
-    got = told("TEVA", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), ps=0.0027)
+    # Teva in June 2016 (the table has it by now): 1.02 million shares, and $19,000 of sales for each of them
+    got = told("THOU", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), ps=0.0027)
     assert got["market_cap"] == 1000.0 and got["ps"] is None and "pe_ttm" not in got
     assert told("FCEL", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), ps=0.9) is None      # a thousandth of today's shares, before it sold the rest
     assert told("X", 20160615, 53.5, 52.39, 1.022, stock(32, 11_470), ps=0.0027) is None
@@ -1509,12 +1509,12 @@ def test_m11_a_count_filed_in_thousands():
 def test_m11_the_day_finds_each_of_them(monkeypatch):
     """What a whole day looks at is chosen before the rule is asked: receipts counted in part and counts in thousands are both
     far under today's, where most companies that grew are."""
-    rows = {"NWG": filed(15.5, 1.987 * B, 1.0, 20 * B), "TEVA": filed(52.39, 1.022e6, 1.7, 19.7 * B), "DHR": filed(241.3, 0.7273 * B, 9.0, 30 * B, value=25.9 * B)}
-    today = {"NWG": stock(15.28, 3945, **{asof_money.RECEIPT: 1}), "TEVA": stock(32, 1147), "DHR": stock(230, 707)}
+    rows = {"NWG": filed(15.5, 1.987 * B, 1.0, 20 * B), "THOU": filed(52.39, 1.022e6, 1.7, 19.7 * B), "DHR": filed(241.3, 0.7273 * B, 9.0, 30 * B, value=25.9 * B)}
+    today = {"NWG": stock(15.28, 3945, **{asof_money.RECEIPT: 1}), "THOU": stock(32, 1147), "DHR": stock(230, 707)}
     prices = lambda tickers, sessions: {(t, s): rows[t]["price"] for t in tickers for s in sessions}
     monkeypatch.setattr(asof_money, "_declared", lambda tickers: dict.fromkeys(tickers, []))
     got = read(rows, with_closes=prices, statics=today)
-    assert got["NWG"]["market_cap"] == pytest.approx(15.5 * 3.945 * B) and got["TEVA"]["market_cap"] == pytest.approx(52.39 * 1.022 * B)
+    assert got["NWG"]["market_cap"] == pytest.approx(15.5 * 3.945 * B) and got["THOU"]["market_cap"] == pytest.approx(52.39 * 1.022 * B)
     assert got["DHR"]["market_cap"] == pytest.approx(241.3 * 0.7273 * B)
     monkeypatch.setattr(asof_money, "_declared", lambda tickers: {})                         # nobody has asked for its splits yet
     assert read(rows, with_closes=prices, statics=today)["DHR"]["market_cap"] == 25.9 * B
