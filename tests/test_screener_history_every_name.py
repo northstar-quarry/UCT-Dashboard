@@ -272,6 +272,48 @@ def test_some_names_are_built_anew_and_the_others_rows_stay(market, monkeypatch)
     assert all(B.rows_of(market.day(s))["OLDB"]["rsi14"] != 12.5 for s in before)
 
 
+def test_a_run_for_some_names_leaves_the_others_their_grade(market, monkeypatch):
+    """⚰️ 2026-12-30: the Acc/Dis grade ranks a ratio no file keeps. A run for 459 names had it of those alone, and took the grade
+    off the 3,400 other stocks of every day from 2025-11-05 on."""
+    _some_names(market, monkeypatch)
+    seen, ranked = {}, AC.session_pass
+
+    def ranking(session, rows, *a):
+        seen[session] = {t: r.get(AC.ACCDIS_RATIO) for t, r in rows.items()}
+        ranked(session, rows, *a)
+    monkeypatch.setattr(AC, "session_pass", ranking)
+    asked, read = [], asof_scan.served_daily
+    with monkeypatch.context() as m:
+        m.setattr(asof_scan, "served_daily", lambda t: asked.append(t) or read(t))
+        market.run(only={"OLDB"}, block=1)
+    assert sorted(t for t in asked if t in ALL) == sorted(ALL), "three blocks, and every chart read once"
+    by_some = dict(seen)
+    assert set(by_some) == {S1, S2, S3} and all(set(of) == ALL and None not in of.values() for of in by_some.values())
+    for s in by_some:
+        grade = {t: r.get("accdis") for t, r in B.rows_of(market.day(s)).items()}
+        assert grade.pop("FUND") is None and all(g in tuple("ABCDE") for g in grade.values()), (s, grade)
+    # by the last 66 closes to that day, no later one
+    bars = [b for b in market.series["OLDA"] if b["t"] <= S1]
+    assert by_some[S1]["OLDA"] == pytest.approx(AC.ratio(bars[-66:])[AC.ACCDIS_RATIO])
+    seen.clear()
+    monkeypatch.setattr(AC, "ROW_VERSION", AC.ROW_VERSION + 1)                # every row a stored one: the run over all names
+    market.run()
+    assert seen == by_some
+
+
+def test_the_others_are_asked_for_on_the_days_that_have_them(market, monkeypatch):
+    """A name whose chart cannot be read, or has no such day, costs nobody else the grade."""
+    _some_names(market, monkeypatch)
+    market.change(S1, lambda rows: rows.pop("LATE"), version=AC.ROW_VERSION)
+    market.series["OLDA"][:] = [b for b in market.series["OLDA"] if b["t"] != S2]
+    read = asof_scan.served_daily
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: 1 / 0 if t == "NEWC" else read(t))
+    market.run(only={"OLDB"})
+    got = {s: {t: r.get("accdis") for t, r in B.rows_of(market.day(s)).items()} for s in (S1, S2, S3)}
+    assert "LATE" not in got[S1] and all(got[s]["LATE"] for s in (S2, S3))
+    assert got[S1]["OLDA"] and got[S2]["OLDA"] is None and got[S3]["OLDA"] and all(got[s]["NEWC"] is None and got[s]["OLDB"] for s in got)
+
+
 def test_some_names_only_on_the_days_that_are_rebuilt(market, monkeypatch):
     """The full run builds the others with every name; a night is nobody's to change; and an index entry alone is no day."""
     _some_names(market, monkeypatch)
@@ -477,7 +519,7 @@ def test_a_column_the_stored_rows_lack_is_left_out(market, monkeypatch):
 
 def test_a_rare_column_is_not_taken_for_a_later_one():
     stored = {f"S{i}": {"price": 1.0} for i in range(100)}
-    new = {f"N{i}": {"price": 1.0, "later": 2.0, "sector": "Tech", **({"rare": 1.0} if i < 20 else {})} for i in range(100)}
+    new = {f"N{i}": {"price": 1.0, "later": 2.0, "sector": "Tech", AC.ACCDIS_RATIO: 1.2, **({"rare": 1.0} if i < 20 else {})} for i in range(100)}
     assert B._came_later(stored, new) == {"later"}
     assert B._came_later(dict(list(stored.items())[:99]), new) == set()
 

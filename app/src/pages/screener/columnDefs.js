@@ -492,7 +492,7 @@ export const COLUMN_DEFS = {
   blended_growth: { label: 'Blend Gr', fmt: pctPlain(0),
     desc: 'Earnings growth weighted 60% and revenue growth 40%: the EPS Gr and Rev Gr columns combined; when one is missing it is the other alone. Both are latest-quarter-against-the-year-ago-quarter growth, so this is too. As with EPS Gr, growth from a negative base is not meaningful.' },
   sector_rs_pct: { label: 'Sect RS', fmt: num(0), heat: heatRs, cell: 'rs',
-    desc: 'Relative-strength rank WITHIN the company\'s own sector, 1-99. It ranks the ratings store\'s own copy of the RS return, refreshed on a rolling cycle of up to six days, not the RS Ret column — so inside one sector two names can be ordered differently here than by RS Ret, occasionally by a lot when a stock has just moved hard. A high rank in a weak sector is still a weak stock; read it beside RS, not instead.' },
+    desc: 'Relative-strength rank WITHIN the company\'s own sector, 1-99: the RS Ret column ranked against every other name of the same sector in the Screener, so inside a sector both columns order the names the same way. A high rank in a weak sector is still a weak stock; read it beside RS, not instead.' },
   rating_eps: { label: 'EPS Rt', fmt: num(0), heat: heatRs,
     desc: 'EPS rating, 1-99: the EPS Gr column (latest quarter against the year-ago quarter) ranked as a percentile against every rated company — 80 means faster earnings growth than 80% of them. A fixed band table is used only when no universe ranking exists. Blank when the company has no EPS growth figure, never scored as a zero.' },
   rating_growth: { label: 'Gr Rt', fmt: num(0), heat: heatRs,
