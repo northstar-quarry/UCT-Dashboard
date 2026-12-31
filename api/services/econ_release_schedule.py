@@ -447,7 +447,7 @@ def official_schedule(week_start: date, week_end: date, *, pad_days: int = 10,
 
 SOURCE_LABELS = {
     "fred": "FRED release calendar (fred/releases/dates)",
-    "bls_2026": "BLS 2026 release calendar (OMB PFEI, api/services/econ/calendars/bls_2026.json)",
+    "bls_2026": "BLS release calendar for 2026 and 2027 (OMB PFEI and bls.gov, api/services/econ/calendars/bls_2026.json)",
     "dol_claims_rule": "DOL weekly claims rule (Thursday 8:30 ET)",
     "bea": "BEA release_dates.json",
     "census": "Census economic-indicator calendar",
