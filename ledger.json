@@ -49770,6 +49770,17 @@
     "CRWD",
     "MU"
    ]
+  },
+  {
+   "id": "cloud/52953602894-1/LIVE-stay",
+   "at": "2026-12-31T11:19:44+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA"
+   ],
+   "reused": [
+    "NVDA"
+   ]
   }
  ]
 }
