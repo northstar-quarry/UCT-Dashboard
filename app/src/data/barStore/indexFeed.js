@@ -11,9 +11,10 @@
 //            over at 10:46. ⛔ A newest candle that is over by the clock and was read before its source had finished it is HALF-MADE: it does not count. So is
 //            one read in the session without the candle after it (the source is later than known here), and the day's last, read just after the close
 //   DONE     the regular session is over and the source was read long enough after it that nothing more comes before the next one. The margin holds for a
-//            source a quarter of an hour late, listed below or not
+//            source a quarter of an hour late, listed below or not. The next one begins at the source's own time: RUT has nothing new before 09:45
 //
-// ⛔ INDEX_LATE_S IS FOR SPEED, NEVER FOR RIGHTNESS: a late name that is not in it is asked again whenever the server would read again.
+// ⛔ FOR THE CHARTS WITHIN THE DAY INDEX_LATE_S IS FOR SPEED, NEVER FOR RIGHTNESS: a late name that is not in it is asked again whenever the server would read
+// again. For today's candle on a D, W or M chart it has to be right (`dayOpensMs`).
 import { isIntradayTf } from './types'
 import { sessionClampApplies } from './extendedSession'
 import { barsBehindFrontier, closedSessionCloseUnix, sessionRunningAt, DAILY_CLOSE_SETTLE_MS } from '../../utils/marketSession'
@@ -22,8 +23,9 @@ import { pressIndexClockOn, pressIndexDayOn } from '../../components/chart/press
 
 /** How long the server answers an index from the copy it holds, seconds (api/index_bars.py `_TTL`; indexFeed.test.js reads that file). */
 export const INDEX_KEPT_S = Object.freeze({ 1: 120, 5: 300, 15: 300, 30: 300, 60: 300 })
-/** The index names whose source is late, and by how much, seconds. */
-export const INDEX_LATE_S = Object.freeze({ VIX: 900 })
+/** The index names whose source is late, and by how much, seconds. RUT (2026-12-31): its last hour of 12-30 had its final price in the read 18 minutes after the
+ *  close, those of SPX and NDX in the one after 6; on 12-31 the server had its candle of the day 16 minutes after the open, as VIX's, the others' within 2.5. */
+export const INDEX_LATE_S = Object.freeze({ VIX: 900, RUT: 900 })
 /** DONE, seconds after the regular close: 15 minutes late and 2 to spare; with extended hours 15 more, for VIX, which trades to 16:15. */
 const DONE_S = Object.freeze({ rth: 1020, eth: 1920 })
 /** The names the server serves as an index (api/index_bars.py INDEX_MAP; indexFeed.test.js reads that file). */
@@ -45,8 +47,8 @@ export const daySettleMs = (sym) => (lateDay(sym) ? INDEX_DAY_SETTLE_MS : DAILY_
  */
 export const dayAgainMs = (sym) => (lateDay(sym) ? INDEX_DAY_AGAIN_MS : NEVER_AGAIN)
 /**
- * ...and how long after the open the server may still have no candle of today for it, ms: 7 minutes, VIX 22; 0 for any other name. The server makes that candle from the
- * index's five-minute bars (api/index_bars.py `todays_index_daily_bar`), which it reads again every five minutes; VIX's come 15 minutes late. Two minutes to spare.
+ * ...and how long after the open the server may still have no candle of today for it, ms: 7 minutes, VIX and RUT 22; 0 for any other name. The server makes that candle from the
+ * index's five-minute bars (api/index_bars.py `todays_index_daily_bar`), which it reads again every five minutes; theirs come 15 minutes late. Two minutes to spare.
  */
 export const dayOpensMs = (sym) => (lateDay(sym) ? (INDEX_KEPT_S[5] + 120 + (INDEX_LATE_S[sym] ?? 0)) * 1000 : 0)
 /**
@@ -114,7 +116,7 @@ export function createIndexFeed({ now, startOf, endOf, clockHours, sessionOpen }
   }
 
   function done(ix, s, p, ext) {
-    const sec = Math.floor(now() / 1000), close = closedSessionCloseUnix(sec, false)   // (null while the regular session runs)
+    const sec = Math.floor(now() / 1000), close = closedSessionCloseUnix(sec - ix.late, false)   // (null while its regular session runs)
     if (close == null || !(ix.at >= close + (ext ? DONE_S.eth : DONE_S.rth))) return false
     const last = startOf(close - 1, p), newest = newestOf(s)
     // ⛔ (before the open only a copy that ENDS with that candle: SPX has nothing before 09:30 either, VIX trades from 03:15)

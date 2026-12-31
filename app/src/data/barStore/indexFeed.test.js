@@ -1,9 +1,9 @@
 // AN INDEX'S HELD COPY AGAINST ITS SOURCE (2026-12-30, `uct.press.indexClock`; the rule: indexFeed.js; in the switch: prefetch.indexClock.test.js)
 //   IF1 the server's own numbers: how long it answers from the copy it holds
 //   IF2 random copies and moments: one shown at once lacks no candle its source has finished and holds none half-made, unless the server would answer
-//       with that very copy (its own rule, written out here); whether the name's lateness is known here (VIX) or not
+//       with that very copy (its own rule, written out here); whether the name's lateness is known here (VIX, RUT) or not
 //   IF3 ...and one is asked again only where the answer would add a candle, finish one, or the day has just closed: no press waits for what it has
-//   IF4 a day that is DONE stays so until the next session: nothing is added to it or changed
+//   IF4 a day that is DONE stays so until the next session, at its source's own time (RUT: 09:45): nothing is added to it or changed
 //   IF5 whose copies it judges: an index's own answers only
 import { describe, it, expect, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -21,7 +21,8 @@ const market = (from, to) => [THU, FRI].flatMap((d) => steady(et(d, ...from), et
 const NAMES = {
   SPX: { trades: market([9, 30], [15, 59]), late: 0 },
   VIX: { trades: market([4, 0], [16, 14]), late: 900 },
-  RUT: { trades: market([9, 30], [15, 59]), late: 900 },   // (15 minutes late in this test, and not in INDEX_LATE_S)
+  RUT: { trades: market([9, 30], [15, 59]), late: 900 },
+  DJX: { trades: market([9, 30], [15, 59]), late: 900 },   // (15 minutes late in this test alone, and not in INDEX_LATE_S)
 }
 const VIEWS = [['1', true], ['1', false], ['5', true], ['15', true], ['15', false], ['30', true], ['60', true], ['60', false]]
 const clock = { now: 0 }
@@ -102,11 +103,11 @@ it('IF1c it is asked for twice more, ten minutes after two of the server\'s own 
   expect(dayAgainMs('SPX'), 'the index clock off').toEqual([])
 })
 
-it('IF1d after the open the server may have no candle of today for as long as it keeps the bars it makes it from, and two minutes; VIX\'s come late; 0 for any other name', () => {
+it('IF1d after the open the server may have no candle of today for as long as it keeps the bars it makes it from, and two minutes; VIX\'s and RUT\'s come late; 0 for any other name', () => {
   const py = readFileSync(path.resolve(process.cwd(), '../api/index_bars.py'), 'utf8')
   const tf = /^DEVELOPING_SOURCE_TF = "(\d+)"/m.exec(py)[1]
   for (const s of INDEX_NAMES) expect(dayOpensMs(s) / 1000 - (INDEX_LATE_S[s] ?? 0), s).toBe(INDEX_KEPT_S[tf] + 120)
-  expect(['SPX', 'VIX', 'SPY', 'AAPL', 'VIXY'].map((s) => dayOpensMs(s) / 60_000)).toEqual([7, 22, 0, 0, 0])
+  expect(['SPX', 'NDX', 'DJX', 'XSP', 'XND', 'VIX', 'RUT', 'SPY', 'IWM', 'VIXY'].map((s) => dayOpensMs(s) / 60_000)).toEqual([7, 7, 7, 7, 7, 22, 22, 0, 0, 0])
   __setPressIndexClockForTests(false)
   expect(dayOpensMs('SPX'), 'the index clock off').toBe(0)
 })
@@ -129,7 +130,8 @@ describe.each(Object.keys(NAMES))('%s', (sym) => {
       else if (n === 0) expect(bad, `shown at once, ${when}`).toEqual([])
       if (n > 0 && !feed.done(ix, s, p, ext) && !bad.length && newest(s) === newest(held(sym, tf, ext, at, at))) {
         idle++
-        if (NAMES[sym].late === (INDEX_LATE_S[sym] ?? 0) && !(at >= et(FRI, 16))) expect.fail(`waits for what it has, ${when}`)
+        // (not in the second its session opens: it has no trade yet)
+        if (NAMES[sym].late === (INDEX_LATE_S[sym] ?? 0) && at - NAMES[sym].late !== et(FRI, 9, 30) && !(at >= et(FRI, 16))) expect.fail(`waits for what it has, ${when}`)
       }
     }
     expect([shown > 20, asked > 20, same > 10], `NON-VACUITY: ${shown} shown, ${same} of them the server's own copy, ${asked} asked, ${idle} for what it had`).toEqual([true, true, true])
@@ -137,13 +139,14 @@ describe.each(Object.keys(NAMES))('%s', (sym) => {
   it.each(VIEWS)('IF4 %s minutes, extended hours %s: a day that is over', (tf, ext) => {
     const p = keyOn(sym, tf, ext)
     const open = ext && sym === 'VIX' ? et(FRI, 4, 15) : et(FRI, 9, 30)
+    const until = open === et(FRI, 9, 30) ? open + (INDEX_LATE_S[sym] ?? 0) : open   // (by its source's time, where the page knows it is late)
     let first = null
     for (let read = et(THU, 15, 50); read < et(THU, 18); read += 20) {
       const s = held(sym, tf, ext, read, read), ix = (clock.now = read + 1, feed.copy(s, p))
       const done = feed.done(ix, s, p, ext)
       if (!done) { expect(first, 'once done, always').toBe(null); continue }
       first ??= read
-      for (const at of [et(THU, 19), et(THU, 23, 50), et(FRI, 2), open - 1]) {
+      for (const at of [et(THU, 19), et(THU, 23, 50), et(FRI, 2), until - 1]) {
         clock.now = at
         expect([feed.done(ix, s, p, ext), wrong(sym, tf, ext, s, at)], new Date(at * 1000).toISOString()).toEqual([true, []])
       }

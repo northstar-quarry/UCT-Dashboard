@@ -9,7 +9,7 @@
 //   DR6 an index's day is final 45 minutes after the close (it is corrected at 30 to 36), a stock's 5: on a normal day and on a half day
 //   DR7 ...but for one question after each of two later reads of the server, 3 h 10 and 6 h 10 after the close; a stock's day is never asked for again
 //   DR8 in the session an index's answer from before the open is asked again first (the page has no price to draw today's candle with), and a server that has none yet
-//       is asked at most every 90 seconds, and not after the first minutes
+//       is asked at most every 90 seconds, and not after the first minutes (VIX and RUT, whose source is late: the first 22)
 //   DR9 ...but once it is more than five minutes old, until the close (DR8 is the rule without this part, the index clock at `open`)
 // (the rule's hours: data/deviceStore/fresh.answeredDay.test.js; the real chart: components/StockChart.dayReturn.test.jsx)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -19,7 +19,7 @@ import { keyOf, installSymbolIds, ACTION } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { et } from './testing/quietMarket'
-import { LAST_DAY as FRI, dailyAnswer } from './testing/dailyMarket'
+import { LAST_DAY as FRI, INDEXES, dailyAnswer } from './testing/dailyMarket'
 import { memClear } from '../../utils/barsMemCache'
 import { __resetChartSpeedForTests } from '../../lib/chartSpeed'
 import { __setPressDayReturnForTests, __setPressIndexClockForTests } from '../../components/chart/pressSwitch'
@@ -43,7 +43,7 @@ function world(start, { cut = false, late = 0 } = {}) {
     if (!m) throw new Error('not in this rail')
     w.asked.push(`${decodeURIComponent(m[1])} ${m[2]}`)
     if (w.down) throw new Error('down')
-    const { history_from, held_from, ...a } = dailyAnswer(decodeURIComponent(m[1]), m[2], Math.floor(Date.now() / 1000) - (m[1] === 'SPX' ? late : 0))
+    const { history_from, held_from, ...a } = dailyAnswer(decodeURIComponent(m[1]), m[2], Math.floor(Date.now() / 1000) - (INDEXES.has(m[1]) ? late : 0))
     return cut && m[1] === 'SPX' ? { ...a, bars: a.bars.slice(-Number(/\bbars=(\d+)/.exec(url)[1])) } : { ...a, history_from, held_from }
   }
   const store = createBarStore({
@@ -341,6 +341,17 @@ describe('DR8 in the session an index\'s answer from before the open is asked ag
       expect(w.refused('SPX', 'D'), `${asked.at(-1)}: shown, whatever the answer holds`).toEqual(SHOWN)
     }
     expect(asked).toEqual(['09:30:00 none yet', '09:31:40 none yet', '09:33:20 none yet', '09:35:00 none yet', '09:36:40 today', '09:37:00 today'])
+  })
+  it.each(['VIX', 'RUT'])('%s, whose source is a quarter of an hour late: none until 09:46, and a press asks until 09:52, so today\'s candle is there from then on', async (sym) => {
+    const w = world(et(MON, 9), { late: 900 }), asked = []
+    await w.read([[sym, 'D']], et(MON, 9, 10))
+    for (let at = et(MON, 9, 29); at < et(MON, 11); at += 10) {
+      await w.go(at)
+      if (w.refused(sym, 'D')[0]) { await w.during(() => w.pf.askForDisplay(sym, 'D')); asked.push([at - et(MON, 9, 30), w.close(sym, 'D') > 112]) }
+      expect(w.refused(sym, 'D'), 'shown, whatever the answer holds').toEqual(SHOWN)
+    }
+    const [first] = asked.find(([, today]) => today) ?? [], [last] = asked.at(-1)
+    expect([first >= 960 && first < 960 + 100, last, w.close(sym, 'D') > 112, Math.min(...asked.slice(1, -1).map(([t], i) => t - asked[i][0])) >= 90]).toEqual([true, 22 * 60, true, true])
   })
 })
 
