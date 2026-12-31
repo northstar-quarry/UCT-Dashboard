@@ -485,61 +485,82 @@ def test_the_build_settles_the_row_with_the_market_value_beside_it():
 M = 1e6
 #: (stock, the source's shares, the listed class's, FMP's, its splits, the shares it should be), as they stood on
 #: 2026-12-29, in millions. Magic Empire's $10.7 million is what it was worth the night before its split, too.
+#: (the stock, the source's count, the printed one, FMP's, its splits, its count on the night before the last of them, of
+#: today's shares, and the right one), in millions
 PUT_RIGHT = [
-    ("FLD", 55.06, 2.19, 2.29, [("2026-12-23", 0.04)], 2.2024),
-    ("IGC", 116.69, 11.44, 11.67, [("2026-12-15", 0.1)], 11.669),
-    ("MEGL", 65.06, 0.04, 0.0008, [("2026-12-17", 0.01)], 0.6506),          # sold shares since the 0.04 was filed
-    ("COOT", 999.94, 0.84, 0.88, [("2026-12-18", 0.0125)], 12.49925),
-    ("POM", 35.97, 6.34, 8.59, [("2026-06-22", 0.0556), ("2026-10-21", 0.3)], 10.791),     # took the first in already
-    ("LATE", 100.0, 5.0, 60.0, [("2026-10-21", 0.1), ("2026-12-21", 0.5)], 5.0),           # took neither
-    ("UNFOLLOWED", 55.06, 2.19, None, [("2026-12-23", 0.04)], 2.2024),
-    ("ONCE", 100.0, 10.0, None, [("2026-10-21", 0.8), ("2026-12-21", 0.1)], 10.0),         # the older one is in the count
-    ("SNDK", 18.9, 151.2, 148.0, [("2026-11-20", 8.0)], 151.2),
-    ("COLB", 559.22, 276.32, 289.49, [], 276.32),
-    ("AMRN", 42.04, 21.07, 21.08, [], 21.07),
-    ("RML", 2593.51, 11.2, 13.03, [], 11.2),
+    ("FLD", 55.06, 2.19, 2.29, [("2026-12-23", 0.04)], 2.2025, 2.2024),
+    ("IGC", 116.69, 11.44, 11.67, [("2026-12-15", 0.1)], 11.6687, 11.669),
+    ("MEGL", 65.06, 0.04, 0.0008, [("2026-12-17", 0.01)], 0.650641, 0.6506),       # sold shares since the 0.04 was filed
+    ("COOT", 999.94, 0.84, 0.88, [("2026-12-18", 0.0125)], 12.49922, 12.49925),
+    ("TDTH", 113.5465, 11.13, 0.6355, [("2026-12-28", 0.01)], 1.1355, 1.135465),        # both others counted something else
+    ("ZCMD", 64.44, 4.44, 0.0002, [("2026-10-02", 0.5), ("2026-12-14", 0.012048)], 0.7764, 0.776373),
+    ("GMHS", 15.4707, 4.9, 7.6716, [("2026-12-14", 0.1)], 1.54707, 1.54707),       # its owners' own class is not printed
+    ("POM", 35.97, 6.34, 8.59, [("2026-06-22", 0.0556), ("2026-10-21", 0.3)], 10.7898, 10.791),    # took the first in already
+    ("LATE", 100.0, 5.0, 60.0, [("2026-10-21", 0.1), ("2026-12-21", 0.5)], 5.0, 5.0),              # took neither
+    ("UNFOLLOWED", 55.06, 2.19, None, [("2026-12-23", 0.04)], 2.2025, 2.2024),
+    ("SNDK", 18.9, 151.2, 148.0, [("2026-11-20", 8.0)], 151.2, 151.2),
+    ("COLB", 559.22, 276.32, 289.49, [], None, 276.32),
+    ("AMRN", 42.04, 21.07, 21.08, [], None, 21.07),
+    ("RML", 2593.51, 11.2, 13.03, [], None, 11.2),
+    ("AMRO", 1188.84, 953.33, 29.0459, [], None, 29.721),                          # Australia's forty interests of a share
 ]
 LEFT_ALONE = [
-    ("GOOGL", 12153.0, 5820.0, 12153.0, []),                            # every class, and FMP says so
-    ("SDHC", 50.81, 8.36, 8.37, []),                                    # insiders' class, which FMP leaves out as well
-    ("UHAL", 194.0, 19.21, 173.66, [("2026-12-01", 0.1)]),
-    ("BXBL", 241.99, 9.5, 9.91, []),                                    # merged into an empty company of ten million
-    ("CWH", 103.4, 63.9, 63.9, []),
-    ("AGCC", 42.8, 22.8, 22.8, []),
-    ("OIG", 99.06, 39.12, 39.12, []),
-    ("AKO-A", 157.8, 78.9, 78.9, []),
-    ("VERX", 162.3, 79.5, 162.3, []),
-    ("PAHC", 40.6, 20.3, 26.0, []),                                     # twice, and FMP does not say once
-    ("TGE", 20.47, 2.95, 2.95, [("2026-12-09", 0.0667)]),               # the split would leave less than the listed class
-    ("ABTC", 72.82, 26.42, 60.0, [("2026-07-06", 0.0667)]),
-    ("LU", 865.0, 865.0, 8650.0, [("2026-10-23", 0.1)]),                # FMP is the one behind
-    ("SES", 18.54, 311.99, 350.47, [("2026-12-29", 0.05)]),             # the other two are
-    ("RIG", 2174.9, 2175.0, 1116.9, []),                                # bought Valaris, paid in shares
-    ("JMIA", 133.63, 124.57, 62.28, []),
-    ("CMCM", 31.04, 10.36, 0.61, []),                                   # a receipt, three times
-    ("TEO", 1000.0, 100.0, 700.0, []),                                  # a receipt, and FMP is nearer to the source
-    ("ALONE", 116.69, None, 11.67, [("2026-12-15", 0.1)]),
+    ("GOOGL", 12153.0, 5820.0, 12153.0, [], None),                      # every class, and FMP says so
+    ("SDHC", 50.81, 8.36, 8.37, [], None),                              # insiders' class, which FMP leaves out as well
+    ("UHAL", 194.0, 19.21, 173.66, [("2026-12-01", 0.1)], 194.0),
+    ("BXBL", 241.99, 9.5, 9.91, [], None),                              # merged into an empty company of ten million
+    ("CWH", 103.4, 63.9, 63.9, [], None),
+    ("AGCC", 42.8, 22.8, 22.8, [], None),
+    ("OIG", 99.06, 39.12, 39.12, [], None),
+    ("AKO-A", 157.8, 78.9, 78.9, [], None),
+    ("VERX", 162.3, 79.5, 162.3, [], None),
+    ("PAHC", 40.6, 20.3, 26.0, [], None),                               # twice, and FMP does not say once
+    ("TGE", 20.47, 2.95, 2.95, [("2026-12-09", 0.0667)], 20.4729),      # it is in the count, and the printed one is the listed class
+    ("ABTC", 72.82, 26.42, 60.0, [("2026-07-06", 0.0667)], 65.0),
+    ("RMTX", 3.0925, 0.54, 0.5363, [("2026-11-25", 1 / 6)], 0.5363),    # merged into an empty company, of which the others still speak
+    ("MERGED", 20.0, 0.54, 0.5363, [("2026-11-25", 1 / 6)], 0.5363),
+    ("NO NIGHT", 55.06, 2.19, 2.29, [("2026-12-23", 0.04)], None),
+    ("EARLY", 0.1616, 0.89, 0.04, [("2026-12-07", 1 / 22)], 0.1616 / 22),       # Abits: the split was in it before its day
+    ("NOT YET", 1.9, 9.0, 20.0, [("2026-12-07", 3.0)], 1.9),
+    ("LU", 865.0, 865.0, 8650.0, [("2026-10-23", 0.1)], 865.0),         # FMP is the one behind
+    ("SES", 18.54, 311.99, 350.47, [("2026-12-29", 0.05)], 18.54),      # the other two are
+    ("RIG", 2174.9, 2175.0, 1116.9, [], None),                          # bought Valaris, paid in shares
+    ("JMIA", 133.63, 124.57, 62.28, [], None),
+    ("CMCM", 31.04, 10.36, 0.61, [], None),                             # a receipt, three times
+    ("TEO", 1000.0, 100.0, 700.0, [], None),                            # a receipt, and FMP is nearer to the source
+    ("ALONE", 116.69, None, 11.67, [("2026-12-15", 0.1)], 11.669),
+    ("AMRO", 28.85, 28.85, 29.05, [], None),                            # once the source counts its shares
+    ("AMRO", 60.0, 28.85, 29.05, [], None),
+    ("AMRO", 1188.84, 953.33, None, [], None),
 ]
 
 
-@pytest.mark.parametrize("sym, n, listed, fmp, splits, right", PUT_RIGHT, ids=[c[0] for c in PUT_RIGHT])
-def test_a_count_that_is_none_is_put_right(sym, n, listed, fmp, splits, right):
+def _before(splits, night):
+    """What the stock was worth on the night before the last split, at today's price; asked for that day only."""
+    def value(day):
+        assert day == max(d for d, _ in splits)
+        return night and night * M * 7.65
+    return value
+
+
+@pytest.mark.parametrize("sym, n, listed, fmp, splits, night, right", PUT_RIGHT, ids=[c[0] for c in PUT_RIGHT])
+def test_a_count_that_is_none_is_put_right(sym, n, listed, fmp, splits, night, right):
     """🔴 Seven stocks worth less than $45 million stood at $300 million to $1.8 billion for weeks after a reverse split: on
     top of every list of the day's largest moves among companies above $300 million."""
     raw = {"listed_cap": fmp and fmp * M * 7.3, "price": 7.3, "receipt": sym == "RML"}
-    assert ls.counted(sym, n * M * 7.65, 7.65, listed * M, raw, lambda: splits) == pytest.approx(right * M * 7.65)
+    assert ls.counted(sym, n * M * 7.65, 7.65, listed * M, raw, lambda: splits, _before(splits, night)) == pytest.approx(right * M * 7.65)
 
 
-@pytest.mark.parametrize("sym, n, listed, fmp, splits", LEFT_ALONE, ids=[c[0] for c in LEFT_ALONE])
-def test_a_count_of_every_share_class_is_believed(sym, n, listed, fmp, splits):
-    raw = {"listed_cap": fmp * M * 7.3, "price": 7.3, "receipt": sym in ("JMIA", "AKO-A", "CMCM", "TEO")}
+@pytest.mark.parametrize("sym, n, listed, fmp, splits, night", LEFT_ALONE, ids=[c[0] for c in LEFT_ALONE])
+def test_a_count_of_every_share_class_is_believed(sym, n, listed, fmp, splits, night):
+    raw = {"listed_cap": fmp and fmp * M * 7.3, "price": 7.3, "receipt": sym in ("JMIA", "AKO-A", "CMCM", "TEO")}
     cap = n * M * 7.65
-    assert ls.counted(sym, cap, 7.65, listed and listed * M, raw, lambda: splits) == cap
+    assert ls.counted(sym, cap, 7.65, listed and listed * M, raw, lambda: splits, _before(splits, night)) == cap
 
 
 def test_only_a_receipt_has_shares_at_home():
     raw = {"listed_cap": 13.03 * M * 3.31, "price": 3.31, "receipt": False}
-    assert ls.counted("RML", 2593.51 * M * 3.31, 3.31, 11.2 * M, raw, list) == 2593.51 * M * 3.31
+    assert ls.counted("RML", 2593.51 * M * 3.31, 3.31, 11.2 * M, raw, list, None) == 2593.51 * M * 3.31
 
 
 def test_the_splits_are_asked_for_only_where_a_count_is_in_doubt():
@@ -547,9 +568,9 @@ def test_the_splits_are_asked_for_only_where_a_count_is_in_doubt():
         raise AssertionError("asked")
 
     for n, listed, fmp in ((100.0, 100.0, 20.0), (100.0, 85.0, 20.0), (100.0, 20.0, 100.0), (100.0, None, 20.0)):
-        assert ls.counted("AAA", n * M, 1.0, listed and listed * M, {"listed_cap": fmp * M, "price": 1.0}, refuse) == n * M
+        assert ls.counted("AAA", n * M, 1.0, listed and listed * M, {"listed_cap": fmp * M, "price": 1.0}, refuse, refuse) == n * M
     with pytest.raises(AssertionError):
-        ls.counted("AAA", 100 * M, 1.0, 20 * M, None, refuse)
+        ls.counted("AAA", 100 * M, 1.0, 20 * M, None, refuse, refuse)
 
 
 def _payouts(monkeypatch, special=(), splits=()):

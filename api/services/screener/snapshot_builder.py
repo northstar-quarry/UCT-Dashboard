@@ -368,6 +368,24 @@ def size_since(known, bars):
 
 #: How many days back a split is looked for that a company's share count may not have taken in: two reports.
 SPLIT_DAYS = 200
+#: How many nights before a split are looked through for the company's size.
+NIGHTS_BEFORE = 5
+
+
+def _size_before(ticker, day, bars):
+    """A company's market value on the last night kept before `day` (YYYY-MM-DD), moved by its price since (`size_since`). Never
+    raises: without it the size is the source's, as it was."""
+    try:
+        from . import asof_archive
+        first = int(day.replace("-", ""))
+        for session in sorted((s for s in asof_archive.kept_sessions() if s < first), reverse=True)[:NIGHTS_BEFORE]:
+            night = asof_archive.load(session)
+            cap = night.value("market_cap", ticker) if night else None
+            if cap:
+                return size_since((session, cap), bars)
+    except Exception as e:  # noqa: BLE001
+        log.warning("[screener] %s: the nights before its split are unreadable: %s: %s", ticker, type(e).__name__, e)
+    return None
 
 
 def _recent_splits(session):
@@ -2820,7 +2838,8 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
                 cap = listed_share.counted(
                     T, fundamentals["market_cap"], mc_price, market_row.get("shares_outstanding"),
                     (bulk_row or {}).get(listed_share.CARRIER),
-                    lambda: recent_splits(newest).get(_massive.to_polygon_symbol(T), []))
+                    lambda: recent_splits(newest).get(_massive.to_polygon_symbol(T), []),
+                    lambda day: _size_before(T, day, bars))
                 if cap != fundamentals["market_cap"]:
                     fundamentals["market_cap"] = cap
                     told = sources.setdefault("massive_market_cap", {})
