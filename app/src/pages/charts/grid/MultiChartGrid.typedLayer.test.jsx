@@ -15,6 +15,8 @@
  *   G11 a hidden chart that broke: the cell keeps its chart, and Enter is an ordinary switch
  *   G12 a setting or a timeframe changed: what the hidden chart said before it, or while it still draws the one before, is no reason to flip
  *   G13 each chart has its own ticker's next earnings date, and the cell's header stats are the front chart's
+ *   G15-G18 (2026-12-31, GOAL1230H: the picture came one or two frames after Enter's own) the same Enter as the browser sends it, outside
+ *       `act`: whatever React leaves for a task of its own has not run when the frame is painted
  *   G14 switch off, the lasting axis share off, double buffer off, a touch screen's tier or little memory: one chart a cell, and Enter is an ordinary switch
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -117,7 +119,7 @@ beforeEach(() => {
   localStorage.clear(); lib.charts.length = 0
   Object.assign(H, { prefs: {}, writes: [], cell: {}, went: [], renders: [], broken: null, mute: false, atTf: null, stats: [], moved: [] }); H.given.clear(); H.said.clear(); H.tell.clear(); H.wide.clear(); H.axis.clear(); H.share.clear(); H.registry.current.clear()
   M.nf.__resetScanForTests(); M.nf.__setNeighborFramesForTests(true); M.dbm.__setDoubleBufferForTests(true); M.dbm.__resetDoubleBufferStatsForTests()
-  M.pb.__resetPressBoardForTests(); M.sw.__setGridAxisKeepForTests(true); M.sw.__setGridTypedLayerForTests(true); M.uni.__resetTickerUniverseForTests()
+  M.pb.__resetPressBoardForTests(); M.sw.__setGridAxisKeepForTests(true); M.sw.__setGridTypedLayerForTests(true); M.sw.__setGridOwnFrameForTests(true); M.uni.__resetTickerUniverseForTests()
   for (const [k, value] of Object.entries(box)) Object.defineProperty(at(k), k, { configurable: true, get: () => value })
   globalThis.fetch = vi.fn(async u => {
     const url = String(u), t = /\/api\/bars(?:-history)?\/([A-Z]+)/.exec(url)?.[1]
@@ -129,7 +131,7 @@ beforeEach(() => {
   })
 })
 afterEach(async () => {
-  await wait(300); cleanup(); M.sw.__setGridTypedLayerForTests(null); M.sw.__setGridAxisKeepForTests(null); delete navigator.deviceMemory
+  await wait(300); cleanup(); M.sw.__setGridOwnFrameForTests(null); M.sw.__setGridTypedLayerForTests(null); M.sw.__setGridAxisKeepForTests(null); delete navigator.deviceMemory
   for (const [k, d] of Object.entries(own)) if (d) Object.defineProperty(at(k), k, d); else delete at(k)[k]
 })
 
@@ -178,6 +180,18 @@ const enter = (id) => {
 }
 const FLIP = s => ({ front: true, prices: [PRICE[s]], flips: 1, renders: [] })
 const typed = async (id, s) => { await type(id, s); await drawn(id, s); await wait(400); return enter(id) }
+/** Enter as the browser sends it, and what the frame of that very press shows: the event's own task and its microtasks, nothing after them. */
+const enterAlone = async (id) => {
+  const prepared = layer(id, 'shadow'), was = stats().flips, env = globalThis.IS_REACT_ACT_ENVIRONMENT
+  H.renders = []
+  globalThis.IS_REACT_ACT_ENVIRONMENT = false
+  try {
+    input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    for (let n = 0; n < 20; n++) await Promise.resolve()
+    return { front: !!prepared && layer(id, 'front') === prepared, prices: pricesOf(layer(id, 'front')), flips: stats().flips - was, renders: [...new Set(H.renders)], cell: H.cell[id].sym }
+  } finally { globalThis.IS_REACT_ACT_ENVIRONMENT = env }
+}
+const ready = async (id, s) => { await type(id, s); await drawn(id, s); await wait(400) }
 
 describe('a ticker typed into a cell of the grid', () => {
   it('G1 is there before Enter, and no other cell hears of it', async () => {
@@ -403,6 +417,58 @@ describe('a ticker typed into a cell of the grid', () => {
     expect(H.stats, 'shown').toEqual([{ of: 'TSLA' }])
     act(() => { frontOf('c0').onHeaderCustomStats({ of: 'TSLA', now: 2 }) })
     expect(H.stats.length, 'and what it says from then on').toBe(2)
+  }, 300_000)
+
+  it('G15 (red first) is on screen in the press\'s own frame, its name with it, and nothing moves after', async () => {
+    await open()
+    await focus('c0'); await built('c0')
+    await ready('c0', 'TSLA')
+    expect(await enterAlone('c0'), why()).toEqual({ ...FLIP('TSLA'), cell: 'TSLA' })
+    const c = chartIn(layer('c0', 'front')), n = c.drawn.length, flips = stats().flips
+    await wait(1000)
+    expect([new Set(c.drawn.slice(n - 1)).size, stats().flips - flips, pricesOf(layer('c0', 'front'))]).toEqual([1, 0, [PRICE.TSLA]])
+    expect(mc.state.cells.map(x => x.sym)).toEqual(['TSLA', 'AMD', 'ARM', 'AVGO'])
+    // the next one, back to the ticker that was there, and one that nobody drew: never the chart before last in between
+    await ready('c0', 'META')
+    expect(await enterAlone('c0'), `again: ${why()}`).toEqual({ ...FLIP('META'), cell: 'META' })
+    await wait(300)
+    await ready('c0', 'NVDA')
+    expect(await enterAlone('c0'), `and back: ${why()}`).toEqual({ ...FLIP('NVDA'), cell: 'NVDA' })
+    H.mute = true
+    await type('c0', 'QQQ')
+    const seen = [(await enterAlone('c0')).prices]
+    H.mute = false
+    await waitFor(() => { seen.push(pricesOf(layer('c0', 'front'))); expect(seen.at(-1)).toEqual([PRICE.QQQ]) }, { timeout: 5000 })
+    expect([...new Set(seen.flat())].filter(p => ![PRICE.NVDA, PRICE.QQQ].includes(p))).toEqual([])
+  }, 300_000)
+
+  it('G16 CONTROL its switch off: the press leaves it to React\'s second render, a task later', async () => {
+    M.sw.__setGridOwnFrameForTests(false)
+    await open()
+    await focus('c0'); await built('c0')
+    await ready('c0', 'TSLA')
+    expect(await enterAlone('c0'), why()).toMatchObject({ front: false, prices: [PRICE.NVDA], flips: 0 })
+    await waitFor(() => expect(pricesOf(layer('c0', 'front'))).toEqual([PRICE.TSLA]), { timeout: 5000 })
+    expect(stats().flips).toBe(1)
+  }, 300_000)
+
+  it('G17 every place in the mount queue taken: on screen already, it waits for none, and its name comes with it', async () => {
+    await open()
+    await focus('c0'); await built('c0')
+    await ready('c0', 'TSLA')
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn((u, o) => (/\/api\/bars(?:-history)?\/(META|SPY|QQQ)/.test(String(u)) ? new Promise(() => {}) : plain(u, o)))
+    act(() => { ['META', 'SPY', 'QQQ'].forEach((sym, i) => mc.updateCellAt(i + 1, { ...mc.state.cells[i + 1], sym })) })
+    await wait(50)
+    expect(await enterAlone('c0'), why()).toEqual({ ...FLIP('TSLA'), cell: 'TSLA' })
+  }, 300_000)
+
+  it('G18 Groups mode, where the list decides what the cell gets: nothing is shown ahead of it', async () => {
+    await open()
+    act(() => { mc.setGroupsMode(true) })
+    await focus('c0'); await built('c0')
+    await ready('c0', 'TSLA')
+    expect(await enterAlone('c0'), why()).toMatchObject({ front: false, prices: [PRICE.NVDA], flips: 0 })
   }, 300_000)
 
   it.each([

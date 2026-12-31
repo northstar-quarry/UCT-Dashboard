@@ -634,7 +634,23 @@ const NO_DECISION = () => null
  * @param member       the identity this chart PAINTS under (chart/paintLog PaintMemberContext: the same token its
  *                     host provides to its StockChart), or null. Only the switch-speed instrument reads it.
  */
-export default function useSymbolHandoff(requestedSym, tf, { enabled = true, showExtended, group = null, settle = null, scope = null, member = null } = {}) {
+/**
+ * ⚡ (2026-12-31, GOAL1230H: a ticker typed into a Multi Chart cell was on screen in the 2nd or 3rd frame after Enter, on a linked board
+ * in the 1st, with the same hidden chart drawn) A CHART IN NO GROUP SHOWS ITS HIDDEN LAYER IN THE PRESS. The effect below decides after
+ * React's first render, and its answer is a second one, in a task of its own: the browser paints a frame between them. Here the press
+ * itself asks what decideGroupShow asks of every linked chart (decisionGateFor), and the double buffer swaps its layers by its own
+ * proof (chart/flipReady setFlipSwap) or not at all. True: `sym` is on screen; the host writes it now, and `swapped` (below) takes it
+ * in the render it arrives in. False: nothing was touched, the press is an ordinary one.
+ */
+export function swapInPress(member, sym, tf, showExtended) {
+  const sess = sessOf(showExtended, member, tf)
+  if (decisionGateFor(sym, tf, sess, null, null, viewNeed(member, tf), member) !== null || !flipSwapApply(member, sym)) return false
+  const r = noteDeviceFor(sym, tf, sess, null, null, null)
+  if (r) { r.shown = r.at; r.quiet = quietFor(sym, tf) }
+  return true
+}
+
+export default function useSymbolHandoff(requestedSym, tf, { enabled = true, showExtended, group = null, settle = null, scope = null, member = null, swapped = null } = {}) {
   // Seed with the request so a FIRST mount never lags — there is no previous
   // chart to protect, and lagging here would be a blank chart on page load.
   const [displayedSym, setDisplayedSym] = useState(requestedSym)
@@ -680,6 +696,8 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       && memberId in decision.tfs) {
     setDisplayedSym(requestedSym)
   }
+  // ...and a symbol the press itself already put on screen (swapInPress): nothing to prepare or to wait for
+  if (requestedSym && swapped?.current === requestedSym && requestedSym !== displayedSym) setDisplayedSym(requestedSym)
   // the member's view, for canShowNow: written each commit, read by the key handler (never during a render)
   const viewRef = useRef({ tf, showExtended, member })
   // this chart's device read in the key press, LATEST-ONLY (handoffGroups.latestOnly): a held arrow never queues
