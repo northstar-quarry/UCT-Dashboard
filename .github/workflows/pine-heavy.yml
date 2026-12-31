@@ -123,6 +123,9 @@ on:
       - 'api/services/level_history.py'
       # (2026-12-30) the current levels asked for because they are read (tests/test_level_asks.py, a census file)
       - 'api/services/level_asks.py'
+      # (2026-12-31) congress trades, segments and calls as a chart reads them (tests/test_chart_pictures.py, a census file)
+      - 'api/services/chart_pictures.py'
+      - 'api/services/chart_lists.py'
       # D3-A (2026-12-02): the screener columns census files (test_screener_series.py, test_formula_data_reads_uct.py) read
       - 'api/services/screener_series.py'
       # (2026-12-03, #3833) the named library sizes a longer restart from the running-value rule (`restart_for`), and

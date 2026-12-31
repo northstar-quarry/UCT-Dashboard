@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import ColorPanel from './ColorPanel'
 import { CHART_DEFAULTS } from './chartDefaults'
 import ChartThemesDoor from './ChartThemesDoor'
+import { SPLIT_BADGE_COLOR, DIVIDEND_BADGE_COLOR } from './badgeScale'
 import ChartFromPictureDoor from './picture/ChartFromPictureDoor'
 import { applyThemeToOneChart } from './chartThemes'
 import { legendModeOf, LEGEND_MODES } from './legendMode'
@@ -63,7 +64,7 @@ import { headerColors } from './pane/headerDefaultColors'
 import { marginInkFor, hex6Of } from './marginArrowInk'
 import { canvasSampleFor } from './canvasSample'
 import {
-  candlePartsOf, priceLineOf, gridLinesOf, gridPatchFor, rightMarginOf, priceDecimalsOf, timeFormatOf, scaleTimePatch,
+  candlePartsOf, priceLineOf, gridLinesOf, gridStyleOf, gridPatchFor, rightMarginOf, priceDecimalsOf, timeFormatOf, scaleTimePatch,
   topMarginOf, bottomMarginOf, marginHandleColorOf, VERT_MARGIN_MIN, VERT_MARGIN_MAX,
   sessionBreaksOf, preMarketLevelsOf, nextEarningsMarkerOf, timeZoneOf, extendedHoursOf, priceAlertLinesOf,
   myTradeMarkersOf, navStyleOf, NAV_STYLES, chartMotionOf, zoomStrengthOf, glideOf, CHART_MOTIONS,
@@ -774,6 +775,7 @@ function ChartSettingsModal({
     // Earnings beat/miss badge colors (also color the popover surprise rows).
     earnBeat: ['markers', 'earningsBeat'],
     earnMiss: ['markers', 'earningsMiss'],
+    splitMark: ['markers', 'splitColor'], dividendMark: ['markers', 'dividendColor'],
     // Previous-day H/L/C line colors (Markers tab).
     pdlHighColor: ['prevDayLevels', 'high', 'color'],
     pdlLowColor: ['prevDayLevels', 'low', 'color'],
@@ -975,6 +977,8 @@ function ChartSettingsModal({
       case 'swingBg': return swing.bg || settings.background || '#0e0f0d'
       case 'earnBeat': return evtMarkers.earningsBeat || '#1ae51a'
       case 'earnMiss': return evtMarkers.earningsMiss || '#c41f2d'
+      case 'splitMark': return evtMarkers.splitColor || SPLIT_BADGE_COLOR
+      case 'dividendMark': return evtMarkers.dividendColor || DIVIDEND_BADGE_COLOR
       case 'pdlHighColor': return settings.prevDayLevels?.high?.color || '#3cb868'
       case 'pdlLowColor': return settings.prevDayLevels?.low?.color || '#e74c3c'
       case 'pdlCloseColor': return settings.prevDayLevels?.close?.color || '#9aa0a6'
@@ -1451,6 +1455,14 @@ function ChartSettingsModal({
                 <div className={styles.field}>
                   <span className={styles.fieldLabel}>Line color</span>
                   {colorSwatch('grid', 'Grid')}
+                </div>
+              )}
+              {gridLines !== 'off' && (
+                <div className={styles.field}>
+                  <span className={styles.fieldLabel}>Line style</span>
+                  <ChoiceMenu ariaLabel="Grid line style" value={gridStyleOf(settings)}
+                    options={PRICE_LINE_STYLES.map(([v, l]) => ({ value: v, label: l }))}
+                    onChange={(v) => setSetting({ grid: { ...grid, style: v } })} />
                 </div>
               )}
               {/* Session breaks (owner 11-15, was Soon): `sessionBreaks`, absent = off. Drawn by sessionMarks.js on
@@ -1963,6 +1975,8 @@ function ChartSettingsModal({
                       {colorSwatch('earnBeat', 'Beat color')}
                       {colorSwatch('earnMiss', 'Miss color')}
                     </>)}
+                    {key === 'splits' && evtMarkers.splits && colorSwatch('splitMark', 'Split marker')}
+                    {key === 'dividends' && evtMarkers.dividends && colorSwatch('dividendMark', 'Dividend marker')}
                     <button
                       type="button" role="switch" aria-checked={!!evtMarkers[key]} aria-label={label}
                       className={`${styles.toggle} ${evtMarkers[key] ? styles.toggleOn : ''}`}
