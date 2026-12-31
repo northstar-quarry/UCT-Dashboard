@@ -1,11 +1,13 @@
 // The lists' price connection is replaced before the servers' host ends it at 15 minutes (lib/quotePush.js `_renew`, 2026-12-31).
 //
-//   Q1  past 13 minutes a second one opens beside it, and the first closes when the second has said hello: the health never changes,
-//       nobody is told, the prices of both land, none older over a newer one. Then the second is replaced in its turn
+//   Q1  past 13 minutes a second one opens beside it, and the first closes when the second has said hello and that its feed is live: the
+//       health never changes, nobody is told, the prices of both land, none older over a newer one. Then the second is replaced in its turn
 //   Q2  each in a minute of its own, 13:00 to 14:10
 //   Q3  one that is refused, or is cut before it stands: the old one goes on, and it is tried again. The cut, if it comes: as before
-//   Q4  one that opens and never says hello, says another version's, or never opens: given up after 20 seconds, the old one goes on
-//   Q5  the old one is cut while the new one is on its way: the new one takes its place, and no third one stays
+//   Q4  one that opens and never says hello, says another version's, has no live feed, or never opens: given up after 20 seconds, the
+//       old one goes on
+//   Q5  the old one is cut while the new one is on its way: the new one takes its place, and no third one stays. A server that never says
+//       whether its feed is live: its hello is enough
 //   Q6  other names, no names, the page hidden, the kill switch: the one on its way goes with the old one
 //   Q7  two connections (more names than one carries): each is replaced by itself
 //   Q8  switched off (this browser's key, the charts' switch, the server's kill, also on a page left open): the cut, as before
@@ -23,7 +25,7 @@ class FakeEventSource {
   close() { this.closed = true; this.readyState = 2 }
   open() { this.readyState = 1; this.onopen?.() }
   say(type, obj) { for (const fn of this.listeners[type] || []) fn({ data: JSON.stringify(obj) }) }
-  stand() { this.open(); this.say('hello', { v: qp.WIRE_VERSION }) }
+  stand(live = true) { this.open(); this.say('hello', { v: qp.WIRE_VERSION }); if (live !== null) this.say('status', { live }) }
   quote(...quotes) { this.onmessage?.({ data: JSON.stringify([Date.now(), ...quotes]) }) }
   refuse() { this.readyState = 2; this.onerror?.() }
   cut() { this.readyState = 0; this.onerror?.() }
@@ -41,10 +43,10 @@ function pass(ms) {
   }
 }
 /** One connection for `names`, standing, the clock at its first second. */
-function start(names = ['AAPL', 'MSFT']) {
+function start(names = ['AAPL', 'MSFT'], live = true) {
   qp.setTickers('rest', names)
   vi.advanceTimersByTime(qp.SET_DEBOUNCE_MS + 5)
-  for (const e of open()) e.stand()
+  for (const e of open()) e.stand(live)
   told = []
   return open()
 }
@@ -89,6 +91,8 @@ describe('a connection of the lists is replaced before the host ends it', () => 
     b.quote(['AAPL', 230, 90, 4000], ['MSFT', 480.5, 70, 6000]); frame()
     expect(seen, 'an older one never over a newer').toEqual({ AAPL: 231.45, MSFT: 480.5 })
     b.say('hello', { v: qp.WIRE_VERSION })
+    expect(a.closed, 'its feed: not yet known').toBe(false)
+    b.say('status', { live: true })
     expect(open()).toEqual([b])
     b.quote(['AAPL', 232, 110, 7000]); frame()
     expect(seen.AAPL).toBe(232)
@@ -141,6 +145,7 @@ describe('a connection of the lists is replaced before the host ends it', () => 
   it.each([
     ['opens and says nothing', (e) => e.open()],
     ["says another version's hello", (e) => { e.open(); e.say('hello', { v: qp.WIRE_VERSION + 1 }) }],
+    ['stands without a live feed', (e) => e.stand(false)],
     ['never opens', () => {}],
   ])('Q4 the new one %s: given up', (_name, act) => {
     const [a] = start()
@@ -171,6 +176,14 @@ describe('a connection of the lists is replaced before the host ends it', () => 
     expect(open()).toEqual([b])
   })
 
+  it('Q5 a server that never says whether its feed is live: its hello is enough', () => {
+    start(['AAPL', 'MSFT'], null)
+    pass(qp.RENEW_MS + STREAM_WATCHDOG_TICK_MS)
+    made[1].stand(null)
+    expect(open()).toEqual([made[1]])
+    expect([qp.isHealthy(), told]).toEqual([true, []])
+  })
+
   it.each([
     ['other names', () => qp.setTickers('rest', ['NVDA']), 1],
     ['no names', () => qp.setTickers('rest', []), 0],
@@ -184,7 +197,7 @@ describe('a connection of the lists is replaced before the host ends it', () => 
     expect(made[1].closed, 'the one on its way').toBe(true)
     if (left) made.at(-1).stand()
     expect(open()).toHaveLength(left)
-    made[1].open(); made[1].say('hello', { v: qp.WIRE_VERSION })      // a late word of it
+    made[1].stand()                                                   // a late word of it
     pass(MIN)
     expect(open().map((e) => e.url)).toEqual(left ? [expect.stringContaining('tickers=NVDA&')] : [])
   })

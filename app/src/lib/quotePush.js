@@ -34,8 +34,9 @@
 // THE HOST'S 15 MINUTES (2026-12-31). The servers' host ends every connection at 15 minutes. The lists then fell back to the
 // poll for the two seconds and more until the next one stood, four times an hour, on every page. So a connection is replaced
 // BEFORE that, while it still delivers (`_renew`), as a chart's is (lib/barsStreamManager.js RENEW_MS): the new one takes its place
-// when its hello has come, health never changes and nobody polls. One that does not stand is let go, the old one goes on, and it is
-// tried again. `uct.liveRenew` = '0' (and what switches the charts' off: data/barStore/liveSoonSwitch.js) goes back to the cut.
+// when it has said hello and that its feed is live, health never changes and nobody polls. One that does not stand is let go, the old
+// one goes on, and it is tried again. `uct.liveRenew` = '0' (and what switches the charts' off: data/barStore/liveSoonSwitch.js) goes
+// back to the cut.
 //
 // Measuring it (what a live measurement reads): getPushStats() — trade->receive (browser clock vs the
 // exchange's trade time: includes clock skew), serialise->receive (server wall clock at serialisation vs
@@ -193,9 +194,11 @@ function _letGo(b) {
   _teardown(n)
 }
 
-/** `n` stands: it takes the place of the one it was opened for, which closes. */
+/** `n` takes the place of the one it was opened for, which closes: once it is ready, and says its feed is live where the old one did
+ *  (the server says so right after its hello). A good one is never left for one without prices. */
 function _takeOver(n) {
   const old = n.of
+  if (!_ready(n) || (n.live !== true && old.live !== null)) return
   n.of = null
   old.next = null
   _buckets = _buckets.map((b) => (b === old ? n : b))
@@ -250,6 +253,7 @@ function _connect(b) {
     if (b.es !== es) return
     touch()
     try { b.live = !!JSON.parse(e.data).live } catch { /* malformed */ }
+    if (b.of) _takeOver(b)
     _updateHealth()
   })
   es.addEventListener('hello', (e) => {
