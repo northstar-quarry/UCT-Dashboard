@@ -9,6 +9,7 @@
 //   S3 the test override forces it, and null reads the key again
 //   S4 each switch reads its OWN key: one turned on turns no other on
 //   S8 the server's kill (CHART_SPEED_ENABLED=0, the cookie it writes) turns `uct.press.samePicture`, `samePictureWide`, `ownDraw`, `wholeName` and `leftWork` off over their own '1'
+//   S12 the index clock at 'open': on, without the five minutes an index's day is good for in the session
 //   S9 the quiet daily has two rules: '1' (or the build) the word and a witness, 'word' this browser only
 //   S11 a typed text's first completions: on by itself; each of the two kills turns it off over a '1'
 //   S10 the day mark: on by itself; the server's kill turns it off over a '1', at the page's load or when it is seen on the open page
@@ -27,7 +28,7 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
   pressLeftWorkOn, PRESS_LEFT_WORK_KEY, __setPressLeftWorkForTests,
   pressIndexClockOn, PRESS_INDEX_CLOCK_KEY, __setPressIndexClockForTests,
   pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests,
-  pressOwnDrawOn, PRESS_OWN_DRAW_KEY, __setPressOwnDrawForTests } from './pressSwitch'
+  pressOwnDrawOn, PRESS_OWN_DRAW_KEY, __setPressOwnDrawForTests, resolvePressIndexDay, pressIndexDayOn } from './pressSwitch'
 
 // (the last: what it answers with no key and no build constant)
 const SWITCHES = [
@@ -215,6 +216,19 @@ describe('the press switches', () => {
   it('S9 the quiet daily: off, the word and a witness, the word alone', () => {
     const read = (v) => { localStorage.removeItem(PRESS_QUIET_DAILY_KEY); if (v != null) localStorage.setItem(PRESS_QUIET_DAILY_KEY, v); __setPressQuietDailyForTests(null); return pressQuietDaily() }
     expect([null, '0', '1', 'word', 'yes'].map(read)).toEqual(['off', 'off', 'two', 'word', 'off'])
+  })
+
+  it('S12 the index clock at \'open\', by the key or the build, the key first: on, but for the five minutes an index\'s day is good for in the session', () => {
+    const day = (stored, buildConst) => resolvePressIndexDay({ stored, buildConst })
+    expect([day(null), day(null, ''), day(null, '1'), day('1', 'open')]).toEqual([true, true, true, true])
+    expect([day('open'), day('open', '1'), day(null, 'open'), day('yes', 'open')]).toEqual([false, false, false, false])
+    expect(resolvePressSwitchOn({ stored: null, buildConst: 'open' }), 'the rest stays on').toBe(true)
+    const on = () => [pressIndexClockOn(), pressIndexDayOn()]
+    const read = (v) => { localStorage.removeItem(PRESS_INDEX_CLOCK_KEY); if (v != null) localStorage.setItem(PRESS_INDEX_CLOCK_KEY, v); __setPressIndexClockForTests(null); return on() }
+    expect([null, '1', 'open', '0'].map(read)).toEqual([[true, true], [true, true], [true, false], [false, false]])
+    expect([true, 'open', false].map((v) => { __setPressIndexClockForTests(v); return on() }), 'forced').toEqual([[true, true], [true, false], [false, false]])
+    read('1'); cookie(CHART_SPEED_COOKIE, '0'); reload()
+    expect(on(), 'the server\'s kill').toEqual([false, false])
   })
 
   it("S11 a typed text's first completions: off under the speed kill at the load, and under the device store's once it is seen", () => {

@@ -18,7 +18,7 @@ import { isIntradayTf } from './types'
 import { sessionClampApplies } from './extendedSession'
 import { barsBehindFrontier, closedSessionCloseUnix, sessionRunningAt, DAILY_CLOSE_SETTLE_MS } from '../../utils/marketSession'
 import { etMinuteOfDay, isRthBar, rthCloseMinuteOf } from '../../components/chart/barTime'
-import { pressIndexClockOn } from '../../components/chart/pressSwitch'
+import { pressIndexClockOn, pressIndexDayOn } from '../../components/chart/pressSwitch'
 
 /** How long the server answers an index from the copy it holds, seconds (api/index_bars.py `_TTL`; indexFeed.test.js reads that file). */
 export const INDEX_KEPT_S = Object.freeze({ 1: 120, 5: 300, 15: 300, 30: 300, 60: 300 })
@@ -49,6 +49,11 @@ export const dayAgainMs = (sym) => (lateDay(sym) ? INDEX_DAY_AGAIN_MS : NEVER_AG
  * index's five-minute bars (api/index_bars.py `todays_index_daily_bar`), which it reads again every five minutes; VIX's come 15 minutes late. Two minutes to spare.
  */
 export const dayOpensMs = (sym) => (lateDay(sym) ? (INDEX_KEPT_S[5] + 120 + (INDEX_LATE_S[sym] ?? 0)) * 1000 : 0)
+/**
+ * ...and how long an answer is good for after that, until the close, ms: 5 minutes, for ever for any other name. The page has no price of an index, so its candle is as old
+ * as the answer, and the server has a newer one only once it has read those five-minute bars again. The index clock at 'open' leaves this out (pressSwitch pressIndexDayOn).
+ */
+export const dayGoodMs = (sym) => (lateDay(sym) && pressIndexDayOn() ? INDEX_KEPT_S[5] * 1000 : Infinity)
 /** The newest candle held, the forming one included. */
 const newestOf = (s) => Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ?? -Infinity)
 

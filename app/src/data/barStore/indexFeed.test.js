@@ -8,7 +8,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createIndexFeed, daySettleMs, dayAgainMs, dayOpensMs, INDEX_KEPT_S, INDEX_LATE_S, INDEX_NAMES } from './indexFeed'
+import { createIndexFeed, daySettleMs, dayAgainMs, dayOpensMs, dayGoodMs, INDEX_KEPT_S, INDEX_LATE_S, INDEX_NAMES } from './indexFeed'
 import { parseKey, keyOf } from './types'
 import { bucketStartUnix, isRthBar } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -109,6 +109,14 @@ it('IF1d after the open the server may have no candle of today for as long as it
   expect(['SPX', 'VIX', 'SPY', 'AAPL', 'VIXY'].map((s) => dayOpensMs(s) / 60_000)).toEqual([7, 22, 0, 0, 0])
   __setPressIndexClockForTests(false)
   expect(dayOpensMs('SPX'), 'the index clock off').toBe(0)
+})
+
+it('IF1e after that its answer is good until the close for as long as the server keeps those bars, VIX\'s no longer; for ever for any other name, and with the index clock off or at `open`', () => {
+  const py = readFileSync(path.resolve(process.cwd(), '../api/index_bars.py'), 'utf8')
+  const tf = /^DEVELOPING_SOURCE_TF = "(\d+)"/m.exec(py)[1]
+  for (const s of INDEX_NAMES) expect(dayGoodMs(s) / 1000, s).toBe(INDEX_KEPT_S[tf])
+  expect(['SPX', 'VIX', 'SPY', 'AAPL', 'VIXY'].map((s) => dayGoodMs(s) / 60_000)).toEqual([5, 5, Infinity, Infinity, Infinity])
+  for (const v of ['open', false]) { __setPressIndexClockForTests(v); expect([dayGoodMs('SPX'), dayOpensMs('SPX') > 0], String(v)).toEqual([Infinity, v === 'open']) }
 })
 
 describe.each(Object.keys(NAMES))('%s', (sym) => {
