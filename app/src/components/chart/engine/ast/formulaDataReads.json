@@ -122,6 +122,20 @@
       ]
     },
     {
+      "ticker": "EV-FCH-D0",
+      "family": "financial",
+      "field": "UCT_CHAIN_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current expected move into the front options expiration (percent) (what the at-the-money call and put of the front expiration cost together, percent of the price (the expected move); the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads the chain contract by contract (bid, ask, last, volume, open interest, implied volatility, Greeks) at up to four expirations with bar.chain())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
       "ticker": "EV-FCL-D0",
       "family": "financial",
       "field": "UCT_CALLS_NOW",
@@ -174,6 +188,20 @@
         "W",
         "M"
       ]
+    },
+    {
+      "ticker": "EV-FDB-D0",
+      "family": "financial",
+      "field": "UCT_BLOCKS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current price of the largest dark-pool block held (the price of the largest dark-pool block UCT holds in the stock (off-exchange prints of $4M or more, about 120 sessions); the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads the blocks one by one (day, time, price, shares, dollars) with bar.blocks())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
     },
     {
       "ticker": "EV-FDC-D0",
@@ -1053,6 +1081,20 @@
       ]
     },
     {
+      "ticker": "EV-FHL-D0",
+      "family": "financial",
+      "field": "UCT_HEADLINES_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current company headlines in the last 30 days (how many news headlines about the company UCT holds from the last 30 days; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads each headline (its words, source, day and time, and whether its wording is bullish or bearish) with bar.headlines())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
       "ticker": "EV-FHO-D0",
       "family": "financial",
       "field": "UCT_13F_HOLDERS",
@@ -1908,6 +1950,20 @@
       "period": "D",
       "venue": "@event",
       "words": "the current busiest option strike (the strike with the most open interest, calls and puts together, among the options expiring within the next week and within 15 percent of the price; the CURRENT reading only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values; a program reads every strike of it with bar.options())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FPR-D0",
+      "family": "financial",
+      "field": "UCT_PRINTS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current premium of the largest options-flow print in 60 days (the premium of the largest options-flow print in the stock in the last 60 days; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads the prints one by one (contract, size, premium, which side of the quote, sweep, block or spread) and what traded in each contract with bar.prints())",
       "charts": [
         "D",
         "W",
@@ -3049,6 +3105,20 @@
         "W",
         "M"
       ]
+    },
+    {
+      "ticker": "EV-FTH-D0",
+      "family": "financial",
+      "field": "UCT_HOLDERS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current percent held by the ten largest institutional holders (the percent of the shares held by the ten largest institutional holders in the newest complete quarter of Form 13F filings; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads each holder by name with its shares and its change since its last filing with bar.holders())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
     },
     {
       "ticker": "EV-FTL-Q0",

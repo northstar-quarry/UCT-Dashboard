@@ -91,12 +91,37 @@ describe('lists as they stand now', () => {
   })
 })
 
+describe('a moment on a bar', () => {
+  beforeAll(() => warmScriptLane())
+  beforeEach(() => resetScriptColumns())
+  const blocksAt = (at, day) => ({ asOf: 1, of: 1, since: day, total: 5e6, items: [{ at, day, time: '10:00', price: 100, size: 5e4, dollars: 5e6 }] })
+  const run = (tf, at, day, bars = barsOf(tf)) => {
+    const cols = computeFor(defOf('const x = bar.blocks(); return { a: x ? x.blocks[0].bar : null, b: x && "at" in x.blocks[0] ? 1 : 0, c: null }', 'EV-FDB-D0'), bars, {},
+      ctx(ready('UCT_BLOCKS_NOW:D', FIELD(blocksAt(at, day))), tf))
+    expect(columnErrors(cols)).toEqual({})
+    return [bars, last(cols)]
+  }
+  it('PI9 ⭐ below a day it is the bar it happened in; before that day\'s first bar, or after its last, a bar of the same day', () => {
+    const five = barsOf('5'), secs = (b) => b.t / 1000, k = Math.floor(five.length / 2)
+    const dayOf = (s) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(s * 1000))
+    const day = dayOf(secs(five[k])), same = five.map((b, i) => (dayOf(secs(b)) === day ? i : -1)).filter((i) => i >= 0)
+    expect(run('5', secs(five[k]) + 120, day)[1]).toEqual([k, 0, NaN])
+    expect(run('5', secs(five[same[0]]) - 3600, day)[1][0]).toBe(same[0])
+    expect(run('5', secs(five[same[same.length - 1]]) + 7200, day)[1][0]).toBe(same[same.length - 1])
+  })
+  it('PI10 on a daily chart it is the bar of its day, whatever the hour', () => {
+    const bars = barsOf('D'), day = bars[bars.length - 3].t
+    expect(run('D', Date.parse(day) / 1000 + 86000, day)[1][0]).toBe(bars.length - 3)
+  })
+})
+
 describe('the groups a chart asks for', () => {
   const defs = (data) => ({ ...defOf(BODY), compute: { ...defOf(BODY).compute, data } })
   it('PI7 ⭐ a list, or a dated count, is asked for because an indicator on the chart reads it', () => {
     expect(currentLevelsNeeded(defs(['EV-FCL-D0', 'EV-FSG-D0']))).toBe('calls,segments')
     expect(currentLevelsNeeded(defs(['EV-FCB-D0']))).toBe('congress')
     expect(currentLevelsNeeded(defs(['EV-FRR-D0']))).toBe('')
+    expect(currentLevelsNeeded(defs(['EV-FHL-D0', 'EV-FDB-D0', 'EV-FPR-D0', 'EV-FTH-D0', 'EV-FCH-D0']))).toBe('blocks,chain,headlines,holders,prints')
   })
 })
 

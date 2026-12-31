@@ -168,8 +168,8 @@ def test_the_writer_is_told_strikes_are_served():
     from api.services import capability_registry as cr
     text = cr.prompt_text("js")
     not_served = text[text.index("NOT SERVED by any lane"):].split("\n")[0]
-    assert "EV-FOS-D0" in text and "one option contract's price or volume" in not_served
-    assert "past days" in not_served and "chain by strike" not in not_served
+    assert "EV-FOS-D0" in text and "one option contract's price, Greeks" in not_served
+    assert "PAST days" in not_served and "chain by strike" not in not_served
 
 
 def test_the_chart_is_told_to_wait_while_a_level_it_reads_is_worked_out(monkeypatch):

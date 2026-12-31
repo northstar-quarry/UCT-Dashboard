@@ -168,7 +168,8 @@ def test_every_field_is_worked_out_because_it_is_read():
     fields = ast_data_supply._catalog_fields()
     got = {k: level_asks.group_of_field(v) for k, v in fields.items() if v.get("store") == cp.STORE}
     assert got == {"UCT_CONGRESS_BUYS": "congress", "UCT_CONGRESS_SELLS": "congress", "UCT_CONGRESS_NOW": "congress",
-                   "UCT_SEGMENTS_NOW": "segments", "UCT_CALLS_NOW": "calls"}
+                   "UCT_SEGMENTS_NOW": "segments", "UCT_CALLS_NOW": "calls", "UCT_HEADLINES_NOW": "headlines", "UCT_BLOCKS_NOW": "blocks",
+                   "UCT_PRINTS_NOW": "prints", "UCT_HOLDERS_NOW": "holders", "UCT_CHAIN_NOW": "chain"}
     assert {f for _, f in cp.READS.values()} == {k for k, v in fields.items() if v.get("store") == cp.STORE and v.get("current")}
     assert set(level_asks.BUILDERS) == set(level_asks.GROUPS) == set(level_asks.HELD_AS)
 

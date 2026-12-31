@@ -54,7 +54,7 @@ def test_the_rail_can_fail_a_served_family_listed_as_a_gap_is_named(monkeypatch)
     # (lane D2, 2026-12-01) GDP and payrolls are formula reads now (FRED:GDP, FRED:PAYEMS): never a gap
     ("plot the industry index", "group_index"),
     ("show the peer group", "group_index"),
-    ("color bars by what the headlines say", "news_text"),
+    ("color bars by what the tweets say", "news_text"),
     ("count the tweets about it", "news_text"),
 ])
 def test_each_family_is_read_off_the_words(words, family):
@@ -102,11 +102,11 @@ def test_a_request_naming_no_registry_series_is_offered_none(monkeypatch):
 def test_a_declined_turn_names_the_gap_offers_a_source_and_files_the_request(conv, clean_env, model, demand):
     model([declined()])
     # (lane D2, 2026-12-01) economic data left the gap table (a formula reads it): the gap named here is news text
-    r = conv.converse("color bars by what the headlines say", user_id="u-a", view=empty_view(0), chart=CHART)
+    r = conv.converse("color bars by what the tweets say", user_id="u-a", view=empty_view(0), chart=CHART)
     gap = r["data_gap"]
     assert [f["id"] for f in gap["families"]] == ["news_text"]
     assert gap["filed"] is True
-    assert "UCT has no news headlines" in gap["said"] and "filed" in gap["said"]
+    assert "UCT has no social posts" in gap["said"] and "filed" in gap["said"]
     assert gap["sources"] == []                    # no econ family: no registry series offered
     assert "—" not in gap["said"]                  # no em dash in member words
     d = demand.authoring_demand(7)

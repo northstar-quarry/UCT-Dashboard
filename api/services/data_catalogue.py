@@ -59,7 +59,7 @@ VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is
 
 #: ⭐ THE CLAIMS A REPLY MAY NOT MAKE: (what the member reads, a pattern for the words, the read that holds it). A
 #: sentence is a false claim when it says UCT, the engine or a script does not have / serve / read the thing and the
-#: thing is one of these. ⛔ Only what UCT HOLDS is here: float, a borrow fee, an options chain contract by contract and analysts'
+#: thing is one of these. ⛔ Only what UCT HOLDS is here: float, a borrow fee and analysts'
 #: forward growth are not held, and a reply saying so is true.
 CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("shares outstanding", r"shares?[\s-]+outstanding|share[\s-]+count|outstanding[\s-]+shares", "EV-FSO-Q0"),
@@ -79,6 +79,10 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("revenue by segment", r"\b(?:revenues?|sales)\s+(?:by|per)\s+(?:product|business|region|geograph\w*|segment)s?\b|"
      r"\b(?:business|product|geographic|revenue)\s+segments?\b|\bsegment\s+(?:revenues?|data)\b", "EV-FSG-D0"),
     ("earnings call transcripts", r"\btranscripts?\b", "EV-FCL-D0"),
+    ("news headlines", r"\bheadlines?\b", "EV-FHL-D0"),
+    ("dark-pool blocks", r"\bdark[\s-]*pool\s+(?:prints?|blocks?|trades?)\b", "EV-FDB-D0"),
+    ("options-flow prints", r"\bflow\s+prints?\b|\b(?:options?|call|put)\s+sweeps?\b|\bunusual\s+options\s+activity\b", "EV-FPR-D0"),
+    ("the options chain", r"\boptions?\s+chains?\b", "EV-FCH-D0"),
     ("the next earnings date", r"earnings[\s-]+(?:calendar|dates?|schedule)|(?:next|upcoming|scheduled|forward)[\s-]+"
      r"earnings[\s-]+(?:dates?|reports?|calendar)", "EV-FND-D0"),
     ("the consensus estimate for the next quarter", r"estimates?\b[^.]{0,40}\b(?:next|upcoming|coming|current)\W+"
@@ -920,11 +924,21 @@ def book_asked(message: Any) -> bool:
             and not re.search(r"\b(?:" + _PRICE_LEVEL_WORDS + r")\b", s, re.I))
 
 
+#: (2026-12-31) The bid and the ask of an OPTION are held, as the chain stands now (`EV-FCH-D0`); the stock's own are not.
+_OPTION_WORD = r"\b(?:options?|strikes?|straddles?)\b"
+_BID_ASK = r"\bbid[\s/-]*(?:(?:and|vs\.?|versus|to|or)\s+)?ask\b(?:[\s/-]*spreads?\b)?"
+_OPTION_QUOTE = re.compile(_OPTION_WORD + r"[^.;\n]{0,60}?" + _BID_ASK + "|" + _BID_ASK + r"[^.;\n]{0,60}?" + _OPTION_WORD, re.I)
+
+
+def _mask_option_quotes(text: str) -> str:
+    return _OPTION_QUOTE.sub(" ", text)
+
+
 def presents(family: str, text: Any, asked: bool = False) -> bool:
     """Whether a NAME, a LABEL or a reply sentence presents ``family`` as what is drawn. The order book's bare "level
     2" / "L2" counts only beside a book word or when the turn asked for the book (``asked``); every other family is its
     regex."""
-    s = _mask_l2_index(text)
+    s = _mask_option_quotes(_mask_l2_index(text))
     if family != "order_book":
         rx = next((r for fid, r, _real, _si in IMPOSSIBLE_FAMILIES if fid == family), None)
         return bool(rx and re.search(rx, s, re.I))
@@ -976,7 +990,7 @@ STAND_IN_RULE = (
 
 def impossible_asked(text: Any) -> List[Dict[str, Any]]:
     """``[{id, real, stand_in}]``: each family of data nobody holds here that the request asks for."""
-    s = _mask_l2_index(text)
+    s = _mask_option_quotes(_mask_l2_index(text))
     # (#3784 review, 2) the book by the member's words is ONE rule, `book_asked`: "fib at 0.618, mark level 2" asks for a
     # price level, so no lane is told the book is missing and no reply says "This does not: the order book"
     # (F044) words that ask for a SPREAD are the quote family's alone: order flow is read in what is left

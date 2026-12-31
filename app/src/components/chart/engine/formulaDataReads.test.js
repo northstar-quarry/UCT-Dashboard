@@ -46,6 +46,10 @@ const FIN_WORDS = {
   // (2026-12-31) and, for a program, the lists behind them (`bar.congress()`, `bar.segments()`, `bar.calls()`)
   UCT_CONGRESS_NOW: 'trades by members of Congress disclosed in the last 90 days', UCT_SEGMENTS_NOW: "largest segment's share of revenue",
   UCT_CALLS_NOW: 'words spoken on the newest earnings call',
+  // and `bar.headlines()`, `bar.blocks()`, `bar.prints()`, `bar.holders()`, `bar.chain()`
+  UCT_HEADLINES_NOW: 'company headlines in the last 30 days', UCT_BLOCKS_NOW: 'price of the largest dark-pool block held',
+  UCT_PRINTS_NOW: 'premium of the largest options-flow print in 60 days', UCT_HOLDERS_NOW: 'percent held by the ten largest institutional holders',
+  UCT_CHAIN_NOW: 'expected move into the front options expiration (percent)',
   UCT_OPTIONS_NOW: 'busiest option strike',   // (2026-12-30) and, for a program, every strike of it (`bar.options()`)
   // ⭐⭐ E106 Part I2 (2026-11-30): the macro series UCT already pulls (`pine_financial_econ`)
   UCT_US10Y_YIELD: '10-year US Treasury yield (percent)', UCT_US2Y_YIELD: '2-year US Treasury yield (percent)',

@@ -7861,9 +7861,9 @@ DATA_GAPS: Tuple[Dict[str, Any], ...] = (
     # ⭐⭐ E108 (2026-11-30) open interest, analyst ratings / price targets / upgrades / downgrades, 13F institutional
     # ownership and the news SENTIMENT left this table: `pine_financial_more` (and the news store's sentiment) serve them
     # to a formula, and the rail below would catch a row still calling them missing. What the headlines or posts SAY
-    # (their text) is still no read.
-    {"id": "news_text", "label": "news headlines and social posts (what the headlines or posts say)", "econ": False,
-     "asked": ("headlines", "tweets", "twitter", "social media", "reddit", "stocktwits")},
+    # (their text) was still no read; (2026-12-31) headlines are one (`chart_lists`), social posts are not.
+    {"id": "news_text", "label": "social posts (tweets, Reddit or Stocktwits)", "econ": False,
+     "asked": ("tweets", "twitter", "social media", "reddit", "stocktwits")},
     # ⭐⭐ (2026-11-30, gaps #5 + #8) what the sector / industry / theme reads do NOT hold (`universe_pit.READS` serves
     # a stock's own sector fund, its group's rank and its group's breadth, point in time)
     # ⭐⭐ (2026-12-01, lane D1) the label was false: UCT DOES build a theme price index (`/api/theme-index/<theme>`,

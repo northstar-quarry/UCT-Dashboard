@@ -3040,7 +3040,9 @@ var __parts = (function () {
   // under '<read>|now'; null on every earlier bar and where UCT holds none. An answer is made of new objects each time (a program
   // may write on what it is handed), and a day in it comes with the bar of this chart that day falls on, null off the chart.
   var CONGRESS = "EV-FCX-D0", SEGMENTS = "EV-FSG-D0", CALLS = "EV-FCL-D0";
-  function pictures(sessionAt) {
+  // and five more ('chart_lists'): news headlines, dark-pool blocks, options-flow prints, 13F holders, the options chain
+  var HEADLINES = "EV-FHL-D0", BLOCKS = "EV-FDB-D0", PRINTS = "EV-FPR-D0", HOLDERS = "EV-FTH-D0", CHAIN = "EV-FCH-D0";
+  function pictures(sessionAt, times, daily) {
     var days = null, lows = null;
     function held(id, who) {
       if (__declaredData.indexOf(id) < 0) throw new Error("bar." + who + "() reads '" + id + "': list it in the indicator's data, data: ['" + id + "']");
@@ -3057,6 +3059,52 @@ var __parts = (function () {
       while (lo < hi) { var mid = (lo + hi) >> 1; if (days[mid] < day) lo = mid + 1; else hi = mid; }
       if (barDays > 2) return lo < __n && days[lo] === day ? lo : lo - 1;
       return lo < __n ? lo : null;
+    }
+    /** The bar a moment is inside, below a day; the bar of its day where that day holds no bar at or before it. */
+    function barAt(at, day) {
+      if (daily || __num(at) === null || !__n) return barOn(day);
+      var lo = 0, hi = __n;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (times[mid] <= at * 1000) lo = mid + 1; else hi = mid; }
+      var s = lo > 0 ? sessionAt(lo - 1) : null;
+      return s && s.day === day ? lo - 1 : barOn(day);
+    }
+    /** What a program asked to find, in small letters, each once. */
+    function wordsOf(words) {
+      var asked = words === undefined || words === null ? [] : Array.isArray(words) ? words : [words];
+      return asked.map(function (w) { return String(w).toLowerCase().trim(); }).filter(function (w, k, all) { return w && all.indexOf(w) === k; });
+    }
+    function copyOf(o, more) { var out = {}, k; for (k in o) out[k] = o[k]; for (k in more) out[k] = more[k]; return out; }
+    function headlines(words) {
+      var asked = wordsOf(words), p = held(HEADLINES, "headlines");
+      if (!p) return null;
+      return p.items.filter(function (h) {
+        var low = h.title.toLowerCase();
+        return !asked.length || asked.some(function (w) { return said(low, w)[1] > 0; });
+      }).map(function (h) {
+        return { title: h.title, source: h.source, day: h.day, time: h.time, mood: h.mood, kind: h.kind, bar: barAt(h.at, h.day),
+          knownBar: h.known ? barAt(h.at, h.known) : null };
+      });
+    }
+    function timed(x) { var o = copyOf(x, { bar: barAt(x.at, x.day) }); delete o.at; return o; }
+    function blocks() {
+      var p = held(BLOCKS, "blocks");
+      return p ? { blocks: p.items.map(timed), of: p.of, since: p.since, total: p.total } : null;
+    }
+    function prints() {
+      var p = held(PRINTS, "prints");
+      return p ? { prints: p.items.map(timed), of: p.of, since: p.since, contracts: p.contracts.map(function (c) { return copyOf(c); }) } : null;
+    }
+    function holders() {
+      var p = held(HOLDERS, "holders");
+      return p ? { quarter: p.quarter, holders: p.items.map(function (h) { return copyOf(h); }) } : null;
+    }
+    function chain(o) {
+      var want = o && o.days !== undefined ? __num(o.days) : 0, p = held(CHAIN, "chain");
+      if (want === null) throw new Error("bar.chain({ days }) takes a number of days, not " + JSON.stringify(o.days));
+      if (!p) return null;
+      var leg = p.items.reduce(function (a, b) { return Math.abs(b.days - want) < Math.abs(a.days - want) ? b : a; });
+      return { expiry: leg.expiry, days: leg.days, spot: leg.spot, move: leg.move, contracts: leg.contracts.map(function (c) { return copyOf(c); }),
+        expiries: p.items.map(function (x) { return { expiry: x.expiry, days: x.days, move: x.move }; }) };
     }
     function congress() {
       var p = held(CONGRESS, "congress");
@@ -3109,9 +3157,7 @@ var __parts = (function () {
       return (start > from ? "..." : "") + text.slice(start, start + 240) + (start + 240 < to ? "..." : "");
     }
     function calls(words) {
-      var asked = words === undefined || words === null ? [] : Array.isArray(words) ? words : [words];
-      asked = asked.map(function (w) { return String(w).toLowerCase().trim(); }).filter(function (w, k, all) { return w && all.indexOf(w) === k; });
-      var p = held(CALLS, "calls");
+      var asked = wordsOf(words), p = held(CALLS, "calls");
       if (!p || !p.calls.length) return null;
       if (!lows) lows = p.calls.map(function (c) { return c.turns.map(function (t) { return t[1].toLowerCase(); }); });
       return p.calls.map(function (c, k) {
@@ -3125,7 +3171,8 @@ var __parts = (function () {
           per1000: asked.length && c.words > 0 ? count / c.words * 1000 : null, quote: quote, speaker: speaker };
       });
     }
-    return { congress: congress, segments: segments, calls: calls };
+    return { congress: congress, segments: segments, calls: calls, headlines: headlines, blocks: blocks, prints: prints, holders: holders,
+      chain: chain };
   }
   /** The new names, on this run's 'bar' and on 'bar.ta'. */
   function add(bar, sessionAt, daily, times) {
@@ -3143,8 +3190,8 @@ var __parts = (function () {
     // (2026-12-13) is this bar inside a session window ("0930-1600", "1800-0200:23456"), in New York or a UTC zone
     name(bar, "inSession", function (spec, tz) { return __inSession(times[__i], sessionAt(__i), daily, spec, tz); });
     name(bar, "fmt", fmt); name(bar, "calendar", calendar(sessionAt, !kind));
-    var lists = pictures(sessionAt);
-    name(bar, "congress", lists.congress); name(bar, "segments", lists.segments); name(bar, "calls", lists.calls);
+    var lists = pictures(sessionAt, times, daily);
+    Object.keys(lists).forEach(function (k) { name(bar, k, lists[k]); });
     // (2026-12-15) bar.gradient / bar.alpha were taken back out: bisect H measured them -- builds that reached for them washed
     // colours out (aesthetics -1.29 across set d; -4.9 on the ideas that used alpha). Colours stay '#RRGGBB(AA)' literals.
     name(bar.ta, "support", function (n) { return level(n, false); });

@@ -22,7 +22,7 @@ const FINANCIAL = makeDoorCache({ path: '/api/pine/financial/', field: 'financia
 // minutes, not hours. ⚰️ They were served only while some member had the matching overlay open, and then six hours old.
 export const LEVELS_MAX_AGE_MS = 5 * 60 * 1000
 /** (2026-12-31) Groups that change by the day, not by the minute (`chart_pictures.GROUPS`): held as the figures are. */
-const SLOW_GROUPS = new Set(['congress', 'segments', 'calls'])
+const SLOW_GROUPS = new Set(['congress', 'segments', 'calls', 'blocks', 'holders'])
 const LEVELS = new Map()                 // 'gex,posn' -> its own cache
 const doorOf = (levels) => {
   if (!levels) return FINANCIAL

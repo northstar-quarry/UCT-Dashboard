@@ -25,6 +25,8 @@ from collections import OrderedDict
 from datetime import date, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from api.services import chart_lists
+
 log = logging.getLogger("pine_financial")
 
 #: read id -> (its group, its catalogue field). The browser's twin is `jsLane/pictures.js`.
@@ -32,16 +34,23 @@ READS: Dict[str, Tuple[str, str]] = {
     "EV-FCX-D0": ("congress", "UCT_CONGRESS_NOW"),
     "EV-FSG-D0": ("segments", "UCT_SEGMENTS_NOW"),
     "EV-FCL-D0": ("calls", "UCT_CALLS_NOW"),
+    # (2026-12-31) what `chart_lists` holds
+    "EV-FHL-D0": ("headlines", "UCT_HEADLINES_NOW"),
+    "EV-FDB-D0": ("blocks", "UCT_BLOCKS_NOW"),
+    "EV-FPR-D0": ("prints", "UCT_PRINTS_NOW"),
+    "EV-FTH-D0": ("holders", "UCT_HOLDERS_NOW"),
+    "EV-FCH-D0": ("chain", "UCT_CHAIN_NOW"),
 }
-GROUPS = ("congress", "segments", "calls")
+GROUPS = ("congress", "segments", "calls", *chart_lists.GROUPS)
 #: catalogue series -> group
 SERIES = {"congress_buys": "congress", "congress_sells": "congress", "congress_recent": "congress",
-          "segment_top_share": "segments", "call_words": "calls"}
+          "segment_top_share": "segments", "call_words": "calls", "headlines_month": "headlines", "block_largest_price": "blocks",
+          "print_largest": "prints", "holders_top_ten": "holders", "expected_move": "chain"}
 DATED = ("congress_buys", "congress_sells")
 #: The catalogue's name for these fields' store.
 STORE = "asked_pictures"
 #: A picture this large, or text under its own licence row, goes only to a chart that named it.
-ASKED_ONLY = frozenset({"calls"})
+ASKED_ONLY = frozenset({"calls", *chart_lists.GROUPS})
 
 CALLS_KEPT = 8
 #: One call's text is cut here (the longest calls run about 90,000 characters).
@@ -70,6 +79,8 @@ def plain(text: Any) -> str:
 def held(group: str, sym: str) -> Optional[dict]:
     """This process's copy, or None. Never a vendor read."""
     s = str(sym or "").strip().upper()
+    if group in chart_lists.GROUPS:
+        return chart_lists.held(group, s)
     if group == "congress":
         from api.services import congress_trades
         from api.services.cache import cache
@@ -101,7 +112,9 @@ def held_all(sym: str) -> Dict[str, Optional[dict]]:
 
 def build(group: str, sym: str) -> None:
     """Work one group out and hold it (`level_asks`' thread; never a request's)."""
-    if group == "congress":
+    if group in chart_lists.GROUPS:
+        chart_lists.build(group, sym)
+    elif group == "congress":
         from api.services import congress_trades
         if congress_trades.is_enabled():
             congress_trades.for_symbol(sym)
@@ -144,6 +157,8 @@ def _build_calls(sym: str) -> None:
 def _readable(group: str, doc: Any) -> bool:
     if not isinstance(doc, Mapping):
         return False
+    if group in chart_lists.GROUPS:
+        return chart_lists.readable(group, doc)
     if group == "congress":
         return doc.get("state") in ("ok", "partial", "none_disclosed")
     if group == "segments":
@@ -160,7 +175,7 @@ def _periods(doc: Mapping[str, Any], by: str, period: str) -> list:
 def as_of(group: str, doc: Mapping[str, Any]) -> Optional[float]:
     if group == "congress":
         return doc.get("fetched_at")
-    if group == "calls":
+    if group == "calls" or group in chart_lists.GROUPS:
         return doc.get("asOf")
     from datetime import datetime
     try:
@@ -173,6 +188,8 @@ def now(group: str, doc: Any) -> Optional[dict]:
     """The list as it stands now, in the shape `prelude.js` reads (`pictures`), or None where UCT holds none."""
     if not _readable(group, doc):
         return None
+    if group in chart_lists.GROUPS:
+        return chart_lists.now(group, doc)
     if group == "congress":
         missing = [k for k, c in (doc.get("chambers") or {}).items() if c.get("state") == "unavailable"]
         return {"asOf": as_of(group, doc), "missing": missing,
@@ -203,6 +220,8 @@ def value(series: str, doc: Any) -> Optional[float]:
     group = SERIES[series]
     if not _readable(group, doc):
         return None
+    if group in chart_lists.GROUPS:
+        return chart_lists.value(group, doc)
     if series == "congress_recent":
         return float(recent(doc.get("trades")))
     if series == "segment_top_share":
@@ -254,6 +273,8 @@ WHY = {
 
 def why(group: str, doc: Any) -> str:
     """The member's reason a field of this group is blank."""
+    if group in chart_lists.GROUPS:
+        return chart_lists.why(group, doc)
     if group == "congress" and isinstance(doc, Mapping):
         if doc.get("state") == "partial":
             return "one chamber's trade disclosures could not be read just now, so they are not counted"
@@ -276,6 +297,8 @@ def probe(group: str, day0: date) -> dict:
     """A made picture for the check of a program being written: no company's, so nothing a source said reaches a model."""
     def back(n: int) -> str:
         return (day0 - timedelta(days=n)).isoformat()
+    if group in chart_lists.GROUPS:
+        return chart_lists.probe(group, day0)
     if group == "congress":
         return {"asOf": 1_700_000_000, "missing": [], "trades": [
             {"member": f"Member {chr(65 + k % 6)}", "chamber": "House" if k % 2 else "Senate", "owner": "Self",
@@ -306,3 +329,4 @@ def probe(group: str, day0: date) -> dict:
 def reset_for_tests() -> None:
     with _calls_lock:
         _calls.clear()
+    chart_lists.reset_for_tests()
