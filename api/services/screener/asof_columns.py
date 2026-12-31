@@ -197,6 +197,20 @@ def ratio(bars: list) -> dict:
         return {}
 
 
+def reported(bars: list, reports: list, session: int, coming=None, torn: bool = False) -> dict:
+    """What the table of reports says today on a past `session`, the last of `bars` (`technicals.usable_bars`): the next report, and
+    how the stock took the last one (None: not to be said), as `asof_scan._w_ticker_block` gives it to a row built anew. A stored
+    row has what was known when it was built. `coming`: `earnings_history._expected`. `torn`: the series contradicts itself
+    somewhere (`row_columns.row_fields`: nothing is read across its newest seam)."""
+    from . import earnings_history, row_columns, technicals
+    out, last = earnings_history.columns_at(reports, session, coming)
+    took, reach = row_columns.drift_fields(bars, last)
+    if torn:
+        bad, since = technicals.series_contradicts_itself(bars)
+        took = {} if bad and reach > since else took
+    return {**out, **({c: took.get(c) for c in row_columns.DRIFT_COLUMNS} if last else {})}
+
+
 def pivot_distance(row: dict) -> None:
     """How far the price is from the head base's pivot, of a stored row (`snapshot_builder.build_row`'s rule)."""
     price, pivot = row.get("price"), row.get("base_pivot_px")

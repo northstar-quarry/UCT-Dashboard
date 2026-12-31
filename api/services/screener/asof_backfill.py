@@ -500,18 +500,30 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
     return built
 
 
-def _w_ratios(tickers: list, held: dict, folder: str, part: int) -> int:
-    """The Acc/Dis ratio of the names a run for some others leaves alone, on each session that holds them ({session: {TICKER: …}}).
-    ⚰️ The first such run (2026-12-30, 459 names) left the grade on them alone: 145 of 3,500 stocks had one from 2025-11-05 on."""
+def _w_others(tickers: list, coming: dict, held: dict, folder: str, part: int) -> int:
+    """What a run for some names gives the others, whose rows stay, on each session that holds them ({session: {TICKER: …}}): the
+    Acc/Dis ratio, and what the table of reports says today. `coming`: {TICKER: its next report, as each night had it}.
+    ⚰️ The first such run (2026-12-30, 459 names) left the grade on them alone: 145 of 3,500 stocks had one from 2025-11-05 on.
+    ⚰️ The reaction to the last report is a column younger than their rows. The 1,040 names added to a day of 2025 had one and none
+    of the 2,500 larger ones, so a filter on it left those out; and 47 (ACVA, CBZ, CUK) had no next report, 17 of them since 2008."""
+    from . import earnings_history, technicals
     read, here = _charts(tickers, folder, f"{part}-others"), {s: {} for s in held}
+    reports = earnings_history.read(tickers)
     for t in tickers:
         try:
             bars = read(t)
         except Exception:                                              # noqa: BLE001
             continue
-        at = {b["t"]: i for i, b in enumerate(bars)}
+        at, said, soon = {b["t"]: i for i, b in enumerate(bars)}, reports.get(t) or [], coming.get(t)
+        whole = technicals.usable_bars(bars) if said or soon else []
+        days, torn = [b["t"] for b in whole], bool(whole) and technicals.series_contradicts_itself(whole)[0]
         for s, them in held.items():
-            if t in them and s in at and (got := asof_columns.ratio(bars[max(0, at[s] - 299):at[s] + 1])):
+            if t not in them or s not in at:
+                continue
+            got = asof_columns.ratio(bars[max(0, at[s] - 299):at[s] + 1])
+            if said or soon:
+                got.update(asof_columns.reported(whole[:bisect.bisect_right(days, s)], said, s, soon, torn))
+            if got:
                 here[s][t] = got
     for s, more in here.items():
         if more:
@@ -1175,7 +1187,8 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
                             {t: filings[t] for t in ch if t in filings}) for n, ch in asked if ch]
         for n, ch in enumerate(parts) if only else ():         # the others stay as they are, and are ranked with them
             if rest := [t for t in ch if t not in only]:
-                rows.append(pool.submit(_w_ratios, rest, {s: {t: h[t] for t in rest if t in h} for s, h in held.items()}, folder, n))
+                rows.append(pool.submit(_w_others, rest, {t: statics[t]["coming"] for t in rest if statics[t].get("coming")},
+                                        {s: {t: h[t] for t in rest if t in h} for s, h in held.items()}, folder, n))
         series = {}
         for f in reads:
             series.update(f.result())
