@@ -61,6 +61,9 @@
 //   A DAILY CHART OF A TICKER THAT HAS NOT TRADED TODAY   localStorage 'uct.press.quietDaily'   build VITE_PRESS_QUIET_DAILY
 //     (the dates lane) The device's daily copy is shown at the press, without a candle of today, when the device says the server
 //     holds none and a second witness agrees (data/barStore/quietDaily.js). '1' = that rule; 'word' = the device's word alone.
+//   A TIMEFRAME PRESS ONTO A TICKER THAT HAS NOT TRADED SINCE   localStorage 'uct.press.quietCopy'   (no build variable)
+//     (2026-12-31) The device's copy, complete to the running candle, needs no further word of the server: data/barStore/prefetch
+//     `quietCopy`. On for everyone; '0' turns it off in this browser, and the server's kill in every one.
 //   A TYPED TEXT'S FIRST COMPLETIONS   localStorage 'uct.press.nameAhead'   no build variable
 //     From the second letter on their copies are read from this computer into the page's memory (data/deviceStore/aheadMemory). No
 //     server is asked and nothing is shown. Off under the server's chart-speed kill and the device store's.
@@ -361,6 +364,23 @@ export function pressQuietDaily() {
 }
 /** Tests: force the switch ('off' | 'two' | 'word'; null re-reads it). */
 export function __setPressQuietDailyForTests(v) { _quietDaily = v ?? null }
+
+export const PRESS_QUIET_COPY_KEY = 'uct.press.quietCopy'
+
+function _storedQuietCopy() {
+  try { return globalThis.localStorage?.getItem(PRESS_QUIET_COPY_KEY) ?? null } catch { return null }
+}
+
+let _quietCopy = null
+/** Does a timeframe press show the device's copy of a ticker that has not traded since (data/barStore/prefetch `quietCopy`)? Yes,
+ *  unless the browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
+export function pressQuietCopyOn() {
+  if (chartSpeedKilled()) return false
+  if (_quietCopy === null) _quietCopy = resolvePressSwitchOn({ stored: _storedQuietCopy() })
+  return _quietCopy
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressQuietCopyForTests(v) { _quietCopy = v === null || v === undefined ? null : !!v }
 
 export const PRESS_DAY_MARK_KEY = 'uct.press.dayMark'
 

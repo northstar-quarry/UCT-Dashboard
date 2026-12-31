@@ -38,6 +38,7 @@ import { MINUTE_APPLIED_CHANNEL, readAppliedSignal } from '../../lib/minuteFrame
 import { DEVICE_FRESH_MS, deviceCopyFresh, inRegularSession } from '../deviceStore/fresh'
 import { deviceSlotFor, askerExtended } from '../deviceStore/extHours'
 import { isEthSlot } from '../deviceStore/tfs'
+import { unsettled } from './heldVouchSwitch'
 
 /** Names per worker message (0.7 ms each, 1.3 at the 90th percentile): what a press's own read can wait behind. */
 export const TAILS_PER_ASK = 8
@@ -46,9 +47,6 @@ const EXT_OPEN_MIN = 240
 const PRICE_EPS = 5e-5   // (the server's rows carry 4 decimals)
 /** A name's intraday series in the store: one a timeframe, and the 60m's extended hours. */
 const SERIES = [...INTRADAY_TFS.map((tf) => ({ tf })), { tf: '60', session: 'extended' }]
-
-/** Entry fields that are empty once an answer settled the copy: a repair due, a gap, local rows kept, a forming candle. */
-const UNSETTLED = ['needsFull', 'error', 'pendingHistoryRev', 'stagedRise', 'liveGapFrom', 'extGapFrom', 'localHoleFrom', 'keptFrom', 'developing']
 
 /** Is the device's newest closed candle `w.candle` the held one `b`? Its prices, and its volume to 1% (a pack rounds volumes). */
 const _sameCandle = (w, b) => ['o', 'h', 'l', 'c'].every((k) => Math.abs(w.candle?.[k] - b[k]) < PRICE_EPS)
@@ -84,7 +82,7 @@ export function createHeldVouch({ mode, peek, keys, answeredAt, wake, now, visib
   function _frame(key, s, ext) {
     const p = parseKey(key)
     if (!device || deviceStoreKillSeen() || !p || p.window || !isIntradayTf(p.tf)) return null
-    if (!s?.restSeen || !s.bars?.length || UNSETTLED.some((f) => s[f] != null && s[f] !== false)) return null
+    if (!s?.restSeen || !s.bars?.length || unsettled(s)) return null
     const ms = now()
     const sec = Math.floor(ms / 1000)
     if (!sessionRunningAt(sec, ext) || (ext && viewShowOvernight())) return null
