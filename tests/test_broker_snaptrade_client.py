@@ -8,6 +8,7 @@ plain sync callables (the wrapper runs them via asyncio.to_thread).
 
 from __future__ import annotations
 
+import socket
 from decimal import Decimal
 
 import pytest
@@ -245,6 +246,25 @@ async def test_network_error_maps_transient():
     sc.configure(_FakeSDK(account_information=_Group(list_user_accounts=boom)))
     with pytest.raises(sc.SnapTransient):
         await sc.list_accounts("u", "s")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answers", (True, False), ids=("somebody is there and says nothing", "nobody is there"))
+async def test_a_call_that_is_never_answered_ends(monkeypatch, answers):
+    """With the real SDK. It waited for ever, and with it the scheduled sync of every member. When nobody was there, the error named the address
+    that was asked, with the member's secret in it: it is kept beside the sync, and shown."""
+    monkeypatch.setenv("SNAPTRADE_CLIENT_ID", "cid")
+    monkeypatch.setenv("SNAPTRADE_CONSUMER_KEY", "ck")
+    monkeypatch.setattr(sc, "_PATIENCE", (0.2, 0.2))
+    with socket.socket() as door:
+        door.bind(("127.0.0.1", 0))
+        if answers:
+            door.listen()
+        sc._sdk_configuration(sc._sdk()).host = f"http://127.0.0.1:{door.getsockname()[1]}"
+        with pytest.raises(sc.SnapTransient) as said:
+            await sc.list_accounts("u", "hush-hush")
+    assert "hush" not in f"{said.value!r} {said.value.__cause__!r}"
+    assert not answers or "ReadTimeoutError" in str(said.value)
 
 
 def test_not_configured(monkeypatch):

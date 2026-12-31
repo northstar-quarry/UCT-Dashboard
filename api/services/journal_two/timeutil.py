@@ -7,7 +7,7 @@ UTC midnight) buckets to the literal typed day with a NULL hour.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 
 try:
     from zoneinfo import ZoneInfo
@@ -44,12 +44,10 @@ def _is_date_only(iso: str, dt: datetime) -> bool:
 
 def compute_trading_day_et(iso: str | None) -> str | None:
     if iso and "T" not in str(iso):
-        s = str(iso).strip()
         try:
-            datetime.fromisoformat(s)  # validate bare date
+            return datetime.fromisoformat(str(iso).strip()).date().isoformat()    # a bare date, or one with its time after a blank
         except (ValueError, TypeError):
             return None
-        return s
     dt = _parse(iso)
     if dt is None:
         return None
@@ -63,6 +61,44 @@ def compute_hour_et(iso: str | None) -> int | None:
     if dt is None or _is_date_only(iso, dt):
         return None
     return dt.astimezone(ET).hour
+
+
+def instant(iso: str | None) -> float:
+    """The moment a stored stamp names, for ordering (seconds since 1970): stamps carry mixed offsets, so their text is not time order.
+    A missing or unreadable one is minus infinity: last under "newest first", as SQL's `julianday` NULL is."""
+    dt = _parse(iso)
+    return dt.timestamp() if dt is not None else float("-inf")
+
+
+def day_span(iso: str | None) -> tuple[float, float]:
+    """When the New York day of a stamp begins and when it is over (seconds since 1970); minus infinity, both, for one that cannot be read."""
+    day = compute_trading_day_et(iso)
+    if not day:
+        return float("-inf"), float("-inf")
+    start = datetime.fromisoformat(day).replace(tzinfo=ET)
+    return start.timestamp(), (start + timedelta(days=1)).timestamp()
+
+
+def place_in_day(iso: str | None, unknown: int) -> tuple[str, int, float]:
+    """Where a broker's record stands when trades are built from all of them: its New York day, then its moment. A stamp of the day alone
+    names no moment, and stands beside others of that day that do (the look for new fills saw them): `unknown` puts it before them (below
+    0) or after them (above 0). Midnight in New York is no moment either: nothing trades then."""
+    dt = _parse(iso)
+    if dt is None:
+        return str(iso or ""), unknown, 0.0
+    no_moment = _is_date_only(iso, dt) or f"{dt.astimezone(ET):%H%M%S}" == "000000"
+    return compute_trading_day_et(iso) or "", *((unknown, 0.0) if no_moment else (0, dt.timestamp()))
+
+
+#: Options stop trading at 4:00 PM New York on their last day, those on some index funds at 4:15.
+_OPTIONS_SHUT = time(16, 15)
+
+
+def is_over(last_day: str | None) -> bool:
+    """Is an option's last day over? Its trade stays 'open' until the member closes it as expired, or the broker's record does."""
+    now, day = datetime.now(ET), str(last_day or "")[:10]
+    today = now.date().isoformat()
+    return bool(day) and (day < today or (day == today and now.time() >= _OPTIONS_SHUT))
 
 
 # 09:30 ET, in minutes past ET midnight — the regular-session OPEN.

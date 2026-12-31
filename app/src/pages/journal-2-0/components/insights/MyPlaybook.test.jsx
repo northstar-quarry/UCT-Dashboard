@@ -210,6 +210,18 @@ describe('My Playbook (wave 13, lane 13B)', () => {
     expect(within(few).getByTestId('playbook-drill').querySelectorAll('tbody tr').length).toBe(9)
   })
 
+  it('an option trade behind a number says what it was and opens in its window, a share trade with the same number on its page', async () => {
+    const row = { symbol: 'SPY', result: 'Win', rMultiple: 1.28, pnlDollar: 640, exitDate: '2026-09-29T19:00:00+00:00' }
+    const trades = [{ ...row, id: null, strategyId: '7', strategy: 'Call debit spread', tradeRef: 'id:7' }, { ...row, id: '7', symbol: 'AMD', tradeRef: 'id:7' }]
+    globalThis.fetch = vi.fn(async (url) => (String(url).startsWith('/api/j2/my-playbook') ? json({ ...PAYLOAD, setups: [{ ...setupNamed('Breakout'), trades }] }) : json({})))
+    renderPage()
+    const card = await screen.findByRole('article', { name: 'Breakout' })
+    await userEvent.click(within(card).getByRole('button', { name: /^Average R / }))
+    const rows = [...within(card).getByTestId('playbook-drill').querySelectorAll('tbody tr')]
+    expect(rows.map((tr) => [tr.querySelector('a').textContent, tr.querySelector('a').getAttribute('href')])).toEqual([['SPY', '/journal?j2tab=journal&openTrade=7'], ['AMD', '/journal-2-0/trade/7']])
+    expect(rows[0].firstElementChild.textContent).toBe('SPY, call debit spread')
+  })
+
   it('every pattern finding cites its trades and notes', async () => {
     renderPage()
     const sec = await screen.findByTestId('playbook-patterns')

@@ -41,12 +41,12 @@ import time
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator, Literal
+from typing import Any, Callable, Iterable, Iterator, Literal
 
 from api.services import auth_db, daily_counters, placeholder_stop
 from api.services.cache import TTLCache
 from api.services.journal_two import notebook_widgets as nw
-from api.services.journal_two import timeutil, trading_days
+from api.services.journal_two import option_trades, timeutil, trading_days
 from api.services.journal_two.widget_engine import aggregate as waggregate
 from api.services.journal_two.widget_engine import compile as wcompile
 from api.services.journal_two.widget_engine import payload as wpayload
@@ -81,8 +81,10 @@ S_UNKNOWN_EXAMPLE = "That example isn't available."
 RUNS_SCOPE = "notebook_widget_runs"
 #: How long a SingleFlight waiter waits for the leader's answer before computing its own.
 _WAIT_S = DEADLINE_S + 1.0
-#: The SQLite progress handler fires every this many virtual-machine instructions.
-_PROGRESS_STEPS = 1000
+#: The SQLite progress handler fires every this many virtual-machine instructions: about every 3 ms. Each time the
+#: database waits for its turn on Python's one lock, so at 1,000 a big member's board spent most of its time waiting
+#: whenever another request was calculating (measured 2026-12-30: twice as long as at 20,000, and no gain when quiet).
+_PROGRESS_STEPS = 20_000
 
 Lane = Literal["run", "drill", "preview", "example", "board"]
 _LANES = ("run", "drill", "preview", "example", "board")
@@ -310,12 +312,35 @@ _TRADES_STAMP = (
     " FROM j2_trades WHERE user_id = ?")
 _EXCURSIONS_STAMP = "SELECT MAX(computed_at) FROM j2_trade_excursions WHERE user_id = ?"
 _ADHERENCE_STAMP = "SELECT MAX(updated_at) FROM j2_trade_adherence WHERE user_id = ?"
+# 2026-12-30: which trades are linked to a plan. A trade just linked stood as not linked on the cards for up to five minutes.
+_PLAN_LINKS_STAMP = "SELECT trade_ref FROM j2_trade_plan_links WHERE user_id = ? AND source_kind != 'none' ORDER BY trade_ref"
 _ACCOUNTS_STAMP = "SELECT COUNT(*), MAX(updated_at) FROM j2_accounts WHERE user_id = ?"
 _POSITIONS_STAMP = (
     "SELECT COUNT(*), MAX(updated_at), COUNT(closed_at), TOTAL(COALESCE(broker_price, 0)), "
     "TOTAL(COALESCE(stop_price, 0)), TOTAL(LENGTH(COALESCE(setup, '')))"
     " FROM j2_positions WHERE user_id = ?")
 _STRATEGIES_STAMP = "SELECT MAX(updated_at), COUNT(*) FROM j2_option_strategies WHERE user_id = ?"
+# 2026-12-30: `closed_trades` counts finished option trades too. A fingerprint of the FINISHED ones, not the stamp above: a broker
+# writes a new mark (and `updated_at`) on an open strategy at every sync, and that changes no closed trade.
+_CLOSED_OPTIONS_STAMP = (
+    "SELECT COUNT(*), MAX(rowid), TOTAL(pnl_dollar), TOTAL(COALESCE(fees, 0) + COALESCE(exit_fees, 0)), "
+    "TOTAL(COALESCE(r_multiple, 0)), TOTAL(COALESCE(pnl_percent, 0)), "
+    "TOTAL(COALESCE(julianday(closed_at), 0)), TOTAL(COALESCE(julianday(entry_date), 0)), "
+    "TOTAL(COALESCE(julianday(trading_day_et), 0)), "
+    "SUM(CASE WHEN net_entry < 0 THEN 1 ELSE 0 END), SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END)"
+    " FROM j2_option_strategies WHERE user_id = ? AND status != 'open'")
+
+
+def _words_stamp(table: str, columns: str, more: str = "") -> str:
+    words = " || '\x1f' || ".join(f"COALESCE({c}, '\x1e')" for c in columns.split())
+    return f"SELECT group_concat({words}, '\x1d') FROM {table} WHERE user_id = ?{more}"
+
+
+# 2026-12-30: the words on each trade beside its row, read as a digest. The sums above know only how LONG the words are: a setup changed
+# from "VCP" to "HTF", or a trade moved to another account, stood on the cards the old way for up to five minutes.
+_TRADE_WORDS_STAMP = _words_stamp("j2_trades", "rowid account_id symbol side setup result regime mistake_tags emotion_tags analytics_excluded")
+_OPTION_WORDS_STAMP = _words_stamp("j2_option_strategies", "rowid account_id underlying strategy_type setup result",
+                                   " AND status != 'open'")
 _CHECKINS_STAMP = "SELECT COUNT(*), MAX(created_at) FROM j2_note_checkins WHERE user_id = ?"
 # the newest edit too: a note emptied again is no note any more, and its row stays
 _DAY_NOTES_STAMP = "SELECT COUNT(*), MAX(updated_at) FROM j2_day_notes WHERE user_id = ?"
@@ -336,7 +361,7 @@ _NOTE_KINDS_STAMP = "SELECT id, name FROM j2_note_kinds WHERE user_id = ? ORDER 
 _NOTE_PROPERTIES_STAMP = ("SELECT COUNT(*), MAX(updated_at), COUNT(deleted_at), MAX(deleted_at)"
                           " FROM j2_note_properties WHERE user_id = ?")
 #: The stamps read as a digest of their rows (the others read one row of aggregates).
-_DIGEST_STAMPS = frozenset({_NOTE_FOLDERS_STAMP, _NOTE_KINDS_STAMP})
+_DIGEST_STAMPS = frozenset({_NOTE_FOLDERS_STAMP, _NOTE_KINDS_STAMP, _TRADE_WORDS_STAMP, _OPTION_WORDS_STAMP, _PLAN_LINKS_STAMP})
 _NOTE_STAMPS = (_NOTES_STAMP, _NOTE_FOLDERS_STAMP, _NOTE_KINDS_STAMP, _NOTE_PROPERTIES_STAMP)
 
 
@@ -378,17 +403,17 @@ def data_stamp(conn: sqlite3.Connection, user_id: str, source_key: str,
     `j2_trades` has no `updated_at`, so the closed-trades stamp is a fingerprint of the member's rows:
     the count, the newest rowid, the P&L, fee and flagged totals, the summed lengths of setup /
     mistake / emotion tags, and (beyond the brief) the stop, R and symbol / result / account totals,
-    the summed entry and exit julian days and the count of long trades;
-    plus the newest excursion `computed_at`, the newest adherence `updated_at`, and the member's
-    accounts (count, newest `updated_at`). Open positions use the positions' count and newest
+    the summed entry and exit julian days and the count of long trades; and every trade's words
+    (setup, tags, symbol, account, whether it is left out) as a digest, so that a setup changed for one of the same length moves it;
+    plus the newest excursion `computed_at`, the newest adherence `updated_at`, the trades linked to a plan, the member's
+    accounts (count, newest `updated_at`), and the same kind of fingerprint of their finished option trades.
+    Open positions use the positions' count and newest
     `updated_at` (and their closes, marks, stops and setups). Trading days use the trades stamp plus
     option strategies, check-ins and day notes.
 
-    Known blind spot: the stamp is a set of sums, so any edit that leaves every summed quantity
-    unchanged does not move it: a same-length relabel (setup "Flag" -> "Base", a tag swapped for one
-    of equal length), two edits that cancel (one trade's P&L up by what another's goes down, or two
-    trades' dates swapped), and any column the stamp does not read at all (shares, prices, notes,
-    hour). Such an edit shows after the 300 s TTL at worst.
+    Known blind spot: the numbers are sums, so two edits that cancel do not move them (one trade's P&L
+    up by what another's goes down, or two trades' dates swapped), nor does any column the stamp does
+    not read at all (shares, prices, notes, hour). Such an edit shows after the 300 s TTL at worst.
 
     Wave 9: routine history reads the routines, their schedules, ticks and skipped days (and the
     trades, positions and option strategies a "days you traded" schedule follows); tracker history
@@ -414,9 +439,10 @@ def data_stamp(conn: sqlite3.Connection, user_id: str, source_key: str,
         return "o|" + many((_STRATEGIES_STAMP, _ACCOUNTS_STAMP))
     if source_key == "notes":
         return "n|" + many(_NOTE_STAMPS)
-    trades = many((_TRADES_STAMP, _EXCURSIONS_STAMP, _ADHERENCE_STAMP, _ACCOUNTS_STAMP))
     if source_key == "open_positions":
         return "p|" + _one(conn, _POSITIONS_STAMP, user_id) + "|" + _one(conn, _ACCOUNTS_STAMP, user_id)
+    trades = many((_TRADES_STAMP, _TRADE_WORDS_STAMP, _EXCURSIONS_STAMP, _ADHERENCE_STAMP, _PLAN_LINKS_STAMP, _ACCOUNTS_STAMP,
+                   _CLOSED_OPTIONS_STAMP, _OPTION_WORDS_STAMP))
     if source_key == "trading_days":
         days = trades + "|d|" + many((_STRATEGIES_STAMP, _CHECKINS_STAMP, _DAY_NOTES_STAMP))
         if wplan.uses_tools(plan):
@@ -719,7 +745,8 @@ def sample_today() -> date:
 
 def _sample_closed(book: dict) -> list[dict]:
     names = {a["id"]: a["name"] for a in book["accounts"]}
-    recs = sorted(book["closed_trades"], key=lambda t: (t["day"], t["exit_at"], t["id"]), reverse=True)
+    recs = sorted(book["closed_trades"], reverse=True, key=lambda t: option_trades.place(      # the one order, as a real scan's
+        t["day"], t["exit_at"], t["entry_at"], option=False, ref="", own_id=t["id"]))
     n = len(recs)
     out: list[dict] = []
     for i, t in enumerate(recs):
@@ -728,6 +755,8 @@ def _sample_closed(book: dict) -> list[dict]:
         shares, entry = nw._num(t["shares"]), nw._num(t["entry_price"])
         row = {
             "_tid": t["id"],
+            "is_option": False,                             # the book holds share trades only
+            "strategy": None,
             "id": wsources._sort_key(t["exit_at"], n - i),
             "day": t["day"],
             "hour_et": nw._num(t["hour_et"]),
@@ -767,11 +796,10 @@ def _sample_closed(book: dict) -> list[dict]:
         row["hold_bucket"] = wsources._hold_bucket(row["hold_days"])
         row["r_bucket"] = wsources._r_bucket(r)
         out.append(row)
-    for row, q in zip(out, wsources._quartiles([r.pop("_size") for r in out])):
-        row["size_quartile"] = q
-    # The same run-of-trades fields as the real scan (1e33cf0675: prior_result, day_order, day_load), else a new
-    # member's sample card split by "The trade before" read "no earlier trade" on every row.
-    wsources._sequence(out)
+        row.update(dict.fromkeys((wsources.SIZE_FIELD, *wsources.RUN_FIELDS)))
+    # The same run-of-trades fields as a member's own trades (`sources.place_in_run`), else a new member's sample card
+    # split by "The trade before" read "no earlier trade" on every row.
+    wsources._sequence([r for r in out if not r["flagged"]])
     return out
 
 
@@ -874,8 +902,10 @@ def sample_rows(source_key: str) -> list[dict]:
 
 
 def wants_sample(conn: sqlite3.Connection, user_id: str) -> bool:
-    """True when the member has fewer than `SAMPLE_BELOW` closed trades across all accounts."""
-    n = conn.execute("SELECT COUNT(*) FROM j2_trades WHERE user_id = ?", (user_id,)).fetchone()[0]
+    """True when the member has fewer than `SAMPLE_BELOW` closed trades across all accounts, shares and option trades together. (Until
+    2026-12-30 a member who trades options alone saw example numbers on their own board for ever.)"""
+    n = conn.execute("SELECT (SELECT COUNT(*) FROM j2_trades WHERE user_id = ?)"
+                     f" + (SELECT COUNT(*) FROM j2_option_strategies WHERE user_id = ? AND {option_trades.FINISHED_SQL})", (user_id, user_id)).fetchone()[0]
     return int(n or 0) < SAMPLE_BELOW
 
 
@@ -909,17 +939,10 @@ def _narrow(source_key: str, base: wsources.Scan, plan: dict, rng: wplan.Resolve
             rows = [r for r in rows if not r.get("flagged")]
         if rng.last_n is not None:
             rows = [r for r in rows if isinstance(r.get("day"), str) and r["day"][:10] <= rng.to_day]
-            kept = waggregate.apply_filters(rows, plan, wsources.CLOSED, check=check)
-            out, n = [], 0
-            for r in kept:                                  # newest first: keep the newest N
-                if n >= int(rng.last_n):
-                    break
-                out.append(r)
-                if not r.get("flagged"):
-                    n += 1
-            rows, capped = out, base.capped and n < int(rng.last_n)
+            rows, found = wsources.shown(rows, plan, int(rng.last_n), check=check)
+            capped = base.capped and not found
         else:
-            rows = [r for r in rows if _in_range(r.get("day"), rng)]
+            rows, _ = wsources.shown([r for r in rows if _in_range(r.get("day"), rng)], plan, None, check=check)
             capped = base.capped and (rng.from_day is None or base.earliest_day is None
                                       or rng.from_day <= base.earliest_day)
         return wsources.Scan(source_key, rows, capped, rows[-1]["day"] if rows else None,
@@ -946,6 +969,14 @@ def _narrow(source_key: str, base: wsources.Scan, plan: dict, rng: wplan.Resolve
     capped = base.capped and (lo <= (base.earliest_day or lo))
     return wsources.Scan(source_key, rows, capped, rows[-1]["day"] if rows else None, len(rows),
                          None, list(base.footnotes) if whole else [], list(base.notices))
+
+
+def _place(conn: sqlite3.Connection, user_id: str, acc: str | None, cover: wsources.Scan, plans: Iterable[dict]) -> wsources.Scan:
+    """`cover`, each trade standing where it stands among ALL the member's trades (`sources.place_in_run`) when one of the `plans` cut
+    from it asks for that: the days a board happens to cover do not decide it."""
+    if cover.source == "closed_trades" and any(wsources.reads_run(p) for p in plans):
+        wsources.place_in_run(conn, user_id, acc, cover.rows)
+    return cover
 
 
 def _sample_scan(source_key: str) -> wsources.Scan:
@@ -1285,9 +1316,9 @@ def run_examples(user_id: str, ids: list[str], *, allowed: Callable[[dict], bool
                                           else _goal_target(conn, user_id, None, period))
                     if not sample:
                         for s in per_src:
-                            covers[s] = wsources.scan(conn, _cover_plan(s), {"accountId": None},
-                                                      _cover_range(per_src[s], today), user_id,
-                                                      today=today)
+                            covers[s] = _place(conn, user_id, None, wsources.scan(
+                                conn, _cover_plan(s), {"accountId": None}, _cover_range(per_src[s], today), user_id,
+                                today=today), (p for sid, p in items if p["source"] == s))
                     for sid, p in items:
                         if sid not in own:
                             continue
@@ -1438,8 +1469,15 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
                     failed[key] = {"key": key, "code": BATCH_CARD_CODE, "message": e.sentence}
                     continue
                 items.append((key, merged, acc, notices, own))
-            stamps = [None if sample and not own else data_stamp(conn, user_id, m["source"], m)
-                      for _k, m, _a, _n, own in items]
+            read: dict[tuple[str, bool], str] = {}
+
+            def _stamp(m: dict) -> str:                   # all that `data_stamp` reads of a plan: a board of closed trades asks once
+                k = (m["source"], wplan.uses_tools(m))
+                if k not in read:
+                    read[k] = data_stamp(conn, user_id, m["source"], m)
+                return read[k]
+
+            stamps = [None if sample and not own else _stamp(m) for _k, m, _a, _n, own in items]
             names = wsources._account_names(conn, user_id) if any(a for _k, _m, a, _n, _o in items) else {}
         today = sample_today() if sample else real_today
         def _echo(k: str) -> dict:
@@ -1485,8 +1523,9 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
                                             else _goal_target(conn, user_id, acc, period))
                         if not sample:
                             for ck, rngs in per_cover.items():
-                                covers[ck] = wsources.scan(conn, _cover_plan(ck[0]), {"accountId": ck[1]},
-                                                           _cover_range(rngs, today), user_id, today=today)
+                                covers[ck] = _place(conn, user_id, ck[1], wsources.scan(
+                                    conn, _cover_plan(ck[0]), {"accountId": ck[1]}, _cover_range(rngs, today), user_id,
+                                    today=today), (m for _k, m, acc, _n, _own in items if (m["source"], acc) == ck))
                         for k, m, acc, _n, own in items:
                             if not own:
                                 continue

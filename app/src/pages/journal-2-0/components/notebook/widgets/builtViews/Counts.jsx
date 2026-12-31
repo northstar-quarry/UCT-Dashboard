@@ -5,7 +5,7 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 
 /**
  * Built widgets (wave 8, Task 8.14): the counts a member reads a figure by. Every average or rate says what it
- * was made from, in its own unit ("from 47 trades", "from 9 of 47 trades (38 have no stop)"), and a measure the
+ * was made from, in its own unit ("from 47 trades", "from 9 of 47 trades (38 have no R)"), and a measure the
  * server marked with a coverage hint carries the door that fixes it ("Add stops to see R for more trades").
  */
 
@@ -35,7 +35,7 @@ export function SmallKey({ params, view, asTable = false }) {
 /** The classes of a board's figure that rests on a small sample: washed out, its sign's colour still told. */
 export const faintOf = (c, sign) => (!c?.small ? '' : `${styles.faint} ${sign > 0 ? styles.valueUp : sign < 0 ? styles.valueDown : ''}`.trim())
 
-/** A figure's count as a board says it: "63 trades", "58 of 63 trades, 5 have no stop". */
+/** A figure's count as a board says it: "63 trades", "58 of 63 trades, 5 have no R". */
 export function boardCount(params, i, measure) {
   const { text, hint } = countText(params?.value, i, measure, params?.coverage)
   return { text: text.replace(/^from /, '').replace('decisive ', '').replace(/ \((.*)\)$/, ', $1'), hint }
@@ -54,7 +54,7 @@ export function CountLine({ params, i, measure }) {
 }
 
 /** Under a chart view: one line per measure whose count is short of what the widget read, so a bar of averages
- *  never hides that most trades had no stop. Nothing when every measure is known on every row. */
+ *  never hides that most trades had no R. Nothing when every measure is known on every row. */
 export function CoverageNote({ params, board = false }) {
   const p = params || {}
   const lines = measuresOf(p).map((m, k) => {

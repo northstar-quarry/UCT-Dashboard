@@ -478,18 +478,21 @@ def test_every_half_of_a_weekly_and_a_monthly_draft_counts_the_same_trades(conn,
 
 # ── the Compass quote is only shown when it is about the same trades ─────────────────────────
 #
-# Compass's weekly review (not changed in this lane) counts trades whose exit_date is in
-# [Monday 00:00 UTC, Saturday 00:00 UTC): coach_data_assembler.assemble_week. Its daily recap
-# uses Eastern midnights on exit_date: assemble_day. Both differ from the draft's trading-day
-# spine for an evening trade or a date-only one. A quote about a different set of trades must
-# not sit beside the draft's numbers as if it were the same period.
+# A review Compass wrote before it counted by trading day (it has no COUNTS_ALL in its metadata) counts
+# trades whose exit_date is in [Monday 00:00 UTC, Saturday 00:00 UTC), its daily recap by Eastern
+# midnights on exit_date. Both differ from the draft's trading-day spine for an evening trade or
+# a date-only one. A quote about a different set of trades must not sit beside the draft's
+# numbers as if it were the same period. One written since counts the draft's own trades.
 
-def _compass(monkeypatch, *, week=None, day=None):
+OLD_REVIEW = "2026-10-04T12:00:00+00:00"
+
+
+def _compass(monkeypatch, *, week=None, day=None, says=None):
     from api.services.journal_two import coach
     monkeypatch.setattr(coach, "list_weekly_reviews", lambda *a, **k: (
-        [{"metadata": {"week_start": week}, "body": "A steady week. You kept your stops.", "created_at": "x"}] if week else []))
+        [{"metadata": {"week_start": week, **(says or {})}, "body": "A steady week. You kept your stops.", "created_at": OLD_REVIEW}] if week else []))
     monkeypatch.setattr(coach, "list_eod_recaps", lambda *a, **k: (
-        [{"metadata": {"day": day}, "body": "A quiet day. One clean entry.", "created_at": "x"}] if day else []))
+        [{"metadata": {"day": day, **(says or {})}, "body": "A quiet day. One clean entry.", "created_at": OLD_REVIEW}] if day else []))
 
 
 def test_the_weekly_compass_quote_is_shown_when_both_cover_the_same_trades(conn, client, monkeypatch):
@@ -511,6 +514,11 @@ def test_the_weekly_compass_quote_is_left_out_when_an_evening_trade_makes_the_pe
     om = payload["compassOmitted"]
     assert om["draftOnly"] == 1 and om["compassOnly"] == 0
     assert "Eastern" in om["sentence"] and "UTC" in om["sentence"] and "1 trade" in om["sentence"]
+    # Written since Compass counts by trading day: the evening trade is in both, and the quote is shown.
+    from api.services.journal_two.coach_data_assembler import COUNTS_ALL
+    _compass(monkeypatch, week="2026-09-28", says=COUNTS_ALL)
+    payload = client.get("/api/j2/review-drafts/weekly", params={"weekStart": "2026-09-28", "accountId": ACCOUNT}).json()
+    assert payload["compassText"]["text"].startswith("A steady week") and payload["compassOmitted"] is None
 
 
 def test_the_daily_compass_quote_is_left_out_when_a_date_only_trade_makes_the_days_differ(conn, client, monkeypatch):
@@ -518,6 +526,11 @@ def test_the_daily_compass_quote_is_left_out_when_a_date_only_trade_makes_the_da
     _date_only_trade(conn, "2026-10-01", symbol="NVDA", entry_price=100.0, exit_price=103.0)
     payload = client.get("/api/j2/review-drafts/daily", params={"day": "2026-10-01", "accountId": ACCOUNT}).json()
     assert payload["compassText"] is None and payload["compassOmitted"]["draftOnly"] == 1
+    from api.services.journal_two.coach_data_assembler import COUNTS_ALL
+    _compass(monkeypatch, day="2026-10-01", says=COUNTS_ALL)
+    payload = client.get("/api/j2/review-drafts/daily", params={"day": "2026-10-01", "accountId": ACCOUNT}).json()
+    assert payload["compassText"]["text"].startswith("A quiet day") and payload["compassOmitted"] is None
+    _compass(monkeypatch, day="2026-10-01")
     # Control: a timed trade is the same day for both, and the quote is shown.
     conn.execute("DELETE FROM j2_trades")
     conn.commit()
@@ -560,7 +573,7 @@ def _compass_by_account(monkeypatch, weekly: dict):
     from api.services.journal_two import coach
     monkeypatch.setattr(coach, "list_weekly_reviews", lambda user_id, account_id, **k: (
         [{"metadata": {"week_start": weekly[account_id]}, "body": f"Review for {account_id}. Stops held.",
-          "created_at": "x"}] if account_id in weekly else []))
+          "created_at": OLD_REVIEW}] if account_id in weekly else []))
     monkeypatch.setattr(coach, "list_eod_recaps", lambda **k: [])
 
 

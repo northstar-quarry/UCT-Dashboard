@@ -34,7 +34,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Iterable
 
 from api.services import placeholder_stop, session_calendar
-from api.services.journal_two import accounts, revenge_detect, routine_days, routines
+from api.services.journal_two import accounts, option_trades, revenge_detect, routine_days, routines
 from api.services.journal_two import tracker_days, trackers, trading_days
 from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, _DAY
 from api.services.journal_two.measures import DEFAULT_MIN_N, SMALL_SAMPLE_N
@@ -378,7 +378,7 @@ def day_facts(conn: sqlite3.Connection, user_id: str, days: Iterable[str], *,
     near = _near(keep)
     for r in conn.execute(
             "SELECT id, underlying, entry_date, closed_at, status, pnl_dollar, account_id,"
-            " trading_day_et FROM j2_option_strategies WHERE user_id = ?"
+            " trading_day_et, external_id FROM j2_option_strategies WHERE user_id = ?"
             f" AND (trading_day_et IN ({_marks(keep)})"
             f" OR substr(closed_at, 1, 10) IN ({_marks(near)})"
             f" OR substr(entry_date, 1, 10) IN ({_marks(near)}))",
@@ -386,10 +386,11 @@ def day_facts(conn: sqlite3.Connection, user_id: str, days: Iterable[str], *,
         closed = r["status"] != "open"
         closed_day = ((r["trading_day_et"] or compute_trading_day_et(r["closed_at"]))
                       if closed else None)
-        entry_day = compute_trading_day_et(r["entry_date"])
+        opened = option_trades.opened(r)      # None: only seen in the broker's list of holdings, opened nobody knows when
+        entry_day = compute_trading_day_et(opened)
         net = float(r["pnl_dollar"] or 0)
         ev = {"ref": f"opt:{r['id']}", "symbol": r["underlying"], "entry_date": r["entry_date"],
-              "exit_date": r["closed_at"] if closed else None, "net": net, "estimated": False}
+              "exit_date": r["closed_at"] if closed else None, "net": net, "estimated": opened is None}
         for day in {closed_day, entry_day} & wanted:
             facts[day]["events"].append(ev)
         if closed_day in wanted:

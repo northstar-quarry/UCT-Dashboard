@@ -6,7 +6,7 @@ import { FILTERED_OUT, LOADING_SENTENCE, NOTHING_YET } from './boardWords'
 import Waiting from './Waiting'
 import { BoardChartContext, createPickStore } from '../lib/boardChart'
 
-const EMPTY = 'No closed share trades in this range. Widen the range, or log a trade.'
+const EMPTY = 'No closed trades in this range. Widen the range, or log a trade.'
 const card = (over = {}) => ({ payload: { view: 'number', sourceKey: 'closed_trades', empty: EMPTY, measures: [], rows: [], scope: {}, ...over } })
 
 describe('a board widget with nothing to show', () => {
@@ -49,7 +49,7 @@ describe('privacy mode', () => {
 })
 
 const AVG = { ...{ view: 'bar', sourceKey: 'closed_trades', scope: {}, measures: [{ label: 'Expectancy (R)', fmt: 'r', kind: 'avg', unit: 'trades' }] },
-  coverage: [{ have: 58, total: 63, reason: '5 have no stop' }], value: { v1: 0.8, n1: 58, s1: '', n: 63 },
+  coverage: [{ have: 58, total: 63 }], value: { v1: 0.8, n1: 58, s1: '', n: 63 },
   rows: [{ label: 'VCP', v1: 1.3, n1: 9, s1: 'small', n: 9 }, { label: 'Flag', v1: null, n1: 3, s1: 'hide', n: 3 }, { label: 'Pullback', v1: 0.5, n1: 40, s1: '', n: 40 }] }
 
 describe('small samples on a board', () => {

@@ -78,7 +78,7 @@ class Column:
 INVENTORY: tuple[Column, ...] = (
     # BROKER family -- BROKER_ENCRYPTION_KEY
     Column("broker", "auth", "j2_broker_users", "user_secret_enc",
-           "api/services/journal_two/broker/connections.py:41 (save_broker_user)"),
+           "api/services/journal_two/broker/connections.py:44 (save_broker_user)"),
     Column("broker", "auth", "user_totp", "secret_encrypted",
            "api/services/totp_service.py:150 (begin_setup)"),
     # 2026-11-18 (census triage): line drift only, 231 -> 232. The same `crypto_box.encrypt(secret)`

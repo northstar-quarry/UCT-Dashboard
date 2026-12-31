@@ -5,8 +5,9 @@ Per-setup performance for the Insights → Playbook cards. Where
 `setup_stats.get_setup_stats` returns win-rate/avg-R for ONE setup and
 `analytics._attribution_section.bySetup` returns P&L/win-rate/avg-R for ALL
 setups, NEITHER computes profit factor, expectancy, or exit efficiency. This
-module fills that gap: one record per setup present in the (scoped) closed-equity
-trade set, adding profitFactor + expectancy + exitEfficiency, Scope-aware.
+module fills that gap: one record per setup present in the (scoped) set of closed
+trades, shares and option trades alike (`option_trades`, 2026-12-30), adding
+profitFactor + expectancy + exitEfficiency, Scope-aware.
 
 Design choices (documented for review):
   * ONE DEFINITION (2026-12-09): every amount here is NET (pnl_dollar - fees), a trade the
@@ -26,6 +27,8 @@ Design choices (documented for review):
     computed. Per the B1 default the raw mean is ALWAYS returned (None only when
     there is nothing to average) alongside `exitEffCoverage` {eligible, computed}
     so the frontend (B4 ConfidenceStat) — not the backend — decides when to gray.
+    It and the rule adherence below are about SHARE trades: an option trade has no
+    share price path and no checklist, so it is in neither figure nor its `eligible`.
   * adherence = mean `j2_trade_adherence.adherence_pct` (P5-A5) joined by the
     SAME stable `trade_ref` as the excursion join, over the setup's closed trades
     that HAVE an adherence record. Expressed as a FRACTION 0..1 (identical unit to
@@ -54,7 +57,7 @@ Design choices (documented for review):
     (a second query would drift the day a filter moved). Off by default; the Insights cards never
     ask for it.
 
-Pure read against j2_trades (+ the j2_trade_excursions join). Parameterized SQL;
+Pure read against j2_trades and j2_option_strategies (+ the j2_trade_excursions join). Parameterized SQL;
 Scope applied via `filters.trades_where(spec)` spliced after the base predicate,
 mirroring the Milestone A adapters.
 """
@@ -65,8 +68,8 @@ import sqlite3
 from typing import Any
 
 from api.services.auth_db import get_connection
-from api.services.journal_two import adherence_store, excursions_store, sample_size
-from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, FilterSpec, trades_where
+from api.services.journal_two import adherence_store, excursions_store, option_trades, sample_size
+from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, FilterSpec, close_order, trades_where
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
 
@@ -117,7 +120,8 @@ def get_playbook_stats(
     `account_id` stays a base predicate (its own ``account_id = ?`` clause,
     mirroring analytics/list_trades_for_user); a passed `spec` splices the full
     FilterSpec WHERE fragment (date spine + symbol/sides/setups/tags via
-    ``trades_where``) after it. Blank-setup trades are excluded at the SQL level.
+    ``trades_where``) after it. Blank-setup trades are left out after both kinds are read,
+    so "the last N trades" are the newest N of all, as everywhere.
 
     `ANALYTICS_INCLUDED_SQL` is ALWAYS spliced: an `analytics_excluded` trade counts nowhere (the
     one definition, 2026-12-09; it was opt-in for Your trading year only before). The
@@ -129,10 +133,9 @@ def get_playbook_stats(
         sql = (
             "SELECT setup, result, pnl_dollar, fees, r_multiple, exit_date, "
             "       id, external_id, source, "  # for trade_ref → excursion join
-            "       symbol, side, entry_date "  # the drill row (13B), read from the same rows
+            "       symbol, side, entry_date, trading_day_et "  # the drill row (13B), read from the same rows
             "  FROM j2_trades "
             " WHERE user_id = ? "
-            "   AND setup IS NOT NULL AND TRIM(setup) != ''"
         )
         params: list[Any] = [user_id]
         if account_id:
@@ -144,8 +147,12 @@ def get_playbook_stats(
             if frag:
                 sql += " " + frag
                 params.extend(filter_params)
-        sql += " ORDER BY exit_date ASC"  # chronological → lastFive is the tail
-        rows = conn.execute(sql, params).fetchall()
+        sql += f" ORDER BY {close_order()}"  # oldest first: lastFive is the tail
+        rows = option_trades.with_options(
+            conn.execute(sql, params).fetchall(),
+            option_trades.closed(conn, user_id, account_id=account_id, spec=spec),
+            last_n=spec.last_n if spec else None)
+        rows = [r for r in rows if (r["setup"] or "").strip()]
 
         if not rows:
             return []
@@ -183,17 +190,19 @@ def untagged_count(
     conn: sqlite3.Connection | None = None,
 ) -> int:
     """How many of the member's closed trades carry NO setup, and so sit on no card (13B labels
-    them; it never hides them). The exact complement of the base predicate above."""
+    them; it never hides them). The exact complement of the trades above: both kinds, and never one the
+    member left out of their statistics (it was counted here until 2026-12-30: a setup would not bring it back)."""
     owned = conn is None
     conn = conn or get_connection()
     try:
-        sql = ("SELECT COUNT(*) AS n FROM j2_trades WHERE user_id = ?"
-               " AND (setup IS NULL OR TRIM(setup) = '')")
-        params: list[Any] = [user_id]
-        if account_id:
-            sql += " AND account_id = ?"
-            params.append(account_id)
-        return int(conn.execute(sql, params).fetchone()["n"] or 0)
+        account = " AND account_id = ?" if account_id else ""
+        params: list[Any] = [user_id, account_id] if account_id else [user_id]
+        untagged = " AND (setup IS NULL OR TRIM(setup) = '')"
+        shares = conn.execute(
+            f"SELECT COUNT(*) AS n FROM j2_trades WHERE user_id = ?{account}{untagged} {ANALYTICS_INCLUDED_SQL}", params).fetchone()["n"]
+        options = conn.execute(
+            f"SELECT COUNT(*) AS n FROM j2_option_strategies WHERE user_id = ?{account}{untagged} AND {option_trades.FINISHED_SQL}", params).fetchone()["n"]
+        return int(shares or 0) + int(options or 0)
     finally:
         if owned:
             conn.close()
@@ -225,10 +234,12 @@ def _setup_record(
     total_r = round(sum(rs), 4) if rs else 0.0
 
     # ── Exit efficiency (P2 semantics) ───────────────────────────────────────
-    eligible = trade_count
+    # Share trades alone, here and in the adherence below: neither is known of an option trade.
+    share_rows = [r for r in rows if not option_trades.is_option(r)]
+    eligible = len(share_rows)
     computed = 0
     effs: list[float] = []
-    for r in rows:
+    for r in share_rows:
         exc = excursions_map.get(trade_ref_for_row(r))
         if exc is None:
             continue
@@ -242,16 +253,16 @@ def _setup_record(
 
     # ── Rule adherence (P5-A5) ────────────────────────────────────────────────
     # Same join as exit-efficiency (stable trade_ref → adherence record). The
-    # coverage denominator MATCHES exitEffCoverage.eligible (== trade_count).
+    # coverage denominator MATCHES exitEffCoverage.eligible (the setup's share trades).
     # `adherence` is a fraction 0..1 (same unit as win_rate). The adhered-vs-not
     # split's expectancy uses the SAME per-trade mean-pnl_dollar unit as the
     # record's `expectancy`; trades WITHOUT a record are in NEITHER bucket.
-    adh_eligible = trade_count
+    adh_eligible = eligible
     adh_computed = 0
     adh_pcts: list[float] = []
     adhered_pnls: list[float] = []
     not_adhered_pnls: list[float] = []
-    for r in rows:
+    for r in share_rows:
         rec = adherence_map.get(trade_ref_for_row(r))
         if rec is None:
             continue
@@ -311,11 +322,15 @@ def _setup_record(
     return record
 
 
-def _drill_row(r: sqlite3.Row) -> dict[str, Any]:
-    """One trade behind a setup's numbers, as the drill lists it (13B)."""
+def _drill_row(r: Any) -> dict[str, Any]:
+    """One trade behind a setup's numbers, as the drill lists it (13B). The `id` of an option trade is "opt:<its id>": the two tables
+    number their rows apart, and the page of a share trade would open another trade, or none. It has its `strategyId` beside it, as in
+    the widgets' lists."""
+    option = option_trades.is_option(r)
     return {
         "id": r["id"],
-        "tradeRef": trade_ref_for_row(r),
+        **({"strategyId": r["strategy_id"], "strategy": option_trades.kind(r)} if option else {}),
+        "tradeRef": option_trades.ref(r) if option else trade_ref_for_row(r),
         "symbol": r["symbol"],
         "side": r["side"],
         "result": r["result"],

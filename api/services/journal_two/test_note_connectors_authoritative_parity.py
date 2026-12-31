@@ -19,7 +19,7 @@ from api.services.journal_two.note_connectors import providers as providers_pkg
 from api.services.journal_two.note_connectors.providers.base import NoteProvider
 
 _JS = (pathlib.Path(__file__).resolve().parents[3]
-       / "app/src/pages/journal-2-0/hooks/useNoteConnectors.js")
+       / "app/src/pages/journal-2-0/hooks/noteConnectorProviders.js")
 _ROW = re.compile(r"\{\s*key:\s*'([a-z]+)'[^}]*\}")
 
 

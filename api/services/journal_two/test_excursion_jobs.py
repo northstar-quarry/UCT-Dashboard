@@ -11,6 +11,8 @@ DB fixture mirrors test_excursion_engine.py: `:memory:` + `ensure_schema`.
 """
 import sqlite3
 
+import pytest
+
 from api.services.journal_two import db as j2db
 from api.services.journal_two import excursion_jobs
 from api.services.journal_two.excursions_store import get_excursion, upsert_excursion
@@ -174,6 +176,17 @@ def test_backfill_closed_option_strategy():
     assert again["options_done"] == 0
 
 
+def test_an_option_that_was_only_listed_is_not_measured():
+    """Nobody knows since when it was held: measured from the day it was first seen, the days before are missing from the best and the worst."""
+    conn = _conn()
+    _seed_option_strategy(conn, "s1")
+    _seed_option_strategy(conn, "s2", underlying="AAPL")
+    conn.execute("UPDATE j2_option_strategies SET external_id = 'bkoptpos:s1' WHERE id = 's1'")
+    conn.commit()
+    assert excursion_jobs.run_backfill(user_id="u1", bar_fetch=_synthetic_fetch, conn=conn)["options_done"] == 1
+    assert get_excursion("u1", "id:s1", conn) is None and get_excursion("u1", "id:s2", conn) is not None
+
+
 # ── get_state reflects the last run ──────────────────────────────────────
 def test_get_state_after_run():
     conn = _conn()
@@ -229,6 +242,31 @@ def test_backfill_concurrency_guard():
     assert out2["trades_done"] == 1
     # flag is cleared again in the finally so subsequent runs aren't blocked
     assert excursion_jobs._state["running"] is False
+
+
+def test_a_run_says_that_it_is_running():
+    """The flag was set only when the heal before it failed: two runs went at once and fetched the same bars twice (until 2026-12-30)."""
+    conn, seen = _conn(), []
+    _seed_trade(conn, "t1", symbol="NVDA")
+
+    def fetch(*a, **k):
+        seen.append(excursion_jobs.run_backfill(user_id="u1", bar_fetch=_synthetic_fetch, conn=conn))
+        return _synthetic_fetch(*a, **k)
+    assert excursion_jobs.run_backfill(user_id="u1", bar_fetch=fetch, conn=conn)["trades_done"] == 1
+    assert seen and all(s == {"skipped": "already running"} for s in seen)
+    assert excursion_jobs._state["running"] is False
+
+
+def test_a_run_that_fails_before_its_first_trade_lets_the_next_one_go(monkeypatch):
+    def broken(*_a, **_k):
+        raise RuntimeError("no list of trades")
+    conn = _conn()
+    _seed_trade(conn, "t1", symbol="NVDA")
+    with monkeypatch.context() as m:
+        m.setattr(excursion_jobs, "_run_backfill_locked", broken)
+        with pytest.raises(RuntimeError):
+            excursion_jobs.run_backfill(user_id="u1", bar_fetch=_synthetic_fetch, conn=conn)
+    assert excursion_jobs.run_backfill(user_id="u1", bar_fetch=_synthetic_fetch, conn=conn)["trades_done"] == 1
 
 
 # ── _enabled reads the env fresh ─────────────────────────────────────────

@@ -92,6 +92,16 @@ describe('a broker account', () => {
   })
 })
 
+describe('an option', () => {
+  const call = (o) => ({ id: 's1', accountId: 'b', underlying: 'CCC', strategyType: 'long_call', status: 'open', source: 'broker', entryDate: '2026-12-28', netEntry: 300, fees: 0,
+    legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 50, expiration: '2027-02-19', qty: 1, entryPrice: 3 }], ...o })
+  const opened = (o) => { const b = book({ accounts: [broker], options: [call(o), call({ id: 's2', status: 'closed', closedAt: '2026-12-29T18:00:00Z', pnlDollar: 40, ...o })] }); return [b.rows[0].opened, b.done[0].opened] }
+  it('was opened on its day; of one only seen in the broker’s list nobody knows since when it was held', () => {
+    expect(opened({ entryEstimated: false })).toEqual(['2026-12-28', '2026-12-28'])
+    expect(opened({ entryEstimated: true })).toEqual([null, null])
+  })
+})
+
 describe('the calendar', () => {
   it('a weekend counts as its Friday; days with nothing known stay empty', () => {
     expect(sessionOf('2026-12-27')).toBe('2026-12-25')

@@ -190,6 +190,40 @@ def test_tilt_respects_precomputed_revenge_flags():
 # ── a "losing trade" is the stored result (the one definition, 2026-12-09) ─────────────────
 
 
+def test_the_rule_read_word_for_word_gives_the_same_flags():
+    """`detect` looks the trade before up in a sorted list; here every trade is compared with every other, as the sentence reads: the
+    nearest losing trade in the same symbol that closed at or before the entry, inside the window, and is not the trade itself."""
+    import random
+    from datetime import datetime, timedelta, timezone
+
+    from api.services.journal_two.revenge_detect import detect
+    rnd = random.Random(7)
+    start = datetime(2026, 4, 20, 13, 30, tzinfo=timezone.utc)
+    seen = 0
+    for _ in range(300):
+        rows, window = [], rnd.choice([60, 60, 15, 0, 240])
+        for i in range(rnd.randrange(0, 30)):
+            entry = start + timedelta(minutes=5 * rnd.randrange(0, 60))
+            out = entry + timedelta(minutes=5 * rnd.choice([0, 0, 1, 2, 6]))
+            # now and then one id twice, and two that close at one moment
+            rows.append({**_t(f"id:{rnd.randrange(0, i + 1) if rnd.random() < 0.1 else i}", rnd.choice(["NVDA", "SPY"]),
+                              entry.isoformat(), out.isoformat(), rnd.choice([-5, -1, 0, 3])), "result": rnd.choice(["Win", "Loss", "Loss", "BE", None])})
+        lost = lambda r: r["result"] == "Loss" or (r["result"] is None and r["pnlDollarNet"] < 0)
+        order = sorted(rows, key=lambda r: (r["entry_date"], r["tradeRef"]))
+        want = []
+        for cur in order:
+            near = [(datetime.fromisoformat(cur["entry_date"]) - datetime.fromisoformat(p["exit_date"]), n, p) for n, p in enumerate(order)
+                    if p["tradeRef"] != cur["tradeRef"] and p["symbol"] == cur["symbol"] and lost(p) and p["exit_date"] <= cur["entry_date"]]
+            near = [x for x in near if x[0] <= timedelta(minutes=window)]
+            if near:
+                gap, _n, prev = min(near, key=lambda x: x[:2])
+                want.append((prev["tradeRef"], cur["tradeRef"], gap.total_seconds() / 60))
+        got = detect(rows, window_minutes=window)["flags"]
+        assert [(f["prevTradeRef"], f["tradeRef"], f["minutesApart"]) for f in got] == want
+        seen += len(want)
+    assert seen > 500
+
+
 def test_a_loss_is_the_stored_result_and_the_sign_only_when_none_is_stored():
     from api.services.journal_two.revenge_detect import is_loss
     assert is_loss(-3.0, "Loss") and is_loss(4.0, "Loss")
