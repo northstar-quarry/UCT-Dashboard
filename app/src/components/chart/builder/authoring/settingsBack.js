@@ -14,7 +14,7 @@
 // lex) says nothing extra: the fixed line stays as it was.
 import { inputsOf as pineInputsOf } from '../pineTranslate/pineSourceFacts.js'
 
-const LIST_MAX = 3
+const LIST_MAX = 6
 const LABEL_MAX = 40
 const VALUE_MAX = 30
 const DEPTH_MAX = 6
@@ -209,9 +209,9 @@ const plain = (s, max) => {
 }
 const valueWords = (v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : v === '' ? 'empty' : plain(v, VALUE_MAX))
 
-/** "A", "A and B", "A, B and C", "A, B, C and 2 more". */
+/** "A", "A and B", "A, B and C"; past the most it names, "A, B, C, D, E, F and 2 more", never "and 1 more": that one is named. */
 export function listWords(names) {
-  const shown = names.slice(0, LIST_MAX)
+  const shown = names.slice(0, names.length === LIST_MAX + 1 ? names.length : LIST_MAX)
   const more = names.length - shown.length
   if (more > 0) return `${shown.join(', ')} and ${more} more`
   if (shown.length <= 1) return shown.join('')
