@@ -177,21 +177,36 @@ def test_switched_off_nothing_changes_however_long_they_wait(monkeypatch):
 
 # ── what it is for ────────────────────────────────────────────
 
-def overload(monkeypatch, step_ms, seconds=3.0):
+def overload(monkeypatch, step_ms, seconds=3.0, after=()):
     """The reader's own line (READ FIRST) and its loop on a made-up clock: ten trades a millisecond, each 0.07 ms of work, and five chart
-    servers with a tick every 50 ms each, 5 ms of work for whatever one is told. How long does a frame wait at most, s?"""
+    servers with a tick every 50 ms each, 5 ms of work for whatever one is told. The burst's very last trade is at 109.99; `after`: frames of
+    another ticker at these ms after it. How long does a frame wait at most (s), and how long after that last trade was taken in had
+    each chart server its price and its candle (ms)?"""
     monkeypatch.setattr(ir, "BURST_STEP_MS", step_ms)
     s, planned, waits = Server(monkeypatch, clients=5), [], []
+    taken, heard = [None], {}
     line = bs.FrameLine(SimpleNamespace(call_soon=planned.append), mono=lambda: s.now / 1000.0, wall=lambda: s.now / 1000.0)
     monkeypatch.setattr(bs, "behind_s", line.behind_s)
 
     def on_bar(sym, payload, kind):
         s.now += 0.07
         s.rt.on_bar(sym, payload, kind)
-    ctx = core.FrameContext(on_bar=on_bar, active={"ZZTA"}, trade_listeners=[])
+        if payload["p"] == 109.99:
+            taken[0] = s.now
+
+    def tell(i):
+        b = s.tick(i)
+        for what, last in (("price", b.prices.get("ZZTA", {}).get("price")), ("candle", next((x.bar["c"] for x in b.bars), None))) if b is not None else ():
+            if last == 109.99:
+                heard.setdefault((i, what), s.now - taken[0])
+        return b
+    ctx = core.FrameContext(on_bar=on_bar, active={"ZZTA", "ZZTB"}, trade_listeners=[])
     frames = deque((T0 + ms, json.dumps([{"ev": "T", "sym": "ZZTA", "i": str(ms * 10 + i), "x": 4, "p": 100.0 + (ms % 7) / 10, "s": 1, "c": [], "t": T0 + ms, "q": ms * 10 + i}
                                           for i in range(10)]).encode()) for ms in range(int(seconds * 1000)))
-    n, tick = len(frames), [T0 + i * 10.0 for i in range(5)]
+    n, tick, end = len(frames), [T0 + i * 10.0 for i in range(5)], T0 + int(seconds * 1000)
+    frames.append((end, json.dumps([{"ev": "T", "sym": "ZZTA", "i": "last", "x": 4, "p": 109.99, "s": 0, "c": [], "t": end, "q": n * 10}]).encode()))
+    frames.extend((end + ms, json.dumps([{"ev": "T", "sym": "ZZTB", "i": f"b{ms}-{i}", "x": 4, "p": 50.0, "s": 1, "c": [], "t": end + ms, "q": i} for i in range(10)]).encode())
+                  for ms in after)
     while frames or len(line):
         due, planned[:] = planned[:], []
         for fn in due:
@@ -207,19 +222,28 @@ def overload(monkeypatch, step_ms, seconds=3.0):
         for i in range(5):
             if s.now >= tick[i]:
                 tick[i] = s.now + 50.0
-                if s.tick(i) is not None:
+                if tell(i) is not None:
                     s.now += 5.0
         if not due and not look:
             s.now += 0.5
-    for _ in range(8):
-        s.now += 50
+    for _ in range(80):                                                         # quiet: each chart server's tick every 50 ms goes on
+        s.now += 5
         for i in range(5):
-            s.tick(i)
+            if s.now >= tick[i]:
+                tick[i] = s.now + 50.0
+                tell(i)
     m = s.rt.bc._minutes["ZZTA"]
     assert sum(x.v for x in m.values()) == n * 10 and s.rt._price_dirty == set()
-    return max(waits)
+    assert set(heard) == {(i, what) for i in range(5) for what in ("price", "candle")}, "every chart server has the last of both"
+    return max(waits), max(heard.values())
 
 
 def test_an_overload_that_grew_and_grew_is_carried(monkeypatch):
-    before, now = overload(monkeypatch, 0), overload(monkeypatch, 250)
+    before, now = overload(monkeypatch, 0)[0], overload(monkeypatch, 250)[0]
     assert before > 0.4 and now < 0.2, (before, now)
+
+
+@pytest.mark.parametrize("after", ((), tuple(range(1, 1200))), ids=("then nothing comes any more", "while another ticker's go on"))
+def test_the_last_price_of_a_burst_is_out_within_a_step(monkeypatch, after):
+    """And its candle: with every chart server at most 250 ms (and the tick it falls on) after it was taken in."""
+    assert overload(monkeypatch, 250, 1.5, after)[1] <= 250 + 50 + 5
