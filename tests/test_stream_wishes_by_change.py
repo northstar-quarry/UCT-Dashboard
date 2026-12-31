@@ -302,6 +302,19 @@ def test_w2_the_same_history_on_both_kinds_of_server(block, keep_s, monkeypatch)
     assert sent > 500 and routed > 5000
 
 
+def test_w2_a_stamp_is_gone_with_its_chart_before_its_client_is_looked_at(monkeypatch):
+    """The no-trade stamp of a chart nobody shows any more ends in the change itself, not only with the client's own turn after it."""
+    monkeypatch.setattr(bs, "subscribe_symbols", lambda names, owner, channels: None)
+    monkeypatch.setattr(bs, "unsubscribe_symbols", lambda names, owner: None)
+    s = Server(True, monkeypatch)
+    s.do(("hello", "edge-1", 1))
+    s.do(("desired", "edge-1", _full("edge-1", 20, 5)))
+    s.rt._wm_since.update({("edge-1", "ZQAAA", "5"): (1, 1), ("edge-1", "ZQAAB", "5"): (1, 1)})
+    d = _full("edge-1", 20, 5)
+    s.srv._apply(s.srv.union.set_desired("edge-1", fp.Desired(gen=1, owners=d.owners, keys=d.keys - {("ZQAAA", "5")}), 0.0))
+    assert set(s.rt._wm_since) == {("edge-1", "ZQAAB", "5")}
+
+
 # ── W3: the work ────────────────────────────────────────────
 
 def _full(cid, n, charts, extra=(), seeds=0):

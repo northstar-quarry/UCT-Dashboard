@@ -78,8 +78,9 @@ def _beats(monkeypatch, caplog, holds, minutes, level=logging.INFO):
     return [m for m in (r.getMessage() for r in caplog.records) if "[bar_stream]" in m and "so far" not in m]
 
 
-def test_l2_one_line_a_minute_for_the_latest_beat(monkeypatch, caplog):
-    said = _beats(monkeypatch, caplog, (0.4, 0.8, 0, 0, 0), (0, 0, 0, 1, 2))
+@pytest.mark.parametrize("holds", ((0.4, 0.8), (0.8, 0.4)), ids=("the last one", "the one before it"))
+def test_l2_one_line_a_minute_for_the_latest_beat(holds, monkeypatch, caplog):
+    said = _beats(monkeypatch, caplog, (*holds, 0, 0, 0), (0, 0, 0, 1, 2))
     assert len(said) == 1, said
     late = float(re.search(r"loop late ([\d.]+)s at 00:10:05 \(2 beats over 0.3s", said[0]).group(1))
     assert 0.7 < late < 1.4 and "held back" in said[0]

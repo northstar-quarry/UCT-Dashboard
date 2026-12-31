@@ -248,9 +248,9 @@ def test_s5_a_child_that_dies_and_the_one_after_it(caplog):
         first = child._proc.pid
         slow = asyncio.ensure_future(child.ask("ZZSLOW", None, T0))
         await asyncio.sleep(0.05)
-        with pytest.raises(ir.SeedChildLost):
-            await child.ask("ZZDIE", None, T0)
-        with pytest.raises(ir.SeedChildLost):                          # ...and whoever else was waiting is told at once
+        with pytest.raises(ir.SeedChildLost):                          # at once, not when its own 60 seconds are over...
+            await asyncio.wait_for(child.ask("ZZDIE", None, T0), 20.0)
+        with pytest.raises(ir.SeedChildLost):                          # ...and whoever else was waiting is told then too
             await asyncio.wait_for(slow, 1.0)
         assert child._waiting == {} and not child.given_up()
         assert child.ready() is False                                    # nothing waits: the caller asks elsewhere meanwhile
@@ -379,7 +379,7 @@ def test_s8_the_reader_starts_the_real_one_and_sigterm_ends_it(monkeypatch):
 # ── S9: it never outlives its parent ─────────────────────────────
 
 @pytest.mark.skipif(sys.platform != "linux", reason="signals and /proc, as in production")
-@pytest.mark.parametrize("how", (signal.SIGKILL, signal.SIGTERM))
+@pytest.mark.parametrize("how", ("SIGKILL", "SIGTERM"))
 def test_s9_it_ends_with_its_parent(how, tmp_path):
     code = ("import asyncio, sys, time\n"
             "from api.services import ingest_runtime as ir\n"
@@ -399,7 +399,7 @@ def test_s9_it_ends_with_its_parent(how, tmp_path):
     try:
         pid = int(p.stdout.readline())
         assert Path(f"/proc/{pid}").exists()
-        p.send_signal(how)
+        p.send_signal(getattr(signal, how))
         p.wait(15)
         end = time.time() + 15
         while time.time() < end:
@@ -442,6 +442,19 @@ def test_s10_one_log_line_for_a_minute_with_first_looks(monkeypatch, caplog):
         with_child(go)
     lines = [r.getMessage() for r in caplog.records if "seeds asked by the child" in r.getMessage()]
     assert len(lines) == 1 and ": 3 in the minute" in lines[0]
+
+
+def test_s11_the_answer_is_dated_with_the_question():
+    """The time says which minutes were over when the vendor was asked: a slow answer never passes a partial minute off as whole."""
+    async def go(child):
+        rig = Rig(seeding=True, fetcher=not_here, trades=not_here, probe=not_here)
+        rig.rt._seeds_child = child
+        rig.now[0] = asked_at = T0 + 4 * MIN + 1_234
+        answer = asyncio.ensure_future(rig.rt._ask_vendor("ZZSLOW", None))
+        await until(lambda: child._waiting, 5)
+        rig.now[0] += 5 * MIN
+        assert (await answer)[2] == asked_at and rig.rt.counters["seeds_asked_again"] == 0
+    with_child(go)
 
 
 def test_s11_a_charts_first_candle_through_the_child():
