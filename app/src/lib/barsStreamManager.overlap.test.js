@@ -37,6 +37,8 @@
 //   E19 (red first) (2026-12-31) an early ask that found no room is asked again when its chart opens
 //   E20 (red first) no room: a quick one whose held pairs are on the page's own too makes some; E21 with room it stays until the regroup
 //   E22 CONTROL a gap is asked for as ever where no other open connection delivers the pair
+//   E23 (red first) clicked, and the mouse goes on to the row beside: the chart is live all along, by the small connection's word while the page's own
+//       opens; E24 CONTROL not by the word of one that never delivered the row it holds ahead
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_EARLY, QUICK_MAX_SHOWN, QUICK_WINDOW_MS } from './streamRebuildDelay'
 import * as bars from './barsStreamManager'
@@ -605,6 +607,43 @@ describe('the chart about to open is asked for before the press', () => {
     expect(small, 'NON-VACUITY: the server may have refused that row').not.toBe(page)
     small._open()
     expect(later.gaps).toEqual([null])
+    ahead()
+  })
+
+  it('E23 (red first) clicked, and the mouse goes on to the row beside: the chart is live all along', () => {
+    settled(); tick(QUIET)
+    const row = early('ROW', '5'), next = early('NEXT', '5'); tick(0)
+    const both = MockES.all.at(-1)
+    both._open(); both._bar('ROW', '5', T, 50); tick(60)
+    const was = bars.getStatus('ROW', '5')
+    expect(was, 'NON-VACUITY: live before the click').toMatchObject({ connected: true, healthy: true, delivering: true, liveSince: expect.any(Number) })
+    row.off.opened()                                                             // clicked; the row beside is still pointed at
+    const seen = []
+    for (let i = 0; i < QUIET + 300; i += 10) { tick(10); seen.push(bars.getStatus('ROW', '5')) }
+    const own = MockES.all.at(-1)
+    expect([pairs(own), own.closed, both.closed], 'NON-VACUITY: the page\'s own has it too, and is still opening').toEqual([['ROW:5', 'SPY:5'], false, false])
+    expect([...new Set(seen.map((s) => JSON.stringify([s.connected, s.healthy, s.delivering, s.liveSince])))]).toEqual([JSON.stringify([true, true, true, was.liveSince])])
+    both._bar('ROW', '5', T, 51)
+    own._open(); own._bar('ROW', '5', T, 52); tick(20)
+    expect([row.got.slice(-2), bars.getStatus('ROW', '5')]).toMatchObject([[51, 52], { connected: true, delivering: true, liveSince: was.liveSince }])
+    both._error()
+    expect(bars.getStatus('ROW', '5'), 'from here the page\'s own word counts').toMatchObject({ connected: true, delivering: true, liveSince: was.liveSince })
+    next.off()
+  })
+
+  it('E24 CONTROL a row held ahead that never came is no word: the chart\'s own connection is still opening', () => {
+    settled(); tick(QUIET)
+    const ahead = bars.subscribe('LATER', '5', { ahead: true, onBar: () => {} }); tick(QUIET + 1)
+    const page = MockES.all.at(-1)
+    page._open(); page._bar('SPY', '5', T, 5)
+    chart('LATER', '5', { shown: true }); tick(REBUILD_GATHER_MS)
+    const small = carrying('LATER:5').at(-1)
+    expect([small === page, pairs(page)], 'NON-VACUITY: the page\'s holds the row, the server may have refused it').toEqual([false, ['LATER:5', 'SPY:5']])
+    expect(bars.getStatus('LATER', '5')).toMatchObject({ connected: false, delivering: false })
+    small._open()
+    expect(bars.getStatus('LATER', '5')).toMatchObject({ connected: true, delivering: false })
+    small._bar('LATER', '5', T, 7)
+    expect(bars.getStatus('LATER', '5')).toMatchObject({ connected: true, delivering: true })
     ahead()
   })
 

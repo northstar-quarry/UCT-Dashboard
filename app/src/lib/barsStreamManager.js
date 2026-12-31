@@ -686,10 +686,12 @@ function _takeOver(key, t, ks) {
 }
 
 /** The connection whose word counts for `key`: a chart's own pair's before a row ahead's (the server may have refused that one);
- *  while it is not open yet, an older one that goes on. */
+ *  while it is not open yet, an older one that goes on, or the small one its row was asked for on.
+ *  ⛔ (2026-12-31, review) A row was clicked and the mouse went on to the one beside it, which keeps the small one apart: for the 100 to 300 ms the
+ *  page's own took to open, the chart was told its stream was down, its prices still coming, and listened to the other price source. */
 function _carrierOf(key) {
   const own = _buckets.find(b => b.pairs.has(key) && !b.ahead.has(key)) || _buckets.find(b => b.pairs.has(key))
-  return (!own?.connected && _retiring.find(b => b.connected && b.pairs.has(key))) || own
+  return (!own?.connected && (_retiring.find(b => b.connected && b.pairs.has(key)) || _buckets.find(b => b.connected && _carries(b, key)))) || own
 }
 
 /** The connections nobody holds a pair of any more close: the quick ones, or `every` one. Did one?
