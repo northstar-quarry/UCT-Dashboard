@@ -36,7 +36,6 @@ import {
 import useRovingTabIndex from '../../hooks/useRovingTabIndex'
 import { useIsDesktop, useIsPhone } from '../../hooks/useBreakpoint'
 import RouteFocusTarget from './lib/routeFocus'
-import useKeyboardKept from './lib/keyboardKept'
 import { useOnePage } from '../../lib/routePageKey'
 import { useIsPaid } from '../../context/AuthContext'
 import useJ2Settings from './hooks/useJ2Settings'
@@ -229,7 +228,12 @@ function JournalShell() {
     root.setAttribute('data-journal-page', '')
     return () => root.removeAttribute('data-journal-page')
   }, [])
-  useKeyboardKept()
+  // Who has the keyboard once a button is switched off or gone (lib/keyboardKept.js). Later than the page: it is not needed to draw it.
+  useEffect(() => {
+    let [left, stop] = [false, null]
+    import('./lib/keyboardKept').then((m) => { if (!left) stop = m.default() }).catch(() => {})
+    return () => { left = true; stop?.() }
+  }, [])
   useEffect(() => registerHelpHost(), [])
   // (`?` reaches the chart of a board too, which asks for its own keys here: the window that is opening stays as it is)
   useEffect(() => registerShortcutsHost((tab) => setShortcuts((now) => now || (tab === 'chart' ? tab : 'journal'))), [])

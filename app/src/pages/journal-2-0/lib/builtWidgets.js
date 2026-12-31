@@ -7,9 +7,7 @@
 // it through `POST /api/j2/widget-definitions/run`; the server ECHOES every key the note keeps (def, defId,
 // defRev, title, labels and the viewer settings), so the refresh merge copies nothing from the old params but the
 // member's own `share` switch (spec 5.6). Phase 1's refreshParams is not used: it copies only REQUEST_KEYS.
-
 import { isNotNow } from '../../../lib/aiConsent'
-
 export const BUILT_KIND = 'builtWidget'
 export const DEFS_URL = '/api/j2/widget-definitions'
 export const ACCOUNTS_URL = '/api/j2/accounts'

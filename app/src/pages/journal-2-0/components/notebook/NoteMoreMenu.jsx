@@ -39,7 +39,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
-import { still } from '../../../../hooks/useKeepOnScreen'
+import still from '../../../../hooks/still'
 import { MQ } from '../../../../styles/breakpoints'
 import useDisclosureFocus from '../../lib/useDisclosureFocus'
 import { trackMenuRow } from '../../lib/notebookTelemetry'

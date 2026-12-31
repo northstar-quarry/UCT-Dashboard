@@ -7,6 +7,7 @@
 // with however the popup positions itself (fixed, absolute, top or bottom anchored) and with any
 // `transform` its own animation uses.
 import { useLayoutEffect } from 'react'
+import still from './still'
 
 const EDGE = 8
 const GAP = 4
@@ -37,16 +38,6 @@ export function seenThrough(el) {
     seen.right = Math.min(seen.right, r.right); seen.bottom = Math.min(seen.bottom, r.bottom)
   }
   return seen
-}
-
-/** Runs `work` while nothing about `el` moves softly. With "reduce motion" every change of style is a very short transition (tokens.css),
- *  and a place or size read in the same breath is the one before: a popup drawn a second time was moved off the screen (seen 2026-12-31). */
-export function still(el, work) {
-  const softly = el.style.transition
-  el.style.transition = 'none'
-  work()
-  el.getBoundingClientRect()                    // it stands there now, before it may move softly again
-  el.style.transition = softly
 }
 
 /**

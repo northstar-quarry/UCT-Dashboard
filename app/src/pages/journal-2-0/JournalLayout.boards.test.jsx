@@ -62,6 +62,7 @@ describe('the Journal, all of it on boards', () => {
     at('/journal')
     await screen.findByTestId('boards')
     const noticed = () => act(async () => { await Promise.resolve() })
+    await vi.dynamicImportSettled()      // loaded once the page stands
     const button = screen.getByRole('button', { name: 'More' })
     button.focus(); button.blur()        // a browser takes it away from a button that is switched off
     button.disabled = true; await noticed()

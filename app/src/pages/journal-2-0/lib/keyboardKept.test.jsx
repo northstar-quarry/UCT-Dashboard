@@ -1,10 +1,11 @@
 // Who has the keyboard (keyboardKept.js). A browser takes it from a button that is switched off, with the next drawing; jsdom leaves it
 // there, so `off` takes it away itself.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useEffect } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import useKeyboardKept from './keyboardKept'
+import keepKeyboard from './keyboardKept'
 
-function Page({ children }) { useKeyboardKept(); return children }
+function Page({ children }) { useEffect(() => keepKeyboard(), []); return children }
 const draw = (what) => render(<Page>{what}</Page>)
 const button = (name) => screen.getByRole('button', { name })
 const noticed = () => act(async () => { await Promise.resolve() })
@@ -58,6 +59,14 @@ describe('a button that is switched off while it works', () => {
     expect(document.body).toHaveFocus()
     button('Ask').focus(); await off(button('Ask')); await on(button('Ask'))
     expect(button('Ask')).toHaveFocus()
+  })
+  it('what had the keyboard before this was loaded gets it back too', async () => {
+    const it = document.body.appendChild(document.createElement('button'))
+    it.focus()
+    const stop = keepKeyboard()
+    await off(it); await on(it)
+    expect(it).toHaveFocus()
+    stop(); it.remove()
   })
   it('one that is gone when the work is done gets nothing', async () => {
     draw(<p><button>Save</button></p>)      // in a line of its own: what React put into the page itself, only React may take out
