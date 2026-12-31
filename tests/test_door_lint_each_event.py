@@ -88,6 +88,14 @@ def test_THE_LATEST_THAT_a_condition_on_the_newest_report_is_tested_on_every_rep
     assert "latest-that" in codes("formula", _envelope("EV-FRL-D0"), GAP_UP)
 
 
+def test_a_reports_gap_is_the_reports_own_on_every_chart():
+    """On a weekly chart the bar's open against the bar before is the WEEK's gap; `bar.earnings().gap` is blank there and
+    says so (2026-12-31: a drawn weekly chart anchored on a report that had gapped down)."""
+    from api.services import door_build_rules as rules, door_lints as lints
+    for said in (rules.ANCHOR_LATEST_RULE, lints.LATEST_THAT_REPAIR):
+        assert "bar.earnings().gap" in said and "weekly chart" in said
+
+
 def test_THE_LATEST_THAT_controls_the_plain_latest_report_is_as_before():
     for words in ("an anchored VWAP from the most recent earnings report", "vwap from the last earnings, alert me when price misses it",
                   "a line at the high of the last earnings day, colour gaps up"):

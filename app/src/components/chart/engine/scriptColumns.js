@@ -223,6 +223,23 @@ export function timeframeReadSentence(ticker, tf) {
 /** Is this a reading of now (the options picture, or a list of `jsLane/pictures.js`)? Never placed on past bars, on any timeframe. */
 const readsNow = (id) => id === OPTIONS_READ || Object.hasOwn(PICTURE_READS, id)
 
+/** The every-report read, and the key its reports' own sessions are handed under on a chart below a day (`prelude.js`: EARN). */
+const EVERY_REPORT_READ = 'EV-FRD-D0'
+export const REPORTS_KEY = `${EVERY_REPORT_READ}|reports`
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** ⭐⭐ (2026-12-31) The session each held earnings report became known in, and the report's own date: `{known, on}`, oldest first.
+ *  Below a day the read itself is the last finished day's, so `bar.earnings()` places the report by these instead. Server twin:
+ *  `door_chart_reads.report_sessions`. */
+export function reportSessions(ctx) {
+  const entry = ctx && ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary.get(FINANCIAL_KEY) : null
+  const field = entry && entry.financial && entry.financial.fields ? entry.financial.fields['UCT_EARNINGS_DAYS_SINCE:D'] : null
+  const points = (field && field.state === 'ok' && Array.isArray(field.points) ? field.points : [])
+    .filter((p) => p && DATE.test(p.knownFrom) && DATE.test(p.periodEnd))
+    .sort((a, b) => (a.knownFrom < b.knownFrom ? -1 : a.knownFrom > b.knownFrom ? 1 : 0))
+  return { known: points.map((p) => p.knownFrom), on: points.map((p) => p.periodEnd) }
+}
+
 /** The reading of now held for this chart's symbol: `{now, value}`, or null while it is on its way. `now` null: UCT has none. */
 function nowHeld(ctx, fieldKey) {
   const secondary = ctx && ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary : null
@@ -292,6 +309,7 @@ function dataColumns(def, bars, ctx, computeFor) {
     if (rows.length || !c) return { pending: true }
     if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `the data read ${id} could not be computed on this chart` } }
     out[dataFieldKey(id, field)] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))
+    if (daily && id === EVERY_REPORT_READ) out[REPORTS_KEY] = reportSessions(ctx)
   }
   return { columns: out, missing, unserved }
 }

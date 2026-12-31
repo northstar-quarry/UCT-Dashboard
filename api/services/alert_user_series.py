@@ -2231,6 +2231,7 @@ def _picture_supply(did: str, bars: list, sym: Optional[str]) -> dict:
 def _script_data_supply(data_fns: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> dict:
     """``{id: [value|None per bar]}``: each declared data read computed on THESE bars, at the alert's timeframe and on
     its symbol (``call_series``, as a formula plot reading data is called)."""
+    from api.services import ast_data_supply, door_chart_reads
     out: dict = {}
     for did, f in data_fns.items():
         if did == _OPTIONS_READ:
@@ -2242,6 +2243,9 @@ def _script_data_supply(data_fns: Mapping[str, Any], bars: list, tf: Optional[st
         col = list(call_series(f.column, bars, {}, tf=tf, sym=sym) or [])
         col = ([None] * (len(bars) - len(col)) + col)[-len(bars):] if bars else []
         out[did] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
+        if did == door_chart_reads.EVERY_REPORT_READ and sym and str(tf or "").upper() not in ("", "D", "W", "M"):
+            # (2026-12-31) the sessions the reports became known in, as the chart hands them below a day
+            out[door_chart_reads.REPORTS_KEY] = door_chart_reads.report_sessions(ast_data_supply.financial_document(sym))
     return out
 
 

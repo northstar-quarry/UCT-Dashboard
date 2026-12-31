@@ -114,6 +114,8 @@ LATEST_THAT_REPAIR = (
     "anchor. Test EVERY report as it comes (bar.earnings() or the every-report read EV-FRD-D0), and move the anchor only on a "
     "report that meets the condition; a report that does not meet it leaves the anchor where it was. Never read the latest-only "
     "read (EV-FRL-D0, UCT_LATEST_EARNINGS_DAYS_SINCE) for it: it knows one report, so nothing is drawn when that one fails. "
+    "A report's gap is bar.earnings().gap, never this bar's open against the bar before: on a weekly chart that is the week's "
+    "gap, not the report's. "
     "The reply says the line starts again at each newer report that meets the condition.")
 
 

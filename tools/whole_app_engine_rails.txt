@@ -103,6 +103,7 @@
 # 2026-12-29: + jsLaneWrittenForms.test.js, which reads the same file (the forms people write first, held against the same
 # program written the long way).
 # 2026-12-30: + jsLaneSessionCalendar.test.js, which reads app/src/lib/marketClock/market_calendar.json (the exchange calendar).
+# 2026-12-31: + jsLaneEarningsBelowADay.test.js, which reads tests/fixtures/js_reports_below_a_day.json (the server reads it too).
 # 2026-12-31: + jsLaneMinuteIntrabars.test.js, which reads tests/fixtures/js_minute_intrabars.json (the cases the server
 # reads too) and api/data/js_capability_examples.json (the footprint example).
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
@@ -185,6 +186,7 @@ src/components/chart/engine/jsLaneDailyWalkForming.test.js
 src/components/chart/engine/jsLaneDeepvueBreadth.test.js
 src/components/chart/engine/jsLaneDeepvueDailyInside.test.js
 src/components/chart/engine/jsLaneDrawings.test.js
+src/components/chart/engine/jsLaneEarningsBelowADay.test.js
 src/components/chart/engine/jsLaneHandedValues.test.js
 src/components/chart/engine/jsLaneHelperGateAsks.test.js
 src/components/chart/engine/jsLaneHistogramBase.test.js
