@@ -715,26 +715,36 @@ def round_trip_joins(indexes: Dict[str, dict], records: Iterable[dict], holders:
     """{symbol: {"cut": False, "segments": [], "joined": {"sym", "from", "until"}}} for the ROUND TRIPS `_proven` never
     cuts: the symbol's gap (`current_runs`) is the one its holder record was read for, and the vendor's record of another
     lake symbol IN that gap (`via`) names today's security. `from`: the day after the symbol's last own day before the
-    gap; `until`: the day it was back (exclusive). A reviewed `"verdict": "cut"` of that gap joins nothing."""
+    gap; `until`: the day it was back (exclusive). A reviewed `"verdict": "cut"` of that gap joins nothing.
+
+    ⭐ AND THE REVIEWED ONES: a keep-list entry of that gap with `away_as` ({"sym", "from", "until", "evidence"}), for another
+    symbol that belonged to someone else before or after, so its whole life is not the gap and `via` never names it (FISV
+    was FI 2023-06-07 .. 2025-11-10; FI was Frank's International until 2021-10-01). It counts only where its days are
+    exactly the gap the bars show; the window keeps the other owner out."""
     records, keep = list(records), keep or {}
     by_ticker: Dict[str, dict] = {}
     for r in records:
         by_ticker.setdefault(r.get("ticker"), r)
     runs = current_runs(indexes, records)
     out: Dict[str, dict] = {}
-    for t, h in sorted(holders.items()):
-        run, k = runs.get(t), keep.get(t) or {}
-        if not h.get("via") or run is None or h.get("asof") != et_day_of(run["last"]):
+    for t in sorted({t for t, h in holders.items() if h.get("via")} | {t for t, k in keep.items() if k.get("away_as")}):
+        run = runs.get(t)
+        if run is None:
             continue
-        if k.get("verdict") == "cut" and k.get("asof") == h["asof"]:
+        asof, back = et_day_of(run["last"]), et_day_of(run["first"])
+        h, k = (d.get(t) if (d.get(t) or {}).get("asof") == asof else {} for d in (holders, keep))
+        if k.get("verdict") == "cut":
             continue
-        record = by_ticker.get(t) or h.get("current") or {}
-        via = next((v for v in h["via"] if isinstance(v, dict) and v.get("sym") in indexes and v["sym"] != t
-                    and _same_series(v, record)), None)
-        if via is not None:
-            after = (_dt.date.fromisoformat(h["asof"]) + _dt.timedelta(days=1)).isoformat()
-            out[t] = {"cut": False, "segments": [],
-                      "joined": {"sym": via["sym"], "from": after, "until": et_day_of(run["first"])}}
+        after = (_dt.date.fromisoformat(asof) + _dt.timedelta(days=1)).isoformat()
+        away = k.get("away_as")
+        if away:
+            found = [away] if (away.get("from"), away.get("until")) == (after, back) else []
+        else:
+            record = by_ticker.get(t) or h.get("current") or {}
+            found = [v for v in h.get("via") or () if isinstance(v, dict) and _same_series(v, record)]
+        sym = next((v["sym"] for v in found if v.get("sym") in indexes and v["sym"] != t), None)
+        if sym is not None:
+            out[t] = {"cut": False, "segments": [], "joined": {"sym": sym, "from": after, "until": back}}
     return out
 
 

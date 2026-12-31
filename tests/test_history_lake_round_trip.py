@@ -8,6 +8,8 @@ Made-up day files go through the real build.py and publish.py into a bucket in m
         back is listed under QQQQ only (COHN's is under IFMI);
   WEEK  away and back within one year (AEIS, ASML, ... most of them), so one own piece holds both sides of the gap;
         a 1:10 split of the gap's first day is listed under WEEK (ARWR);
+  REVI  away as NOWI, which was another COMPANY's until that very evening (FISV as FI): only a reviewed keep-list entry
+        with its days joins it, and only for those days;
   NOPE  its gap is another COMPANY's whole life: nothing is joined.
 Read back as tests/test_history_lake_year_roll.py does: the page's modules through the edge's own handler, against the
 vendor's minutes (`intraday_truth`), and by the server's readers.
@@ -48,13 +50,16 @@ TRADES = {
     "QQQQ": {LAST: EVENING, **dict.fromkeys(DAYS[2:8], WHOLE), BACK: EARLY},
     "WEEK": {DAYS[3]: WHOLE, DAYS[4]: WHOLE, BACK: WHOLE, DAYS[-1]: WHOLE},
     "WEEKD": dict.fromkeys(DAYS[5:8], WHOLE),
+    "REVI": {DAYS[2]: WHOLE, DAYS[3]: EARLY, BACK: WHOLE, DAYS[-1]: WHOLE},
+    "NOWI": {DAYS[0]: WHOLE, DAYS[3]: LATE, **dict.fromkeys(DAYS[4:8], WHOLE)},
     "NOPE": {DAYS[4]: WHOLE, BACK: WHOLE},
     "NOPEX": dict.fromkeys(DAYS[5:8], WHOLE),
 }
-SPLITS = [{"ticker": "QQQQ", "execution_date": BACK, "split_from": 10, "split_to": 1},
+SPLITS = [{"ticker": "NOWI", "execution_date": LAST, "split_from": 10, "split_to": 1},       # the other company's own
+          {"ticker": "QQQQ", "execution_date": BACK, "split_from": 10, "split_to": 1},
           {"ticker": "WEEK", "execution_date": DAYS[5], "split_from": 10, "split_to": 1}]
 #: the last day on the old basis -> the factor up to it
-OLD_BASIS = {"QQQ": EVE, "QQQQ": EVE, "WEEK": DAYS[4]}
+OLD_BASIS = {"NOWI": DAYS[0], "QQQ": EVE, "QQQQ": EVE, "WEEK": DAYS[4]}
 
 
 def ref(name, cik, **more):
@@ -69,10 +74,14 @@ HOLDERS = {
                     {"sym": "QQQQ", "asof": "2011-01-25", **ref("ROUND TR UNIT SER 1", "0000000011")}]},
     "WEEK": {"asof": DAYS[4], **ref("WEEK CORP", "0000000012"), "current": ref("Week Corp", "0000000012"),
              "via": [{"sym": "WEEKD", "asof": "2011-02-11", **ref("WEEK CORP NEW", "0000000012")}]},
+    "REVI": {"asof": DAYS[3], **ref("REVIEWED CO", "0000000014"), "current": ref("Reviewed Co", "0000000014")},
     "NOPE": {"asof": DAYS[4], **ref("NOPE INC", "0000000013"), "current": ref("Nope Inc", "0000000013"),
              "via": [{"sym": "NOPEX", "asof": "2011-02-11", **ref("SOMEBODY ELSE INC", "0000000099")}]},
 }
-JOINED = {"QQQ": {"sym": "QQQQ", "from": GONE, "until": BACK}, "WEEK": {"sym": "WEEKD", "from": DAYS[5], "until": BACK}}
+JOINED = {"QQQ": {"sym": "QQQQ", "from": GONE, "until": BACK}, "REVI": {"sym": "NOWI", "from": "2011-01-01", "until": BACK},
+          "WEEK": {"sym": "WEEKD", "from": DAYS[5], "until": BACK}}
+KEEP = {"QQQ": {"asof": LAST, "back": BACK},
+        "REVI": {"asof": DAYS[3], "back": BACK, "away_as": {**JOINED["REVI"], "evidence": "reviewed"}}}
 
 
 def minutes(sym, day):
@@ -114,7 +123,7 @@ def lake(tmp_path_factory):
     assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
     (root / "splits.json").write_text(json.dumps({"rows": SPLITS}))
     (root / "events.jsonl").write_text("".join(json.dumps(r) + "\n" for r in RECORDS))
-    (root / "keep.json").write_text(json.dumps({"keep": {"QQQ": {"asof": LAST, "back": BACK}}}))
+    (root / "keep.json").write_text(json.dumps({"keep": KEEP}))
     r2 = Listed()
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(PUB, "s3_client_from_env", lambda: r2)
@@ -155,11 +164,40 @@ def test_only_the_proven_round_trips_change_and_nothing_of_their_own_goes(lake):
     assert index(lake.joined, "QQQ")["splits"] == [[BACK, 0.1]]
 
 
-def test_a_reviewed_cut_of_that_gap_joins_nothing(lake):
+def test_a_review_counts_for_exactly_its_gap(lake):
     docs = {s: index(lake.plain, s) for s in TRADES}
-    assert {t: p["joined"] for t, p in I.round_trip_joins(docs, RECORDS, HOLDERS).items()} == JOINED
-    cut = {"QQQ": {"asof": LAST, "verdict": "cut"}, "WEEK": {"asof": "2010-01-04", "verdict": "cut"}}
-    assert set(I.round_trip_joins(docs, RECORDS, HOLDERS, keep=cut)) == {"WEEK"}
+
+    def joins(keep):
+        return {t: p["joined"] for t, p in I.round_trip_joins(docs, RECORDS, HOLDERS, keep=keep).items()}
+    assert joins(KEEP) == JOINED and set(joins({})) == {"QQQ", "WEEK"}
+    assert set(joins({"QQQ": {"asof": LAST, "verdict": "cut"}, "WEEK": {"asof": "2010-01-04", "verdict": "cut"}})) == {"WEEK"}
+    revi = KEEP["REVI"]
+    for wrong in ({"asof": LAST}, {"away_as": {**revi["away_as"], "from": DAYS[3]}},
+                  {"away_as": {**revi["away_as"], "until": DAYS[-1]}}, {"away_as": {**revi["away_as"], "sym": "GONE"}}):
+        assert "REVI" not in joins({"REVI": {**revi, **wrong}}), wrong
+
+
+def test_the_reviewed_entries_of_the_repo_are_whole_and_fisv_takes_fiserv_only():
+    keep = I.load_keep(Path(I.__file__).with_name("same_company_keep.json"))
+    away = {t: k for t, k in keep.items() if k.get("away_as")}
+    assert set(away) == {"FISV"}
+    for t, k in away.items():
+        a = k["away_as"]
+        assert k.get("verdict") != "cut" and a["until"] == k["back"] and a["sym"] != t and len(a["evidence"]) > 100
+        assert dt.date.fromisoformat(a["from"]) - dt.date.fromisoformat(k["asof"]) == dt.timedelta(days=1)
+
+    def doc(sym, *spans):                                       # as published in the month it was back
+        return {"symbol": sym, "splits": [], "series": {s: {a[:n]: {"bars": 9, "bytes": 9, "crc": 1, "off": 0,
+                "first": ts(a, 9, 30), "last": ts(b, 16)} for a, b in spans} for s, n in (("1", 7), ("60", 4))}}
+    docs = {"FISV": doc("FISV", ("2023-06-01", "2023-06-06"), ("2025-11-11", "2025-11-28")),
+            "FI": doc("FI", ("2021-10-01", "2021-10-01"), ("2023-06-07", "2023-06-30"), ("2025-11-03", "2025-11-10"))}
+    docs["FI"]["splits"] = [["2021-10-04", 1 / 6]]              # Frank's International's
+    event = {"ticker": "FISV", "status": "ok", **ref("Fiserv, Inc. Common Stock", "0000798354"),
+             "events": [{"date": "2023-06-07", "ticker": "FI"}, {"date": "2003-09-10", "ticker": "FISV"}]}
+    assert I.round_trip_joins(docs, [event], {}, keep={}) == {}
+    assert I.apply(docs, I.round_trip_joins(docs, [event], {}, keep=keep))["joined"] == 1
+    assert set(docs["FISV"]["series"]["60"]) == {"2023", "2023~FI", "2025~FI", "2025"}
+    assert docs["FISV"]["splits"] == []
 
 
 def test_the_history_guard_holds_and_the_switch_can_be_turned_back(lake):
@@ -241,5 +279,5 @@ def test_no_first_day_and_no_table_of_the_server_moves(lake):
     for sym in TRADES:
         assert I._own_spans(joined[sym]) == I._own_spans(plain[sym]) and COV._spans(joined[sym]) == COV._spans(plain[sym])
     assert START.starts(joined, RECORDS, HOLDERS, keep={}) == START.starts(plain, RECORDS, HOLDERS, keep={}) == {}
-    assert START.round_trips(joined, RECORDS) == START.round_trips(plain, RECORDS) == {
-        "NOPE": ["NOPEX", "WEEKD"], "QQQ": ["QQQQ"], "WEEK": ["NOPEX", "WEEKD"]}
+    assert START.round_trips(joined, RECORDS) == START.round_trips(plain, RECORDS) == {       # (by dates alone: no proof)
+        "NOPE": ["NOPEX", "WEEKD"], "QQQ": ["NOWI", "QQQQ"], "REVI": ["NOPEX", "WEEKD"], "WEEK": ["NOPEX", "WEEKD"]}
