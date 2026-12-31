@@ -59,6 +59,7 @@
 // complete option set can name `priceScaleId` even when a caller supplies no
 // placement at all.
 import { guidesStyled, withDrawnColours } from './drawnColours'
+import { WHOLE_NUMBER_FORMAT } from './wholeNumberFormat.js'
 import { withLevelNumbers } from './numberSettings.js'
 import { withLevelTree } from './levelTree.js'
 import { withLevelsInAutoscale } from './hlineLevels'
@@ -479,6 +480,7 @@ function priceFormatFor(plot) {
   // ⭐ (2026-12-30: a pane counting days read "20.00%" on its axis, from the return beside its name) not from a value the
   // chart does not draw: its number is the legend's, and the axis is for what stands in the pane
   if (vf === 'percent' && plot.readingOnly !== true) return percentFormat(precision)
+  if (vf !== 'volume' && precision === 0) return WHOLE_NUMBER_FORMAT
   const type = vf === 'volume' ? vf : 'price'
   return { type, precision, minMove: Number(`1e-${precision}`) }
 }

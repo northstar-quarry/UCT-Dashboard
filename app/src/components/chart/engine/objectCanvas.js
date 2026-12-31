@@ -1045,6 +1045,13 @@ export function paintObjects(ctx, state, m) {
     return lb.yloc === 'abovebar' ? Math.min(y - BAR_GAP, used === undefined ? Infinity : used - STACK_GAP)
       : Math.max(y + BAR_GAP, used === undefined ? -Infinity : used + STACK_GAP)
   }
+  // (2026-12-30) where each label's words stand, for a host that asks: a table nobody placed keeps off them (`objectTableCorner.js`)
+  const stood = typeof m.onLabelBox === 'function'
+    ? (left, right, top, bottom) => { if (right > 0 && left < plotRight) m.onLabelBox({ left, right, top, bottom }) } : null
+  const textBoxOf = (lines, x, align) => {
+    const w = Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0)))
+    return align === 'left' ? [x, x + w] : align === 'right' ? [x - w, x] : [x - w / 2, x + w / 2]
+  }
   const takes = (lb, y0, y1) => {
     if (m.ownPane === true || !finite(lb.at)) return
     const key = `${lb.x}|${lb.yloc}`
@@ -1125,6 +1132,7 @@ export function paintObjects(ctx, state, m) {
         ctx.fillStyle = lb.textcolor || lb.color || '#2962FF'
         const tx = p.x + textInFromLeft(lines, p.x, ctx.textAlign)
         lines.forEach((t, i) => { if (t) ctx.fillText(t, tx, y + g.glyphTop - (n - 1 - i) * g.pitch) })
+        if (stood) stood(...textBoxOf(lines, tx, ctx.textAlign), y + g.glyphTop - (n - 1) * g.pitch, gy1)
       }
       ctx.restore()
       seen(gx0, gy0); seen(gx1, gy1)
@@ -1148,6 +1156,7 @@ export function paintObjects(ctx, state, m) {
         }
         ctx.fillStyle = lb.textcolor || '#FFFFFF'
         lines.forEach((t, i) => { if (t) ctx.fillText(t, tx, lineTop(i)) })
+        if (stood) stood(...textBoxOf(lines, tx, ctx.textAlign), lineTop(0), lineTop(n - 1) + g.pitch)
       }
       ctx.restore()
       seen(p.x, y)
@@ -1209,6 +1218,7 @@ export function paintObjects(ctx, state, m) {
     }
     ctx.restore()
     seen(bx, by); seen(bx + w, by + h)
+    if (stood && text) stood(bx, bx + w, by, by + h)
     takes(lb, Math.min(y, by), Math.max(y, by + h))
     if (text) overflowsAt(p.x, bx + w, lb.bx)
     drawn.label += 1
