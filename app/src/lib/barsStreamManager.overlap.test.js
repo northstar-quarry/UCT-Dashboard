@@ -35,6 +35,8 @@
 //   E18 (red first) the other timeframes of the ticker an open chart is on (prefetch `tfsAhead`): the page's regroup takes them in, and the
 //       ones opened next open nothing; another ticker's on the same connection stays apart
 //   E19 (red first) (2026-12-31) an early ask that found no room is asked again when its chart opens
+//   E20 (red first) no room: a quick one whose held pairs are on the page's own too makes some; E21 with room it stays until the regroup
+//   E22 CONTROL a gap is asked for as ever where no other open connection delivers the pair
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_EARLY, QUICK_MAX_SHOWN, QUICK_WINDOW_MS } from './streamRebuildDelay'
 import * as bars from './barsStreamManager'
@@ -538,6 +540,70 @@ describe('the chart about to open is asked for before the press', () => {
     const own = carrying('AMD:5')[0]
     own._open(); own._bar('AMD', '5', T, 70); tick(20)
     expect(typed.got).toEqual([70])
+  })
+
+  it('E20 (red first) no room, and every held pair of a quick one is on the page\'s own too: it makes the room, and its pair misses no frame', () => {
+    settled(); tick(QUIET)
+    const row = early('ROW', '5'), next = early('NEXT', '5'); tick(0)            // the mouse comes to a list row, the one beside it shares its connection
+    const both = MockES.all.at(-1)
+    both._open(); both._bar('ROW', '5', T, 50); tick(60)
+    row.gaps.length = 0
+    row.off.opened(); tick(QUIET + 1)                                            // it rests there: the row's hidden chart, and the page's regroup
+    const own = MockES.all.at(-1)
+    expect(pairs(own)).toEqual(['ROW:5', 'SPY:5'])
+    const a = chart('KEY1', '5'); tick(REBUILD_GATHER_MS)                        // the arrow keys begin
+    expect([both, own, carrying('KEY1:5')[0]].map((e) => e.closed), 'one more, all there is room for').toEqual([false, false, false])
+    next.off()
+    const b = chart('KEY2', '5'); tick(REBUILD_GATHER_MS)
+    expect(carrying('KEY2:5'), 'NON-VACUITY: the page\'s own has not delivered the row yet, nobody else has it').toEqual([])
+    b.off(); own._open(); own._bar('ROW', '5', T, 51); own._bar('SPY', '5', T, 5); tick(20)
+    const since = bars.getStatus('ROW', '5').liveSince, n = row.got.length
+    const c = chart('KEY3', '5'); tick(REBUILD_GATHER_MS)
+    expect(both.closed).toBe(true)
+    expect(carrying('KEY3:5').length).toBe(1)
+    own._bar('ROW', '5', T, 52); tick(20)
+    expect([row.got.slice(n), bars.getStatus('ROW', '5')]).toMatchObject([[52], { connected: true, delivering: true, liveSince: since }])
+    expect(row.gaps, 'nobody is asked for a gap, at the opening of the page\'s own either').toEqual([])
+    a.off(); c.off()
+  })
+
+  it('E21 CONTROL ...while there is room it stays, until the page regroups: the row beside, asked for again, opens nothing', () => {
+    settled(); tick(QUIET)
+    const row = early('ROW', '5'), next = early('NEXT', '5'); tick(0)
+    const both = MockES.all.at(-1)
+    both._open(); both._bar('ROW', '5', T, 50); both._bar('NEXT', '5', T, 30); tick(60)
+    row.off.opened(); tick(QUIET + 1)
+    const own = MockES.all.at(-1), n = MockES.all.length
+    own._open(); own._bar('ROW', '5', T, 51); own._bar('SPY', '5', T, 5); tick(20)
+    next.off(); tick(60)
+    const again = early('NEXT', '5'); tick(60)
+    expect([both.closed, MockES.all.length]).toEqual([false, n])
+    both._bar('NEXT', '5', T, 31); tick(20)
+    expect(again.got).toEqual([31])
+  })
+
+  it('E22 CONTROL a gap is asked for as ever where no other connection delivers the pair: one not open yet, a row ahead the server has sent nothing of', () => {
+    settled(); tick(QUIET)
+    const row = early('ROW', '5'), next = early('NEXT', '5'); tick(0)
+    const both = MockES.all.at(-1); tick(60)
+    row.off.opened(); tick(QUIET + 1)
+    const own = MockES.all.at(-1)
+    expect([pairs(both), pairs(own), row.gaps]).toEqual([['NEXT:5', 'ROW:5'], ['ROW:5', 'SPY:5'], []])
+    own._open()
+    expect(row.gaps, 'the small one is still opening').toEqual([null])
+    both._open()
+    expect([row.gaps, next.gaps], 'the other pair is on that one alone').toEqual([[null], [null]])
+    next.off()
+    const ahead = bars.subscribe('LATER', '5', { ahead: true, onBar: () => {} }); tick(QUIET + 1)
+    const page = MockES.all.at(-1)
+    expect(pairs(page)).toEqual(['LATER:5', 'ROW:5', 'SPY:5'])
+    page._open(); page._bar('SPY', '5', T, 5)
+    const later = chart('LATER', '5', { shown: true }); tick(REBUILD_GATHER_MS)
+    const small = carrying('LATER:5').at(-1)
+    expect(small, 'NON-VACUITY: the server may have refused that row').not.toBe(page)
+    small._open()
+    expect(later.gaps).toEqual([null])
+    ahead()
   })
 
   it('E7 a browser on HTTP/1: no connection of its own; its pair rides the next regroup', () => {

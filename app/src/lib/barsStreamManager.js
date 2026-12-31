@@ -692,12 +692,16 @@ function _carrierOf(key) {
   return (!own?.connected && _retiring.find(b => b.connected && b.pairs.has(key))) || own
 }
 
-/** The connections nobody holds a pair of any more close: the quick ones, or `every` one. Did one? */
+/** The connections nobody holds a pair of any more close: the quick ones, or `every` one. Did one?
+ *  ⛔ (2026-12-31, review) With no room (`every`), nobody needs a quick one either whose held pairs the page's own connection delivers too. The mouse
+ *  came to a list row, whose rows beside it kept that one apart from the page's; the arrow keys began, and the second key's chart found no
+ *  room: 160 to 180 ms. */
 function _closeIdle(every = false) {
   const held = _held(), n = _buckets.length
   _buckets = _buckets.filter(b => {
-    if ((!every && !b.extra) || [...b.pairs].some(k => held.has(k))) return true
-    _breakLive(b.pairs)
+    const twice = (k) => every && b.extra && _buckets.some(x => !x.extra && x.connected && x.frameT?.has(k))
+    if ((!every && !b.extra) || [...b.pairs].some(k => held.has(k) && !twice(k))) return true
+    _breakLive([...b.pairs].filter(k => !twice(k)))
     _teardownBucket(b)
     return false
   })
@@ -790,8 +794,9 @@ function _connectBucket(bucket) {
     for (const sub of _subscribers.values()) {
       if (!bucket.pairs.has(sub.key)) continue
       const ks = _keyState.get(sub.key)
-      if (_retiring.some(b => b !== bucket && b.connected && b.pairs.has(sub.key))) {
-        // (`_retire`) an older connection went on delivering it: nothing was missed
+      if (_retiring.some(b => b !== bucket && b.connected && b.pairs.has(sub.key)) || _buckets.some(b => b !== bucket && b.connected && _carries(b, sub.key))) {
+        // (`_retire`) an older connection went on delivering it: nothing was missed. (2026-12-31) Nor when one an early ask keeps apart did
+        // (`_apart`): a list row the mouse rests on shares it with the rows beside it, and asked the chart server once more for every rest
       } else if (ks && ks.rejoin && Number.isFinite(ks.rejoinT)) {
         if (!_rejoinKick.has(sub.key)) {
           const key = sub.key
