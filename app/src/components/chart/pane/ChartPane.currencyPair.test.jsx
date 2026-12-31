@@ -129,21 +129,20 @@ test('an admitted pair on a weekly pane is weekly', async () => {
   expect(chart().tf).toBe('W')
 })
 
-test('the header shows the price with its source and the source\'s own time, and never says live', async () => {
+test('the header shows the day change alone (owner 12-30), its source and time in the hover text, and never says live', async () => {
   routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
   routes['/api/crypto/quote/BTCUSD'] = QUOTE
   draw({ sym: 'BTCUSD' })
-  const note = await screen.findByTestId('chart-source-note')
-  await waitFor(() => expect(note.textContent).toBe('41,234.50 · FMP, Nov 14, 7:00 AM ET'))
+  await waitFor(() => expect(document.querySelector('[data-day-gain]')).toBeTruthy())
+  expect(screen.queryByTestId('chart-source-note')).toBeNull()
   // (2026-12-24) the day change is a stock's: dollars and percent, coloured by direction, its source in the hover text
   const gain = document.querySelector('[data-day-gain]')
   expect(gain.textContent).toBe('+488.95 (+1.20%)')
   expect(gain.getAttribute('data-day-gain')).toBe('up')
   expect(gain.style.color).not.toBe('')
   expect(gain.getAttribute('title')).toContain('Source: FMP')
-  expect(note.getAttribute('title')).toBe("Source: FMP, price as of Nov 14, 7:00 AM ET. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every second or two, and the newest candle follows it.")
-  expect(`${note.textContent} ${note.getAttribute('title')}`).not.toMatch(/\blive\b|real.?time|streaming/i)
-  expect(note.getAttribute('style') || '').not.toMatch(/color|#[0-9a-f]{3}/i)
+  expect(gain.getAttribute('title')).toBe("Source: FMP, price as of Nov 14, 7:00 AM ET. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every second or two, and the newest candle follows it.")
+  expect(`${gain.textContent} ${gain.getAttribute('title')}`).not.toMatch(/\blive\b|real.?time|streaming/i)
 })
 
 // (2026-12-27) CLOUDUSD, 38 days without a trade, read as any other coin does, a day's move beside it
@@ -156,16 +155,14 @@ test('a coin that stopped trading: its last price and how long ago, and no day c
   expect(document.querySelector('[data-day-gain], [data-day-gain-pending]')).toBeNull()
 })
 
-test('before a price arrives, and when none does, the header names the source and draws no number', async () => {
+test('before a price arrives, and when none does, the header draws no number and no note', async () => {
   routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
   routes['/api/crypto/quote/BTCUSD'] = { symbol: 'BTCUSD', source: 'FMP', state: 'failed', price: null }
   draw({ sym: 'BTCUSD' })
-  const note = await screen.findByTestId('chart-source-note')
   await waitFor(() => expect(crypto()).toContain('/api/crypto/quote/BTCUSD'))
   await new Promise((r) => setTimeout(r, 30))
   expect(document.querySelector('[data-day-gain], [data-day-gain-pending]')).toBeNull()
-  expect(note.textContent).toBe('FMP bars')
-  expect(note.getAttribute('title')).toContain('Source: FMP.')
+  expect(screen.queryByTestId('chart-source-note')).toBeNull()
 })
 
 // (2026-12-19) a compact pane draws the main chart's full header (fitted by the row's ladder), so it reads the quote too
