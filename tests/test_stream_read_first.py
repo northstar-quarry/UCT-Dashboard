@@ -6,7 +6,8 @@ off, and what it had not taken grew too large at the vendor. What must hold now:
   F1  a burst never keeps the loop from its other work: TURN_S at a time, and the sockets, the 50 ms batches and the timers in between
   F2  one line for both sockets, in the order the frames arrived; a new one never overtakes one that waits
   F3  an event is applied once however long its second copy waited: the filter's clock is the arrival, not the work
-  F4  a socket is down only when its last frame has been worked off: a frame from before a break never lands behind the new epoch
+  F4  a socket is down only when its last frame has been worked off: a frame from before a break never lands behind the new epoch,
+      and one that has ended never hides the break from the one that comes back
   F5  the memory has an end: with LINE_MAX_BYTES waiting nothing more is taken, and it goes on when half of it is done
   F6  a frame that cannot be worked off stops nothing; a stopped reader works nothing more off
   F7  INGEST_READ_FIRST=0 is the reader as it was
@@ -261,6 +262,43 @@ def test_the_new_epoch_begins_behind_the_last_frame_of_the_break(both_ways, monk
         await _until(lambda: 900 in said)
     asyncio.run(running(slow, then))
     assert said == ["epoch", *range(200), "epoch", 900]
+
+
+@pytest.mark.parametrize("second_one", ["CLOSED", "CLOSING", "OPEN"])
+def test_a_connection_that_has_ended_hides_no_break(both_ways, monkeypatch, second_one):
+    """The first one goes and is back at once. The second one has ended meanwhile, and 300 frames of it still wait: it counts as live
+    until they are worked off, but nobody listened between the two. This connect starts the new epoch, behind the last of them.
+    With the second one open there was no break, and nobody waits for anything."""
+    from websockets.protocol import State
+    from api.services import bars_live_ingest
+    said = []
+    monkeypatch.setattr(bars_live_ingest, "mark_connected", lambda *a, **k: said.append("epoch"))
+    S, waited = both_ways["sockets"], []
+
+    def slow(sym, b, kind):
+        said.append(b["t"] - T0)
+        end_at = time.perf_counter() + 0.002
+        while time.perf_counter() < end_at:
+            pass
+
+    async def then(_stop):
+        S[0].q.put_nowait(None)                                  # closed by the server, and nothing of it waits: back after 0.05 s
+        for i in range(300):
+            S[1].q.put_nowait(trade(i))
+        S[1].state = State[second_one]
+        if second_one != "OPEN":
+            S[1].q.put_nowait("DROP")
+        await _until(lambda: len(S) >= 3, 10)
+        assert len(bs._line) > 20, "NON-VACUITY: it is back while frames wait"
+        await _until(lambda: S[2] in bs._live_sockets, 10)
+        waited.append(len(bs._line))
+        S[2].q.put_nowait(trade(900))
+        await _until(lambda: 900 in said, 10)
+    asyncio.run(running(slow, then))
+    if second_one == "OPEN":
+        assert said == ["epoch", *range(300), 900] and waited[0] > 0, waited
+    else:
+        assert said == ["epoch", *range(300), "epoch", 900]
 
 
 def test_one_socket_goes_while_frames_wait_and_nothing_is_lost(both_ways):

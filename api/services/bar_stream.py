@@ -331,7 +331,8 @@ _hot: dict = {"enabled": False, "dedup": None, "connects": [0, 0], "gaps": 0}
 #     before me") stays true.
 #   * A socket counts as down only when the last frame it delivered has been worked off (`passed`). A connect while no socket is
 #     live starts a new epoch: a frame from before the break must never be taken for the first one after it. And a
-#     max_connections status is known before the policy is asked how long to wait.
+#     max_connections status is known before the policy is asked how long to wait. ⛔ So a socket that has ended may still count
+#     as live when the other one comes back. Nobody listened in between: that connect waits until it is down (`_behind_a_break`).
 #   * ⛔ WHO CONCLUDES FROM SILENCE ASKS THE LINE, NOT THE CLOCK (review by a76c). "No bar came, so there was no trade" is wrong
 #     while the bar waits here. `worked_off_to_ms()` is the moment up to which everything that arrived has been worked off: the
 #     minute frames (minute_frame_publisher `_run`) and the no-trade statement (ingest_runtime.watermark_ext) go by it, and
@@ -652,6 +653,20 @@ async def _take_frames(ws, line: FrameLine, ctx, frames) -> None:
     await line.passed()
 
 
+def _ended(ws) -> bool:
+    """Has this connection ended? (Unknown: no.) Its last frames may still wait here, and it counts as live until they are done."""
+    from websockets.protocol import State
+    return getattr(ws, "state", None) in (State.CLOSING, State.CLOSED)
+
+
+async def _behind_a_break(line: FrameLine) -> None:
+    """READ FIRST, for a connection that is back, before it is asked whether it ends a break. While every live socket is one that
+    has ended, nobody has listened until now: their last frames are worked off first, and then this connect is the gap it is."""
+    while _live_sockets and all(map(_ended, _live_sockets)):
+        await line.passed()
+        await asyncio.sleep(0.005)                           # (its own loop takes it down)
+
+
 def _hot_standby_enabled() -> bool:
     return os.environ.get("INGEST_HOT_STANDBY", "0").strip() == "1"
 
@@ -781,6 +796,8 @@ async def _connection_loop(on_bar: OnBarCallback, policy, *, slot: int, dedup, l
 
                 # HOT STANDBY: a connect while no socket was live is a GAP (see above). Live BEFORE
                 # the resubscribe snapshot, so a change after the snapshot reaches this socket too.
+                if line is not None:
+                    await _behind_a_break(line)
                 gap = not _live_sockets
                 if hot:
                     _live_sockets.add(ws)
