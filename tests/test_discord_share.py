@@ -16,7 +16,7 @@ from api.middleware.auth_middleware import get_current_user_optional, get_curren
 from api.routers import discord_share as door
 from api.services import auth_db, discord_share as svc
 
-GUILD, CHAN, OTHER_CHAN, ROLE, BOT_ROLE, WHO = "900", "111", "222", "901", "902", "4194304000"
+GUILD, CHAN, OTHER_CHAN, ROLE, BOT_ROLE, WHO, BOT = "900", "111", "222", "901", "902", "4194304000", "555"
 TALK = svc.VIEW | svc.SEND | svc.ATTACH | svc.EMBED
 
 
@@ -37,7 +37,7 @@ class Discord:
                       "roles": [{"id": GUILD, "permissions": str(TALK)}, {"id": ROLE, "permissions": "0"}, {"id": BOT_ROLE, "permissions": str(svc.MANAGE_WEBHOOKS)}]}
         self.member = {"nick": "Brac", "roles": [], "avatar": None,
                        "user": {"id": WHO, "username": "braczyy", "global_name": "Braczyy", "avatar": "abc"}}
-        self.bot = {"roles": [BOT_ROLE], "user": {"id": svc.app_id()}}
+        self.bot = {"roles": [BOT_ROLE], "user": {"id": BOT}}
         self.more = []                                         # other channels and categories of the server
         self.hooks, self.posts, self.calls, self.dead = [], [], [], set()
         self.post_status = 200
@@ -50,21 +50,21 @@ class Discord:
         if path == "/oauth2/token/revoke":
             return R(200, {})
         if path == "/users/@me":
-            return R(200, self.member["user"])
+            return R(200, {"id": BOT} if kw["headers"]["Authorization"].startswith("Bot ") else self.member["user"])
         if path == f"/channels/{CHAN}":
             return R(200, self.channel)
         if path == f"/guilds/{GUILD}":
             return R(200, self.guild)
         if path == f"/guilds/{GUILD}/channels":
             return R(200, [self.channel, *self.more])
-        if path == f"/guilds/{GUILD}/members/{svc.app_id()}":
+        if path == f"/guilds/{GUILD}/members/{BOT}":
             return R(200, self.bot)
         if path.startswith(f"/guilds/{GUILD}/members/"):
             return R(200, self.member) if self.member and path.endswith(WHO) else R(404, {})
         if path == f"/channels/{CHAN}/webhooks":
             if method == "GET":
                 return R(200, self.hooks)
-            hook = {"id": str(500 + len(self.hooks)), "token": "t", "name": kw["json"]["name"], "application_id": svc.app_id()}
+            hook = {"id": str(500 + len(self.hooks)), "token": "t", "name": kw["json"]["name"], "user": {"id": BOT}}
             self.hooks.append(hook)
             return R(200, hook)
         if path.startswith("/webhooks/"):
@@ -83,6 +83,7 @@ def discord(tmp_path, monkeypatch):
     monkeypatch.setattr(auth_db, "_DB_PATH", str(tmp_path / "auth.db"))
     svc._ensured.clear()
     svc._hooks.clear()
+    svc._bot_ids.clear()
     monkeypatch.setenv("DISCORD_SHARE_CLIENT_SECRET", "s")
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "b")
     monkeypatch.setenv("DISCORD_SHARE_SERVERS", GUILD)
@@ -138,6 +139,17 @@ def test_connecting_asks_only_who_you_are_and_the_state_works_once_for_its_own_m
         svc.finish("u1", "good", state)
 
 
+def test_members_may_connect_through_another_app_than_the_bots(discord, monkeypatch):
+    monkeypatch.setenv("DISCORD_SHARE_APP_ID", "777")
+    assert parse_qs(urlparse(svc.begin("u1")).query)["client_id"] == ["777"]
+    connect()
+    assert [c["id"] for c in svc.channels_for("u1")["channels"]] == [CHAN]
+    svc.send("u1", CHAN, png())
+    svc._hooks.clear()
+    svc.send("u1", CHAN, png())
+    assert len(discord.hooks) == 1 and len(discord.posts) == 2
+
+
 def test_an_old_state_is_refused(discord, monkeypatch):
     state = parse_qs(urlparse(svc.begin("u1")).query)["state"][0]
     now = time.time()
@@ -186,7 +198,7 @@ def test_every_channel_of_the_server_they_can_post_in_in_discords_own_order(disc
 
 def test_a_channel_the_bot_cannot_carry_is_not_offered_and_a_bot_without_the_permission_is_named(discord):
     connect()
-    discord.more = [ch("11", "main", **{f"_{svc.app_id()}": (0, svc.MANAGE_WEBHOOKS)})]
+    discord.more = [ch("11", "main", **{f"_{BOT}": (0, svc.MANAGE_WEBHOOKS)})]
     assert [c["name"] for c in svc.channels_for("u1")["channels"]] == ["dev-chat"]
     discord.bot["roles"] = []
     assert svc.channels_for("u1") == {"channels": [], "in_server": True, "bot_blocked": True}

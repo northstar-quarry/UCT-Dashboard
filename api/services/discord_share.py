@@ -10,8 +10,8 @@ may they see, write and attach files in that channel. So they can post exactly w
 only in the servers of DISCORD_SHARE_SERVERS.
 
 SETTINGS, read per call. Both of these must be set or the feature answers "not available":
-  DISCORD_SHARE_CLIENT_SECRET   the app's OAuth secret
-  DISCORD_BOT_TOKEN             the same app's bot (it needs Manage Webhooks and View Channel in each channel)
+  DISCORD_SHARE_CLIENT_SECRET   the OAuth secret of the app members connect through (DISCORD_SHARE_APP_ID)
+  DISCORD_BOT_TOKEN             the bot that posts, of any app (it needs Manage Webhooks and View Channel in each channel)
 Optional: DISCORD_SHARE_SERVERS (comma-separated server ids, default: Uncharted Territory), DISCORD_SHARE_APP_ID (default: UCT Intelligence), DISCORD_SHARE_REDIRECT_URI (default: DASHBOARD_URL's).
 
 ⛔ Never logged: a token, a code, a webhook URL, the member's message.
@@ -73,6 +73,7 @@ CREATE INDEX IF NOT EXISTS idx_discord_share_log_user ON discord_share_log(user_
 _ensured: set = set()
 _hooks: dict[str, tuple[str, str]] = {}     # channel id -> (webhook id, token); memory only
 _hook_lock = threading.Lock()
+_bot_ids: dict[str, str] = {}              # bot token -> its user id; memory only
 
 
 class ShareError(Exception):
@@ -95,6 +96,17 @@ def _secret() -> str:
 
 def app_id() -> str:
     return (os.environ.get("DISCORD_SHARE_APP_ID") or "").strip() or DEFAULT_APP_ID
+
+
+def bot_id() -> str:
+    """The bot's own user id. It may belong to another app than the one members connect through."""
+    token = _token()
+    if token not in _bot_ids:
+        r = _bot("GET", "/users/@me")
+        if r.status_code != 200:
+            raise _busy()
+        _bot_ids[token] = str(r.json()["id"])
+    return _bot_ids[token]
 
 
 def server_ids() -> list[str]:
@@ -317,7 +329,7 @@ def channels_for(user_id) -> dict:
             continue
         in_server = True
         listed = _bot("GET", f"/guilds/{gid}/channels")
-        bot = _bot("GET", f"/guilds/{gid}/members/{app_id()}")      # a bot's user id is its app's id
+        bot = _bot("GET", f"/guilds/{gid}/members/{bot_id()}")
         if listed.status_code != 200 or bot.status_code != 200:
             log.warning("[discord-share] server %s: channels HTTP %s, bot HTTP %s", gid, listed.status_code, bot.status_code)
             raise _busy()
@@ -325,7 +337,7 @@ def channels_for(user_id) -> dict:
             if _member_perms(server, channel, uid) & MEMBER_NEEDS != MEMBER_NEEDS:
                 continue
             allowed += 1
-            if permissions(server["guild"], channel, bot.json(), app_id()) & BOT_NEEDS == BOT_NEEDS:
+            if permissions(server["guild"], channel, bot.json(), bot_id()) & BOT_NEEDS == BOT_NEEDS:
                 out.append({"id": str(channel["id"]), "name": channel["name"], "group": group,
                             "server": server["guild"]["name"]})
     if allowed and not out:
@@ -352,8 +364,9 @@ def _hook(channel_id: str) -> tuple[str, str]:
         r = _bot("GET", f"/channels/{channel_id}/webhooks")
         found = None
         if r.status_code == 200:
+            mine = bot_id()
             found = next((h for h in r.json() if h.get("token") and h.get("name") == WEBHOOK_NAME
-                          and str(h.get("application_id")) == app_id()), None)
+                          and str((h.get("user") or {}).get("id")) == mine), None)
             if not found:
                 r = _bot("POST", f"/channels/{channel_id}/webhooks", json={"name": WEBHOOK_NAME})
                 found = r.json() if r.status_code == 200 else None
