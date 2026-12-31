@@ -426,16 +426,23 @@ def test_c6_the_day_changes_during_the_childs_put(bucket, child):
     assert [f["seq"] for f in _heads_are_whole(bucket, r2)["frames"]] == [rep.S0 + k for k in range(3)]
 
 
-def test_c7_a_frame_the_child_cannot_follow_turns_it_off_for_the_day(bucket, child, monkeypatch):
-    real = mfp._ChildWriter.add_frame
-    monkeypatch.setattr(mfp._ChildWriter, "add_frame", lambda self, raw: real(self, raw[:40]))
+@pytest.mark.parametrize("which", ["every one", "one in the middle"])
+def test_c7_a_frame_the_child_cannot_follow_turns_it_off_for_the_day(which, bucket, child, monkeypatch):
+    """One in the middle: the child could go on with the frames after it, and its file would have a hole nobody knows of."""
+    real, seen = mfp._ChildWriter.add_frame, []
+
+    def cut(self, raw):
+        seen.append(1)
+        return real(self, raw[:40] if which == "every one" or len(seen) == 2 else raw)
+    monkeypatch.setattr(mfp._ChildWriter, "add_frame", cut)
     r2, clock = rep.R2(), {"ms": 0}
     pub = rep._pub(r2, clock, 42, snapshot=True, snap_child=child)
     for k in range(3):
         _drive(pub, clock, k)
     head = rep._head(r2)
     assert pub.stats["snap_off"].startswith("frame: ") and head["seq"] == rep.S0 + 2 and head["snap"] is None
-    assert _written(bucket) == {} and child.losses == 0 and "snap_child_lost" not in pub.stats
+    assert [int(k.split("snap-")[1][:4]) - rep.S0 for k in _written(bucket)] == ([] if which == "every one" else [0])
+    assert child.losses == 0 and "snap_child_lost" not in pub.stats
 
 
 @pytest.mark.parametrize("how", ["refuse", "raise"])
