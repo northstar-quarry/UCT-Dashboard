@@ -7,9 +7,12 @@
  *      any ticker was named, and no other is ever built
  *   V2 a click that comes before its press's drawing has begun ends that drawing: the click's own work goes first
  *   V3 every indicator hidden (Alt+Shift+I) on one ticker is hidden on the next and on the one after, and shown again the same way
+ *   V4 (2026-12-31) the click, and a command typed and entered, as the browser sends them, outside `act`: the chart drawn ahead and its name in the
+ *      panel's header are in the press's own frame, on every chart of the group, and a chart of another group does not move
+ *   V5 CONTROL its switch off (uct.solo.ownFrame): a task later
  *   CONTROL with its switch off the same click is no flip
  * Mutation proof: the panel's body without the list's handlers -> V1 red; the chart's lane not registered -> V1 red; soloRowClicked() out of the
- * shell's publishSymbol -> V2 red; the layers without the widget's choices (chart/useSoloLayers.jsx) -> V3 red.
+ * shell's publishSymbol -> V2 red; useOwnFrame out of ChartPanel.jsx -> V4 red; its switch ignored -> V5 red; the layers without the widget's choices (chart/useSoloLayers.jsx) -> V3 red.
  */
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -18,6 +21,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { pinWallClock } from '../../testing/pinnedWallClock'
 import { hiddenIn, pricesIn } from '../../testing/chartLibrary'
 import { loadWithBarStore } from '../../testing/barStoreModes'
+import { frameOf } from '../../testing/ownTask'
 
 const lib = vi.hoisted(() => ({ charts: [] }))
 vi.mock('lightweight-charts', async orig => (await import('../../testing/chartLibrary')).chartLibrary(await orig(), lib))
@@ -54,8 +58,8 @@ const days = (price, out = []) => {
 let M, prefs
 beforeAll(async () => {
   M = await loadWithBarStore(true, async () => {
-    const [shell, auth, real, layout, nf, dbm, pb, bv, sw, pc, rp] = await Promise.all([import('./TerminalShell'), import('../../context/AuthContext'), import('../../hooks/usePreferences'), import('./boardModel'), import('../../components/chart/neighborFrames'), import('../../components/chart/doubleBuffer'), import('../../components/chart/pressBoard'), import('../../components/chart/boardVisibility'), import('../../components/chart/listPressSwitch'), import('../../lib/pressClock'), import('../../components/chart/useRowPress')])
-    return { TerminalShell: shell.default, AuthContext: auth.AuthContext, real, DEFAULT_LAYOUT: layout.DEFAULT_LAYOUT, nf, dbm, pb, bv, sw, pc, REST: rp.ROW_HOVER_REST_MS, KEY_QUIET: rp.ROW_HOVER_KEY_QUIET_MS }
+    const [shell, auth, real, layout, nf, dbm, pb, bv, sw, pc, rp, of] = await Promise.all([import('./TerminalShell'), import('../../context/AuthContext'), import('../../hooks/usePreferences'), import('./boardModel'), import('../../components/chart/neighborFrames'), import('../../components/chart/doubleBuffer'), import('../../components/chart/pressBoard'), import('../../components/chart/boardVisibility'), import('../../components/chart/listPressSwitch'), import('../../lib/pressClock'), import('../../components/chart/useRowPress'), import('../../components/chart/useOwnFrame')])
+    return { TerminalShell: shell.default, AuthContext: auth.AuthContext, real, DEFAULT_LAYOUT: layout.DEFAULT_LAYOUT, nf, dbm, pb, bv, sw, pc, of, REST: rp.ROW_HOVER_REST_MS, KEY_QUIET: rp.ROW_HOVER_KEY_QUIET_MS }
   })
 }, 300_000)
 const box = { clientWidth: 1200, clientHeight: 800, offsetWidth: 600, offsetHeight: 400 }
@@ -83,7 +87,7 @@ beforeEach(() => {
     return answer({})
   })
 })
-afterEach(async () => { await wait(600); cleanup(); M.sw.__setListPressForTests('terminal', null); for (const [k, d] of Object.entries(own)) if (d) Object.defineProperty(at(k), k, d); else delete at(k)[k] })
+afterEach(async () => { await wait(600); cleanup(); M.sw.__setListPressForTests('terminal', null); M.of.__setSoloOwnFrameForTests(null); for (const [k, d] of Object.entries(own)) if (d) Object.defineProperty(at(k), k, d); else delete at(k)[k] })
 
 const layer = role => document.querySelector(`[data-db-layer="${role}"]`)
 const pricesOf = el => (el ? pricesIn(lib, el) : [])
@@ -135,6 +139,54 @@ describe('the Terminal with its real chart', () => {
     fireEvent.click(rowOf('AMD'))
     expect(M.pb.pressBoardStats().clickDrop).toBe(1)
     await waitFor(() => expect(pricesOf(layer('front'))).toEqual([PRICE.AMD]), { timeout: 15000 })
+  }, 90000)
+
+  /** Every chart of the board: { its name in the panel's header, the front's candles }, by panel. */
+  const board = () => [1, 2, 3].map(i => screen.getByTestId(`terminal-panel-${i}`)).map(p => ({
+    prices: pricesOf(p.querySelector('[data-double-buffer]') ? p.querySelector('[data-db-layer="front"]') : p), ahead: pricesOf(p.querySelector('[data-db-layer="shadow"]')),
+    name: /NVDA|AMD|ARM|SPY/.exec(p.querySelector('header').textContent)?.[0] }))
+  /** Two charts on the list's group and one on a group of its own. */
+  const three = async () => {
+    prefs.terminal_layout = JSON.stringify({ ...M.DEFAULT_LAYOUT, count: 4, focus: 1, closed: [], panels: [
+      { id: 'p1', code: 'MOST', channel: 'A', sym: null, args: [] }, { id: 'p2', code: 'GP', channel: 'A', sym: null, args: [] },
+      { id: 'p3', code: 'GP', channel: 'A', sym: null, args: [] }, { id: 'p4', code: 'GP', channel: 'B', sym: null, args: [] }] })
+    prefs.charts_workspace_groups = JSON.stringify({ A: 'NVDA', B: 'SPY' })
+    await open()
+    await waitFor(() => expect(board().map(b => b.prices)).toEqual([[PRICE.NVDA], [PRICE.NVDA], [PRICE.SPY]]), { timeout: 20000 })
+  }
+  const ahead = async t => {
+    await waitFor(() => expect(board().slice(0, 2).map(b => b.ahead), `the charts ahead, ${why()}`).toEqual([[PRICE[t]], [PRICE[t]]]), { timeout: 15000 })
+    await wait(500)
+  }
+
+  test('V4 (red first) the picture and its name are in the press\'s own frame, on the group\'s charts alone', async () => {
+    await three()
+    const other = board()[2]
+    rest('AMD'); await ahead('AMD')
+    const was = stats().flips
+    expect(await frameOf(() => rowOf('AMD').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })), board), why())
+      .toEqual([expect.objectContaining({ prices: [PRICE.AMD], name: 'AMD' }), expect.objectContaining({ prices: [PRICE.AMD], name: 'AMD' }), other])
+    await wait(1000)
+    expect([stats().flips - was, board().map(b => b.prices)]).toEqual([2, [[PRICE.AMD], [PRICE.AMD], [PRICE.SPY]]])
+    const line = screen.getByTestId('terminal-command')
+    fireEvent.focus(line)
+    fireEvent.change(line, { target: { value: 'ARM' } })
+    await ahead('ARM')
+    expect(await frameOf(() => line.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true })), board), `typed: ${why()}`)
+      .toEqual([expect.objectContaining({ prices: [PRICE.ARM], name: 'ARM' }), expect.objectContaining({ prices: [PRICE.ARM], name: 'ARM' }), expect.objectContaining({ prices: [PRICE.SPY], name: 'SPY' })])
+    await wait(1000)
+    expect([stats().flips - was, board().map(b => b.prices)]).toEqual([4, [[PRICE.ARM], [PRICE.ARM], [PRICE.SPY]]])
+  }, 120000)
+
+  test('V5 CONTROL its switch off: the same click shows it a task later', async () => {
+    M.of.__setSoloOwnFrameForTests(false)
+    await open()
+    rest('AMD')
+    await waitFor(() => expect(pricesOf(layer('shadow'))).toEqual([PRICE.AMD]), { timeout: 15000 })
+    await wait(500)
+    expect(await frameOf(() => rowOf('AMD').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })), () => pricesOf(layer('front'))), why()).toEqual([PRICE.NVDA])
+    await waitFor(() => expect(pricesOf(layer('front'))).toEqual([PRICE.AMD]), { timeout: 5000 })
+    expect(stats().flips).toBe(1)
   }, 90000)
 
   test('V3 every indicator hidden stays hidden on the next two tickers, and comes back the same way', async () => {

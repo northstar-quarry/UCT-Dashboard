@@ -35,6 +35,7 @@ const IGNORED = Object.freeze({
   adjBasis: 'the adjustment basis of the bars (the bars are compared)',
   restFrom: 'request bookkeeping of the network',
   serverFrom: 'request bookkeeping of the network',
+  fullFrom: 'request bookkeeping of the network',
   deltaFrom: 'request bookkeeping of the network',
   needsFull: 'request bookkeeping of the network',
   invalidatedFor: 'the reason of the last invalidate (its effect is in status and bars)',
