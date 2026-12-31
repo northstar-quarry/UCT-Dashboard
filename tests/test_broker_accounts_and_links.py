@@ -274,6 +274,61 @@ def test_a_question_asked_before_the_move_is_still_answered_after_it(broker):  #
     assert everywhere("notes", "external_id") == [("Main", "NVDA", "typed in that evening", theirs["external_id"])]
 
 
+def _once_more(trade, how, account, **otherwise):
+    """The member logs that trade as well: typed in, or out of a file of theirs, both with the days alone."""
+    mine = {"symbol": trade["symbol"], "side": trade["side"], "shares": trade["shares"], "entryPrice": trade["entry_price"], "accountId": account,
+            "exitPrice": trade["exit_price"], "entryDate": f"{trade['entry_date'][:10]}T00:00:00Z", "exitDate": f"{trade['exit_date'][:10]}T00:00:00Z",
+            "fees": 0, "notes": "from my own list", **otherwise}
+    if how == "typed in":
+        trades_service.create_trade_manual("u1", mine, accounts.get_account_settings("u1", account))
+    else:
+        trades_service.assign_csv_external_ids([mine])
+        trades_service.bulk_insert_trades("u1", [mine], accounts.get_account_settings("u1", account), account_id=account, source="csv")
+    dedup.scan_for_duplicates("u1")
+
+
+@pytest.mark.parametrize("how", ("typed in", "from a file"))
+def test_a_moved_trade_that_the_member_logs_as_well_is_asked_about(broker, how):  # noqa: F811
+    """They moved the broker's trades to "Main" and deleted the account. Weeks later they type one of them in, or import a file that has it: both
+    counted, and nobody asked. "Keep one" keeps the one that the broker sent, where it is now, with what was written on either. Only the very
+    same numbers are asked about."""
+    main = another("Main")
+    broker.syncs(*_trip("g", 5, option=False, what=record), full=True)
+    trade, = broker.shares()
+    write_on(trade, setup="Flag")
+    accounts.move_all_to("u1", broker.account, main)
+    assert accounts.delete_account("u1", broker.account)
+    _once_more(trade, how, main, exitPrice=trade["exit_price"] + 0.02)
+    assert dedup.list_flags("u1") == []
+    _once_more(trade, how, main)
+    flag, = dedup.list_flags("u1")
+    assert flag["manual"]["source"] != "moved" and flag["broker"]["id"] == trade["id"]
+    dedup.resolve_flag("u1", flag["id"], "merge")
+    now, _other = sorted(run("SELECT * FROM j2_trades"), key=lambda t: t["exit_price"])
+    assert (now["account_id"], now["source"], now["external_id"], now["setup"], now["notes"]) == (
+        main, "moved", trade["external_id"], "Flag", "from my own list")
+
+
+def test_what_was_answered_about_a_moved_trade_is_not_asked_again(broker):  # noqa: F811
+    """Its broker was linked again and sent it once more: "Keep both", said the member. Then they typed it in, wrote a review of that one, and
+    kept one of the two. It goes by the id of the typed one from then on, and is the same trade."""
+    main = another("Main")
+    broker.syncs(*_trip("g", 5, option=False, what=record), full=True)
+    trade, = broker.shares()
+    accounts.move_all_to("u1", broker.account, main)
+    assert accounts.delete_account("u1", broker.account)
+    broker.link()
+    broker.syncs(full=True)
+    dedup.resolve_flag("u1", dedup.list_flags("u1")[0]["id"], "dismiss")
+    _once_more(trade, "typed in", main)
+    typed, = run("SELECT * FROM j2_trades WHERE source IS NULL")
+    review(typed)
+    flag, = [f for f in dedup.list_flags("u1") if f["broker"]["id"] == trade["id"]]
+    dedup.resolve_flag("u1", flag["id"], "merge")
+    dedup.scan_for_duplicates("u1")
+    assert dedup.list_flags("u1") == [] and sorted(t["source"] for t in run("SELECT * FROM j2_trades")) == ["broker", "moved"]
+
+
 # ── one account at the broker, two here ───────────────────────────────────────
 
 HELD = {**CALL, "strike_price": 300.0}
