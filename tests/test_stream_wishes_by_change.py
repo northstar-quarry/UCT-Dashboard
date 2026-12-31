@@ -292,7 +292,10 @@ def test_w2_the_same_history_on_both_kinds_of_server(block, keep_s, monkeypatch)
             sa, sb = a.state(), b.state()
             for what in sa:
                 assert sa[what] == sb[what], (seed, i, ev, what)
-            assert a.rt._charted == collections.Counter(s for s, _ in a.rt._keys)
+            assert a.rt._charted == collections.Counter(s for s, _ in a.rt._keys) and a.rt._keys == a.srv.union.keys()
+            for rt in (a.rt, b.rt):                       # a stamp ends with its chart, whichever way that ended
+                assert all((s, k) in rt._client_view.get(c, ((), ()))[0] for c, s, k in rt._wm_since), (seed, i, ev)
+                assert all(c in rt._routes for c, _ in rt._price_sent), (seed, i, ev)
             sent += sum(len(x.bars) for x in batches[0].values() if x is not None)
             routed += len(a.rt._key_routes)
         assert a.rt.counters["wish_checks_failed"] == 0
@@ -398,7 +401,8 @@ def test_w4_never_in_the_first_half_of_a_minute(monkeypatch):
     assert s.rt.counters["wish_checks"] == 1
 
 
-@pytest.mark.parametrize("what", ("a ticker lost", "a ticker too many", "channels", "a key route", "a ticker route", "charts"))
+@pytest.mark.parametrize("what", ("a ticker lost", "a ticker too many", "channels", "a key route", "a ticker route", "charts", "a chart lost",
+                                  "a chart too many"))
 def test_w4_a_wrong_list_is_put_right_and_said(what, monkeypatch, caplog):
     s, asked = _running(monkeypatch)
     u, rt = s.srv.union, s.rt
@@ -412,6 +416,10 @@ def test_w4_a_wrong_list_is_put_right_and_said(what, monkeypatch, caplog):
         del rt._key_routes[("ZQAAA", "5")]
     elif what == "a ticker route":
         rt._sym_routes["ZQAAT"] = []
+    elif what == "a chart lost":
+        rt._keys.discard(("ZQAAA", "5"))
+    elif what == "a chart too many":
+        rt._keys.add(("ZQAAT", "15"))
     else:
         rt._charted["ZQAAA"] = 7
     with caplog.at_level(logging.ERROR):
@@ -420,7 +428,7 @@ def test_w4_a_wrong_list_is_put_right_and_said(what, monkeypatch, caplog):
     assert asked == {"a ticker lost": [("+", "ZQAAA", CHANS[0])], "a ticker too many": [("-", "ZWX")],
                      "channels": [("+", "ZQAAA", CHANS[0])]}.get(what, [])
     assert [c.client_id for c in rt._key_routes[("ZQAAA", "5")]] == ["edge-1"] == [c.client_id for c in rt._sym_routes["ZQAAT"]]
-    assert rt._charted == collections.Counter(k for k, _ in rt._keys)
+    assert rt._charted == collections.Counter(k for k, _ in rt._keys) and rt._keys == u.keys()
     assert not u.by_change and dict(u.held()) == u.channels()     # whole lists from now on...
     s.do(("desired", "edge-1", _full("edge-1", 20, 5, extra=["ZWA"])))
     assert ("ZWA", "5") in rt._key_routes and asked[-1] == ("+", "ZWA", CHANS[0])       # ...and they work
