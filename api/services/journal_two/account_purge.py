@@ -300,6 +300,10 @@ _DIRECT_USER_TABLES = (
     "push_community_sends",
     #   * the phone app's "stay signed in" credentials and their one-time codes
     #     (device_login.py, iOS PR-10). Also cascade with the users row (FK), listed for the sweep.
+    # Send to Discord (discord_share.py): which Discord account is theirs, a connect in progress, what they sent.
+    "discord_share_links",
+    "discord_share_states",
+    "discord_share_log",
     "app_device_credentials",
     "app_session_handoffs",
     # Other member tables in auth.db the account-deletion census found with a member id and

@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS discord_share_states (
   user_id    TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_discord_share_states_user ON discord_share_states(user_id);
 CREATE TABLE IF NOT EXISTS discord_share_log (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id    TEXT NOT NULL,
