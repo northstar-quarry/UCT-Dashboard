@@ -6,11 +6,13 @@ BarBroadcaster.push_trades, IngestRuntime.on_trades, SideFeeds.on_trades), and w
   R3  longer steps while trades wait, and everything is told once they do not
   R4  the switch, and who it is for
   R5  the work: once per ticker, and nothing at all for what the other connection brought already
+  R6  the sockets come before a run: what waits, waits in the line and not at the vendor
 Synthetic ZZ* symbols and prices, never market data."""
 from __future__ import annotations
 
 import asyncio
 import collections
+import gc
 import json
 import logging
 import random
@@ -403,7 +405,7 @@ def test_r2_who_waits_for_the_line_waits_for_what_came_before_and_not_for_more(m
         line._turn()
         n.append(len(h.all))
     assert h.all == [("run", "ZZTA", [1, 2]), "passed", ("run", "ZZTA", [3])] and line.bytes == 0
-    assert n == [1, 3], "a turn ends with the run in which its time was up"
+    assert n == [1, 1, 3], "a turn ends with the run in which its time was up; before the next one the sockets have a pass"
     assert bs._ing_cur["frames"] - before == 3
 
 
@@ -553,10 +555,14 @@ def test_r3_a_closed_candle_waits_for_no_step(monkeypatch):
     s.tell(all_of_it=True)
     monkeypatch.setattr(bs, "behind_s", lambda: 9.0)
     s.tell()
-    s.told.clear()
-    s.read(T0 + MIN, [(0, [frame(trade(20), trade(MIN + 1, p=100.5))])])
-    b = s.clients["edge-1"].buffer.drain()
-    assert {(x.bar["t"] % MIN, x.bar["v"], x.final) for x in b.bars} == {(0, 20, True), (0, 10, False)}
+    drain = s.clients["edge-1"].buffer.drain
+    told = lambda: [(x.bar["v"], x.final) for x in drain().bars]          # noqa: E731
+    s.read(T0 + 49_900, [(0, [frame(trade(49_890))])])
+    assert told() == [(20, False)]
+    s.read(T0 + 49_990, [(0, [frame(trade(49_980))])])
+    assert drain() is None, "0.09 s after the last one: it waits for its step"
+    s.read(T0 + 50_020, [(0, [frame(trade(49_995), trade(50_001, p=100.5))])])                # (T0 is ten seconds into its minute)
+    assert sorted(told()) == [(10, False), (40, True)]
 
 
 # ── R4: the switch, and who it is for ─────────────────────────────────────
@@ -668,3 +674,160 @@ def test_r5_the_frames_of_a_look_are_read_together(monkeypatch):
     read.clear()
     core.apply_frames([(2.0, f, h.sockets[0]) for f in (frame(trade(200)), "[", frame(trade(201)))], h.arrived)
     assert len(h.all[-1][2]) == 2 and len(read) == 3, "each by itself when they cannot be read together"
+
+
+@pytest.mark.parametrize("on, fails", ((True, False), (True, True), (False, False)))
+def test_r5_the_collector_waits_until_a_run_is_over(monkeypatch, on, fails):
+    during, heard, was = [], [], (gc.isenabled(), gc.get_threshold())
+    line = bs.FrameLine(SimpleNamespace(call_soon=lambda fn: None), mono=lambda: 1.0, wall=lambda: 1.0)
+    line.runs = True
+
+    def apply_frames(frames, arrived):
+        n = len(heard)
+        kept = [[i] for i in range(500)]                         # (fifty times what the collector waits for)
+        during.append((gc.isenabled(), len(heard) - n, len(kept)))
+        if fails:
+            raise ZeroDivisionError
+    monkeypatch.setattr(core, "apply_frames", apply_frames)
+    hear = lambda phase, info: heard.append(phase)               # noqa: E731
+    gc.callbacks.append(hear)
+    try:
+        gc.set_threshold(10)
+        (gc.enable if on else gc.disable)()
+        line.put_all([frame(trade(1))], None)
+        line.work()
+        assert during == [(False, 0, 500)] and gc.isenabled() is on
+        n, kept = len(heard), [[i] for i in range(500)]
+        assert (len(heard) > n) is on and len(kept) == 500, "afterwards it collects again, if it did before"
+    finally:
+        gc.callbacks.remove(hear)
+        gc.set_threshold(*was[1])
+        (gc.enable if was[0] else gc.disable)()
+
+
+# ── R6: the sockets come first (review by a76c) ────────────────────────────────
+class Passes:
+    """bar_stream's loop and both sockets, on a made-up clock. A pass: what was planned, then one look (256 KB at most) at each socket
+    that held something when the pass began. A look takes 1 ms, a new trade `cost_ms`."""
+
+    def __init__(self, runs=True, cost_ms=0.0, light=True):
+        self.now, self.planned, self.sockets, self.light = 100.0, [], [collections.deque(), collections.deque()], light
+        self.h = Heard()
+        self.line = bs.FrameLine(SimpleNamespace(call_soon=self.planned.append), mono=lambda: self.now, wall=lambda: self.now)
+        self.h.filter = f = core.EventDedup(monotonic=lambda: self.line.at)
+        self.runs, self.outside, self.heard = [], 0.0, []
+
+        def took(sym, trades):
+            self.now += len(trades) * cost_ms / 1000.0
+            self.runs.append([x[0] - T0 for x in trades])
+        one = lambda sym, x, kind: took(sym, [(x["t"], x["p"], x["s"], None)])       # noqa: E731
+        self.ctx = [core.FrameContext(on_bar=one, active=set(NAMES), trade_listeners=[], dedup=f.first,
+                                      **({"on_trades": took, "copies": f} if runs else {})) for _ in range(2)]
+        self.line.runs = runs
+
+    def look(self, k, frames):
+        if self.light:
+            self.line.put_all(frames, self.ctx[k])
+        else:                                                    # (as `_take_frames` hands over what the library held)
+            for raw in frames:
+                self.line.put(raw, self.ctx[k])
+        self.line.work()
+
+    def go(self):
+        """One pass."""
+        due, readable = self.planned[:], [k for k in (0, 1) if self.sockets[k]]
+        del self.planned[:]
+        for fn in due:
+            fn()
+        for k in readable:
+            got, size, q = [], 0, self.sockets[k]
+            while q and q[0][0] <= self.now and size + len(q[0][1]) <= 256 * 1024:
+                self.outside = max(self.outside, self.now - q[0][0])
+                got.append(q.popleft()[1])
+                size += len(got[-1])
+            if got:
+                self.now += 0.001
+                self.look(k, got)
+        self.heard.append(self.line.behind_s())                  # (what the send loops and the minute files are told in this pass)
+        if not due and not readable:
+            self.now += 0.001
+
+
+BIG = "x" * 1200                                                  # a trade as long as ten: the sizes are real, the test is not slow
+
+
+@pytest.mark.parametrize("light", (True, False))
+def test_r6_after_a_full_look_both_sockets_are_looked_at_again_before_anything_is_worked_off(light):
+    w = Passes(light=light)
+    full = lambda *n: [frame(*(trade(i, pad=BIG) for i in range(a, a + 110))) for a in n]     # noqa: E731 - 140 KB
+    w.look(0, [frame(trade(1))])
+    assert w.runs == [[1]] and not w.planned, "nothing waits: a trade is worked off as it comes"
+    w.now += 0.01
+    w.look(0, full(1000))
+    w.look(1, [frame(trade(2))])
+    assert w.runs == [[1]]
+    w.go()
+    w.look(1, full(2000))
+    w.go()
+    w.look(0, [frame(trade(3))])
+    assert w.runs == [[1]], "the pass before brought a full look again"
+    for _ in range(3):
+        w.go()
+    assert w.runs == [[1], [*range(1000, 1110), 2, *range(2000, 2110), 3]] and not w.planned and len(w.line) == 0
+
+
+def test_r6_the_sockets_wait_for_a_run_and_a_run_waits_for_them_a_tenth_of_a_second_at_most():
+    w = Passes()
+    w.look(0, [frame(trade(1))])
+    at, n = w.now, 0
+    while len(w.runs) < 2:
+        w.now += 0.003
+        n += 1
+        w.look(n % 2, [frame(*(trade(n * 1000 + i, pad=BIG) for i in range(110)))])           # (it never ends)
+        w.go()
+    assert 0.09 < w.now - at < 0.115 and len(w.runs[1]) > 1500
+
+
+def test_r6_after_a_run_that_left_something_the_sockets_come_first(monkeypatch):
+    monkeypatch.setattr(bs, "RUN_BYTES", 1)
+    w = Passes(cost_ms=10.0)
+    w.line.put_all([frame(trade(i)) for i in (1, 2, 3)], w.ctx[0])
+    w.line.work()
+    order = [len(w.runs)]
+    for i in range(6):
+        w.go()
+        order.append(len(w.runs))
+        w.look(1, [frame(trade(1))])
+    assert order[:5] == [1, 1, 2, 2, 3], "a run, a pass for the sockets, a run"
+
+
+def test_r6_a_line_that_is_full_and_one_trade_at_a_time_wait_for_no_look(monkeypatch):
+    big = [frame(*(trade(i, pad=BIG) for i in range(1000, 1110)))]
+    w = Passes(runs=False)
+    w.look(0, [frame(trade(1))])
+    w.look(0, big)
+    assert len(w.runs) == 111, "one at a time: a turn is short, the look is worked off at once"
+    w = Passes()
+    w.look(0, [frame(trade(1))])
+    w.line._max = 100_000
+    w.look(0, big)
+    assert len(w.runs) == 2 and len(w.runs[1]) == 110
+
+
+def test_r6_in_an_overload_it_waits_in_the_line_and_not_at_the_vendor():
+    """Three times what the loop can do, for a second and a half. The vendor gives up a connection it cannot send to for about two."""
+    w, per_ms = Passes(cost_ms=0.14), 22
+    frames = [(100.0 + ms / 1000.0, frame(*(trade(ms * per_ms + i, NAMES[i % 4], pad=BIG[:1000]) for i in range(per_ms)))) for ms in range(1500)]
+    for q in w.sockets:
+        q.extend(frames)
+    while any(w.sockets) or len(w.line):
+        w.go()
+    assert w.now > 104.0, "it was an overload"
+    assert w.outside < 0.35, f"{w.outside:.2f} s before a frame was taken in"
+    assert max(w.heard) > 2.0, "who asks how long frames wait is told"
+    assert w.line._q.maxlen is None and w.h.filter.kept == w.h.filter.dropped == 1500 * per_ms == sum(map(len, w.runs))
+    assert len(w.runs) < 200, "the more waits, the longer the runs"
+    w.heard.clear()
+    w.look(0, [frame(trade(10 ** 6))])
+    w.go()
+    assert w.heard == [0.0] and w.runs[-1] == [10 ** 6]

@@ -26,6 +26,7 @@ from __future__ import annotations
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import asyncio
+import gc
 import json
 import logging
 import os
@@ -348,6 +349,14 @@ TURN_S = 0.005
 #: ticker in one go. INGEST_TRADE_RUNS=0 (and a restart of stream-ingest): frame by frame, trade by trade, as before.
 TRADE_RUNS = os.environ.get("INGEST_TRADE_RUNS", "1").strip() != "0"
 RUN_BYTES = 2_000_000
+#: ⛔ A run takes as long as many turns of TURN_S, so READ FIRST needs more than one look between two of them (review by a76c: what
+#: waited, waited at the vendor again, and the vendor gave up both connections). A look that brought this much (it takes 256 KB at
+#: most) left more behind: both sockets are emptied before the next run, for READ_ON_S at most since the last one.
+LOOK_FULL = 128_000
+READ_ON_S = 0.1
+#: ⛔ And Python's collector waits until a run is over. A run holds up to 17,000 events at once and nothing of them afterwards; the
+#: collector takes them for something that lasts and goes through the whole memory for them, again and again: a quarter of the
+#: work, and stops of 0.2 s and more. One at a time an event is gone before the next one comes.
 #: text waiting in the line at most (at Wednesday's close, the busiest half minute measured, 11 MB a second came in)
 LINE_MAX_BYTES = 512_000_000
 #: ...and how long the oldest may wait: a minute's file comes 5 s after its minute, and the pages ask for one that is late for
@@ -376,6 +385,9 @@ class FrameLine:
         self._last_cpu = 0.0
         #: TRADES IN RUNS (set by who has an `on_trades`)
         self.runs = False
+        #: ...a look left something in its socket; the sockets are looked at once more in any case
+        self._more = self._again = False
+        self._taken = self._looked = 0           # bytes taken in, ever; at the end of the last look
         self.bytes = 0
         #: when the frame in hand arrived (the filter's clock)
         self.at = mono()
@@ -396,12 +408,14 @@ class FrameLine:
     def put(self, raw, ctx) -> None:
         self._q.append((self._mono(), raw, ctx))
         self.bytes += len(raw)
+        self._taken += len(raw)
 
     def put_all(self, frames: list, ctx) -> int:
         """One look's frames of one socket. Returns their size."""
         now, size = self._mono(), sum(map(len, frames))
         self._q.extend([(now, raw, ctx) for raw in frames])
         self.bytes += size
+        self._taken += size
         return size
 
     def plan(self) -> None:
@@ -411,9 +425,19 @@ class FrameLine:
             self._loop.call_soon(self._turn)
 
     def work(self) -> None:
-        """Work it off now, unless frames wait for a turn already (then these wait behind them)."""
+        """One look at a socket is in the line. Work it off now, unless frames wait for a turn already (then these wait behind them)."""
+        if self._taken - self._looked >= LOOK_FULL:
+            self._more = True
+        self._looked = self._taken
         if not self._planned:
             self._turn()
+
+    def _read_on(self) -> bool:
+        """(runs) Do the sockets come first? Yes, until a whole pass of the loop has brought no full look (the pass under way may be
+        past the other socket already)."""
+        due = self._more or self._again
+        self._more, self._again = False, self._more
+        return due and not self.full and self._last_end is not None and self._mono() - self._last_end < READ_ON_S
 
     def _turn(self) -> None:
         """From the front, TURN_S at most; what is left gets the loop's next turn, after the sockets."""
@@ -421,6 +445,9 @@ class FrameLine:
         self._planned = False
         q, mono = self._q, self._mono
         if not q:
+            return
+        if self.runs and self._read_on():
+            self.plan()
             return
         start, wall, cpu = mono(), self._wall(), time.thread_time()
         end, to_wall = start + self._turn_s, wall - start
@@ -456,11 +483,16 @@ class FrameLine:
                         size += len(run[-1][1])
                     self.bytes -= size
                     n += len(run)
+                    collects = gc.isenabled()
+                    gc.disable()
                     try:
                         ingest_core.apply_frames(run, arrived_at)
                     except Exception:  # noqa: BLE001 - it cannot; if it did, one at a time is the way that is known to work
                         self.runs = False
                         _logger.exception("[bar_stream] a run of trades failed: one at a time from here on (INGEST_TRADE_RUNS)")
+                    finally:
+                        if collects:
+                            gc.enable()
                     if mono() >= end:
                         break
                     continue
@@ -485,6 +517,7 @@ class FrameLine:
                 for go_on in waiting:                        # (their sockets come before our next turn)
                     go_on()
             if q:
+                self._again = True                           # (runs: the sockets were last looked at before this one)
                 self.plan()
             self._last_end, self._last_cpu = mono(), time.thread_time()
             w["frames"] += n
