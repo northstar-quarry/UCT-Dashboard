@@ -30,13 +30,14 @@ export function combined(c, rows) {
 }
 
 /** The Watchlist's `scanColumns`: { [key]: { label, width, signed, text, shareHidden, cells: { [sym]: { v, t } } } }.
- *  `f`: how a figure is written (portfolioText.js `writer`); `shareUsd`: dollars may stand in a shared picture. */
-export function positionColumns(rows, f, shareUsd = false) {
+ *  `f`: how a figure is written (portfolioText.js `writer`); `shareUsd`: dollars may stand in a shared picture; `quiet`: a hidden dollar
+ *  figure takes no color either, for a green or red dot tells a gain from a loss (the app's privacy mode). */
+export function positionColumns(rows, f, shareUsd = false, quiet = false) {
   const bySym = new Map()
   for (const r of rows) bySym.set(r.sym, [...(bySym.get(r.sym) || []), r])
   return Object.fromEntries(Object.keys(OFFERED).map((c) => {
     const col = COLUMNS[c], money = MONEY.has(col.kind)
     const cells = Object.fromEntries([...bySym].map(([sym, list]) => { const v = combined(c, list); return [sym, { v: typeof v === 'number' ? v : null, t: f.write(col.kind, v) }] }))
-    return [keyOf(c), { label: label(c), width: c === 'setup' ? 110 : Math.max(66, col.w), signed: !!col.tone, text: col.kind === 'text', shareHidden: (money && (f.hideUsd || !shareUsd)) || (f.hidePct && (col.kind === 'pct' || col.kind === 'pct1')), cells }]
+    return [keyOf(c), { label: label(c), width: c === 'setup' ? 110 : Math.max(66, col.w), signed: !!col.tone && !(quiet && money), text: col.kind === 'text', shareHidden: (money && (f.hideUsd || !shareUsd)) || (f.hidePct && (col.kind === 'pct' || col.kind === 'pct1')), cells }]
   }))
 }

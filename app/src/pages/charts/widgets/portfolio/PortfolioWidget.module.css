@@ -173,6 +173,7 @@
 .credit { flex: none; padding: 2px 12px 3px; }
 /* the app's privacy mode: a day's color gives its result away, and a curve its size */
 .private .day, .private .tile { background: var(--pf-fill) !important; }
+.private .up, .private .down { color: inherit !important; }
 .private .curve { filter: blur(10px); pointer-events: none; }
 .check { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 15px; height: 15px; border: 1.5px solid var(--text-muted, #a9a59b); border-radius: 4px; }
 .checked { border-color: var(--text-bright, #f8f7f3); background: var(--text-bright, #f8f7f3); color: var(--bg, #111); }

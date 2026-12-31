@@ -48,7 +48,7 @@ export default function PositionsList(props) {
   const hide = usePortfolioHide(), isPrivate = usePrivacyOn()   // the app's privacy mode hides the dollars too
   const slot = useUctControlsSlot()   // null off the board (a phone or tablet): the eye then stands by the list's name
   // the same object until a shown figure is another one: a price that changes nothing here redraws nothing
-  const shown = useMemo(() => JSON.stringify(positionColumns(rows, writer({ ...hide, hideUsd: hide.hideUsd || isPrivate }), hide.shareUsd)), [rows, hide, isPrivate])
+  const shown = useMemo(() => JSON.stringify(positionColumns(rows, writer({ ...hide, hideUsd: hide.hideUsd || isPrivate }), hide.shareUsd, isPrivate)), [rows, hide, isPrivate])
   const scanColumns = useMemo(() => JSON.parse(shown), [shown])
   const empty = shares.data ? 'No open positions. Add one in the Portfolio widget or link your broker.' : shares.error ? 'Your positions could not load. Trying again…' : 'Loading…'
   return (
