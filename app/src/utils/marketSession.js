@@ -12,6 +12,7 @@
 import { hasCoverage, holidayOn, earlyCloseOn } from '../lib/marketClock/nyseCalendar'
 import { bucketStartUnix as _sharedBucketStartUnix, isRthBar, etDateOf, etMinuteOfDay, sixtyMinGridFor } from '../components/chart/barTime'
 import { pressExtHourOn, pressOffHoursOn } from '../components/chart/pressSwitch'
+import { isPairShaped } from '../lib/pairShape'
 import { etWallDate } from './etWall'
 // ⛔ (2026-12-10) EVERY DEFAULT CLOCK IN THIS MODULE IS THE SERVER'S (lib/serverClock; lib/oneClock.test.js): a member's PC
 // 48 s fast called a bar closed while it was still forming
@@ -478,9 +479,18 @@ export function prevSessionCloseUnix(fromSec, ext) {
   }
   return null
 }
+/** ⭐ (2026-12-31, `uct.press.offHours`) THE SESSION OF A COIN (BTCUSD, by its shape: lib/pairShape). It trades at every hour of every day, so
+ *  it is always in its session: no open, no close, no holiday, its 1h candles on the clock's hours. A value of `session`, and of `ext`
+ *  (historyLookback's word for it). Judged by the stocks' clock, a coin's copy of this afternoon lacked nothing from 20:00 to 04:00 and all
+ *  weekend: a switch showed it without its newest candles, and they came in after the picture. */
+export const ALL_DAY = 'allDay'
+/** The session a chart of `sym` is judged by (`ext`: its view shows extended hours). */
+export const sessionFor = (sym, ext) => (isPairShaped(sym) && pressOffHoursOn() ? ALL_DAY : ext ? 'extended' : 'rth')
+const _extOf = (session) => (session === ALL_DAY ? ALL_DAY : session === 'extended')
 /** Is the view's session (regular 09:30 to the close, extended 04:00 to the extended close; early closes, weekends and
- *  NYSE holidays) running at `sec`? */
+ *  NYSE holidays) running at `sec`? (`ext`: true, false or ALL_DAY) */
 export function sessionRunningAt(sec, ext) {
+  if (ext === ALL_DAY) return true
   const iso = etDateOf(sec)
   const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
   const m = etMinuteOfDay(sec)
@@ -552,7 +562,7 @@ const _etMinutesOfUnix = etMinutesOfUnix
  * "10:30": a whole copy, ending with the clock's 10:00, read one bar behind there in the second half of every hour.
  */
 const _EXT_HOURS = Object.freeze({ grid: sixtyMinGridFor('extended') })
-const _onClockHours = (tfMin, session) => tfMin === 60 && session === 'extended' && pressExtHourOn()
+const _onClockHours = (tfMin, session) => tfMin === 60 && (session === ALL_DAY || (session === 'extended' && pressExtHourOn()))
 function _bucketStartUnix(unixSec, tfMin, session) {
   return _sharedBucketStartUnix(unixSec, tfMin, _onClockHours(tfMin, session) ? _EXT_HOURS : undefined)
 }
@@ -560,6 +570,7 @@ function _bucketStartUnix(unixSec, tfMin, session) {
 export function expectedLatestCompletedBar(tf, nowMs = serverNow(), { session = 'rth' } = {}) {
   const tfMin = Number(tf)
   if (!Number.isFinite(tfMin) || tfMin <= 0) return null
+  if (session === ALL_DAY) return _bucketStartUnix(_bucketStartUnix(Math.floor(nowMs / 1000), tfMin, session) - 1, tfMin, session)
   // ⛔ THE ET CALENDAR, NEVER THE BROWSER'S (2026-11-28): `new Date(nowMs)` read the LOCAL weekday, so east of New York
   // the ET evening was already the next day (20:49 ET Friday = Saturday in Berlin / Tokyo): the frontier read null and no
   // intraday copy counted as behind. Every other reader here takes etWallDate (marketSession.localZone.test.js).
@@ -634,6 +645,7 @@ export function expectedBarsBehind(lastTUnixSec, tf, nowMs = serverNow(), { sess
   // over- and under-counts. Bounded: past a full session's worth the answer is
   // only ever "materially behind", so the cap costs nothing and guarantees exit.
   const CAP = 600
+  if (session === ALL_DAY) return Math.min(CAP, Math.ceil((frontier - lastTUnixSec) / (tfMin * 60)))   // (no open and no night: every bucket is as long)
   let cur = frontier
   let n = 0
   while (n < CAP) {
@@ -676,7 +688,7 @@ export function isCurrentEnoughForPaint(lastTUnixSec, tf, { nowMs = serverNow(),
   // ⛔ (2026-12-08) NO SESSION RUNNING: the frontier is the view's last close (barsBehindFrontier), and a tail short
   // of it never fills in by waiting, so the one-bucket tolerance (a name that may still print in the newest bucket) is 0:
   // only a tail holding the last bucket before the close paints here (this rule has no server proof to read).
-  if (behind != null && !sessionRunningAt(Math.floor(nowMs / 1000), session === 'extended')) return behind === 0
+  if (behind != null && !sessionRunningAt(Math.floor(nowMs / 1000), _extOf(session))) return behind === 0
   // No expectation (market shut, pre-open, unbucketable) → nothing to be stale
   // against, so the cache is as current as anything can be. Refusing here would
   // block every weekend and pre-market paint on a network round-trip that cannot
@@ -702,7 +714,7 @@ export function isCurrentEnoughForPaint(lastTUnixSec, tf, { nowMs = serverNow(),
  *  session (barTime's policy: 09:30 to the day's close, half-days included), an extended
  *  view shows everything. Falls back to `lastT` when nothing in `bars` is drawable. */
 export function viewTailT(bars, lastT, { session = 'rth' } = {}) {
-  if (session === 'extended' || !Array.isArray(bars) || !bars.length) return lastT
+  if (session !== 'rth' || !Array.isArray(bars) || !bars.length) return lastT
   // Bounded walk back from the tail: a whole extended day is 192 5m bars / 960 1m bars.
   for (let i = bars.length - 1, n = 0; i >= 0 && n < 2000; i--, n++) {
     const t = bars[i]?.t
@@ -732,8 +744,9 @@ export function isCacheCurrentForView(bars, lastT, tf, { session = 'rth', nowMs 
 export function expectedFormingBar(tf, nowMs = serverNow(), { session = 'rth' } = {}) {
   if (expectedLatestCompletedBar(tf, nowMs, { session }) == null) return null
   const tfMin = Number(tf)
-  const d = etWallDate(nowMs)   // (the ET calendar's date: the early close of the ET day, never the browser's)
   const nowSec = Math.floor(nowMs / 1000)
+  if (session === ALL_DAY) return _bucketStartUnix(nowSec, tfMin, session)
+  const d = etWallDate(nowMs)   // (the ET calendar's date: the early close of the ET day, never the browser's)
   const mins = _etMinutesOfUnix(nowSec)
   const close = _sessionCloseMinutesET(d, session)
   if (mins >= close) return null            // nothing forms after the close
@@ -884,7 +897,7 @@ export function intradayBarCurrentness({
   // settled state is NO_EXPECTATION when that close is an earlier day's (a weekend, a holiday, before the open), CURRENT
   // on its own evening.
   const nowSec = Math.floor(nowMs / 1000)
-  const lastClose = closedSessionCloseUnix(nowSec, session === 'extended')
+  const lastClose = closedSessionCloseUnix(nowSec, _extOf(session))
   if (lastClose != null) {
     if (session === 'extended' && serverStatus === 'unverified') return notCurrent()   // (the server judges the full series)
     // On its own evening the proof is the session's, as it was (any answer not `unverified`); on a later day it is the
