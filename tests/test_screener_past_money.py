@@ -761,6 +761,39 @@ def test_m17_a_few_numbers_come_from_the_companies_reports():
 SMITH, NATWEST = [(20141014, 2.5)], [(20081107, 0.05), (20220830, 0.9286)]
 
 
+def test_m17_after_the_last_number_on_record_only_the_next_ones_count():
+    """Webull's shell had 15.4 million shares the day before it became Webull: a line from there to its first report made that $360 million
+    in April 2025 for 10 billion."""
+    before, after = [(day("2024-12-31"), 15.6), (day("2025-04-09"), 15.4)], [(day("2025-06-30"), 480.0), (day("2026-12-28"), 500.0)]
+    of = lambda session, points=before + after, ticker="BULL": asof_money.counts_for(ticker, points, session)
+    assert asof_money.held()["BULL"][-1][0] == 20250409 and of(20250410) == of(20261228) == after and of(20250409) == of(20250410, ticker="X") == before + after
+    assert asof_money.count_between(of(20250411), 20250411, LARGE) == 480.0 and asof_money.count_between(before + after, 20250411, LARGE) < 17.0
+    for as_many, stands in ((1.24, True), (1.26, False), (1 / 1.24, True), (1 / 1.26, False)):        # as large: it goes on from there
+        points = [*before, (day("2025-06-30"), 15.4 * as_many)]
+        assert of(20250410, points) == (points if stands else points[2:])
+    assert of(20250410, before) == [] and of(20250410, []) == []
+    # one of the table in the same way
+    shell = [(day("2021-09-30"), 28.75), (day("2021-12-31"), 160.0)]
+    assert asof_money.counts_for("WBX", shell, 20211001) == shell[1:] and asof_money.counts_for("WBX", shell, 20210930) == shell
+
+
+def test_m25_a_receipts_number_goes_with_its_shares_at_home():
+    """ZKH's in March 2025: 4.7 million by another vendor, which counted receipts of 1,200 shares; its shares at home are as many as now."""
+    home = [(day("2023-12-31"), 5600.0), (day("2024-12-31"), 5650.0), (day("2026-06-30"), 5640.0)]
+    of = lambda theirs, home=home, now=157.0, night=NEWEST, session=20250303: asof_money.by_those_at_home(session, theirs, home, now, night)
+    ours = 157.0 * 5650 / 5640
+    assert of(4.7) == ours == of(4000.0) and of(None) is None
+    for apart, stands in ((2.49, True), (2.51, False)):                                      # near enough, so it stands
+        assert of(ours * apart) == (ours * apart if stands else ours) and of(ours / apart) == (ours / apart if stands else ours)
+    assert of(4.7, []) == of(4.7, now=None) == of(4.7, night=None) == 4.7                     # nothing to tell it by
+    # by one of about that day, and one of about today
+    then, today = day("2022-03-01"), day("2026-12-28")
+    for a, b, tells in ((550, 550, True), (551, 550, False), (550, 551, False), (-550, 0, True), (-551, 0, False)):
+        assert of(4.7, [(then - a, 5650.0), (today - b, 5640.0)], session=20220301) == (ours if tells else 4.7), (a, b)
+    for times, tells in ((1.99, True), (2.01, False), (1 / 1.99, True), (1 / 2.01, False)):    # split at home: a receipt stands for other shares
+        assert (of(4.7, [(day("2025-03-01"), 5640.0 * times), home[-1]]) == 4.7) is not tells
+
+
 def test_m20_how_many_there_were_by_the_reports():
     """From before the first of them to the last day it says something of, on the shares of today by the declared splits."""
     said = asof_money.reported
@@ -791,11 +824,19 @@ def test_m20_the_table_says_of_each_when_and_how_many():
         assert all(1e6 < n < 2e10 for _day, n in said) and 20051231 < days[0] and days[-1] <= 20261231, ticker
     many = {t: max(b / a for (_d, a), (_e, b) in zip(said, said[1:])) for t, said in asof_money.REPORTED.items() if len(said) > 1}
     # splits of receipts, two rescues, and those that sold shares or merged
-    assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "AENT", "ARKO", "ASPS", "CDLR", "GRNT", "CSAN", "VIV", "CTOS", "DRIO", "ERNA", "LCID", "NVA", "QXO", "RUM", "SOFI", "SONM", "STGW", "XXI"}
+    assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "AENT", "ARKO", "ASPS", "CDLR", "GRNT", "CSAN", "VIV", "CTOS", "DRIO", "ERNA", "LCID", "NVA", "QXO", "RUM", "SOFI", "SONM", "STGW", "XXI",
+                                                              "BIP", "BMNR", "CD", "NNDM", "QS", "SVRN", "KUST", "UXIN", "NIPG"}
     assert asof_money.REPORTED["HEI"] == asof_money.REPORTED["HEI-A"]
 
 
+KUST = [("2012-08-24", 1 / 8), ("2023-02-08", 0.05), ("2025-05-07", 0.05), ("2025-05-23", 0.01), ("2026-01-08", 1 / 3), ("2026-04-22", 0.2), ("2026-10-01", 0.1)]
+UXIN = [("2022-10-28", 0.1), ("2024-01-16", 0.1)]
+
+
 @pytest.mark.parametrize("ticker, session, splits, price, worth", [
+    # Kustom, once Digital Ally: at $2.7 billion in March 2025 by numbers put on today's shares by two of its last six splits
+    ("KUST", 20120615, KUST, 0.7, 0.0114), ("KUST", 20190603, KUST, 1.4, 0.01584), ("KUST", 20221115, KUST, 0.3, 0.0162), ("KUST", 20250502, KUST, 0.03, 0.00347),
+    ("KUST", 20250520, KUST, 0.03, 0.005), ("KUST", 20251112, KUST, 2.0, 0.0038),
     ("AMC", 20210701, [("2023-08-23", 1.1333), ("2023-08-24", 0.1)], 54.22, 27.8), ("SKYD", 20250916, [], 17.53, 19.4), ("SKYD", 20120615, [], 31.62, 20.3),
     ("MBLY", 20230616, [], 39.16, 31.5), ("LDOS", 20120615, [], 12.24, 4.18), ("LDOS", 20090316, [], 17.4, 6.8), ("BTI", 20060616, [("2017-02-14", 2.0)], 49.68, 51.7),
     ("BTI", 20170301, [("2017-02-14", 2.0)], 63.0, 117.5), ("SNX", 20190603, [("2020-12-01", 2.0)], 87.63, 4.5), ("AKR", 20120615, [], 22.86, 1.03),
@@ -804,13 +845,20 @@ def test_m20_the_table_says_of_each_when_and_how_many():
     ("TPST", 20150916, [("2018-12-10", 1 / 15), ("2021-06-28", 1 / 15), ("2025-04-09", 1 / 13)], 16.96, 0.46), ("DRIO", 20210701, [("2025-08-28", 0.05)], 21.16, 0.337),
     ("ERNA", 20210701, [("2022-10-17", 0.05), ("2025-06-12", 1 / 15), ("2026-05-04", 0.04)], 17.05, 0.834), ("SONM", 20190603, [("2021-09-16", 0.1), ("2024-07-18", 0.1), ("2025-10-27", 1 / 18)], 14.8, 0.301),
     ("CPOP", 20210701, [("2023-10-27", 0.1), ("2026-07-13", 0.1), ("2026-09-14", 1 / 15)], 59.9, 1.44),
+    ("TTE", 20120615, [], 44.16, 104.5), ("VALE", 20100615, [], 27.0, 140.8), ("FTI", 20080616, [("2011-04-01", 2.0)], 75.48, 9.72), ("FTI", 20120615, [], 41.9, 10.0),
+    ("CRON", 20191115, [], 8.2, 2.83), ("QS", 20201215, [], 62.98, 22.2), ("QS", 20220715, [], 11.2, 4.86), ("BIP", 20080616, [], 19.1, 0.442), ("BIP", 20100615, [], 16.0, 1.316),
+    ("NNDM", 20171016, [("2019-10-22", 0.1)], 5.6, 0.07), ("NNDM", 20200221, [("2019-10-22", 0.1)], 1.8, 0.0128), ("ZLAB", 20171016, [], 32.0, 1.618), ("GTM", 20211015, [], 65.0, 26.0),
+    ("CD", 20180615, [("2018-07-31", 0.1), ("2020-05-19", 0.5), ("2023-02-28", 0.9)], 0.4, 0.033), ("CD", 20210512, [("2023-02-28", 0.9)], 6.49, 0.066), ("LEA", 20091116, [], 63.0, 2.69),
+    ("NEUP", 20230616, [("2024-12-24", 1 / 12)], 3.2, 0.0263), ("SVRN", 20211215, [("2022-12-22", 0.1), ("2023-06-08", 0.05), ("2025-08-25", 0.04), ("2026-03-30", 0.05)], 2.29, 0.0202),
+    ("BMNR", 20250827, [], 46.7, 10.6), ("FMS", 20120615, [("2012-07-17", 2.0)], 66.7, 19.9), ("VC", 20110615, [], 60.0, None), ("KALU", 20060815, [], 39.5, 0.811), ("VATE", 20091116, [], 6.7, 0.0657),
     ("QXO", 20230616, [("2024-06-06", 0.125)], 3.05, 0.016), ("QXO", 20120615, [("2015-02-18", 1 / 30), ("2024-06-06", 0.125)], 0.29, 0.034)])
 def test_m20_what_these_companies_were_worth(ticker, session, splits, price, worth):
     """In billions, by the price paid that day and the splits since."""
     since = 1.0
     for day, r in splits:
         since *= r if int(day.replace("-", "")) > session else 1.0
-    assert asof_money.reported(ticker, session, splits) / since * price / 1e9 == pytest.approx(worth, rel=0.015)
+    said = asof_money.reported(ticker, session, splits)
+    assert said is None if worth is None else said / since * price / 1e9 == pytest.approx(worth, rel=0.015)
 
 
 @pytest.mark.parametrize("ticker, session, splits, millions", [
@@ -828,7 +876,7 @@ def test_m20_what_these_companies_were_worth(ticker, session, splits, price, wor
     ("CHT", 20080616, [], 969.68), ("CHT", 20100615, [(20110107, 0.8)], 775.74), ("CIG", 20080616, [(20090514, 1.25), (20100430, 1.1), (20120514, 1.25)], 853.02),
     ("CIG", 20090514, [], 620.38), ("CIG.C", 20080616, [], 496.3), ("CIG.C", 20190614, [], 1458.75), ("CIG", 20220518, [(20220519, 1.3)], 2201.37), ("LU", 20230616, [], 2290.8),
     ("LU", 20240416, [], 573.05), ("LU", 20261023, [], None), ("PBR", 20080616, [], 4387.04), ("PBR-A", 20220215, [], 6522.1), ("SKM", 20180615, [], 641.97),
-    ("SKM", 20211129, [], None), ("VIV", 20110615, [], 1123.88), ("VIV", 20100615, [], 505.84),
+    ("SKM", 20211126, [], 640.44), ("SKM", 20211129, [], 391.644), ("SKM", 20231229, [], 382.86), ("SKM", 20240102, [], None), ("VIV", 20110615, [], 1123.88), ("VIV", 20100615, [], 505.84),
     ("BCE", 20070615, [], 806.6), ("BCE", 20120615, [], 772.6), ("RDDT", 20240322, [], 159.0), ("RDDT", 20241115, [], 176.4), ("STGW", 20060616, [], 24.3),
     # receipts of 60 home shares, then of 12; of 275, until they were one share each
     ("NVA", 20250916, [("2025-10-29", 5.0)], 33.36), ("NVA", 20251103, [("2025-10-29", 5.0)], 33.52), ("MOB", 20240415, [], 5.479), ("MOB", 20251208, [], 11.97),
@@ -838,7 +886,16 @@ def test_m20_what_these_companies_were_worth(ticker, session, splits, price, wor
     ("PGY", 20220621, [], 35.94), ("PSNY", 20220622, [], 100.0), ("QBTS", 20220804, [], 37.5), ("ROIV", 20210929, [], 51.34), ("SWVL", 20220329, [], 43.13), ("THCH", 20220927, [], 43.13),
     ("VFS", 20230811, [], 21.13), ("VFS", 20230814, [], None), ("ARKO", 20201221, [], 50.0), ("ARKO", 20210216, [], 124.3), ("ARKO", 20210329, [], None), ("BTDR", 20221202, [], 7.54), ("BTDR", 20230315, [], 3.51),
     ("FUFU", 20221017, [], 8.9), ("FUFU", 20230615, [], 5.16), ("FUFU", 20240228, [], 4.38), ("GRNT", 20210216, [], 17.75), ("GRNT", 20210715, [], 43.14), ("GRNT", 20221024, [], None),
-    ("NEXN", 20210618, [("2025-02-18", 0.5)], 37.43), ("NEXN", 20230228, [("2025-02-18", 0.5)], 35.88), ("NEXN", 20250218, [("2025-02-18", 0.5)], None),
+    ("NEXN", 20210618, [("2025-02-18", 0.5)], 37.43), ("NEXN", 20230228, [("2025-02-18", 0.5)], 35.88), ("NEXN", 20250217, [("2025-02-18", 0.5)], 32.8),
+    ("NEXN", 20250218, [("2025-02-18", 0.5)], 65.6), ("NEXN", 20251231, [("2025-02-18", 0.5)], 56.28), ("NEXN", 20260102, [("2025-02-18", 0.5)], None),
+    # Uxin's preferred shares became 55 billion ordinary ones on one day; 3, 30 and 300 of them to a receipt
+    ("UXIN", 20210331, UXIN, 3.7081), ("UXIN", 20240326, UXIN, 4.77), ("UXIN", 20240327, UXIN, 187.973), ("UXIN", 20251231, UXIN, 209.187), ("UXIN", 20260102, UXIN, None),
+    ("IMSR", 20250303, [], 28.75), ("IMSR", 20251027, [], 28.75), ("IMSR", 20251028, [], None),
+    # SAIC became Leidos and made one share of four, which no list of splits has
+    ("LDOS", 20130927, [], 342.73), ("LDOS", 20130930, [], 85.68), ("LDOS", 20131231, [], 85.63), ("LDOS", 20140102, [], None),
+    # 20 shares at home to a receipt, then 200; 2; 35
+    ("CNF", 20181107, [("2025-09-05", 0.1)], 6.8582), ("CNF", 20250904, [("2025-09-05", 0.1)], 6.8582), ("CNF", 20251231, [("2025-09-05", 0.1)], 6.8582), ("CNF", 20260102, [("2025-09-05", 0.1)], None),
+    ("NIPG", 20241231, [("2026-07-06", 1 / 30)], 1.89), ("NIPG", 20251231, [("2026-07-06", 1 / 30)], 4.68), ("ZKH", 20250102, [], 160.0486), ("ZKH", 20251231, [], 158.957), ("ZKH", 20260102, [], None),
     ("XXI", 20250916, [], 12.8), ("XXI", 20251209, [], 346.66), ("SIM", 20260630, [], 153.7), ("SKYD", 20261005, [], 1119.17), ("SKYD", 20261006, [], None)])
 def test_m20_a_company_of_several_classes_is_all_of_them(ticker, session, splits, millions):
     """Rocket's filings count the 140 million shares the public has, of two billion."""
@@ -864,6 +921,16 @@ def test_m20_a_size_is_set_against_the_reports():
     # the dataset's size beside a right number of shares: only what rests on the size
     got = told("BCE", 20250916, 23.30 * 312.82, 23.30, 932.5, known)
     assert {c for c, by in got.items() if by != 1.0} == SIZED | {"fcf_yield"} and got["market_cap"] == pytest.approx(times)
+    # ... and a right size beside a wrong one, as Altisource's from 2023 to 2025: only what rests on that; and each by itself where both are wrong
+    each = {"shares_outstanding", "book_value_ps", "revenue_ps", "cash_ps", "fcf_ps"}
+    got = told("BCE", 20250916, 23.30 * 932.5, 23.30, 312.82, known)
+    assert {c for c, by in got.items() if by != 1.0} == each and got["shares_outstanding"] == pytest.approx(times) == 1 / got["revenue_ps"]
+    got = told("BCE", 20250916, 23.30 * 466.25, 23.30, 312.82, known)
+    assert {c for c, by in got.items() if by != 1.0} == SIZED | {"fcf_yield"} | each and got["shares_outstanding"] == pytest.approx(times)
+    assert got["market_cap"] == pytest.approx(times * 312.82 / 466.25) == 1 / got["fcf_yield"] and got["cash_ps"] == pytest.approx(1 / times)
+    for off, stands in ((1.09, True), (1 / 1.09, True), (1.12, False), (1 / 1.12, False)):
+        assert (told("BCE", 20250916, 23.30 * 932.5, 23.30, 932.5 * off, known) is None) is stands, off
+    assert told("BCE", 20250916, 23.30 * 932.5, 23.30, None, known) is None
     for near, stands in ((1.09, True), (1 / 1.09, True), (1.11, False), (1 / 1.11, False)):
         assert (told("BCE", 20250916, 23.30 * 932.5 * near, 23.30, None, known) is None) is stands, near
     assert told("BCE", 20250916, None, 23.30, 312.82, known) is None is told("BCE", 20250916, 7300, None, 312.82, known)
@@ -875,6 +942,7 @@ def test_m20_a_receipt_by_the_reports_has_a_size_and_no_more():
     got = told("NWG", 20150915, 29_300, 9.7, 3021, known, NATWEST, close=9.7 / 0.9286)
     assert got["market_cap"] == pytest.approx(9.7 / 0.9286 * asof_money.reported("NWG", 20150915, NATWEST) / 29_300e6) and 1.8 < got["market_cap"] < 1.9
     assert {c for c, by in got.items() if by is None} == PRICED | {"shares_outstanding"} and got.keys() == PRICED | {"shares_outstanding", "market_cap"}
+    assert told("NWG", 20150915, 29_300 * got["market_cap"], 9.7, 3021, known, NATWEST, close=9.7 / 0.9286) is None          # a right size: whatever its shares at home are
     # by the price paid, on today's shares, where it is another than the chart's: that one is off by a spin-off, or by itself
     assert told("NWG", 20150915, 29_300, 9.7, 3021, known, NATWEST, close=9.7 / 0.9286 / 1.1)["market_cap"] == pytest.approx(got["market_cap"])
 
@@ -1332,7 +1400,7 @@ def test_m11_a_count_filed_in_thousands():
     assert told("FCEL", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), ps=0.9) is None      # a thousandth of today's shares, before it sold the rest
     assert told("X", 20160615, 53.5, 52.39, 1.022, stock(32, 11_470), ps=0.0027) is None
     # and a hundred times too many (Total in June 2019) are no thousand
-    assert told("TTE", 20190614, 12_870_000, 52.0, 247_500, stock(80, 2330))["market_cap"] == 1 / 100
+    assert told("X", 20190614, 12_870_000, 52.0, 247_500, stock(80, 2330))["market_cap"] == 1 / 100
 
 
 def test_m11_the_day_finds_each_of_them(monkeypatch):
