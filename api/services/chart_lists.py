@@ -356,6 +356,23 @@ def why(group: str, doc: Any) -> str:
 
 
 # ── what the assistant's own check runs a program on: made up, no company's and no source's ──────
+def at_price(group: str, picture: dict, price: float) -> dict:
+    """A made picture (`probe`, a stock at 100) with its prices around ``price``, so what a build draws from it lands on the chart."""
+    f = price / 100.0
+
+    def of(row: dict, *keys: str) -> dict:
+        return {**row, **{k: round(row[k] * f, 4) for k in keys if isinstance(row.get(k), (int, float))}}
+    if group == "blocks":
+        return {**picture, "items": [{**of(r, "price"), "size": round(r["size"] / f, 2)} for r in picture["items"]]}
+    if group == "prints":
+        return {**picture, "items": [of(r, "strike", "spot") for r in picture["items"]],
+                "contracts": [of(r, "strike") for r in picture["contracts"]]}
+    if group == "chain":
+        return {**picture, "items": [_leg({**of(leg, "spot"), "contracts": [of(r, "strike", "bid", "ask", "mid", "last") for r in leg["contracts"]]})
+                                     for leg in picture["items"]]}
+    return picture
+
+
 def probe(group: str, day0: date) -> dict:
     from api.services.fundamentals_pit.filings import ET
 

@@ -1086,7 +1086,7 @@
       "field": "UCT_HEADLINES_NOW",
       "period": "D",
       "venue": "@event",
-      "words": "the current company headlines in the last 30 days (how many news headlines about the company UCT holds from the last 30 days; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads each headline (its words, source, day and time, and whether its wording is bullish or bearish) with bar.headlines())",
+      "words": "the current company headlines in the last 30 days (how many news headlines about the company UCT holds from the last 30 days; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads each of the newest 300 headlines of the last three years (its words, source, day and time, and whether its wording is bullish or bearish) with bar.headlines())",
       "charts": [
         "D",
         "W",
