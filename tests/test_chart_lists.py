@@ -197,9 +197,8 @@ def test_the_expirations_held_are_the_front_one_and_the_nearest_to_each_distance
 
 
 def _chain_stub(monkeypatch, chain, on=True):
-    from api.routers import options_chain
     from api.services import polygon_options as po
-    monkeypatch.setattr(options_chain, "is_enabled", lambda: on)
+    monkeypatch.setattr(po, "chain_enabled", lambda: on)
     monkeypatch.setattr(po, "list_expirations", lambda s: {"expirations": [(date.today() + timedelta(days=n)).isoformat() for n in (3, 31)]})
     monkeypatch.setattr(po, "get_chain", chain)
 

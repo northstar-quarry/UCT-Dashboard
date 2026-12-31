@@ -68,7 +68,7 @@
    "id": "CL-8",
    "mutant": "the chain page's switch leaves the charts open",
    "file": "api/services/chart_lists.py",
-   "from": "    if not is_enabled():",
+   "from": "    if not po.chain_enabled():",
    "to": "    if False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_lists.py",
    "expectRed": "test_the_chains_own_switch"

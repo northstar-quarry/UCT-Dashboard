@@ -279,9 +279,8 @@ def _leg(leg: dict) -> dict:
 
 
 def _chain(sym: str) -> dict:
-    from api.routers.options_chain import is_enabled
     from api.services import polygon_options as po
-    if not is_enabled():                                  # one switch closes the chain page and the charts together
+    if not po.chain_enabled():                                  # one switch closes the chain page and the charts together
         return {"items": []}
     from api.services.fundamentals_pit.filings import ET
     listed = po.list_expirations(sym)
