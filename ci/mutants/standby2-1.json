@@ -1,0 +1,70 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "SB01",
+   "mutant": "nobody listens to the second one (before the change)",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                self.standby_policy.on_connected = self._on_vendor_connected\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_ingest_runtime.py -k \"back_first\""
+  },
+  {
+   "id": "SB02",
+   "mutant": "only the second one is listened to",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                self.standby_policy.on_connected = self._on_vendor_connected\n",
+   "to": "                self.standby_policy.on_connected = self._on_vendor_connected\n                self.policy.on_connected = lambda n: None\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_ingest_runtime.py -k \"back_first\""
+  },
+  {
+   "id": "SB03",
+   "mutant": "both say so",
+   "file": "api/services/bar_stream.py",
+   "from": "                        policy.connected(notify=gap)\n",
+   "to": "                        policy.connected(notify=True)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_ingest_hot_standby.py -k \"back_first or gap\""
+  },
+  {
+   "id": "SB04",
+   "mutant": "the second one never says so",
+   "file": "api/services/bar_stream.py",
+   "from": "                        policy.connected(notify=gap)\n",
+   "to": "                        policy.connected(notify=gap and slot == 0)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_ingest_hot_standby.py -k \"back_first or gap\""
+  },
+  {
+   "id": "SB05",
+   "mutant": "the break is overlooked while frames wait (before the change)",
+   "file": "api/services/bar_stream.py",
+   "from": "                    await _behind_a_break(line)\n",
+   "to": "                    pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break\""
+  },
+  {
+   "id": "SB06",
+   "mutant": "it waits for an open one too",
+   "file": "api/services/bar_stream.py",
+   "from": "    while _live_sockets and all(map(_ended, _live_sockets)):\n",
+   "to": "    while _live_sockets:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break\""
+  },
+  {
+   "id": "SB07",
+   "mutant": "one that is closing counts as open",
+   "file": "api/services/bar_stream.py",
+   "from": "in (State.CLOSING, State.CLOSED)",
+   "to": "in (State.CLOSED,)",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break\""
+  },
+  {
+   "id": "SB08",
+   "mutant": "it does not wait for the frames",
+   "file": "api/services/bar_stream.py",
+   "from": "        await line.passed()\n        await asyncio.sleep(0.005)                           # (its own loop takes it down)\n",
+   "to": "        _live_sockets.clear()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break\""
+  }
+ ]
+}
