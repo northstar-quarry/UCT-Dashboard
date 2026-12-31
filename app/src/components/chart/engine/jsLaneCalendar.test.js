@@ -16,7 +16,7 @@ const daysOf = (kind, from, to) => {
   const all = []
   for (let t = ms(from); t <= ms(to); t += DAY) all.push(t)
   const src = `indicator({ outputs: { on: { type: 'value' }, d: { type: 'value' }, s: { type: 'value' } }, compute(bar) { const c = bar.calendar(${JSON.stringify(kind)})
-    return { on: c.today === null ? -1 : c.today ? 1 : 0, d: c.days, s: c.since } } })`
+    return c === null ? { on: -1, d: null, s: null } : { on: c.today ? 1 : 0, d: c.days, s: c.since } } })`
   const r = runScript(Q, src, { bars: all.map(bar) })
   return { all, on: [...r.columns.on], d: [...r.columns.d], s: [...r.columns.s] }
 }
@@ -75,12 +75,17 @@ describe('bar.calendar', () => {
     expect(one('halfDay', '2026-12-30', 'next')).toBe('2027-11-26')
     expect(one('halfDay', '2026-12-30', 'last')).toBe('2026-12-24')
   })
-  it('MC5 on an intraday chart the New York day is read, and a bar of a week answers null', () => {
+  it('MC5 on an intraday chart the New York day is read, and a bar of a week has no answer', () => {
     const t = Date.UTC(2026, 11, 10, 1, 0)                               // 20:00 on 9 December in New York, a Fed day
     const src = 'indicator({ outputs: { v: { type: "value" } }, compute(bar) { return { v: bar.calendar("fed").today ? 1 : 0 } } })'
     expect([...runScript(Q, src, { bars: [bar(t), bar(t + 300000), bar(t + 5 * 3600000)] }).columns.v]).toEqual([1, 1, 0])
-    const week = 'indicator({ outputs: { v: { type: "value" } }, compute(bar) { const c = bar.calendar("fed"); return { v: c.today === null && c.next === null && c.days === null ? 1 : 0 } } })'
+    const week = 'indicator({ outputs: { v: { type: "value" } }, compute(bar) { const c = bar.calendar("fed"); return { v: c === null ? 1 : 0 } } })'
     expect([...runScript(Q, week, { bars: [0, 7, 14, 21].map((d) => bar(Date.UTC(2026, 10, 16) + d * DAY)) }).columns.v]).toEqual([1, 1, 1, 1])
+  })
+  it('MC5b a study that leaves out the bars without a schedule counts none of them as ordinary days', () => {
+    const src = `indicator({ outputs: { n: { type: 'value' } }, compute(bar) { const f = bar.calendar('fed'); if (f && !f.today) bar.state.n = (bar.state.n || 0) + 1; return { n: bar.state.n || 0 } } })`
+    const bars = ['2009-12-30', '2009-12-31', '2010-01-04', '2010-01-26', '2010-01-27', '2010-01-28'].map((d) => bar(ms(d)))
+    expect([...runScript(Q, src, { bars }).columns.n]).toEqual([0, 0, 1, 2, 2, 3])
   })
   it('MC6 the names people write for a kind are read, and another is refused with the list', () => {
     for (const [said, kind] of [['FOMC', 'fed'], ['nfp', 'jobs'], ['OpEx', 'expiration'], ['quad witching', 'quadWitching'], ['halfday', 'halfDay'], ['CPI', 'cpi']]) {
@@ -93,7 +98,7 @@ describe('bar.calendar', () => {
     expect([...runScript(Q, src, { bars: [bar(ms('2026-12-01')), bar(ms('2026-12-02'))] }).columns.v]).toEqual([8, 7])
     const all = []
     for (let t = ms('2000-01-04'); all.length < 7000; t += DAY) if (![0, 6].includes(new Date(t).getUTCDay())) all.push(bar(t))
-    const heavy = `indicator({ outputs: { v: { type: 'value' } }, compute(bar) { let n = 0; for (const k of ['fed','cpi','jobs','ppi','expiration','quadWitching','holiday','halfDay']) n += bar.calendar(k).days || 0; return { v: n } } })`
+    const heavy = `indicator({ outputs: { v: { type: 'value' } }, compute(bar) { let n = 0; for (const k of ['fed','cpi','jobs','ppi','expiration','quadWitching','holiday','halfDay']) { const c = bar.calendar(k); if (c) n += c.days }; return { v: n } } })`
     const t0 = performance.now()
     expect(runScript(Q, heavy, { bars: all }).columns.v.length).toBe(7000)
     globalThis.console.log('eight kinds over 7,000 bars, ms:', Math.round(performance.now() - t0))

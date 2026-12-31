@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "(2026-12-31) bar.calendar: the scheduled days a program reads instead of remembering; and an estimate the reply already states is said once.",
+  "about": "(2026-12-31) bar.calendar: the scheduled days a program reads instead of remembering; and an estimate the reply already states is said once; and a company figure a fund has none of is blank beside the rest, never the whole program.",
   "mutants": [
     {
       "id": "MD-1",
@@ -118,6 +118,51 @@
       "to": ", item + \" zz\")[0] + item)",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_endings.py",
       "expectRed": "test_re4_the_word"
+    },
+    {
+      "id": "MD-14",
+      "mutant": "a fund's missing figure stops the whole program",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "  if (code === OTHER_SYMBOL_REFUSAL.FINANCIAL_NONE) return true\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMissingRead.test.js",
+      "expectRed": "a fund files no company figures"
+    },
+    {
+      "id": "MD-15",
+      "mutant": "a figure that could not be read is blank too",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "code === OTHER_SYMBOL_REFUSAL.FINANCIAL_NONE",
+      "to": "String(code).includes('financial')",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneMissingRead.test.js",
+      "expectRed": "could not be read is still refused"
+    },
+    {
+      "id": "MD-16",
+      "mutant": "the build is sent back whatever else it reads",
+      "file": "api/services/script_js_conversation.py",
+      "from": " or _reads_beside(source, ids):",
+      "to": ":",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_fund_financial.py",
+      "expectRed": "test_a_program_that_reads_more"
+    },
+    {
+      "id": "MD-17",
+      "mutant": "the price a table returns counts as a read",
+      "file": "api/services/script_js_conversation.py",
+      "from": "_PRICE_ALONE.sub(\" \", _code_views(source)[1])",
+      "to": "_code_views(source)[1]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_fund_financial.py",
+      "expectRed": "test_CONTROL_the_price"
+    },
+    {
+      "id": "MD-18",
+      "mutant": "a bar without a schedule gets an answer of blanks",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "(held && day > DAYS_TO)) return null;",
+      "to": "(held && day > DAYS_TO)) return { today: null };",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneCalendar.test.js",
+      "expectRed": "MC5b"
     }
   ]
 }

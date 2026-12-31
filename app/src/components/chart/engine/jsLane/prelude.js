@@ -2769,11 +2769,11 @@ var __parts = (function () {
     }
     return list;
   }
-  // what 'bar.calendar(kind)' answers for one New York day; all null on a bar of a week or longer and outside the days held
+  // what 'bar.calendar(kind)' answers for one New York day; null (no answer, so no day of it is counted as an ordinary one)
+  // on a bar of a week or longer and outside the days held
   function calendarOf(kind, day) {
-    var none = { today: null, next: null, days: null, sessions: null, last: null, since: null };
     var held = !!DAYS[kind];
-    if (!day || day < (held ? DAYS_FROM : RULE_FROM) || (held && day > DAYS_TO)) return none;
+    if (!day || day < (held ? DAYS_FROM : RULE_FROM) || (held && day > DAYS_TO)) return null;
     var list = daysNear(kind, day), lo = 0, hi = list.length;
     while (lo < hi) { var mid = (lo + hi) >> 1; if (list[mid] < day) lo = mid + 1; else hi = mid; }
     var next = lo < list.length ? list[lo] : null, today = next === day, last = today ? day : lo > 0 ? list[lo - 1] : null, t0 = msOf(day);
@@ -2793,7 +2793,8 @@ var __parts = (function () {
       if (!k) throw new Error("bar.calendar(kind) takes one of '" + KINDS.join("', '") + "', not " + JSON.stringify(kind));
       var s = sessionAt(__i), day = weekly || !s ? "" : s.day, was = seen[k];
       if (!was || was.day !== day) was = seen[k] = { day: day, is: calendarOf(k, day) };
-      var c = was.is;                    // a fresh object each time: a program may write on the one it was handed
+      var c = was.is;
+      if (c === null) return null;       // a fresh object each time: a program may write on the one it was handed
       return { today: c.today, next: c.next, days: c.days, sessions: c.sessions, last: c.last, since: c.since };
     };
   }
