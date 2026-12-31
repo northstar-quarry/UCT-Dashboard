@@ -140,7 +140,7 @@ def test_compass_counts_losses_in_a_row_among_what_has_a_time(db_conn, acc):
 def test_compass_knows_the_pause_after_an_options_loss(db_conn, acc):
     from api.services.journal_two import interventions
     _limits(db_conn, acc, coolingOffMinutesAfterLoss=30)
-    sid = _option(db_conn, acc, _today(), 1.0)
+    sid = _option(db_conn, acc, _today() - timedelta(days=1), 1.0)      # known by its day alone, it counts from midnight: not today, at ten past twelve
     rules = lambda: {i["rule"] for i in interventions.evaluate_interventions(user_id="u_res", account_id=acc, conn=db_conn)}
     assert "cooling_off_active" not in rules()
     db_conn.execute("UPDATE j2_option_strategies SET closed_at = ? WHERE id = ?", ((datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(), sid))

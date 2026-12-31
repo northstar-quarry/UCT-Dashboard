@@ -4,6 +4,8 @@ Each of these showed a wrong position, or lost what the member had written on on
 came, then the list, made at eight. `now` is the time at the member's desk."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from api.services.journal_two import options as options_service
@@ -41,7 +43,7 @@ def names(desk, made, *holdings):
     return _lists(desk, *holdings)
 
 
-def night(desk, days_ago, *records, holds=(), made="20:00"):
+def night(desk, days_ago, *records, holds=(), made="20:05"):
     now(days_ago, "20:30")
     desk.syncs(*records)
     return names(desk, (days_ago, made), *holds)
@@ -133,7 +135,7 @@ def test_a_list_that_flickers_between_two_numbers(desk):
 # ── a row from the list, until its record comes ───────────────────────────────
 
 @BOTH_WAYS
-@pytest.mark.parametrize("dated, clock, made", ((at, "20:30", "20:00"), (day, "14:00", "13:50")), ids=("with the time", "with the day alone"))
+@pytest.mark.parametrize("dated, clock, made", ((at, "20:30", "20:05"), (day, "14:00", "13:50")), ids=("with the time", "with the day alone"))
 @pytest.mark.parametrize("whole", (2, 10))
 def test_half_is_sold_before_the_records_come(desk, way, sign, dated, clock, made, whole):
     """What the member wrote is on what they still hold, and not on the half that was sold."""
@@ -152,7 +154,7 @@ def test_half_is_sold_before_the_records_come(desk, way, sign, dated, clock, mad
 
 
 @pytest.mark.parametrize("average", (lambda exact: exact + 0.0065, lambda exact: round(exact, 2)), ids=("with the fees in it", "rounded to the cent"))
-@pytest.mark.parametrize("clock, made, booked", (("14:00", "13:50", day(2)), ("20:30", "20:00", day(1))), ids=("that day", "the day it settles"))
+@pytest.mark.parametrize("clock, made, booked", (("14:00", "13:50", day(2)), ("20:30", "20:05", day(1))), ids=("that day", "the day it settles"))
 def test_the_words_stay_at_a_broker_that_reckons_its_average_otherwise(desk, average, clock, made, booked):
     """Ten at 1.00, and one more at 2.07 that nobody saw. The price that is left for it is off by up to eleven times the difference."""
     night(desk, 9, record("a", "OPEN", 10, 1.0, day(9)), holds=[_holding(CALL, 10, average(1.0))])
@@ -212,7 +214,7 @@ def test_the_record_of_the_end_counts_nothing_twice(desk, sold):
     end = {**record("e", "CLOSE", 2, 0.0, day(5), contract=LAST_DAY), "type": "OPTIONEXPIRATION", "option_type": None}
     now(4, "20:30")
     desk.syncs(record("b", "OPEN", 2, 3.2, at(6), contract=LAST_DAY), end)
-    names(desk, (4, "20:00"))
+    names(desk, (4, "20:05"))
     assert trades(desk) == sorted([(3.2, 2, "expired"), *([(3.0, 4, "closed")] if sold else [])], key=str)
 
 
@@ -670,6 +672,183 @@ def test_it_is_sold_in_parts(desk, dated, late):
     for ago in (3, 2):
         night(desk, ago)
     assert (trades(desk, "pnl_dollar", "notes"), _waits(desk)) == ([(5.0, 3, "closed", 950.0, "the plan")], [])      # 2 x 300 and 350
+
+
+def _cut_by_the_version_before(desk, way, sign, average):
+    """Two at 3.00 and two at 3.20. A list that was behind had named three, so one of the first two was cut. The next one named four, at that
+    average, and a row for the fourth stood beside them. Nothing said that the first are two: so the version of 2026-12-30 left it, until the
+    option ended."""
+    night(desk, 9, way(record("a", "OPEN", 2, 3.0, at(9))), holds=[_holding(CALL, 2 * sign, 3.0)])
+    night(desk, 6, way(record("b", "OPEN", 2, 3.2, at(6))), holds=[_holding(CALL, 4 * sign, 3.1)])
+    first = next(o for o in desk.options() if o["entry_price"] == 3.0)
+    run("UPDATE j2_option_legs SET qty = 1, record_qty = NULL WHERE strategy_id = ?", first["id"])
+    names(desk, (6, "20:15"), _holding(CALL, 4 * sign, average))
+    run("UPDATE j2_option_strategies SET list_memory = NULL")
+    run("UPDATE j2_option_legs SET entry_price = ? WHERE strategy_id = ?", average, row(desk)["id"])
+    write_on(row(desk), notes="on the row")
+    write_on(first, setup="Flag")
+    assert trades(desk) == sorted([(3.0, 1, "open"), (3.2, 2, "open"), (average, 1, "open")], key=str)
+
+
+@BOTH_WAYS
+@pytest.mark.parametrize("average", (3.1, 3.11, 0.0), ids=("to the cent", "with the fees in it", "it says no price"))
+def test_a_trade_that_the_version_before_had_cut_is_whole_again(desk, way, sign, average):
+    _cut_by_the_version_before(desk, way, sign, average or 3.1)
+    night(desk, 5, holds=[_holding(CALL, 4 * sign, average)])
+    if not average:      # the number alone could be chance
+        assert sorted(many for _price, many, _status in trades(desk)) == [1, 1, 2]
+        night(desk, 4, holds=[_holding(CALL, 4 * sign, 3.1)])
+    assert trades(desk, "setup", "notes") == [(3.0, 2, "open", "Flag", "on the row"), (3.2, 2, "open", None, None)] and _waits(desk) == []
+    night(desk, 3, way(record("s", "CLOSE", 4, 4.0, at(3))))
+    assert trades(desk, "setup", "notes") == [(3.0, 2, "closed", "Flag", "on the row"), (3.2, 2, "closed", None, None)]
+
+
+@BOTH_WAYS
+def test_a_trade_that_was_cut_because_a_part_was_sold_stays_so(desk, way, sign):
+    """One is sold and one bought at another price, and nobody has booked either. The list names as many as the records do; its average says that
+    they are not the same ones."""
+    average = (3.0 + 2 * 3.2 + 4.0) / 4
+    _cut_by_the_version_before(desk, way, sign, average)
+    for ago in (5, 4):
+        night(desk, ago, holds=[_holding(CALL, 4 * sign, average)])
+        assert trades(desk, "setup", "notes") == [(3.0, 1, "open", "Flag", None), (3.2, 2, "open", None, None), (average, 1, "open", None, "on the row")]
+    night(desk, 3, way(record("s", "CLOSE", 1, 3.5, at(6, "15:00"))), way(record("c", "OPEN", 1, 4.0, at(6, "15:30"))), holds=[_holding(CALL, 4 * sign, average)])
+    assert trades(desk, "setup", "notes") == [(3.0, 1, "closed", "Flag", None), (3.0, 1, "open", "Flag", None), (3.2, 2, "open", None, None),
+                                              (4.0, 1, "open", None, "on the row")]
+
+
+# ── what a row was when it was first seen, and what was here before it ────────
+
+OTHER = {**CALL, "strike_price": 230.0}
+
+
+def _aside(desk):
+    """The words that wait for a trade: they must not wait for ever."""
+    return sorted(json.loads(a["row_json"])["notes"] or "" for a in desk.aside() if not json.loads(a["row_json"])["bare"])
+
+
+@BOTH_WAYS
+@pytest.mark.parametrize("sold", (False, True), ids=("still held", "all of it sold since"))
+def test_a_row_that_grew_goes_to_what_it_was_first(desk, way, sign, sold):
+    """One at 2.00 is on the list, and gets a note. The day after it names four more, at 2.50. The records of both days come later."""
+    night(desk, 9, holds=[_holding(CALL, sign, 2.0)])
+    write_on(row(desk), notes="the plan")
+    night(desk, 8, holds=[_holding(CALL, 5 * sign, 2.4)])
+    assert trades(desk, "notes") == [(2.4, 5, "open", "the plan")]
+    if sold:
+        night(desk, 7)
+    night(desk, 6, way(record("a", "OPEN", 1, 2.0, at(9))), way(record("b", "OPEN", 4, 2.5, at(8))), holds=[] if sold else [_holding(CALL, 5 * sign, 2.4)])
+    if sold:
+        night(desk, 5, way(record("s", "CLOSE", 5, 8.0, at(7))))
+    end = "closed" if sold else "open"
+    assert trades(desk, "notes") == [(2.0, 1, end, "the plan"), (2.5, 4, end, None)] and _aside(desk) == []
+
+
+@BOTH_WAYS
+def test_a_row_that_grew_does_not_go_to_what_was_over_before_it(desk, way, sign):
+    """One at 1.50 was bought and sold in the morning. The one at 2.00 is on the list and gets a note, and the day after there are four more."""
+    night(desk, 9, holds=[_holding(CALL, sign, 2.0)])
+    write_on(row(desk), notes="the plan")
+    night(desk, 8, holds=[_holding(CALL, 5 * sign, 2.4)])
+    night(desk, 6, way(record("m", "OPEN", 1, 1.5, at(9, "10:00"))), way(record("t", "CLOSE", 1, 1.7, at(9, "11:00"))),
+          way(record("a", "OPEN", 1, 2.0, at(9))), way(record("b", "OPEN", 4, 2.5, at(8))), holds=[_holding(CALL, 5 * sign, 2.4)])
+    assert trades(desk, "notes") == [(1.5, 1, "closed", None), (2.0, 1, "open", "the plan"), (2.5, 4, "open", None)] and _aside(desk) == []
+
+
+@BOTH_WAYS
+def test_another_option_bought_that_day_at_that_price_does_not_matter(desk, way, sign):
+    """The words of a row that is gone go to the first purchase nobody knew before. The one of the other option was known, and has nothing to do
+    with it, also when it is sold that very night."""
+    night(desk, 9, way(record("o", "OPEN", 1, 2.0, at(9), contract=OTHER)), holds=[_holding(CALL, 3 * sign, 2.2), _holding(OTHER, sign, 2.0)])
+    write_on(next(o for o in desk.options() if o["strike"] == CALL["strike_price"]), notes="the plan")
+    night(desk, 8, holds=[_holding(OTHER, sign, 2.0)])
+    night(desk, 7, way(record("a", "OPEN", 1, 2.0, at(9))), way(record("s", "CLOSE", 1, 8.0, at(8))), way(record("p", "CLOSE", 1, 9.0, at(7), contract=OTHER)))
+    assert [(o["strike"], o["notes"]) for o in desk.options() if o["notes"]] == [(CALL["strike_price"], "the plan")] and _aside(desk) == []
+
+
+@BOTH_WAYS
+def test_what_stood_here_before_the_row_never_gets_its_words(desk, way, sign):
+    """Two at 2.00 are booked, three at 2.60 only the list knows. All are sold in two orders. The first of them is booked before anything is
+    known of the three."""
+    night(desk, 9, way(record("a", "OPEN", 2, 2.0, at(9))), holds=[_holding(CALL, 2 * sign, 2.0)])
+    night(desk, 7, holds=[_holding(CALL, 5 * sign, 2.36)])
+    assert trades(desk) == [(2.0, 2, "open"), (2.6, 3, "open")]
+    write_on(row(desk), notes="the plan for the three")
+    now(6, "14:00")
+    desk.syncs()
+    names(desk, (6, "13:50"))
+    night(desk, 6, way(record("s", "CLOSE", 2, 8.0, at(6, "10:00"))))
+    assert trades(desk, "notes") == [(2.0, 2, "closed", None)] and _aside(desk) == ["the plan for the three"]
+    night(desk, 5, way(record("b", "OPEN", 3, 2.6, at(7))), way(record("t", "CLOSE", 3, 8.1, at(6))))
+    assert trades(desk, "notes") == [(2.0, 2, "closed", None), (2.6, 3, "closed", "the plan for the three")] and _aside(desk) == []
+
+
+@BOTH_WAYS
+def test_the_rest_of_what_the_list_left_out_is_not_a_part_of_the_row(desk, way, sign):
+    """Of two at 2.00 one is sold, the day after the other, and three are bought at 2.60 that afternoon. The records are two nights late: the
+    first sale comes while the list has the three alone."""
+    night(desk, 9, way(record("a", "OPEN", 2, 2.0, at(9))), holds=[_holding(CALL, 2 * sign, 2.0)])
+    write_on(desk.options()[0], notes="the plan for the two")
+    night(desk, 7, holds=[_holding(CALL, sign, 2.0)])
+    now(6, "14:00")
+    desk.syncs()
+    names(desk, (6, "13:50"))
+    night(desk, 6, holds=[_holding(CALL, 3 * sign, 2.6)])
+    assert trades(desk) == [(2.6, 3, "open")]
+    write_on(row(desk), notes="the plan for the three")
+    night(desk, 5, way(record("s", "CLOSE", 1, 4.0, at(7))), holds=[_holding(CALL, 3 * sign, 2.6)])
+    assert [t for t in trades(desk, "notes") if t[2] == "open"] == [(2.6, 3, "open", "the plan for the three")]
+    night(desk, 4, way(record("t", "CLOSE", 1, 4.1, at(6))), way(record("b", "OPEN", 3, 2.6, at(6, "11:00"))), holds=[_holding(CALL, 3 * sign, 2.6)])
+    assert [(p, n, s) for p, n, s, _w in trades(desk, "notes")] == [(2.0, 1, "closed"), (2.0, 1, "closed"), (2.6, 3, "open")]
+    assert {w for p, _n, _s, w in trades(desk, "notes") if p == 2.6} == {"the plan for the three"}
+    assert "the plan for the two" in {w for p, _n, _s, w in trades(desk, "notes") if p == 2.0} and _aside(desk) == []
+
+
+@BOTH_WAYS
+def test_a_row_that_grew_and_was_told_of_in_full_is_done_with(desk, way, sign):
+    """One, and one more the day after, and four more when both are booked. Then the first ones are sold: the list has the four alone."""
+    night(desk, 9, holds=[_holding(CALL, sign, 2.0)])
+    write_on(row(desk), notes="the plan")
+    night(desk, 8, holds=[_holding(CALL, 2 * sign, 2.5)])
+    night(desk, 7, way(record("a", "OPEN", 1, 2.0, at(9))), way(record("b", "OPEN", 1, 3.0, at(8))), holds=[_holding(CALL, 6 * sign, 3.5)])
+    assert trades(desk, "notes") == [(2.0, 1, "open", "the plan"), (3.0, 1, "open", None), (4.0, 4, "open", None)]
+    night(desk, 6, holds=[_holding(CALL, 4 * sign, 4.0)])
+    assert trades(desk, status="open") == [(4.0, 4, "open")]
+    night(desk, 5, way(record("s", "CLOSE", 2, 8.0, at(6))), way(record("c", "OPEN", 4, 4.0, at(7))), holds=[_holding(CALL, 4 * sign, 4.0)])
+    assert trades(desk, "notes") == [(2.0, 1, "closed", "the plan"), (3.0, 1, "closed", None), (4.0, 4, "open", None)] and _aside(desk) == []
+
+
+@BOTH_WAYS
+def test_sold_and_in_again_and_the_records_two_nights_late(desk, way, sign):
+    """Both were first seen in the list, and both have a note. When the first purchase is booked the list has the second one alone."""
+    night(desk, 9, holds=[_holding(CALL, 2 * sign, 2.0)])
+    write_on(row(desk), notes="the first one")
+    night(desk, 8)
+    now(7, "14:00")
+    desk.syncs()
+    names(desk, (7, "13:50"), _holding(CALL, sign, 2.6))
+    write_on(row(desk), notes="the second one")
+    night(desk, 7, way(record("a", "OPEN", 2, 2.0, at(9))), holds=[_holding(CALL, sign, 2.6)])
+    assert trades(desk, "notes") == [(2.6, 1, "open", "the second one")] and _aside(desk) == ["the first one"]
+    night(desk, 6, way(record("s", "CLOSE", 2, 8.0, at(8))), holds=[_holding(CALL, sign, 2.6)])
+    night(desk, 5, way(record("b", "OPEN", 1, 2.6, at(7))), holds=[_holding(CALL, sign, 2.6)])
+    assert trades(desk, "notes") == [(2.0, 2, "closed", "the first one"), (2.6, 1, "open", "the second one")] and _aside(desk) == []
+
+
+@BOTH_WAYS
+def test_all_sold_and_in_again_and_more_the_same_day(desk, way, sign):
+    """The sale of the old ones is booked first. They had ended before the new row was there, and its price is not theirs."""
+    night(desk, 9, way(record("a", "OPEN", 4, 2.0, at(9))), holds=[_holding(CALL, 4 * sign, 2.0)])
+    night(desk, 7)
+    now(6, "14:00")
+    desk.syncs()
+    names(desk, (6, "13:50"), _holding(CALL, 3 * sign, 2.6))
+    write_on(row(desk), notes="the new plan")
+    night(desk, 6, holds=[_holding(CALL, 4 * sign, 2.7)])
+    night(desk, 5, way(record("s", "CLOSE", 4, 8.0, at(7))), holds=[_holding(CALL, 4 * sign, 2.7)])
+    assert trades(desk, "notes") == [(2.0, 4, "closed", None), (2.7, 4, "open", "the new plan")]
+    night(desk, 4, way(record("b", "OPEN", 3, 2.6, at(6))), way(record("c", "OPEN", 1, 3.0, at(6, "15:30"))), holds=[_holding(CALL, 4 * sign, 2.7)])
+    assert trades(desk, "notes") == [(2.0, 4, "closed", None), (2.6, 3, "open", "the new plan"), (3.0, 1, "open", None)] and _aside(desk) == []
 
 
 @DATED

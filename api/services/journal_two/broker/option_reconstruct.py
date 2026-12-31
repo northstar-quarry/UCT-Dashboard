@@ -531,10 +531,14 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn, since=
             seen[base] = n + 1
             named[_fingerprint(broker_account_id, s, n)] = s      # desired regardless of insert vs already-present
         there = {r["external_id"]: r for r in conn.execute(
-            "SELECT id, external_id, status, net_entry, net_exit, fees, exit_fees, source FROM j2_option_strategies "
-            "WHERE user_id = ? AND external_id IS NOT NULL", (user_id,))}
+            "SELECT s.id, s.external_id, s.status, s.net_entry, s.net_exit, s.fees, s.exit_fees, s.source, l.qty, l.record_qty "
+            "FROM j2_option_strategies s LEFT JOIN j2_option_legs l ON l.strategy_id = s.id WHERE s.user_id = ? AND s.external_id IS NOT NULL", (user_id,))}
         fees = [(there[ext]["id"], s) for ext, s in named.items() if ext in there and there[ext]["source"] == "broker" and _fees_differ(there[ext], s)]
         new = {ext: s for ext, s in named.items() if ext not in there and not s.get("held_back")}
+        # Until 2026-12-31 a trade that was cut to what a list named did not say how many the records tell of. Its name does: of two it is another
+        # one than of one. (`_whole_again`: what the next list makes of it.)
+        cut = [(s["qty"], there[ext]["id"]) for ext, s in named.items() if s["status"] == "open" and ext in there and there[ext]["source"] == "broker"
+               and (there[ext]["record_qty"] or there[ext]["qty"] or 0) < s["qty"] - 1e-9]
 
         near = opt.breakeven_range(conn, user_id, j2_account_id) if fees or new else {}
 
@@ -546,6 +550,9 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn, since=
             with activities_store.writing(conn):
                 for strategy_id, s in part:
                     _follow_fees(conn, strategy_id, s, near)
+        for part in activities_store.in_portions(cut):
+            with activities_store.writing(conn):
+                conn.executemany("UPDATE j2_option_legs SET record_qty = ? WHERE strategy_id = ?", part)
         if since is not None:
             pruned = hand_over.options(user_id, j2_account_id, set(named), new, since, conn=conn, store=store)
         else:
@@ -594,7 +601,7 @@ def _insert_strategy(conn, user_id, account_id, s, external_id, *,
     (10 for a mini option). The activity path leaves it at the standard 100 —
     SnapTrade's activity events carry no mini flag — while the holdings path
     threads through the value `_holding_contract` read from `balances`.
-    `near`: `opt.breakeven_range`, for one that has ended.
+    `near`: `opt.breakeven_range`, for one that has ended; read here when the caller has not.
     """
     leg = {
         "side": s["side"], "contract_type": s["contractType"], "strike": s["strike"],
@@ -623,7 +630,7 @@ def _insert_strategy(conn, user_id, account_id, s, external_id, *,
         exit_fee = round(s.get("exit_fee", 0.0), 2)
         pnl = opt.compute_pnl(net_entry, net_exit or 0.0, entry_fee, exit_fee)
         pnl_pct = round(pnl / abs(net_entry), 4) if net_entry else None
-        result = opt.result_of(near or {}, pnl, net_entry)
+        result = opt.result_of(opt.breakeven_range(conn, user_id, account_id) if near is None else near, pnl, net_entry)
         # DAY SPINE (2026-08-27 books-audit finding): broker strategies never
         # stamped trading_day_et, so every calendar surface fell back to
         # tz-converting closed_at — and Schwab stamps activities at MIDNIGHT
@@ -838,6 +845,23 @@ def _is_all_it_names(held: dict, ts: list, size: Callable = lambda t: float(t["l
     return many > 0 and abs(many - abs(held["units"])) < 1e-9 and abs(paid / many - held["entry_price"]) <= _ROUNDED
 
 
+def _whole_again(held: dict, ours: list[dict]) -> list[dict]:
+    """The version before cut a trade to what a list had named that was behind, and put a row beside it for the rest when the next one named
+    all of it. So they stood until the option ended. The trade is whole again (`whole_again`), and the row was the part that had been missing
+    of it, when the list names as many as the records tell of, at an average that says no less for them than for what stands here. Otherwise
+    the part was sold, its record is late, and the row is another purchase: then they stay as they are."""
+    cut = [r for r in ours if not _is_carried(r) and (r["leg_record_qty"] or 0) > (r["leg_qty"] or 0) + 1e-9]
+    if not cut or not any(_is_carried(r) and hand_over.list_memory(r)["went"] is None for r in ours):
+        return ours
+
+    def off(lots: list[tuple[float, float]]) -> float:
+        return abs(sum(many * price for many, price in lots) / sum(many for many, _price in lots) - held["entry_price"])
+    whole = [(abs(_signed_qty(r)), r["leg_entry"] or 0.0) for r in ours if not _is_carried(r)]
+    as_is = [(abs(float(r["leg_qty"])), r["leg_entry"] or 0.0) for r in ours if r["leg_qty"]]
+    so = bool(held["entry_price"]) and abs(sum(many for many, _price in whole) - abs(held["units"])) < 1e-9 and off(whole) <= max(_ROUNDED, min(_ABOUT, off(as_is)))
+    return [{**r, "whole_again": True} if r in cut and so else {**r, "leg_record_qty": None} if r in cut else r for r in ours]
+
+
 def _ended(conn, row, when: str) -> list[dict]:
     """The ended trades of its contract that were there before this row from the list (`when` '<='), or not ('>'). One that a record has
     replaced since is the same trade: it keeps the time it was first there."""
@@ -850,15 +874,16 @@ def _ended(conn, row, when: str) -> list[dict]:
 def _told(conn, row, group: list) -> dict[str, list]:
     """`told`: the trades that the records have told of since this row from the list was last named beside the others (`group`: all open
     trades of its contract). What it stood for is one of them, or, when a later list named more of it, one that has been `named` beside
-    it since. `before`: those that were there before it, and have ended. One that a list left out while the row stayed (`list_memory`) was
-    there before it too, but this list had named it beside the row: it is none of them. (Until 2026-12-30 the next rebuild made it anew, it
-    counted as told of since, and of two that were held the plan went to the one that had been sold.)"""
-    at, beside = timeutil.instant(row["broker_mark_synced_at"] or row["s_created"]), hand_over.list_memory(row)["beside"]
-    later = [r for r in group if not _is_carried(r) and r["leg_side"] == row["leg_side"] and hand_over.purchase(r) not in beside
-             and (r["s_created"], r["row_no"]) > (row["s_created"], row["row_no"])]
-    named = [r for r in later if timeutil.instant(r["broker_mark_synced_at"]) >= at]
-    return {"told": [r for r in later if r not in named] + [t for t in _ended(conn, row, ">") if hand_over.purchase(t) not in beside],
-            "named": named, "before": _ended(conn, row, "<=")}
+    it since; or one that is `_whole_again`. `before`: those that were there before it, and have ended. One that stood here when the row came,
+    or that a list left out while it stayed, was there before it too (`stood_beside`): it is none of them. (Until 2026-12-30 the next rebuild
+    made it anew, it counted as told of since, and of two that were held the plan went to the one that had been sold.)"""
+    at = timeutil.instant(row["broker_mark_synced_at"] or row["s_created"])
+    later = [r for r in group if not _is_carried(r) and r["leg_side"] == row["leg_side"] and not hand_over.stood_beside(row, r)
+             and (r.get("whole_again") or (r["s_created"], r["row_no"]) > (row["s_created"], row["row_no"]))]
+    named = [r for r in later if timeutil.instant(r["broker_mark_synced_at"]) >= at and not r.get("whole_again")]
+    since, seen = [(hand_over.stood_beside(row, t), t) for t in _ended(conn, row, ">")], hand_over.first_seen(row)
+    return {"told": [r for r in later if r not in named] + [t for beside, t in since if not beside], "named": named,
+            "before": _ended(conn, row, "<=") + [t for beside, t in since if beside and hand_over.moment(t["closed_at"])[0] <= seen]}
 
 
 def _stood_in_for(conn, row, group: list, held: dict | None = None) -> dict[str, Any]:
@@ -871,9 +896,15 @@ def _told_of(conn, row, group: list) -> float:
     """How many of what the row stands for have been told of since: bought before a list named it for the last time. While that is a part
     of them, the list has a purchase that nobody has told of, and what we know of cannot explain it, whatever its number and price.
 
-    (Until 2026-12-30 one bought after that list counted too. It was as many at the same price: the row went, with its words.)"""
+    (Until 2026-12-30 one bought after that list counted too. It was as many at the same price: the row went, with its words.) Nor one that had
+    ended some days before the row was first seen; and of what stood here when it came only the part that was sold just before that, which a
+    list that is behind still has."""
     of, by = _told(conn, row, group), timeutil.instant(row["broker_mark_synced_at"] or row["s_created"])
-    return sum(abs(_signed_qty(t)) for t in of["told"] + of["before"] if hand_over.moment(t["entry_date"])[0] <= by)
+    since = hand_over.first_seen(row) - hand_over.LIST_LAGS_DAYS * 86400
+
+    def its(t: dict) -> bool:
+        return not hand_over.stood_beside(row, t) if t["status"] in ("open", "expired") else hand_over.moment(t["closed_at"])[1] >= since
+    return sum(abs(_signed_qty(t)) for t in of["told"] + of["before"] if hand_over.moment(t["entry_date"])[0] <= by and its(t))
 
 
 def not_listed_yet(conn, broker_account_id: str, rows: list, held: dict[tuple, dict], knows: Callable | None = None) -> set[str]:
@@ -1117,7 +1148,7 @@ def reconcile_option_holdings(
             if r["id"] in seen_strategy_ids:
                 continue  # defensive: one row per strategy (broker = single-leg)
             seen_strategy_ids.add(r["id"])
-            by_key.setdefault(_contract(r), []).append(r)
+            by_key.setdefault(_contract(r), []).append(dict(r))
 
         now = _now_iso()
         knows = _list_knows(conn, broker_account_id, dated)
@@ -1154,9 +1185,11 @@ def reconcile_option_holdings(
                  round(sign * qty * mark * mult, 2), now, now, row["id"]),
             )
 
-        def _remembers(row, **what) -> None:
+        def _remembers(strategy_id, beside=(), **what) -> None:
             """What this list says of a row that only lists know (hand_over.list_memory)."""
-            conn.execute("UPDATE j2_option_strategies SET list_memory = ? WHERE id = ?", (json.dumps({**hand_over.list_memory(row), **what}), row["id"]))
+            so_far = hand_over.list_memory(conn.execute("SELECT list_memory FROM j2_option_strategies WHERE id = ?", (strategy_id,)).fetchone())
+            conn.execute("UPDATE j2_option_strategies SET list_memory = ? WHERE id = ?",
+                         (json.dumps({**so_far, "beside": sorted({*so_far["beside"], *beside}), **what}), strategy_id))
 
         def _unpin(key) -> None:
             """The list names it, and nothing stands for it here: when one before it had left it out, its lots come back with the next rebuild."""
@@ -1275,7 +1308,8 @@ def reconcile_option_holdings(
             held_side = "buy" if sign > 0 else "sell"
             mark = c["mark"]
             mult = c["multiplier"]
-            ours = [r for r in group if r["leg_side"] == held_side]
+            ours = _whole_again(c, [r for r in group if r["leg_side"] == held_side])
+            group = [*ours, *(r for r in group if r["leg_side"] != held_side)]
             from_lists, all_of_them, means, lots = [r for r in ours if _is_carried(r)], sum(abs(_signed_qty(r)) for r in ours), None, set()
             # As many as the list has may be chance: a row from the list, told of since, beside some that were sold and are still on it. The
             # average price tells. (Until 2026-12-30 the row stood on beside its own purchase.)
@@ -1305,9 +1339,11 @@ def reconcile_option_holdings(
                 from_the_list, was = _is_carried(r), r["leg_entry"]
                 if from_the_list and qty < abs(r["leg_qty"]) - 1e-9:
                     before = hand_over.list_memory(r)["went"]
-                    _remembers(r, went=None if before is None else before + abs(r["leg_qty"]) - qty)
+                    _remembers(r["id"], went=None if before is None else before + abs(r["leg_qty"]) - qty)
                 if abs(qty - abs(float(r["leg_qty"] or 0.0))) > 1e-9 or (from_the_list and not was and c["entry_price"]):
                     price = (_own_price(c, qty, on_it) if from_the_list else None) or was or c["entry_price"] or 0.0
+                    if from_the_list and not was and abs(qty - abs(float(r["leg_qty"] or 0.0))) <= 1e-9 and hand_over.list_memory(r)["first"]:
+                        _remembers(r["id"], first=[qty, price])
                     _reseed(r, r["leg_side"], qty, price, mult, mark, 1 if r["leg_side"] == "buy" else -1, None if from_the_list else abs(_signed_qty(r)))
                     if from_the_list and was and abs(price - was) > _give(units, qty) + was * 0.0005:
                         conn.execute("UPDATE j2_option_strategies SET listed_more_at = ? WHERE id = ?", (now, r["id"]))
@@ -1383,8 +1419,7 @@ def reconcile_option_holdings(
                 beside = [hand_over.purchase(t) for t in left_out if (t["s_created"], t["row_no"]) < (r["s_created"], r["row_no"])
                           and r["leg_entry"] and abs((t["leg_entry"] or 0.0) - r["leg_entry"]) > _give(units, kept_qty)]
                 if beside:
-                    now_so = conn.execute("SELECT id, list_memory FROM j2_option_strategies WHERE id = ?", (r["id"],)).fetchone()
-                    _remembers(now_so, beside=sorted({*hand_over.list_memory(now_so)["beside"], *beside}))
+                    _remembers(r["id"], beside=beside)
                 was = [kept_qty, kept_qty * (r["leg_entry"] or 0.0)]
                 on_it = [on_it[0] + was[0], on_it[1] + was[1]]
             if remaining > 1e-9 and not goes_on:      # when a row goes on with fewer (`told_in_part`) the list knows of a purchase
@@ -1417,11 +1452,15 @@ def reconcile_option_holdings(
                     ext = _free_name(conn, user_id, base)
                     _insert_strategy(conn, user_id, j2_account_id, s, ext,
                                      multiplier=mult)
+                    # What stands here, or stood here until this list, is not what it has more. At the same price it could be either.
+                    paid, may_be_off = s["entry_price"] or 0.0, _give(units, remaining)
+                    memory = {"first": [remaining, paid], "beside": sorted({hand_over.purchase(t) for t in ours if not _is_carried(t) and paid
+                                                                           and abs((t["leg_entry"] or 0.0) - paid) > may_be_off})}
                     conn.execute(
                         "UPDATE j2_option_strategies SET broker_current_value = ?, "
-                        "broker_mark_synced_at = ?, list_memory = '{}' "
+                        "broker_mark_synced_at = ?, list_memory = ? "
                         "WHERE user_id = ? AND external_id = ?",
-                        (round(sign * remaining * mark * mult, 2), now, user_id, ext),
+                        (round(sign * remaining * mark * mult, 2), now, json.dumps(memory), user_id, ext),
                     )
                     hand_over.named_again(conn, user_id, ext)
                     created += 1

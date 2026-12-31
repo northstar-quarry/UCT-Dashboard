@@ -35,7 +35,8 @@ def on(days_ago: int) -> str:
 
 
 def at(days_ago: int, clock: str = "10:30") -> str:
-    """That time in New York, as a broker writes it."""
+    """That time in New York, as a broker writes it. Not 20:00 (nor 19:00) to the minute: in summer (in winter) that is midnight in UTC, which says
+    that the broker gives the day alone."""
     return datetime.fromisoformat(f"{on(days_ago)}T{clock}:00").replace(tzinfo=NY).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -1216,9 +1217,9 @@ def test_run_out_and_booked_for_fewer_the_rest_still_stands(broker):
 
 def test_what_was_written_the_first_evening_stays_when_more_is_bought_before_its_record_comes(broker):
     """The row went on standing beside the first purchase, for the second one, and when that was booked nothing was left to take the words."""
-    _row(broker, seen=at(3, "20:00"), setup="Flag", notes="the plan")
+    _row(broker, seen=at(3, "20:05"), setup="Flag", notes="the plan")
     broker.syncs(record("first", "OPEN", 2, 3.0, at(3)))          # the next night its record, and two more in the list already
-    _row(broker, units=4, seen=at(2, "20:00"))
+    _row(broker, units=4, seen=at(2, "20:05"))
     broker.syncs(record("second", "OPEN", 2, 4.0, at(2)))
     _lists(broker, _holding(CALL, 4))
     assert [(o["entry_price"], o["qty"], o["setup"], o["notes"]) for o in broker.options()] == [(3.0, 2, "Flag", "the plan"), (4.0, 2, None, None)]
@@ -1227,14 +1228,14 @@ def test_what_was_written_the_first_evening_stays_when_more_is_bought_before_its
 @pytest.mark.parametrize("sold", (False, True))
 def test_of_two_purchases_the_row_is_the_one_at_its_price(broker, sold):
     """Both were there by then, and come with one night's records."""
-    _row(broker, seen=at(2, "20:00"), setup="Flag")
+    _row(broker, seen=at(2, "20:05"), setup="Flag")
     broker.syncs(record("a", "OPEN", 2, 3.0, at(4)), record("b", "OPEN", 2, 4.0, at(3)), *([record("s", "CLOSE", 2, 5.0, at(1))] if sold else []))
     assert [(o["entry_price"], o["status"], o["setup"]) for o in broker.options()] == [(3.0, "closed" if sold else "open", "Flag"), (4.0, "open", None)]
 
 
 @pytest.mark.parametrize("bought, ended", ((at(0), None), (at(9), at(7)), (day(0), None)))
 def test_bought_later_or_over_long_before_it_is_not_what_the_row_stood_for(broker, bought, ended):
-    row = _row(broker, seen=at(2, "20:00") if bought != day(0) else at(3, "20:00"), setup="Flag")
+    row = _row(broker, seen=at(2, "20:05") if bought != day(0) else at(3, "20:05"), setup="Flag")
     broker.syncs(record("a", "OPEN", 2, 3.0, bought), *([record("s", "CLOSE", 2, 5.0, ended)] if ended else []))
     assert [(o["id"] == row["id"], o["setup"]) for o in broker.options() if o["external_id"].startswith("bkoptpos:")] == [(True, "Flag")]
     assert [o["setup"] for o in broker.options() if not o["external_id"].startswith("bkoptpos:")] == [None]
@@ -1250,7 +1251,7 @@ def test_the_records_of_a_part_leave_the_row_for_the_rest(broker):
 
 def test_booked_as_more_than_the_list_still_had_it_is_that_trade(broker):
     """Two of five were sold, and the list knew it before the records did."""
-    row = _row(broker, units=3, seen=at(1, "20:00"), setup="Flag")
+    row = _row(broker, units=3, seen=at(1, "20:05"), setup="Flag")
     broker.syncs(record("o", "OPEN", 5, 3.0, at(3)))
     now, = broker.options()
     assert (now["id"], now["qty"], now["setup"], now["external_id"].split(":")[0]) == (row["id"], 5, "Flag", "bkopt")
@@ -1446,7 +1447,7 @@ def test_a_list_whose_price_fits_nothing_still_means_the_newest(broker, average)
 def test_a_list_that_named_more_later_leaves_nothing_standing_when_it_has_run_out(broker, monkeypatch):
     """One bought and seen in the list, two more the next day: the row stood for all three, then for the two. Both records came, the option ran
     out, and the row stood on beside them, because its first purchase was another one."""
-    _row(broker, units=1, seen=at(9, "20:00"), setup="Flag")
+    _row(broker, units=1, seen=at(9, "20:05"), setup="Flag")
     _lists(broker, _holding(CALL, 3))
     broker.syncs(record("first", "OPEN", 1, 3.0, at(9, "10:30")))
     _lists(broker, _holding(CALL, 3))
@@ -1463,7 +1464,7 @@ def test_what_was_written_the_first_evening_stays_when_a_list_names_more_before_
     """One bought, and the list names it that evening. Two more the next day, and a sync lays that day's list beside it before any record has come."""
     _lists(broker, _holding(CALL, 1))
     row, = broker.options()
-    write_on(row, setup="Flag", notes="the plan", entry_date=at(9, "20:00"))
+    write_on(row, setup="Flag", notes="the plan", entry_date=at(9, "20:05"))
     review(row)
     _lists(broker, _holding(CALL, 3))                                 # the row stands for three now
     broker.syncs(record("first", "OPEN", 1, 3.0, at(9, "10:30")))     # the record of the first one: a trade of fewer than the row
@@ -1654,10 +1655,10 @@ def test_cut_to_what_the_list_had_and_ended_it_is_not_added_once_more_when_the_l
 def test_a_purchase_is_not_held_back_in_place_of_the_lot_that_was_sold(broker):
     """The list has it no more, and until its sale comes the lot is held back, by its number. Sold and bought again, that was the same."""
     broker.looks(order("a", "OPEN", 2, 3.0, at(2, "10:00")))
-    run("UPDATE j2_broker_accounts SET holdings_synced_at = ?", at(2, "20:00"))
+    run("UPDATE j2_broker_accounts SET holdings_synced_at = ?", at(2, "20:05"))
     _lists(broker)
     assert broker.options() == []
-    run("UPDATE j2_broker_opt_holdings_memo SET updated_at = ?", at(2, "20:00"))
+    run("UPDATE j2_broker_opt_holdings_memo SET updated_at = ?", at(2, "20:05"))
     broker.looks()
     broker.looks(order("a", "OPEN", 2, 3.0, at(2, "10:00")))
     assert broker.options() == []                           # nothing new: still held back
@@ -2121,7 +2122,7 @@ def test_as_many_as_the_list_names_may_be_chance(broker):
     """Three were sold and are still on the list. It had known of a purchase before the records did, and now they have told of it: the row
     beside it is one too many, although the number is the list's. Its average price says so."""
     broker.syncs(record("a", "OPEN", 3, 3.0, at(6)), record("a1", "CLOSE", 1, 3.2, at(2, "12:00")))
-    row = _row(broker, units=5, average=3.064, seen=at(1, "20:00"), notes="the plan")
+    row = _row(broker, units=5, average=3.064, seen=at(1, "20:05"), notes="the plan")
     assert _open(broker) == [("bkopt", 2, 3.0, None, None), ("bkoptpos", 3, 3.11, None, "the plan")]
     broker.syncs(record("a2", "CLOSE", 2, 3.3, at(1, "21:00")), record("m", "OPEN", 2, 3.16, at(2)))
     _lists(broker, _holding(CALL, 5, 3.064))
@@ -2134,7 +2135,7 @@ def test_as_many_as_the_list_names_may_be_chance(broker):
     (3.12, [("bkopt", 2, 3.04, "Flag", "the plan"), ("bkoptpos", 2, 3.2, None, None)])))
 def test_what_is_left_of_a_row_is_the_old_one_when_its_price_says_so(broker, average, left):
     """The records tell of two of the four that the list had. The other two are the ones it had, or two that were bought since."""
-    row = _row(broker, units=4, average=3.02, seen=at(2, "20:00"), setup="Flag", notes="the plan")
+    row = _row(broker, units=4, average=3.02, seen=at(2, "20:05"), setup="Flag", notes="the plan")
     review(row)
     broker.syncs(record("m", "OPEN", 2, 3.04, at(3)))
     _lists(broker, _holding(CALL, 4, average))
@@ -2148,7 +2149,7 @@ def test_the_row_was_for_a_purchase_named_beside_it_since(broker, later):
     """It went on for one that was sold and those that were bought later. The words are not those of the later ones: not when the list names
     fewer than the records have told of, and at the latest when they have told of everything it names."""
     broker.syncs(record("a", "OPEN", 1, 3.0, at(6)), record("a1", "CLOSE", 1, 3.2, at(2, "12:00")))
-    _row(broker, units=3, average=(3.0 + 2 * 3.16) / 3, seen=at(2, "20:00"), notes="the plan")
+    _row(broker, units=3, average=(3.0 + 2 * 3.16) / 3, seen=at(2, "20:05"), notes="the plan")
     broker.syncs(record("m", "OPEN", 2, 3.16, at(3)))
     _lists(broker, _holding(CALL, 3 + later, (3.0 + 2 * 3.16 + later * 3.3) / (3 + later)))
     known, row = sorted(_open(broker))

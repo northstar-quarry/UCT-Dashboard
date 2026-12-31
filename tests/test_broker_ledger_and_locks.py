@@ -184,7 +184,7 @@ def test_busy_as_the_open_options_follow_the_brokers_list(broker, monkeypatch): 
     """One was sold, its record is on its way; another was bought. The sold one stood open for a day more, and the new one was missing."""
     _held(broker, CALL)
     bought = {**CALL, "strike_price": 210.0}
-    _list_says(monkeypatch, at(1, "20:00"), _holding(bought))
+    _list_says(monkeypatch, at(1, "20:05"), _holding(bought))
     _busy_once(monkeypatch, option_reconstruct, "reconcile_option_holdings")
     broker.syncs()
     assert [(o["strike"], o["status"]) for o in broker.options()] == [(210.0, "open")]
@@ -193,10 +193,10 @@ def test_busy_as_the_open_options_follow_the_brokers_list(broker, monkeypatch): 
 def test_busy_as_the_date_of_the_brokers_list_is_written_down(broker, monkeypatch):  # noqa: F811
     """Bought yesterday morning and sold that day, before the broker made its list; the record of the sale is on its way. Held against the date
     of the list before, it was one that the broker cannot know yet, and stood open for a day more."""
-    _list_says(monkeypatch, at(2, "20:00"))
+    _list_says(monkeypatch, at(2, "20:05"))
     broker.syncs(record("r", "OPEN", 2, 3.0, at(1)))
     assert [o["status"] for o in broker.options()] == ["open"]
-    _list_says(monkeypatch, at(1, "20:00"))
+    _list_says(monkeypatch, at(1, "20:05"))
     _busy_once(monkeypatch, connections, "record_holdings_meta")
     broker.syncs()
     assert broker.options() == []

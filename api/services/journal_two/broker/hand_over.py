@@ -217,14 +217,29 @@ def _listed(t: dict) -> bool:
 
 def list_memory(row) -> dict:
     """What is known since of a row that only the broker's list knew. `went`: so many of it later lists named no more (None: it is from before
-    2026-12-31, and nobody wrote that down); `beside`: the purchases that were here before it was, and that a list has left out while it
-    stayed; `ended`: by its records, not by the member."""
-    return {"went": None if row["list_memory"] is None else 0.0, "beside": [], "ended": False, **json.loads(row["list_memory"] or "{}")}
+    2026-12-31, and nobody wrote that down); `first`: how many the first list had of it, and at what price; `beside`: the purchases that were
+    here before it was; `ended`: by its records, not by the member."""
+    return {"went": None if row["list_memory"] is None else 0.0, "first": None, "beside": [], "ended": False, **json.loads(row["list_memory"] or "{}")}
 
 
-def purchase(t) -> str:
-    """How `list_memory` knows a purchase again: by its day and its price. The next rebuild gives the trade another id and another age."""
-    return f"{timeutil.compute_trading_day_et(t['entry_date'])}|{round(float(t['leg_entry'] or 0.0), 2)}"
+def purchase(t, day: bool = True) -> str:
+    """How `list_memory` knows a purchase again: by its day and its price. The next rebuild gives the trade another id and another age. Of one
+    that only a list knew the day is not known (`day`)."""
+    return f"{timeutil.compute_trading_day_et(t['entry_date']) if day else ''}|{round(float(t['leg_entry'] or 0.0), 2)}"
+
+
+def stood_beside(row, t) -> bool:
+    """Was this purchase here before the row from the list was? The list had named it beside the row, or had left it out: it is none of
+    those that the row stands for."""
+    beside = list_memory(row)["beside"]
+    return bool(beside) and (purchase(t) in beside or purchase(t, day=False) in beside)
+
+
+def as_first_seen(o: dict) -> dict:
+    """A row that later lists gave another number at another price, as the first one had it. (Until 2026-12-31 that was not kept: what was
+    written on one at 2.00 found no trade, or a wrong one, when the list named five at 2.04 before its record came.)"""
+    first = list_memory(o)["first"] if _from_the_list(o) and o.get("listed_more_at") else None
+    return {**o, "leg_qty": first[0], "leg_entry": first[1]} if first else o
 
 
 def _opened_apart(o: dict, n: dict) -> int | None:
@@ -302,7 +317,7 @@ def _stood_for(o: dict, n: dict, seen: float | None = None) -> tuple | None:
 
     Until 2026-12-30 such a row was compared with open trades alone, and only by the list. Bought and sold in one night's records, the
     trade came without what the member had written; run out by then, the row stood open beside it, and its loss counted twice."""
-    if not _listed(o) or (o.get("list_memory") and purchase(n) in list_memory(o)["beside"]):
+    if not _listed(o) or (o.get("list_memory") and stood_beside(o, n)):
         return None
     (bought, by_then), first = moment(n["entry_date"]), seen is None
     if first:
@@ -329,11 +344,12 @@ def first_seen(row) -> float:
 
 def _over_before(o: dict, n: dict) -> bool:
     """Had this trade surely ended before the row from the list was first seen? Then the row is another purchase, whose record is still to
-    come. Not at the row's very price: a list that was behind had named it. (At another price it is asked about again once nothing else has
-    come for some days, `_overdue`, or when a later list gave the row another price.) Until 2026-12-30 the plan for today's option went to
-    yesterday's trade in it, when that was booked first."""
+    come. Not at the price the row had then: a list that was behind had named it. (At another price it is asked about again once nothing else
+    has come for some days, `_overdue`, or when the row has another price since and nobody knows the first.) Until 2026-12-30 the plan for
+    today's option went to yesterday's trade in it, when that was booked first."""
+    was = as_first_seen(o)
     return (n["status"] not in ("open", "expired") and moment(n["closed_at"])[1] < first_seen(o)
-            and not (_at_its_very_price(o, n) or _overdue(o) or o.get("listed_more_at")))
+            and not (_at_its_very_price(was, n) or _overdue(o) or (was is o and o.get("listed_more_at"))))
 
 
 def _not_over_before(o: dict, n: dict) -> tuple | None:
@@ -379,6 +395,20 @@ def _surely_by_then(o: dict, n: dict) -> tuple | None:
     return gap if gap and moment(n["entry_date"])[1] <= first_seen(o) and not _over_before(o, n) else None
 
 
+def _first_size(t: dict) -> float:
+    return _size(as_first_seen(t))
+
+
+def _as_it_was_first(o: dict, n: dict) -> tuple | None:
+    """Of a row that has another number and price by now: what it was when it was first seen, surely bought by then."""
+    was = as_first_seen(o)
+    return _surely_by_then(was, n) if was is not o else None
+
+
+def _at_its_first_average(_step, rows: list[dict], ts: list[dict]) -> bool:
+    return _at_its_average(_step, [*map(as_first_seen, rows)], ts)
+
+
 def _bought_first(o: dict, n: dict) -> tuple | None:
     """Of a row that a later list gave another number at another price (`listed_more_at`): that is not what it was when it was first seen, so
     one from then comes before one at its very price that may be of the day after. (Until 2026-12-30, at brokers that write the day alone,
@@ -394,8 +424,9 @@ def _bought_by_then(o: dict, n: dict) -> tuple | None:
 
 
 def _none_other_came(o: dict, n: dict) -> tuple | None:
-    """`_bought_by_then`, of one that was there before. Told of as well, only later: the records had some days to tell of another."""
-    return _bought_by_then(o, n) if _overdue(o) else None
+    """`_bought_by_then`, of one that was there before, also before the row was. Told of as well, only later: the records had some days to tell
+    of another."""
+    return _bought_by_then({**o, "list_memory": None}, n) if _overdue(o) else None
 
 
 def _overdue(t: dict) -> bool:
@@ -866,8 +897,8 @@ def options(user_id: str, j2_account_id: str, desired: set, new: dict[str, dict]
     def settle(conn, stale, waiting, news):
         def told_of_first(_step, _rows, ts):
             """Purchases that no trade knew before. (A part of one that was known is no sign that the row's own will not come.)"""
-            return not any(_opened_apart(o, n) == 0 and _same_prices(o, n, "leg_entry") for n in ts
-                           for o in (*stale, *(k for k in news if not k["made"])) if not _from_the_list(o))
+            return not any(_opened_apart(o, n) == 0 and _same_prices(o, n, "leg_entry") for n in ts for o in known.get(_contract(n), ()))
+        known = _by(_contract, (o for o in (*stale, *waiting, *(k for k in news if not k["made"])) if not _from_the_list(o)))
 
         gone, files, found = _settle(
             conn, user_id, stale, waiting, news, since,
@@ -875,7 +906,7 @@ def options(user_id: str, j2_account_id: str, desired: set, new: dict[str, dict]
              (True, _any_size, _rest_of_it),
              (False, _size, _left_of_two), (True, _size, _options_apart), (True, _size, _one_opening), (True, _any_size, _options_corrected),
              (True, _size, _stood_for_until_ended, None, _at_its_average),
-             (False, _size, _twin), (False, _any_size, _twin),
+             (False, _size, _twin), (False, _any_size, _twin), (True, _first_size, _as_it_was_first, None, _at_its_first_average),
              (True, _any_size, _bought_first), (True, _size, _surely_stood_for), (True, _any_size, _stood_for_fewer),
              (True, _any_size, _bought_by_then, None, told_of_first), (False, _any_size, _none_other_came)),
             table="j2_option_strategies", same=_contract, take=_options_take,
@@ -924,16 +955,16 @@ def stood_for(conn, carried_id: str, told: list[str], before: list[str], explain
     that are as many together at its average price. A list that was behind named with them some that had ended `before` the row was there.
     `give`: see `another_purchase`."""
     o = {**_option_rows(conn, [carried_id])[0], "explained": explained, "give": give}
-    found = _among(conn, o, told, _size, _surely_stood_for)
+    found = _among(conn, o, told, _first_size, _as_it_was_first, _at_its_first_average) or _among(conn, o, told, _size, _surely_stood_for)
     if not found:
         found = _among(conn, o, [*told, *before], _size, _stood_for, _at_its_average)
         found = found and (found[0], [t for t in found[1] if t["id"] in told] or found[1])
     return found
 
 
-def _certain_in_time(o: dict, n: dict) -> tuple | None:
+def _certain_in_time(o: dict, n: dict, seen: float | None = None) -> tuple | None:
     """`_stood_for`, of one that was surely bought by then, whatever its price."""
-    gap = _stood_for(o, n)
+    gap = _stood_for(o, n, seen)
     return gap if gap and gap[0] in (0, 2) else None
 
 
@@ -975,10 +1006,12 @@ def told_in_part(conn, user_id: str, carried_id: str, told: list[str], fewer: fl
 
 def told_in_full(conn, user_id: str, carried_id: str, told: list[str]) -> bool:
     """A list names more of a row first seen in one before it, and the records have `told` of at least as many as it had since, surely bought by
-    then: it stood for those, and they take its place, with all that was written on it. What the list has beside them was bought since and is
-    another row. (Until 2026-12-30 it was the same one, and its note went to what had been bought the day after.) Did it go?"""
+    then, or by the time a list had last named more of it: it stood for those, and they take its place, with all that was written on it. What
+    the list has beside them was bought since and is another row. (Until 2026-12-30 it was the same one, and its note went to what had been
+    bought the day after.) Did it go?"""
     o = _option_rows(conn, [carried_id])[0]
-    part = [{**n, "made": False} for n in _option_rows(conn, told) if _contract(n) == _contract(o) and _certain_in_time(o, n)]
+    by = _instant(o["listed_more_at"]) if o.get("listed_more_at") else None
+    part = [{**n, "made": False} for n in _option_rows(conn, told) if _contract(n) == _contract(o) and _certain_in_time(o, n, by)]
     if sum(map(_size, part)) < _size(o) - 1e-9:
         return False
     _makes_room(conn, user_id, o, ([o], part))
@@ -987,9 +1020,16 @@ def told_in_full(conn, user_id: str, carried_id: str, told: list[str]) -> bool:
 
 def named_again(conn, user_id: str, external_id: str) -> None:
     """The broker's list names an option that only it knows, and that one before it had left out: the row is the one it was, since when it
-    was, with what the member wrote on it. (Until its record came, or for good, those words were nowhere.)"""
+    was, with what the member wrote on it. (Until its record came, or for good, those words were nowhere.) At another price it was bought
+    since, and what was left out before is none of it, whatever the records tell of that by and by. (Until 2026-12-31, when they were two
+    nights late, the first purchase took both notes.)"""
     n = dict(conn.execute(OPTIONS + "WHERE s.user_id = ? AND s.external_id = ?", (user_id, external_id)).fetchone())
-    o = next((t for t in reversed(left_out(conn, user_id, n["account_id"])) if _contract(t) == _contract(n) and _at_its_very_price(t, n)), None)
+    waits = [t for t in _waiting(conn, user_id, n["account_id"], options=True, bare=True) if _contract(t) == _contract(n) and t["status"] == "open"]
+    o = next((t for t in reversed(waits) if _listed(t) and _at_its_very_price(t, n)), None)
+    if waits and not o:
+        memory = list_memory(n)
+        beside = {purchase(was, day=not _listed(t)) for t in waits for was in (t, as_first_seen(t)) if not _at_its_very_price(was, n)}
+        conn.execute("UPDATE j2_option_strategies SET list_memory = ? WHERE id = ?", (json.dumps({**memory, "beside": sorted({*memory["beside"], *beside})}), n["id"]))
     if o:
         conn.execute("PRAGMA defer_foreign_keys = ON")
         _options_take(conn, user_id, [o], [{**n, "made": True, "entry_date": o["entry_date"]}], "")
