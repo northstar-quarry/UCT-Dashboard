@@ -1,13 +1,15 @@
 // TODAY'S CANDLE WHEN A MEMBER COMES BACK TO A TICKER (2026-12-30, pressSwitch `dayReturn`). A D / W / M chart the server had answered in
 // this page's life was shown at once, however old: read at 15:40 and pressed at 17:05, with 15:40's candle.
 //   DR1 an answer from before the last close is refused to the switch (`dailyCopyRefused`) and to the swap to a hidden chart
-//       (`savedHold`), on D, W and M, of a stock and of an index, on the day's evening, on Saturday and on Monday before the open; in the session never
+//       (`savedHold`), on D, W and M, of a stock and of an index, on the day's evening, on Saturday and on Monday before the open; in the session never (an index: DR8)
 //   DR2 the switch's own ask and its prepare really go to the server, though the copy reads 'current'; one answer is enough
 //   DR3 ahead of the press: the rows ahead, a typed name and its linked charts, and a hover ask it once after the close is settled, not before
 //   DR4 never held for it: a request that failed, a wait that ran out, breadth, a crypto pair, a chart at a date
 //   DR5 off, and under the server's kill: every rule as before
 //   DR6 an index's day is final 45 minutes after the close (it is corrected at 30 to 36), a stock's 5: on a normal day and on a half day
 //   DR7 ...but for one question after each of two later reads of the server, 3 h 10 and 6 h 10 after the close; a stock's day is never asked for again
+//   DR8 in the session an index's answer from before the open is asked again first (the page has no price to draw today's candle with), and a server that has none yet
+//       is asked at most every 90 seconds, and not after the first minutes
 // (the rule's hours: data/deviceStore/fresh.answeredDay.test.js; the real chart: components/StockChart.dayReturn.test.jsx)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
@@ -30,8 +32,9 @@ beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers(); __setPressDayReturnForTests(null); __setPressIndexClockForTests(null); document.cookie = `${KILL}=; Max-Age=0; path=/`; __resetChartSpeedForTests() })
 
-/** One page, open since `start` (unix s). `cut`: an index's answer as production's: the days that were asked for, and no word on how far back they go. */
-function world(start, { cut = false } = {}) {
+/** One page, open since `start` (unix s). `cut`: an index's answer as production's: the days that were asked for, and no word on how far back they go. `late`: an
+ *  index's answer is as old as this, seconds. */
+function world(start, { cut = false, late = 0 } = {}) {
   vi.setSystemTime(start * 1000)
   const w = { asked: [], down: false }
   const request = async (url) => {
@@ -39,7 +42,7 @@ function world(start, { cut = false } = {}) {
     if (!m) throw new Error('not in this rail')
     w.asked.push(`${decodeURIComponent(m[1])} ${m[2]}`)
     if (w.down) throw new Error('down')
-    const { history_from, held_from, ...a } = dailyAnswer(decodeURIComponent(m[1]), m[2], Math.floor(Date.now() / 1000))
+    const { history_from, held_from, ...a } = dailyAnswer(decodeURIComponent(m[1]), m[2], Math.floor(Date.now() / 1000) - (m[1] === 'SPX' ? late : 0))
     return cut && m[1] === 'SPX' ? { ...a, bars: a.bars.slice(-Number(/\bbars=(\d+)/.exec(url)[1])) } : { ...a, history_from, held_from }
   }
   const store = createBarStore({
@@ -82,10 +85,10 @@ describe('DR1 an answer from before the last close is not shown as it is', () =>
       expect(w.refused(sym, tf), new Date(at * 1000).toISOString()).toEqual(want)
     }
   })
-  it.each([['QQ', 17, 5], ['SPX', 22, 11]])('%s: one read after the close (an index\'s: after the server\'s last read of it) is shown until the next session ends', async (name, h, m) => {
+  it.each([['QQ', 17, 5], ['SPX', 22, 11]])('%s: one read after the close (an index\'s: after the server\'s last read of it) is shown until the next session ends, an index\'s until it opens', async (name, h, m) => {
     const w = world(et(FRI, 17)), mine = NAMES.filter(([sym]) => sym === name)
     await w.read(mine, et(FRI, h, m))
-    for (const at of [et(FRI, 23), et(SAT, 10), et(MON, 8), et(MON, 12)]) { await w.go(at); for (const [sym, tf] of mine) expect(w.refused(sym, tf), `${sym} ${tf}`).toEqual(SHOWN) }
+    for (const at of [et(FRI, 23), et(SAT, 10), et(MON, 9, 29), et(MON, 12)]) { await w.go(at); for (const [sym, tf] of mine) expect(w.refused(sym, tf), `${sym} ${tf}`).toEqual(name === 'SPX' && at > et(MON, 9, 30) ? HELD : SHOWN) }
     await w.go(et(MON, 16, 30))
     for (const [sym, tf] of mine) expect(w.refused(sym, tf), `${sym} ${tf}, the next evening`).toEqual(HELD)
   })
@@ -256,16 +259,16 @@ describe('DR6 an index\'s day is final 45 minutes after the close, a stock\'s 5'
 })
 
 describe('DR7 an index\'s day is asked for once more after two later reads of the server', () => {
-  it.each(['D', 'W', 'M'])('SPX %s read at 17:00: one ask from 19:10 on brings the day as it was corrected again, one more from 22:10 on, then none until the next close', async (tf) => {
+  it.each(['D', 'W', 'M'])('SPX %s read at 17:00: one ask from 19:10 on brings the day as it was corrected again, one more from 22:10 on, then none until the next open', async (tf) => {
     const w = world(et(FRI, 16, 58))
     await w.read([['SPX', tf]], et(FRI, 17))
     const was = w.close('SPX', tf), then = dailyAnswer('SPX', tf, et(FRI, 19, 10)).bars.at(-1).c
     expect(was, 'NON-VACUITY: it is corrected again').not.toBe(then)
-    for (const [at, behind] of [[et(FRI, 19, 9), false], [et(FRI, 19, 10), true], [et(FRI, 22, 9), false], [et(FRI, 22, 10), true], [et(SAT, 10), false], [et(MON, 8), false], [et(MON, 12), false], [et(MON, 16, 1), true]]) {
+    for (const [at, behind] of [[et(FRI, 19, 9), false], [et(FRI, 19, 10), true], [et(FRI, 22, 9), false], [et(FRI, 22, 10), true], [et(SAT, 10), false], [et(MON, 8), false], [et(MON, 9, 29), false]]) {
       const when = new Date(at * 1000).toISOString()
       await w.go(at)
       expect(w.refused('SPX', tf), when).toEqual(behind ? HELD : SHOWN)
-      if (!behind || at > et(MON, 12)) continue
+      if (!behind) continue
       expect(await w.during(() => w.pf.askForDisplay('SPX', tf)), when).toContain(`SPX ${tf}`)
       expect([w.refused('SPX', tf), w.close('SPX', tf)], `${when}, after its answer`).toEqual([SHOWN, then])
     }
@@ -299,6 +302,43 @@ describe('DR7 an index\'s day is asked for once more after two later reads of th
     expect(await w.during(() => w.pf.askForDisplay('SPX', 'D')), 'what the press asks').toEqual(ask ? [] : ['SPX D'])
     expect([w.refused('SPX', 'D'), w.close('SPX', 'D')]).toEqual([SHOWN, dailyAnswer('SPX', 'D', et(FRI, 19, 11)).bars.at(-1).c])
     expect(w.held('SPX', 'D').bars.length, 'its older days are still there').toBeGreaterThan(1000)
+  })
+})
+
+describe('DR8 in the session an index\'s answer from before the open is asked again first', () => {
+  it.each(['D', 'W', 'M'])('SPX %s read at 09:00: shown until the open, asked for at the first press after it, and shown with today\'s candle until the close; a stock waits for nothing', async (tf) => {
+    const w = world(et(MON, 8, 58))
+    await w.read([['SPX', tf], ['QQ', tf]], et(MON, 9))
+    const was = w.close('SPX', tf), then = dailyAnswer('SPX', tf, et(MON, 10)).bars.at(-1).c
+    expect(was, 'NON-VACUITY: another candle').not.toBe(then)
+    await w.go(et(MON, 9, 29))
+    expect(w.refused('SPX', tf), 'before the open').toEqual(SHOWN)
+    await w.go(et(MON, 10))
+    expect([w.refused('SPX', tf), w.refused('QQ', tf)], 'after it').toEqual([HELD, SHOWN])
+    expect(await w.during(() => w.pf.askForDisplay('SPX', tf))).toContain(`SPX ${tf}`)
+    expect([w.refused('SPX', tf), w.close('SPX', tf)], 'after its answer').toEqual([SHOWN, then])
+    for (const at of [et(MON, 12), et(MON, 15, 59)]) { await w.go(at); expect(w.refused('SPX', tf), new Date(at * 1000).toISOString()).toEqual(SHOWN) }
+  })
+  it.each(AHEAD)('%s asks for it then too, so the press asks nothing', async (_, ask) => {
+    const w = world(et(MON, 8, 58), { cut: true })
+    await w.read([['SPX', 'D']], et(MON, 9))
+    await w.go(et(MON, 10))
+    ask(w, 'SPX')
+    await w.step(2000)
+    expect([w.refused('SPX', 'D'), w.close('SPX', 'D')]).toEqual([SHOWN, dailyAnswer('SPX', 'D', et(MON, 10)).bars.at(-1).c])
+    expect(await w.during(() => w.pf.askForDisplay('SPX', 'D'))).toEqual([])
+  })
+  it('the server has no candle of today until 09:36: a press every ten seconds asks every 90, once more at 09:37, and then nothing until the close', async () => {
+    const w = world(et(MON, 9), { late: 300 }), asked = []
+    await w.read([['SPX', 'D']], et(MON, 9, 10))
+    for (let at = et(MON, 9, 29); at < et(MON, 15, 59); at += at < et(MON, 9, 45) ? 10 : 600) {
+      await w.go(at)
+      if (!w.refused('SPX', 'D')[0]) continue
+      await w.during(() => w.pf.askForDisplay('SPX', 'D'))
+      asked.push(`${new Date(at * 1000 - 5 * 3_600_000).toISOString().slice(11, 19)} ${w.close('SPX', 'D') > 112 ? 'today' : 'none yet'}`)
+      expect(w.refused('SPX', 'D'), `${asked.at(-1)}: shown, whatever the answer holds`).toEqual(SHOWN)
+    }
+    expect(asked).toEqual(['09:30:00 none yet', '09:31:40 none yet', '09:33:20 none yet', '09:35:00 none yet', '09:36:40 today', '09:37:00 today'])
   })
 })
 
