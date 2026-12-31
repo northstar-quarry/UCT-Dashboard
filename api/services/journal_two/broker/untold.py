@@ -34,7 +34,7 @@ _DAY = 86400.0
 _SETTLED = 4 * _DAY
 #: a trade that had stood in the journal for longer than this when the lists began is not read anew because of one list
 _STOOD = 1.5 * _DAY
-#: lists older than this are only kept as far as something would read differently without them, and no more than so many of one stock
+#: lists older than this are only kept of stocks that were traded and of which there were shares nobody told of, and no more than so many of one
 _KEPT, _MOST = 10 * _DAY, 60
 #: brokers round parts of a share as they like
 _SAME = 0.001
@@ -201,9 +201,11 @@ def came(runs: list[list], moves: Moves, stood: bool = False) -> tuple[list[tupl
 
         def agree(n: float) -> int:      # how many of the next lists say so too
             return next((k for k in range(len(points) - i - 1) if not says(i + 1 + k, n, exactly)), len(points))
-        new = max(could[i], key=lambda n: (agree(n), -could[i].index(n)))
-        sure = not i and could[i][0] >= most - _SAME > 0 and before_all(could[i][0])
-        if agree(level) >= agree(new) + sure if says(i, level) else any(
+        # Of what the first list can mean, the number that leaves nothing sold of which there was none, unless it says just what the records do.
+        whole = [] if i or abs(open_ends[i][0]) <= _SAME else [n for n in could[i] if n >= most - _SAME > 0 and before_all(n)]
+        new = max(could[i], key=lambda n: (agree(n), n in whole, -could[i].index(n)))
+        sure = new in whole
+        if agree(level) >= agree(new) + sure if says(i, level) else not sure and any(
                 says(k, level) and not any(says(k, n, exactly) for n in could[i]) and at[k] - at[i] < _SETTLED for k in range(i + 1, len(points))):
             continue      # nothing new, or one list that says something else than those before and after it
         # Two lists that follow on each other say another number each. Where they say the same, it is the ends of many nights that said so.
@@ -253,15 +255,15 @@ def with_list(seen: dict | None, held: dict[str, float], when: str, costs: dict[
 
 
 def _shortened(seen: dict, of: dict[str, Moves], stood: set[str] = frozenset()) -> dict:
-    """Without the old lists that make no difference. (The number of a money fund is another one every night, and no record says why.)"""
+    """Without the old lists that make no difference. Where there were shares nobody told of, any of them may make one on another night: when the
+    list knows a sale whose record is on its way. (The number of a money fund is another one every night, and there are no records of it.)"""
     newest, stocks = timeutil.instant(seen["last"]), {}
     for s, runs in seen["stocks"].items():
-        what = of.get(s) or Moves([]), s in stood
-        for k in range(len(runs) - 2, -1, -1):
-            if newest - timeutil.instant(runs[k][1]) <= _KEPT:
-                continue
+        what, old = (of.get(s) or Moves([]), s in stood), [k for k, run in enumerate(runs[:-1]) if newest - timeutil.instant(run[1]) > _KEPT]
+        now = _effect(runs, *what) if old else None
+        for k in reversed(old):
             less = runs[:k] + runs[k + 1:]
-            if (k and len(runs) > _MOST) or _effect(less, *what) == _effect(runs, *what):
+            if (k and len(runs) > _MOST) if now[0] and s in of else _effect(less, *what) == now:
                 runs = less
         if len(runs) > 1 or runs[0][2] or runs[0][0] != seen["first"]:      # else it was in none of them, all the time
             stocks[s] = runs
