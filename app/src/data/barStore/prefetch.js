@@ -2049,7 +2049,7 @@ export function createPrefetch(o = {}) {
     if (key) { errWhy.delete(key); settles.delete(key); olderEmpty.delete(key) }
     // (2026-12-29) a hidden chart may hold this key, its later candles waiting for its answer: from here, 1 s at most
     if (key) S().live?.pressed?.(key)
-    if (key) _pressedText(parseKey(key)?.sym, true)
+    if (key) { _pressedText(parseKey(key)?.sym, true); _pressedAhead(key, opts) }
     let out
     const until = Date.now() + OLDER_WAIT_MAX_MS   // (OLDER_WAIT_MAX_MS: from the prepare's start)
     try {
@@ -2964,6 +2964,26 @@ export function createPrefetch(o = {}) {
     const q = passing
     _endPassing()
     for (const [k, ext] of q.asks) _goEarly(T, k, ext, 'typed')
+  }
+  /**
+   * ⭐ (2026-12-31, production, a new browser's first typed ticker: its picture 120 ms after Enter, its live price asked for at 234 ms and
+   * there ~130 later) A PRESS WHOSE CHART WAITS FOR ITS ROWS ASKS FOR THE LIVE PRICE BESIDE THEM. Nobody had named the ticker before the
+   * press (typed, hovered or pressed in a list it is on the stream already, and nothing more is asked), so its pair left once its chart
+   * stood, and a connection and its first candle came after the picture.
+   *   * ONE PRESS AT A TIME: a newer one lets the older go, and so does the switch left before it was shown (`signal`). The linked charts
+   *     of a press (one ticker) are one, and so are a ratio's legs (one signal).
+   *   * ⛔ A chart that paints at once still asks by itself, never in front of its own paint. By `liveAhead`'s rules and its switch.
+   */
+  const PRESS_LANE = 'press'
+  function _pressedAhead(key, { signal = null, showExtended } = {}) {
+    const p = parseKey(key)
+    const older = earlyLive.get(PRESS_LANE)
+    if (older && older.sym !== p?.sym && !(signal && older.signal === signal)) _endEarly(PRESS_LANE)
+    if (!p || p.window || signal?.aborted || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return
+    _goEarly(p.sym, key, showExtended, PRESS_LANE)
+    const mine = earlyLive.get(PRESS_LANE)
+    mine.signal = signal
+    signal?.addEventListener?.('abort', () => { if (earlyLive.get(PRESS_LANE) === mine) _endEarly(PRESS_LANE) }, { once: true })
   }
   /** the ticker the text is passing through, until the text held: { sym, asks: key -> showExtended, timer } (`liveAhead`) */
   let passing = null

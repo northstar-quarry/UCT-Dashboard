@@ -31,6 +31,11 @@
 //   L27 (red first) the press: the name chosen stays, the others leave at once; another symbol prepared meanwhile changes nothing
 //   L28 (red first) chosen before the text held: its chart waits for rows, so it goes on the stream at the press; one that paints asks itself
 //   L29 (red first) a name told beside an older one becomes the likeliest: it is on already, and is there before the older one goes
+// ...(2026-12-31) and a ticker nobody named before its press, whose chart waits for its rows (`_pressedAhead`):
+//   L30 (red first) its live price leaves with them, in the press's own task; the chart that opens takes it over, and it is asked once
+//   L31 (red first) a newer press lets the older one's go, and so does the switch left before it was shown; one a lane holds stays the lane's
+//   L32 (red first) the linked charts of one press and the legs of a ratio are one press
+//   L33 CONTROL a chart that paints at once, no session, a D/W/M chart, a dated view, one left already, the feed or its switch off: nothing
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -379,8 +384,8 @@ describe('the tickers a typed text may be', () => {
       const press = (s) => { if (how === 'at once') w.pf.pinForSwitch(s, '5', { showExtended: false }); else w.pf.prepareForDisplay(s, '5', { showExtended: false }).catch(() => {}) }
       tell(w, BAC, [BA, BABA]); is(w, BA)
       await w.run(50)
-      press(LEG)
-      expect(w.on(), `${how}: a symbol the text is not`).toEqual(both(BAC, BA, BABA))
+      press(LEG)                                                // (whose own chart waits for its rows: L30)
+      expect(w.on(), `${how}: a symbol the text is not`).toEqual([...both(BAC, BA, BABA), ...(how === 'at once' ? [] : [`${LEG}:5`])].sort())
       press(BA)
       expect(w.on(), how).toEqual(both(BA))
     }
@@ -418,6 +423,82 @@ describe('the tickers a typed text may be', () => {
     expect(order.slice(0, 3), 'the new one first').toEqual([`+${NEXT}:5`, `-${VRTX}:5`, `-${VRTX}:60`])
     vi.setSystemTime(NIGHT); tell(w, VRT, [])
     expect(w.on(), 'no session runs: the older one leaves all the same').toEqual([])
+  })
+})
+
+describe('a ticker nobody named before its press', () => {
+  const press = (w, s, tf = '5', opts = {}) => { w.pf.prepareForDisplay(s, tf, { showExtended: false, need: 3, ...opts }).catch(() => {}) }
+
+  it('L30 (red first) its live price leaves with its rows, and the chart that opens takes it over', async () => {
+    const w = boot(), A = w.nm(), key = w.pf.keyFor(A, '5', typed)
+    press(w, A)
+    expect(w.on(), 'in the press\'s own task').toEqual([`${A}:5`])
+    expect(w.stream.subsOf(`${A}:5`)[0]).toMatchObject({ early: true, soon: true, session: 'rth' })
+    w.frame(A, '5', CUR, 4)                                    // there before the rows
+    await w.run(50); await w.server.drain(); await w.run(20)
+    expect(w.store.peek(key).bars.length, 'NON-VACUITY: its rows are in').toBeGreaterThan(3)
+    w.frame(A, '5', CUR, 5)                                    // and the next one, before its chart stands
+    const off = w.store.subscribe(key, () => {}, { session: 'rth' })
+    expect(w.store.peek(key).developing, 'the first picture has it').toMatchObject({ t: CUR, c: 5, src: 'push' })
+    expect([w.stream.subsOf(`${A}:5`).length, w.stream.opened], 'one subscription, now the chart\'s').toEqual([1, [`${A}:5`]])
+    await w.run(EARLY_LIVE_MS + 100)
+    expect(w.on(), 'the press\'s own hold is over').toEqual([`${A}:5`])
+    off()
+    expect(w.on()).toEqual([])
+  })
+
+  it('L31 (red first) a newer press lets the older one\'s go, and so does the switch left before it was shown', async () => {
+    const w = boot(), [A, B, C, D] = [w.nm(), w.nm(), w.nm(), w.nm()]
+    press(w, A); press(w, B)
+    expect(w.on(), 'a newer press').toEqual([`${B}:5`])
+    const left = new AbortController()
+    press(w, C, '5', { signal: left.signal })
+    expect(w.on()).toEqual([`${C}:5`])
+    left.abort()
+    expect(w.on(), 'the member is on another ticker').toEqual([])
+    w.pf.liveAhead(D, '5', typed)
+    const typedLeft = new AbortController()
+    press(w, D, '5', { signal: typedLeft.signal })
+    expect(w.stream.subsOf(`${D}:5`).length, 'typed, it is on the stream already').toBe(1)
+    typedLeft.abort()
+    expect(w.on(), 'still typed').toEqual([`${D}:5`])
+    const [old, late] = [new AbortController(), new AbortController()]
+    press(w, A, '5', { signal: old.signal }); press(w, B, '5', { signal: late.signal })
+    old.abort()                                                 // (the older switch\'s end comes after the newer one\'s start)
+    expect(w.on().filter((k) => !k.startsWith(D)), 'the newer press keeps its own').toEqual([`${B}:5`])
+    press(w, C, 'D')
+    expect(w.on().filter((k) => !k.startsWith(D)), 'a press on a chart with no live pair').toEqual([])
+  })
+
+  it('L32 (red first) the linked charts of one press, and the legs of a ratio, are one press', () => {
+    const w = boot(), [A, QQQ, SPY] = [w.nm(), w.nm(), w.nm()]
+    for (const tf of ['1', '5', '60']) press(w, A, tf, { signal: new AbortController().signal })
+    expect(w.on()).toEqual([`${A}:1`, `${A}:5`, `${A}:60`])
+    for (const { signal } of [new AbortController(), new AbortController()]) for (const leg of [QQQ, SPY]) press(w, leg, '5', { signal })
+    expect(w.on()).toEqual([`${QQQ}:5`, `${SPY}:5`].sort())
+  })
+
+  it('L33 CONTROL a chart that paints at once, no session, no live pair, left already, switched off: nothing', () => {
+    const w = boot(), A = w.nm(), gone = new AbortController()
+    gone.abort()
+    w.pf.pinForSwitch(A, '5', { showExtended: false })
+    press(w, A, 'D'); press(w, A, '5', { viewWindow: { to: 1_790_000_000 } }); press(w, A, '5', { signal: gone.signal })
+    expect(w.on()).toEqual([])
+    const off = boot({ pushEnabled: () => false }), B = off.nm()
+    press(off, B)
+    expect(off.on(), 'the push feed off').toEqual([])
+    localStorage.setItem(LIVE_SOON_KEY, '0'); __resetLiveSoonForTests()
+    const sw = boot(), C = sw.nm()
+    press(sw, C)
+    expect(sw.on(), 'its switch off').toEqual([])
+    localStorage.removeItem(LIVE_SOON_KEY); __resetLiveSoonForTests()
+    vi.setSystemTime(NIGHT)
+    const n = boot(), D = n.nm()
+    press(n, D, '5', { showExtended: true })
+    expect(n.on(), 'no session runs').toEqual([])
+    vi.setSystemTime(NOW)
+    press(w, A)
+    expect(w.on(), 'NON-VACUITY: a press that waits, in a session').toEqual([`${A}:5`])
   })
 })
 
