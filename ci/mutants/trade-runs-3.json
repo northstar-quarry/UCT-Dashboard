@@ -1,0 +1,126 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "TR03",
+   "mutant": "a minute bar goes before its ticker's trades",
+   "file": "api/services/ingest_core.py",
+   "from": "            if type(sym) is str and sym in runs:\n                _give(ctx, sym, runs.pop(sym), failed)\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR09",
+   "mutant": "the filter forgets what came before its swap",
+   "file": "api/services/ingest_core.py",
+   "from": "                    if key in before:\n",
+   "to": "                    if False:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR15",
+   "mutant": "any time is a plain one",
+   "file": "api/services/ingest_core.py",
+   "from": "type(t) is int and 0 <= t < _END_OF_TIME and",
+   "to": "type(t) is int and",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR21",
+   "mutant": "no lag is noted",
+   "file": "api/services/ingest_core.py",
+   "from": "                times.append(t)\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR27",
+   "mutant": "a frame of one event, in a look",
+   "file": "api/services/ingest_core.py",
+   "from": "return [ev for x in got for ev in (x if type(x) is list else (x,))]",
+   "to": "return [ev for x in got for ev in x]",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR33",
+   "mutant": "a run goes past who waits for the line",
+   "file": "api/services/bar_stream.py",
+   "from": "while q and size < RUN_BYTES and q[0][1] is not None:",
+   "to": "while q and size < RUN_BYTES:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR39",
+   "mutant": "the lag's clock stands still",
+   "file": "api/services/bar_stream.py",
+   "from": "            _ing_recv_ms = (when + to_wall) * 1000.0\n            return",
+   "to": "            return",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR45",
+   "mutant": "a lag on the edge belongs to the next step",
+   "file": "api/services/bar_stream.py",
+   "from": "            upto = bisect_right(lags, edge)\n",
+   "to": "            upto = bisect_left(lags, edge)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR51",
+   "mutant": "a ticker is quiet though it trades",
+   "file": "api/services/bar_broadcaster.py",
+   "from": "        sym = sym.upper()\n        self._last_tick_wall_ms[sym] = int(_time.monotonic() * 1000)\n        with self._lock:\n            if self._cover_from.get(sym) == _COVER_PENDING:\n                since",
+   "to": "        sym = sym.upper()\n        with self._lock:\n            if self._cover_from.get(sym) == _COVER_PENDING:\n                since",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR57",
+   "mutant": "what the seed's tape holds is added again",
+   "file": "api/services/bar_broadcaster.py",
+   "from": "                if floor is not None and t < floor:\n                    if hwm is None or t > hwm:\n                        hwm = t\n                        if m != pruned:\n",
+   "to": "                if False:\n                    if hwm is None or t > hwm:\n                        hwm = t\n                        if m != pruned:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR63",
+   "mutant": "every print is a high or low",
+   "file": "api/services/bar_broadcaster.py",
+   "from": "                        st.c, st.c_ts = p, t\n                if hl_ok:\n                    if st.h is None or p > st.h:\n                        st.h = p\n                    if st.l is None or p < st.l:\n                        st.l = p\n                if m not in touched:\n",
+   "to": "                        st.c, st.c_ts = p, t\n                if True:\n                    if st.h is None or p > st.h:\n                        st.h = p\n                    if st.l is None or p < st.l:\n                        st.l = p\n                if m not in touched:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR69",
+   "mutant": "no last price without one in the newest minute",
+   "file": "api/services/bar_broadcaster.py",
+   "from": "for m in ((m,) if mins[m].c is not None else sorted(mins, reverse=True)):",
+   "to": "for m in (m,):",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py tests/test_bar_broadcaster_minute_without_last_sale.py"
+  },
+  {
+   "id": "TR75",
+   "mutant": "candles take no steps",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        self.bc.emit_no_sooner_than(wait_ms)\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR81",
+   "mutant": "the reader is not told who takes runs",
+   "file": "api/services/ingest_runtime.py",
+   "from": "{\"standby_policy\": self.standby_policy, \"on_trades\": self.on_trades}",
+   "to": "{\"standby_policy\": self.standby_policy}",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_ingest_runtime.py"
+  },
+  {
+   "id": "TR87",
+   "mutant": "a price of nothing is a low",
+   "file": "api/services/ingest_side_feeds.py",
+   "from": "                if not 0 < p < math.inf:                     # (`_num`; a price that is none compares false)\n                    continue\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  }
+ ]
+}

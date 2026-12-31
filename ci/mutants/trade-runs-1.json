@@ -1,0 +1,126 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "TR01",
+   "mutant": "frames of two moments are one look",
+   "file": "api/services/ingest_core.py",
+   "from": "        while i < n and frames[i][0] == when and frames[i][2] is ctx:",
+   "to": "        while i < n and frames[i][2] is ctx:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR07",
+   "mutant": "whole looks of copies are not counted",
+   "file": "api/services/ingest_core.py",
+   "from": "                    copies.dropped += len(keys)\n",
+   "to": "                    pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR13",
+   "mutant": "the filter is not looked at again after an event of its own",
+   "file": "api/services/ingest_core.py",
+   "from": "            known = None                                     # (what",
+   "to": "            pass                                     # (what",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR19",
+   "mutant": "a trade of nobody is given",
+   "file": "api/services/ingest_core.py",
+   "from": "type(sym) is str and sym != \"\")",
+   "to": "type(sym) is str)",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR25",
+   "mutant": "two broken frames make one",
+   "file": "api/services/ingest_core.py",
+   "from": "            if len(got) == len(raws):\n",
+   "to": "            if got:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR31",
+   "mutant": "the frames of a look are read one by one",
+   "file": "api/services/ingest_core.py",
+   "from": "    if len(raws) > 1:\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR37",
+   "mutant": "after a failure it goes on in runs",
+   "file": "api/services/bar_stream.py",
+   "from": "                        self.runs = False\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR43",
+   "mutant": "the reader's runs are not counted",
+   "file": "api/services/bar_stream.py",
+   "from": ", copies=dedup, count_trades=_count_trades)",
+   "to": ", copies=dedup)",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR49",
+   "mutant": "off by text is on",
+   "file": "api/services/bar_stream.py",
+   "from": "TRADE_RUNS = os.environ.get(\"INGEST_TRADE_RUNS\", \"1\").strip() != \"0\"",
+   "to": "TRADE_RUNS = os.environ.get(\"INGEST_TRADE_RUNS\", \"1\") != \"0\"",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR55",
+   "mutant": "the night counts",
+   "file": "api/services/bar_broadcaster.py",
+   "from": "                if not open_ or (hwm is not None",
+   "to": "                if (hwm is not None",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR61",
+   "mutant": "every print has a volume",
+   "file": "api/services/bar_broadcaster.py",
+   "from": "                if vol_ok:\n                    st.v += s or 0\n                if last_ok:\n                    if st.o is None or t < st.o_ts:\n                        st.o, st.o_ts = p, t\n",
+   "to": "                if True:\n                    st.v += s or 0\n                if last_ok:\n                    if st.o is None or t < st.o_ts:\n                        st.o, st.o_ts = p, t\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR67",
+   "mutant": "a candle that ended waits for its step",
+   "file": "api/services/bar_broadcaster.py",
+   "from": "                        d.add(was)\n                        force = True\n",
+   "to": "                        d.add(was)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR73",
+   "mutant": "a step never begins",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        self._told_ms = now_ms\n        return False\n",
+   "to": "        return False\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR79",
+   "mutant": "the price is not told",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            self._price_dirty.add(su)\n            self.side.on_trades(su, trades)\n",
+   "to": "            self.side.on_trades(su, trades)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR85",
+   "mutant": "nobody is told of the high",
+   "file": "api/services/ingest_side_feeds.py",
+   "from": "                st[\"last\"] = last\n                self._nh_dirty.add(sym)\n",
+   "to": "                st[\"last\"] = last\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  }
+ ]
+}

@@ -1,0 +1,118 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "TR06",
+   "mutant": "a listener gets no list",
+   "file": "api/services/ingest_core.py",
+   "from": "\"c\": c if c is None else list(c)})",
+   "to": "\"c\": c})",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR12",
+   "mutant": "new ones are not counted",
+   "file": "api/services/ingest_core.py",
+   "from": "                    copies.kept += 1\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR18",
+   "mutant": "any size is a plain one",
+   "file": "api/services/ingest_core.py",
+   "from": "and type(s) in _NUMBER and",
+   "to": "and",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR24",
+   "mutant": "a failed run takes the others with it",
+   "file": "api/services/ingest_core.py",
+   "from": "        failed.append(e)\n",
+   "to": "        raise\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR30",
+   "mutant": "one bad frame ends the run",
+   "file": "api/services/ingest_core.py",
+   "from": "        except json.JSONDecodeError:\n            continue\n        except Exception as e:  # noqa: BLE001 - what is wrong with one frame stops at that frame, as in the reader's line\n",
+   "to": "        except json.JSONDecodeError:\n            continue\n        except ZeroDivisionError as e:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py tests/test_stream_read_first.py"
+  },
+  {
+   "id": "TR36",
+   "mutant": "a turn does not end while anything waits",
+   "file": "api/services/bar_stream.py",
+   "from": "                    if mono() >= end:\n                        break\n                    continue\n",
+   "to": "                    continue\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR42",
+   "mutant": "the second connection gives no runs",
+   "file": "api/services/bar_stream.py",
+   "from": "slot=1, dedup=dedup, line=line, on_trades=on_trades,",
+   "to": "slot=1, dedup=dedup, line=line,",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR48",
+   "mutant": "the longest lag is not kept",
+   "file": "api/services/bar_stream.py",
+   "from": "        if h[\"max\"] is None or lags[-1] > h[\"max\"]:          # (before n: `_hist_add`)\n            h[\"max\"] = lags[-1]\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR54",
+   "mutant": "judged once for the whole run",
+   "file": "api/services/bar_broadcaster.py",
+   "from": "                    at, st, judged, open_ = m, None, {}, _session_minute_ok(sym, m)\n",
+   "to": "                    at, st, open_ = m, None, _session_minute_ok(sym, m)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR60",
+   "mutant": "a trade is added to its finished minute",
+   "file": "api/services/bar_broadcaster.py",
+   "from": "                if st.auth:\n                    continue                 # the AM / completed REST bar for this minute already includes it\n                # `_fold_trade`\n",
+   "to": "                # `_fold_trade`\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR66",
+   "mutant": "only the last minute is looked at",
+   "file": "api/services/bar_broadcaster.py",
+   "from": "                for m in touched:\n                    d.add(",
+   "to": "                for m in touched[-1:]:\n                    d.add(",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR72",
+   "mutant": "steps without the switch",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        wait_ms = min(BURST_STEP_MS, bar_stream.behind_s() * 1000.0) if bar_stream.TRADE_RUNS else 0.0\n",
+   "to": "        wait_ms = min(BURST_STEP_MS, bar_stream.behind_s() * 1000.0)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR78",
+   "mutant": "no seed after a gap",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                self._schedule_seed(s)\n            self._price_dirty.add(su)\n            self.side.on_trades(su, trades)\n",
+   "to": "                pass\n            self._price_dirty.add(su)\n            self.side.on_trades(su, trades)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  },
+  {
+   "id": "TR84",
+   "mutant": "the last price beside the high stays",
+   "file": "api/services/ingest_side_feeds.py",
+   "from": "                st[\"last\"] = last\n                self._nh_dirty.add(sym)\n",
+   "to": "                self._nh_dirty.add(sym)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_trades_in_runs.py"
+  }
+ ]
+}
