@@ -1,0 +1,132 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) The example programs under the Code tab's editor: each shows what it says, and none replaces unapplied work without asking.",
+  "mutants": [
+    {
+      "id": "EP-1",
+      "mutant": "the results are drawn newest first",
+      "file": "app/src/components/chart/builder/editor/exampleScripts.js",
+      "from": ".map((x) => x.pct).reverse(), style",
+      "to": ".map((x) => x.pct), style",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScripts.test.js --maxWorkers=2",
+      "expectRed": "EX9"
+    },
+    {
+      "id": "EP-2",
+      "mutant": "the heatmap's colours are the wrong way round",
+      "file": "app/src/components/chart/builder/editor/exampleScripts.js",
+      "from": "(away >= 0 ? '#26a69a' : '#ef5350')",
+      "to": "(away < 0 ? '#26a69a' : '#ef5350')",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScripts.test.js --maxWorkers=2",
+      "expectRed": "EX5"
+    },
+    {
+      "id": "EP-3",
+      "mutant": "the list is read with the tab",
+      "file": "app/src/components/chart/builder/studio/ScriptExamples.jsx",
+      "from": "if (!e.currentTarget.open || asked.current) return",
+      "to": "if (!e.currentTarget.open) return",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptExamples.test.jsx --maxWorkers=2",
+      "expectRed": "SE1"
+    },
+    {
+      "id": "EP-4",
+      "mutant": "an example replaces work not applied",
+      "file": "app/src/components/chart/builder/studio/ScriptExamples.jsx",
+      "from": "onClick={() => (edited ? setAsking(x.id) : put(x))}",
+      "to": "onClick={() => put(x)}",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptExamples.test.jsx --maxWorkers=2",
+      "expectRed": "SE3"
+    },
+    {
+      "id": "EP-5",
+      "mutant": "a list that failed is never asked for again",
+      "file": "app/src/components/chart/builder/studio/ScriptExamples.jsx",
+      "from": "asked.current = false; setList(false)",
+      "to": "setList(false)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptExamples.test.jsx --maxWorkers=2",
+      "expectRed": "SE4"
+    },
+    {
+      "id": "EP-6",
+      "mutant": "the tab does not say there is a draft",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "<ScriptExamples edited={edited} onOpen={openExample} />",
+      "to": "<ScriptExamples onOpen={openExample} />",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptExamples.test.jsx --maxWorkers=2",
+      "expectRed": "SE6"
+    },
+    {
+      "id": "EP-7",
+      "mutant": "a pressed example goes nowhere",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "    type(program)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptExamples.test.jsx --maxWorkers=2",
+      "expectRed": "SE5"
+    },
+    {
+      "id": "EP-8",
+      "mutant": "the comparison compares a symbol with itself",
+      "file": "app/src/components/chart/builder/editor/exampleScripts.js",
+      "from": "bar.input.versus === bar.ticker ? bar.input.instead : bar.input.versus",
+      "to": "bar.input.versus",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScripts.test.js --maxWorkers=2",
+      "expectRed": "EX11"
+    },
+    {
+      "id": "EP-9",
+      "mutant": "the dashboard lists the chart's symbol against itself",
+      "file": "app/src/components/chart/builder/editor/exampleScripts.js",
+      "from": ".filter((t) => t !== bar.ticker)",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScripts.test.js --maxWorkers=2",
+      "expectRed": "EX11"
+    },
+    {
+      "id": "EP-10",
+      "mutant": "the opening range counts one bar too many",
+      "file": "app/src/components/chart/builder/editor/exampleScriptsByStyle.js",
+      "from": "const building = now < 570 + bar.input.minutes",
+      "to": "const building = now <= 570 + bar.input.minutes",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScriptsByStyle.test.js --maxWorkers=2",
+      "expectRed": "XS3"
+    },
+    {
+      "id": "EP-11",
+      "mutant": "a trailing stop moves away",
+      "file": "app/src/components/chart/builder/editor/exampleScriptsByStyle.js",
+      "from": "s.stop = s.up ? Math.max(s.stop, bar.close - away)",
+      "to": "s.stop = s.up ? Math.min(s.stop, bar.close - away)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScriptsByStyle.test.js --maxWorkers=2",
+      "expectRed": "XS5"
+    },
+    {
+      "id": "EP-12",
+      "mutant": "a distribution day is never dropped by a rise",
+      "file": "app/src/components/chart/builder/editor/exampleScriptsByStyle.js",
+      "from": " && bar.high < d.close * (1 + bar.input.gone / 100))",
+      "to": ")",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/exampleScriptsByStyle.test.js --maxWorkers=2",
+      "expectRed": "XS8"
+    },
+    {
+      "id": "EP-13",
+      "mutant": "the groups are not kept apart",
+      "file": "app/src/components/chart/builder/studio/ScriptExamples.jsx",
+      "from": "for (const x of rows) by.set(x.group || DISPLAYS, [...(by.get(x.group || DISPLAYS) || []), x])",
+      "to": "for (const x of rows) by.set(DISPLAYS, [...(by.get(DISPLAYS) || []), x])",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptExamples.test.jsx --maxWorkers=2",
+      "expectRed": "SE4b"
+    },
+    {
+      "id": "EP-14",
+      "mutant": "the chart one is for is not said",
+      "file": "app/src/components/chart/builder/studio/ScriptExamples.jsx",
+      "from": "{FOR[x.needs] || ''}",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptExamples.test.jsx --maxWorkers=2",
+      "expectRed": "SE4b"
+    }
+  ]
+}

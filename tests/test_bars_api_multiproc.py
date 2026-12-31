@@ -84,6 +84,7 @@ def test_a_follower_never_starts_the_leaders_background_work(monkeypatch):
     monkeypatch.setattr(roles, "start_follower_services", lambda promote: calls.append(("follower", promote)))
     monkeypatch.setattr(bam, "_start_background_work", lambda: calls.append("background"))
     monkeypatch.setattr(bam, "_tune_interpreter", lambda: None)
+    monkeypatch.setattr(bam, "_watch_collections", lambda role: None)
 
     async def enter():
         async with bam._lifespan(None):
@@ -106,6 +107,7 @@ def test_the_leader_and_the_single_process_start_the_background_work(monkeypatch
         monkeypatch.setattr(roles, "start_leader_services", lambda: calls.append("leader-port"))
         monkeypatch.setattr(bam, "_start_background_work", lambda: calls.append("background"))
         monkeypatch.setattr(bam, "_tune_interpreter", lambda: None)
+        monkeypatch.setattr(bam, "_watch_collections", lambda role: None)
 
         async def enter():
             async with bam._lifespan(None):

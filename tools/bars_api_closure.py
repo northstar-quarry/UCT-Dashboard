@@ -94,12 +94,16 @@ DYNAMIC: dict[tuple[str, str], tuple[str, tuple[str, ...]]] = {
     ("api/services/ffseed_pack_child.py", "importlib.import_module(f'api.services.{name}')"): (
         "the names are the keys of the parent's `ffseed_parallel.ledgers()`: bars_corrections and bars_rebuild",
         ("api.services.bars_corrections", "api.services.bars_rebuild")),
+    ("api/services/ffseed_eth.py", "importlib.import_module(OLDER)"): (
+        "the kept pages of the extended packs: only the worker builds packs, bars-api runs no `read_part`", ()),
     ("api/services/mem_observe.py", "getattr(m, attr)"): (
         "reads a data structure off a module already in sys.modules, to size it; calls nothing", ()),
     ("api/services/econ/calendar.py", "getattr(obj, key, default)"): (
         "`_g`: reads a field of a dict or a dataclass; calls nothing", ()),
     ("api/services/econ/licensing.py", "getattr(entry, key, default)"): (
         "reads a field of a registry entry; calls nothing", ()),
+    ("api/services/ffseed.py", "importlib.import_module(NO_TRADE)"): (
+        "the candles nobody traded, left out of the packs by a list: only the worker builds packs", ()),
 }
 
 

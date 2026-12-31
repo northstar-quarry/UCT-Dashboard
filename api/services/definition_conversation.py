@@ -1515,11 +1515,14 @@ def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str,
     fast = door_speed.snapshot()                    # the request's choice and room, carried into the turn's own thread
     from api.services import door_turn_events
     heard = door_turn_events.snapshot()             # (2026-12-25) a streamed turn's listener, carried the same way
+    from api.services import door_saved_uses
+    member = door_saved_uses.snapshot()             # (2026-12-30) whose saved indicators a program may build on
 
     def work() -> None:
         _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
         door_speed.adopt(fast)
         door_turn_events.adopt(heard)
+        door_saved_uses.adopt(member)
         _TURN_LAST_CALL_S.set(0.0)                  # (diag 262168a) no call yet in this turn
         _PICTURE_TURN.set(False)
         kept_build.open_turn(kept)
@@ -16876,6 +16879,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     started = time.monotonic()
     if as_new is True:
         script, trace["as_new"] = None, True
+    from api.services import door_saved_uses
+    door_saved_uses.open_turn(saved, user_id)      # (2026-12-30) their saved indicators, read only when a turn needs them
     spec_handle = None                             # ⭐⭐ (2026-12-10) the turn's intent spec (`door_spec`), when switched on
     # ⭐ 2026-11-30 -- "what does my <saved indicator> say on <TICKER>": the door hands it to the browser's
     # `definition.valueOn` answer (`saved_value_turn`), with no model call; any other turn goes on as before.
@@ -17723,7 +17728,28 @@ def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[s
         problem = sjs.shape_problem(source)
     if problem:
         out["problem"] = problem
+    before = carried_before(raw.get("before"))
+    if before:
+        out["before"] = before
     return out, None
+
+
+#: a version longer than this is not sent beside the working script (two whole programs would crowd the turn)
+CARRIED_BEFORE_MAX = 24_000
+
+
+def carried_before(raw: Any) -> List[Dict[str, str]]:
+    """⭐⭐ (2026-12-30) the script as it was, for a follow-up that asks for some of it back ("revert to the previous
+    colours"): the version before the last change, and the first one. Sent by the browser only for such words
+    (`workingScript.withEarlier`); anything malformed or too long is left out, one by one."""
+    out: List[Dict[str, str]] = []
+    for item in raw if isinstance(raw, list) else []:
+        which = item.get("which") if isinstance(item, Mapping) else None
+        source = item.get("source") if isinstance(item, Mapping) else None
+        if (which in ("previous", "first") and isinstance(source, str) and source.strip()
+                and len(source) <= CARRIED_BEFORE_MAX and which not in [b["which"] for b in out]):
+            out.append({"which": which, "source": source})
+    return out
 
 
 #: ⭐⭐ (2026-12-11, slice 9e23a7 edit_followup-007) a COUNTED undo ("undo the last two changes", "go back 3 steps"): the
@@ -18329,6 +18355,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             # best guess") a short follow-up that names nothing else and opens with a rule verb, carries a number, or
             # answers the door's own question is about the script on screen: never the change-or-new question
             return CARRIED_EDIT
+        if followup_edits.one_value(words):
+            return CARRIED_EDIT                    # (2026-12-30) "Nasdaq", "weekly", "QQQ": the same thing on that value
         return CARRIED_ASK if len(_vocab_words(words)) < 2 or _SAYS_NOTHING.search(words) else CARRIED_EDIT
     except Exception:                              # noqa: BLE001 -- the edit, as before
         logger.exception("[converse] the carried-intent read failed")
@@ -19581,6 +19609,16 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 return written
             trace["handed_to_formula"] = True
             return formula_turn()
+        # ⭐⭐ (2026-12-30) WHAT ONLY A JAVASCRIPT PROGRAM CAN DO IS ITS FIRST: a price or a day set by clicking the chart, a
+        # small chart or a gauge in a table, a build on one of the member's own saved indicators. "Let me place two prices on
+        # the chart and shade between them" went to the Pine lane, which could only ask for the two numbers in the settings.
+        # Its build stands; when it does not build, the turn goes on exactly as before.
+        from api.services import door_saved_uses as _dsu
+        if js_open and not asks_for_pine(words) and not asks_for_formula(words) and _dsu.only_a_program(words) and another_call_fits():
+            trace["only_js"] = True
+            written = js()
+            if (written.get("ok") and not says_formula_only(written)) or out_of_time(written) or not another_call_fits():
+                return written
         # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L: lane_specific-001) A FORMULA THE MEMBER NAMES IS THE FORMULA LANE'S
         # FIRST. "Write me this as a simple formula only, no script: ..." went to the Pine lane (its "script" is a script
         # word, `sc.wants_script`, read with no regard for the "no"), which answered with the formula as TEXT and built

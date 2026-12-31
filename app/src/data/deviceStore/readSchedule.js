@@ -149,6 +149,9 @@ export function isTypedTop(sym) {
   return !!t && !!t.top && _up(sym) === t.top
 }
 
+/** (2026-12-30, ./aheadMemory) Is `sym` a name of the typing session that runs now (a top it had, a guess, a listed completion)? */
+export function isTypedName(sym) { return _live()?.seen.has(_up(sym)) === true }
+
 /** Tests only: the clock the session's staleness is read on. */
 export function _setReadScheduleClock(fn) { _clock = typeof fn === 'function' ? fn : _clock }
 

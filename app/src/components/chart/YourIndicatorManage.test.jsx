@@ -201,7 +201,7 @@ describe('who gets them, and the words', () => {
     const doors = { canModify: () => true, modify: vi.fn(), editFormula: vi.fn(), customCopy: vi.fn() }
     render(<YourIndicatorActions def={{ id: ID, label: 'Old name' }} doors={doors}><YourIndicatorManage defId={ID} name="Old name" /></YourIndicatorActions>)
     const labels = [...screen.getByTestId('your-indicator-actions').querySelectorAll('button')].map((b) => b.textContent)
-    expect(labels).toEqual(['Modify', 'Edit formula', 'Custom copy', 'Run over a list', 'Share', 'Rename', 'Delete'])
+    expect(labels).toEqual(['Modify', 'Edit formula', 'Run over a list', 'Share', 'More', 'Custom copy', 'Rename', 'Delete'])
   })
 
   it('the list gives them to every saved indicator, and the full-list message points at this list', () => {

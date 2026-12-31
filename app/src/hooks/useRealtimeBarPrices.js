@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as barsStreamManager from '../lib/barsStreamManager'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { liveUiGate } from '../lib/liveUiGate'
+import { liveSoonOn } from '../data/barStore/liveSoonSwitch'
 
 // How recent a Massive bar tick must be (ms) to be trusted over the Finnhub
 // price. The Massive bars feed periodically gaps ~15s (upstream/thin symbols);
@@ -71,7 +72,9 @@ export default function useRealtimeBarPrices(symbols = [], maxSymbols = 50) {
     const stopVis = layer ? layer.subscribe(() => {
       if (missed && layer.state === 'visible') { missed = false; setPrices(pricesRef.current) }
     }) : null
+    let joining = true
     const schedule = () => {
+      if (joining) return                    // (shown below, with this effect)
       if (boardHiddenNow(layer)) { missed = true; return }
       if (rafPending) return
       rafPending = true
@@ -85,26 +88,38 @@ export default function useRealtimeBarPrices(symbols = [], maxSymbols = 50) {
     // FINAL correction for an already-closed minute after the next one started — an
     // older frame must never roll the live price back.
     const newestT = {}
+    const take = (sym, t, c, ts) => {
+      if (Number.isFinite(t)) {
+        if (newestT[sym] != null && t < newestT[sym]) return
+        newestT[sym] = t
+      }
+      if (c == null || !Number.isFinite(c)) return
+      const prev = pricesRef.current[sym]
+      if (prev && prev.price === c) return   // no change → skip a render
+      pricesRef.current = { ...pricesRef.current, [sym]: { price: c, ts } }
+      schedule()
+    }
+    // ⭐ (2026-12-30: before the open the price in a new chart's header came 0.5-1.1 s after the switch) THE CHART'S OWN PAIRS BRING THE SAME
+    // PRICE, and they are on the stream before the press: it is the first word, and what they bring moves it until this pair is on.
+    // (`told`: its minute. This pair starts with the last closed minutes: those before it never roll the price back)
+    const had = pricesRef.current, soon = liveSoonOn(), told = {}
     const unsubs = syms.map((sym) =>
       barsStreamManager.subscribe(sym, '1', {
+        // T ticks update the developing bar's close; A/AM refine it. Either way
+        // bar.c is the freshest trade price. (A pure-trade payload, if it ever
+        // arrives here, exposes it as trade.p.)
         onBar: (data) => {
-          const t = data?.bar?.t
-          if (Number.isFinite(t)) {
-            if (newestT[sym] != null && t < newestT[sym]) return
-            newestT[sym] = t
-          }
-          // T ticks update the developing bar's close; A/AM refine it. Either way
-          // bar.c is the freshest trade price. (A pure-trade payload, if it ever
-          // arrives here, exposes it as trade.p.)
-          const c = data?.bar?.c ?? data?.trade?.p
-          if (c == null || !Number.isFinite(c)) return
-          const prev = pricesRef.current[sym]
-          if (prev && prev.price === c) return   // no change → skip a render
-          pricesRef.current = { ...pricesRef.current, [sym]: { price: c, ts: Date.now() } }
-          schedule()
+          if (data?.bar?.final === true && data.bar.t < told[sym]) return
+          take(sym, data?.bar?.t, data?.bar?.c ?? data?.trade?.p, Date.now())
         },
+        ...(soon ? { onPrice: (bar, at) => { told[sym] = bar.t; take(sym, null, bar.c, at) } } : {}),
       }),
     )
+    joining = false
+    if (pricesRef.current !== had) {
+      if (boardHiddenNow(layer)) missed = true
+      else setPrices(pricesRef.current)
+    }
 
     return () => {
       live = false

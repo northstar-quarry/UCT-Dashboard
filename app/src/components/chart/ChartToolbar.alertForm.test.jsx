@@ -5,6 +5,8 @@
 //   F2  opened on AAA, the chart goes on to BBB (by an arrow key, by a click on a row): BBB's value, and never AAA's
 //   F3  AAA's value still on its way when the chart goes on: it does not land in BBB's box
 //   F4  the same ticker, the timeframe changed: what the member typed stays
+//   F5  on a chart too small for it, the form hangs on the page, whole; a press inside keeps it, a press outside closes it
+//   F6  CONTROL on a chart with room it stays under its bell
 // Broken copies: tb1 no key (F2) · tb2 a new form on any change (F4)
 import { useEffect, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -30,7 +32,7 @@ const LIST = ['AAA', 'BBB']
 const SETTINGS = mergeChartSettings({})
 const no = () => {}
 /** A chart's toolbar beside the list that moves it. */
-function Page({ first = 'AAA' }) {
+function Page({ first = 'AAA', chart = null }) {
   const [sym, setSym] = useState(first)
   const [tf, setTf] = useState('D')
   useEffect(() => {
@@ -45,7 +47,7 @@ function Page({ first = 'AAA' }) {
       <ChartToolbar activeTool="cursor" setActiveTool={no} color="#c9a84c" setColor={no} lineWidth={1} setLineWidth={no} hasSelection={false}
         onDelete={no} onClearAll={no} onUndo={no} onRedo={no} drawingCount={0} repeatMode={false} setRepeatMode={no}
         chartSettings={SETTINGS} onUpdateSettings={no} magnet={false} setMagnet={no} onReplayToggle={no} setLineStyle={no} setFontSize={no}
-        currentSym={sym} tf={tf} />
+        currentSym={sym} tf={tf} anchorRef={chart} />
     </AuthContext.Provider>
   )
 }
@@ -103,5 +105,39 @@ describe('the level is the ticker\'s own', () => {
     expect(level().value).toBe('200')
     await add()
     expect(H.created[0]).toMatchObject({ sym: 'AAA', threshold: 200 })
+  })
+})
+
+describe('on a chart too small for the form', () => {
+  const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top })
+  const chartOf = (r) => ({ current: { getBoundingClientRect: () => r } })
+  beforeEach(() => {
+    vi.stubGlobal('innerWidth', 1550); vi.stubGlobal('innerHeight', 800)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => box(500, 464, 24, 24))
+  })
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+  const bell = () => document.querySelector('[data-guide="chart.alerts"]')
+
+  it('F5 it hangs on the page, whole; a press inside keeps it, a press outside closes it', async () => {
+    render(<Page first="BBB" chart={chartOf(box(67, 456, 733, 337))} />)
+    openForm()
+    await waitFor(() => expect(level().value).toBe('912.5'))
+    expect(bell().parentElement.contains(dialog())).toBe(false)
+    expect(dialog().style.position).toBe('fixed')
+    expect(parseFloat(dialog().style.top) + parseFloat(dialog().style.maxHeight)).toBe(792)
+    fireEvent.mouseDown(level())
+    fireEvent.change(level(), { target: { value: '900' } })
+    await add()
+    expect(H.created[0]).toMatchObject({ sym: 'BBB', threshold: 900 })
+    fireEvent.mouseDown(screen.getByTestId('row-AAA'))
+    expect(screen.queryByTestId('indicator-alert-dialog')).toBeNull()
+  })
+
+  it('F6 CONTROL a chart with room: under its bell, placed by its own styles', async () => {
+    render(<Page first="BBB" chart={chartOf(box(67, 77, 1476, 1200))} />)
+    openForm()
+    await waitFor(() => expect(level().value).toBe('912.5'))
+    expect(bell().parentElement.contains(dialog())).toBe(true)
+    expect(dialog().style.position).toBe('')
   })
 })

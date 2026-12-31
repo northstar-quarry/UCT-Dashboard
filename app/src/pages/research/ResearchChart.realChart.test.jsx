@@ -6,15 +6,17 @@
  *   B2 a pick before its drawing is up is an ordinary switch, and the page still follows
  *   B3 another tab open (no chart): the address changes in Enter's own task, as before
  *   B4 its switch off, a metered line, or no mouse (a phone): the code for two is not loaded, one chart that follows the page, nothing read ahead of Enter
+ *   B5 every indicator hidden (Alt+Shift+I) on one ticker is hidden on the next and on the one after
  * Mutation proof: the header without its typed doors -> B1 red; the pick not handed to the chart -> B1 red; `arrived()` never called -> B1 red (Back);
- * `heard()` ignored -> B3 red; the switch, the line, the mouse not asked -> B4 red.
+ * `heard()` ignored -> B3 red; the switch, the line, the mouse not asked -> B4 red; the layers without the
+ * widget's choices (chart/useSoloLayers.jsx) -> B5 red.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { pinWallClock } from '../../testing/pinnedWallClock'
-import { pricesIn } from '../../testing/chartLibrary'
+import { hiddenIn, pricesIn } from '../../testing/chartLibrary'
 import { loadWithBarStore } from '../../testing/barStoreModes'
 
 const lib = vi.hoisted(() => ({ charts: [] }))
@@ -90,6 +92,8 @@ const type = async t => {
   fireEvent.change(field(), { target: { value: t } })
 }
 const enter = () => fireEvent.keyDown(field(), { key: 'Enter' }) // (React's work of the event is done when this returns, and no timer or frame has run)
+const hideOrShowAll = async () => { fireEvent.keyDown(document.body, { key: 'I', code: 'KeyI', altKey: true, shiftKey: true }); await wait(400) }
+const hidden = () => hiddenIn(lib, layer('front'))
 
 describe('the research page with its real chart', () => {
   test('B1 a typed ticker is on screen in its Enter', async () => {
@@ -114,6 +118,25 @@ describe('the research page with its real chart', () => {
     await waitFor(() => expect(pricesOf(layer('front'))).toEqual([PRICE.NVDA]), { timeout: 15000 })
     expect(where()).toBe('/research/NVDA')
     expect([...new Set(ahead)], "what the hidden chart's own ticker asks for: its days, its facts, its price").toEqual(['/api/bars-history/SPY', '/api/bars/SPY', '/api/delisted/SPY', '/api/live-prices', '/api/ticker-ipo/SPY', '/api/ticker-meta/SPY'])
+  }, 300_000)
+
+  test('B5 every indicator hidden stays hidden on the next two tickers', async () => {
+    await open()
+    await waitFor(() => expect(pricesOf(layer('shadow'))).toEqual([PRICE.SPY]), { timeout: 30000 })
+    expect(hidden()).toBe(0)
+    await hideOrShowAll()
+    expect(hidden(), 'NON-VACUITY: the key hides them').toBeGreaterThan(0)
+    for (const t of ['AMD', 'NVDA']) {
+      const was = stats().flips
+      await type(t)
+      await waitFor(() => expect(pricesOf(layer('shadow')), `drawn while it is typed, ${why()}`).toEqual([PRICE[t]]), { timeout: 15000 })
+      await wait(500)
+      enter()
+      expect([pricesOf(layer('front')), stats().flips - was], why()).toEqual([[PRICE[t]], 1])
+      expect(hidden(), t).toBeGreaterThan(0)
+      await wait(1500)
+      expect([where(), hidden() > 0]).toEqual([`/research/${t}`, true])
+    }
   }, 300_000)
 
   test('B2 Enter before the drawing is up', async () => {

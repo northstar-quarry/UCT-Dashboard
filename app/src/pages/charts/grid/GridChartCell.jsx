@@ -77,6 +77,8 @@ function GridChartCell({
   isActive,           // () => boolean — active-cell gate for StockChart hotkeys
   dailyDefaultBars,   // container passes 90 on dense grids (>9 cells), else 126
   canvasTheme,        // 'sunrise' | null — threaded from WorkspaceContext
+  historyKey = null,  // whose Undo list this chart's indicator changes go on (MultiChartGrid); null = this mount's own
+  toolbarApiRef = null, // the grid's holder for this chart's toolbar API: its settings window's doors (MultiChartGrid)
   onOpenSettings,     // opens the grid's Chart settings dialog (the main chart's); null = no gear
   onBarsReady,        // (shownSym | null) => void — the symbol this cell shows with its bars in, told when it changes: the grid frees its mount-queue slot
   isMaximized,        // this cell is expanded to fill the whole grid body
@@ -95,7 +97,7 @@ function GridChartCell({
   // until the new one can paint whole (hooks/useSymbolHandoff), and every identity reader below reads it (ChartWidget's
   // rule: never a new name over old candles). `cell.sym` stays the request and the only symbol anything writes.
   const extRef = useRef(true)   // this cell's extended-hours setting (resolved below), read when a switch starts
-  const { sym, member, search, primeTf } = useSoloSwitch(cell.sym || null, cell.tf, extRef)
+  const { sym, member, search, primeTf, nearTfs } = useSoloSwitch(cell.sym || null, cell.tf, extRef)
   const pendingCueSym = usePendingCue(cell.sym || null, sym)
 
   // ── Header data (mirrors ChartWidget so grid cells match the primary chart) ──
@@ -368,6 +370,7 @@ function GridChartCell({
         isEcon={isEcon}
         onTf={handleTfChange}
         onTfIntent={primeTf}
+        onTfsNear={nearTfs}
         persist={persistMainChart}
         session={sessionCfg}
         dateNavRef={dateNavRef}
@@ -473,6 +476,8 @@ function GridChartCell({
             onSymbolChange={handleSymbolChange}
             onTfChange={handleTfChange}
             onOpenSettings={onOpenSettings}
+            toolbarApiRef={toolbarApiRef}
+            indicatorHistoryKey={historyKey}
             onDateNavApi={handleDateNavApi}
             onBarContextMenu={handleBarContextMenu}
             onCrosshairMove={crosshairBus ? reportCrosshair : null}

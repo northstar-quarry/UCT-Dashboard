@@ -26,6 +26,7 @@
  */
 import { PERIOD_SECONDS } from './barTime'
 import { formatDelta, formatPercent } from './drawingLabels'
+import { futureSlot } from './drawingTimeBase'
 
 // ─── Bars ───────────────────────────────────────────────────────────────────
 
@@ -105,7 +106,7 @@ export function anchorSeconds(point, { bars = [], barSeconds = null } = {}) {
   if (!point) return { seconds: null, extrapolated: false }
   const fb = Number.isFinite(point.futureBars) ? point.futureBars : 0
   if (fb > 0 && bars.length) {
-    const last = toSeconds(bars[bars.length - 1]?.t)
+    const last = toSeconds(point.time) ?? toSeconds(bars[bars.length - 1]?.t)   // (counted from the candle stored with it)
     if (last == null) return { seconds: null, extrapolated: true }
     const step = Number.isFinite(barSeconds) && barSeconds > 0 ? barSeconds : inferBarSeconds(bars)
     return { seconds: last + fb * step, extrapolated: true }
@@ -367,23 +368,22 @@ export function measureLines(drawing, values, fmt) {
  *
  * @param {object[]} points   the drawing's stored anchors
  * @param {object[]} pixels   the same anchors resolved (for rawPrice)
- * @param {object} ctx        { bars, indexOf, barSeconds }
+ * @param {object} ctx        { bars, indexOf, barSeconds, tf }
  */
-export function measurementFor(points, pixels, { bars = [], indexOf = null, barSeconds = null } = {}) {
+export function measurementFor(points, pixels, { bars = [], indexOf = null, barSeconds = null, tf = null } = {}) {
   const pts = points || []
   const a = pts[0], b = pts[pts.length - 1]
   const px = pixels || []
   const pa = px[0], pb = px[px.length - 1]
 
   // ⛔ THE FUTURE-BAR OFFSET IS PART OF THE INDEX. An anchor in the empty
-  // right-pad stores the LAST bar's time plus a count; asking `indexOf` for its
-  // time would return the last bar for both ends of a span that is entirely in
+  // right-pad stores a bar's time plus a count; asking `indexOf` for its
+  // time would return one bar for both ends of a span that is entirely in
   // future space, and report 0 bars for a real distance.
-  const last = bars.length - 1
   const idx = (p) => {
     if (!p) return null
-    const fb = Number.isFinite(p.futureBars) ? p.futureBars : 0
-    if (fb > 0) return last + fb
+    const slot = futureSlot(p, bars, indexOf || (() => null), tf)
+    if (slot != null) return slot
     const i = indexOf ? indexOf(p.time) : null
     return i == null ? null : i
   }

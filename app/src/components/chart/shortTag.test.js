@@ -1,6 +1,6 @@
 // app/src/components/chart/shortTag.test.js
 import { describe, it, expect } from 'vitest'
-import { tagRestatesName } from './shortTag'
+import { tagRestatesName, tagIsOwnName } from './shortTag'
 
 describe('tagRestatesName: hide a tag only when the name already says it, word for word', () => {
   it.each([
@@ -28,5 +28,18 @@ describe('tagRestatesName: hide a tag only when the name already says it, word f
   it('an empty side never hides anything', () => {
     expect(tagRestatesName('TRIX', '')).toBe(false)
     expect(tagRestatesName('', 'TRIX')).toBe(false)
+  })
+})
+
+describe('a saved indicator whose tag is its own name', () => {
+  const mine = (name) => ({ userDefined: true, name })
+  it('the name again, or a cut of it, is not drawn', () => {
+    expect(tagIsOwnName(mine('RS rating'), 'RS rating')).toBe(true)
+    expect(tagIsOwnName(mine('Oops Reversal'), 'Oops Reversa')).toBe(true)
+  })
+  it('CONTROL: a tag of its own, no tag, and every row that is not the member\u2019s keep what they had', () => {
+    expect(tagIsOwnName(mine('Gap from average'), 'GAP%')).toBe(false)
+    expect(tagIsOwnName(mine('RS rating'), '')).toBe(false)
+    expect(tagIsOwnName({ name: 'TRIX' }, 'TRIX')).toBe(false)
   })
 })

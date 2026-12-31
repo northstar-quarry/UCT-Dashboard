@@ -73,6 +73,7 @@ import { subscribeTableReads, tableReadOf } from '../../engine/tableReads.js'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
 import { readingsOf } from '../authoring/readings'
+import { editorBox } from '../../smallChartPlaces'
 import { sparkPath } from '../authoring/assumptionFlips'
 import { logStudioAction } from '../authoring/studioTelemetry'
 
@@ -120,24 +121,17 @@ export const STUDIO_HINT = Object.freeze({
   working: 'Change it, e.g. "only on big volume"',
   edit: 'Describe a change, e.g. "make it 21"',
 })
-const COLUMN_W = 360
-const INSET = 8
 /** The phone sheet's share of the pane (the chart keeps the rest, above it). */
 export const SHEET_SHARE = 0.46
 const isEditable = (el) => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
 const keepKeysInPanel = (e) => e.stopPropagation()
 const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase()
 
-/** Floating geometry, for a chart with no pane to dock in (left edge of the chart, full height). */
+/** Floating geometry, for a chart with no pane to dock in (`smallChartPlaces.editorBox`). */
 function measureFloat(anchorRef) {
-  if (typeof window === 'undefined') return { top: INSET, left: INSET, height: 600 }
+  if (typeof window === 'undefined') return { top: 8, left: 8, height: 600 }
   const el = anchorRef && anchorRef.current
-  const vh = window.innerHeight
-  if (!el) return { top: INSET, left: INSET, height: vh - 2 * INSET }
-  const r = el.getBoundingClientRect()
-  const top = Math.max(INSET, r.top + INSET)
-  const bottom = Math.min(vh - INSET, r.bottom - INSET)
-  return { top, left: Math.max(INSET, Math.min(r.left + INSET, window.innerWidth - COLUMN_W - INSET)), height: Math.max(360, bottom - top) }
+  return editorBox(el ? el.getBoundingClientRect() : null, window.innerWidth, window.innerHeight)
 }
 function useFloatRect(anchorRef, active) {
   const [rect, setRect] = useState(() => measureFloat(null))
@@ -579,6 +573,9 @@ function StudioBody({
   const early = conv.provisional && conv.provisional.definition
   const earlyPreview = useMemo(() => (early ? { ...early, id: STUDIO_PREVIEW_DEF_ID } : null), [early])
   const shownPreview = previewDefinition || earlyPreview || standInPreview
+  // ⭐ (2026-12-30) A SAVED PROGRAM BEING CHANGED IS DRAWN IN ITS OWN PLACE, with the settings this chart has for it: what
+  // "Save as version N" will give. ⚰️ It was drawn beside the saved one, at the program's own defaults. (A separate indicator
+  // built meanwhile is never the stand-in: `besideScript`.)
 
   // ─── THE PREVIEW (unchanged): one id, re-installed per working revision ───
   const [previewToken] = useState(() => ({ surface: 'dock' }))
@@ -592,10 +589,11 @@ function StudioBody({
     }
     claimPreview(previewToken, previewChartRef, () => removePreview(engineRegistry, onPreviewRef.current), 'dock')
     const isStandIn = shownPreview === standInPreview || shownPreview === earlyPreview
-    installPreview({ definition: shownPreview, edit: open && !isStandIn ? { defId: open.defId } : null, base: isStandIn ? null : previewBase,
+    installPreview({ definition: shownPreview, edit: open && (!isStandIn || scriptEdit) ? { defId: open.defId } : null,
+      base: !isStandIn ? previewBase : scriptEdit ? open.def : null,
       calcTf: isStandIn ? null : previewCalcTf, settings: settingsRef.current, registry: engineRegistry, onPreview: onPreviewRef.current, shapeEdit: withPendingInputs,
       ...(shownPreview === standInPreview && takesPlaceOf ? { replaces: takesPlaceOf } : {}) })
-  }, [shownPreview, standInPreview, earlyPreview, previewBase, open, previewCalcTf, previewChartRef, previewToken, takesPlaceOf])
+  }, [shownPreview, standInPreview, earlyPreview, previewBase, open, previewCalcTf, previewChartRef, previewToken, takesPlaceOf, scriptEdit])
   const clearPreview = useCallback(() => { removePreview(engineRegistry, onPreviewRef.current); releasePreview(previewToken) }, [previewToken])
   useEffect(() => clearPreview, [clearPreview])
 
@@ -625,7 +623,7 @@ function StudioBody({
   const sigKeys = useMemo(() => signalKeys(state.working, rb.outputs), [state.working, rb])
   const fire = useMemo(() => (compute && state.working && bars && sigKeys.length
     ? countFires(compute, state.working, bars, { keys: sigKeys, tf, symbol: sym }) : null), [compute, state.working, bars, sigKeys, tf, sym])
-  // ⭐ (2026-12-09) "Why did it fire?" (a formula) / "Inspect a bar" (a Pine script): the editor's readers, here (`DockInsight.jsx`)
+  // ⭐ (2026-12-09) "Why did it fire?" (a formula, a program) / "Inspect a bar" (a Pine script): the editor's readers, here (`DockInsight.jsx`)
   const insight = insightLane({ working: state.working, workingScript: conv.workingScript })
   // counts of readings already seen on this chart, by their words (a flip's previous reading keeps its count)
   const knownCounts = useRef(new Map())
@@ -1611,6 +1609,10 @@ function StudioBody({
           </ol>
         )}
         {state.working && !buildEntry && card}
+        {insight === 'script' && (
+          <DockInsight lane="script" source={conv.workingScript.source} look={conv.lookScript} bars={bars} tf={tf}
+            className={styles.insight} buttonClassName={styles.linkBtn} />
+        )}
         {insight === 'pine' && (
           <DockInsight lane="pine" source={conv.workingScript.source} bars={bars} tf={tf} sym={sym}
             className={styles.insight} buttonClassName={styles.linkBtn} />

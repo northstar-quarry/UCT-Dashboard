@@ -796,6 +796,24 @@ export function noteTypedRead({ sym = null, lane = null, readAt = null, landAt =
   _typedRead = sym ? { sym: String(sym).toUpperCase(), lane, readAt: Number.isFinite(readAt) ? Math.round(readAt) : null, landAt: Number.isFinite(landAt) ? Math.round(landAt) : null, named: Math.round(_perfNow()) } : null
 }
 _stats.noteTypedRead = noteTypedRead
+/** (2026-12-30) A SWAP SHOWED A CHART THAT HAS NO PREVIOUS DAY'S LINES YET (chart/prevDayLevelsPrimitive 'open': the session held is a
+ *  piece of one). `lines` on the press's log entry AND on that row's newest re-target record (which the rig keeps whole): 'missing',
+ *  then 'late' when the chart has drawn them, `linesMs` after the swap. Nothing is written for a chart that has its lines, or
+ *  wants none. Counted: `lines: { missing, late }` (every late one was missing first). Asked right after noteDecision. */
+_stats.lines = { missing: 0, late: 0 }
+export function noteSwapLines(report) {
+  if (typeof report?.prevDayLate !== 'function') return
+  const at = _perfNow()
+  let on = []
+  try {
+    if (report.prevDayLate(() => { _stats.lines.late += 1; for (const e of on) { e.lines = 'late'; e.linesMs = Math.round(_perfNow() - at) } }) !== true) return
+    const u = String(report.sym || '').toUpperCase()
+    // (never findLast: a browser we still serve lacks it, and this runs in the press)
+    on = [_stats.log[_stats.log.length - 1], [..._stats.retargetLog].reverse().find((r) => String(r.sym || '').toUpperCase() === u && r.tf === String(report.tf))].filter(Boolean)
+  } catch { return }
+  _stats.lines.missing += 1
+  for (const e of on) e.lines = 'missing'
+}
 /** A re-target's transition starved (useDoubleBuffer RETARGET_STARVE_MS): counted here, and counted in the page's ONE
  *  signal (boardVisibility `noteTransitionStarved`: a rolling-window rate shared with the hidden catch-ups). That starved
  *  re-target is rescued by its own plain commit (useDoubleBuffer); the later ones commit plainly only while the page
@@ -810,7 +828,7 @@ export function noteSplitFinished() { _stats.splitFinished = (_stats.splitFinish
 export function __resetDoubleBufferStatsForTests() {
   _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0
-  _stats.retargetLog.length = 0; _stats.starvedRetargets = 0
+  _stats.retargetLog.length = 0; _stats.starvedRetargets = 0; _stats.lines.missing = 0; _stats.lines.late = 0
   _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.freshenSwapped = 0; _stats.freshenLost = 0; _stats.freshenBy = {}; _stats.freshenMs.length = 0
   _stats.freshenHeld = { budget: 0, backoff: 0 }; _stats.freshenThrew = 0; _stats.freshenOver = false
   _freshenLastRun = -Infinity; _freshenOverSeen = null

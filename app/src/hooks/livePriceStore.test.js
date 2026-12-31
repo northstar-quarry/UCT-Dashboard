@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { registerTickers, getSnapshot, subscribe, pollNow, setUnauthorizedHandler, __resetForTest } from './livePriceStore'
+import { registerTickers, getSnapshot, subscribe, pollNow, setUnauthorizedHandler, leftOutAt, __resetForTest } from './livePriceStore'
 
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
 
@@ -228,5 +228,33 @@ describe('livePriceStore cadence follows the session (2026-10-17)', () => {
     const at = global.fetch.mock.calls.length
     await vi.advanceTimersByTimeAsync(20_000)
     expect(global.fetch.mock.calls.length).toBe(at)
+  })
+})
+
+// (2026-12-29) `leftOutAt`: when the last answered poll that asked a ticker brought NO row for it (read by barStore/quietDaily.js).
+describe('livePriceStore leftOutAt', () => {
+  const answer = (body, ok = true, status = 200) => { global.fetch = vi.fn(() => Promise.resolve({ ok, status, json: () => Promise.resolve(body) })) }
+  beforeEach(() => __resetForTest())
+  afterEach(() => { __resetForTest(); vi.restoreAllMocks() })
+  it('a ticker the answer left out: the time of that answer; one it held, or never asked: null', async () => {
+    answer({ AAPL: { price: 10 } })
+    expect(leftOutAt('QUIT'), 'before any poll').toBe(null)
+    registerTickers(['AAPL', 'QUIT'])
+    await flush()
+    expect(getSnapshot().AAPL, 'NON-VACUITY: answered').toEqual({ price: 10 })
+    expect(Math.abs(leftOutAt('QUIT') - Date.now())).toBeLessThan(5000)
+    expect([leftOutAt('AAPL'), leftOutAt('ELSE')]).toEqual([null, null])
+  })
+  it('its row comes: null; a failed poll is no answer', async () => {
+    answer({ AAPL: { price: 10 } })
+    registerTickers(['AAPL', 'QUIT'])
+    await flush()
+    const left = leftOutAt('QUIT')
+    expect(left, 'NON-VACUITY').toBeGreaterThan(0)
+    answer(null, false, 503); pollNow(); await flush()
+    expect(leftOutAt('QUIT'), 'a failed poll changed it').toBe(left)
+    answer({ AAPL: { price: 10 }, QUIT: { price: 4 } }); pollNow(); await flush()
+    expect(getSnapshot().QUIT, 'NON-VACUITY: its row came').toEqual({ price: 4 })
+    expect(leftOutAt('QUIT')).toBe(null)
   })
 })

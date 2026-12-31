@@ -554,7 +554,18 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
           return out
         }
         // a position counts from the NEWEST bar, and the library's newest is the cut's: the cut goes first
-        case 'scrollToPosition': return (...a) => { dropTarget(); dropEnd(); return raw.scrollToPosition(...a) }
+        // ⭐ (2026-12-30, the slow pair's Origin rows; cause and cure from the review of #6667) ...UNLESS THE VIEW IT ASKS FOR STAYS INSIDE
+        // THE CUT: then the position is told in the cut's numbers (`scrollPosition` below, the other way round) and the cut stays. A chart
+        // at Origin, or at a date, that older rows join is put back by a position: dropping its cut there handed the library the
+        // whole history (50,141 rows, 350 ms on a slow machine), which until its next draw reported a view on other months.
+        case 'scrollToPosition': return (pos, ...rest) => {
+          dropTarget()
+          const full = primary ? series.get(primary)?.full : null
+          const right = st.we != null && full && Number.isFinite(pos) ? full.length - 1 + pos : NaN   // (the view's right edge, a full index)
+          if (right > st.ws && Math.ceil(right) + marginFor(st.span) < st.we) return raw.scrollToPosition(pos + (full.length - st.we), ...rest)
+          dropEnd()
+          return raw.scrollToPosition(pos, ...rest)
+        }
         // (animated over the library's 400 ms: the newest bar comes in mid-way, so no target is told for it)
         case 'scrollToRealTime': return (...a) => { dropTarget(); dropEnd(); return raw.scrollToRealTime(...a) }
         case 'fitContent': return (...a) => { dropTarget(); return raw.fitContent(...a) }

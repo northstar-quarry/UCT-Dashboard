@@ -161,6 +161,28 @@ def test_a_drop_of_another_timeframe_changes_nothing(listed):
     assert st["symbols"] == 2 and BAD["t"] in served_times(pack, "AAA")
 
 
+def test_an_extended_hour_is_made_of_the_quarter_hours_as_the_list_says_they_read(listed):
+    """(2026-12-30) bars-api makes its extended hours of its stored 15m, which `bars_own_wicks` has put right; the packs'
+    were made of the 15m as this worker holds them, and kept the print."""
+    from api.services import ffseed_eth as eth
+    held = {"15": WRONG}
+
+    def rows():
+        return eth.symbol_rows("AAA", 20261118, 300, read=lambda s, tf, n: (held.get(tf, [])[-n:], len(held.get(tf, [])[-n:])),
+                               complete=lambda s, tf: tf in held)
+    hour = lambda got: next(b for b in got["60"][0] if b["t"] <= BAD["t"] < b["t"] + 3600)              # noqa: E731
+    listed()
+    was = rows()
+    assert hour(was)["h"] == 140.0, "CONTROL: nothing is listed, the hour holds the print"
+    listed(fix={"15": {"AAA": [[BAD["t"], OHLC(BAD), OHLC(TRUE)]]}})
+    got = rows()
+    assert got["60"] == (eth.eth_hours([TRUE if b["t"] == BAD["t"] else b for b in WRONG], False)[-300:], was["60"][1])
+    assert hour(got)["h"] < 140.0 and [b for b in got["60"][0] if b != hour(got)] == [b for b in was["60"][0] if b != hour(was)]
+    # the ticker left out of the 15m for a bar older than the 15m's own window: the hours of the rows as stored
+    listed(out={"15": {"AAA": [[ROWS[0]["t"], OHLC(ROWS[0])]]}})
+    assert rows()["60"] == was["60"]
+
+
 def test_the_manifest_says_how_many_were_left_out(listed):
     listed(out={"15": {"AAA": [[BAD["t"], OHLC(BAD)]]}})
     data, st = ffseed.build_tf("15", ["AAA", "BBB"], ASOF, "B", depth=300,

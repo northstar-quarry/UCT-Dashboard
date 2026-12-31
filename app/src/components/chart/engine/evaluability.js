@@ -372,12 +372,35 @@ const ALERT_SENTENCE = {
     + 'finished bar is not known until the next session, so an alert on it would arm and never fire.',
 }
 
+/**
+ * ⭐⭐ (2026-12-30) A JAVASCRIPT INDICATOR'S OUTPUT CAN CARRY AN ALERT AND BE SCREENED: the server runs the program
+ * (`alert_user_series._make_script_value_fn`, `screener/scan_script.py`) and decides the rest at arm and at scan.
+ * ⚰️ This gate still answered "the alert lane admits only formulas" and "this output is not a yes/no", so what the
+ * assistant reads about a member's program (`agentDefinitions.describeDefinition`) said it could do neither.
+ */
+const SCRIPT_ALERT_NOTE = 'The server runs this program and decides the rest at arm: what it reads, withheld bars, and its budget.'
+const SCRIPT_SCAN_NOTE = 'A screen runs this program and keeps the symbols where this output is not 0; the scan door decides '
+  + 'symbols, cadence and what it reads.'
+function scriptAnswer(def, key, base, note) {
+  const plot = (Array.isArray(def.plots) ? def.plots : []).find((p) => isObj(p) && String(p.key) === String(key))
+  if (!plot) {
+    return answer(base, { status: STATUS.REFUSED, authority: 'server', final: true, gate: 'definition',
+      guard: GATE_GUARDS.UNDECLARED, codes: [], reason: 'This program declares no such output.' })
+  }
+  if (isGuidePlot(def, key)) {
+    return answer(base, { status: STATUS.REFUSED, authority: 'server', final: true, gate: 'presentation',
+      guard: 'alert:presentation', codes: [], reason: ALERT_SENTENCE.presentation })
+  }
+  return answer(base, { status: STATUS.SUPPORTED, authority: 'server', final: false, note })
+}
+
 function alertAnswer(def, key, base) {
   const compute = (def && def.compute) || {}
   if (compute.kind === 'native' || compute.kind === 'server') {
     return answer(base, { status: STATUS.SUPPORTED, authority: 'server', final: false,
       note: 'A shipped indicator alerts through the builtin alert catalog; the server decides what it offers.' })
   }
+  if (compute.kind === 'script') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)
   if (compute.kind !== 'ast') {
     return answer(base, { status: STATUS.REFUSED, authority: 'server', final: true, gate: 'lane',
       guard: 'alert:lane', codes: [], reason: ALERT_SENTENCE.lane })
@@ -495,6 +518,14 @@ export function evaluability(savedDef, key, lane, ctx) {
         : 'This definition declares no such output.' })
   }
   if (lane === LANES.SCAN) {
+    if (def && def.compute && def.compute.kind === 'script') {
+      const own = scriptAnswer(def, key, base, SCRIPT_SCAN_NOTE)
+      const many = (Array.isArray(def.plots) ? def.plots : []).filter((p) => isObj(p) && p.key && p.style !== 'hlines').length
+      return own.status === STATUS.SUPPORTED && many !== 1
+        ? answer(base, { status: STATUS.REFUSED, authority: 'server', final: true, guard: GATE_GUARDS.SCAN_NOT_CONDITION,
+          reason: `A screen reads one output and this program has ${many}. Save a copy that returns only the one to screen by.` })
+        : own
+    }
     // Type layer only — the scan door (`scan_definition.assert_scannable`) owns
     // symbols, cadence, budget and withholding.
     const scannable = typed.type === OUTPUT_TYPES.CONDITION

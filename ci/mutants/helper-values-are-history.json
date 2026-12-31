@@ -105,8 +105,8 @@
       "id": "HVH-12",
       "mutant": "the server evaluates the program unmarked",
       "file": "api/services/script_server_lane.py",
-      "from": "ctx.eval(ctx.eval(f\"__sited({json.dumps(source)})\"))",
-      "to": "ctx.eval(source)",
+      "from": "ctx.eval(ctx.eval(f\"__sited({json.dumps(source)})\"))    # (2026-12-29)",
+      "to": "ctx.eval(source)    # (2026-12-29)",
       "rail": "tests/test_script_handed_values.py",
       "expectRed": "worked_out_here"
     }

@@ -34,9 +34,9 @@ _TARGET = r"(?:targets?|tgts?|tp\d?|pt)"
 _RISK = r"\s*risk\b(?!\s*(?:of|is|:|about|only)?\s*-?[$.\d])"        # "$1 risk", not "138 risk 0.5%"
 
 _STOP_AFTER = re.compile(rf"\b(?:(?:hard|mental|tight)\s+)*{_STOP}\b{_LINK}"
-                         rf"({_LOW}\b|{_PCT}(?!{_A_SIZE})|{_NUM}(?!\s*(?:{_MA}|(?:c|p|calls?|puts?)\b)|{_RISK}))", re.I)
+                         rf"({_LOW}\b|-?{_PCT}(?!{_A_SIZE})|{_NUM}(?!\s*(?:{_MA}|(?:c|p|calls?|puts?)\b)|{_RISK}))", re.I)
 #: "138 stop", unless the words after it say where the stop is instead: "145.80 stop at yesterday's low".
-_STOP_BEFORE = re.compile(rf"(?<![\w.$])({_LOW}|{_NUM}|{_PCT})\s+{_STOP}\b"
+_STOP_BEFORE = re.compile(rf"(?<![\w.$/])({_LOW}|{_NUM}|{_PCT})\s+{_STOP}\b"
                           r"(?!\s*(?:at|under|below|above|is|:|=|yest|prior|prev|last|week|month|lows?\b|highs?\b"
                           rf"|\d+\s*-?\s*{_MA}))", re.I)
 _STOP_WORD = re.compile(rf"\b{_STOP}\b", re.I)
@@ -74,6 +74,16 @@ _PRICE = tuple(re.compile(p, re.I) for p in (
     rf"(?<![\w.$/-])({_NUM})()(?![\w%/])"))
 _BARE = re.compile(rf"(?<![\w.$/-]){_NUM}(?![\w%/])")
 
+#: The chart's timeframe: "daily", "1h", "30 min chart". With "chart" after it the short words count too.
+_TF = r"daily|hourly|1[\s-]?(?:d|day|h|hr|hour)|(?:60|30|15|5)[\s-]?(?:m|mins?|minutes?)"
+_CHARTS = r"(?:charts?|time\s?frame|tf|candles)"
+_CHART = re.compile(rf"(?<![\w.$/-])(?:({_TF}|day|hour|d|h)\s+{_CHARTS}|({_TF}))(?![\w/-])", re.I)
+_NO_CHART = re.compile(rf"(?<![\w.$/-])(weekly|monthly|week|month|w|\d+[\s-]?[a-z]+)\s+{_CHARTS}\b", re.I)
+_INTO = re.compile(r"[\s,;–—-]*into\b", re.I)
+_HOW_LONG = frozenset("""held hold holding waited took lasted for in after within over under last first next past every about
+  the this that a an on off of from to by below above""".split())
+_A_NUMBER = re.compile(r"[@$<>~]*\d[\d,]*(?:\.\d+)?%?[cp]?|[@$]*\.\d+%?|\d+(?:/\d+)+", re.I)
+
 _TICKER = re.compile(r"\$?[A-Za-z]{1,6}(?:[./-][A-Za-z]{1,2})?$")
 _VIA = re.compile(r"\bvia\s+\$?([A-Za-z]{1,6})\b", re.I)
 _SIDE = re.compile(r"\b(long|shorted|shorting|short)\b", re.I)
@@ -95,7 +105,7 @@ _LEAD = frozenset("""a an some few i im i'm just also have took take taking got 
 _ALSO_STOCKS = ("on", "it", "all", "so", "a", "am", "an", "for")
 #: Words of the line's own that are never the ticker.
 _OURS = frozenset("""stop stops stopped stp sl lod hod size sized target targets tgt tp pt weekly weeklies monthly note
-  risk""".split())
+  risk daily hourly chart charts""".split())
 #: Words around a trade that say nothing about it.
 _FILLER = _LEAD | frozenset("""it its ive i've for at that taking get had bto btc now me as well avg average entries share
   stock common equity call put was is are w exp expiry expiration expiring expires opex s followed following today""".split())
@@ -187,9 +197,19 @@ def _ticker(r: _Reader) -> str:
     return word.lstrip("$").upper()
 
 
+def _stop_before(r: _Reader) -> re.Match | None:
+    """"138 stop", and not the day of an option's date: "145c Jan 15 stop breakeven"."""
+    low = _lower(r.free)
+    dates = opt.date_words(low) if opt.STRIKE.search(low) or _CP_WORD.search(low) else []
+    m = next((m for m in _STOP_BEFORE.finditer(r.free) if not any(a <= m.start(1) < b for a, b in dates)), None)
+    if m:
+        r.take(*m.span())
+    return m
+
+
 def _stop(r: _Reader) -> str:
     """The stop's price, "LOD" / "HOD", or "5%"."""
-    m = r.find(_STOP_AFTER) or r.find(_STOP_BEFORE)
+    m = r.find(_STOP_AFTER) or _stop_before(r)
     if not m:
         return ""
     said = m[1]
@@ -225,6 +245,75 @@ def _setup(r: _Reader, names, least: int = 2) -> str:
                 r.take(start, end)
                 return known[said]
     return ""
+
+
+def chart_code(said: str) -> str:
+    """"1 hour" is "60" and "daily" is "D", as the candles are called; "" for anything else."""
+    text = re.sub(rf"{_CHARTS}|[\s-]", "", _lower(str(said or "")))
+    if text in ("daily", "day", "d", "1d", "1day"):
+        return "D"
+    if text in ("hourly", "hour", "h", "1h", "1hr", "1hour"):
+        return "60"
+    m = re.fullmatch(r"(60|30|15|5)(?:m|mins?|minutes?)?", text)
+    return m[1] if m else ""
+
+
+#: How a line says each one, so that it is read back as the same.
+CHART_WORDS = {"D": "daily chart", "60": "1 hour chart", "30": "30 min chart", "15": "15 min chart", "5": "5 min chart"}
+
+
+def _beside(free: str, m: re.Match) -> tuple[str, str]:
+    """The words before and after what was found, up to the next thing already read."""
+    return free[:m.start()].rpartition(GONE)[2], free[m.end():].partition(GONE)[0]
+
+
+def _clear(words: list[str], filler) -> bool:
+    """Whether no sentence starts here: only small words, up to a number."""
+    for word in words:
+        if _A_NUMBER.fullmatch(word.strip(",;:()")):
+            break
+        if _bare(word) and _bare(word) not in filler:
+            return False
+    return True
+
+
+def _alone(free: str, m: re.Match, filler) -> bool:
+    """Whether what was found is no part of a sentence: only numbers and small words are next to it."""
+    before, after = _beside(free, m)
+    return _clear(before.split()[::-1], filler) and _clear(after.split(), filler)
+
+
+def _by_a_comment(free: str, m: re.Match, filler) -> bool:
+    """A timeframe right before or after a comment: "half 30m into strength", "into strength 30m". Not "held 30m"
+    or "on the 5m". A bare "daily" ends many comments ("strong daily"), so that one needs a comma."""
+    before, after = _beside(free, m)
+    if _INTO.match(after):
+        return _clear(before.split()[::-1], filler)
+    if not before.strip() or not _clear(after.split(), filler):
+        return False
+    return before.rstrip()[-1] in ",;-–—" or m[0][0].isdigit() and _bare(before.split()[-1]) not in _HOW_LONG
+
+
+def _chart(r: _Reader, out: Line, filler) -> str:
+    """The timeframe to draw. A bare "daily" or "30 min" is one only on its own: "held the daily 20ema" is a
+    note. "30 min chart" always is, and stays in the note too when it is part of a sentence there."""
+    free, said = r.free, ""
+    for start, end in r.kept:
+        free = free[:start] + r.text[start:end] + free[end:]
+    for m in _CHART.finditer(free):
+        if _alone(free, m, filler) or _by_a_comment(free, m, filler):
+            r.take(*m.span())
+            r.kept = [k for k in r.kept if k[1] <= m.start() or k[0] >= m.end()]
+        elif m[1]:
+            if GONE not in r.free[m.start():m.end()]:
+                r.take(*m.span())
+                r.kept.append(m.span())
+        else:
+            continue
+        said = said or chart_code(m[1] or m[2])
+    if not said and (m := _NO_CHART.search(free)) and _alone(free, m, filler):
+        out.fail(f"I cannot draw a {_lower(m[1])} chart. Use `daily`, `1h`, `30m` or `5m`.")
+    return said
 
 
 def _contract(r: _Reader, out: Line, now: float) -> str:
@@ -319,6 +408,7 @@ def read_entry(raw, now: float, setups=()) -> Line:
         f["setup"] = f["setup"] or _setup(r, setups)
         if m := r.find(_SIDE):                          # after the setup: "Parabolic Long" is one
             f["side"] = "short" if _lower(m[1])[0] == "s" else "long"
+        f["chart"] = _chart(r, out, _FILLER)
         r.keep(_ABOUT)
         f["size"] = f["size"] or _size(r, _SIZE[:2])
         f["contract"] = _contract(r, out, now)
@@ -328,7 +418,8 @@ def read_entry(raw, now: float, setups=()) -> Line:
             f["size"] = f"{m[1] or m[2]} contracts"
         f["size"] = f["size"] or _size(r, _SIZE[2:] if f["contract"] else (*_SIZE[2:], _FRACTION))
         if not f["stop"] and _STOP_WORD.search(r.free):
-            out.fail("Where is the stop? Give a price, `LOD` or `HOD`, like `stop 138`.")
+            out.fail("Where is the stop? Give a price, a percent, `LOD` or `HOD`, like `stop 138`.")
+        f["chart"] = _chart(r, out, _FILLER) or f["chart"]   # again: "435p weekly 30 min", once the date is read
         f["price"] = _price(r, out)
         f["note"] = " ".join(x for x in (_note(r, out), note) if x)
     except TradeError as e:                             # a date that is not one, or has passed
@@ -341,6 +432,7 @@ def read_exit(raw) -> Line:
     """What is said about an exit once its trade is known: "half 3.10 into strength"."""
     r, out, f = _Reader(raw), Line(), {}
     note = (r.find(_NOTE) or r.find(_QUOTED) or ("", ""))[1].strip()
+    f["chart"] = _chart(r, out, _SELLING)
     r.keep(_ABOUT)
     if m := r.find(_AMOUNT):
         f["amount"] = _lower(m[1]).split()[-1] if m[1][-1] != "%" else m[1].replace(" ", "")
@@ -367,5 +459,5 @@ def write_entry(fields: dict, contract: str = "") -> str:
         out.append(f.get("contract", ""))
     out += [f"@{f['price']}" if f.get("price") else "", f"stop {f['stop']}" if f.get("stop") else "",
             f"via {f['via']}" if f.get("via") else "", f"size {f['size']}" if f.get("size") else "",
-            f.get("setup", ""), f"note {f['note']}" if f.get("note") else ""]
+            f.get("setup", ""), CHART_WORDS.get(f.get("chart"), ""), f"note {f['note']}" if f.get("note") else ""]
     return " ".join(x for x in out if x)

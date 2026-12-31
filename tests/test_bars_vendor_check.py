@@ -26,6 +26,7 @@ def sq(env, monkeypatch):
     monkeypatch.setenv("BARS_NIGHT_FILL", "0")
     monkeypatch.setenv("BARS_VENDOR_CHECK", "1")
     monkeypatch.setenv("BARS_SPLIT_AUTO", "0")
+    monkeypatch.setenv("BARS_OWN_WICKS", "0")          # (by its real clock it is due from 20:00 to 04:00 ET, and it rests)
     monkeypatch.setitem(split_auto._status, "loop", False)
     monkeypatch.setattr(vc, "PAUSE_S", 0.0)
     monkeypatch.setattr(vc, "REST", 0.0)

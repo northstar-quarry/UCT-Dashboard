@@ -287,10 +287,25 @@ def _yes_no(column: Sequence[Any]) -> list:
     return [(1.0 if v != 0 else 0.0) if v is not None else (None if has_zero else 0.0) for v in column]
 
 
+def _reads_later_bars(definition: Mapping[str, Any], output: str) -> Optional[str]:
+    """How far past its own bar this output (or a saved formula its program uses) reads, or None."""
+    from api.services import ast_lint, definition_uses, script_definitions
+    if script_definitions.is_script(definition):
+        found = definition_uses.used_ahead(definition_uses.script_uses_of(definition))
+        return found[1] if found else None
+    compute = definition.get("compute") or {}
+    tree = (compute.get("trees") or {}).get(output, compute.get("ast"))
+    return ast_lint.later_bars(tree, {"inputs": ast_lint.declared_inputs(definition)}) if isinstance(tree, Mapping) else None
+
+
 def context_for(row: Mapping[str, Any], output: str, sym: str, *, now: float, reader: Callable) -> dict:
     """G7-style context for one hit, from the server's own backtest over the symbol's longer closed history."""
     from api.services import indicator_columns as ic
     from api.services.screener import backtest
+    # ⭐⭐ (2026-12-30) the engine is handed a finished column here, so it cannot ask this itself
+    reach = _reads_later_bars(row.get("definition") or {}, output)
+    if reach:
+        return {"refused": f"its past signals are not graded: on a past bar it reads {reach}, which had not happened yet"}
     keep: dict = {}
     cell = ic.user_columns(row, [output], sym, now=now, reader=reader, want=CONTEXT_BARS, keep=keep)[output]
     if cell.get("state") == ic.STATE_REFUSED:

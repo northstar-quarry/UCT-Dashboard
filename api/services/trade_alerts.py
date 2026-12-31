@@ -4,7 +4,8 @@
     /entry ANT side:Short via:ANTD price:3.74 size:<0.1%
     /entry NVDA contract:145c 1/15   an option: its own price and result, on the stock's chart
     /exit  (pick one of your trades) all of it at the live price, or part of it
-    /trades                          who is in what, and how it is doing (private)
+    /trades                          who is in what, and how it is doing
+    /trades who:@Sam                 one person: what they have on, and their record
 
 Every entry also carries Trim, Exit, Add and Edit buttons that only its trader can use. Edit is for
 what a trader adds once the alert is out: the setup, the size, the stop, a note. An /entry in
@@ -36,6 +37,7 @@ import datetime as dt
 import functools
 import json as _json
 import logging
+import math
 import os
 import re
 import threading
@@ -46,9 +48,11 @@ from fractions import Fraction
 from typing import Callable
 
 from api.services import discord_interactions as di
+from api.services import rth_calendar as cal
 from api.services import trade_alert_chart as chart
 from api.services import trade_alert_line as line
 from api.services import trade_alert_options as opt
+from api.services import trade_alert_record as record
 from api.services import trade_alert_store as store
 from api.services.trade_alert_store import Add, Fill, Trade, TradeError
 
@@ -61,6 +65,7 @@ PREFIX = "ta"                       # custom_id: ta|<action>|<row id>|<trader's 
 ANSWER_BUDGET_S = 1.6               # Discord allows 3 s for the first answer, transport included
 BARS_WAIT_S = 12.0
 BARS_TTL_S, QUOTE_TTL_S = 15.0, 2.5
+TAIL_S = 240                        # this much of the day's low and high is read second by second
 CHART_BARS = 160                    # visible candles plus plenty of lead-in for the average
 #: Discord creates the message from our answer; an edit can overtake that by a few
 #: milliseconds and is told 404. Waits between tries, in seconds.
@@ -72,9 +77,11 @@ STOCK_WAIT_S = 0.4                  # an option alert waits this long for its st
 CHECK_WAIT_S = 0.8                  # and, when the trader typed the price, this long to check the contract
 DISCORD_CDN = "https://cdn.discordapp.com"
 FACE_TTL_S, FACE_WAIT_S = 60, 0.5   # a trader's picture: shared this long; a card with its candles waits this long more
+LOGO_WAIT_S = 0.2                   # and this long for the company's logo, which is only a file to read
 FACE_MAX_BYTES = 512 * 1024
 NOTE_MAX, SIZE_MAX, SETUP_MAX = 300, 16, 40
-BOARD_MAX = 40
+BOARD_MAX = 40              # trades given a live price at once
+BOARD_TEXT = 3900           # Discord's limit is 4096
 SIZES = ("5%", "10%", "15%", "20%", "Starter", "Half", "Full")      # offered after the trader's own
 
 #: Uncharted Territory's ADMIN and Contributor roles: the desk. TRADE_ALERT_ROLE_IDS replaces the
@@ -85,6 +92,7 @@ DEFAULT_ROLE_IDS = frozenset({"1000761575910674432", "1112808703389872188"})
 DEFAULT_VIEW_ROLE_IDS = frozenset({"1001324657804325046"})
 #: The private dev server has none of those roles; everyone in it is staff.
 STAFF_GUILDS = frozenset({"1524909611054792786"})
+SEND_MESSAGES_BIT = 1 << 11
 
 #: The firm's setup names, as the Model Book's Setup Library has them (setupCatalog.js; a test holds
 #: this list to it). A trader can also type any other name, and is offered it from then on.
@@ -144,24 +152,30 @@ def can_view(interaction: dict) -> bool:
 
 def channel_refusal(interaction: dict) -> str | None:
     """Why an alert may not be posted here, or None. TRADE_ALERT_CHANNEL_IDS unset = anywhere for a trader,
-    who may also post where members do. The dev server is for trying things out, so it has no such list."""
-    raw = [x.strip() for x in (os.environ.get("TRADE_ALERT_CHANNEL_IDS") or "").split(",") if x.strip()]
-    if (not raw or str(interaction.get("channel_id") or "") in raw or member_place(interaction)
-            or str(interaction.get("guild_id") or "") in STAFF_GUILDS):
+    who may also post where members do. "channelId:userId" is that one trader's own channel; a channel alone
+    is open to every trader. The dev server is for trying things out, so it has no such list."""
+    listed = [tuple(p.strip() for p in x.partition(":")[::2])
+              for x in (os.environ.get("TRADE_ALERT_CHANNEL_IDS") or "").split(",") if x.strip()]
+    if not listed or member_place(interaction) or str(interaction.get("guild_id") or "") in STAFF_GUILDS:
         return None
-    return f"Trade alerts go in {' or '.join(f'<#{c}>' for c in raw[:6])}."
+    uid = trader(interaction)[0]
+    yours = [c for c, who in listed if who == uid] + [c for c, who in listed if not who]
+    if str(interaction.get("channel_id") or "") in yours:
+        return None
+    if not yours:
+        return "There is no channel set up for your trade alerts yet."
+    return f"Trade alerts go in {' or '.join(f'<#{c}>' for c in yours[:6])}."
 
 
 def ping_role(trade: Trade) -> str | None:
-    """The role to notify for this trader's alerts, from TRADE_ALERT_PINGS ("userid:roleid,…").
-    Unset, nobody is ever pinged; nor by a member's trade, nor by a test on the dev server."""
+    """The role to notify for this trader's alerts, from TRADE_ALERT_PINGS ("userid:roleid,…"). It follows
+    the person, not the channel; "*:roleid" is for a trader with no role of their own. Unset, nobody is
+    ever pinged; nor by a member's trade, nor by a test on the dev server."""
     if trade.member or trade.guild_id in STAFF_GUILDS:
         return None
-    for pair in _ids("TRADE_ALERT_PINGS"):
-        who, _, role = pair.partition(":")
-        if who.strip() == trade.user_id and role.strip().isdigit():
-            return role.strip()
-    return None
+    roles = {who.strip(): role.strip() for who, _, role in (p.partition(":") for p in _ids("TRADE_ALERT_PINGS"))
+             if role.strip().isdigit()}
+    return roles.get(trade.user_id) or roles.get("*")
 
 
 def trader(interaction: dict) -> tuple[str, str, str]:
@@ -267,7 +281,7 @@ _EDGE = re.compile(r"(lod|low(?: of (?:the )?day)?)|(hod|high(?: of (?:the )?day
 
 def parse_stop(raw, symbol: str, entry: float | None = None, sign: int = 1) -> float | None:
     """A stop as a price: "138", the low or high of the day as it stands ("LOD", "HOD"), or, on shares,
-    so far from the entry ("5%"). Every place a stop can be typed takes all three."""
+    so far from the entry ("5%", "-5%"). Every place a stop can be typed takes all three. An option's: `option_stop`."""
     text = " ".join(str(raw or "").split())
     if m := _EDGE.fullmatch(text):
         day = _soon(day_range(symbol), 5)
@@ -276,9 +290,9 @@ def parse_stop(raw, symbol: str, entry: float | None = None, sign: int = 1) -> f
                              "Type the stop as a price.")
         return day[0] if m[1] else day[1]
     if text.endswith("%"):
-        share = parse_price(text[:-1], "stop")
+        share = parse_price(text[:-1].lstrip("-"), "stop")
         if entry is None or not share or share >= 100:
-            raise TradeError("Type that stop as a price of the stock.")
+            raise TradeError(f"`{text[:10]}` is not a stop I can use. Type it as a price.")
         return _rounded(entry * (1 - sign * share / 100))
     return parse_price(text, "stop")
 
@@ -340,18 +354,47 @@ def fetch_price(symbol: str) -> float | None:
         return None
 
 
+def session(now: float) -> tuple[float, float] | None:
+    """(open, close) of today's regular session, or None on a day without one."""
+    day = dt.datetime.fromtimestamp(now, cal.ET)
+    if not cal.is_trading_day(day.date()):
+        return None
+    midnight = day.replace(hour=0, minute=0, second=0, microsecond=0)
+    opens, closes = cal.RTH_OPEN_MIN, cal.rth_close_min(int(day.strftime("%Y%m%d")))
+    return tuple(midnight.replace(hour=m // 60, minute=m % 60).timestamp() for m in (opens, closes))
+
+
+def _newest_seconds(client, symbol: str, now: float) -> list[dict]:
+    """The session's last minutes, second by second. They only help: [] when they cannot be read."""
+    today = session(now)
+    if not today or not today[0] <= now < today[1] + TAIL_S:
+        return []
+    start, end = int(max(today[0], now - TAIL_S) * 1000), int(min(now, today[1]) * 1000) - 1
+    try:
+        return client.get_rest_json(f"/v2/aggs/ticker/{symbol}/range/1/second/{start}/{end}?adjusted=true&sort=asc&limit=500",
+                                    timeout=2.0).get("results") or []
+    except Exception as e:  # noqa: BLE001 — the day's own low and high are still there
+        log.info("[trade-alert] no last seconds for %s: %s", symbol, type(e).__name__)
+        return []
+
+
 def fetch_day(symbol: str) -> tuple[float, float] | None:
-    """The low and high of today's regular session so far. None before it opens, and for an index."""
+    """The low and high of today's regular session so far. None before it opens, and for an index. The vendor's
+    day runs up to two minutes behind (measured 2026-12-30), so the newest seconds are read as well."""
     if symbol in opt.INDICES:
         return None
     from api.services import massive
     try:
         day = (massive._get_client().get_quote(symbol).value or {}).get("day") or {}
         low, high = float(day.get("l") or 0), float(day.get("h") or 0)
+        now = time.time()
+        newest = _newest_seconds(massive._get_client(), symbol, now)
     except Exception as e:  # noqa: BLE001 — the trader is asked for a price instead
         log.info("[trade-alert] no day range for %s: %s", symbol, type(e).__name__)
         return None
-    return (low, high) if low > 0 and high > 0 else None
+    if low <= 0 or high <= 0:               # the first minute has no candle yet, but its seconds are all there
+        return (min(r["l"] for r in newest), max(r["h"] for r in newest)) if newest and now - session(now)[0] < TAIL_S else None
+    return min([low, *(r["l"] for r in newest)]), max([high, *(r["h"] for r in newest)])
 
 
 def fetch_prices(symbols: list[str]) -> dict[str, float]:
@@ -375,6 +418,23 @@ def fetch_face(url: str) -> bytes | None:
 
 def face(url: str) -> Future:
     return _shared(("face", url), FACE_TTL_S, lambda: fetch_face(url), _FACES)
+
+
+def fetch_logo(symbol: str) -> bytes | None:
+    """The company's logo as the site keeps it. One it does not have yet is found for the next card, not this one."""
+    from api.services import ticker_logos
+    kind, data = ticker_logos.lookup(symbol)
+    if kind == "miss":
+        ticker_logos.schedule_resolve(symbol)
+    return data
+
+
+def logo(trade: Trade) -> Future | None:
+    """None for an index, and for a fund used to short a stock: what comes back for those is often another company's."""
+    from api import index_bars
+    if trade.instrument != trade.ticker or index_bars.is_index(trade.ticker):
+        return None
+    return _shared(("logo", trade.ticker), FACE_TTL_S, lambda: fetch_logo(trade.ticker), _FACES)
 
 
 def quote(symbol: str) -> Future:
@@ -482,15 +542,22 @@ def _embed(trade: Trade, title: str, lines: list, color: int) -> dict:
 
 def entry_embed(trade: Trade) -> dict:
     stop = ""
-    if trade.stop and trade.contract:       # a price of the stock, so measured on the stock
+    if trade.stop and trade.contract and not trade.stop_on:         # a price of the stock, so measured on the stock
         stop = f"Stop {trade.ticker} at ${chart.fmt_price(trade.stop)}"
     elif trade.stop:
-        stop = f"Stop ${chart.fmt_price(trade.stop)} ({fmt_pct(_stop_pct(trade, trade.entry))})"
+        stop = f"Stop {stop_price(trade)} ({fmt_pct(_stop_pct(trade, trade.entry))})"
     stock = f"{trade.ticker} at ${chart.fmt_price(trade.under_entry)}" if trade.contract and trade.under_entry else ""
     size = f"Position size {trade.size}" if trade.size else ""
     setup = f"Setup: {trade.setup}" if trade.setup else ""
     return _embed(trade, headline(trade), [f"Entry @ {money(trade, trade.entry)}", stock, size, stop, setup, trade.note],
                   RED if trade.side == "short" else GREEN)
+
+
+def stop_price(trade: Trade) -> str:
+    """"$138.00", or "$1.50 on the call" when that is what the stop is a price of."""
+    if not trade.stop_on:
+        return f"${chart.fmt_price(trade.stop)}"
+    return f"{money(trade, trade.stop)} on the {opt.say_side(opt.read_occ(trade.contract)[2])}"
 
 
 def _stop_pct(trade: Trade, base: float) -> float:
@@ -515,7 +582,7 @@ def size_now(trade: Trade) -> str:
 def add_embed(trade: Trade, more: Add) -> dict:
     size = size_now(trade)
     size = f"Position size {size}" + (f" ({more.size} added)" if size != more.size and more.size else "") if size else ""
-    stop = f"Stop ${chart.fmt_price(trade.stop)}" if trade.stop else ""
+    stop = f"Stop {stop_price(trade)}" if trade.stop else ""
     link = message_link(trade)
     return _embed(trade, f"Add · {headline(trade)}",
                   [f"Added @ {money(trade, more.price)}", f"Average {cost(trade)}, from {money(trade, trade.entry)}", size, stop,
@@ -555,29 +622,35 @@ def _fine_pct(v: float) -> str:
 
 def _stop_fact(trade: Trade, base: float) -> chart.Fact:
     if not trade.stop:
-        return chart.Fact("Stop", "")
-    hint = "stock price"
-    if not trade.contract:
+        return chart.Fact("Stop", "", wide=1.1)
+    value, hint = f"${chart.fmt_price(trade.stop)}", "stock price"
+    if trade.stop_on or not trade.contract:
+        value = money(trade, trade.stop)
         v = _stop_pct(trade, base)
         hint = f"{-v:.1f}% away" if v <= -0.05 else "break even" if v < 0.05 else f"locks in {v:.1f}%"
-    return chart.Fact("Stop", f"${chart.fmt_price(trade.stop)}", hint, chart.DOWN)
+    return chart.Fact("Stop", value, hint, chart.DOWN, wide=1.1)
+
+
+def _risk(trade: Trade) -> tuple[str, str]:
+    """The house rule, position size x stop distance, as a share of the account. A bought option can lose
+    what was paid and no more, so its risk is its size, unless its stop is a price of the option too."""
+    size = _size_pct(trade.size)
+    if trade.contract and not trade.stop_on:
+        return (trade.size, "at most") if size else ("", "")
+    if not trade.stop:
+        return "", ""
+    away = max(0.0, -_stop_pct(trade, trade.entry))
+    if not size or away < 0.05:
+        return f"{away:.1f}%" if away >= 0.05 else "0%", "to the stop"
+    share = _fine_pct(size * away / 100)
+    return share if share[0] == "<" or trade.size[0] not in "<>~" else trade.size[0] + share, ""
 
 
 def entry_facts(trade: Trade) -> tuple:
-    """The list under an entry's chart. Risk is the house rule, position size x stop distance, as a share of
-    the account; a bought option can lose what was paid and no more, so its risk is its size."""
-    size, risk = _size_pct(trade.size), chart.Fact("Risk", "")
-    if trade.stop and not trade.contract:
-        away = max(0.0, -_stop_pct(trade, trade.entry))
-        risk = chart.Fact("Risk", f"{away:.1f}%" if away >= 0.05 else "0%", "to the stop")
-        if size and away >= 0.05:
-            sign = trade.size[0] if trade.size[0] in "<>~" else ""
-            share = _fine_pct(size * away / 100)
-            risk = chart.Fact("Risk", share if share[0] == "<" else sign + share, "of account")
-    if trade.contract and size:
-        risk = chart.Fact("Risk", trade.size, "at most")
-    return (chart.Fact("Entry", money(trade, trade.entry)), _size_fact(trade.size), _stop_fact(trade, trade.entry), risk,
-            _setup_fact(trade), _time_fact(trade.opened_at))
+    """The boxes under an entry's chart. What was paid is the card's big number, so it is not one of them."""
+    value, hint = _risk(trade)
+    return (_stop_fact(trade, trade.entry), _size_fact(trade.size), chart.Fact("Risk", value, hint, wide=0.9),
+            _setup_fact(trade))
 
 
 def _picture_words(trade: Trade) -> str:
@@ -588,15 +661,11 @@ def _picture_words(trade: Trade) -> str:
 
 
 def _setup_fact(trade: Trade) -> chart.Fact:
-    return chart.Fact("Setup", trade.setup.split(" (")[0])      # "U&R (Undercut & Rally)" is "U&R" in a small space
-
-
-def _time_fact(at: float) -> chart.Fact:
-    return chart.Fact("Time", dt.datetime.fromtimestamp(at, chart.ET).strftime("%I:%M %p").lstrip("0"), "ET")
+    return chart.Fact("Setup", trade.setup.split(" (")[0], wide=1.4)    # "U&R (Undercut & Rally)" is "U&R" in a small space
 
 
 def _size_fact(size: str) -> chart.Fact:
-    return chart.Fact("Size", size, "of account" if _size_pct(size) else "")
+    return chart.Fact("Size", size, wide=0.75)
 
 
 def _tag(trade: Trade, word: str) -> str:
@@ -605,35 +674,34 @@ def _tag(trade: Trade, word: str) -> str:
     return trade.instrument if trade.contract else word
 
 
-def entry_chart(trade: Trade, tf: str = "5", at: float | None = None) -> chart.Spec:
-    """`at` marks when the entry was, for a card drawn again later."""
-    marks = [chart.Mark(_tag(trade, "Entry"), trade.under_entry if trade.contract else trade.entry, at)]
-    if trade.stop:
+def _side_color(trade: Trade) -> tuple:
+    """The tag beside the ticker: green for long, red for short. A contract is named in plain black."""
+    return chart.INK if trade.contract else chart.DOWN if trade.side == "short" else chart.UP
+
+
+def entry_chart(trade: Trade, tf: str = "") -> chart.Spec:
+    marks = [chart.Mark(_tag(trade, "Entry"), trade.under_entry if trade.contract else trade.entry, trade.opened_at)]
+    if trade.stop and not trade.stop_on:
         marks.append(chart.Mark("Stop", trade.stop, color=chart.DOWN))
-    mood = chart.DOWN if trade.side == "short" else chart.UP
     return chart.Spec(
         symbol=trade.instrument, headline=_picture_words(trade), signature=trade.user_name,
-        member=bool(trade.member), facts=entry_facts(trade),
-        tone=chart.INK if trade.contract else mood, mood=mood, number=money(trade, trade.entry), tf=tf,
-        marks=tuple(m for m in marks if m.price))
+        member=bool(trade.member), facts=entry_facts(trade), tone=_side_color(trade), number=money(trade, trade.entry),
+        tf=tf or trade.chart or usual_chart(trade.user_id), marks=tuple(m for m in marks if m.price))
 
 
 def add_chart(trade: Trade, more: Add, tf: str) -> chart.Spec:
     sized = all(store.plain_size(x.size) for x in (trade, *trade.adds))
-    marks = [chart.Mark(_tag(trade, "Added"), (more.under if trade.contract else more.price) or 0)]
+    marks = [chart.Mark(_tag(trade, "Added"), (more.under if trade.contract else more.price) or 0, more.at)]
     if not trade.contract:              # an option's average is not a price on its stock's chart
         marks.append(chart.Mark("Average", trade.average, color=chart.MUTED))
-    if trade.stop:
+    if trade.stop and not trade.stop_on:
         marks.append(chart.Mark("Stop", trade.stop, color=chart.DOWN))
-    mood = chart.DOWN if trade.side == "short" else chart.UP
     word = _picture_words(trade)
     return chart.Spec(
         symbol=trade.instrument, headline=f"Add {word.lower() if word in ('Long', 'Short') else word}",
-        signature=trade.user_name, member=bool(trade.member),
-        tone=chart.INK if trade.contract else mood, mood=mood, number=money(trade, more.price), tf=tf,
-        facts=(chart.Fact("Added", money(trade, more.price)), _size_fact(size_now(trade)),
-               chart.Fact("Average", cost(trade), "" if sized else "if equal shares"), _stop_fact(trade, trade.average),
-               _setup_fact(trade), _time_fact(more.at)),
+        signature=trade.user_name, member=bool(trade.member), tone=_side_color(trade), number=money(trade, more.price), tf=tf,
+        facts=(chart.Fact("Average", cost(trade), "" if sized else "if equal shares", wide=1.2),
+               _size_fact(size_now(trade)), _stop_fact(trade, trade.average), _setup_fact(trade)),
         marks=tuple(m for m in marks if m.price))
 
 
@@ -651,8 +719,7 @@ def exit_chart(trade: Trade, fill: Fill, tf: str) -> chart.Spec:
         symbol=trade.instrument, headline=f"{verb} {word}", signature=trade.user_name, member=bool(trade.member), tf=tf,
         number=fmt_pct(pct), number_tone=mood or chart.INK, beside=f"{r:+.1f}R" if r is not None else "", mood=mood, boxed=True,
         facts=(chart.Fact(_cost_word(trade), cost(trade)), chart.Fact(verb.split()[0], money(trade, fill.price)),
-               chart.Fact("Held", fmt_held(fill.at - trade.opened_at)), _size_fact(full_size(trade)),
-               _setup_fact(trade), _time_fact(fill.at)),
+               chart.Fact("Held", fmt_held(fill.at - trade.opened_at)), _size_fact(full_size(trade)), _setup_fact(trade)),
         marks=tuple(m for m in marks if m.price))
 
 
@@ -666,6 +733,28 @@ def _row(*buttons: dict) -> list:
 
 def _trade_buttons(trade: Trade, *actions: str) -> list:
     return _row(*(_button(a.capitalize(), a, trade.id, trade.user_id) for a in actions))
+
+
+# ── the timeframe ────────────────────────────────────────────────────────────
+
+FIRST_CHART = "D"                               # until a trader has picked one
+CHART_PICKS = ("D", "60", "30", "5")            # the buttons under every private receipt
+_TF_ACTION = {"entry": "tf", "add": "atf", "exit": "xtf"}
+
+
+def usual_chart(uid: str) -> str:
+    """The timeframe this trader picked last."""
+    return store.last_chart(uid) or FIRST_CHART
+
+
+def trade_tf(trade: Trade, now: float) -> str:
+    """For a later picture of a trade: the one it was posted with, or the next one up that still shows it all."""
+    return chart.pick_tf(trade.opened_at, now, trade.chart or usual_chart(trade.user_id))
+
+
+def chart_row(kind: str, row_id: str, uid: str, tf: str) -> list:
+    """One tap to draw that alert's chart in another timeframe. The one it has now is the coloured one."""
+    return _row(*(_button(chart.TF_WORD[c], f"{_TF_ACTION[kind]}{c}", row_id, uid, 1 if c == tf else 2) for c in CHART_PICKS))
 
 
 def entry_buttons(trade: Trade) -> list:
@@ -716,6 +805,7 @@ def _guard(work: Callable[[], Answer]) -> Callable[[], Answer]:
         try:
             return work()
         except TradeError as e:
+            log.info("[trade-alert] refused: %s", e)
             return private(str(e))
         except Exception:  # noqa: BLE001 — a trader is watching: say so rather than go silent
             log.exception("[trade-alert] failed")
@@ -852,11 +942,22 @@ def _attach_chart(app_id: str, token: str, *, data: dict, png: bytes | None, fil
     return None
 
 
-def _picture(spec: chart.Spec, bars_fn: Callable, avatar_url: str) -> bytes | None:
-    who = face(avatar_url)              # loads while the candles do
+def _with_today(bars: list, symbol: str, now: float) -> list:
+    """Before the open a daily chart ends yesterday, and a trade is on today: a flat candle at the price now."""
+    today = dt.datetime.fromtimestamp(now, chart.ET).date()
+    if not bars or not cal.is_trading_day(today) or chart.bar_epoch(bars[-1]["t"]) >= chart.bar_epoch(today):
+        return bars
+    price = _soon(quote(symbol), STOCK_WAIT_S)
+    return [*bars, {"t": today.isoformat(), "o": price, "h": price, "l": price, "c": price, "v": 0}] if price else bars
+
+
+def _picture(spec: chart.Spec, bars_fn: Callable, trade: Trade, avatar_url: str = "") -> bytes | None:
+    who, company = face(avatar_url or trade.avatar_url), logo(trade)        # both load while the candles do
     try:
         bars = candles(spec.symbol, spec.tf, bars_fn).result(timeout=BARS_WAIT_S)
-        return chart.render(replace(spec, face=_soon(who, FACE_WAIT_S) or b""), bars)
+        if spec.tf == "D":
+            bars = _with_today(bars, spec.symbol, time.time())
+        return chart.render(replace(spec, face=_soon(who, FACE_WAIT_S) or b"", logo=company and _soon(company, LOGO_WAIT_S) or b""), bars)
     except Exception as e:  # noqa: BLE001 — the words are already out; an alert without a picture still stands
         log.warning("[trade-alert] no chart for %s %s: %s", spec.symbol, spec.tf, e or type(e).__name__)
         return None
@@ -869,17 +970,21 @@ def _finish(kind: str, row: Trade | Fill | Add, trade: Trade, data: dict, late: 
     private message there is no alert in the channel yet, so the bot posts it first.
     Returns (the alert is in the channel, it has its picture)."""
     t0, name, mid = time.monotonic(), f"{trade.instrument}_{kind}.png", None
+    market = None if trade.contract else quote(trade.instrument)    # as it is now: the picture takes a while
     if private_reply:
         mid, token = _send_as_bot(trade.channel_id, data), ""
     store.set_message(kind, row.id, message_id=mid, app_id=app_id, reply_token=token)
     embed, spec = late()
-    png = _picture(spec, bars_fn, trade.avatar_url)
+    png = _picture(spec, bars_fn, trade)
     if not private_reply:
         mid = _attach_chart(app_id, token, data={**data, "embeds": [embed]}, png=png, filename=name)
         store.set_message(kind, row.id, message_id=mid, app_id=app_id, reply_token=token)
     elif mid and png:
         _call("PATCH", f"/channels/{trade.channel_id}/messages/{mid}", bot=True,
               **_with_picture({"embeds": [embed]}, png, name))
+    held = contract_now(trade) if trade.contract else None
+    if seen := (held.mark if held else None) if market is None else _soon(market, STOCK_WAIT_S):
+        store.set_market(kind, row.id, seen)
     log.info("[trade-alert] %s %s%s chart=%s in %.0f ms", kind, trade.instrument, " option" if trade.contract else "",
              bool(png), (time.monotonic() - t0) * 1000)
     return bool(mid) or not private_reply, bool(png)
@@ -942,13 +1047,37 @@ def check_stop(stop: float, entry: float, sign: int, done: str = "posted") -> No
                          f"${chart.fmt_price(entry)}. Nothing was {done}.")
 
 
-def check_option_stop(stop: float, stock: float, cp: str, ticker: str, done: str = "posted") -> None:
-    if abs(stop / stock - 1) > 0.5:
-        raise TradeError(f"With an option, `stop` is a price of the stock, and {ticker} is at "
-                         f"${chart.fmt_price(stock)}. Nothing was {done}.")
-    if (stock - stop) * (1 if cp == "C" else -1) <= 0:
-        raise TradeError(f"A stop at ${chart.fmt_price(stop)} is on the wrong side for a {opt.say_side(cp)} "
-                         f"with {ticker} at ${chart.fmt_price(stock)}. Nothing was {done}.")
+def option_stop(raw, ticker: str, cp: str, *, stock: float | None, now: float | None, paid: float | None,
+                done: str = "posted") -> tuple[float | None, str]:
+    """(an option's stop, what it is a price of: store.ON_OPTION, or "" for the stock). Traders say it both ways,
+    and the number says which: "138" with the stock at 140, "1.50" on a call bought at 2.35. "50%" is of what was
+    `paid`, "LOD" is the stock's. `now` is the option's price: a stop on it is below that, for a put as well."""
+    text, call = " ".join(str(raw or "").split()), opt.say_side(cp)
+    stop = parse_stop(text, ticker, paid)
+    if stop is None:
+        return None, ""
+    said = f"A stop at ${chart.fmt_price(stop)}"
+    if text.endswith("%"):
+        if now and stop >= now:
+            raise TradeError(f"The {call} is at ${now:,.2f}, already past a stop at ${stop:,.2f}. Nothing was {done}.")
+        return stop, store.ON_OPTION
+    past = bool(stock) and (stock - stop) * (1 if cp == "C" else -1) <= 0
+    if now and stop < now and not _EDGE.fullmatch(text):
+        if not stock or past or abs(math.log(stop / now)) < abs(math.log(stop / stock)):
+            return stop, store.ON_OPTION
+    if stock and abs(stop / stock - 1) > 0.5:
+        of = f"nor the {call}, at ${now:,.2f}" if now else f"and I have no price for the {call} right now"
+        raise TradeError(f"{said} does not fit {ticker}, at ${chart.fmt_price(stock)}, {of}. "
+                         f"It can be a price of either one, or like `50%`. Nothing was {done}.")
+    if past:
+        raise TradeError(f"{said} is on the wrong side for a {call} with {ticker} at ${chart.fmt_price(stock)}. "
+                         f"Nothing was {done}.")
+    return stop, ""
+
+
+def _on_stock(raw) -> bool:
+    """Whether an option's stop can be a price of the stock, which then has to be looked up."""
+    return bool(text := str(raw or "").strip()) and not text.endswith("%")
 
 
 def _share_entry(o: dict, ticker: str, bars_fn: Callable) -> tuple[dict, Callable[[], str]]:
@@ -956,7 +1085,7 @@ def _share_entry(o: dict, ticker: str, bars_fn: Callable) -> tuple[dict, Callabl
     instrument = parse_ticker(o.get("via")) or ticker
     side = "short" if str(o.get("side") or "").lower() == "short" else "long"
     typed = parse_price(o.get("price"))
-    candles(instrument, "5", bars_fn)               # start the chart's data now, use it later
+    candles(instrument, o["chart"], bars_fn)        # start the chart's data now, use it later
     live = quote(instrument)
     if _EDGE.fullmatch(str(o.get("stop") or "").strip()):
         day_range(instrument)
@@ -984,23 +1113,23 @@ def _option_entry(o: dict, ticker: str, bars_fn: Callable, now: float) -> tuple[
     ask = opt.read(o.get("contract"), ticker, now)
     typed = parse_price(o.get("price"))
     typed = ask.premium if typed is None else typed
-    stop = parse_stop(o.get("stop"), ticker)
-    candles(ticker, "5", bars_fn)
+    candles(ticker, o["chart"], bars_fn)
     live = quote(ticker)
+    if _EDGE.fullmatch(str(o.get("stop") or "").strip()):
+        day_range(ticker)
     listed = _soon(contracts(ticker, ask.strike, ask.cp), 10 if typed is None else CHECK_WAIT_S)
     pick = opt.choose(ask, listed, ticker, dt.datetime.fromtimestamp(now, chart.ET).date())
     price = pick.mark if typed is None else typed
     if price is None:
         raise TradeError("I could not get a live price for that contract. Add what you paid in `price`. "
                          "Nothing was posted.")
-    stock = live_price(ticker, bars_fn) if stop is not None else _soon(live, STOCK_WAIT_S)
+    stock = live_price(ticker, bars_fn) if _on_stock(o.get("stop")) else _soon(live, STOCK_WAIT_S)
     if typed and stock and pick.mark and typed > 3 * pick.mark and abs(typed / stock - 1) < 0.1:
         raise TradeError(f"${chart.fmt_price(typed)} looks like the stock's price. `price` is what you paid for the "
                          f"contract, now about ${pick.mark:,.2f}. Nothing was posted.")
-    if stop is not None and stock:
-        check_option_stop(stop, stock, ask.cp, ticker)
+    stop, on = option_stop(o.get("stop"), ticker, ask.cp, stock=stock, now=price, paid=price)
     return ({"ticker": ticker, "instrument": ticker, "side": "long" if ask.cp == "C" else "short", "sign": 1,
-             "entry": price, "stop": stop, "contract": pick.occ, "under_entry": stock},
+             "entry": price, "stop": stop, "stop_on": on, "contract": pick.occ, "under_entry": stock},
             lambda: option_check(typed, pick))
 
 
@@ -1043,19 +1172,21 @@ def make_entry(interaction: dict, bars_fn: Callable, now: float) -> Answer:
     _member_limit(interaction, now)
     gid = str(interaction.get("guild_id") or "")
     o = read_line(_options(interaction), gid, trader(interaction)[0], now)
+    picked = o.get("chart") or ""
+    o["chart"] = picked or usual_chart(trader(interaction)[0])
     ticker = o["ticker"]
     fields, double_check = (_option_entry(o, ticker, bars_fn, now) if str(o.get("contract") or "").strip()
                             else _share_entry(o, ticker, bars_fn))
     uid, name, avatar = trader(interaction)
     if held := _held(gid, uid, fields):
         return _add_answer(held, uid, bars_fn, now, price=fields["entry"], size=parse_size(o.get("size")),
-                           note=parse_note(o.get("note")), stop=fields["stop"], setup=parse_setup(o.get("setup")),
-                           stock=fields.get("under_entry"), double_check=double_check)
+                           note=parse_note(o.get("note")), stop=(fields["stop"], fields.get("stop_on", "")),
+                           setup=parse_setup(o.get("setup")), stock=fields.get("under_entry"), double_check=double_check, tf=picked)
     trade = store.add(Trade(
         id=store.new_id(), guild_id=gid,
         channel_id=str(interaction.get("channel_id") or ""), user_id=uid, user_name=name, avatar_url=avatar,
         size=parse_size(o.get("size")), note=parse_note(o.get("note")), setup=parse_setup(o.get("setup")), opened_at=now,
-        member=int(not can_post(interaction)), **fields))
+        member=int(not can_post(interaction)), chart=o["chart"], chart_at=now if picked else None, **fields))
     data = _entry_message(trade)
 
     def late() -> tuple[dict, chart.Spec]:
@@ -1072,7 +1203,7 @@ def make_entry(interaction: dict, bars_fn: Callable, now: float) -> Answer:
         done = ("Posted. Pick what is missing and I will put it on the alert. Undo takes the alert down." if missing else
                 "Posted. Undo takes the alert down. Edit, on the alert, changes the setup, size, stop or note.")
         _receipt(app_id, token, "\n".join([c for c in checks if c] + [done + _watch_words(trade)]),
-                 "undoentry", trade.id, uid, finish_rows(trade, missing) if missing else None)
+                 "undoentry", trade.id, uid, finish_rows(trade, missing))
     return Answer(data, after)
 
 
@@ -1093,6 +1224,7 @@ def finish_rows(trade: Trade, asked: list[str]) -> list:
         rows += menu("setup", "Setup", _setup_names(trade.guild_id, trade.user_id), "Type another setup")
     if "size" in asked:
         rows += menu("size", "Size", [*store.sizes_used(trade.guild_id, trade.user_id), *SIZES], "Type another size")
+    rows += chart_row("entry", trade.id, trade.user_id, trade.chart)
     stop = [_button("Move the stop" if trade.stop else "Set a stop", "tagstop", trade.id, trade.user_id)]
     return rows + _row(*(stop if "stop" in asked else []), _button("Undo", "undoentry", trade.id, trade.user_id, 4))
 
@@ -1101,15 +1233,14 @@ def make_tag(interaction: dict, trade_id: str, uid: str, what: str, raw, bars_fn
     """A pick on the receipt: the alert and its picture say it a moment later."""
     trade = _still_open(trade_id)
     if what == "stop":
-        value = _form_stop(trade, {"stop": raw})
-        _check_new_stop(trade, value, bars_fn)
+        stop, on = _new_stop(trade, raw, bars_fn)
+        trade = store.edit_entry(trade_id, uid, now, stop=stop, stop_on=on)
     else:
-        value = {"setup": parse_setup, "size": parse_size}[what](raw)
-    trade = store.edit_entry(trade_id, uid, now, **{what: value})
+        trade = store.edit_entry(trade_id, uid, now, **{what: {"setup": parse_setup, "size": parse_size}[what](raw)})
     message = interaction.get("message") or {}
     there = str(message.get("components") or "")
     asked = [k for k in ("setup", "size", "stop") if f"{PREFIX}|tag{k}|" in there]
-    said = [trade.setup, trade.size and f"size {trade.size}", trade.stop and f"stop ${chart.fmt_price(trade.stop)}"]
+    said = [trade.setup, trade.size and f"size {trade.size}", trade.stop and f"stop {stop_price(trade)}"]
     said = [w for w in said if w]
     checks = [part for part in str(message.get("content") or "").split("\n") if part.startswith("**Check")]
     text = f"On the alert: {', '.join(said)}." if said else "Taken off the alert."
@@ -1123,20 +1254,49 @@ def make_tag(interaction: dict, trade_id: str, uid: str, what: str, raw, bars_fn
 _REDRAWS = [threading.Lock() for _ in range(16)]
 
 
-def _redraw(trade_id: str, bars_fn: Callable, send: Callable | None = None) -> None:
+def _redraw(trade_id: str, bars_fn: Callable, send: Callable | None = None, tf: str = "") -> None:
     """Draw an entry's alert again. `send(trade, card, png, filename)` puts it there; without one it goes
-    to the message the log knows."""
+    to the message the log knows. `tf` is a timeframe just picked: it is drawn even if the trade is older."""
     with _REDRAWS[hash(trade_id) % len(_REDRAWS)]:
         trade = store.get(trade_id)
-        if not trade:                   # undone in the meantime
+        if not trade or tf and trade.chart != tf:       # undone, or another one tapped, in the meantime
             return
-        tf = chart.pick_tf(trade.opened_at, time.time())
-        png = _picture(entry_chart(trade, tf, trade.opened_at), bars_fn, trade.avatar_url)
+        png = _picture(entry_chart(trade, tf or trade_tf(trade, time.time())), bars_fn, trade)
         card, name = {"embeds": [entry_embed(trade)]}, f"{trade.instrument}_entry.png"
         if send:
             send(trade, card, png, name)
         else:
             _on_message("PATCH", trade, trade, trade.opened_at, **(_with_picture(card, png, name) if png else {"json": card}))
+
+
+def make_chart(interaction: dict, kind: str, tf: str, row_id: str, uid: str, bars_fn: Callable, now: float) -> Answer:
+    """A timeframe tapped on a receipt: the same alert, with its chart drawn again."""
+    found = (store.get(row_id), None) if kind == "entry" else store.as_of(kind, row_id, uid)
+    trade, row = found or (None, None)
+    if not trade:
+        raise TradeError("That alert was taken down.")
+    store.choose_chart(trade.id, uid, tf, now)
+    candles(trade.instrument, tf, bars_fn)
+    message = interaction.get("message") or {}
+    rows = message.get("components") or []
+    for b in (b for r in rows for b in r.get("components") or []):
+        _, action, *_ = [*str(b.get("custom_id") or "").split("|"), "", ""]
+        if b.get("type") == 2 and action.startswith(_TF_ACTION[kind]):
+            b["style"] = 1 if action == _TF_ACTION[kind] + tf else 2
+
+    def after(*_) -> None:
+        if kind == "entry":
+            return _redraw(trade.id, bars_fn, tf=tf)
+        with _REDRAWS[hash(row_id) % len(_REDRAWS)]:
+            if (store.get(trade.id) or trade).chart != tf or not store.as_of(kind, row_id, uid):
+                return                          # another one tapped, or it was undone, in the meantime
+            card = (exit_embed if kind == "exit" else add_embed)(trade, row)
+            spec = (exit_chart if kind == "exit" else add_chart)(trade, row, tf)
+            if png := _picture(spec, bars_fn, trade, trader(interaction)[2]):
+                picture = _with_picture({"embeds": [card]}, png, f"{trade.instrument}_{kind}.png")
+                _on_message("PATCH", trade, row, row.at, **picture)
+    return Answer({"content": message.get("content") or "", "components": rows, "allowed_mentions": di.NO_MENTIONS}, after,
+                  kind="update")
 
 
 def watching() -> bool:
@@ -1148,13 +1308,19 @@ def watching() -> bool:
 def _watch_words(trade: Trade) -> str:
     if not trade.stop or not watching():
         return ""
-    return f" I will message you if {trade.instrument} reaches ${chart.fmt_price(trade.stop)} while the market is open."
+    what, price = (f"the {opt.say_side(opt.read_occ(trade.contract)[2])}", money(trade, trade.stop)) if trade.stop_on else (
+        trade.instrument, stop_price(trade))
+    return f" I will message you if {what} reaches {price} while the market is open."
 
 
 def _add_answer(held: Trade, uid: str, bars_fn: Callable, now: float, *, price: float, size: str, note: str,
-                stop: float | None, setup: str, stock: float | None, double_check: Callable[[], str]) -> Answer:
-    trade, more = store.add_to(held.id, uid, price=price, size=size, note=note, at=now, under=stock, stop=stop, setup=setup)
-    tf = chart.pick_tf(trade.opened_at, now)
+                stop: tuple[float | None, str], setup: str, stock: float | None, double_check: Callable[[], str],
+                tf: str = "") -> Answer:
+    trade, more = store.add_to(held.id, uid, price=price, size=size, note=note, at=now, under=stock, stop=stop[0],
+                               stop_on=stop[1], setup=setup)
+    if tf:
+        store.choose_chart(trade.id, uid, tf, now)
+    tf = tf or trade_tf(trade, now)
     candles(trade.instrument, tf, bars_fn)
     embed = add_embed(trade, more)
     data = _publish(embed, f"{embed['title']} @ {money(trade, price)}, average {cost(trade)}", trade,
@@ -1172,8 +1338,8 @@ def _add_answer(held: Trade, uid: str, bars_fn: Callable, now: float, *, price: 
         since = opt.say_day(*(dt.datetime.fromtimestamp(t, chart.ET).date() for t in (trade.opened_at, now)))
         text = (f"Added to the ${trade.ticker} trade you opened {since} at {money(trade, trade.entry)}. Undo takes the add off "
                 "again. For a separate trade, exit that one first.")
-        _receipt(app_id, token, (double_check() + "\n" + text + (_watch_words(trade) if stop else "")).strip(), "undoadd",
-                 more.id, uid)
+        _receipt(app_id, token, (double_check() + "\n" + text + (_watch_words(trade) if stop[0] else "")).strip(), "undoadd",
+                 more.id, uid, chart_row("add", more.id, uid, tf) + _row(_button("Undo", "undoadd", more.id, uid, 4)))
     return Answer(data, after)
 
 
@@ -1182,14 +1348,33 @@ def make_add(interaction: dict, trade_id: str, uid: str, v: dict, bars_fn: Calla
     _member_limit(interaction, now)
     trade = _still_open(trade_id)
     price, stock, double_check = _price_now(trade, parse_price(v.get("price")), now, bars_fn)
-    stop = _form_stop(trade, v)
-    _check_new_stop(trade, stop, bars_fn)
+    stop = _new_stop(trade, v.get("stop"), bars_fn)
     return _add_answer(trade, uid, bars_fn, now, price=price, size=parse_size(v.get("size")), note=parse_note(v.get("note")),
                        stop=stop, setup="", stock=stock, double_check=double_check)
 
 
-def _form_stop(trade: Trade, v: dict) -> float | None:
-    return parse_stop(v.get("stop"), trade.instrument, None if trade.contract else trade.entry, trade.sign)
+def _stop_typed(trade: Trade) -> str:
+    """The stop as a form shows it: every digit, or sending the form back unchanged would move it."""
+    return f"{trade.stop:.10g}" if trade.stop else ""
+
+
+def _new_stop(trade: Trade, raw, bars_fn: Callable) -> tuple[float | None, str]:
+    """(the stop, what it is a price of) from a form, for a trade that is on. A stop may follow a trade into
+    profit, so a moved one is held against the price now, not the entry."""
+    if str(raw or "").strip() == _stop_typed(trade):
+        return trade.stop, trade.stop_on
+    if not str(raw or "").strip():
+        return None, ""
+    if trade.contract:
+        held, stock = contract_now(trade), _stock_price(trade, bars_fn) if _on_stock(raw) else None
+        return option_stop(raw, trade.ticker, opt.read_occ(trade.contract)[2], stock=stock or trade.under_entry,
+                           now=held.mark if held else trade.average, paid=trade.entry, done="changed")
+    stop = parse_stop(raw, trade.instrument, trade.entry, trade.sign)
+    price = _stock_price(trade, bars_fn)
+    if price and (price - stop) * trade.sign <= 0:
+        raise TradeError(f"{trade.instrument} is at ${chart.fmt_price(price)}, already past a stop at "
+                         f"${chart.fmt_price(stop)}. Nothing was changed.")
+    return stop, ""
 
 
 def _still_open(trade_id: str) -> Trade:
@@ -1207,11 +1392,17 @@ def _entry_message(trade: Trade) -> dict:
 def make_edit(trade_id: str, uid: str, v: dict, bars_fn: Callable, now: float) -> Answer:
     """The Edit form: save what changed and draw the same alert again."""
     trade = _still_open(trade_id)
-    stop = _form_stop(trade, v)
-    _check_new_stop(trade, stop, bars_fn)
+    stop, on = _new_stop(trade, v.get("stop"), bars_fn)
+    said = str(v.get("chart") or "").strip()
+    tf = line.chart_code(said)
+    if said and not tf:
+        raise TradeError(f"`{said[:20]}` is not a chart I can draw. Use `daily`, `1h`, `30m` or `5m`. Nothing was changed.")
     trade = store.edit_entry(trade_id, uid, now, setup=parse_setup(v.get("setup")), size=parse_size(v.get("size")), stop=stop,
-                             note=parse_note(v.get("note")))
-    candles(trade.instrument, chart.pick_tf(trade.opened_at, now), bars_fn)
+                             stop_on=on, note=parse_note(v.get("note")))
+    tf = "" if tf == trade_tf(trade, now) else tf
+    if tf:
+        store.choose_chart(trade_id, uid, tf, now)
+    candles(trade.instrument, tf or trade_tf(trade, now), bars_fn)
 
     def after(app_id: str, token: str) -> None:
         def send(now_: Trade, card: dict, png: bytes | None, name: str) -> None:
@@ -1219,30 +1410,16 @@ def make_edit(trade_id: str, uid: str, v: dict, bars_fn: Callable, now: float) -
                 _attach_chart(app_id, token, data=_entry_message(now_), png=png, filename=name)
             else:
                 _call("PATCH", f"/webhooks/{app_id}/{token}/messages/@original", json=card)
-        _redraw(trade_id, bars_fn, send)
+        _redraw(trade_id, bars_fn, send, tf)
     return Answer({}, after, kind="redraw")
-
-
-def _check_new_stop(trade: Trade, stop: float | None, bars_fn: Callable) -> None:
-    """A stop may follow a trade into profit, so a moved one is held against the price now, not the entry."""
-    if stop is None or stop == trade.stop:
-        return
-    price = _stock_price(trade, bars_fn)
-    if trade.contract:
-        if price or trade.under_entry:
-            check_option_stop(stop, price or trade.under_entry, opt.read_occ(trade.contract)[2], trade.ticker, "changed")
-    elif price and (price - stop) * trade.sign <= 0:
-        raise TradeError(f"{trade.instrument} is at ${chart.fmt_price(price)}, already past a stop at "
-                         f"${chart.fmt_price(stop)}. Nothing was changed.")
 
 
 def make_stop(interaction: dict, trade_id: str, uid: str, v: dict, bars_fn: Callable, now: float) -> Answer:
     """"Move my stop", from the private note that it was reached."""
     trade = _still_open(trade_id)
-    stop = _form_stop(trade, v)
-    _check_new_stop(trade, stop, bars_fn)
-    trade = store.move_stop(trade_id, uid, stop, now)
-    text = (f"Your {trade.instrument} stop is now ${chart.fmt_price(stop)}. I will message you if it is reached." if stop else
+    stop, on = _new_stop(trade, v.get("stop"), bars_fn)
+    trade = store.move_stop(trade_id, uid, stop, now, on)
+    text = (f"Your {trade.instrument} stop is now {stop_price(trade)}. I will message you if it is reached." if stop else
             f"Your {trade.instrument} trade has no stop now, so I am no longer watching it.")
 
     def after(app_id: str, token: str) -> None:
@@ -1336,6 +1513,7 @@ def _price_now(trade: Trade, typed: float | None, now: float, bars_fn: Callable)
 
 def make_exit(interaction: dict, bars_fn: Callable, now: float, *, trade_ref, price, fraction, note) -> Answer:
     uid, _, avatar = trader(interaction)
+    picked = ""
     by_message = from_our_dm(interaction)
     if by_message:
         trade = _still_open(str(trade_ref))
@@ -1345,16 +1523,19 @@ def make_exit(interaction: dict, bars_fn: Callable, now: float, *, trade_ref, pr
         if said.problem:
             raise TradeError(f"{said.problem} Nothing was posted.")
         fraction, price = fraction or said.fields.get("amount"), price or said.fields.get("price")
-        note = " ".join(x for x in (said.fields.get("note"), note) if x)
+        note, picked = " ".join(x for x in (said.fields.get("note"), note) if x), said.fields.get("chart") or ""
         # Today's picture: the one from the entry may be gone by now. A direct message only knows the
         # trader's general one, not the one they use in the server.
         avatar = avatar or trade.avatar_url
     share, words = parse_fraction(fraction), parse_note(note)
     typed = parse_price(price, zero=bool(trade.contract))
-    tf = chart.pick_tf(trade.opened_at, now)
+    tf = picked or trade_tf(trade, now)
     candles(trade.instrument, tf, bars_fn)
     at, stock, double_check = _price_now(trade, typed, now, bars_fn)
     trade, fill = store.exit_trade(trade.id, uid, price=at, fraction=share, note=words, at=now, under=stock)
+    if picked:
+        store.choose_chart(trade.id, uid, picked, now)
+    rows = chart_row("exit", fill.id, uid, tf) + _row(_button("Undo", "undoexit", fill.id, uid, 4))
     if not by_message:
         trade = replace(trade, avatar_url=avatar)
     embed = exit_embed(trade, fill)
@@ -1376,7 +1557,7 @@ def make_exit(interaction: dict, bars_fn: Callable, now: float, *, trade_ref, pr
                 _call("POST", f"/webhooks/{app_id}/{token}", json=private(text).data)
         else:
             text = "Posted. Made a mistake? Undo takes the alert down and puts the position back on."
-            _receipt(app_id, token, (double_check() + "\n" + text).strip(), "undoexit", fill.id, uid)
+            _receipt(app_id, token, (double_check() + "\n" + text).strip(), "undoexit", fill.id, uid, rows)
             _drop_nag(interaction)
         if not trade.remaining:         # a closed trade's buttons have nothing left to do
             _on_message("PATCH", trade, trade, trade.opened_at, json={"components": []})
@@ -1385,7 +1566,7 @@ def make_exit(interaction: dict, bars_fn: Callable, now: float, *, trade_ref, pr
     if not by_message:
         return Answer(data, after)
     said = {"content": f"{embed['title']} @ {money(trade, at)}, {fmt_pct(trade.pct(at))}. Posting it in <#{trade.channel_id}>.",
-            "components": _row(_button("Undo", "undoexit", fill.id, uid, 4)), "allowed_mentions": di.NO_MENTIONS}
+            "components": rows, "allowed_mentions": di.NO_MENTIONS}
     if _nag_id(interaction):            # the note about the stop is answered, so it becomes the answer
         return Answer({**said, "embeds": []}, after, kind="update")
     return Answer({**said, "flags": di.EPHEMERAL}, after)
@@ -1428,7 +1609,7 @@ def undo(action: str, row_id: str, uid: str) -> Answer:
         row, sent_at, done = trade, trade.opened_at, f"Undone. ${trade.ticker} is off the log."
     elif action == "undoadd":
         trade, row = store.undo_add(row_id, uid)
-        stop = f", with its stop at ${chart.fmt_price(trade.stop)}" if trade.stop else ""
+        stop = f", with its stop at {stop_price(trade)}" if trade.stop else ""
         sent_at, done = row.at, f"Undone. Your ${trade.ticker} trade is back to {cost(trade)}{stop}."
     else:
         trade, row = store.undo_exit(row_id, uid)
@@ -1471,33 +1652,190 @@ def board_line(t: Trade, price: float | None, now: float) -> str:
     return f"{name} @ {cost(t)}{state}{part}{past} · {fmt_held(now - t.opened_at)}"
 
 
-def make_board(interaction: dict) -> Answer:
-    """The UCT traders' open trades, for whoever may see those. A member's own come first, and only to them."""
-    uid, all_ = trader(interaction)[0], store.open_trades(str(interaction.get("guild_id") or ""))
-    desk = [t for t in all_ if not t.member] if can_view(interaction) else []
-    rows = [t for t in all_ if t.member and t.user_id == uid] + desk
-    if not rows:
-        return private("Nobody has an open trade right now." if can_view(interaction) else "You have no open trade.")
-    now = time.time()
-    prices = board_prices(rows[:BOARD_MAX])
-    by_trader: dict = {}
-    for t in rows[:BOARD_MAX]:
-        by_trader.setdefault(t.user_id, []).append(t)
-    blocks = []
-    for trades in by_trader.values():
-        lines = [f"**{trades[0].user_name}**", *(board_line(t, prices.get(t.id), now) for t in trades)]
-        blocks.append("\n".join(lines))
-    more = f"\n\n{len(rows) - BOARD_MAX} older trades not shown." if len(rows) > BOARD_MAX else ""
-    # Whole traders only: cutting the text at Discord's limit would break a line, or a link, in half.
-    text = ""
-    for b in blocks:
-        if len(text) + len(b) + len(more) + 2 > 4000:
-            more = "\n\nMore open trades than fit here."
+def _people(rows: list[Trade], uid: str) -> dict[str, list[Trade]]:
+    """The open trades by who posted them: the viewer first, then whoever traded last."""
+    by: dict = {}
+    for t in sorted(rows, key=lambda t: t.user_id != uid):
+        by.setdefault(t.user_id, []).append(t)
+    return by
+
+
+def people_menu(people: dict[str, list[Trade]], uid: str, picked: str) -> list:
+    """Under the board: one person's trades, or everyone's again. Discord allows 25 names in a menu."""
+    options = [{"label": "Everyone", "value": ALL}]
+    options += [{"label": trades[0].user_name[:100], "value": who, "description": f"{len(trades)} open"}
+                for who, trades in people.items()]
+    for o in options:
+        o["default"] = o["value"] == picked
+    return [row for i in range(0, min(len(options), 125), 25)
+            for row in _row({"type": 3, "custom_id": f"{PREFIX}|board{i // 25}|-|{uid}", "options": options[i:i + 25],
+                             "placeholder": "See one trader and their record" if not i else "More traders"})]
+
+
+def _person(trades: list[Trade], prices: dict, now: float, most: int = BOARD_TEXT) -> str:
+    """One person's open trades, the newest first. A line, or a link in it, is never cut in half."""
+    lines, size = [f"**{trades[0].user_name}**{' · Member' if trades[0].member else ''} · {len(trades)} open"], 0
+    for t in trades[:BOARD_MAX]:
+        text = board_line(t, prices.get(t.id), now)
+        if (size := size + len(text) + 1) > most - 150:
             break
-        text += ("\n\n" if text else "") + b
-    ans = private("")
-    ans.data["embeds"] = [{"title": f"Open trades · {len(rows)}", "description": text + more, "color": GREY}]
+        lines.append(text)
+    if (older := len(trades) - len(lines) + 1) > 0:
+        lines.append(f"and {older} older")
+    return "\n".join(lines)
+
+
+def _long_board(people: dict[str, list[Trade]], priced: set, prices: dict, now: float) -> str:
+    """More than fits in one message: the first people in full, then the others by their tickers, so that
+    nobody with a trade on is missing. A name picked in the menu shows that person's in full."""
+    if len(people) == 1:
+        return _person(*people.values(), prices, now)
+
+    def brief(trades: list[Trade]) -> str:
+        said = f"**{trades[0].user_name}** · {len(trades)} open: " + ", ".join(dict.fromkeys(f"${t.ticker}" for t in trades))
+        return said if len(said) <= 160 else said[:160].rsplit(",", 1)[0] + "…"
+    short, full, room = [brief(trades) for trades in people.values()], [], BOARD_TEXT - 200
+    size = sum(len(one) + 1 for one in short)               # a line for everyone first, then what still fits in full
+    for trades in people.values():
+        block = _person(trades, prices, now, room if full else max(1200, room - size))
+        grown = size + len(block) + 1 - len(short[0])
+        if full and (grown > room or not all(t.id in priced for t in trades)):
+            break
+        full.append(block)
+        short.pop(0)
+        size = grown
+    gone = 0
+    while short and size > room:
+        size -= len(short.pop()) + 1
+        gone += 1
+    last = "Pick a name below for their trades in full." + (f" The menu has {gone} more." if gone else "")
+    return "\n\n".join(x for x in (*full, "\n".join(short), last) if x)
+
+
+ALL = "all"
+
+
+def board_is_shared(interaction: dict) -> bool:
+    """Whether /trades answers the whole channel. Open trades are paid content, so only where alerts are posted (channels
+    just members can see), and only for someone who may write there. Anywhere else the board is theirs alone."""
+    listed = {x.partition(":")[0].strip() for x in (os.environ.get("TRADE_ALERT_CHANNEL_IDS") or "").split(",")}
+    here = (str(interaction.get("channel_id") or "") in listed - {""} or member_place(interaction)
+            or str(interaction.get("guild_id") or "") in STAFF_GUILDS)
+    may = str((interaction.get("member") or {}).get("permissions") or "0")
+    return here and may.isdigit() and bool(int(may) & (di.ADMINISTRATOR_BIT | SEND_MESSAGES_BIT))
+
+
+def make_board(interaction: dict, who: str = ALL, shared: bool = False) -> Answer:
+    """The UCT traders' open trades, for whoever may see those, or the page of `who`, a member too. On the board
+    a member's own trades are only for them: first on a private one, in a private note under a shared one."""
+    uid, gid = trader(interaction)[0], str(interaction.get("guild_id") or "")
+    all_ = store.open_trades(gid)
+    desk = [t for t in all_ if not t.member] if can_view(interaction) else []
+    own = [t for t in all_ if t.member and t.user_id == uid]
+    if who != ALL and (can_view(interaction) or who == uid) and (theirs := store.trades_of(gid, who)):
+        ans = _page(theirs)
+        ans.data["components"] = people_menu(_people(desk if shared else own + desk, uid), uid, who)
+        if shared:
+            del ans.data["flags"]
+        return ans
+    shared = shared and bool(desk)
+    rows = desk if shared else own + desk
+    if not rows:
+        none = private("Nobody has an open trade right now." if can_view(interaction) else "You have no open trade.")
+        return replace(none, data={**none.data, "embeds": [], "components": []})
+    ans = _board(rows, uid)
+    if not shared:
+        return ans
+    del ans.data["flags"]
+    if own:
+        ans.after = lambda app_id, token: _call("POST", f"/webhooks/{app_id}/{token}", json=_board(own, uid).data)
     return ans
+
+
+def _named_person(data: dict, uid: str) -> str:
+    """How the server calls somebody picked in the command's box."""
+    found = data.get("resolved") or {}
+    member, user = ((found.get(k) or {}).get(uid) or {} for k in ("members", "users"))
+    name = member.get("nick") or user.get("global_name") or user.get("username") or "That person"
+    return re.sub(r"[*_`~|<>@\\\[\]()]", "", str(name))[:80] or "That person"
+
+
+def _board(rows: list[Trade], uid: str) -> Answer:
+    people = _people(rows, uid)
+    priced = [t for trades in people.values() for t in trades][:BOARD_MAX]
+    now, prices = time.time(), board_prices(priced)
+    text = "\n\n".join(_person(trades, prices, now) for trades in people.values())
+    if len(priced) < len(rows) or len(text) > BOARD_TEXT:
+        text = _long_board(people, {t.id for t in priced}, prices, now)
+    ans = private("")
+    ans.data["embeds"] = [{"title": f"Open trades · {len(rows)}", "description": text, "color": GREY,
+                           "footer": {"text": _prices_at(now)}}]
+    ans.data["components"] = people_menu(people, uid, ALL)
+    return ans
+
+
+def _prices_at(now: float) -> str:
+    return f"Prices at {dt.datetime.fromtimestamp(now, chart.ET).strftime('%I:%M %p').lstrip('0')} ET"
+
+
+LAST_CLOSED = 5
+MOVED = "\\*"                     # a star Discord shows, and does not read as italics
+
+
+def _page(trades: list[Trade]) -> Answer:
+    """One person: what they have on, what their closed trades did, and the last few of those."""
+    now, latest = time.time(), trades[0]
+    on = [t for t in trades if t.closed_at is None]
+    closed = sorted((t for t in trades if t.closed_at is not None), key=lambda t: -t.closed_at)
+    results = [record.result(t) for t in closed]
+    top = (_person(on, board_prices(on[:BOARD_MAX]), now, BOARD_TEXT // 2) if on else
+           f"**{latest.user_name}**{' · Member' if latest.member else ''} · nothing open")
+    parts = [top, _record(results, trades)]
+    if results:
+        parts.append("\n".join(["**Last closed**", *map(_closed_line, results[:LAST_CLOSED])]))
+    if moved := sum(r.moved for r in results):
+        parts.append(f"{MOVED} {moved} {'is' if moved == 1 else 'are'} measured at the market's price when posted: "
+                     "the typed one was better.")
+    ans = private("")
+    ans.data["embeds"] = [{"description": "\n\n".join(parts), "color": GREY, "thumbnail": {"url": latest.avatar_url},
+                           **({"footer": {"text": _prices_at(now)}} if on else {})}]
+    return ans
+
+
+def _closed_line(r: record.Result) -> str:
+    link, name = message_link(r.trade), headline(r.trade)
+    how = fmt_pct(r.pct) + (f" · {r.r:+.1f}R" if r.r is not None else "")
+    name = f"[{name}]({link})" if link else name
+    return f"{name} **{how}**{f' {MOVED}' if r.moved else ''} · {_day(r.trade.closed_at)}"
+
+
+def _day(at: float) -> str:
+    day = dt.datetime.fromtimestamp(at, chart.ET)
+    return f"{day:%b} {day.day}" + (f", {day.year}" if day.year != dt.datetime.now(chart.ET).year else "")
+
+
+def _record(results: list[record.Result], trades: list[Trade]) -> str:
+    """Shares and options apart: 80% on an option and 8% on a stock have no average worth reading."""
+    if not results:
+        return "**Record**\nNo closed trades yet."
+    lines = [f"**Record** · since {_day(min(t.opened_at for t in trades))}"]
+    kinds = {"Shares": [r for r in results if not r.trade.contract], "Options": [r for r in results if r.trade.contract]}
+    for kind, some in kinds.items():
+        if not some:
+            continue
+        s = record.summary(some)
+        flat = s.closed - s.up - s.down
+        lines.append(f"{kind}: {s.closed} closed, {s.up} up, {s.down} down" + (f", {flat} flat" if flat else ""))
+        if s.closed < record.ENOUGH:
+            continue
+        lines.append(f"Win rate **{s.win_rate:.0f}%** · average **{fmt_pct(s.average)}**" + (
+            f" · **{s.r:+.1f}R**" + (f" on the {s.with_stop} with a stop" if s.with_stop < s.closed else "")
+            if s.r is not None else ""))
+        lines.append(" · ".join(f"average {word} {fmt_pct(v)}" for word, v in (("win", s.average_up), ("loss", s.average_down))
+                                if v is not None).capitalize())
+    if any(0 < len(some) < record.ENOUGH for some in kinds.values()):
+        lines.append(f"Win rate and averages show from {record.ENOUGH} closed trades.")
+    return "\n".join(lines)
 
 
 # ── autocomplete ─────────────────────────────────────────────────────────────
@@ -1553,9 +1891,10 @@ def exit_choices(guild_id: str, uid: str, typed: str) -> list[dict]:
         at = f"@ {money(t, price)[1:]}" if price is not None else "at the live price"
         words = f"sell {fmt_fraction(share) if share else 'all of it'} {at}"
         value = " ".join([t.id, f.get("amount", ""), f"@{f['price']}" if f.get("price") else "",
-                          f"note {f['note']}" if f.get("note") else ""]).split()
+                          line.CHART_WORDS.get(f.get("chart"), ""), f"note {f['note']}" if f.get("note") else ""]).split()
         if len(" ".join(value)) <= 100:     # longer, and Discord sends what was typed, read the same way
-            out.append(_say(" · ".join(x for x in (_line(t), words, f.get("note")) if x), " ".join(value)))
+            tf = f.get("chart") and f"{chart.TF_WORD[f['chart']]} chart"
+            out.append(_say(" · ".join(x for x in (_line(t), words, tf, f.get("note")) if x), " ".join(value)))
     return out[:25]
 
 
@@ -1608,7 +1947,8 @@ def line_choices(interaction: dict, typed: str, bars_fn: Callable, now: float) -
             raise TradeError(said.problem)
         symbol = via or (opt.UNDERLYING.get(ticker, ticker) if f.get("contract") else ticker)
         quote(symbol)
-        candles(symbol, "5", bars_fn)
+        f["tf"] = f.get("chart") or usual_chart(uid)
+        candles(symbol, f["tf"], bars_fn)
         if _EDGE.fullmatch(f.get("stop", "")):
             day_range(symbol)
         if said.problem and said.needs != "contract":
@@ -1646,11 +1986,12 @@ def read_back(f: dict, c: opt.Contract | None, symbol: str, gid: str, uid: str, 
     price = typed if typed is not None else c.mark if c else stock
     if price is None and not c:
         raise TradeError(f"I have no live price for {symbol}. Check the ticker, or add your price, like `@12.34`.")
-    stop = parse_stop(f.get("stop"), symbol, None if c else price, sign)
-    if stop is not None and c and stock:
-        check_option_stop(stop, stock, c.cp, symbol)
-    elif stop is not None and not c:
-        check_stop(stop, price, sign)
+    if c:
+        stop, on = option_stop(f.get("stop"), symbol, c.cp, stock=stock, now=price, paid=price)
+    else:
+        stop, on = parse_stop(f.get("stop"), symbol, price, sign), ""
+        if stop is not None:
+            check_stop(stop, price, sign)
     held = _held(gid, uid, {"instrument": symbol, "contract": c.occ if c else "", "sign": sign,
                             "side": ("long" if c.cp == "C" else "short") if c else side})
     what = (f"{line.mark(symbol)} {opt.say(c.occ, now).replace(' ·', '')}" if c else
@@ -1658,8 +1999,8 @@ def read_back(f: dict, c: opt.Contract | None, symbol: str, gid: str, uid: str, 
     head = ("Add to " if held else "") + ("Short " if side == "short" and not c else "") + what
     if price is not None:
         head += f" @ {f'{price:,.2f}' if c else chart.fmt_price(price)}{'' if typed is not None else ' now'}"
-    rest = [stop is not None and f"stop {chart.fmt_price(stop)}", f.get("size") and f"size {f['size']}", f.get("setup"),
-            f.get("note") and f"note {f['note']}"]
+    rest = [stop is not None and f"stop {chart.fmt_price(stop)}{f' on the {opt.say_side(c.cp)}' if on else ''}", f.get("size") and f"size {f['size']}", f.get("setup"),
+            f"{chart.TF_WORD[f['tf']]} chart", f.get("note") and f"note {f['note']}"]
     return " · ".join([head, *(x for x in rest if x)])
 
 
@@ -1689,7 +2030,7 @@ def suggest(interaction: dict, bars_fn: Callable) -> list[dict]:
         want = str(typed or "").strip().upper().lstrip("$")
         if len(want) > 1 and any(c["value"] == want and c["name"] != want for c in choices):
             quote(want)
-            candles(want, "5", bars_fn)
+            candles(want, usual_chart(trader(interaction)[0]), bars_fn)
         return choices
     if name == ENTRY and option == "setup":
         return setup_choices(str(interaction.get("guild_id") or ""), trader(interaction)[0], typed)
@@ -1701,7 +2042,7 @@ def suggest(interaction: dict, bars_fn: Callable) -> list[dict]:
             return []
         ticker = opt.UNDERLYING.get(ticker, ticker)
         quote(ticker)                               # keep the head start warm while they pick
-        candles(ticker, "5", bars_fn)
+        candles(ticker, usual_chart(trader(interaction)[0]), bars_fn)
         return contract_choices(ticker, typed, bars_fn, now)
     if name == EXIT and option == "trade":
         uid, gid = trader(interaction)[0], str(interaction.get("guild_id") or "")
@@ -1712,7 +2053,7 @@ def suggest(interaction: dict, bars_fn: Callable) -> list[dict]:
                 quote(t.instrument)
                 if t.contract:
                     contracts(t.instrument, opt.read_occ(t.contract)[3], opt.read_occ(t.contract)[2])
-                candles(t.instrument, chart.pick_tf(t.opened_at, time.time()), bars_fn)
+                candles(t.instrument, trade_tf(t, time.time()), bars_fn)
         return choices
     return []
 
@@ -1736,12 +2077,14 @@ def modal(action: str, trade_id: str, uid: str, about: str = "", trade: Trade | 
         return {"type": 1, "components": [{**field_, "value": value} if value else field_]}
     rows = [box("price", "Price", "Leave blank for the live price"),
             box("note", "Note", "Optional", style=2)]
-    stop_box = box("stop", "Stop (the stock's price)" if trade and trade.contract else "Stop", "e.g. 138.50 or LOD",
-                   f"{trade.stop:g}" if trade and trade.stop else "")
+    stop_box = box("stop", "Stop: the stock's price or the option's" if trade and trade.contract else "Stop",
+                   "e.g. 138.50, 1.20, 50% or LOD" if trade and trade.contract else "e.g. 138.50, 5% or LOD",
+                   _stop_typed(trade) if trade else "")
     if action == "edit":                # filled in with what the trade says now; a cleared box clears it
         rows = [box("setup", "Setup", "e.g. Kicker, Launchpad, Bull Flag", trade.setup, most=SETUP_MAX),
                 box("size", "Position size", "e.g. 5%", trade.size, most=SIZE_MAX),
-                stop_box, box("note", "Note", "Optional", trade.note, style=2)]
+                stop_box, box("chart", "Chart", "daily, 1h, 30m or 5m", chart.TF_WORD[trade_tf(trade, time.time())]),
+                box("note", "Note", "Optional", trade.note, style=2)]
     if action in ("stop", "tagstop"):
         rows = [stop_box]
     if action == "tagsetup":
@@ -1782,7 +2125,15 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
     if itype == 2 and data.get("name") == TRADES:
         if not can_view(interaction) and not member_place(interaction):
             return refuse("The open trades board is for VIP members.")
-        return await answer(lambda: make_board(interaction), app_id, token, DEFER_PRIVATE)
+        shared, who = board_is_shared(interaction), str(_options(interaction).get("who") or "") or ALL
+        if who not in (ALL, trader(interaction)[0]) and not can_view(interaction):
+            return refuse("Other people's trades are for VIP members.")
+
+        def board() -> Answer:
+            if who != ALL and not store.trades_of(str(interaction.get("guild_id") or ""), who, 1):
+                raise TradeError(f"{_named_person(data, who)} has not posted a trade here yet.")
+            return make_board(interaction, who, shared)
+        return await answer(board, app_id, token, DEFER_PUBLIC if shared else DEFER_PRIVATE)
     if itype == 2:
         if not may_post(interaction):
             there = sorted(_ids("TRADE_ALERT_MEMBER_CHANNEL_IDS"))
@@ -1803,14 +2154,20 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
     if len(parts) != 4:
         return refuse("That button is no longer in use.")
     _, action, row_id, owner = parts
+    picked = str((data.get("values") or [""])[0])
+    if itype == 3 and re.fullmatch(r"board\d", action):       # make_board shows only what its presser may see
+        if uid != owner:                    # the board is whoever asked for it's to change; this is a copy of their own
+            return await answer(lambda: make_board(interaction, picked), app_id, token, DEFER_PRIVATE)
+        shared = not int((interaction.get("message") or {}).get("flags") or 0) & di.EPHEMERAL
+        return await answer(lambda: replace(make_board(interaction, picked, shared), kind="update", after=None), app_id, token,
+                            DEFER_UPDATE)
     if uid != owner:
         return refuse("Only the trader who posted this can use these buttons.")
     if action == "add" and not may_post(interaction):
         return refuse("Trade alerts are posted by UCT traders. You can still exit what you have on.")
     by_message, trade = from_our_dm(interaction), None
     if itype == 3 and action == "close":            # picked from the end-of-day list
-        action, row_id = "exit", str((data.get("values") or [""])[0])
-    picked = str((data.get("values") or [""])[0])
+        action, row_id = "exit", picked
     if itype == 3 and action in ("tagsetup", "tagsize") and picked != OTHER:
         return await answer(lambda: make_tag(interaction, row_id, uid, action[3:], picked, bars_fn, now), app_id, token,
                             DEFER_UPDATE)
@@ -1828,6 +2185,10 @@ async def handle(interaction: dict, bars_fn: Callable) -> tuple[dict, Callable |
             return {"type": 7, "data": {"content": text, "embeds": [], "components": []}}, None
         return await answer(lambda: replace(private(text), after=lambda *_: _drop_nag(interaction)), app_id, token,
                             DEFER_PRIVATE)
+    if itype == 3 and (tapped := re.fullmatch(r"(tf|atf|xtf)(D|60|30|5)", action)):
+        kind = next(k for k, v in _TF_ACTION.items() if v == tapped[1])
+        return await answer(lambda: make_chart(interaction, kind, tapped[2], row_id, uid, bars_fn, now), app_id, token,
+                            DEFER_UPDATE)
     if itype == 3 and action in ("undoentry", "undoexit", "undoadd"):
         return await answer(lambda: undo(action, row_id, uid), app_id, token, DEFER_UPDATE)
     v = _modal_values(interaction)
@@ -1863,13 +2224,14 @@ def build_trade_commands() -> list[dict]:
     return [
         {"name": ENTRY, "type": 1, "description": "Post a trade entry with a chart, or add to one you have on",
          "options": [
-             text("trade", "The ticker, or all of it: nvda 145c 1/15 stop 138 5% launchpad", required=True, autocomplete=True),
+             text("trade", "The ticker, or all of it: nvda 145c 1/15 stop 138 5% launchpad daily", required=True,
+                  autocomplete=True),
              price,
              text("contract", "Trading an option? e.g. 145c 1/15. The chart stays on the stock", autocomplete=True),
              text("setup", "The setup, e.g. Kicker, Launchpad, Bull Flag", autocomplete=True),
              text("size", "Position size, e.g. 5% or half", max_length=SIZE_MAX),
              text("side", "Long unless you say Short", choices=choices(("Long", "long"), ("Short", "short"))),
-             text("stop", "Your stop: a price of the stock (for an option too), LOD or HOD", max_length=20),
+             text("stop", "A price, a percent, LOD or HOD. For an option: the stock's price, or the option's", max_length=20),
              text("via", "The fund you used instead, e.g. short ANT via ANTD", autocomplete=True),
              note]},
         {"name": EXIT, "type": 1, "description": "Post an exit or a trim on one of your open trades",
@@ -1880,5 +2242,7 @@ def build_trade_commands() -> list[dict]:
                   choices=choices(("All of it", "all"), ("3/4", "3/4"), ("2/3", "2/3"), ("Half", "1/2"),
                                   ("1/3", "1/3"), ("1/4", "1/4"))),
              note]},
-        {"name": TRADES, "type": 1, "description": "Every trader's open trades and how they are doing"},
+        {"name": TRADES, "type": 1, "description": "The traders' open trades, or one person's trades and record",
+         "options": [{"name": "who", "type": 6, "required": False,
+                      "description": "A trader or a member: their open trades and their record"}]},
     ]

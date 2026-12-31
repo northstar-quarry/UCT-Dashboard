@@ -6,6 +6,7 @@ import { mergeChartSettings } from '../chartDefaults'
 import { mergeSettingsOverride } from '../instanceShape'
 import { resolveOwnChartSettingsSource } from './ownChartSettings'
 import { writeMainChartSettings } from './mainChartWriter'
+import { pricesOn, storedPrices } from '../tickerPrices'
 import { menuThemeVars } from '../../../utils/dividerColor'
 
 // The resolution itself lives in ownChartSettings.js (hooks-free) so
@@ -29,7 +30,7 @@ export { resolveOwnChartSettingsSource, resolveOwnChartMergedSettings } from './
 //                     null). Reads stay on `stored`/the seed; writes go to
 //                     onStore and NEVER to the global pref — that isolation is
 //                     load-bearing.
-export default function useChartSurfaceSettings({ stored = null, onStore = null, chartsTheme = null } = {}) {
+export default function useChartSurfaceSettings({ stored = null, onStore = null, chartsTheme = null, sym = null } = {}) {
   const isOwnChartSurface = stored === null && !onStore
   // (2026-11-28) a KEYED preferences reader: it re-renders only when one of these keys changes (usePreferences.js)
   // (a surface that owns its settings never reads the workspace layout: it is not re-rendered by a board switch)
@@ -71,14 +72,15 @@ export default function useChartSurfaceSettings({ stored = null, onStore = null,
     charts_workspace_layout: prefs.charts_workspace_layout,
     charts_default_chart_widget: prefs.charts_default_chart_widget,
   }
-  writeCtxRef.current = { keyed: keyedForWriter, setPref, setPrefMerged, basis: storedOwnSource }
+  writeCtxRef.current = { keyed: keyedForWriter, setPref, setPrefMerged, basis: storedOwnSource, sym }
   const globalCs = useMemo(() => mergeChartSettings(
     isOwnChartSurface
       ? (ownChartSource || prefs.chart_settings)
       : prefs.chart_settings,
   ), [isOwnChartSurface, ownChartSource, prefs.chart_settings])
   const storedCs = useMemo(() => (stored ? mergeChartSettings(stored) : null), [stored])
-  const cs = storedCs || globalCs
+  // `sym` (2026-12-30): the ticker a chart shows, so a program's placed prices are that ticker's (tickerPrices.js)
+  const cs = pricesOn(storedCs || globalCs, sym)
   // ⭐ WHAT THE CANVAS DRAWS WITH: StockChart merges this surface's RAW blob (the same one ChartPane
   // hands it as `settingsOverride`) over the ACCOUNT's chart_settings, not over the defaults. For a
   // partial blob the two differ: `cs` above fills a missing key from the defaults, the canvas from the
@@ -92,7 +94,8 @@ export default function useChartSurfaceSettings({ stored = null, onStore = null,
     return raw ? mergeSettingsOverride(base, raw) : base
   }, [prefs.chart_settings, stored, ownChartSource])
 
-  const write = useCallback((nextFull) => {
+  const write = useCallback((next) => {
+    const nextFull = storedPrices(next, writeCtxRef.current.sym)
     if (stored || onStore) {
       onStore?.(nextFull)
       return

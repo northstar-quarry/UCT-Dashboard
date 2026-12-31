@@ -68,7 +68,7 @@ const INITIAL_RETRY_MS = 2000
 const RETRY_CAP_MS = 60000
 const STATS_CAP = 512
 
-const _owners = new Map()        // owner -> Set(sym)
+const _owners = new Map()        // owner -> Set(sym), or the function that names them (setTickers)
 let _setTimer = null
 let _buckets = []                // [{ key, tickers, es, connected, live, lastMsg, retryDelay, reconnectTimer, graceUntil }]
 let _retiring = []               // replaced buckets still delivering until their replacements open
@@ -100,19 +100,26 @@ export function quotePushEnabled() {
 
 // ── subscriptions ───────────────────────────────────────────────────────────
 
-/** Replace `owner`'s ticker set (livePriceStore: 'rest', priceStreamManager: 'stream'). Debounced. */
+/** Replace `owner`'s ticker set (livePriceStore: 'rest', priceStreamManager: 'stream'). Debounced.
+ *  ⚡ (2026-12-29) `tickers` may be THE FUNCTION THAT NAMES THEM, read once, when the debounce ends. Both stores hand over
+ *  theirs: they call here on every registration, and a press that swaps to a drawn chart makes two inside its handler (the
+ *  chart leaving, the chart coming), each of which sorted and upper-cased the page's whole list for an answer nobody reads
+ *  for SET_DEBOUNCE_MS (1.4-1.6 ms a press at 3x CPU, 95 traced presses). */
 export function setTickers(owner, tickers) {
-  const set = new Set()
-  for (const t of tickers || []) if (t) set.add(String(t).toUpperCase())
-  if (set.size) _owners.set(owner, set)
-  else _owners.delete(owner)
+  if (typeof tickers === 'function') _owners.set(owner, tickers)
+  else {
+    const set = new Set()
+    for (const t of tickers || []) if (t) set.add(String(t).toUpperCase())
+    if (set.size) _owners.set(owner, set)
+    else _owners.delete(owner)
+  }
   if (_setTimer) clearTimeout(_setTimer)
   _setTimer = setTimeout(_rebuild, SET_DEBOUNCE_MS)
 }
 
 function _union() {
   const all = new Set()
-  for (const s of _owners.values()) for (const t of s) all.add(t)
+  for (const s of _owners.values()) for (const t of (typeof s === 'function' ? s() : s)) if (t) all.add(String(t).toUpperCase())
   return [...all].sort()
 }
 

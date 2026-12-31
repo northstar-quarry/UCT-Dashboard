@@ -164,3 +164,29 @@ def test_ordinary_words_are_not_read_as_screener_or_alert(message, monkeypatch):
     monkeypatch.setattr(dc, "door_answers_by_name", lambda *a, **k: False)
     monkeypatch.setattr(dc, "formula_lane_holds_recipe", lambda *a, **k: False)
     assert dc.one_lane_formula_reason(message, DAILY) is None
+
+
+@pytest.mark.parametrize("message", [
+    "let me place two prices on the chart and shade the zone between them, and alert me when price enters it",
+    "a table with a sparkline for SPY and QQQ, and an alert when RSI crosses 70",
+])
+def test_what_only_a_program_can_do_is_the_program_lanes_first_though_it_asks_for_an_alert(lanes, message):
+    """(2026-12-30) an ask with an alert in it is kept for the formula lane, and from there "let me place two prices on the
+    chart" was written in Pine, which can only ask for the numbers in its settings."""
+    trace = {}
+    assert route(lanes, message, trace=trace)["ok"] and lanes == ["js"], lanes
+    assert trace["only_js"] is True and trace["one_lane_formula"] == "alert"
+
+
+def test_a_program_that_does_not_come_leaves_the_turn_to_the_lanes_it_always_had(lanes, monkeypatch):
+    monkeypatch.setattr(sjs, "js_turn", lambda *a, **k: lanes.append("js") or {"ok": False, "gate": "script:refused", "reason": "no"})
+    message = "let me click a price on the chart, and alert me when price crosses it"
+    assert route(lanes, message)["ok"] and lanes[0] == "js" and lanes[-1] in ("formula", "pine"), lanes
+
+
+@pytest.mark.parametrize("message", ["write it in Pine: let me click a price on the chart, alert when price crosses it",
+                                     "alert me when price enters the zone between 100 and 110"])
+def test_CONTROL_pine_named_and_an_ask_any_lane_can_answer_are_routed_as_before(lanes, message):
+    trace = {}
+    route(lanes, message, trace=trace)
+    assert "only_js" not in trace and lanes and lanes[0] != "js", lanes

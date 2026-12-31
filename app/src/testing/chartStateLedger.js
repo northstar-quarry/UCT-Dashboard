@@ -56,7 +56,7 @@ export const CHART_STATE = {
     // the library, the builder, the pickers: portaled; the studio (create*) is `held` by ChartPane while it is docked
     panel: `q showColors paletteOpen libraryInit colorPanelPos showWidths showFonts showSettings libraryOpen builderOpen builderEverOpened
       builderMode builderDescription builderPine builderDraft builderReplaces createOpen createSeed createSendSeed createOnCode
-      createEditRow builderEditRow comparePopoverOpen alertPopoverOpen alertInitial favMenuOpen favMenuRect`,
+      createEditRow builderEditRow comparePopoverOpen alertPopoverOpen alertInitial alertPlace favMenuOpen favMenuRect`,
     moment: 'hover saveReceipt',
     drawn: 'box countdown studioScope agentPreviewToken',
     host: 'collapsedInternal',   // a toolbar whose parent does not own its fold
@@ -95,6 +95,7 @@ export const CHART_STATE = {
   'components/chart/PatternOverlay.jsx': file({ drawn: 'size setRedrawTick' }),
   'components/chart/CountdownTimer.jsx': file({ drawn: 'now' }),
   'components/chart/DateLoadingNote.jsx': file({ drawn: 'due' }),
+  'components/chart/DateNote.jsx': file({ drawn: 'said' }),   // proved for this ticker, timeframe, date and bar (its key)
   'components/chart/ReplayStepBar.jsx': file({ moment: 'hot' }),
   'components/chart/MobileDrawBar.jsx': file({ host: 'pickerOpen' }),
   'components/chart/MobileToolPicker.jsx': file({ host: 'q' }),

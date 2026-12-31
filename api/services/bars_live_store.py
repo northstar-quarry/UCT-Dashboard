@@ -4425,7 +4425,8 @@ def start() -> None:
         _log.warning("[bars-live] pack reconcile loop start failed: %s", e)
     try:
         # (2026-12-28) the gaps a chart read would be cut at, filled or proved ahead of time: its own thread, started
-        # only when BARS_GAP_SWEEP is not off; it works on the leader alone, outside a trading day's busy hours
+        # only when BARS_GAP_SWEEP is not off (or BARS_HOLE_FILL_UNDO names tickers to take back, done first); it works
+        # on the leader alone, outside a trading day's busy hours
         from api.services import bars_gap_sweep as _gap_sweep
         _gap_sweep.start()
     except Exception as e:  # noqa: BLE001

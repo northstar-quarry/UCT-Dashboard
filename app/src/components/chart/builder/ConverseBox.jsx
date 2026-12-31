@@ -34,7 +34,7 @@ import {
   newAuthoringState, openAuthoringState, applyTurn, undo, readback, isDirty, PATCH_CONTRACT,
 } from './authoring'
 import { converseTurn, transcriptSnippets, distinctNotUnderstood, dataGapLines } from './authoring/converseClient'
-import { scriptCarrierBlock, currentScriptOf, isUndoAsk } from './authoring/workingScript'
+import { scriptCarrierBlock, currentScriptOf, isUndoAsk, withEarlier } from './authoring/workingScript'
 import MessageLength from './authoring/MessageLength'
 import { classifyTurn, OUTCOMES } from './authoring/turnOutcome'
 import { settleScript, checkScript, scriptNeedsFixing, scriptCheckLine, fixRequest } from './authoring/scriptAnswer'
@@ -435,6 +435,7 @@ export default function ConverseBox({
       const carried = tookPlace && scriptCarrierBlock(tookPlace) ? { script: tookPlace }
         : (!before.working || (workingScript && workingScript.companion)) && opensScripts
           && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
+      if (carried.script) carried.script = withEarlier(carried.script, transcript, words)   // (2026-12-30) what it was, when some of it is asked back
       let res = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture, ...carried })
       let turn = classifyTurn(res)
       // ⭐ THE ANSWER IS A SCRIPT: this window's own engine judges it. While it does not run fully the

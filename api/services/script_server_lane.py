@@ -70,6 +70,9 @@ GUARD_READS_UNDECLARED = "script:reads-undeclared"
 
 #: ⭐⭐ (2026-12-12, lane V) what an alert says of a script whose answer depends on where the history starts: the chart runs it
 #: over every bar it loads (up to 12,500 daily bars), an alert over the newest ``MAX_BARS``
+#: (2026-12-30) what an alert says of a program that uses a saved formula settled by later bars (`definition_uses.used_ahead`)
+AHEAD_NOTE = ("it uses {name}, which reads {reach}: on the newest bar, the one an alert looks at, {name} has no final value yet, "
+              "so this alert may never fire. To be told when it is known, read it that many bars later in {name} itself")
 STARTS_NOTE = ("this indicator's value depends on how far back the history goes (a running total, or a first or highest bar "
                "ever): the alert runs it over the newest 5,000 bars, so on a chart holding more its number can differ")
 
@@ -118,6 +121,23 @@ class ScriptRefused(Exception):
         super().__init__(f"{guard}: {sentence}")
         self.guard = guard
         self.sentence = sentence
+
+
+def declared_uses(source: Any) -> List[Dict[str, Any]]:
+    """``[{alias, name, output}]``: the saved indicators a program declares in ``uses``, as the sandbox itself reads its
+    declaration (never a regex of the source; no bar is run). [] when it declares none or does not load."""
+    if not isinstance(source, str) or "uses" not in source or not available():
+        return []
+    import quickjs
+    try:
+        ctx = quickjs.Context()
+        ctx.set_memory_limit(MEMORY_BYTES)
+        ctx.set_time_limit(TIME_LIMIT_S)
+        ctx.eval(prelude())
+        ctx.eval(ctx.eval(f"__sited({json.dumps(source)})"))
+        return [dict(u) for u in json.loads(ctx.eval("JSON.stringify(__uses)"))]
+    except Exception:  # noqa: BLE001 -- a program that does not load is refused by its own run
+        return []
 
 
 def available() -> bool:

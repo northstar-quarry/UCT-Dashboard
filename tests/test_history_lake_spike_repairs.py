@@ -243,7 +243,8 @@ def _run(root, calls, spike_fetch):
         return 0
     last = int(datetime(2026, 11, 17, 0, 59, tzinfo=ZoneInfo("UTC")).timestamp())
     return D.run(root, "packs-7", "bkt", "hist/", runner=runner, today=date(2026, 11, 17), log=lambda *_: None,
-                 read_index=lambda b, p, s: {"series": {"1": {"2026-11": {"last": last}}}}, spike_fetch=spike_fetch)
+                 read_index=lambda b, p, s: {"series": {"1": {"2026-11": {"last": last}}}}, spike_fetch=spike_fetch,
+                 force_publish=True)                       # a repeat, at whatever hour this rail runs
 
 
 def test_the_daily_run_folds_a_newly_repaired_day_with_the_repairs_and_without_them_when_unread(tmp_path):

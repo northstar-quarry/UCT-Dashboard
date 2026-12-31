@@ -1,7 +1,7 @@
 // ROWS WHOSE SILENCE MEANS SOMETHING (2026-12-10, review of #4626): a chart may say "it did not trade then" only from rows the
 // server answered on this page with nothing missing, late or failed. Synthetic entries.
 import { describe, it, expect } from 'vitest'
-import { createPrefetch } from './prefetch'
+import { createPrefetch, DAYS_ASK_AGAIN_MS } from './prefetch'
 import { keyOf, STATUS } from './types'
 
 const BARS = [{ t: '2016-05-11' }, { t: '2025-02-13' }]
@@ -14,6 +14,45 @@ const rowsOf = (entry, net = {}, store = {}) => {
   return pf.settledRows('GAP', 'D')
 }
 const ok = { restSeen: true, status: STATUS.CURRENT, bars: BARS, error: null, needsFull: false, pendingHistoryRev: null, localHoleFrom: null, liveGapFrom: null }
+
+// (2026-12-30) the date note's days: LWACU 60m at 6/23/2023, no daily chart on the page
+describe('askDays', () => {
+  const make = ({ entry = null, answer = ok, fail = false } = {}) => {
+    const key = keyOf({ sym: 'GAP', tf: 'D' }), asks = [], primes = []
+    let held = entry, t = 1000, due = true
+    const pf = createPrefetch({
+      store: { peek: (k) => (k === key ? held : null), network: { filling: () => false }, deepPending: () => due, deepUnavailable: () => false,
+        registry: { acquire: () => {}, release: () => {} }, persist: { hydrate: async () => null },
+        ensure: async (k, o) => { asks.push([k, o.priority]); if (fail) throw new Error('offline'); held = answer; return held },
+        deepPrime: async (k, o) => { primes.push([k, o.priority]) }, deepJoined: async () => { due = false; return true } },
+      tickerMeta: () => {}, extended: () => false, steady: () => t,
+    })
+    return { pf, asks, primes, key, tick: (ms) => { t += ms }, joined: () => { due = false } }
+  }
+  it('asks the days and their history once, in the shared lane\'s places, and they are settled then', async () => {
+    const m = make()
+    expect(m.pf.settledRows('GAP', 'D'), 'NON-VACUITY').toBe(null)
+    await m.pf.askDays('GAP')
+    expect(m.asks).toEqual([[m.key, 'grid']])
+    expect(m.primes).toEqual([[m.key, 'grid']])
+    expect(m.pf.settledRows('GAP', 'D')).toBe(BARS)
+  })
+  it('ten dates in a row for one ticker: one fetch, one that failed or proved nothing too; again only later', async () => {
+    for (const o of [{ fail: true }, { answer: { ...ok, status: STATUS.UPDATING } }]) {
+      const m = make(o)
+      for (let i = 0; i < 10; i++) { const p = m.pf.askDays('GAP'); if (i % 2) await p; m.tick(500) }
+      expect(m.asks.length).toBe(1)
+      m.tick(DAYS_ASK_AGAIN_MS)
+      await m.pf.askDays('GAP')
+      expect(m.asks.length, 'CONTROL a minute later').toBe(2)
+    }
+  })
+  it('days held and settled: nothing is asked', async () => {
+    const m = make({ entry: ok }); m.joined()
+    await m.pf.askDays('GAP')
+    expect(m.asks).toEqual([])
+  })
+})
 
 describe('settledRows', () => {
   it('CONTROL an answered, current entry: its rows', () => {

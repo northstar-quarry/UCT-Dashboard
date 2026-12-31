@@ -228,13 +228,32 @@ def _house_plots() -> Dict[str, dict]:
     return out
 
 
+#: ⭐ (2026-12-30) house outputs that never hold a value on the NEWEST DAILY bar, and why. Not offered as a column; one a
+#: member already has says this. `test_indicator_columns_house.py` derives the set by computing every address.
+NEVER_ON_THE_NEWEST_DAY = {
+    "vwap": "VWAP starts again each session, so a daily bar has none; it is drawn on charts below a day",
+    "ichimoku.chikou": "the Chikou Span is the close drawn 26 bars back, so the newest bar never has one; "
+                       "add the Price (Close) column for that number",
+}
+
+
 def house_column(address: str, sym: str, *, now: float, reader: BarsReader) -> dict:
+    """One house output's cell. ⭐⭐ (2026-12-30) CALLED AS AN ALERT ON IT IS (`alert_user_series.call_series`): an RS
+    output is the symbol against its benchmark, so its column is told the symbol and the timeframe. ⚰️ It was called
+    with the bars alone, which that lane answers with no value on any bar: the RS line, its average and the rating read
+    "No value" for every symbol, and its events (a new high, a cross) read "no" for every symbol, which was not known.
+    """
+    from api.services import alert_rs_series
     from api.services import alert_series
+    from api.services import alert_user_series as aus
     from api.services import indicator_alert_evaluator as ev
     plots = _house_plots()
     plot = plots.get(address)
-    if plot is None or alert_series.series_function(ev.resolve_address(address)) is None:
+    fn = alert_series.series_function(ev.resolve_address(address)) if plot is not None else None
+    if fn is None:
         return refused(R_NOT_FOUND, f"{address} is not a UCT house indicator")
+    if address in NEVER_ON_THE_NEWEST_DAY:
+        return refused(R_NO_VALUE, NEVER_ON_THE_NEWEST_DAY[address])
     want = ev.bars_needed_for_alert({"indicator": address, "params_json": None})
     closed = closed_bars(sym, want, now, reader)
     if not closed:
@@ -242,10 +261,18 @@ def house_column(address: str, sym: str, *, now: float, reader: BarsReader) -> d
     late = late_sentence(closed, now)
     if late:
         return refused(R_DATA_LATE, late)
-    series = alert_series.series_for(ev.resolve_address(address), closed, dict(plot["inputs"]))
-    col = list(series or [])
+    inputs = dict(plot["inputs"])
+    col = list(aus.call_series(fn, closed, inputs, tf=TF, sym=sym) or [])
     if len(col) != len(closed):
         return refused(R_NOT_COMPUTABLE, "the house column answered a column of the wrong length")
+    if not any(_finite(v) for v in col):
+        # ⛔ a signal with no number on any bar is not known, which is not "no"
+        blank = alert_rs_series.blank_benchmark(address, sym, TF, inputs, closed)
+        if blank:
+            name, itself = blank
+            return refused(R_NO_VALUE, f"it is measured against {name}, which is this symbol itself" if itself else
+                           f"it is measured against {name}, and this server holds no daily bars for {name}")
+        return refused(R_NO_VALUE, f"no value on any of the {len(closed)} closed daily bars held for {sym}")
     return cell_of(col, closed[-1].get("t"), signal=plot["signal"])
 
 
@@ -545,7 +572,23 @@ def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: 
                 out[k]["refused"] = refused(R_NOT_FOUND, "this indicator is not one of your saved indicators "
                                                          "(it may have been deleted)")
     conds = _condition_columns(conditions, rows, names, out, len(parsed))
-    for sym in syms_now:
+    from api.services import alert_rs_series
+    # one benchmark read for the whole table; the server's own reader is the pass's default one
+    with alert_rs_series.rs_pass(None if reader is _read_bars else reader):
+        _fill_cells(out, syms_now, by_def, rows, parsed, conds, settings, now=now, reader=reader, data_reads=data_reads)
+    for sym in syms_over:
+        for key in out:
+            if "refused" not in out[key]:
+                out[key]["cells"][sym] = refused(R_TOO_MANY, f"only the first {MAX_SYMBOLS} symbols of a table are "
+                                                             "computed")
+    return out
+
+
+def _fill_cells(out: dict, syms: Sequence[str], by_def: Mapping[tuple, List[str]], rows: Mapping[str, Optional[dict]],
+                parsed: Sequence[tuple], conds: Mapping[str, tuple], settings: Mapping[str, Any], *, now: float,
+                reader: BarsReader, data_reads: bool) -> None:
+    """Every column's cell for each of ``syms``, written into ``out``."""
+    for sym in syms:
         for (def_id, _sig), ks in by_def.items():
             row = rows.get(def_id)
             if row is None:
@@ -560,12 +603,6 @@ def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: 
                 out[key]["cells"][sym] = house_column(spec["address"], sym, now=now, reader=reader)
         for key, (row, c) in conds.items():
             out[key]["cells"][sym] = condition_cell(row, c, sym, now=now, reader=reader, data_reads=data_reads)
-    for sym in syms_over:
-        for key in out:
-            if "refused" not in out[key]:
-                out[key]["cells"][sym] = refused(R_TOO_MANY, f"only the first {MAX_SYMBOLS} symbols of a table are "
-                                                             "computed")
-    return out
 
 
 #: a condition column's key: ``cond:`` and the caller's own name for it
@@ -638,5 +675,7 @@ def catalog_for(user_id: Any) -> list:
                         "group": "Your indicators", "def_id": row["def_id"], "indicator": lab["indicator"],
                         "output": lab["output"]})
     for address, plot in _house_plots().items():
+        if address in NEVER_ON_THE_NEWEST_DAY:
+            continue
         out.append({"key": f"{KEY_PREFIX}h:{address}", "label": plot["label"], "group": "UCT indicators"})
     return out

@@ -15,8 +15,8 @@
       "id": "YIB-2",
       "mutant": "the row never offers the door",
       "file": "app/src/components/chart/YourIndicatorActions.jsx",
-      "from": "      {column && (\n        <button type=\"button\" className={actionClassName} data-testid=\"your-indicator-board\"",
-      "to": "      {false && (\n        <button type=\"button\" className={actionClassName} data-testid=\"your-indicator-board\"",
+      "from": "        {column && (\n          <button type=\"button\" className={actionClassName} data-testid=\"your-indicator-board\"",
+      "to": "        {false && (\n          <button type=\"button\" className={actionClassName} data-testid=\"your-indicator-board\"",
       "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
       "expectRed": "asks the board for the output"
     },
