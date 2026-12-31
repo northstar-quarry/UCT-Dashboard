@@ -75,6 +75,13 @@ describe('room for a line, box or path drawn past the newest bar', () => {
     expect(paintObjects(ctx(), { frame, lines: [{ x1: 90, y1: 1, x2: 99, y2: 2, bx1: 90, bx2: 99, color: '#fff', width: 1 }] }, m).labelOverflowRight || 0).toBe(0)
     expect(paintObjects(ctx(), line(400), m).labelOverflowRight || 0).toBe(0)
   })
+  // ⭐ (2026-12-30) paths drawn 60 days on from the bar after the newest end on the 61st, each with its date beside it
+  it('LR1 a path that ends 61 bars ahead asks for its room, and so does the name at its end, wherever its point stands', () => {
+    expect(paintObjects(ctx(), line(160), m).labelOverflowRight).toBe(8 + 160 * 8 - 840)
+    const name = (bx) => ({ frame, labels: [{ x: null, bx, y: 1, style: 'label_left', size: 'small', color: 'rgba(0,0,0,0)', textcolor: '#fff', text: '2026-10-05' }] })
+    expect(paintObjects(ctx(), name(160), m).labelOverflowRight).toBeGreaterThan(8 + 160 * 8 - 840 + 70)     // (ten characters of 7 px)
+    expect(paintObjects(ctx(), name(400), m).labelOverflowRight || 0).toBe(0)
+  })
   it('CONTROL: an end ahead that already fits on the plot asks for nothing', () => {
     expect(paintObjects(ctx(), line(102), m).labelOverflowRight || 0).toBe(0)      // 8 + 102 * 8 = 824 < 840
   })
