@@ -737,6 +737,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       freshenWould: (sym) => flipFreshenWould(member, sym),
       freshenForSwap: (sym) => flipFreshen(member, sym),
       showDecided: (sym) => {
+        tellSwitch(sym)
         lastOutcomeRef.current = null   // the synchronous warm path, as the effect's same-tick commit records it
         const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)
         if (r) { r.shown = r.at; r.quiet = quietFor(sym, viewRef.current.tf) }   // (shown in the key's own task: its commit is its show)
@@ -815,6 +816,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
 
     function run() {
       const gen = ++genRef.current
+      tellSwitch(requestedSym)
       // (the hang guard's origin: the oldest request this chart has left unshown, see unshownSinceRef)
       if (unshownSinceRef.current == null) unshownSinceRef.current = Date.now()
       const startedAt = unshownSinceRef.current

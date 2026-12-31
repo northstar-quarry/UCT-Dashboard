@@ -8,6 +8,10 @@
 //   B6  the switch off (liveSoonSwitch): nothing is asked before the press
 //   B7  (red first) four letters that each ask for something new, typed slowly: PAYC through P, PAYX and PAY
 //   B8  the names not chosen: nothing the stream still says of them after the press reaches a chart, the store or a price
+//   B9  (red first in extended hours) a letter that is a ticker, then a text that is none: QQQ through Q and QQ, SPY through S and SP
+//   B11 (red first in extended hours) shown in the press's own task (no pin), then a click on a list row: the names not chosen have left
+//   B10 (red first in extended hours) the pointer rested on a list row a second before the first letter: another ticker, or one of those names
+//   B12 CONTROL (review) a row under the pointer, a key to another ticker and back to that row, by a click or a key: its candle is there
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { installFakeBarsServer, OPEN } from './testing/fakeBarsServer'
@@ -82,15 +86,18 @@ async function board(ext) {
       if (late) setTimeout(is, late); else if (late === 0) is()
       for (let i = 0; i < ms; i += 5) { await run(5); count() }
     },
-    /** Enter: the switch pins its copy and mounts its charts (hooks/useSymbolHandoff). The current candle is there on [5m, 1h]? */
-    press(s) {
-      for (const tf of tfs) pf.pinForSwitch(name(s), tf, o)
+    /** Enter: the switch pins its copy (`decided`: it is shown in the press's own task, and says only which ticker it is) and mounts its
+     *  charts (hooks/useSymbolHandoff). The current candle is there on [5m, 1h]? */
+    press(s, decided = false) {
+      if (decided) pf.switchedTo?.(name(s)); else for (const tf of tfs) pf.pinForSwitch(name(s), tf, o)
       const next = charts(s)
       for (const off of shown) off()
       shown = next
       return tfs.map((tf) => stream.getStatus(name(s), tf, session).delivering)
     },
     run,
+    /** the pointer rests on a list row of `s` */
+    hover(s) { for (const tf of tfs) pf.liveAhead(name(s), tf, { ...o, lane: 'hover' }) },
     /** their copies are in the store, as after a click on each earlier */
     async opened(...syms) {
       for (const tf of tfs) pf.prefetchBarsToIDB(syms.map(name), tf, { immediate: true, showExtended: ext, warmers: false })
@@ -156,6 +163,43 @@ describe.each([['extended hours', true], ['regular hours', false]])('typed lette
     await b.type('PAY', 'PAYX', ['PAY', 'PAYC'], 0, 250); await b.type('PAYC', 'PAYC', [], 0, 250)
     expect(b.press('PAYC')).toEqual([true, true])
     expect(b.connections().reopened).toBe(0)
+    b.end()
+  })
+
+  it('B9 (red first in extended hours) a letter that is a ticker, then a text that is none: QQQ and SPY\'s kind, typed fast', async () => {
+    const b = await board(ext)
+    await b.type('Q', null, [], 0, 100); await b.type('QQ', 'QQQ', ['QQQM', 'QQQX'], null, 100); await b.type('QQQ', 'QQQ', ['QQQM', 'QQQX'], 0, 100)
+    expect(b.press('QQQ')).toEqual([true, true])
+    expect(b.connections()).toEqual({ most: ext ? 2 : 1, reopened: 0 })
+    b.end()
+  })
+
+  it.each(['ROW', 'NVO'])('B10 (red first in extended hours) the pointer rested on a list row a second before: %s', async (row) => {
+    const b = await board(ext)
+    b.hover(row); await b.run(1000)                             // (NVO: one of the names the text may be, and it must not keep the room for itself)
+    await b.type('N', null, [], null); await b.type('NV', 'NVDA', ['NVO', 'NVT'], null); await b.type('NVD', 'NVDA', ['NVD', 'NVDD'], 0); await b.type('NVDA', 'NVDA', [], 0)
+    expect(b.press('NVDA')).toEqual([true, true])
+    expect(b.connections()).toEqual({ most: 2, reopened: 0 })   // (in regular hours the row's own stays beside the text's)
+    b.end()
+  })
+
+  it.each([['a click on it', 0], ['...clicked, a key down, a key up again to it', 1]])('B12 CONTROL the row under the pointer, the charts gone from it by a key: %s', async (_, clicked) => {
+    const b = await board(ext)
+    b.hover('ROW'); await b.run(600)
+    if (clicked) { expect(b.press('ROW', true)).toEqual([true, true]); await b.run(500) }
+    expect(b.press('NEXT', true), 'NON-VACUITY: nobody asked for this one').toEqual([false, false])
+    await b.run(700)
+    expect(b.press('ROW', true)).toEqual([true, true])
+    b.end()
+  })
+
+  it('B11 (red first in extended hours) shown in the press\'s own task, then a click on a list row: the names not chosen have left', async () => {
+    const b = await board(ext)
+    await b.type('B'); await b.type('BA', 'BAC', ['BA', 'BABA'])
+    expect(b.press('BA', true)).toEqual([true, true])
+    await b.run(1200)
+    b.hover('ROW'); await b.run(170)                            // (its live price asked at 120 ms on the row; the click 170 ms later)
+    expect(b.press('ROW', true)).toEqual([true, true])
     b.end()
   })
 
