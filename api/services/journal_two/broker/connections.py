@@ -137,6 +137,27 @@ def _own_clocks_wait(conn: sqlite3.Connection, user_id: str, link: sqlite3.Row) 
                      [(user_id, link["j2_account_id"], name, clock) for name, clock in clocks.items()])
 
 
+def end_link(conn: sqlite3.Connection, broker_account_id: str, how: str) -> None:
+    """Remove one link. Which one it was, and `how` it ended ('account deleted' or 'disconnected'), stays in j2_broker_links_gone: in the
+    same transaction, which is the caller's."""
+    conn.execute("INSERT OR REPLACE INTO j2_broker_links_gone (user_id, broker_account_id, snaptrade_account_id, j2_account_id, how, gone_at) "
+                 "SELECT user_id, id, snaptrade_account_id, j2_account_id, ?, ? FROM j2_broker_accounts WHERE id = ?", (how, _now_iso(), broker_account_id))
+    conn.execute("DELETE FROM j2_broker_accounts WHERE id = ?", (broker_account_id,))
+
+
+def deleted_here(user_id: str, conn: sqlite3.Connection | None = None) -> set[str]:
+    """SnapTrade's ids of the accounts that the member has deleted in the journal while their broker stayed connected."""
+    owned = conn is None
+    conn = conn or get_connection()
+    try:
+        return {r[0] for r in conn.execute(
+            "SELECT g.snaptrade_account_id FROM j2_broker_links_gone g WHERE g.user_id = ? AND g.how = 'account deleted' AND NOT EXISTS "
+            "(SELECT 1 FROM j2_broker_accounts b WHERE b.user_id = g.user_id AND b.snaptrade_account_id = g.snaptrade_account_id)", (user_id,))}
+    finally:
+        if owned:
+            conn.close()
+
+
 def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None, *, fills_wait: bool = True) -> None:
     """Remove the SnapTrade identity + every broker-account mapping + the
     per-connection derived ledgers (raw activities, daily equity snapshots,
@@ -164,7 +185,9 @@ def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None, *, 
                 conn.execute("UPDATE OR REPLACE j2_broker_precise_times SET broker_account_id = ? WHERE user_id = ? AND broker_account_id = ?",
                              (link["j2_account_id"], user_id, link["id"]))
                 _own_clocks_wait(conn, user_id, link)
-        conn.execute("DELETE FROM j2_broker_accounts WHERE user_id = ?", (user_id,))
+            end_link(conn, link["id"], "disconnected")
+        # and an account that was deleted before comes with the broker when the member connects it again
+        conn.execute("UPDATE j2_broker_links_gone SET how = 'disconnected' WHERE user_id = ?", (user_id,))
         conn.execute(
             "DELETE FROM j2_broker_activities WHERE user_id = ? AND NOT (? AND external_id LIKE 'intraday:%' AND COALESCE(occurred_at, '') >= ? "
             "AND broker_account_id IN (SELECT id FROM j2_accounts WHERE user_id = ?))",
@@ -843,12 +866,11 @@ def delete_broker_account(
     owned = conn is None
     conn = conn or get_connection()
     try:
-        cur = conn.execute(
-            "DELETE FROM j2_broker_accounts WHERE id = ? AND user_id = ?",
-            (broker_account_id, user_id),
-        )
+        theirs = conn.execute("SELECT 1 FROM j2_broker_accounts WHERE id = ? AND user_id = ?", (broker_account_id, user_id)).fetchone() is not None
+        if theirs:
+            end_link(conn, broker_account_id, "disconnected")
         conn.commit()
-        return cur.rowcount > 0
+        return theirs
     finally:
         if owned:
             conn.close()

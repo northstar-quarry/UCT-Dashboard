@@ -100,9 +100,13 @@ async def connect(
     return {"redirectUri": uri}
 
 
-async def refresh_accounts(user_id: str) -> list[dict[str, Any]]:
+async def refresh_accounts(user_id: str, *, connection: str | None = None) -> list[dict[str, Any]]:
     """List the user's connected brokerage accounts and map each to a
-    j2_account. Returns the broker-account rows."""
+    j2_account. Returns the broker-account rows.
+
+    One that the member has deleted here stays away, however often SnapTrade names it: until 2026-12-30 it came back by itself with every
+    trade, when the page with the connections was opened or another broker connected. It comes again with the very `connection` (SnapTrade's
+    id) that they have just made in SnapTrade's window, or when they have disconnected."""
     bu = connections.get_broker_user(user_id)
     if bu is None:
         raise NoBrokerConnection("no SnapTrade identity for user")
@@ -117,9 +121,12 @@ async def refresh_accounts(user_id: str) -> list[dict[str, Any]]:
                                    error="SnapTrade user secret invalid — reconnect required")
         raise
 
-    mapped = []
+    mapped, deleted = [], connections.deleted_here(user_id)
     for raw in raw_accounts:
         if not isinstance(raw, dict) or not raw.get("id"):
+            continue
+        its = raw.get("brokerage_authorization")
+        if raw["id"] in deleted and not (connection and connection == (its.get("id") if isinstance(its, dict) else its)):
             continue
         mapped.append(connections.map_snaptrade_account(user_id, raw))
     return mapped
@@ -682,6 +689,7 @@ def status(user_id: str) -> dict[str, Any]:
             "connected": connected,
             "consentAt": row["consent_at"] if row else None,
             "accounts": accounts,
+            "accountsDeletedHere": len(connections.deleted_here(user_id, conn)) if connected else 0,
             "dupFlagsPending": dup_pending,
             "snaptradeConfigured": snap.is_configured(),
             "brokerHealth": broker_health,

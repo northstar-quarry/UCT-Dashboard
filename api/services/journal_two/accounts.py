@@ -831,7 +831,11 @@ def _drop_broker_mapping(
     balance-display artifacts, which are meaningless once the connection is
     gone, are dropped alongside the mapping.
 
+    Which account it was stays known (connections.end_link): its broker is still
+    connected, and SnapTrade goes on naming it.
+
     Caller owns the transaction. Tolerates schema drift."""
+    from api.services.journal_two.broker import connections
     for link in _links(conn, user_id, account_id):
         for table in ("j2_broker_equity_snapshots", "j2_broker_cash_flows"):
             try:
@@ -841,7 +845,7 @@ def _drop_broker_mapping(
                 )
             except sqlite3.OperationalError:
                 pass
-        conn.execute("DELETE FROM j2_broker_accounts WHERE id = ?", (link,))
+        connections.end_link(conn, link, "account deleted")
 
 
 def _links(conn: sqlite3.Connection, user_id: str, account_id: str) -> list[str]:

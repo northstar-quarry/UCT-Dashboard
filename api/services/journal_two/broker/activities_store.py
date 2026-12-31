@@ -77,9 +77,10 @@ def store_activities(
     """Insert new activities, skipping any whose external id we've already
     stored. Returns {"new": n, "dup": m, "invalid": k}. Read first, then locked to write (`writing`).
 
-    A record that came over a link that is gone is new to this one, and goes over to it. An account was deleted, and the ledger
-    stays for the trades that were moved away before (accounts._drop_broker_mapping): when the broker was linked again, none of
-    its earlier trades ever came, because every record of them counted as seen (until 2026-12-30).
+    A record that came over a link that has ended (`connections.end_link`) is new to this one, and goes over to it. An account was
+    deleted, and the ledger stays for the trades that were moved away before (accounts._drop_broker_mapping): when the broker was
+    linked again, none of its earlier trades ever came, because every record of them counted as seen (until 2026-12-30). Those of a
+    link that ended before that still do: their trades were moved as they were, and would be there twice.
 
     A record that has come `again` (`come_again`) takes the place of the one it was before in the same transaction: nobody
     sees both."""
@@ -89,15 +90,16 @@ def store_activities(
     new = dup = invalid = 0
     now = _now_iso()      # one for all that came together (`_out_of_reach`)
     again = again or {}
+    ended = ("EXISTS (SELECT 1 FROM j2_broker_links_gone g WHERE g.user_id = j2_broker_activities.user_id "
+             "AND j2_broker_activities.broker_account_id IN (g.broker_account_id, g.j2_account_id))")
     try:
-        links = [broker_account_id, *(r[0] for r in conn.execute("SELECT id FROM j2_broker_accounts WHERE user_id = ?", (user_id,)))]
-        seen = f"SELECT 1 FROM j2_broker_activities WHERE user_id = ? AND external_id = ? AND broker_account_id IN ({', '.join('?' * len(links))})"
+        seen = f"SELECT 1 FROM j2_broker_activities WHERE user_id = ? AND external_id = ? AND NOT {ended}"
         for act in raw_activities:
             if not isinstance(act, dict) or not act.get("id"):
                 invalid += 1
                 continue
             ext = str(act["id"])
-            exists = ext in rows or conn.execute(seen, (user_id, ext, *links)).fetchone() or (ext.startswith("intraday:") and conn.execute(
+            exists = ext in rows or conn.execute(seen, (user_id, ext)).fetchone() or (ext.startswith("intraday:") and conn.execute(
                 # a fill whose own record is here already: the look for new fills reads a day back, so it brings yesterday's again
                 "SELECT 1 FROM j2_broker_fill_records f JOIN j2_broker_activities a ON a.user_id = f.user_id AND a.external_id = f.record_id "
                 "WHERE f.user_id = ? AND f.broker_account_id = ? AND f.fill_id = ?",
@@ -121,7 +123,7 @@ def store_activities(
             with writing(conn):
                 for row in part:
                     new += conn.execute(
-                        """
+                        f"""
                         INSERT INTO j2_broker_activities
                             (id, user_id, broker_account_id, external_id, activity_type,
                              symbol, occurred_at, raw_json, processed, created_at)
@@ -130,7 +132,7 @@ def store_activities(
                            SET broker_account_id = excluded.broker_account_id, activity_type = excluded.activity_type,
                                symbol = excluded.symbol, occurred_at = excluded.occurred_at, raw_json = excluded.raw_json,
                                created_at = excluded.created_at
-                         WHERE NOT EXISTS (SELECT 1 FROM j2_broker_accounts b WHERE b.id = j2_broker_activities.broker_account_id)
+                         WHERE {ended}
                         """,
                         row,
                     ).rowcount

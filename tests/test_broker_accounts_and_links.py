@@ -3,6 +3,7 @@
 Each of these lost trades of the member's, or put them where no page shows them (review of 2026-12-30)."""
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import threading
@@ -19,11 +20,12 @@ from api.services.journal_two import (account_results, accounts, coach_data_asse
                                       public_profile, trade_refs)
 from api.services.journal_two import options as options_service
 from api.services.journal_two import trades as trades_service
-from api.services.journal_two.broker import activities_store, balances, connections, dedup, option_marks, sync
+from api.services.journal_two.broker import activities_store, balances, connections, dedup, option_marks, service, sync
+from api.services.journal_two.broker import snaptrade_client as snap
 from api.services.journal_two.widget_engine import plan as board_plan
 from api.services.journal_two.widget_engine import sources as board_sources
-from tests.test_broker_hand_over import (CALL, Broker, _held, _holding, _lists, _trip, _two_sales_of_as_many, at, broker, day,  # noqa: F401
-                                         empty_file, on, order, record, review, reviews, run, write_on)
+from tests.test_broker_hand_over import (CALL, Broker, _Group, _held, _holding, _lists, _Say, _trip, _two_sales_of_as_many, at, broker,  # noqa: F401
+                                         day, empty_file, on, order, record, review, reviews, run, write_on)
 
 
 def another(name="Another"):
@@ -376,13 +378,71 @@ def test_an_account_was_deleted_and_its_trades_come_again_with_its_broker(broker
     assert rows() == was
 
 
-def test_the_fills_of_the_day_come_again_too(broker):  # noqa: F811
+@pytest.mark.parametrize("first", (False, True), ids=("deleted", "disconnected, then deleted"))
+def test_the_fills_of_the_day_come_again_too(broker, first):  # noqa: F811
     another()
     broker.looks(*_trip("o", 1))
+    if first:
+        broker.disconnects()
+        connections.save_broker_user("u1", "snap-again", "secret")
     accounts.delete_account("u1", broker.account, purge=True)
     broker.link()
     broker.looks(*_trip("o", 1))
     assert len(broker.options()) == 1
+
+
+def _asks_for_the_accounts(connection=None):
+    """What the page with the connections asks for: two accounts at one broker, and one at another. Returns those that are linked then."""
+    named = [{"id": ident, "name": theirs, "number": "1", "institution_name": theirs, "brokerage_authorization": f"at {theirs}"}
+             for ident, theirs in (("S1", "Schwab"), ("S2", "Schwab"), ("S3", "Webull"))]
+    snap.configure(_Group(account_information=_Group(list_user_accounts=lambda **_kw: _Say(named))))
+    return [a["snaptradeAccountId"] for a in asyncio.run(broker_sync.refresh_accounts({"id": "u1"}, connection=connection))["accounts"]]
+
+
+@pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))
+@pytest.mark.parametrize("moved", (False, True), ids=("deleted with them", "they were moved before"))
+def test_an_account_that_was_deleted_does_not_come_back_by_itself(broker, option, moved):  # noqa: F811
+    """Its broker is still connected, and SnapTrade goes on naming it. The page with the connections asked for it as soon as it was opened, and
+    so did whatever looked for another account: it was there again, with every trade. Now it comes when its member connects that very broker
+    again, in the window of its connection or after a disconnect."""
+    main, rows, table = another("Main"), broker.options if option else broker.shares, "j2_option_strategies" if option else "j2_trades"
+    broker.syncs(*_trip("g", 5, option=option, what=record), full=True)
+
+    def deletes_it():
+        if moved:
+            accounts.move_all_to("u1", broker.account, main)
+        accounts.delete_account("u1", broker.account, purge=True)
+    deletes_it()
+    left = everywhere("source", table=table)
+    assert _asks_for_the_accounts() == _asks_for_the_accounts("at Webull") == ["S2", "S3"]
+    assert service.status("u1")["accountsDeletedHere"] == 1 and everywhere("source", table=table) == left
+    assert _asks_for_the_accounts("at Schwab") == _asks_for_the_accounts() == ["S1", "S2", "S3"]
+    broker.link()
+    broker.syncs(full=True)
+    assert len(rows()) == 1 and service.status("u1")["accountsDeletedHere"] == 0
+    deletes_it()
+    assert _asks_for_the_accounts() == ["S2", "S3"]
+    broker.disconnects()
+    connections.save_broker_user("u1", "snap-again", "secret")
+    assert _asks_for_the_accounts() == ["S1", "S2", "S3"]
+
+
+@pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))
+def test_trades_that_were_moved_by_the_version_before_do_not_come_a_second_time(broker, option):  # noqa: F811
+    """It changed their account alone, and wrote down no link that was gone. When its broker was linked again, by the member or by the page, no
+    trade from before came: each record counted as seen. So it stays for these. In the first night of this version all of them would have come
+    once more, beside the ones that the member had moved and written on."""
+    main, table = another("Main"), "j2_option_strategies" if option else "j2_trades"
+    broker.syncs(*_trip("g", 30, option=option, what=record), full=True)
+    trade, = broker.options() if option else broker.shares()
+    write_on(trade, setup="Flag")
+    run(f"UPDATE {table} SET account_id = ? WHERE account_id = ?", main, broker.account)
+    run("DELETE FROM j2_broker_accounts"), run("DELETE FROM j2_accounts WHERE id = ?", broker.account)
+    broker.link()
+    broker.syncs(full=True)
+    assert everywhere("setup", table=table) == [("Main", "NVDA", "Flag")]
+    broker.syncs(*_trip("n", 3, option=option, what=record), full=True)
+    assert everywhere("setup", table=table) == [("Main", "NVDA", "Flag"), ("Schwab ••1", "NVDA", None)]
 
 
 @pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))

@@ -152,11 +152,13 @@ async def connect(user: dict = Depends(_paid), body: ConnectBody = Depends(_json
 
 
 @router.post("/accounts/refresh")
-async def refresh_accounts(user: dict = Depends(_paid)) -> dict[str, Any]:
-    """After the portal returns, list + map the user's brokerage accounts."""
+async def refresh_accounts(user: dict = Depends(_paid), connection: str | None = None) -> dict[str, Any]:
+    """After the portal returns, list + map the user's brokerage accounts.
+    `connection`: the one they have just made there, whose accounts come again
+    even if they were deleted here before."""
     _guard_configured()
     try:
-        accounts = await broker_service.refresh_accounts(user["id"])
+        accounts = await broker_service.refresh_accounts(user["id"], connection=connection)
         _begin_warming(user["id"])
         return {"accounts": accounts}
     except broker_service.NoBrokerConnection:
