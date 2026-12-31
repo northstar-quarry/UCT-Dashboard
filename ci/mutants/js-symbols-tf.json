@@ -4,21 +4,21 @@
  "mutants": [
   {
    "id": "JR1",
-   "mutant": "the fetch budget never refuses (13 symbols read)",
+   "mutant": "the fetch budget never refuses (41 symbols read)",
    "file": "app/src/components/chart/engine/dataRegistry.js",
    "from": "  if (new Set(tickers.map((t) => storeKey(String(t).trim()))).size > CROSS.maxOtherSymbols) return C.FAN_OUT",
    "to": "  if (false) return C.FAN_OUT",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
-   "expectRed": "more than twelve symbols"
+   "expectRed": "more symbols than the budget"
   },
   {
    "id": "JR2",
    "mutant": "the budget is back to 2",
    "file": "app/src/components/chart/builder/authoring/crossContext.json",
-   "from": "  \"maxOtherSymbols\": 12,",
+   "from": "  \"maxOtherSymbols\": 40,",
    "to": "  \"maxOtherSymbols\": 2,",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
-   "expectRed": "more than twelve symbols"
+   "expectRed": "more symbols than the budget"
   },
   {
    "id": "JR3",

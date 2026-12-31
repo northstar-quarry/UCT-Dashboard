@@ -53,8 +53,10 @@ test('A1 (red first) its ticker, every timeframe of its row, its hours', () => {
   expect(v.buttons.length).toBeGreaterThan(2)
   expect(tfsAhead).toHaveBeenCalledTimes(1)
   const [sym, codes, o] = tfsAhead.mock.calls[0]
-  expect([sym, codes.length]).toEqual(['NVDA', v.buttons.length])
-  expect(codes).toEqual(expect.arrayContaining(['5', '15', '60']))
+  expect(sym).toBe('NVDA')
+  expect(codes).toEqual(expect.arrayContaining(['1', '5', '15', '30', '60']))   // (with those its menu holds)
+  expect(codes.length).toBeGreaterThanOrEqual(v.buttons.length)
+  expect(new Set(codes).size, 'each once').toBe(codes.length)
   expect(o).toEqual({ showExtended: expect.any(Boolean) })
   cleanup(); tfsAhead.mockClear()
   const other = mouseOn({ stored: hours(!o.showExtended) })

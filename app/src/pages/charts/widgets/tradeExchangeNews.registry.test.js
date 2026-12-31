@@ -40,11 +40,12 @@ describe('tradeExchangeNews registration', () => {
   // manifest. Releasing News to members must leave the Agent's list exactly as it was.
   it("leaves UCT Agent's widget list exactly the pre-release baseline", () => {
     // The Research Library (2026-11-01) is picker-only for the same reason; so is My Indicators (2026-12-28).
-    expect(PICKER_ONLY_WIDGETS).toEqual(['tradeExchangeNews', 'researchLibrary', 'indicators'])
-    const baseline = WORKSPACE_MENU_TYPES_ALL.filter((id) => !['indexes', 'marketcontext', 'tradeExchangeNews', 'researchLibrary', 'indicators'].includes(id))
+    expect(PICKER_ONLY_WIDGETS).toEqual(['tradeExchangeNews', 'researchLibrary', 'indicators', 'portfolio'])
+    const baseline = WORKSPACE_MENU_TYPES_ALL.filter((id) => !['indexes', 'marketcontext', 'tradeExchangeNews', 'researchLibrary', 'indicators', 'portfolio'].includes(id))
     expect(WORKSPACE_MENU_TYPES).toEqual(baseline)                       // default browser, as in production
     expect(WORKSPACE_MENU_TYPES).not.toContain('tradeExchangeNews')
     expect(WORKSPACE_MENU_TYPES).not.toContain('indicators')
+    expect(WORKSPACE_MENU_TYPES).not.toContain('portfolio')
     // Member menus additionally drop the owner's hidden widgets (2026-11-13); the Agent keeps them.
     expect(WORKSPACE_PICKER_TYPES.filter((id) => !PICKER_ONLY_WIDGETS.includes(id))).toEqual(WORKSPACE_MENU_TYPES.filter((id) => !HIDDEN_WIDGETS.includes(id)))
   })

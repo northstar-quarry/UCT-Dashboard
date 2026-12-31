@@ -46,14 +46,32 @@ describe('the list', () => {
     expect(onOpen).toHaveBeenCalledWith('indicator(A)', ROWS[0])
   })
   it('SE4 a list that could not be read says so, and is asked for again', async () => {
-    const load = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(ROWS)
+    // (2026-12-30) offline until this test says otherwise: opening it sends the browser's own toggle too, and a second ask
+    // that worked took the sentence away before it could be seen
+    let offline = true
+    const load = vi.fn(() => (offline ? Promise.reject(new Error('offline')) : Promise.resolve(ROWS)))
     render(<ScriptExamples onOpen={() => {}} load={load} />)
     const list = screen.getByTestId('create-indicator-js-examples')
     list.open = true
     fireEvent(list, new Event('toggle'))
     await screen.findByText(/could not be loaded/)
+    offline = false
     await open()
     expect(screen.queryByText(/could not be loaded/)).toBeNull()
+  })
+})
+
+describe('by way of trading', () => {
+  it('SE4b each group is named once, the kinds of display first, and one for another chart says which', async () => {
+    const rows = [...ROWS, { id: 'c', group: 'Day trading', needs: 'intraday', name: 'Third', shows: 'Three.', source: 'indicator(C)' },
+      { id: 'd', group: 'Risk', name: 'Fourth', shows: 'Four.', source: 'indicator(D)' }, { ...ROWS[0], id: 'e', group: 'Day trading' }]
+    render(<ScriptExamples onOpen={() => {}} load={async () => rows} />)
+    await open()
+    const groups = screen.getAllByTestId('create-indicator-js-example-group')
+    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Kinds of display', 'Day trading', 'Risk'])
+    expect(groups[1].querySelectorAll('button')).toHaveLength(2)
+    expect(screen.getByText('Three. For an intraday chart.')).toBeTruthy()
+    expect(screen.getByText('Four.')).toBeTruthy()
   })
 })
 

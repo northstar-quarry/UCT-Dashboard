@@ -15,7 +15,7 @@
 import { formatCompact } from '../../lib/presentation/presentationPrimitives'
 import { RVOL_TOOLTIP, coinRvol, formatRvol, rvolForSymbol } from '../../lib/volumeCurve'
 import { priceDecimalsFor } from '../../lib/priceDecimals'
-import { isPairShaped, quoteDollarVolume } from '../../lib/pairShape'
+import { isPairShaped, quoteDollarVolume, quoteUnitVolume } from '../../lib/pairShape'
 
 // `short` is the abbreviated label shown when the pane narrows enough that the
 // info row would collide with the timeframe bar (see headerFit.js). Values are
@@ -136,7 +136,7 @@ export function resolveHeaderField(key, ctx) {
     case 'theme': return { value: theme || null }
     case 'price': return { value: num(p) ? p.toFixed(digits) : null }
     case 'chg': return { value: pct(q.change_pct), color: signColor(q.change_pct), sign: signOf(q.change_pct) }
-    case 'vol': return { value: fmtVol(q.volume) }
+    case 'vol': return { value: fmtVol(quoteUnitVolume(q, sym)) }
     case 'dolvol': return { value: fmtDolVol(quoteDollarVolume(q, sym)) }
     case 'dchg': {
       const d = num(q.change) ? q.change : ((num(p) && num(q.prev_close)) ? p - q.prev_close : null)

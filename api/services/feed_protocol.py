@@ -409,6 +409,20 @@ def _bar(x, final: bool, what: str = "bar") -> dict:
 
 
 def _price(x, what: str) -> dict:
+    """One quote, checked. (2026-12-30) A quote of plain ints and floats passes in one look; whatever does not is read by
+    `_price_checked`, which decides, and words the refusal, as it always has. stream-ingest checks every quote twice (into the
+    buffer, and again in the encoded batch) and a chart server once more: at the close that was a fifth of ingest's work."""
+    if type(x) is dict and x.keys() == _PRICE_FIELDS:
+        p, ts, tt, v = x["price"], x["ts"], x["trade_ts"], x["volume"]
+        if (((type(p) is float and math.isfinite(p)) or (type(p) is int and INT64_MIN <= p <= INT64_MAX))
+                and type(ts) is int and 0 <= ts <= INT64_MAX
+                and (tt is None or (type(tt) is int and 0 <= tt <= INT64_MAX))
+                and (v is None or (type(v) is int and 0 <= v <= INT64_MAX) or (type(v) is float and 0 <= v < math.inf))):
+            return {"price": p, "ts": ts, "trade_ts": tt, "volume": v}
+    return _price_checked(x, what)
+
+
+def _price_checked(x, what: str) -> dict:
     p = _dict(x, what)
     _exact_fields(p, ("price", "ts"), ("trade_ts", "volume"), what)
     return {

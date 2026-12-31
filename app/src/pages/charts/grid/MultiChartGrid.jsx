@@ -28,10 +28,12 @@ import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 import ChartSettingsModal from '../../../components/chart/ChartSettingsModal'
 import { makeIndicatorDoors } from '../../../components/chart/pane/indicatorDoors'
 import { recordIndicatorChange } from '../../../components/chart/indicatorHistoryStore'
+import { pricesOn, storedPrices } from '../../../components/chart/tickerPrices'
 import { anyLabelFor } from '../../../components/chart/indicatorCatalog'
 import useHistoryUserId from '../../../components/chart/useHistoryUserId'
 import useSavedColors from '../../../hooks/useSavedColors'
 import GridChartCell from './GridChartCell'
+import { createGridLayer } from './gridTypedLayer'
 import useStaggeredMount from './useStaggeredMount'
 import useDeviceAdmission, { devicePaintsWhole } from './useDeviceAdmission'
 import { parseLayoutId, LAYOUTS } from './gridLayouts'
@@ -49,7 +51,8 @@ import GroupChip from './GroupChip'
 import PageBar from './PageBar'
 import usePager from './usePager'
 import { useLayerBoard } from '../../../components/chart/boardVisibility'
-import { AxisShareContext, createAxisShare } from '../../../components/chart/axisFitContext'
+import { AxisShareContext, createAxisShare, createKeptAxisShare } from '../../../components/chart/axisFitContext'
+import { gridAxisKeepOn } from '../../../components/chart/pressSwitch'
 import { humanizeGroupId } from './groupLabel'
 import { GRID_BOARD_KEY } from './gridAgentAdapter'
 import { createRangeSyncBus } from './rangeSyncBus'
@@ -102,8 +105,16 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const pagingOn = pager.on && !spikeActive
   // ONE price-axis width across the grid (owner 2026-12-23, crosshair sync): a new share for each set of tickers on screen
   // (and grid size), so the widest axis of THIS page sets the column, and a page of cheaper stocks can shrink back.
-  const axisSig = `${state.layout}|${cells.map(c => c.sym || '').join(',')}`
-  const axisShare = useMemo(() => createAxisShare(), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
+  // ⚡ (2026-12-30) ...or one share for the grid's size, that each chart tells of its own new ticker (createKeptAxisShare): a new one is
+  // a new context value, so all eight charts rendered and redrew for one ticker typed into one of them.
+  const [axisKept] = useState(gridAxisKeepOn)
+  // ⚡ (2026-12-30) the grid's ONE hidden chart, lent to the cell the keyboard is in (gridTypedLayer; null: its switch is off, or not on this
+  // device). Only with the lasting share: a flip that made a new one would render every chart.
+  const [typedLayer] = useState(() => (spikeActive || !axisKept ? null : createGridLayer(layerVis)))
+  // (on the page for a measurement: which of the two this grid opened with)
+  const opened = { 'data-axis-kept': axisKept ? '' : undefined, 'data-typed-layer': typedLayer ? '' : undefined }
+  const axisSig = axisKept ? state.layout : `${state.layout}|${cells.map(c => c.sym || '').join(',')}`
+  const axisShare = useMemo(() => (axisKept ? createKeptAxisShare() : createAxisShare()), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
   const pinSet = useMemo(() => new Set(pagingOn ? pager.pins : []), [pagingOn, pager.pins])
   const onTogglePinFns = useMemo(
     () => cells.map((_, i) => () => mc.togglePin(i)),
@@ -191,9 +202,13 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const activeCellRef = useRef(0)
   const [activeIdx, setActiveIdx] = useState(0)
   const setActive = useCallback((i) => {
+    // ⚡ (2026-12-30) the cell that is active already. Right after a state change React does not drop a write of the same value: it queues an
+    // urgent render, and takes along what else waits, here the chart's own second render, which its effects had left for after the
+    // paint. So the refocus after a typed ticker drew nothing new and held the frame up by 12 to 22 ms.
+    if (axisKept && activeCellRef.current === i) return
     activeCellRef.current = i
     setActiveIdx(i)
-  }, [])
+  }, [axisKept])
   // Custom-N×M shrink while a high-index cell is active → clamp back to 0 or
   // no cell would answer true and hotkeys would go dead.
   useEffect(() => {
@@ -414,11 +429,12 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const mainHistoryKey = `chart:${mainChartId || 'grid'}`
   const dialogHistoryKey = settingsCell ? `chart:${settingsCell.id}` : mainHistoryKey
   const pressedCell = cells.find(c => c.id === settingsCellId) || cells.find(c => c.sym) || null
+  const dialogSym = pressedCell?.sym || null
   const dialogRecordAndWrite = (next) => {
     try {
-      recordIndicatorChange(dialogHistoryKey, dialogCs, next, { userId: historyUserId, labelOf: anyLabelFor, origin: pressedCell?.id })
+      recordIndicatorChange(dialogHistoryKey, dialogCs, next, { userId: historyUserId, sym: dialogSym, labelOf: anyLabelFor, origin: pressedCell?.id })
     } catch { /* recording never blocks a write */ }
-    dialogWrite?.(next)
+    dialogWrite?.(storedPrices(next, dialogSym))
   }
   // Turning sync back ON: the chart the member is working on (last pressed, else the active one) becomes the look for all.
   const prevSyncSettingsRef = useRef(state.syncSettings !== false)
@@ -615,7 +631,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
       )}
       <AxisShareContext.Provider value={axisShare}>
       <div className={styles.gridRow}>
-      <div className={styles.gridBody} style={gridStyle} data-merged={merged ? '' : undefined} data-density={density || undefined}>
+      <div className={styles.gridBody} style={gridStyle} data-merged={merged ? '' : undefined} data-density={density || undefined} {...opened}>
         {cells.map((cell, i) => {
           // The sym to actually LOAD this render: the target once its own
           // composite key clears the throttle, else the last-admitted sym
@@ -671,6 +687,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
                 onAgentChange={onAgentChangeFns[i]}
                 groupsActive={groupsActive}
                 viewExtRef={viewExtRef}
+                typedLayer={typedLayer}
                 deepWarm={gridWarmEnabled && maxId === cell.id}
                 pageTag={pagingOn ? pager.cellTags[i] || null : null}
                 pinned={pinSet.has(i)}
@@ -704,7 +721,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
           open={mc.settingsOpen}
           onClose={() => mc.setSettingsOpen(false)}
           title={settingsCell?.sym ? `Chart settings — ${settingsCell.sym}` : 'Chart settings'}
-          settings={dialogCs}
+          settings={pricesOn(dialogCs, dialogSym)}
           onChange={dialogRecordAndWrite}
           chartTf={pressedCell?.tf || 'D'}
           historyKey={dialogHistoryKey}

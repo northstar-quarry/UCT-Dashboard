@@ -1,0 +1,201 @@
+// app/src/components/StockChart.keptAxis.test.jsx
+//
+// ⚡ (2026-12-30, GOAL1230R: a ticker typed into a Multi Chart grid, 62 / 68 / 90 ms on 2 / 4 / 8 cells) ONE TICKER CHANGED IN A GRID IS
+// ONE CHART'S WORK. The grid's charts share one price-axis width (axisFitContext), and a new share was made for every new ticker: a
+// new context value, so every chart rendered, set its column to nothing, was drawn, measured and drawn again. The REAL StockChart,
+// three of them side by side as the grid has them, on the REAL library members run; what is counted is each chart's renders and every
+// width the library is given.
+//   K1 another ticker, no wider than the column: that chart alone renders and is drawn, and no other chart's column is touched
+//   K2 the widest chart's ticker changes to a narrower one: every column shrinks, to the width a grid opened on these three has
+//   K3 a wider ticker: every column widens with it, and still only that chart renders
+//   K4 the widest chart is taken away: the others shrink
+//   K5 (the charts long at rest) one of two equally wide charts changes: the other still holds the column
+//   K6 a frame already asked for when the column is set anew does not put the old width back
+//   K7 CONTROL a share made anew for the new ticker, as before: every chart renders, and the widths end the same
+import { memo, useMemo } from 'react'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, render } from '@testing-library/react'
+import { pinWallClock } from '../testing/pinnedWallClock'
+import { loadWithBarStore } from '../testing/barStoreModes'
+import { installRecordingCanvas } from '../testing/stockChartLibraryTrace'
+import { etUnix } from '../data/barStore/__fixtures__/seededSeries'
+
+const S = vi.hoisted(() => ({ calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [], renders: [], ink: new Map() }))
+vi.mock('lightweight-charts', async () => (await import('../testing/stockChartLibraryTrace')).recordingLibrary(S))
+vi.mock('./chart/useNeighborFrames', async (orig) => {
+  const real = await orig()
+  return { ...real, useNeighborFrames: (o) => { S.renders.push(o.sym); return real.useNeighborFrames(o) } }   // (once per StockChart render)
+})
+vi.mock('../lib/realtimeBarsGate', () => ({ realtimeBarsEnabled: () => false }))
+vi.mock('../utils/barsIDB', async (orig) => ({ ...(await orig()), idbGet: async () => null, idbPut: async () => {}, idbPutMonotonic: async () => {} }))
+vi.mock('../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {}, status: 'idle' }) }))
+vi.mock('../hooks/useRealtimeBars', () => ({ default: () => ({}) }))
+vi.mock('../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFreshPrice: () => null }))
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: null, plan: 'free', isPaid: false, loading: false }), useIsPaid: () => false,
+  AuthContext: { Provider: ({ children }) => children },
+}))
+
+const clock = pinWallClock('2026-11-14T16:00:00Z')   // a Saturday: nothing forms
+afterAll(() => clock.restore())
+const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
+const until = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(20) } return false }
+
+// the tickers, by the digits their prices take: the axis is as wide as its longest label
+const PRICE = { WIDEA: 482_000, WIDEB: 733_000, MIDA: 5200, LOWA: 80, LOWB: 61, LOWC: 45, LOWD: 72 }
+function rows(base) {
+  const out = []
+  let i = 0
+  for (const d of ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13']) {
+    for (let m = 570; m < 960; m += 5, i++) {
+      const c = base * (1 + Math.sin(i / 17) * 0.02)
+      out.push({ t: etUnix(d, m), o: c, h: c * 1.002, l: c * 0.998, c, v: 1000 })
+    }
+  }
+  return out
+}
+let M, Board
+beforeEach(async () => {
+  Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [], renders: [] })
+  localStorage.clear()
+  vi.stubGlobal('requestIdleCallback', (cb) => setTimeout(() => cb({ timeRemaining: () => 10, didTimeout: false }), 5))
+  vi.stubGlobal('cancelIdleCallback', (h) => clearTimeout(h))
+  vi.stubGlobal('fetch', vi.fn((url) => {
+    const json = (body) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => body }; r.clone = () => r; return Promise.resolve(r) }
+    const T = /\/api\/bars\/(\w+)\?tf=5(&|$)/.exec(String(url))?.[1]
+    if (!T || !PRICE[T]) return json({})
+    if (/[?&](to|since)=/.test(String(url))) return json({ ticker: T, tf: '5', bars: [], newest_bar_is_forming: false })
+    return json({ ticker: T, tf: '5', bars: rows(PRICE[T]), newest_bar_is_forming: false })
+  }))
+  M = await loadWithBarStore(true, async () => ({
+    StockChart: (await import('./StockChart')).default,
+    ...(await import('./chart/axisFitContext')),
+  }))
+  installRecordingCanvas()
+  // ...and what is drawn, by canvas: the library's own drawing calls
+  const ctx = document.createElement('canvas').getContext('2d')
+  HTMLCanvasElement.prototype.getContext = function () {
+    return new Proxy({}, { get: (_t, k) => { if (k !== 'canvas' && k !== 'measureText') S.ink.set(this, (S.ink.get(this) || 0) + 1); return ctx[k] }, set: (_t, k, v) => { ctx[k] = v; return true } })
+  }
+  // each chart a memo, as a grid's cell is: it renders for its own ticker, or for a context it reads
+  const Cell = memo(function Cell({ sym }) {
+    return <M.StockChart sym={sym} tf="5" backgroundWarm={false} forceExtendedHours={false} keepPresentOnSymbolChange carryDragPlacement={false} />
+  })
+  Board = function Board({ syms, kept }) {
+    const sig = kept ? 'one' : syms.join()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` is when the grid makes one
+    const share = useMemo(() => (kept ? M.createKeptAxisShare() : M.createAxisShare()), [sig, kept])
+    return <M.AxisFitContext.Provider value><M.AxisShareContext.Provider value={share}>{syms.map((s, i) => <Cell key={i} sym={s} />)}</M.AxisShareContext.Provider></M.AxisFitContext.Provider>
+  }
+}, 90_000)
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+// the charts on the page as they stand there (the library is asked for each when its bars are in: a ticker seen before comes first)
+const charts = () => S.charts.filter((c) => c.chartElement().isConnected)
+  .sort((a, b) => (a.chartElement().compareDocumentPosition(b.chartElement()) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+const widths = () => charts().map((c) => c.priceScale('right').width())
+const priceOf = (i) => { const c = [...S.live.values()].filter((x) => x.kind === 'candle' && x.chart === charts()[i]).at(-1); return c?.s.data().at(-1)?.close ?? null }
+const near = (i, sym) => { const p = priceOf(i); return p != null && Math.abs(p / PRICE[sym] - 1) < 0.05 }
+
+/** A board of charts up and at rest. `S.told[i]`: every width the library was given for chart i since. */
+async function open(syms, { kept = true, rest = 1200 } = {}) {
+  const view = render(<Board syms={syms} kept={kept} />)
+  expect(await until(() => charts().length === syms.length && syms.every((s, i) => near(i, s)), 20_000), `up: ${syms}`).toBe(true)
+  await wait(rest)
+  S.told = syms.map(() => [])
+  charts().forEach((c, i) => {
+    const set = c.applyOptions.bind(c)
+    c.applyOptions = (o) => { const w = o?.rightPriceScale?.minimumWidth; if (w !== undefined) S.told[i].push(w); return set(o) }
+  })
+  S.renders.length = 0; S.ink.clear()
+  return {
+    async to(next, meanwhile = null) { await act(async () => { meanwhile?.(); view.rerender(<Board syms={next} kept={kept} />) }); expect(await until(() => next.every((s, i) => near(i, s)), 10_000), `shows ${next}`).toBe(true); await wait(1200) },
+    close: () => { view.unmount() },
+  }
+}
+const rendered = () => [...new Set(S.renders)].sort()
+/** Which of the charts the library drew anything in since the board was at rest. */
+const drew = () => charts().map((c) => [...c.chartElement().querySelectorAll('canvas')].some((el) => S.ink.has(el)))
+const LONG = 7000   // (past the first seconds in which every chart measures again and again)
+/** The one width of a board opened on these tickers. */
+async function widthOf(syms) {
+  const b = await open(syms)
+  const w = widths()
+  b.close()
+  expect(new Set(w).size, `one width: ${w}`).toBe(1)
+  return w[0]
+}
+
+describe('three charts with one price-axis width', () => {
+  it('K1 a ticker no wider than the column: one chart renders, no other column is touched', async () => {
+    const low = await widthOf(['LOWA', 'LOWB', 'LOWC'])
+    const b = await open(['WIDEA', 'LOWA', 'LOWB'])
+    const was = widths()
+    expect(was[1], 'NON-VACUITY: the wide ticker sets the column').toBeGreaterThan(low)
+    await b.to(['WIDEA', 'LOWC', 'LOWB'])
+    expect(rendered()).toEqual(['LOWC'])
+    expect(drew(), 'the library draws in that one alone').toEqual([false, true, false])
+    expect(S.told[0]).toEqual([])
+    expect(S.told[2]).toEqual([])
+    expect(widths()).toEqual(was)
+  }, 120_000)
+
+  it('K2 the widest one changes to a narrower ticker: every column shrinks to what these three need', async () => {
+    const want = await widthOf(['LOWC', 'LOWA', 'MIDA'])
+    const b = await open(['WIDEA', 'LOWA', 'MIDA'])
+    expect(widths()[0], 'NON-VACUITY').toBeGreaterThan(want)
+    await b.to(['LOWC', 'LOWA', 'MIDA'])
+    expect(rendered()).toEqual(['LOWC'])
+    expect(widths()).toEqual([want, want, want])
+  }, 120_000)
+
+  it('K3 a wider ticker widens every column, and renders alone', async () => {
+    const want = await widthOf(['LOWA', 'WIDEA', 'LOWB'])
+    const b = await open(['LOWA', 'LOWC', 'LOWB'], { rest: LONG })
+    expect(widths()[0], 'NON-VACUITY').toBeLessThan(want)
+    await b.to(['LOWA', 'WIDEA', 'LOWB'])
+    expect(rendered()).toEqual(['WIDEA'])
+    expect(widths()).toEqual([want, want, want])
+  }, 120_000)
+
+  it('K4 the widest one is taken away: the others shrink', async () => {
+    const want = await widthOf(['LOWA', 'LOWB'])
+    const b = await open(['LOWA', 'LOWB', 'WIDEA'])
+    const [a, c] = charts()
+    await b.to(['LOWA', 'LOWB'])
+    expect([a, c].map((x) => x.priceScale('right').width())).toEqual([want, want])
+    expect(rendered()).toEqual([])
+  }, 120_000)
+
+  it('K5 one of two equally wide charts changes: the other holds the column', async () => {
+    const b = await open(['WIDEA', 'LOWA', 'WIDEB'], { rest: LONG })
+    const was = widths()
+    await b.to(['WIDEA', 'LOWA', 'LOWC'])
+    expect(widths(), 'the third changed').toEqual(was)
+    await b.to(['WIDEA', 'LOWA', 'WIDEB'])
+    await wait(LONG)
+    await b.to(['LOWB', 'LOWA', 'WIDEB'])
+    expect(widths(), 'the first changed').toEqual(was)
+  }, 120_000)
+
+  it('K6 a chart that was about to say its width when the column is set anew says the new one', async () => {
+    const want = await widthOf(['LOWC', 'LOWA', 'MIDA'])
+    const ticks = [], real = globalThis.setInterval   // (each chart's own: it asks for a frame, and measures there)
+    const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation((fn, ms, ...a) => { if (ms === 750) ticks.push(fn); return real(fn, ms, ...a) })
+    const b = await open(['WIDEA', 'LOWA', 'MIDA'])
+    expect(ticks.length, 'NON-VACUITY').toBeGreaterThanOrEqual(3)
+    await b.to(['LOWC', 'LOWA', 'MIDA'], () => { for (const tick of [...ticks]) tick() })
+    spy.mockRestore()
+    expect(widths()).toEqual([want, want, want])
+  }, 120_000)
+
+  it('K7 CONTROL a new share for the new ticker: every chart renders, to the same widths', async () => {
+    const b = await open(['WIDEA', 'LOWA', 'LOWB'], { kept: false })
+    const was = widths()
+    await b.to(['WIDEA', 'LOWC', 'LOWB'])
+    expect(rendered()).toEqual(['LOWB', 'LOWC', 'WIDEA'])
+    expect(drew(), 'every one of them drawn').toEqual([true, true, true])
+    expect(S.told[0]).toContain(0)
+    expect(widths()).toEqual(was)
+  }, 120_000)
+})

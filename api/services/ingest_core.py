@@ -22,10 +22,13 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
+
+import orjson
 
 
 OnBar = Callable[[str, dict, str], None]          # (sym, payload, kind) -> None
@@ -52,6 +55,22 @@ def spelling_proven(sym: str) -> bool:
     does spell the same is refused too, as its spelling cannot be proven from the name alone; it asks, as before."""
     return bool(_PLAIN_SYMBOL.fullmatch(sym or "")) and route_name(sym) == sym
 _TRADE_EVENT_TYPE = "T"
+
+
+#: INGEST_FAST_READ=0: every frame through Python's own JSON reader again (a restart of stream-ingest; the output is the same).
+FAST_READ = os.environ.get("INGEST_FAST_READ", "1").strip() != "0"
+
+
+def read_frame(raw_msg):
+    """One WS frame's JSON. (2026-12-30) orjson reads a trade in a third of json's time, and every frame is read twice (the two
+    connections of the hot standby). What orjson refuses, json reads or refuses as before: NaN, Infinity, 1E400, a lone surrogate.
+    (The one difference: an integer beyond 64 bits comes as a float. No field of a stocks event is one.)"""
+    if FAST_READ:
+        try:
+            return orjson.loads(raw_msg)
+        except ValueError:                     # orjson.JSONDecodeError is one
+            pass
+    return json.loads(raw_msg)
 
 
 def parse_aggregate_event(raw: dict) -> Optional[dict]:
@@ -215,7 +234,7 @@ def apply_frame(raw_msg, ctx: FrameContext) -> int:
     callback error is logged (on_bar) or swallowed (listeners), exactly as before.
     """
     try:
-        payload = json.loads(raw_msg)
+        payload = read_frame(raw_msg)
     except json.JSONDecodeError:
         return 0
     # Massive frames messages as a JSON array of events

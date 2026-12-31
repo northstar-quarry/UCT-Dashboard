@@ -199,6 +199,9 @@ const ACKNOWLEDGED_CHART = [
   // Picture door round 6 (2026-12-11): the door-verify bundle places a Pine script's drawings for the picture
   // render. Run green (1 file / 3 tests) BEFORE this line was added; `test:builder` and `test:chart` cover it.
   'src/components/chart/builder/doorVerify',
+  // Create from picture (2026-12-30): the template builder and its window. Run green (2 files) BEFORE this line was added;
+  // `test:chart` covers it.
+  'src/components/chart/picture',
   // Studio R5 (2026-11-17): Inspect a bar. Run green (4 files / 50 tests) BEFORE this line was
   // added; `test:builder` and `test:chart` both cover it.
   'src/components/chart/builder/inspect',

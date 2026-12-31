@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) A table nobody placed leaves the candles for an empty centre as it does for an empty corner.",
+  "mutants": [
+    {
+      "id": "CC-1",
+      "mutant": "an empty centre never counts as empty",
+      "file": "app/src/components/chart/engine/objectTableCorner.js",
+      "from": "cost(best[0], 0) === 0",
+      "to": "best[1] === 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "moves to an empty centre"
+    },
+    {
+      "id": "CC-2",
+      "mutant": "a table over candles never moves for a small gain",
+      "file": "app/src/components/chart/engine/objectTableCorner.js",
+      "from": "const clear = now && cost(best[0], 0) === 0 && cost(now[0], 0) > 0",
+      "to": "const clear = false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "only for a clear gain"
+    },
+    {
+      "id": "CC-3",
+      "mutant": "a centre that hides a bar counts as empty",
+      "file": "app/src/components/chart/engine/objectTableCorner.js",
+      "from": "cost(best[0], 0) === 0 && ",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "moves to an empty centre"
+    }
+  ]
+}

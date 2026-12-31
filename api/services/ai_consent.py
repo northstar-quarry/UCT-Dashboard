@@ -87,6 +87,7 @@ GUARDED: tuple[tuple[str, str], ...] = (
     ("POST", r"/api/user-definitions/(converse|converse/stream|propose)"),
     ("POST", r"/api/pine/translate"),
     ("POST", r"/api/indicator-vision/candidates"),
+    ("POST", r"/api/chart-picture/read"),
     ("POST", r"/api/screener/(compile|create)"),
     ("POST", r"/api/breadth-monitor/custom/(compile|ask)"),
     # Free-text questions and notes (Anthropic)

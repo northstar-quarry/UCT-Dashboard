@@ -17,7 +17,7 @@ import os
 import pathlib
 import re
 import time
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
@@ -39,6 +39,7 @@ from api.services import door_edit_propagation               # (2026-12-22) a ru
 from api.services import door_reply_facts                    # (2026-12-22) the door's own lines, true and in plain words
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
+from api.services import door_saved_uses                     # (2026-12-30) a program built on their own saved indicators
 from api.services import door_in_view                       # (2026-12-22) nothing it draws is in view: said first
 from api.services import door_in_view_repair                # (2026-12-23) ...and its two machine-named causes repaired
 from api.services import door_last_bar_drawing              # (2026-12-24) a newest-bar drawing never drawn
@@ -228,15 +229,18 @@ def gated_tools(named: Optional[str]) -> List[str]:
             if re.search(g["when"], re.sub(g["unless"], " ", low) if g.get("unless") else low)]
 
 
-def gated_tools_text(named: Optional[str]) -> Tuple[str, Tuple[str, ...]]:
-    """(the block for this conversation's named tools or '', the build rules those tools stand in for)."""
+def gated_tools_text(named: Optional[str], also: Sequence[str] = (), notes: Sequence[str] = ()) -> Tuple[str, Tuple[str, ...]]:
+    """(the block for this conversation's named tools or '', the build rules those tools stand in for). ``also``: rows opened by
+    something other than their words (`door_saved_uses.keys`), first; ``notes``: lines for the saved-indicators row."""
     keys = gated_tools(named)
+    keys = [k for k in also if tool_gate_on() and k not in keys] + keys
     if not keys:
         return "", ()
     doc = _helper_doc()
     gated = doc["gated"]
     rows = [row for key, row in _helper_rows(doc) if key in keys]
     said = [f"- {gated[k]['say']}" for k in keys if gated[k].get("say")]
+    said += list(notes) if door_saved_uses.GUIDE in keys else []
     from api.services import door_trade_sizing   # noqa: PLC0415 -- (2026-12-25) a size from risk reaches the results
     said += door_trade_sizing.contract_lines(keys, named)
     text = TOOLS_HEAD + "\n| helper | returns | |\n|---|---|---|\n" + "\n".join(rows + said)
@@ -719,9 +723,23 @@ def _probe_data_columns(ids: Any, n: int) -> Dict[str, List[Optional[float]]]:
         for k, i in enumerate(list(ids or [])):
             out[str(i)] = [None if j < PROBE_DATA_BLANK else round(100.0 + 10.0 * math.sin((j // 5) / 3.0 + k), 4)
                            for j in range(n)]
+        out.update(_probe_options(n) if OPTIONS_READ in out else {})
         return out
     except Exception:                              # noqa: BLE001
         return {}
+
+
+OPTIONS_READ = "EV-FOS-D0"                      # ``script_server_lane.OPTIONS_READ``: what ``bar.options()`` reads
+
+
+def _probe_options(n: int) -> Dict[str, List[Optional[float]]]:
+    """A made options picture around the probe's price, as ``bar.options()`` is handed it: 21 strikes, a wall either side."""
+    from api.services import script_server_lane as ssl
+    rows = [[float(PROBE_PRICE * (0.9 + 0.01 * k)), 1000.0 + 300 * (k % 5), 900.0 + 250 * (k % 4), 2e6 + 1e5 * k, -2e6 + 5e4 * k]
+            for k in range(21)]
+    return {ssl.OPTIONS_NOW_KEY: ssl.options_now_column({
+        "asOf": 1_700_000_000, "spot": PROBE_PRICE, "callWall": rows[15][0], "putWall": rows[5][0], "zeroGamma": rows[9][0],
+        "strikes": rows}, n)}
 
 
 #: ⭐⭐ (2026-12-10, picture round 5) the sandbox's refusals of an OUTPUT's value or declaration (`prelude.js`
@@ -861,6 +879,9 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     from api.services import script_server_lane as ssl
     if not isinstance(source, str) or not source.strip() or not ssl.available():
         return None, None
+    theirs = door_saved_uses.problem(source)               # (2026-12-30) a saved indicator it names that is not there
+    if theirs:
+        return theirs, None
     import quickjs
     if declared_symbols(source) or declared_timeframes(source):
         try:
@@ -873,10 +894,12 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
             return NO_OUTPUT_PROBLEM, None
         return None, None
     bars = _probe_bars()
+    source = door_saved_uses.placed(source, bars[-1]["c"])      # (2026-12-30) a price the member sets on the chart, set
     # ⭐⭐ (2026-12-07 exam: "not a function", "toFixed of undefined", "unknown series 'comm'") A PROGRAM ON UCT DATA IS
     # RUN TOO, never only compiled: each declared read is supplied as a release-like probe column (blank for its first
     # bars, as a short history is, then a value held for 5 bars at a time), so a throw on a data read is repaired here.
-    columns = _probe_data_columns(declared_data(source), len(bars))
+    # (2026-12-30) and each saved indicator it uses, as a column of the same shape
+    columns = _probe_data_columns([*declared_data(source), *door_saved_uses.probe_keys(source)], len(bars))
     try:
         result = ssl.run(source, bars, data_columns=columns, ticker=PROBE_TICKER) if columns else \
             ssl.run(source, bars, ticker=PROBE_TICKER)
@@ -1381,16 +1404,23 @@ def code_claim_problems(reply: str, source: str) -> List[Dict[str, Any]]:
     return out
 
 
+#: (2026-12-30, canary multi_part-008) the writer's own offer of a separate pane: "I can move it to its own pane"
+_PANE_OFFERED = re.compile(r"(?=.*\b(?:own|separate) pane\b)(?=.*\b(?:can|could|would you|want|like me to|if you)\b)", re.I | re.S)
+
+
 def without_repeated_advice(said: str, advice: Optional[str], turns: Any) -> str:
     """⭐ (2026-12-15, failure map class 7 REPLY_NOISE: "every turn repeats a boilerplate axis-format 'choice for you' line")
     the look offer (`door_self_verify.advice_line`) is made ONCE: on a follow-up whose earlier assistant turn already said it,
-    word for word, it is taken out of this reply. Never raises."""
+    word for word, it is taken out of this reply. (2026-12-30) So is a pane offer the writer already makes in its own words.
+    Never raises."""
     try:
         if not advice or advice not in said:
             return said
         earlier = [t.get("text") for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "assistant"
                    and isinstance(t.get("text"), str)]
-        if not any(advice in e for e in earlier):
+        own = "pane of its own if you ask" in advice and any(
+            _PANE_OFFERED.search(s) for _a, _b, s in sentences_of(said.replace(advice, "")))
+        if not own and not any(advice in e for e in earlier):
             return said
         return re.sub(r"\s{2,}", " ", said.replace(advice, "")).strip()
     except Exception:                                   # noqa: BLE001
@@ -1410,7 +1440,7 @@ def drawn_line(source: Any) -> str:
         parts.append(f"{label} ({kinds.get(o['type'], o['type'])}{at})")
     src = source if isinstance(source, str) else ""
     calls = [w for w, rx in (("lines", r"\bbar\s*\.\s*line\s*\("), ("labels", r"\bbar\s*\.\s*label\s*\("),
-                             ("boxes", r"\bbar\s*\.\s*box\s*\("), ("a table", r"\bbar\s*\.\s*table\s*\("))
+                             ("boxes", r"\bbar\s*\.\s*box\s*\("), ("a table", r"\bbar\s*\.\s*(?:table|rows)\s*\("))
              if re.search(rx, src)]
     if calls:
         parts.append(door_reply_facts.drawing_words(calls, bool(parts)))   # (2026-12-22) "a table", never "drawn a table"
@@ -1861,12 +1891,28 @@ def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
         return None
 
 
+#: a read of anything but UCT's data by id: the bar's own prices, a helper, another symbol or timeframe, the calendar
+_OTHER_READ = re.compile(r"\bbar\s*\.\s*(?:open|high|low|close|volume|hl2|hlc3|ohlc4|past|ta|tf|tfTa|symbol|set|day|calendar|"
+                         r"options|intrabars|inSession)\b")
+#: `return { v: bar.close }`, the output a program that only draws a table returns: it shows nothing
+_PRICE_ALONE = re.compile(r"\{\s*[A-Za-z_$][\w$]*\s*:\s*bar\s*\.\s*close\s*,?\s*\}")
+
+
+def _reads_beside(source: str, ids: Sequence[str]) -> bool:
+    """Does the program read anything beside the data reads ``ids``: another data id, the bar, a helper, the calendar?"""
+    if any(d not in ids for d in declared_data(source)):
+        return True
+    return bool(_OTHER_READ.search(_PRICE_ALONE.sub(" ", _code_views(source)[1])))
+
+
 def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
-    """⭐⭐ (2026-12-08 maint1, 6) A COMPANY-FIGURE READ ON A FUND IS REFUSED AT BUILD TIME, BY NAME. Measured: a JS
+    """⭐⭐ (2026-12-08 maint1, 6) A PROGRAM OF COMPANY FIGURES ALONE ON A FUND IS REFUSED AT BUILD TIME, BY NAME. Measured: a JS
     program read a rate through the financial family (`EV-F..`, the chart's own symbol) on a fund; the door's checks saw
     a legal read, the chart ran it and stopped with `other-symbol:financial-none` (the fund has no filings), and the
     member was told nothing. On a chart whose symbol is a fund (`ticker_search_index.is_fund`), any own-symbol financial
-    read is sent back with this sentence (an economic series is read by its own id, e.g. FRED's). Never raises."""
+    read is sent back with this sentence (an economic series is read by its own id, e.g. FRED's). ⭐ (2026-12-31) One that
+    reads something else too is let through: the chart leaves that figure blank there, says so, and draws the rest
+    (`scriptColumns.js::hasNoData`), and the program is for every chart. Never raises."""
     try:
         sym = (str(chart.get("sym") or chart.get("symbol") or "").strip().upper()
                if isinstance(chart, Mapping) else "")
@@ -1877,6 +1923,8 @@ def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
             return None
         from api.services import ticker_search_index
         if not ticker_search_index.is_fund(sym):
+            return None
+        if _reads_beside(source, ids):
             return None
         return (FUND_FINANCIAL_WHY.format(sym=sym, ids=", ".join(ids[:5]))
                 + ". Read an economic series by its own data id instead, or say in the reply that it cannot be read here.")
@@ -2233,10 +2281,15 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     # ⭐⭐ (2026-12-16, capability set K32: offered in the system text beside three retrieved hand-written programs, the
     # backtest, gap and event-stats tools were used 0 times in 14 asks that named them) A NAMED TOOL RIDES BESIDE THE
     # REQUEST, with its own program IN PLACE OF the retrieved ones (which show the job done by hand)
-    tools = gated_tools_text(_NAMED.get())[0]
+    # ⭐⭐ (2026-12-30) and the member's own saved indicators, when their words name one
+    mine = door_saved_uses.keys(message, turns, prior, picture)
+    notes = door_saved_uses.lines(message, turns, prior) if mine or door_saved_uses.GUIDE in gated_tools(_NAMED.get()) else []
+    tools = gated_tools_text(_NAMED.get(), mine, notes)[0]
     if not prior and code_paste.kind_of(message) not in (code_paste.PINE, code_paste.DEEPVUE) and not tools:
         out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += tools
+    if not prior:                          # (2026-12-30) their own usual colours, risk, average, where the ask leaves one open
+        out[0]["content"] += "".join(f" {line}" for line in door_saved_uses.style_lines(message))
     from api.services import long_spec      # ⭐⭐ (2026-12-22, X068 / X069) a long, exact spec is built whole
     out[0]["content"] += long_spec.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
                                                picture=bool(picture))   # (diag fc76b4b A, 262168a) else `output_budget`'s

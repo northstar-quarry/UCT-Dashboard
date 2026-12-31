@@ -123,6 +123,23 @@ class ScriptRefused(Exception):
         self.sentence = sentence
 
 
+def declared_uses(source: Any) -> List[Dict[str, Any]]:
+    """``[{alias, name, output}]``: the saved indicators a program declares in ``uses``, as the sandbox itself reads its
+    declaration (never a regex of the source; no bar is run). [] when it declares none or does not load."""
+    if not isinstance(source, str) or "uses" not in source or not available():
+        return []
+    import quickjs
+    try:
+        ctx = quickjs.Context()
+        ctx.set_memory_limit(MEMORY_BYTES)
+        ctx.set_time_limit(TIME_LIMIT_S)
+        ctx.eval(prelude())
+        ctx.eval(ctx.eval(f"__sited({json.dumps(source)})"))
+        return [dict(u) for u in json.loads(ctx.eval("JSON.stringify(__uses)"))]
+    except Exception:  # noqa: BLE001 -- a program that does not load is refused by its own run
+        return []
+
+
 def available() -> bool:
     try:
         import quickjs  # noqa: F401
@@ -811,6 +828,30 @@ def uct_read_of(table: Mapping[str, str], value: Any) -> Optional[str]:
     """The UCT read ``value`` names in ``table`` (a Deepvue spelling, or a read's own id), or None."""
     t = value.strip().upper() if isinstance(value, str) else ""
     return table.get(t) or (t if t in table.values() else None)
+
+
+#: ⭐⭐ (2026-12-30) what ``bar.options()`` reads (``jsLane/optionsNow.js``, the same two names)
+OPTIONS_READ = "EV-FOS-D0"
+OPTIONS_NOW_KEY = OPTIONS_READ + "|now"
+
+
+def options_now_column(now: Optional[Mapping[str, Any]], n: int) -> List[Optional[float]]:
+    """The options picture as it stands now, at the end of a column of ``n`` values, newest bar first
+    (``optionsNow.js::optionsNowColumn``): asOf in ms, spot, the two walls, zero gamma, how many strikes, then five numbers a
+    strike. A run too short for every strike keeps those with the most open interest."""
+    def num(v: Any) -> Optional[float]:
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+    out: List[Optional[float]] = [None] * n
+    if not isinstance(now, Mapping) or not isinstance(now.get("strikes"), list):
+        return out
+    rows = [r for r in now["strikes"] if isinstance(r, (list, tuple)) and len(r) == 5 and all(num(v) is not None for v in r)]
+    kept = sorted(sorted(rows, key=lambda r: -(r[1] + r[2]))[:max(0, (n - 6) // 5)], key=lambda r: r[0])
+    as_of = num(now.get("asOf"))
+    flat = [None if as_of is None else as_of * 1000, num(now.get("spot")), num(now.get("callWall")), num(now.get("putWall")),
+            num(now.get("zeroGamma")), len(kept), *(v for r in kept for v in r)]
+    for k, v in enumerate(flat[:n]):
+        out[n - 1 - k] = v
+    return out
 
 
 def data_field_key(read_id: str, field: str) -> str:

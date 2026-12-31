@@ -9,7 +9,8 @@ import { join } from 'node:path'
 import { allThemes, parseColor, resolveVars, signatureThemes } from '../terminal/a11y/__tests__/terminalContrast'
 import { contrast, composite } from '../../styles/__tests__/contrastMath'
 import { APP_THEMES } from '../../styles/appThemes'
-import { SITE_HEADER_INK } from '../../components/chart/pane/headerChrome'
+import { CHART_THEMES } from '../../components/chart/chartThemes'
+import { SITE_HEADER_INK, chartHeaderStyleVars, canvasEntry, lightHeadVars } from '../../components/chart/pane/headerChrome'
 
 const SRC = join(globalThis.process.cwd(), 'src')
 const read = (p) => readFileSync(join(SRC, p), 'utf8').replace(/\r\n/g, '\n')
@@ -27,18 +28,24 @@ const ruleFor = (css, selector) => rules(css).filter(([sels]) => sels.includes(s
 
 const LIGHT = ":global([data-theme='light'])"
 const SCOPE = `${LIGHT} [data-charts-theme='default'] .widget`
+// (2026-12-30) these rules are a light chart's, or one whose colour is not known: a dark chart keeps its own dark header
+const CHART = `${SCOPE}:not([data-dark-chart])`
 const DARK_BLOCK = ruleFor(WS, `${SCOPE}`)[0]
 // (2026-11-29, #3260) the chart widget's drag bar is named by the class WidgetHost sets while its active tab is a mounted
 // chart (`.widgetHasChart`, pinned in WidgetHost.noHas.test.jsx), no longer by `:has(.chartWidget)`: a `:has()` over the
 // whole widget was re-searched on every restyle (styles/hasOverBoardSubtree.test.js). Same rule, same declarations.
-const DRAG_BAR = `${SCOPE}.widgetHasChart > .widgetHeader`
+const DRAG_BAR = `${CHART}.widgetHasChart > .widgetHeader`
 const ROWS = [
-  `${SCOPE} .chartWidget > .chartTabStrip`,
-  `${SCOPE} .chartWidget > .chartHeaderTop`,
-  `${SCOPE} .chartWidget > .tfBar`,
+  `${CHART} .chartWidget > .chartTabStrip`,
+  `${CHART} .chartWidget > .chartHeaderTop`,
+  `${CHART} .chartWidget > .tfBar`,
 ]
 const LIFT = ruleFor(WS, ROWS[2])[0]
 const ALIASES = ruleFor(WS, LIGHT)[0]
+
+// the page's own ground, unless the chart is a light one: then the chart's own colour (headerChrome.js lightHeadVars)
+const GROUND = 'var(--chart-light-canvas, var(--pg-bg-elevated))'
+const ground = (v) => (v || '').replace(/var\(--chart-light-canvas, (var\(--[\w-]+\))\)/, '$1')
 
 const LIGHT_THEMES = Object.entries(allThemes())
   .filter(([name]) => name === 'light' || APP_THEMES.some((t) => `uct:${t.id}` === name && t.family === 'light'))
@@ -84,7 +91,7 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
     for (const t of ['--text-muted', '--ut-gold', '--accent', '--border', '--widget-text', '--widget-text-strong']) {
       expect(bar[0].get(t), t).toMatch(/^var\(--pg-/)
     }
-    expect(bar[0].get('background')).toBe('var(--pg-bg-elevated)')
+    expect(bar[0].get('background')).toBe(GROUND)
   })
 
   it('a bottom-docked header over a gradient cannot keep its canvas inks: every var WidgetHost sets inline is !important here', () => {
@@ -99,7 +106,7 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
     const inline = [...fn.slice(0, fn.indexOf('...(panel &&')).matchAll(/'(--widget-[\w-]+)'/g)].map((m) => m[1])
     expect(inline.length, 'the inline header vars were found').toBeGreaterThan(4)
     const bar = rules(WS).filter(([sels]) => sels.length === 1 && sels[0] === DRAG_BAR).map(([, b]) => decls(b))[0]
-    for (const t of new Set(inline)) expect(bar.get(t), t).toMatch(/^var\(--pg-[\w-]+\)\s*!important$/)
+    for (const t of new Set(inline)) expect(ground(bar.get(t)), t).toMatch(/^var\(--pg-[\w-]+\)\s*!important$/)
   })
 
   it('every token the dark block re-asserts is pointed back at the page, through its --pg- twin', () => {
@@ -119,9 +126,9 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
     expect(Object.keys(SITE_HEADER_INK)).toContain('--chart-title-ink')
     for (const t of ['--widget-canvas', '--widget-text', '--widget-text-strong', '--widget-accent',
       '--widget-divider', '--widget-popup-bg', '--accent', ...Object.keys(SITE_HEADER_INK)]) {
-      expect(LIFT.get(t), t).toMatch(/^var\(--pg-/)
+      expect(ground(LIFT.get(t)), t).toMatch(/^var\(--pg-/)
     }
-    expect(LIFT.get('background')).toBe('var(--pg-bg-elevated)')
+    expect(LIFT.get('background')).toBe(GROUND)
   })
 
   it('the canvas is NOT lifted: nothing in the lift names the chart fill or the drawing toolbar', () => {
@@ -143,14 +150,39 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
     expect(failures({ up: 'var(--success-ink)', down: 'var(--danger-ink)' }, ['--bg-surface'])).toEqual([])
   })
 
+  it('a light chart keeps its own colour behind its header, and every ink the rows use still reads on it', () => {
+    const light = CHART_THEMES.filter((t) => t.family === 'light')
+    expect(light.length).toBeGreaterThan(5)
+    const out = []
+    for (const { name, bg } of light) {
+      expect(lightHeadVars(bg), name).toEqual({ '--chart-light-canvas': bg })
+      expect(chartHeaderStyleVars(canvasEntry(bg))['--chart-light-canvas'], name).toBe(bg)
+      const under = parseColor(bg).rgb
+      for (const [theme, vars] of LIGHT_THEMES) for (const ink of ['--text-muted', '--text', '--text-bright', '--ut-gold', '--success-ink', '--danger-ink']) {
+        const r = contrast(opaque(`var(${ink})`, vars, under), under)
+        if (r < 4.5) out.push(`${theme} ${ink} on ${name} ${r.toFixed(2)}`)
+      }
+    }
+    expect(out).toEqual([])
+    // a dark chart, and one whose colour is not known: never an outer chart's
+    for (const bg of ['#0e0f0d', undefined]) expect(lightHeadVars(bg)).toEqual({ '--chart-light-canvas': 'initial' })
+    expect(chartHeaderStyleVars(canvasEntry('#0e0f0d'))['--chart-light-canvas']).toBe('initial')
+    expect(read('pages/charts/WidgetHost.jsx')).toMatch(/\.\.\.lightHeadVars\(chrome\?\.canvas\)/)
+    // and a dark chart is outside every rule that puts the page's colours on a chart's header
+    expect(read('pages/charts/WidgetHost.jsx')).toMatch(/data-dark-chart=\{active\.type === 'chart' && chrome\?\.canvas && darkCanvas \? '' : undefined\}/)
+    const page = rules(WS).filter(([sels, b]) => sels.some((s) => s.startsWith(SCOPE) && s !== SCOPE) && /--pg-|-ink\)/.test(b))
+    expect(page.length).toBeGreaterThan(5)
+    for (const [sels] of page) for (const s of sels.filter((x) => x.startsWith(SCOPE))) expect(s.startsWith(CHART), s).toBe(true)
+  })
+
   it('the inline chart colours on those rows are overridden with the same inks as the popup header', () => {
     const want = {
-      [`${SCOPE} .chartWidget > .chartHeaderTop [data-day-gain='up']`]: ['color', 'var(--success-ink) !important'],
-      [`${SCOPE} .chartWidget > .chartHeaderTop [data-day-gain='down']`]: ['color', 'var(--danger-ink) !important'],
-      [`${SCOPE} .chartWidget > .chartHeaderTop [data-testid='sym-label']`]: ['color', 'var(--text-bright) !important'],
-      [`${SCOPE} .chartWidget > .tfBar .chartMetaVal`]: ['color', 'var(--text-bright) !important'],
-      [`${SCOPE} .chartWidget > .tfBar .chartMetaVal[data-sign='neg']`]: ['color', 'var(--danger-ink) !important'],
-      [`${SCOPE} .chartWidget > .chartHeaderTop [data-delisted]`]: ['color', 'var(--ut-gold) !important'],
+      [`${CHART} .chartWidget > .chartHeaderTop [data-day-gain='up']`]: ['color', 'var(--success-ink) !important'],
+      [`${CHART} .chartWidget > .chartHeaderTop [data-day-gain='down']`]: ['color', 'var(--danger-ink) !important'],
+      [`${CHART} .chartWidget > .chartHeaderTop [data-testid='sym-label']`]: ['color', 'var(--text-bright) !important'],
+      [`${CHART} .chartWidget > .tfBar .chartMetaVal`]: ['color', 'var(--text-bright) !important'],
+      [`${CHART} .chartWidget > .tfBar .chartMetaVal[data-sign='neg']`]: ['color', 'var(--danger-ink) !important'],
+      [`${CHART} .chartWidget > .chartHeaderTop [data-delisted]`]: ['color', 'var(--ut-gold) !important'],
     }
     for (const [sel, [prop, val]] of Object.entries(want)) {
       expect(ruleFor(WS, sel).pop()?.get(prop), sel).toBe(val)
@@ -168,9 +200,9 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
     const fn = src.slice(src.indexOf('export function chromeStyleVars'), src.indexOf('/** The chart HEADER\'s ink'))
     const inline = new Set([...[...fn.matchAll(/'(--widget-[\w-]+)'/g)].map((m) => m[1]), ...Object.keys(SITE_HEADER_INK)])
     expect(inline.size, 'the inline header vars were found').toBeGreaterThan(9)
-    for (const t of inline) expect(pane.get(t), t).toMatch(/^var\(--(?!pg-)[\w-]+\)\s*!important$/)
+    for (const t of inline) expect(ground(pane.get(t)), t).toMatch(/^var\(--(?!pg-)[\w-]+\)\s*!important$/)
     // each inline chart colour the board's light header overrules, this one does as well, with the same ink
-    const board = rules(WS).filter(([sels]) => sels.some((s) => s.startsWith(`${SCOPE} .chartWidget > `) && /\[data-|\.chartMetaVal|\.chartDayGainExt/.test(s.slice(SCOPE.length))))
+    const board = rules(WS).filter(([sels]) => sels.some((s) => s.startsWith(`${CHART} .chartWidget > `) && /\[data-|\.chartMetaVal|\.chartDayGainExt/.test(s.slice(CHART.length))))
     expect(board.length).toBeGreaterThan(6)
     for (const [sels] of board) expect(sels.some((s) => s.startsWith(`${LIGHT} .paneHeadScope `)), sels.join(', ')).toBe(true)
     // the timeframes and the company's name, dimmed on a dark header, are the page's grey itself on both light ones

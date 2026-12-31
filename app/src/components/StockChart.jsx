@@ -220,7 +220,7 @@ import { prepareArrangement, settleArrangement } from './chart/engine/paneRealiz
 // `@<self>`, and never kept the legacy `volumeOverlayIndicators` mirror in step.
 // The canonical writer does all four. See `instanceControls.setInstanceDisplayTarget`.
 // ⭐⭐ PICK ON THE CHART (Pine `confirm = true`) — the chart's pure half
-import { pickTimeMsOf, pickDayOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick, placedPricesOf } from './chart/pinePick'
+import { pickTimeMsOf, pickDayOf, pickPriceOf, pickBannerText, pickInputsOf, pickMenuRows, firstAwaitingPick, gripsDrawn, placedPricesOf } from './chart/pinePick'
 import PlacedPriceHandles from './chart/PlacedPriceHandles'
 import { isVisibleOnTimeframe } from './chart/engine/instanceTimeframe'
 import {
@@ -230,7 +230,7 @@ import {
   // ⭐ Phase 2a (A6) — the chip menu's Preset page reads the dialog's own three helpers.
   presetsOf, detectPreset, applyPresetInputs,
   // ⭐ UCT RS 3-09 — a readout row's pick-a-date / reset writes ONE string input.
-  setInstanceInput,
+  setInstanceInput, clearInstanceInputs,
 } from './chart/engine/instanceControls'
 // ⭐ `legendChips`, NOT `engineChips` (chart-UX-walls Task 3). `engineChips`
 // walks BINDINGS and `planBindings` drops a hidden instance, so a hidden
@@ -265,6 +265,7 @@ import { createRsInstanceTracker, noteRsCard, noteRsLearn } from '../lib/rsTelem
 import { Link, useInRouterContext } from 'react-router-dom'
 import { rendererPaneIndexOf, reservedEmptyPaneIndex, paneGroupOf } from './chart/engine/paneReadoutPlacement'
 import { cotFollowOf, resolveCotFollow } from './chart/cotFollow'
+import { pricesOn, pricesShared, storedPrices } from './chart/tickerPrices'
 // ⭐ P2 Track B — Create Indicator's ephemeral live-chart preview (a READ VIEW).
 import { withPreviewInstance, stripPreview, isPreviewInstanceId } from './chart/builder/studio/chartPreview'
 import * as engineRegistry from './chart/engine/nativeRegistry'
@@ -4757,7 +4758,7 @@ function StockChartBody({
   // ⚠️ THE MEMBER'S STORED TYPE IS NOT REWRITTEN. This is a reading of the setting
   // at a source, exactly like the plot-style clamp — chart a security again and
   // their Candles come straight back.
-  const cs = useMemo(() => {
+  const csRead = useMemo(() => {
     // ⛔⛔ AN ECONOMIC PRIMARY IS A SCALAR, ALWAYS — `canonicalFamily` classifies
     // `ECON:*` as `economic` (never `security`, never `unknown`), so this branch
     // cannot fail open to candles. The series draws through its derived
@@ -4811,6 +4812,8 @@ function StockChartBody({
     // away removes them with no cleanup. Same discipline as the clamp above.
     return withPrimaryProduct(typed, _primaryProduct)
   }, [csMerged, sym, miReady, _econId, econPrimary.symbol, econPrimary.meta])
+  // ⭐ (2026-12-30) …with this ticker's placed prices laid in (`chart/tickerPrices.js`); `handleUpdateChartSettings` files them back
+  const cs = pricesOn(csRead, sym)
   // ⭐⭐ "SCALE PRICE CHART ONLY" (owner, 2026-11-28: Fred RS should scale like his TradingView chart). TradingView's
   // chart-wide setting of that name fits the price axis to the CANDLES only; an overlay (Fred's RS line, an average)
   // runs off the pane instead of squashing the bars. MEASURED on the owner's own chart: scalesProperties.scaleSeriesOnly
@@ -6439,6 +6442,7 @@ function StockChartBody({
   // lands on the same x in every chart. Null everywhere else.
   const axisShare = useContext(AxisShareContext)
   const axisShareWRef = useRef(0)
+  const axisTickerRef = useRef(null)
   const volMaSeriesRef = useRef(null)  // 50-MA line on the volume pane
   const volMaDataRef = useRef([])      // latest volMaData (avg-volume series) for the crosshair legend
   const volLegendRef = useRef(null)    // the volume pane's own readout — positioned live
@@ -7922,11 +7926,11 @@ function StockChartBody({
     if (!suppressHistoryRef.current && newSettings && (_named || !Object.is(newSettings.indicatorInstances, cs.indicatorInstances))) {
       try {
         recordIndicatorChange(historyKey, cs, newSettings, _named
-          ? { userId: historyUserId, label: _named.historyLabel, kind: _named.historyKind || 'bulk', origin: chartId }
-          : { userId: historyUserId, labelOf: anyLabelFor, origin: chartId })
+          ? { userId: historyUserId, sym, label: _named.historyLabel, kind: _named.historyKind || 'bulk', origin: chartId }
+          : { userId: historyUserId, sym, labelOf: anyLabelFor, origin: chartId })
       } catch { /* recording never blocks a write */ }
     }
-    if (onSettingsPersist) { onSettingsPersist(newSettings); return }
+    if (onSettingsPersist) { onSettingsPersist(storedPrices(newSettings, sym)); return }
     // Every settings write site spreads {...cs}, which carries any per-instance
     // settingsOverride — restore overridden top-level keys from the
     // un-overridden base so an override never leaks into the GLOBAL blob.
@@ -7951,8 +7955,8 @@ function StockChartBody({
         if (k in csBase && Object.is(newSettings[k], cs[k])) persisted[k] = csBase[k]
       }
     }
-    setPref('chart_settings', JSON.stringify(persisted))
-  }, [setPref, settingsOverride, csBase, cs, onSettingsPersist, _econId, csMerged, historyKey, historyUserId, chartId])
+    setPref('chart_settings', JSON.stringify(storedPrices(persisted, sym)))
+  }, [setPref, settingsOverride, csBase, cs, sym, onSettingsPersist, _econId, csMerged, historyKey, historyUserId, chartId])
   updateSettingsRef.current = handleUpdateChartSettings
   // The Undo toast's sink: the chart's own writer, with recording suppressed.
   const writeFromHistory = useCallback((next) => {
@@ -8140,7 +8144,7 @@ function StockChartBody({
   // input's pattern rejects, an instance that has gone) comes back by identity and
   // `writeInstance` persists nothing.
   const handleReadoutInput = useCallback((instanceId, key, value) => {
-    writeInstance(setInstanceInput(cs, instanceId, key, value, engineRegistry))
+    writeInstance(value === null ? clearInstanceInputs(cs, instanceId, [key]) : setInstanceInput(cs, instanceId, key, value, engineRegistry))
   }, [cs, writeInstance])
   const readoutInputRef = useRef(handleReadoutInput)
   readoutInputRef.current = handleReadoutInput
@@ -9607,7 +9611,7 @@ function StockChartBody({
       // migrates and flips together). The key it carried is deleted, so sending it
       // would put an unknown key in the link that `mergeChartSettings` destroys on
       // arrival.
-      indicatorInstances: Array.isArray(cs.indicatorInstances) ? cs.indicatorInstances : [],
+      indicatorInstances: Array.isArray(cs.indicatorInstances) ? pricesShared(cs.indicatorInstances, sym) : [],
       comparisonSymbols: cs.comparisonSymbols || [],
       markers: cs.markers || {},
     }
@@ -13266,7 +13270,7 @@ function StockChartBody({
   // shows the answer with no render of this body. `withWatermark`: also re-hand the watermark its lines (updateChart
   // sets them with the rest of the watermark's options).
   const _watermarkLinesOf = (watermarkMeta) => ((cs.watermark.visible && !hideWatermark && !hideBaseRef.current)
-    ? composeWatermarkLines(watermark ?? sym, watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf))
+    ? composeWatermarkLines(watermark ?? sym, watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf), watermarkCompact ? null : cs.watermark.lineSizes)
     : [])
   const _drawMeta = (view, fresh, withWatermark) => {
     if (withWatermark && wmCtrlRef.current) {
@@ -13950,7 +13954,9 @@ function StockChartBody({
             : { type: ColorType.Solid, color: themeColors.background },
         // Auto-contrast ink derived from the canvas — deliberately NOT the user's
         // scale color (see axisAuto).
-        textColor: axisAuto.ink,
+        // The one exception is a color the member set for the labels themselves (`grid.dateLabelColor` /
+        // `grid.priceLabelColor`, absent = Auto): a chart made from a picture keeps the picture's.
+        textColor: (userCanvas && cs.grid?.dateLabelColor) || axisAuto.ink,
         // Tabular-figures build first so canvas-drawn axis labels (price + MA
         // last-value chips) are equal-width and their boxes line up; falls back to
         // the proportional face for any non-latin glyph. See index.html @font-face.
@@ -14005,6 +14011,7 @@ function StockChartBody({
       leftPriceScale: { minimumWidth: _axisMinWidth },
       rightPriceScale: {
         borderColor: themeColors.borderColor,
+        textColor: (userCanvas && (cs.grid?.priceLabelColor || cs.grid?.dateLabelColor)) || axisAuto.ink,
         // No vertical separator line between the plot and the axis — the values sit
         // right against the plot (also lets the volume-pane scale align cleanly under
         // the price scale, since both panes are now borderless).
@@ -14190,7 +14197,7 @@ function StockChartBody({
     }
     {
       const wmLines = (cs.watermark.visible && !hideWatermark && !hideBaseRef.current)
-        ? composeWatermarkLines(watermark ?? sym, _metaNowRef.current().watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf))
+        ? composeWatermarkLines(watermark ?? sym, _metaNowRef.current().watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf), watermarkCompact ? null : cs.watermark.lineSizes)
         : []
       // centerWatermarkOnPlot: pin the horizontal center to the middle of the
       // WHOLE widget — the candle plot PLUS the right price-axis gutter — measured
@@ -14213,6 +14220,7 @@ function StockChartBody({
         // symbol — DIA's long name can't widen it and MU's extra rows can't push its
         // top edge up under the legend.
         fields: cs.watermark.lines,
+        lineSizes: watermarkCompact ? null : (cs.watermark.lineSizes || null),
         boxW: cs.watermark.boxW ?? DEFAULT_BOX_W,
         color: cs.watermark.color,
         opacity: watermarkOpacity ?? cs.watermark.opacity,
@@ -14319,6 +14327,8 @@ function StockChartBody({
         hollow: (canvasTheme === 'sunrise' || cs.chartType === 'hollow')
           && (cs.chartType === 'candles' || cs.chartType === 'hollow'),
         insideBlack: canvasTheme === 'sunrise',
+        // The member's inside-day color (absent = off). Sunrise keeps its own black.
+        insideColor: (userCandleColors && canvasTheme !== 'sunrise' && cs.candles.insideColor) || null,
         // Chart Settings → Price style → Colors → Body off (candles / hollow only): every body transparent, so
         // the borders and wicks (each with its own on/off) are what draws. Absent = on, as before.
         noBody: (cs.chartType === 'candles' || cs.chartType === 'hollow') && !candlePartsOf(cs).body,
@@ -19006,31 +19016,43 @@ function StockChartBody({
     const chart = chartRef.current
     if (!axisShare || !chartReady || !chart) return undefined
     const id = {}
-    const applyW = (w) => {
-      axisShareWRef.current = w
-      try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
-      try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
-    }
-    applyW(axisShare.get())
     let raf = 0
+    let iv = 0
     const measure = () => {
       raf = 0
       try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ }
     }
     const soon = () => { if (!raf) raf = requestAnimationFrame(measure) }
+    // (a frame asked for BEFORE the column was set reads the old width: asked again, behind the library's own)
+    const watch = () => {
+      if (raf) { cancelAnimationFrame(raf); raf = 0 }
+      soon()
+      let n = 0
+      clearInterval(iv)
+      iv = setInterval(() => { soon(); if (++n >= 8) clearInterval(iv) }, 750)
+    }
+    const applyW = (w, again) => {
+      axisShareWRef.current = w
+      try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
+      try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
+      if (again) watch()
+    }
+    applyW(axisShare.get())
     const off = axisShare.subscribe(applyW)
-    soon()
-    let n = 0
-    const iv = setInterval(() => { soon(); if (++n >= 8) clearInterval(iv) }, 750)
+    watch()
+    axisTickerRef.current = axisShare.changed ? () => axisShare.changed(id) : null
     const ts = chart.timeScale()
     try { ts.subscribeVisibleLogicalRangeChange(soon) } catch { /* older LWC */ }
     return () => {
       off(); clearInterval(iv); if (raf) cancelAnimationFrame(raf)
       try { ts.unsubscribeVisibleLogicalRangeChange(soon) } catch { /* chart gone */ }
+      axisTickerRef.current = null
       axisShare.drop(id)
       axisShareWRef.current = 0
     }
   }, [axisShare, chartReady])
+  // (a share that lasts, axisFitContext createKeptAxisShare: this chart's own ticker is what it is told, not a new share)
+  useEffect(() => { axisTickerRef.current?.() }, [sym])
 
   // -- Multi-chart sync: render an external crosshair on THIS chart ----------
   // Uses Lightweight Charts v5's setCrosshairPosition / clearCrosshairPosition.
@@ -23647,7 +23669,8 @@ function StockChartBody({
         {
           // (2026-12-30) the preview of an indicator being built is not in `cs`: its rows are greyed, with the reason
           const onPreview = isPreviewInstanceId(c.instanceId)
-          const rows = inst || onPreview ? pickMenuRows(def, (key) => { close(); armPinePick(c.instanceId, key) }, { preview: onPreview }) : []
+          const rows = inst || onPreview ? pickMenuRows(def, (key) => { close(); armPinePick(c.instanceId, key) }, { preview: onPreview, inst, sym,
+            onClear: (keys) => { close(); writeInstance(clearInstanceInputs(cs, c.instanceId, keys)) } }) : []
           if (rows.length) {
             const at = items.findIndex((i) => i && i.key === 'settings')
             items.splice(at >= 0 ? at + 1 : items.length, 0, ...rows)
@@ -25560,7 +25583,7 @@ function StockChartBody({
       {/* blankVolume (breadth): a plain "Volume" label so the empty pane still reads
           as the volume pane (TC2000-style), with no $ Vol / Avg values. */}
       {blankVolume && showVolLegend && cs.volume?.labelVisible !== false && chartReady && (
-        <div ref={volLegendRef} className={styles.volLegend}>
+        <div ref={volLegendRef} className={styles.volLegend} data-legend-volume="">
           <span className={styles.volLegItem}>
             <span className={styles.volLegLabel}>{_coin?.source === 'CoinGecko' ? `Volume: none. ${COINGECKO_CREDIT}` : 'Volume'}</span>
           </span>
@@ -25595,7 +25618,7 @@ function StockChartBody({
         const volPaneRows = volPaneRowsOf(crosshairData)
         return !blankVolume && showVolLegend && cs.volume?.labelVisible !== false && chartReady
         && crosshairData && volPaneRows.length > 0 && (
-        <div ref={volLegendRef} className={styles.volLegend}>
+        <div ref={volLegendRef} className={styles.volLegend} data-legend-volume="">
           {volPaneRows.map((r, ri) => (
             /* ⭐ Owner 11-16 (Option C) — A STUDY STACK, LIKE EVERY PANE READOUT: `vertical`
                rows with the indicator hover strip (Hide · Settings · ⋯) on an editable
@@ -26400,7 +26423,7 @@ function StockChartBody({
         && !pinePickArmed && !rsPickArmed && (
         <div style={overlayWrapStyle({ zIndex: 5, pointerEvents: 'none' })}>
           <PlacedPriceHandles key={`${sym}|${resolvedTf}`} chartRef={chartRef} seriesRef={candleSeriesRef}
-            items={placedPrices} onSet={handleReadoutInput}
+            items={gripsDrawn(placedPrices, csView.indicatorInstances)} onSet={handleReadoutInput}
             onUndo={(redo) => (redo ? redoIndicatorChange : undoIndicatorChange)(historyKey, cs, writeFromHistory, { userId: historyUserId })} />
         </div>
       )}

@@ -213,7 +213,7 @@ def drawings_hint(lane: Any, pine: str) -> str:
 #: words that say how a table is laid out. A program builds its columns as an array of cells and never writes the word,
 #: so its absence says nothing once the program draws a table
 LAYOUT_WORDS = frozenset(("column", "columns", "cell", "cells", "rows"))
-_DRAWS_TABLE = re.compile(r"\bbar\s*\.\s*table\s*\(|\btable\s*\.\s*(?:new|cell)\s*\(")
+_DRAWS_TABLE = re.compile(r"\bbar\s*\.\s*(?:table|rows)\s*\(|\btable\s*\.\s*(?:new|cell)\s*\(")
 #: the ask itself is for a table: "volume as columns" and "where each new column began" are not a table's columns
 _ASKS_TABLE = re.compile(r"\b(?:table|heatmap|grid|matrix)\b", re.I)
 

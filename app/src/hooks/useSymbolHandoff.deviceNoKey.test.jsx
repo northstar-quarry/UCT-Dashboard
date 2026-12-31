@@ -43,6 +43,7 @@ SW.__resetDeviceStoreSwitchForTests()
 const { deviceDiagOn } = await import('../data/deviceStore/diag')
 const { createBarStore } = await import('../data/barStore/index')
 const PF = await import('../data/barStore/prefetch')
+const { __setPressTurnForTests } = await import('../components/chart/pressSwitch')
 const { keyOf } = await import('../data/barStore/types')
 const { fakeCandle, fakePrices } = await import('../data/barStore/testing/fakeFeeds')
 const { createDeviceClient } = await import('../data/deviceStore/client')
@@ -176,7 +177,7 @@ beforeEach(() => {
   S.colsMs = 300
   S.colsAt.clear()
 })
-afterEach(() => { S.store?.dispose(); vi.useRealTimers() })
+afterEach(() => { S.store?.dispose(); __setPressTurnForTests(null); vi.useRealTimers() })
 
 describe('a member on the default (no key, no diagnostics): the switch re-reads a stale device copy newer itself', () => {
   it('K0 the store is on by default, no key is stored, and the diagnostics are off', () => {
@@ -229,6 +230,8 @@ describe('a member on the default (no key, no diagnostics): the switch re-reads 
   })
 
   it('K3 the \'now\' route, the minute rolls in the columns wait with the frame in the worker: held, re-read newer, B from the device', async () => {
+    // (once the bar has had its time, and with `uct.press.turn` off; its first seconds: useSymbolHandoff.deviceTurn.test.jsx)
+    __setPressTurnForTests(false)
     vi.setSystemTime(etMs(10, 4, 40))
     const state = { BBB: cols(et(10, 4)) }
     const w = world(state)

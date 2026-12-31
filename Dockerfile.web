@@ -111,6 +111,12 @@ ARG VITE_FLOW_DEFER_TAPE
 ARG VITE_FLOW_PARTS
 ARG VITE_FLOW_SERVER_SEARCH
 ARG VITE_FLOW_SERVER_TOPPICKS
+# (2026-12-31) ON IN CODE, so unset = ON; "0" = off for every browser that has not set its own key: one ticker changed in a Multi
+# Chart grid renders one chart (app/src/components/chart/axisFitContext.js createKeptAxisShare; docs/feature_flags.json)
+ARG VITE_GRID_AXIS_KEEP
+# (2026-12-31) ON IN CODE, so unset = ON; "0" = off for every browser that has not set its own key: the ticker being typed into a
+# Multi Chart cell is drawn in a hidden chart before Enter (app/src/pages/charts/grid/gridTypedLayer.js; docs/feature_flags.json)
+ARG VITE_GRID_TYPED_LAYER
 ARG VITE_GRID_WARM_ENABLED
 ARG VITE_INDICATOR_TEMPLATES_ENABLED
 ARG VITE_JS_CODE_TAB
@@ -144,6 +150,9 @@ ARG VITE_PRESS_LEFT_WORK
 # (2026-12-30, the chart-speed sprint) unset = ON; "0" = a daily, weekly or monthly chart read before the close is shown at once when a
 # member comes back to it after the close, with the old candle, as before that date (app/src/components/chart/pressSwitch.js; docs/feature_flags.json)
 ARG VITE_PRESS_DAY_RETURN
+# (2026-12-30, the chart-speed sprint) unset = ON; "0" = where the device's copy of a chart and one saved in this browser disagree on the
+# prices, the saved one is drawn before the server has answered, as before that date (app/src/components/chart/pressSwitch.js; docs/feature_flags.json)
+ARG VITE_PRESS_PRICE_DISPUTE
 # (2026-12-28, the chart-speed sprint, press design A) unset = OFF; "1" = a press brings a drawn, stale hidden chart
 # current and swaps to it (app/src/components/chart/pressSwitch.js; docs/feature_flags.json)
 ARG VITE_PRESS_FRESHEN
@@ -171,6 +180,9 @@ ARG VITE_PRESS_OWN_DRAW
 # (2026-12-29, the dates lane) unset = OFF; "1" = during the session, the daily chart of a ticker that has not traded today is shown
 # from the device's copy when a second witness agrees (app/src/data/barStore/quietDaily.js; docs/feature_flags.json)
 ARG VITE_PRESS_QUIET_DAILY
+# (2026-12-30, the chart-speed sprint) unset = ON; "0" = in the first seconds after a bar closes a switch waits for that bar's proof, up to
+# its 4 s guard, as before that date (app/src/components/chart/pressSwitch.js; app/src/data/barStore/prefetch.js _justTurned)
+ARG VITE_PRESS_TURN
 ARG VITE_REACT_PROFILING
 ARG VITE_REALTIME_BARS
 ARG VITE_RS_SPLIT_ENABLED
@@ -191,6 +203,8 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_FLOW_PARTS=$VITE_FLOW_PARTS \
     VITE_FLOW_SERVER_SEARCH=$VITE_FLOW_SERVER_SEARCH \
     VITE_FLOW_SERVER_TOPPICKS=$VITE_FLOW_SERVER_TOPPICKS \
+    VITE_GRID_AXIS_KEEP=$VITE_GRID_AXIS_KEEP \
+    VITE_GRID_TYPED_LAYER=$VITE_GRID_TYPED_LAYER \
     VITE_GRID_WARM_ENABLED=$VITE_GRID_WARM_ENABLED \
     VITE_INDICATOR_TEMPLATES_ENABLED=$VITE_INDICATOR_TEMPLATES_ENABLED \
     VITE_JS_CODE_TAB=$VITE_JS_CODE_TAB \
@@ -214,9 +228,11 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_PRESS_LEFT_WORK=$VITE_PRESS_LEFT_WORK \
     VITE_PRESS_INDEX_CLOCK=$VITE_PRESS_INDEX_CLOCK \
     VITE_PRESS_OWN_DRAW=$VITE_PRESS_OWN_DRAW \
+    VITE_PRESS_PRICE_DISPUTE=$VITE_PRESS_PRICE_DISPUTE \
     VITE_PRESS_QUIET_DAILY=$VITE_PRESS_QUIET_DAILY \
     VITE_PRESS_SAME_PICTURE=$VITE_PRESS_SAME_PICTURE \
     VITE_PRESS_SAME_PICTURE_WIDE=$VITE_PRESS_SAME_PICTURE_WIDE \
+    VITE_PRESS_TURN=$VITE_PRESS_TURN \
     VITE_PRESS_WHOLE_COPY=$VITE_PRESS_WHOLE_COPY \
     VITE_PRESS_WHOLE_NAME=$VITE_PRESS_WHOLE_NAME \
     VITE_REACT_PROFILING=$VITE_REACT_PROFILING \

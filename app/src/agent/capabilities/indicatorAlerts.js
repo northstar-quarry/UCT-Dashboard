@@ -25,7 +25,7 @@
 import { withoutGuardIds } from '../../components/chart/engine/ast/guardIdText'
 import { registerCapability, registerTargetKind, registerContextProvider, registerWarmup } from '../capabilities'
 import { indicatorsOn } from './indicators'
-import { instancesForAddress, addressBase } from '../../components/chart/engine/alertSets'
+import { instancesForAddress, addressBase, isMemberMade, chartSettingsForAlert } from '../../components/chart/engine/alertSets'
 import { getDefinition } from '../../components/chart/engine/nativeRegistry'
 import { calcTimeframeOf } from '../../components/chart/engine/instanceTimeframe'
 import { isNativeTf, isValidTf, NATIVE_TFS, tfLabel } from '../../components/chart/timeframes'
@@ -658,6 +658,8 @@ function knobValue(inst, def, knob, dflt) {
 const DRAWN_ONLY = /^(?:opacity|line(?:Width|Style)|bands)$/
 /** A setting of this instance that changes its line and that the plot's knobs cannot carry, or null. */
 function settingOutOfReach(inst, def, p) {
+  // (2026-12-30) a member's own indicator: every setting its copy holds goes with the alert (`toCreate`), as the form sends them
+  if (isMemberMade(def)) return null
   const knobs = Object.keys(p.inputs || {})
   const carried = new Set(knobs.flatMap(k => [k, inputOfKnob(def, k)?.key]))
   for (const d of def?.inputs || []) {
@@ -824,7 +826,9 @@ function toCreate({ found, p, tf, policy, condition, threshold, cross, scope = n
   const keys = Object.keys(p.inputs || {})
   // the instance's own settings for the knobs the plot declares (the popover: the catalog's shape, the instance's values)
   const def = defOf(found.inst)
-  const ownParams = keys.length ? Object.fromEntries(keys.map(k => [k, knobValue(found.inst, def, k, p.inputs[k])])) : null
+  const own = chartSettingsForAlert(def, found.inst)
+  const ownParams = keys.length || Object.keys(own).length
+    ? { ...Object.fromEntries(keys.map(k => [k, knobValue(found.inst, def, k, p.inputs[k])])), ...own } : null
   // C2-095: the knobs the member asked for, where they differ from the chart's; an override that changes nothing is none.
   // An alert on other settings is NOT the chart's line, so it is armed with no instance (the popover's "no chart instance").
   const changed = override && ownParams ? Object.fromEntries(Object.entries(override).filter(([k, v]) => knobValueKey(v) !== knobValueKey(ownParams[k]))) : {}

@@ -209,3 +209,31 @@ def test_chart_widget_opts_round_trip_exactly_absent_keys_stay_absent():
     assert json.dumps(back, sort_keys=True) == json.dumps(sent, sort_keys=True)
     assert back["widgets"][0]["opts"] == {}
     assert back["widgets"][1]["opts"] == {"tf": "D", "settings": None, "watermarkPos": None}
+
+
+# (2026-12-30) the prices a member placed on their charts are theirs: never in a shared link or a layout for everyone
+
+PLANNER = {"instanceId": "p", "defId": "u_a1b2c3d4e5f6", "inputs": {"risk": 2}, "hidden": False,
+           "prices": {"SPY": {"entry": 714.16}, "NVDA": {"entry": 180}}}
+SHOWN = {**PLANNER, "instanceId": "q", "inputs": {"risk": 2, "entry": 714.16}, "pricesFor": {"sym": "SPY", "keys": ["entry"]}}
+WITH_PRICES = {"widgets": [{"id": "w", "opts": {"settings": {"indicatorInstances": [PLANNER, SHOWN]}}}],
+               "chartSettings": {"indicatorInstances": [PLANNER]}, "prices": "a layout's own key is not a placed price"}
+
+
+def _carries(layout):
+    text = str(layout)
+    return any(word in text for word in ("714", "180", "NVDA", "pricesFor"))
+
+
+def test_a_shared_link_carries_no_placed_price_and_the_owner_keeps_theirs():
+    row = svc.upsert("user", UUID_USER, "Mine", WITH_PRICES, None, "T")
+    opened = svc.resolve_share(svc.share(UUID_USER, row["id"])["token"])["layout"]
+    assert not _carries(opened)
+    assert opened["widgets"][0]["opts"]["settings"]["indicatorInstances"][1]["inputs"] == {"risk": 2}
+    assert opened["prices"] == WITH_PRICES["prices"]
+    assert svc.list_for_user(UUID_USER)["mine"][0]["layout"] == WITH_PRICES
+
+
+@pytest.mark.parametrize("save", [svc.upsert, svc.create])
+def test_a_layout_for_everyone_is_saved_without_them(save):
+    assert not _carries(save("global", UUID_USER, "For all", WITH_PRICES, None, "Admin")["layout"])

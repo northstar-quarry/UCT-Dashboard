@@ -134,20 +134,19 @@ describe('AddPositionModal', () => {
     })
   })
 
-  it('rejects Long stop above entry', async () => {
+  it('a long stop above the entry is one already moved into profit', async () => {
     const user = userEvent.setup()
-    const onSave = vi.fn()
+    const onSave = vi.fn().mockResolvedValue({ id: 'p1' })
     render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={vi.fn()} />)
 
     await user.type(screen.getByPlaceholderText('e.g. NVDA'), 'NVDA')
     const inputs = screen.getAllByRole('spinbutton')
     await user.type(inputs[0], '100')      // shares
     await user.type(inputs[1], '100')      // entry
-    await user.type(inputs[2], '105')      // stop — invalid for Long
+    await user.type(inputs[2], '105')      // stop, in profit
 
     await user.click(screen.getByRole('button', { name: 'Save position' }))
-    expect(onSave).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent(/goes below the entry/)
+    expect(onSave.mock.calls[0][0]).toMatchObject({ stopPrice: null, raiseToBreakeven: true, breakevenStop: 105 })
   })
 
   it('prefills stop for fixed_percent_distance on blur', async () => {

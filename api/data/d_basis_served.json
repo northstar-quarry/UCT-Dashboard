@@ -1,9 +1,10 @@
 {
-  "_doc": "The WORKER's stored dailies on another scale than bars-api serves, found by reading the whole D pack list (3,602 main and 9,734 wider symbols, pack 20261229T0754Z) against /api/bars on 2026-12-29. Read by api/services/bars_d_basis_served.py; its module doc has the causes, the rule and the proof. Each entry: [first session, last session, rows to move, served close of the first session, served close of the last session]. VRAX is one bar: 2026-12-11 is stored at x4 (a 1-for-4 reverse split of 2026-12-14 that was never made), and the read-time split heal then multiplies its whole history by 4. A ticker is added by a reviewed change only. LEFT OUT ON PURPOSE, the served rows being the doubtful ones: IEP, CTBI, PEBO, CCBG, BVFL, SPVM, UVSP, LGL (review of 2026-12-29: the WORKER's rows are the right ones; both stores jump on a later day on which the real price did not, so the two stores' ratio shows nothing there), CLWT (bars-api itself falls 63% on 2003-09-10), BFLR (both stores fall 100x on 2026-12-18: a split still open); GYRO, CZWI (a share exchange the vendor does not adjust), TCI, FCBC (a step in the served rows with no proof of whose it is), BAM (reassigned symbol); a few days near 1%, prints and not a scale: NAK, CYCU, NLOP, PPCB, AMZE, UAMY, USNA, CODA, NNOMF, SNEX; sessions the served rows lack: SAR, AEHL, ELPW, MBAI, RCON, TOVX, WLDSW.",
+  "_doc": "The WORKER's stored dailies on another scale than bars-api serves, found by reading the whole D pack list (3,602 main and 9,734 wider symbols, pack 20261229T0754Z) against /api/bars on 2026-12-29. Read by api/services/bars_d_basis_served.py; its module doc has the causes, the rule and the proof. Each entry: [first session, last session, rows to move, served close of the first session, served close of the last session]. VRAX is one bar: 2026-12-11 is stored at x4 (a 1-for-4 reverse split of 2026-12-14 that was never made), and the read-time split heal then multiplies its whole history by 4. ADDED 2026-12-31, each held against the vendor's unadjusted day files: ENSG and AHT (a spin-off taken as a split: x0.5455 before 2014-06-03, x0.671 before 2013-11-20, days on which the real price fell), CURE (its 4-for-1 of 2015-05-20 made as 5-for-1), WBX and CMCT (the days under the older ticker, KCAC and PCC, lack a later reverse split: x0.05 and x0.1). On 2026-12-29 bars-api still held the worker's rows for four of them and read them anew from the vendor on 2026-12-30; AHT has no copy in the packs, so it was not read. A ticker is added by a reviewed change only. LEFT OUT ON PURPOSE, the served rows being the doubtful ones: IEP, CTBI, PEBO, CCBG, BVFL, SPVM, UVSP, LGL (review of 2026-12-29: the WORKER's rows are the right ones; both stores jump on a later day on which the real price did not, so the two stores' ratio shows nothing there), CLWT (bars-api itself falls 63% on 2003-09-10), BFLR (both stores fall 100x on 2026-12-18: a split still open); GYRO, CZWI (a share exchange the vendor does not adjust), TCI, FCBC (a step in the served rows with no proof of whose it is), BAM (reassigned symbol); CIG, PKBK (their stored rows are off, but the corrections ledger puts them right on both servers, so chart and history agree); a few days near 1%, prints and not a scale: NAK, CYCU, NLOP, PPCB, AMZE, UAMY, USNA, CODA, NNOMF, SNEX; sessions the served rows lack: SAR, AEHL, ELPW, MBAI, RCON, TOVX, WLDSW.",
   "tickers": {
     "ADSK": [19850628, 20030909, 4592, 0.5, 8.965],
     "AEI": [20201125, 20210204, 48, 610.0, 615.0],
     "AFCG": [20210319, 20240709, 831, 23.0, 11.62],
+    "AHT": [20061016, 20131119, 1787, 12500.0, 12920.0],
     "ALV": [19970428, 20030909, 1602, 25.4863, 22.2839],
     "ANAB": [20170126, 20260417, 2319, 12.4908, 49.6032],
     "ARLP": [19990817, 20030909, 1021, 4.7031, 7.125],
@@ -17,6 +18,7 @@
     "CASS": [19960702, 20030909, 1190, 3.9424, 7.4281],
     "CGNX": [19890720, 20171115, 7140, 0.3477, 68.785],
     "CHCO": [19870626, 19881214, 115, 10.3514, 15.7776],
+    "CMCT": [20060718, 20140428, 1954, 4734597.8763, 1683576.0373],
     "CNC": [20011213, 20031015, 463, 1.4333, 4.2613],
     "CNI": [19961126, 20030909, 1706, 3.2083, 8.9267],
     "CNP": [19761214, 20021007, 6519, 8.89, 8.7],
@@ -26,6 +28,7 @@
     "CRH": [19890713, 20090312, 3123, 3.375, 20.63],
     "CTSH": [19980619, 20030909, 1313, 0.2083, 4.6725],
     "CUBI": [20120411, 20130515, 136, 10.25, 16.61],
+    "CURE": [20110615, 20150519, 957, 4.975, 39.9725],
     "CVBF": [19960103, 20030909, 1900, 2.4414, 12.8896],
     "CXAI": [20210204, 20230314, 478, 518.5, 497.0],
     "CYH": [20000609, 20160502, 3998, 13.6875, 15.74],
@@ -35,6 +38,7 @@
     "DRI": [19950509, 20151118, 5171, 6.4999, 53.99],
     "DUKR": [20210108, 20241030, 705, 16.225, 1.475],
     "EGBN": [19990714, 20030909, 500, 2.9079, 8.6331],
+    "ENSG": [20071109, 20140602, 1650, 8.07, 23.765],
     "ENVX": [20210715, 20250716, 1005, 17.73, 15.1],
     "ESEA": [20060505, 20070130, 101, 1514.4, 716.0],
     "FBYD": [20231006, 20241213, 298, 14.5, 9.7594],
@@ -142,6 +146,7 @@
     "VIVK": [20160805, 20211230, 877, 10799999.8784, 8099999.9088],
     "VRAX": [20261211, 20261211, 1, 0.3643, 0.3643],
     "VTR": [19970505, 20150826, 4609, 21.4375, 56.1],
+    "WBX": [20210419, 20211001, 117, 206.0, 161.4],
     "WIT": [20001019, 20130411, 3136, 0.9235, 1.7157],
     "WPC": [19980121, 20231110, 6496, 22.125, 54.13],
     "XLF": [19981222, 20160916, 4463, 20.465, 20.7348]

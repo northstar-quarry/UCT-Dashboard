@@ -48,6 +48,9 @@ const plotOf = (d, k) => d.plots.find((p) => p.key === k)
 const treeOf = (d, k) => (d.compute.trees ? d.compute.trees[k] : d.compute.ast)
 
 // ═══ 1. parity vectors ═══════════════════════════════════════════════════════
+/** 28 more tickers: with twelve named ones, the whole budget */
+const MORE = Array.from({ length: 28 }, (_, i) => `AA${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`)
+
 describe('P5 parity — sym / tf / tf_live with missing other-symbol bars (shared with the Python lane)', () => {
   it.each(FX.cases.map((c) => [c.source, c]))('%s — the browser interpreter equals the independent oracle (EXACT / UNKNOWN)', (_s, c) => {
     const got = Array.from(interpret(c.ast, FX.bars, {}, undefined, undefined, { tf: FX.tf, symbols: FX.symbols }))
@@ -92,15 +95,15 @@ describe('P5 cross-symbol — sym authored, edited, bounded', () => {
     expect([...BARE_AMBIGUOUS].sort()).toEqual([...CROSS.ambiguousBare].sort())
   })
 
-  it('D ASKED a thirteenth other symbol; DID: refused symbol:fan-out over the whole RESULT (REFUSAL)', () => {
-    // ⭐⭐ (2026-11-30, gap #1) the budget is 12: twelve are authored, the thirteenth is refused over the whole RESULT
-    const TWELVE = ['SPY', 'QQQ', 'XLK', 'XLF', 'XLE', 'XLV', 'XLI', 'XLY', 'XLP', 'XLU', 'XLB', 'XLC']
-    const a = create([['value', TWELVE.map((t) => `sym('${t}', close)`).join(' + ')]]).definition
+  it('D ASKED one other symbol past the budget; DID: refused symbol:fan-out over the whole RESULT (REFUSAL)', () => {
+    // ⭐⭐ (2026-11-30, gap #1) the budget (40 since 2026-12-30) is authored, one more is refused over the whole RESULT
+    const FULL = ['SPY', 'QQQ', 'XLK', 'XLF', 'XLE', 'XLV', 'XLI', 'XLY', 'XLP', 'XLU', 'XLB', 'XLC', ...MORE]
+    const a = create([['value', FULL.map((t) => `sym('${t}', close)`).join(' + ')]]).definition
     const r = apply(a, [{ op: 'add_output', key: 'iwm', tree: P("sym('IWM', close)") }])
     expect(r.status).toBe('refused')
     expect(r.errors[0].code).toBe('symbol:fan-out')
     expect(r.definition).toBe(a)
-    expect(CROSS_CONTEXT.maxOtherSymbols).toBe(12)
+    expect(CROSS_CONTEXT.maxOtherSymbols).toBe(40)
   })
 
   it('E sym OUTSIDE tf is authored; tf(sym(…)) is refused (the engine\'s own placement rule)', () => {
@@ -240,7 +243,7 @@ describe('P5 numeric alerts — the existing architecture, exact conditions', ()
     expect(crossSymbolAlertCode(['SPY', 'QQQ'])).toBeNull()
     expect(crossSymbolAlertCode(['VIX'])).toBe('other-symbol:ambiguous')
     expect(crossSymbolAlertCode(['SPY', 'QQQ', 'IWM'])).toBeNull()
-    expect(crossSymbolAlertCode(['SPY', 'QQQ', 'IWM', 'XLK', 'XLF', 'XLE', 'XLV', 'XLI', 'XLY', 'XLP', 'XLU', 'XLB', 'XLC'])).toBe('other-symbol:fan-out')
+    expect(crossSymbolAlertCode(['SPY', 'QQQ', 'IWM', 'XLK', 'XLF', 'XLE', 'XLV', 'XLI', 'XLY', 'XLP', 'XLU', 'XLB', 'XLC', ...MORE])).toBe('other-symbol:fan-out')
     expect(crossSymbolAlertCode(['BRK.B', 'BRK.B'])).toBeNull()
   })
 

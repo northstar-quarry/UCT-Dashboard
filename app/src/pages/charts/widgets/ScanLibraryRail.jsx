@@ -118,7 +118,7 @@ export default function ScanLibraryRail({ currentKey, tab: tabProp = 'prebuilt',
 
   const m = menu
   return (
-    <nav className={`${styles.rail}${overlay ? ' ' + styles.overlay : ''}${closing ? ' ' + styles.overlayOut : ''}`} aria-label="Scan library" data-guide="scanner.library">
+    <nav className={`${styles.rail}${overlay ? ' ' + styles.overlay : ''}${closing ? ' ' + styles.overlayOut : ''}`} aria-label="Scan library" data-shot-exclude="" data-guide="scanner.library">
       <div className={styles.seg} data-chrome="subrow" role="tablist" aria-label="Library">
         {SCAN_TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key}

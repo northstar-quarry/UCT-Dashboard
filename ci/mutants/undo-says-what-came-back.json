@@ -51,7 +51,7 @@
    "id": "UB-6",
    "mutant": "the list is never capped",
    "file": "app/src/components/chart/builder/authoring/settingsBack.js",
-   "from": "const LIST_MAX = 3\n",
+   "from": "const LIST_MAX = 6\n",
    "to": "const LIST_MAX = 99\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
    "expectRed": "caps a long list"

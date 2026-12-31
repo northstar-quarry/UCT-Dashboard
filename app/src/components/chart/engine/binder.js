@@ -167,6 +167,9 @@ import { isPineDocument, tvLineStyle } from './tvDashes.js'
 import { hlineOrdinalOf } from './hlineLevels.js'
 import { lwcSafeData } from '../renderPlan'
 
+/** The candles' own format when the chart is given none (the library's default for a price): `mainPriceFormat` absent. */
+const CANDLE_AXIS_FORMAT = Object.freeze({ type: 'price', precision: 2, minMove: 0.01 })
+
 /** The script a document's run half runs (`compute.runtimeObjects.source`, as `nativeRegistry.js::withRunHalf`
  *  reads it), or null. */
 const runHalfSourceOf = (def) => {
@@ -3584,7 +3587,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             ? attempt(() => scalarsFor(b.def, resolveInputs(b.def, (b.inst && b.inst.inputs) || {}), { sym: ctx.sym, tf: ctx.tf })).value
             : null)
           || (_onCandleAxis && ctx.mainPriceFormat)
-          || (readsInMillions(b.def, b.plot, columns.get(b.key), paneIndex === _priceIdx) ? MILLIONS_FORMAT : null),
+          || (readsInMillions(b.def, b.plot, columns.get(b.key), paneIndex === _priceIdx) ? MILLIONS_FORMAT : null)
+          // ⭐ (2026-12-30) with no format given (the axis on Auto) it is still the PRICE's axis: a header value in percent or
+          // whole numbers printed the candles' own scale as "780.00%" and "729". Its own text (legend, header) is untouched.
+          || (_onCandleAxis ? CANDLE_AXIS_FORMAT : null),
         // ⭐ ONLY A CANDLE READS THESE, and resolving them HERE is what keeps the
         // chart's own palette the default: `cs.candles` is the member's candle
         // colour, so a secondary instrument wears it until they override it on

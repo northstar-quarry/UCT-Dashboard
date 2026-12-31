@@ -71,7 +71,7 @@ export const RUM_UNDER_MS = 40
 export const RUM_MEASURES = ['input', 'content']
 export const RUM_TYPES = ['flip-key', 'flip-click', 'typed', 'tf', 'scroll', 'menu', 'other']
 /** The board's widget types, one bit each (APPEND ONLY: a bit's meaning is stored). Unknown types are 'other'. */
-export const RUM_WIDGETS = ['chart', 'watchlist', 'themes', 'scanner', 'fundamentals', 'breadth', 'indexes', 'marketcontext', 'aisearch', 'news', 'notebook', 'profile', 'alerts', 'calendar', 'optionsflow', 'periodsort', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'tradeExchangeNews', 'researchLibrary', 'screener', 'cot', 'modelbook', 'tradeExchangeHeadline', 'indicators', 'other']
+export const RUM_WIDGETS = ['chart', 'watchlist', 'themes', 'scanner', 'fundamentals', 'breadth', 'indexes', 'marketcontext', 'aisearch', 'news', 'notebook', 'profile', 'alerts', 'calendar', 'optionsflow', 'periodsort', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'tradeExchangeNews', 'researchLibrary', 'screener', 'cot', 'modelbook', 'tradeExchangeHeadline', 'indicators', 'portfolio', 'other']
 export const RUM_TF = ['intraday-1m', 'intraday-other', 'daily-plus', 'none']
 export const RUM_MEM = ['unknown', '<=1', '2', '4', '>=8']
 export const RUM_CORES = ['unknown', '<=2', '<=4', '<=8', '<=16', '>16']

@@ -43,6 +43,9 @@ const RATIO = `indicator({ symbols: ['SPY'], timeframes: ['W'], outputs: { r: {}
   var s = bar.symbol('SPY', 'close')
   return { r: s === null ? null : bar.close / s, w: bar.tf('W', 'close'), sw: bar.symbol('spy', 'close', 'w') } } })`
 
+/** 28 more tickers: with the eleven sectors and SPY, the whole budget */
+const MORE = Array.from({ length: 28 }, (_, i) => `AA${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`)
+
 describe('gap #1 — bar.symbol / bar.tf are the formula lane\'s reads', () => {
   it('⭐⭐ the ratio close / bar.symbol(SPY) equals the formula lane\'s close / sym(SPY, close), bar by bar', () => {
     const d = script(RATIO, { symbols: ['SPY'], timeframes: ['W'] }, ['r', 'w', 'sw'])
@@ -106,20 +109,20 @@ describe('gap #1 — bar.symbol / bar.tf are the formula lane\'s reads', () => {
 })
 
 describe('gap #1 — every refusal by name (one rail per new refusal)', () => {
-  it('⛔ more than twelve symbols: other-symbol:fan-out, and NOTHING is fetched for it', () => {
-    const thirteen = [...SECTORS, 'SPY', 'QQQ']
-    const d = script("indicator({ symbols: [], outputs: { r: {} }, compute(bar) { return { r: 1 } } })", { symbols: thirteen })
+  it('⛔ more symbols than the budget: other-symbol:fan-out, and NOTHING is fetched for it', () => {
+    const over = [...SECTORS, ...MORE, 'SPY', 'QQQ']
+    const d = script("indicator({ symbols: [], outputs: { r: {} }, compute(bar) { return { r: 1 } } })", { symbols: over })
     expect(scriptReadRefusal(d)).toMatchObject({ guard: 'other-symbol:fan-out' })
     expect(fetchableOtherSymbols(d)).toEqual([])
     expect(columnErrors(computeFor(d, FX.bars, {}, CTX(HELD()))).r).toMatchObject({ guard: 'other-symbol:fan-out' })
-    // twelve are inside the budget
-    expect(scriptReadRefusal(script('', { symbols: [...SECTORS, 'SPY'] }))).toBe(null)
-    expect(CROSS.maxOtherSymbols).toBe(12)
+    // forty are inside the budget (12 until 2026-12-30)
+    expect(scriptReadRefusal(script('', { symbols: [...SECTORS, ...MORE, 'SPY'] }))).toBe(null)
+    expect(CROSS.maxOtherSymbols).toBe(40)
   })
 
-  it('⛔ the formula lane has the same budget: thirteen sym reads fetch nothing and are refused other-symbol:fan-out', () => {
+  it('⛔ the formula lane has the same budget: one sym read too many, and they fetch nothing and are refused other-symbol:fan-out', () => {
     let tree = readTree('SPY', '', 'close')
-    for (const t of SECTORS.concat(['QQQ'])) tree = { type: 'op', name: '+', args: [tree, readTree(t, '', 'close')] }
+    for (const t of SECTORS.concat(MORE, ['QQQ'])) tree = { type: 'op', name: '+', args: [tree, readTree(t, '', 'close')] }
     const f = formula(tree, 'u_fan')
     expect(fetchableOtherSymbols(f)).toEqual([])
     const r = resolveFormulaSymbols(f, { secondary: HELD() })
@@ -175,7 +178,7 @@ describe('gap #1 — every refusal by name (one rail per new refusal)', () => {
     const stored = definitionFromScript({ source: RATIO }, ok.meta, { id: 'u_stored' })
     expect(stored.compute).toMatchObject({ symbols: ['SPY'], timeframes: ['W'] })
     expect(definitionFromScript({ source: 'x' }, { outputs: { a: {} } }, { id: 'u_plain' }).compute).not.toHaveProperty('symbols')
-    const many = `indicator({ symbols: ${JSON.stringify([...SECTORS, 'SPY', 'QQQ'])}, outputs: { r: {} }, compute(bar) { return { r: bar.symbol('SPY') } } })`
+    const many = `indicator({ symbols: ${JSON.stringify([...SECTORS, ...MORE, 'SPY', 'QQQ'])}, outputs: { r: {} }, compute(bar) { return { r: bar.symbol('SPY') } } })`
     const bad = await checkJs(many, { bars: FX.bars })
     expect(bad.ok).toBe(false)
     expect(bad.error).toContain('other-symbol:fan-out')

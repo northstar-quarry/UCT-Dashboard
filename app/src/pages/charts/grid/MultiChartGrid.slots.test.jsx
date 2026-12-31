@@ -13,6 +13,8 @@ import { render, screen, act, cleanup } from '@testing-library/react'
 
 const H = vi.hoisted(() => ({ prefs: {}, hold: new Set(), slow: new Set(), device: new Set(), short: new Set(), subs: new Set(), n: 0 }))
 const deviceWarm = vi.hoisted(() => vi.fn(() => Promise.resolve(true)))
+// (the grid's hidden chart is no part of this: MultiChartGrid.typedLayer.test)
+vi.mock('./gridTypedLayer', async (orig) => ({ ...(await orig()), createGridLayer: () => null }))
 vi.mock('../../../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
 vi.mock('../../../data/deviceStore/switch', async (orig) => ({ ...(await orig()), deviceStoreEnabled: () => true }))
 vi.mock('../../../data/barStore/prefetch', () => ({

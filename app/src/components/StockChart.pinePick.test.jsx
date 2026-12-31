@@ -232,7 +232,7 @@ describe('a JavaScript program’s settings, set on the chart', () => {
   }
 
   it('PC1 the menu arms it; a click on a bar sets its trading day, a click on the chart the price there', async () => {
-    const { last } = await mountWith({}, { extra: { settingsOverride: settings } })
+    const { persisted, last } = await mountWith({}, { extra: { settingsOverride: settings } })
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
     expect(hintEl(), 'nothing is armed by itself').toBeNull()
     await arm('Set Start on chart')
@@ -244,7 +244,7 @@ describe('a JavaScript program’s settings, set on the chart', () => {
     await vi.waitFor(() => expect(hintEl()).toBeNull())
     await arm('Set Level on chart')
     await act(async () => { fireClick({ time: bars[12].t, logical: 12, point: { x: 220, y: 140 } }) })
-    expect(last()).toMatchObject({ level: 123.46 })
+    expect(findInstance(persisted[persisted.length - 1], INST).prices).toEqual({ [SYM]: { level: 123.46 } })
   })
 
   it('PC2 a price already set has a grip; dragging it writes the setting once, and it leaves while a click is asked for', async () => {
@@ -261,7 +261,7 @@ describe('a JavaScript program’s settings, set on the chart', () => {
       fireEvent.pointerUp(grip(), { clientX: 590, clientY: 40, pointerId: 1 })
     })
     expect(persisted.length).toBe(n + 1)
-    expect(last()).toMatchObject({ level: 123.46 })
+    expect(findInstance(persisted[n], INST)).toMatchObject({ inputs: {}, prices: { [SYM]: { level: 123.46 } } })
     await act(async () => { rerenderWith({ settingsOverride: persisted[persisted.length - 1], showDrawingTools: true }) })
     await act(async () => { fireEvent.keyDown(grip(), { key: 'z', ctrlKey: true }) })
     expect(last(), 'taken back').toMatchObject({ level: 101 })
@@ -273,5 +273,25 @@ describe('a JavaScript program’s settings, set on the chart', () => {
     await vi.waitFor(() => expect(grip()).not.toBeNull())
     await arm('Set Level on chart')
     expect(grip(), 'out of the way of the click').toBeNull()
+  })
+
+  it('PC3 a placed price is this ticker\'s: gone on another, placed there on its own, back on the first; Delete takes it off', async () => {
+    const grip = () => document.querySelector('[data-placed-price="level"]')
+    const start = mergeChartSettings({ indicatorInstances: [{ instanceId: INST, defId: JS_ID, inputs: {}, hidden: false, prices: { [SYM]: { level: 101 } } }] })
+    const { persisted, rerenderWith } = await mountWith({}, { extra: { settingsOverride: start, showDrawingTools: true } })
+    const show = (sym, settingsOverride) => act(async () => { rerenderWith({ sym, settingsOverride, showDrawingTools: true }) })
+    await vi.waitFor(() => expect(grip()).not.toBeNull(), { timeout: 8000 })
+    expect(grip().getAttribute('aria-valuenow')).toBe('101')
+    await show('NVDA', start)
+    expect(grip()).toBeNull()
+    await arm('Set Level on chart')
+    await act(async () => { fireClick({ time: bars[12].t, logical: 12, point: { x: 220, y: 140 } }) })
+    const both = persisted[persisted.length - 1]
+    expect(findInstance(both, INST)).toMatchObject({ inputs: {}, prices: { [SYM]: { level: 101 }, NVDA: { level: 123.46 } } })
+    expect(findInstance(both, INST)).not.toHaveProperty('pricesFor')
+    await show(SYM, both)
+    await vi.waitFor(() => expect(grip()?.getAttribute('aria-valuenow')).toBe('101'))
+    await act(async () => { fireEvent.keyDown(grip(), { key: 'Delete' }) })
+    expect(findInstance(persisted[persisted.length - 1], INST).prices).toEqual({ NVDA: { level: 123.46 } })
   })
 })

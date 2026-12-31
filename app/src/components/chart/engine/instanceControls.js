@@ -70,6 +70,7 @@ import { validateInputValue } from './defSchema'
 import { PIN_SCALE_CHOICES } from './placement'
 import { legacyInstanceId, newInstanceId, stackRank, normalizeInstances } from './instances'
 import { instanceTombstone, isInstanceTombstone } from '../instanceShape'
+import { refitPrices, withPriceKey } from '../tickerPrices'
 import { getDefinition, listDefinitions } from './nativeRegistry'
 import {
   isWritableDisplayTarget, TARGET_EXPLICIT, automaticTargetOf, resolveDisplayTarget,
@@ -842,8 +843,11 @@ export function refitInstances(cs, defId, registry, was = null) {
   let settings = cs
   if (def && Array.isArray(cs?.indicatorInstances)) {
     const declared = declaredInputs(def)
-    for (const inst of cs.indicatorInstances) {
-      if (!isLiveInstance(inst) || inst.defId !== defId) continue
+    for (const stored of cs.indicatorInstances) {
+      if (!isLiveInstance(stored) || stored.defId !== defId) continue
+      // the prices placed on other tickers follow the edit too (`tickerPrices.js`)
+      const inst = refitPrices(stored, def, renamed)
+      if (inst !== stored) settings = { ...settings, indicatorInstances: settings.indicatorInstances.map((i) => (i === stored ? inst : i)) }
       const values = inst.inputs || {}
       const bad = Object.keys(values).filter((k) => !declared.has(k) || !checkInstanceInput(def, k, values[k]).ok)
       if (!bad.length) continue
@@ -922,7 +926,7 @@ export function setInstanceInput(cs, instanceId, key, value, registry) {
   const defOf = resolveRegistry(registry)
   const next = cs.indicatorInstances.map(i => (
     i && i.instanceId === instanceId
-      ? withRecordedSourceLine(cs, { ...i, inputs: { ...(i.inputs || {}), [key]: coerced } }, def, key, coerced, defOf)
+      ? withPriceKey(withRecordedSourceLine(cs, { ...i, inputs: { ...(i.inputs || {}), [key]: coerced } }, def, key, coerced, defOf), def, key)
       : i
   ))
   const out = withInstances(cs, next, registry)
@@ -935,6 +939,14 @@ export function setInstanceInput(cs, instanceId, key, value, registry) {
   const indicators = { ...(out.indicators || {}) }
   indicators[inst.defId] = { ...(indicators[inst.defId] || {}), [key]: coerced }
   return { ...out, indicators }
+}
+
+/** ⭐ (2026-12-30) Some settings of one copy put back to "not set" (a placed price taken off the chart). `cs` when none was set. */
+export function clearInstanceInputs(cs, instanceId, keys) {
+  const inst = findInstance(cs, instanceId)
+  if (!inst || !keys.some((k) => inst.inputs && k in inst.inputs)) return cs
+  const inputs = Object.fromEntries(Object.entries(inst.inputs).filter(([k]) => !keys.includes(k)))
+  return withInstances(cs, cs.indicatorInstances.map((i) => (i && i.instanceId === instanceId ? { ...i, inputs } : i)))
 }
 
 /**

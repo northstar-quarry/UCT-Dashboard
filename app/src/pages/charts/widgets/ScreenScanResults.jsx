@@ -6,6 +6,7 @@ import { useEffect, useId, useMemo } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import Watchlists from '../../Watchlists'
 import UIcon from '../../../components/ui/UIcon'
+import { FooterShotButton } from '../share/WidgetShotButton'
 import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace } from '../WorkspaceContext'
 import { useListSymContext } from '../listSymTracker'
@@ -63,12 +64,13 @@ export default function ScreenScanResults({ scanKey, scanName, spec, metaByKey, 
     ? (error ? 'This scan could not be run. Use Refresh below to try again.' : 'Running the scan…')
     : 'No stocks match every criterion right now.'
   const scanFooter = (
-    <div className={styles.scanFooter}>
+    <div className={styles.scanFooter} data-chrome="footer">
       {/* (2026-12-04) "0 stocks" while the scan still runs read as "nothing matched" (the owner's board: ~20 s after a load) */}
       <span className={styles.scanCount}>{data ? `${symbols.length} ${symbols.length === 1 ? 'stock' : 'stocks'}` : (error ? 'Scan failed' : 'Running the scan…')}</span>
       {total != null && total > symbols.length && <span className={styles.scanUpdated}>· first {symbols.length} of {total}</span>}
       {updated && <span className={styles.scanUpdated}>· Updated {updated} ET</span>}
       {!updated && data?.snapshot_date && <span className={styles.scanUpdated}>· As of {data.snapshot_date}</span>}
+      <FooterShotButton />
       <button type="button" className={styles.scanRefresh} onClick={() => mutate()} title="Run the scan again" aria-label="Run the scan again">
         <UIcon name="refresh" size={12} gold={false} className={isValidating ? styles.scanRefreshSpin : undefined} />
       </button>

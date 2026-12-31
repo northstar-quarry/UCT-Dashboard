@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) what an indicator draws ahead of the newest bar, and the name at its end, gets room on the right.",
+  "mutants": [
+    {
+      "id": "LR-1",
+      "mutant": "a drawing 61 bars ahead gets no room",
+      "file": "app/src/components/chart/labelRoom.js",
+      "from": "AHEAD_ROOM_BARS = 120",
+      "to": "AHEAD_ROOM_BARS = 60",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/labelRoom.test.js",
+      "expectRed": "LR1"
+    },
+    {
+      "id": "LR-2",
+      "mutant": "a name ahead is counted only once its point is on the plot",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "(anchorX <= plotRight || ahead(bi))",
+      "to": "(anchorX <= plotRight)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/labelRoom.test.js",
+      "expectRed": "LR1"
+    }
+  ]
+}

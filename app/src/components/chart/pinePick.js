@@ -19,6 +19,7 @@ import { barDateKey, barOpenInstant } from './indicators.js'
 import { awaitingPickOf, isTimeValue } from './engine/runtime/runtimeInputs.js'
 import { etDateLabel } from './barTime.js'
 import { DATE_INPUT_PATTERN } from './engine/defSchema.js'
+import { priceKeysOf } from './tickerPrices.js'
 
 /** The clicked bar's open instant in ms, or null (no bar under the click, an unreadable time). */
 export function pickTimeMsOf(bars, logical, tf) {
@@ -91,6 +92,12 @@ export function firstAwaitingPick(instances, defOf, liveOf, declined) {
   return null
 }
 
+/** The grips that belong on the chart as it is drawn: none for a copy that has stepped aside for the edit being previewed. */
+export function gripsDrawn(prices, instances) {
+  const there = new Set((instances || []).map((i) => i && i.instanceId))
+  return prices.every((p) => there.has(p.instanceId)) ? prices : prices.filter((p) => there.has(p.instanceId))
+}
+
 /** Every price already set on the chart, in list order: `[{id, instanceId, key, label, name, value}]`, for the grips that move
  *  them (`PlacedPriceHandles.jsx`). An indicator that is hidden, removed or not shown on this timeframe has none; a price not
  *  set yet has none. `shownOf(instance)` is the caller's timeframe rule. */
@@ -103,7 +110,7 @@ export function placedPricesOf(instances, defOf, liveOf, shownOf = () => true) {
     for (const p of pickInputsOf(def)) {
       const value = p.kind === 'price' ? live.inputs?.[p.key] : null
       if (typeof value !== 'number' || !Number.isFinite(value)) continue
-      out.push({ id: `${live.instanceId}|${p.key}`, instanceId: live.instanceId, key: p.key, label: p.label, name: def.meta?.name || '', value })
+      out.push({ id: `${live.instanceId}|${p.key}`, clears: priceKeysOf(def).includes(p.key), instanceId: live.instanceId, key: p.key, label: p.label, name: def.meta?.name || '', value })
     }
   }
   return out
@@ -114,9 +121,13 @@ export function placedPricesOf(instances, defOf, liveOf, shownOf = () => true) {
 export const PICK_AFTER_SAVE = 'Save it to the chart first, then set this here.'
 
 /** The chip menu's rows: "Set <title> on chart", one per pick input, each arming that input; greyed with the reason on a preview. */
-export function pickMenuRows(def, onArm, { preview = false } = {}) {
-  return pickInputsOf(def).map((p) => ({
+export function pickMenuRows(def, onArm, { preview = false, inst = null, sym = '', onClear = null } = {}) {
+  const rows = pickInputsOf(def).map((p) => ({
     key: `pick:${p.key}`, label: `Set ${p.label} on chart`, icon: 'sliders',
     ...(preview ? { disabled: PICK_AFTER_SAVE } : { onClick: () => onArm(p.key) }),
   }))
+  // a program's placed prices come off this ticker together (one at a time: Delete on its grip)
+  const placed = onClear && inst ? priceKeysOf(def).filter((k) => typeof inst.inputs?.[k] === 'number') : []
+  if (placed.length) rows.push({ key: 'pick:clear', label: `Clear ${placed.length > 1 ? 'its prices' : 'its price'} on ${sym}`, icon: 'close', onClick: () => onClear(placed) })
+  return rows
 }

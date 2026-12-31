@@ -13763,6 +13763,8 @@ app.include_router(charts_list_sources_router.router)  # /api/charts/list-source
 app.include_router(user_definitions_router.router)  # /api/user-definitions/* — Phase D
 app.include_router(pine_translate_router.router)  # /api/pine/translate — dark behind PINE_TRANSLATE_ENABLED
 from api.routers import indicator_vision as indicator_vision_router  # noqa: E402
+from api.routers import chart_picture as chart_picture_router  # noqa: E402
+app.include_router(chart_picture_router.router)  # /api/chart-picture/read — a chart screenshot in, its look out
 app.include_router(indicator_vision_router.router)  # /api/indicator-vision/* — a screenshot in, ranked candidate indicators out
 from api.routers import indicator_telemetry as indicator_telemetry_router  # noqa: E402
 app.include_router(indicator_telemetry_router.router)  # /api/indicator-telemetry/event — Phase One Track C, client half (import_submitted/compile_finished only)

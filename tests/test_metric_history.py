@@ -333,6 +333,62 @@ def test_a_receipt_is_put_right_day_by_day(store, monkeypatch):
     assert [v / 60e9 for v in _drawn("market_cap", "NWG")] == pytest.approx([1.0, 0.75, 1.0, 1.0])
 
 
+def test_a_size_on_record_is_drawn_by_the_day(store, monkeypatch):
+    """A merger's new shares from the day it closed, over which its ratios stand; a company by its own reports, more or fewer than it
+    was held at, on a day it was held at nothing too, until the last of them; a receipt the same way, at the price paid."""
+    days = [20240328, 20240628, 20240930, 20241015, 20241231, 20250115, 20250630, 20261203, 20261204]
+    held = {"MERGED": (100, 100, 100, 100, 100, 160, 160, 170, 170), "FEWER": (100,) * 7 + (55, 55), "MORE": (100, 100, 100, None, 100, 300, 300, 300, 300),
+            "NEAR": (100,) * 9, "ABROAD": (100,) * 7 + (45, 45), "NIGHT": (100,) * 9, "SHELL": (100, 100, 25, None, 100) + (100,) * 4, "BOTH": (100,) * 9}
+    paid, then = {"ABROAD": 15.0, "MERGED": 20.0}, {"ABROAD": 1.5}                         # MERGED's by the shares of before its split
+    rows = {s: {t: {"price": 10.0 if s > 20250630 else paid.get(t, 10.0), "market_cap": n[i] and n[i] * 1e7 * (1.0 if s > 20250630 else then.get(t, 1.0)),
+                    "shares_outstanding": n[i] and n[i] * 1e6 / (2.0 if t == "MERGED" and s <= 20250630 else 1.0), "ps": 4.0, "fcf_yield": 6.0}
+                for t, n in held.items()} for i, s in enumerate(days)}
+    known = {t: {asof_money.SHARES: n[-1] * 1e6, **({asof_money.RECEIPT: 1} if t == "ABROAD" else {})} for t, n in held.items()}
+    monkeypatch.setattr(asof_money, "REPORTED", {"FEWER": [(20240328, 50e6), (20250630, 50e6)], "MORE": [(20240628, 300e6), (20241231, 300e6)], "NEAR": [(20250630, 108e6)], "NIGHT": [(20261231, 200e6)],
+                                                 "ABROAD": [(20250630, 40e6)]})
+    monkeypatch.setattr(asof_money, "mergers", lambda: {"MERGED": [[20241101, 20250115, 80e6]], "BOTH": [[20240601, 20250115, 60e6]]})
+    monkeypatch.setattr(asof_money, "held", lambda: {"SHELL": [[20241015, 20e6]], "BOTH": [[20240930, 50e6]]})
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: known)
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204})
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): 10.0 for t in ts for d in ds})
+    monkeypatch.setattr(asof_money, "_declared", lambda ts: {t: [(20250701, 2.0)] if t == "MERGED" else [] for t in ts})        # the 80 are 160 of today's
+    monkeypatch.setattr(ss, "_load_once", lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
+    monkeypatch.setattr(mh, "_weekly", lambda ds: list(range(len(ds))))
+    _update(days, rows, columns=("market_cap", "ps", "fcf_yield"))
+    size = lambda t: [v and round(v / 10e6, 1) for v in _drawn("market_cap", t)]
+    assert size("MERGED") == [100, 100, 100, 100, 160, 160, 160, 170, 170] and _drawn("ps", "MERGED") == [4.0] * 9
+    assert size("FEWER") == [50] * 7 + [55, 55] and _drawn("ps", "FEWER") == [2.0] * 7 + [4.0] * 2 and _drawn("fcf_yield", "FEWER") == [12.0] * 7 + [6.0] * 2
+    assert size("MORE") == [300] * 9 and _drawn("ps", "MORE") == [12.0] * 3 + [None, 12.0] + [4.0] * 4
+    assert size("NEAR") == [100] * 9 and _drawn("ps", "NEAR") == [4.0] * 9
+    assert size("NIGHT") == [200] * 8 + [100]                                                       # a night of our own had its own
+    assert size("SHELL") == [20, 20, 25, 20, 100] + [100] * 4 and _drawn("ps", "SHELL") == [0.8, 0.8, 4.0, None] + [4.0] * 5      # by its money, a quarter off is near
+    # its number is on record until its last day, and its ratios with it; then only the merger's, over which they stand
+    assert size("BOTH") == [50, 50, 50, 60, 60, 100, 100, 100, 100] and _drawn("ps", "BOTH") == [2.0] * 3 + [4.0] * 6
+    said = lambda t: asof_money.COUNT_NOTE in mh.history("market_cap", [t], "HISTORY", today=NOW)["notes"]
+    assert said("MERGED") and said("FEWER") and not said("NEAR")
+    assert size("ABROAD") == [60] * 7 + [45, 45] and _drawn("ps", "ABROAD") == [None] * 7 + [4.0] * 2
+
+
+def test_a_size_on_record_before_the_chart_begins(store, monkeypatch):
+    """The ticker was another company's then: at the price of the day's own row, on the shares of that day."""
+    days = [20240328, 20240628, 20240930, 20241231, 20261204]
+    rows = {s: {t: {"price": 12.0, "market_cap": size, "shares_outstanding": size / 12.0} for t, size in (("LATER", 3e8), ("APART", 3e8))} for s in days}
+    rows[20240628]["LATER"] = {"price": 11.0}
+    monkeypatch.setattr(asof_money, "REPORTED", {})
+    monkeypatch.setattr(asof_money, "mergers", dict)
+    monkeypatch.setattr(asof_money, "held", dict)
+    monkeypatch.setattr(asof_money, "covers", lambda: {"LATER": [[[20240328, 90e6], [20241231, 90e6]]]})
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {t: {asof_money.SHARES: 25e6} for t in ("LATER", "APART")})
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204})
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): 24.0 for t in ts for d in ds if d >= 20241231})
+    monkeypatch.setattr(asof_money, "_declared", lambda ts: {t: [(20230103, 3.0), (20250701, 0.5)] for t in ts})
+    monkeypatch.setattr(ss, "_load_once", lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
+    monkeypatch.setattr(mh, "_weekly", lambda ds: list(range(len(ds))))
+    _update(days, rows, columns=("market_cap", "price"))
+    assert [v and round(v / 1e8, 2) for v in _drawn("market_cap", "LATER")] == [10.8, 9.9, 10.8, 10.8, 3.0]
+    assert [v and round(v / 1e8, 2) for v in _drawn("market_cap", "APART")] == [3.0] * 5
+
+
 def test_a_receipt_is_set_against_the_price_that_was_paid(store, monkeypatch):
     """Santander stood at $2.44 in June 2020 and stands at $1.41 on the chart, which carries a spin-off since: by the chart its
     $42 billion were twice today's receipts. Diageo's filing counts four shares to a receipt, whatever was paid."""
@@ -429,6 +485,7 @@ def nights(store, monkeypatch):
                 for t in price} for i, s in enumerate(NIGHTS)}
     today = {"KMB": 0.62, "SNDK": 1.14, "V": 1.81}
     monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {t: {asof_money.SHARES: n * 1e9, asof_money.LARGE: 1} for t, n in today.items() if tickers is None or t in tickers})
+    monkeypatch.setattr(asof_money, "mergers", dict)                      # else a rebuilt day knows of it too
     monkeypatch.setattr(asof_archive, "kept_sessions", lambda: own)
     monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): price[t] for t in ts for d in ds})
     monkeypatch.setattr(asof_money, "_declared", lambda ts: {t: [] for t in ts})

@@ -8,6 +8,7 @@ import {
   createWatchlist, renameWatchlist, setWatchlistPublic, deleteWatchlist, ownListSymbols,
   duplicateWatchlist, refreshWatchlists,
 } from './watchlistLibrary'
+import { POSITIONS_PICK } from './positionsPick'
 import styles from './LibraryRail.module.css'
 
 // Watchlist widget, open list (owner 11-13: "library rail"): the whole library beside the
@@ -140,10 +141,11 @@ export default function LibraryRail({ currentKey, initialTab = 'prebuilt', tab: 
     const flaggedCount = lib.flagged?.length ?? lib.flagged?.size ?? null
     body = (
       <div className={styles.group}>
-        <div className={styles.groupHead}><span>Your lists</span><span className={styles.groupCount}>{lib.mine.length + (lib.showFlagged ? 1 : 0)}</span></div>
+        <div className={styles.groupHead}><span>Your lists</span><span className={styles.groupCount}>{lib.mine.length + (lib.showFlagged ? 1 : 0) + (lib.showPositions ? 1 : 0)}</span></div>
         {lib.showFlagged && item(flaggedPick(lib.flaggedLabel), flaggedCount, null, { flagged: true, isPublic: isShared })}
+        {lib.showPositions && item(POSITIONS_PICK, null)}
         {lib.mine.map((wl) => item(minePick(wl), countOf(wl), null, { id: wl.id, isPublic: !!wl.is_public }))}
-        {!lib.mine.length && !lib.showFlagged && <div className={styles.empty}>{q ? 'No matches.' : 'No lists of your own yet.'}</div>}
+        {!lib.mine.length && !lib.showFlagged && !lib.showPositions && <div className={styles.empty}>{q ? 'No matches.' : 'No lists of your own yet.'}</div>}
         {creating ? (
           <form className={styles.createCard} onSubmit={submitCreate}>
             <label className={styles.createLabel} htmlFor="rail-new-list">New list</label>
@@ -173,7 +175,7 @@ export default function LibraryRail({ currentKey, initialTab = 'prebuilt', tab: 
   }
 
   return (
-    <nav className={`${styles.rail}${overlay ? ' ' + styles.overlay : ''}${closing ? ' ' + styles.overlayOut : ''}`} aria-label="Watchlist library" data-guide="watchlist.library">
+    <nav className={`${styles.rail}${overlay ? ' ' + styles.overlay : ''}${closing ? ' ' + styles.overlayOut : ''}`} aria-label="Watchlist library" data-shot-exclude="" data-guide="watchlist.library">
       <div className={styles.seg} data-chrome="subrow" role="tablist" aria-label="Library">
         {LIBRARY_TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key}
