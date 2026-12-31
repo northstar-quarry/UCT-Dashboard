@@ -63,7 +63,7 @@ const PRESENTATION_KEYS = new Set([
   'markers', 'paneOrder', 'paneSeriesOrder', 'paneSizes', 'percentScale', 'positionCalc', 'preset', 'prevDayLevels',
   'sessionView', 'settingsVersion', 'showMaLabels', 'showPriceLabels', 'textColor', 'textSize', 'theme', 'watermark',
   'indicatorDefaults', 'scaleTime', 'sessionBreaks', 'preMarketLevels', 'nextEarningsMarker', 'priceAlertLines',
-  'myTradeMarkers', 'scalePriceChartOnly',
+  'myTradeMarkers', 'scalePriceChartOnly', 'straightAverages',
 ])
 
 /** The inputs each known definition declares (engine/nativeRegistry: movingAverage, avwap). Any other input key: unknown. */

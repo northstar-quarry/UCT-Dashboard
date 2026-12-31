@@ -149,7 +149,7 @@ import { attachSmoothNav, createRangeEase } from './chart/smoothNav'
 import EarningsMarkerPopover from './chart/EarningsMarkerPopover'
 import IpoFirstTradeTag from './chart/IpoFirstTradeTag'
 import { createEarningsBadgePrimitive } from './chart/earningsBadgePrimitive'
-import { badgeScale } from './chart/badgeScale'
+import { badgeScale, SPLIT_BADGE_COLOR, DIVIDEND_BADGE_COLOR } from './chart/badgeScale'
 import { ThinVolumeSeries } from './chart/thinVolumeSeries'
 import PatternOverlay from './chart/PatternOverlay'
 import ChartIqOverlay from './chart/chartIq/ChartIqOverlay'
@@ -13356,24 +13356,24 @@ function StockChartBody({
 
     // ── Splits "S" + Dividends "D" badges (same bottom-row primitive as earnings) ──
     if (candleSeriesRef.current) {
-      if (!splitBadgeRef.current) splitBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'S', color: '#f59e0b' })
+      if (!splitBadgeRef.current) splitBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'S', color: SPLIT_BADGE_COLOR })
       if (!splitBadgeAttachedRef.current) {
         try {
           candleSeriesRef.current.attachPrimitive(splitBadgeRef.current.primitive)
           splitBadgeAttachedRef.current = true
         } catch { /* older series API — primitive optional */ }
       }
-      splitBadgeRef.current.setOptions({ enabled: splitEvents.length > 0, glyphColor: canvasSample.top })
+      splitBadgeRef.current.setOptions({ enabled: splitEvents.length > 0, glyphColor: canvasSample.top, color: cs.markers?.splitColor || SPLIT_BADGE_COLOR })
       splitBadgeRef.current.setPoints(splitEvents.map(s => ({ time: s.date, price: s.low })))
 
-      if (!divBadgeRef.current) divBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'D', color: '#3b82f6' })
+      if (!divBadgeRef.current) divBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'D', color: DIVIDEND_BADGE_COLOR })
       if (!divBadgeAttachedRef.current) {
         try {
           candleSeriesRef.current.attachPrimitive(divBadgeRef.current.primitive)
           divBadgeAttachedRef.current = true
         } catch { /* older series API — primitive optional */ }
       }
-      divBadgeRef.current.setOptions({ enabled: dividendEvents.length > 0, glyphColor: canvasSample.top })
+      divBadgeRef.current.setOptions({ enabled: dividendEvents.length > 0, glyphColor: canvasSample.top, color: cs.markers?.dividendColor || DIVIDEND_BADGE_COLOR })
       divBadgeRef.current.setPoints(dividendEvents.map(d => ({ time: d.date, price: d.low })))
     }
 
@@ -14893,6 +14893,7 @@ function StockChartBody({
             // average draws as it always did — and an added one draws the same.
             fitPriceToCandles: !!fitPriceToCandles,
             showMaLabels: !!cs.showMaLabels,
+            straightAverages: cs.straightAverages === true,
             lastBarOff: !!lastBarOffRef.current,
             ema9Color: ema9MatchCandle ? mbUpOpaque : null,
             targetOf: (inst) => resolveDisplayTarget(inst, _drawView),
@@ -15521,7 +15522,7 @@ function StockChartBody({
       const _ovCfg = resolvedOverlays?.[i] || {}
       const _ovStyleMap = { solid: 0, dotted: 1, dashed: 2 }
       const _ovLineStyle = _ovStyleMap[_ovCfg.lineStyle] ?? 0
-      const _ovLineType = (boldCandles || modelBookLook) ? LineType.Curved : LineType.Simple
+      const _ovLineType = (boldCandles || modelBookLook) && cs.straightAverages !== true ? LineType.Curved : LineType.Simple
       // 0.5 floors to a true 1px hairline on retina (lineWidth*dpr), thinner than
       // the standard 1; non-retina stays ~1px. Model Book (boldCandles) + the
       // intraday popup (modelBookLook) use it.
