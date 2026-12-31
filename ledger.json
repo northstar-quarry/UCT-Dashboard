@@ -50590,6 +50590,56 @@
     "UBER",
     "NFLX"
    ]
+  },
+  {
+   "id": "cloud/52994561831-1/COV-def-dd-arrows",
+   "at": "2026-12-31T15:54:43+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AROC",
+    "OCUL",
+    "JOYY",
+    "AMBO",
+    "GCT",
+    "WLFC",
+    "ELAN",
+    "FEAM",
+    "AIRI",
+    "TACO",
+    "APC",
+    "GFI",
+    "NXTS"
+   ],
+   "reused": [
+    "AROC",
+    "OCUL",
+    "JOYY",
+    "AMBO",
+    "GCT",
+    "WLFC",
+    "ELAN",
+    "FEAM",
+    "AIRI",
+    "TACO",
+    "APC",
+    "GFI",
+    "NXTS"
+   ]
+  },
+  {
+   "id": "cloud/52994561831-1/COV-def-tabs",
+   "at": "2026-12-31T15:54:43+00:00",
+   "source": "cloud",
+   "tickers": [
+    "DXF",
+    "FHTX",
+    "AR"
+   ],
+   "reused": [
+    "DXF",
+    "FHTX",
+    "AR"
+   ]
   }
  ]
 }
