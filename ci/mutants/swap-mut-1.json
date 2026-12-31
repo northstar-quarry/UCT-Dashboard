@@ -1,0 +1,62 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "SW01",
+   "mutant": "the fix is not there",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "  if (!swap || swap.base !== base || s.key !== key || !(s.restSeen || liveOnCopy(s))) return false\n",
+   "to": "  if (swap !== undefined) return false\n  if (!swap || swap.base !== base || s.key !== key || !(s.restSeen || liveOnCopy(s))) return false\n",
+   "rail": "cd app && npx vitest run src/components/StockChart.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW03",
+   "mutant": "another ticker",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "  if (!swap || swap.base !== base || s.key !== key || !(s.restSeen || liveOnCopy(s))) return false\n",
+   "to": "  if (!swap || swap.base !== base || !(s.restSeen || liveOnCopy(s))) return false\n",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW05",
+   "mutant": "only after the first answer",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "  if (!swap || swap.base !== base || s.key !== key || !(s.restSeen || liveOnCopy(s))) return false\n",
+   "to": "  if (!swap || swap.base !== base || s.key !== key || !s.restSeen) return false\n",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW07",
+   "mutant": "the store has moved on",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "  if (s.baseRev !== swap.nb.baseRev || store.getBaseSnapshot(key) !== swap.nb) return false\n",
+   "to": "  if (s.baseRev !== swap.nb.baseRev) return false\n",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW09",
+   "mutant": "a layer shown without a proof",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "      swap = _layerBoard.showsCurrent && liveSoonOn() ? { base: _baseSnapRef.current, nb: store.getBaseSnapshot(key) } : null\n",
+   "to": "      swap = liveSoonOn() ? { base: _baseSnapRef.current, nb: store.getBaseSnapshot(key) } : null\n",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW11",
+   "mutant": "nothing is painted in the call itself",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "      if (swap) onDev(store.getSnapshot(key))\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW13",
+   "mutant": "a chart that is gone still listens",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "    return () => { offSwap?.(); f.stop(); off() }\n",
+   "to": "    return () => { f.stop(); off() }\n",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  }
+ ]
+}
