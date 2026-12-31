@@ -221,7 +221,7 @@ def brought_up(late: dict, bars) -> Optional[float]:
     return since if _within(since, HALF_TO_DOUBLE) else None
 
 
-def counted(sym: str, market_cap: float, price: float, shares: Optional[float], raw: Optional[dict], splits, before) -> float:
+def counted(sym: str, market_cap: float, price: float, shares: Optional[float], raw: Optional[dict], splits, before, after=None) -> float:
     """The company's market value, put right where the source's count of its shares is not one.
 
     The source counts every share class, so it is usually the one to believe where it says more than the "Shares
@@ -233,7 +233,8 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
         then the one of the night before the split, to the share, and the source goes back to it on nights after it had the
         new one (Trident at $661 million, the night after one at $10 million). `splits()`: this stock's declared ones that
         took effect, [(day, new shares for one old)]; `before(day)`: its value on the last night before, moved by its price
-        since.
+        since; `after(day)`: the same of the first night since, which has to agree where no count is printed (small foreign
+        companies: 707 Cayman at $36 million, the night after one at $2.6 million).
         ⛔ Not by the printed count, which is the empty company's for months after a merger with one: Remix, counted right at
         $93 million, would be worth $16 million.
       * the listed class twice, as filed now and as filed before: Columbia Banking at $14.4 billion instead of $7.1 billion.
@@ -244,18 +245,27 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
     n = market_cap / price
     if sym in INTERESTS and _within(_over(n / INTERESTS[sym], his), SAME_COUNT):
         return market_cap / INTERESTS[sym]
-    if not shares or _within(n / shares, SAME_COUNT) or _within(_over(n, his), SAME_COUNT):
+    if _within(_over(n, shares), SAME_COUNT) or _within(_over(n, his), SAME_COUNT):
         return market_cap
     since, factor = sorted(splits(), reverse=True), 1.0
     was = before(since[0][0]) if since else None
     for _, ratio in since:
         factor *= ratio
         # a count under the printed one has taken a reverse split in already, perhaps before its day
-        if was and _within(market_cap * factor / was, UNMOVED) and (n > shares) == (factor < 1.0):
+        if was and _within(market_cap * factor / was, UNMOVED) and ((n > shares) == (factor < 1.0) if shares else _told_since(market_cap, factor, after, since[0][0])):
             return market_cap * factor
+    if not shares:
+        return market_cap
     twice = _within(n / shares, TWICE) and _within(_over(his, shares), AGREE) and "-" not in sym    # AKO-A is one of two halves
     at_home = his and raw.get("receipt") and n > HOME_SHARES * max(shares, his)
     return shares * price if twice or at_home else market_cap
+
+
+def _told_since(market_cap: float, factor: float, after, day: str) -> bool:
+    """Whether the first night since a split is nearer to tonight's value with the split taken in than to the value as it came. That
+    night still has the size of the day before (`snapshot_builder._market_cap`) or the new count."""
+    then = after(day) if after else None
+    return bool(then) and _off(market_cap * factor / then) < _off(market_cap / then)
 
 
 def early(market_cap: float, price: Optional[float], shares: Optional[float], close: Optional[float]) -> bool:

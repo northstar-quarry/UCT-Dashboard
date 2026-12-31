@@ -295,7 +295,7 @@ def _asof_of(usable_bars_list):
     return str(t) if t is not None else None
 
 
-def _market_cap(ticker, price):
+def _market_cap(ticker, price, doubted=None):
     """Market cap at the row's own price, or None.
 
     The provider's `market_cap` is its all-class share count x a close, and when the nightly build
@@ -306,8 +306,9 @@ def _market_cap(ticker, price):
     and small caps included).
 
     The provider's own figure is kept when it gives no all-class count (funds), or when the two differ
-    by more than 2x: a split one of them has not taken yet, not a day's move. No price (a stale row)
-    asks for the provider's current figure only.
+    by more than 2x: a split one of them has not taken yet, more often than a day's move. The count at the
+    row's price then goes into the list `doubted`, for the caller who knows last night's (`_last_count`).
+    No price (a stale row) asks for the provider's current figure only.
     """
     from api.services import massive
     if not price:
@@ -326,6 +327,8 @@ def _market_cap(ticker, price):
         cap = shares * float(price)
         if given is None or 0.5 <= cap / given <= 2:
             return cap
+        if doubted is not None:
+            doubted.append(cap)
     if given is not None:
         return given
     one_class = _pos("share_class_shares_outstanding")
@@ -374,6 +377,43 @@ def _close_of(session, bars):
 SPLIT_DAYS = 200
 #: How many nights before a split are looked through for the company's size.
 NIGHTS_BEFORE = 5
+
+
+def _last_count(ticker, session, bars, splits):
+    """How many shares a company's size stood for on the newest night kept before `session`; None where it has split since, by the
+    list or by its chart: that night's close is another then (every chart has My Size's 1 for 2.65 of 2026, the list has not).
+
+    🔴 A stock that more than doubles or halves in a day looks like one that has split (`_market_cap`), and kept the size of
+    the day before: Waton Financial rose 119% on 2026-12-29 and stood at $35 million instead of $77 million. When the source
+    counts as many shares as last night and none of its splits took effect since, the price did it. Never raises."""
+    try:
+        from . import asof_archive, listed_share
+        last = max((s for s in asof_archive.kept_sessions() if s < session), default=None)
+        night = asof_archive.load(last) if last else None
+        cap, price = (night.value(c, ticker) for c in ("market_cap", "price")) if night else (None, None)
+        then = _close_of(last, bars)
+        if cap and price and then and listed_share.UNMOVED[0] <= then / price <= listed_share.UNMOVED[1] \
+                and not any(int(day.replace("-", "")) > last for day, _ in splits()):
+            return cap / price
+    except Exception as e:  # noqa: BLE001
+        log.warning("[screener] %s: last night's count unreadable: %s: %s", ticker, type(e).__name__, e)
+    return None
+
+
+def _size_after(ticker, day, session, bars):
+    """A company's market value on the first night kept since `day` (YYYY-MM-DD) and before `session` that had one, moved by
+    its price since. Never raises."""
+    try:
+        from . import asof_archive
+        first = int(day.replace("-", ""))
+        for night_of in sorted(s for s in asof_archive.kept_sessions() if first <= s < session)[:NIGHTS_BEFORE]:
+            night = asof_archive.load(night_of)
+            cap = night.value("market_cap", ticker) if night else None
+            if cap:
+                return size_since((night_of, cap), bars)
+    except Exception as e:  # noqa: BLE001
+        log.warning("[screener] %s: the nights since its split are unreadable: %s: %s", ticker, type(e).__name__, e)
+    return None
 
 
 def _size_before(ticker, day, bars):
@@ -1490,6 +1530,11 @@ def _read_spy_closes():
     return spy_closes_from_bars(_read_benchmark_bars("SPY"))
 
 
+#: The key `_read_fundamentals` hands the count at the row's own price under, where the provider's figure was kept over it: beside
+#: the columns, never one of them.
+DOUBTED = "market_cap_doubted"
+
+
 def _read_fundamentals(ticker, price=None, failures=None):
     """Company name/sector/industry from the ticker_meta cache + market cap from
     Massive (shares*price fallback). No yfinance.
@@ -1535,7 +1580,10 @@ def _read_fundamentals(ticker, price=None, failures=None):
     except Exception as e:
         _note("ticker_meta", e)
     try:
-        mc = _market_cap(ticker, price)
+        doubted = []
+        mc = _market_cap(ticker, price, doubted)
+        if doubted:
+            out[DOUBTED] = doubted[0]
         if mc is not None:
             out["market_cap"] = mc
         else:
@@ -2829,6 +2877,7 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
                           **earn_map.get(T, {}), **ins_map.get(T, {}),
                           **fadd_map.get(T, {}), **store_map.get(T, {})}
             fundamentals = _read_fundamentals(t, mc_price, failures=sources)
+            doubted = fundamentals.pop(DOUBTED, None)
             if mc_price and not fundamentals.get("market_cap") and _security_types().get(T) != "ETF":
                 if last_sizes is None:
                     last_sizes = _last_sizes()
@@ -2839,11 +2888,17 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
                     told["an_earlier_night"] = told.get("an_earlier_night", 0) + 1
             elif mc_price and fundamentals.get("market_cap") and _security_types().get(T) != "ETF":
                 newest = s_ymd or int(bars[-1]["t"])
+                splits = lambda: recent_splits(newest).get(_massive.to_polygon_symbol(T), [])
+                if doubted:
+                    was = _last_count(T, newest, bars, splits)
+                    if was and listed_share.UNMOVED[0] <= doubted / mc_price / was <= listed_share.UNMOVED[1]:
+                        fundamentals["market_cap"] = doubted
+                        told = sources.setdefault("massive_market_cap", {})
+                        told["a_day_s_move"] = told.get("a_day_s_move", 0) + 1
                 cap = listed_share.counted(
                     T, fundamentals["market_cap"], mc_price, market_row.get("shares_outstanding"),
-                    (bulk_row or {}).get(listed_share.CARRIER),
-                    lambda: recent_splits(newest).get(_massive.to_polygon_symbol(T), []),
-                    lambda day: _size_before(T, day, bars))
+                    (bulk_row or {}).get(listed_share.CARRIER), splits,
+                    lambda day: _size_before(T, day, bars), lambda day: _size_after(T, day, newest, bars))
                 if cap != fundamentals["market_cap"]:
                     fundamentals["market_cap"] = cap
                     told = sources.setdefault("massive_market_cap", {})

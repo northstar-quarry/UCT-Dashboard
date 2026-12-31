@@ -594,10 +594,33 @@ def test_the_splits_are_asked_for_only_where_a_count_is_in_doubt():
     def refuse():
         raise AssertionError("asked")
 
-    for n, listed, fmp in ((100.0, 100.0, 20.0), (100.0, 85.0, 20.0), (100.0, 20.0, 100.0), (100.0, None, 20.0)):
+    for n, listed, fmp in ((100.0, 100.0, 20.0), (100.0, 85.0, 20.0), (100.0, 20.0, 100.0), (100.0, None, 100.0)):
         assert ls.counted("AAA", n * M, 1.0, listed and listed * M, {"listed_cap": fmp * M, "price": 1.0}, refuse, refuse) == n * M
     with pytest.raises(AssertionError):
         ls.counted("AAA", 100 * M, 1.0, 20 * M, None, refuse, refuse)
+
+
+@pytest.mark.parametrize("night, since, right", [
+    (0.4504, 0.45, 0.4504),      # the first night since had the new count: the source has gone back to the old one
+    (0.4504, 0.70, 0.4504),      # or the size of the day before, at a price that has fallen
+    (0.4504, None, 10.7),        # tonight is the first night since
+    (0.4504, 10.7, 10.7),        # the first night since says as much as tonight: the night before had the new count too early
+    (0.42, 0.45, 10.7), (None, 0.45, 10.7)])
+def test_a_count_with_none_printed_beside_it_needs_two_nights(night, since, right):
+    """707 Cayman, 1 for 23.76 before December 28, 2026: $2.6 million on the 29th and $36 million on the 30th. No count is printed for it."""
+    splits, asked = [("2026-12-28", 1 / 23.76), ("2026-07-01", 0.1)], []
+
+    def after(day):
+        asked.append(day)
+        return since and since * M * 3.36
+
+    for printed in (None, 0.0):
+        got = ls.counted("JEM", 10.7 * M * 3.36, 3.36, printed, {}, lambda: splits, lambda day: night and night * M * 3.36, after)
+        assert got == pytest.approx(right * M * 3.36, rel=1e-3)
+    assert set(asked) <= {"2026-12-28"}
+    # with a printed count the night since is not asked
+    assert ls.counted("JEM", 10.7 * M * 3.36, 3.36, 0.5 * M, {}, lambda: splits, lambda day: 0.4504 * M * 3.36, None) == pytest.approx(0.4504 * M * 3.36, rel=1e-3)
+    assert ls.counted("JEM", 10.7 * M * 3.36, 3.36, None, {}, lambda: splits, lambda day: 0.4504 * M * 3.36) == 10.7 * M * 3.36
 
 
 def _payouts(monkeypatch, special=(), splits=()):
