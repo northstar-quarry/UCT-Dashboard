@@ -480,8 +480,11 @@ function priceFormatFor(plot) {
   // ⭐ (2026-12-30: a pane counting days read "20.00%" on its axis, from the return beside its name) not from a value the
   // chart does not draw: its number is the legend's, and the axis is for what stands in the pane
   if (vf === 'percent' && plot.readingOnly !== true) return percentFormat(precision)
-  if (vf !== 'volume' && precision === 0) return WHOLE_NUMBER_FORMAT
-  const type = vf === 'volume' ? vf : 'price'
+  // ⭐ (2026-12-31) a plot that prints its value like a magnitude (`legend.compact`: Dollar Volume, A/D, PVT) prints its
+  // AXIS that way too: "120.00B", never "120000000000.00", which was wide enough to push the canvas aside
+  const magnitude = !vf && plot?.legend?.compact === true && plot.readingOnly !== true
+  const type = vf === 'volume' || magnitude ? 'volume' : 'price'
+  if (type === 'price' && precision === 0) return WHOLE_NUMBER_FORMAT
   return { type, precision, minMove: Number(`1e-${precision}`) }
 }
 

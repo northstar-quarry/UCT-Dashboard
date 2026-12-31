@@ -2292,6 +2292,7 @@ function ChartPane({
         onIndicatorFirstAdd={onSettingsFirstAdd}
         onPickTimeframe={onTfChange ? setPickedTf : null}
         measurePane={measurePlot}
+        sym={chartSym}
       />
       {/* The Create Indicator dock host. Always mounted (so the panel can portal
           into it the moment it opens) and `display: none` while empty, so a closed

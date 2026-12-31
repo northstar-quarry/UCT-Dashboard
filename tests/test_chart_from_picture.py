@@ -151,10 +151,10 @@ def test_a_thin_line_in_a_compressed_picture_gets_the_color_its_price_tag_prints
     pic.measure(read)
     assert _near(lines[0]["colors"][0], "#de6f2c", 12) and _near(lines[1]["colors"][0], "#87e3f2", 12), lines
     assert not _near(lines[2]["colors"][0], "#1fc255", 30)          # the volume pane's tag is no average's
-    # with no tags on the scale the line keeps a color measured in the picture
+    # the tag is found in the picture, whether or not the reader said there are any
     read["axes"]["average_price_tags"], lines[0]["colors"] = False, ["#8a6646"]
     pic.measure(read)
-    assert not _near(lines[0]["colors"][0], "#de6f2c", 12)
+    assert _near(lines[0]["colors"][0], "#de6f2c", 12)
 
 
 def test_a_faint_dashed_grid_is_found_behind_drawn_boxes_and_the_boxes_are_not_the_grid():
@@ -336,3 +336,104 @@ def test_only_an_admin_picks_the_model_or_sees_the_cost(monkeypatch):
                         data={"model": "claude-haiku-5-5"})
         assert r.status_code == 200 and seen["model"] == model
         assert ("cost_usd" in r.json()) is shown
+
+
+# ── an indicator UCT has no built-in for ──
+
+WANTED = json.dumps([{"label": "Trend Cloud 20", "where": "drawn over the candles", "colors": "#26a69a"}, {"nope": 1}])
+
+
+def custom(client, wanted=WANTED):
+    return svc.build_custom(image_bytes=png(draw()), media_type="image/png", user_id="u1", wanted=wanted, client=client)
+
+
+def test_a_missing_indicator_is_asked_for_once_and_paid_from_the_same_day(ledger):
+    body = {"indicators": [{"number": 1, "name": "Trend Cloud", "script": "//@version=5"}, {"number": 9, "name": "x", "script": "y"}]}
+    c = Client(body)
+    out = custom(c)
+    assert out["ok"] and [r["name"] for r in out["indicators"]] == ["Trend Cloud"] and 0 < out["cost_usd"] < 0.05
+    assert len(c.sent) == 1 and "Trend Cloud 20" in c.sent[0]["messages"][0]["content"][1]["text"]
+    assert "tool_choice" not in c.sent[0] and "thinking" not in c.sent[0]
+    # a script the chart refused goes back with the reason
+    custom(c, json.dumps([{"label": "Trend Cloud", "script": "plot(nope(", "why": "nope is not a function"}]))
+    assert "nope is not a function" in c.sent[1]["messages"][0]["content"][1]["text"]
+
+
+@pytest.mark.parametrize("wanted", [None, "", "{}", "[]", "not json", '[{"label": "  "}]'])
+def test_nothing_missing_costs_nothing(ledger, wanted):
+    c = Client({"indicators": []})
+    assert custom(c, wanted)["ok"] is False and c.sent == []
+
+
+def test_a_broken_script_answer_is_a_sentence(ledger):
+    assert custom(Client({"indicators": []}, stop="max_tokens"))["reason"]
+
+
+def test_a_picture_framed_in_a_wider_one_still_gives_its_price_tags_up():
+    from PIL import Image
+    im = compressed()
+    wide = Image.new("RGB", (int(im.width * 1.3), im.height + 120), (14, 14, 14))
+    wide.paste(im, (int(im.width * 0.1), 60))
+    pic, dx = pixels.Picture(wide), int(im.width * 0.1)
+    lines = [{"pane": "price", "pane_number": 0, "colors": ["#ff9800"]}]
+    pic.measure({"price_pane": [dx, 60, 1100 + dx, 625], "indicators": lines, "candles": {"up": "#1b8a3c", "down": "#ff5057"}})
+    assert _near(lines[0]["colors"][0], "#de6f2c", 14), lines
+
+
+@pytest.mark.parametrize("width", [1, 2, 3, 4])
+def test_a_lines_thickness_is_measured_with_its_soft_edges(width):
+    from PIL import Image, ImageDraw
+    big = Image.new("RGB", (4000, 2400), "#101010")
+    ImageDraw.Draw(big).line([(x, 1200 + x // 10) for x in range(0, 4000, 32)], fill="#ff9800", width=4 * width + 1)
+    pic = pixels.Picture(big.resize((1000, 600), Image.BOX))
+    assert abs(pic.line_thickness("#ff9800", (), (0, 0, 1000, 600)) - width) <= 0.3
+    assert pic.line_thickness("#2962ff", (), (0, 0, 1000, 600)) is None
+
+
+# ── a change in the member's own words ──
+
+CHANGE = {"said": "Removed EMA 2", "settings": [], "lines": [{"number": 1, "remove": True}]}
+
+
+def change(client, words="get rid of the EMA 2", now=None, **kw):
+    return svc.change_chart(words=words, now={"lines": [{"number": 1, "name": "EMA 2"}]} if now is None else now,
+                            user_id="u1", client=client, **kw)
+
+
+def test_a_change_is_words_only_and_never_uses_up_a_members_pictures(ledger, monkeypatch):
+    c = Client(CHANGE, usage=(4000, 200))
+    out = change(c)
+    assert out["ok"] and out["said"] == "Removed EMA 2" and out["lines"][0]["remove"] and 0 < out["cost_usd"] < 0.02
+    sent = c.sent[0]
+    assert isinstance(sent["messages"][0]["content"], str) and "EMA 2" in sent["messages"][0]["content"]
+    assert "tool_choice" not in sent and "thinking" not in sent
+    monkeypatch.setattr(svc, "MAX_PER_HOUR", 1)
+    assert change(c)["ok"] and read(Client())["ok"]
+
+
+@pytest.mark.parametrize("words,now", [("", None), ("   ", None), (None, None), ("grid off", {"x": "y" * 9000})])
+def test_nothing_to_change_or_far_too_much_costs_nothing(ledger, words, now):
+    c = Client(CHANGE)
+    assert change(c, words, now)["ok"] is False and c.sent == []
+
+
+def test_changes_have_their_own_hour_and_a_failed_one_is_a_sentence(ledger, monkeypatch):
+    assert change(Client(CHANGE, stop="max_tokens"))["gate"] == "chart-picture:change-busy"
+    monkeypatch.setattr(svc, "CHANGES_PER_HOUR", 1)
+    assert change(Client(CHANGE))["gate"] == "chart-picture:hourly-changes"
+
+
+def test_the_change_schema_is_closed_and_its_words_fit_the_reserved_worst_case():
+    for node in _objects(svc._change_schema()):
+        assert node["additionalProperties"] is False and set(node["required"]) == set(node["properties"])
+    assert len(svc.change_prompt()) / 2.5 < svc.PROMPT_TOKENS_WORST // 2
+
+
+def test_the_change_door_hides_the_cost_from_a_member(monkeypatch):
+    from api.routers import chart_picture as door
+    seen = {}
+    monkeypatch.setattr(door.svc, "change_chart", lambda **kw: seen.update(kw) or {**CHANGE, "ok": True, "cost_usd": 0.01, "ms": 5, "model": "m"})
+    for role, model, shown in (("member", None, False), ("admin", "claude-haiku-5-5", True)):
+        client, _ = _app(monkeypatch, role)
+        r = client.post("/api/chart-picture/change", json={"words": "no grid", "now": {"lines": []}, "model": "claude-haiku-5-5"})
+        assert r.status_code == 200 and seen["model"] == model and ("cost_usd" in r.json()) is shown

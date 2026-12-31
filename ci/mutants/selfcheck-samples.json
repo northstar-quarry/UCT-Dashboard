@@ -81,6 +81,24 @@
    "to": "    if False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py",
    "expectRed": "test_a_guessed_name_is_found"
+  },
+  {
+   "id": "SS-10",
+   "mutant": "the prints example labels every bar again",
+   "file": "api/data/js_capability_examples.json",
+   "from": "sum(b) - sum(a)).slice(0, bar.input.most)",
+   "to": "sum(b) - sum(a))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py",
+   "expectRed": "test_prints_every_day_do_not_put_a_label_on_every_bar"
+  },
+  {
+   "id": "SS-11",
+   "mutant": "blocks a few cents apart are levels of their own",
+   "file": "api/data/js_capability_examples.json",
+   "from": "* 100 <= bar.input.near",
+   "to": "* 100 < 0",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py",
+   "expectRed": "test_blocks_at_nearly_one_price_are_one_level"
   }
  ]
 }

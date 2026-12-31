@@ -190,6 +190,15 @@ describe('/charts volume — Overlay on price (TradingView style)', () => {
     expect(s.__data[1]).toEqual({ time: 2 })   // whitespace passes through untouched
   })
 
+  it('a template made from a picture draws them at the full color it was given', async () => {
+    render(chartsLook({ volume: { displayIn: 'price', fullColor: true } }))
+    await vi.waitFor(() => expect(lastVol()?.series.__data?.length).toBeGreaterThan(0))
+    const s = lastVol().series
+    expect(s.__uctDimmed).toBeUndefined()
+    s.setData([{ time: 1, value: 1, color: '#ff0000' }])
+    expect(s.__data[0].color).toBe('#ff0000')
+  })
+
   it('dimVolumeSeries wraps update() for the live writers, once', async () => {
     const { dimVolumeSeries } = await import('./StockChart')
     const got = []
