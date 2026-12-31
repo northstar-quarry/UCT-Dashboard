@@ -99,6 +99,9 @@ const FORM_WINDOW_RAW = rawJsxZIndex('pages/journal-2-0/components/formParts.jsx
 const COLOR_PICKER_RAW = rawZIndex('components/chart/ColorPicker.module.css', '.popup')
 const TOUCH_SHEET_RAW = rawJsConst('components/chart/ChartContextMenu.jsx', 'TOUCH_SHEET_Z_INDEX')
 
+const SHORTCUTS_RAW = rawJsxZIndex('pages/journal-2-0/components/ShortcutCheatSheet.jsx')
+const AI_QUESTION_RAW = rawJsConst('components/AiConsentSheet.jsx', 'OVER_EVERY_WINDOW')
+
 const videoHost = resolveZ(VIDEO_HOST_RAW)
 const popupOverlay = resolveZ(POPUP_OVERLAY_RAW)
 const ctxMenu = resolveZ(CTX_MENU_RAW)
@@ -144,6 +147,26 @@ describe('the from-popup chain stacks in the order a user opens it', () => {
 
   test('ColorPicker popup < ChartContextMenu — the right-click menu still wins over an open swatch panel', () => {
     expect(colorPicker).toBeLessThan(ctxMenu)
+  })
+
+  test('TickerPopup overlay < the Journal\'s list of shortcuts: "?" on the popup\'s own chart opened it behind the popup until 2026-12-31', () => {
+    expect(resolveZ(SHORTCUTS_RAW)).toBeGreaterThan(popupOverlay)
+  })
+
+  test('every window an AI feature is used from < the question whether AI may read it: it opened behind the Journal\'s forms, which no longer answered', () => {
+    const question = resolveZ(AI_QUESTION_RAW)
+    const windows = {
+      'the popup': popupOverlay,
+      'a form of the Journal': formWindow,
+      'the studio settings': resolveZ(rawJsxZIndex('components/chart/builder/studio/StudioSettingsWindow.jsx')),
+      'Chart settings': resolveZ(rawZIndex('components/chart/ChartSettingsModal.module.css', '.backdrop')),
+      'a chart from a picture': resolveZ(rawZIndex('components/chart/picture/ChartFromPicture.module.css', '.backdrop')),
+      'search': resolveZ(rawZIndex('components/CommandPalette.module.css', '.backdrop')),
+    }
+    for (const [name, z] of Object.entries(windows)) {
+      expect(z, name).toEqual(expect.any(Number))
+      expect(question, name).toBeGreaterThan(z)
+    }
   })
 
   test('ChartContextMenu\'s touch bottom-sheet is elevated to match its desktop popover — the touch render path is not a second, unguarded copy of the old bug', () => {

@@ -102,6 +102,15 @@ def test_tag_split_matches_any_of_the_rows_tags(conn):
     assert [r["symbol"] for r in _drill(plan, {"label": "it's 50%"})["rows"]] == ["T1"]
 
 
+@pytest.mark.parametrize("name", ["No feeling tagged", "No emotion tagged"])
+def test_the_trades_without_a_feeling_are_found_by_their_old_name_too(conn, name):
+    """A widget kept in a note before 2026-12-31 has a bar "No emotion tagged"; a press on it lists the same trades."""
+    add_trade(conn, UID, day="2026-10-20", emotions=["Calm"], symbol="T1")
+    add_trade(conn, UID, day="2026-10-21", symbol="T2")
+    for split, cell in (({"by": "emotion"}, {"label": name}), ({"by": "setup", "then": "emotion"}, {"label": "No setup", "label2": name})):
+        assert [r["symbol"] for r in _drill(raw_plan(split=split, view={"type": "table"}), cell)["rows"]] == ["T2"]
+
+
 def test_never_another_members_rows(conn, monkeypatch):
     add_user(conn, OTHER)
     mine = add_trade(conn, UID, day="2026-10-20", symbol="MINE")

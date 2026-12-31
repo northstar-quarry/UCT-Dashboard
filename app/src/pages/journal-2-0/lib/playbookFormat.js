@@ -52,7 +52,7 @@ export function cardStats(rec) {
       drillLabel: 'trades',
     },
     {
-      key: 'totalPnl', label: 'P&L', fmt: fmtDollar,
+      key: 'totalPnl', label: 'Net P&L', fmt: fmtDollar,
       stat: { n: all.n, band: all.band, value: rec.totalPnlDollar, range: null, noRange: true },
       drill: () => true,
       drillLabel: 'trades',
@@ -63,8 +63,9 @@ export function cardStats(rec) {
 /** One stat as plain text, for the snapshot note: the R3 wording carried in words. */
 export function statText(stat, fmt) {
   if (!stat || !stat.n) return '— (no trades)'
-  const n = `n=${stat.n}`
-  if (stat.band === 'too_few') return `${WORDING.too_few} (${n}; ${fmt(stat.value)})`
+  const n = `${stat.n} trade${stat.n === 1 ? '' : 's'}`
+  // Under ten a win rate is its count, as on the page, never a percent of so few.
+  if (stat.band === 'too_few') return `${WORDING.too_few} (${Number.isInteger(stat.k) ? `${stat.k} of ${stat.n}` : `${n}; ${fmt(stat.value)}`})`
   if (stat.band === 'thin') {
     const range = Array.isArray(stat.range) ? `, likely ${fmt(stat.range[0])} to ${fmt(stat.range[1])}` : ''
     return `${fmt(stat.value)} (${n}; ${WORDING.thin}${range})`

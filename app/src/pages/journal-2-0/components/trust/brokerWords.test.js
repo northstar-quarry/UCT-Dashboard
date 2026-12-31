@@ -16,6 +16,27 @@ describe('one broker account in plain words', () => {
     expect(words({ lastSyncAt: at(5000) })).toBe('Up to date, just now')
     expect(ago(at(3 * 24 * 60 * MIN))).toBe('3 days ago')
   })
+  // Until 2026-12-31 the time was the full sync's alone: "Up to date, 14 hours ago" over trades that were asked for minutes ago.
+  it('says when new trades were last asked for, when that was after the sync', () => {
+    expect(brokerState(fine({ lastSyncAt: at(14 * 60 * MIN), fillsCheckedAt: at(4 * MIN) }))).toEqual({ level: 0, words: 'Trades checked 4 minutes ago' })
+    expect(words({ lastSyncAt: at(3 * MIN), fillsCheckedAt: at(4 * MIN) })).toBe('Up to date, 3 minutes ago')
+    expect(words({ fillsCheckedAt: null })).toBe('Up to date, 12 minutes ago')        // a broker that is never asked, or has no answer
+  })
+  it('a look for new trades takes nothing else off the line, and is said among the facts then', () => {
+    const over = { fillsCheckedAt: at(4 * MIN) }
+    const facts = (a) => brokerFacts(fine({ ...over, ...a })).map((x) => x.words)
+    for (const [a, said] of [
+      [{ lastSyncStatus: 'error' }, 'The last sync did not work'],
+      [{ lastSyncAt: at(3 * 24 * 60 * MIN) }, 'Last synced 3 days ago'],
+      [{ mirror: { ok: false, checkedAt: at(12 * MIN), driftDollar: 512 } }, 'Off by $512 from your broker'],
+      [{ status: 'broken' }, 'Connect it again: new trades are not coming in'],
+      [{ lastSyncAt: null }, 'Not synced yet'],
+    ]) {
+      expect(words({ ...over, ...a })).toBe(said)
+      expect(facts(a)).toContain('Trades checked 4 minutes ago')
+    }
+    expect(facts({ lastSyncAt: at(3 * MIN) }).join()).not.toMatch(/Trades checked/)
+  })
   it('a sync from days ago is never called up to date', () => {
     expect(words({ lastSyncAt: at(3 * 24 * 60 * MIN) })).toBe('Last synced 3 days ago')
   })
@@ -57,6 +78,11 @@ describe('all brokers in one line', () => {
     const line = brokersState([fine(), fine({ lastSyncAt: at(40 * MIN) }), fine({ syncEnabled: false, lastSyncAt: at(900 * 60 * MIN) })])
     expect(line).toMatchObject({ name: '3 broker accounts', words: 'Up to date, 40 minutes ago', level: 0 })
     expect(brokersState([fine()]).name).toBe('Schwab ••1234')
+  })
+  it('all is well: each by the later of its sync and its look for new trades', () => {
+    const asked = (min) => fine({ lastSyncAt: at(14 * 60 * MIN), fillsCheckedAt: at(min * MIN) })
+    expect(brokersState([asked(2), asked(6)])).toMatchObject({ name: '2 broker accounts', words: 'Trades checked 6 minutes ago', level: 0 })
+    expect(brokersState([asked(2), fine({ lastSyncAt: at(40 * MIN) })]).words).toBe('Up to date, 40 minutes ago')      // this one's broker is not asked in between
   })
 })
 

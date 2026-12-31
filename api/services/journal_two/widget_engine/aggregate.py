@@ -363,6 +363,11 @@ def _ascii_upper(s: str) -> str:
     return "".join(chr(ord(c) - 32) if "a" <= c <= "z" else c for c in s)
 
 
+def _one_ticker(s: str) -> str:
+    """BRK.B and BRK-B are one stock (`filters.one_symbol`)."""
+    return _ascii_upper(s).replace(".", "-")
+
+
 def _ascii_lower(s: str) -> str:
     return "".join(chr(ord(c) + 32) if "A" <= c <= "Z" else c for c in s)
 
@@ -384,7 +389,7 @@ def matches(fld: Any, op: str, values: list, v: Any) -> bool:
         if v is None:
             return False
         if getattr(fld, "ci", False) and isinstance(v, str):
-            return _ascii_upper(v) in {_ascii_upper(x) for x in values if isinstance(x, str)}
+            return _one_ticker(v) in {_one_ticker(x) for x in values if isinstance(x, str)}
         return v in values
     if op == "not_in":
         return v is None or v not in values

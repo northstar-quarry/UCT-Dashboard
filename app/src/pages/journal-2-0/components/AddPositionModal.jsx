@@ -9,7 +9,8 @@
  * ⛔ The thesis note: the position has no id until it is saved, so the note is made (or picked) first and linked only once the
  * server has given the position its id; never a made-up reference. `tradeRefType: 'position'`: it lives in j2_positions until it
  * closes, and note_trade_links.py moves the link to the trade then. A link that fails never undoes the position: the form stays
- * open to try the LINK again, and never saves the position twice.
+ * open to try the LINK again, and never saves the position twice. A position that fails keeps the note that was made for it: the
+ * next try uses that one (until 2026-12-31 every try made another).
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
@@ -163,6 +164,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
     // Its research type too, so it is the same as a thesis note made any other way. Best effort: without it the note is still
     // usable. ⛔ But a PUT that SUCCEEDS has moved the revision, and that has to be landed or the next offline drain forks it.
     if (id) {
+      setThesis({ type: 'existing', id, title: thesis.title, made: true })
       fetch(`/api/j2/notes/${id}`, {
         method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ properties: { 'builtin:research_type': side === 'Short' ? 'short_thesis' : 'long_thesis' } }),
@@ -177,8 +179,9 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
     setLinkWords('')
     if (no) return
     setSaving(true)
+    let noteId = null
     try {
-      const noteId = await thesisNote()
+      noteId = await thesisNote()
       const position = {
         symbol: symbol.trim().toUpperCase(),
         side,
@@ -213,7 +216,8 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
       if (ticksSaved && checklist.isOpen()) onClose?.()
     } catch (e) {
       console.error('Failed to save position:', e)
-      setWrong({ field: null, words: 'Couldn’t save this position. Nothing was changed; try again.' })
+      const made = noteId && (thesis.type === 'new' || thesis.made)
+      setWrong({ field: null, words: `Couldn’t save this position. ${made ? 'Its thesis note is in your Notebook, and the next try uses it.' : 'Nothing was changed; try again.'}` })
     } finally {
       setSaving(false)
     }

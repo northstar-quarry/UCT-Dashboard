@@ -175,6 +175,16 @@ describe('what Compass wrote, on a board', () => {
     expect(screen.queryByText(WORDS.failedWrite)).toBeNull()
   })
 
+  it('"Not now" to the question about AI is no failure: nothing is said, and it can be asked for again', async () => {
+    week.value = hook('reviews', [], { generate: vi.fn(() => Promise.reject(Object.assign(new Error('428'), { status: 428, notNow: true }))) })
+    draw(<WeekReview accountId="acc-1" />)
+    fireEvent.click(screen.getByRole('button', { name: WORDS.writeWeek }))
+    expect(screen.getByRole('button', { name: WORDS.writing })).toBeTruthy()
+    expect((await screen.findByRole('button', { name: WORDS.writeWeek })).disabled).toBe(false)
+    expect(screen.queryByText(WORDS.failedWrite)).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('Compass turned off, and nothing written: says that and leads to the switch, and offers no writing', () => {
     compass.value = { off: true, openSettings: vi.fn() }
     week.value = hook('reviews', [])

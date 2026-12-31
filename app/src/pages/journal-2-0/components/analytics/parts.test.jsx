@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { Figure, Figures, Help, Part, StatTable } from './parts'
-import { hourWord, inside, plural, rateText, rText, tooFew } from './partWords'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import process from 'node:process'
+import { Figure, Figures, Help, Part, StatTable, TradesButton } from './parts'
+import { giveSetup, hourWord, inside, noOpenDayText, noSetupText, plural, rateOf, rateText, rateWithCount, rText, tooFew, withoutSetup } from './partWords'
 
 afterEach(() => { document.documentElement.removeAttribute('data-privacy') })
 
@@ -13,6 +16,25 @@ describe('the words of a figure', () => {
     expect(rateText(0.6, 30)).toBe('60%')           // the count of wins is not known
     expect(rateText(null, 30, 0)).toBe('—')
     expect(rateText(0, 0, 0)).toBe('—')
+  })
+  // Until 2026-12-31 half of the tables had "5 of 8" and the other half "63%" for the same trades.
+  it('the rate of a counted row: under ten wins and losses their count, from ten on the percent, never more than it knows', () => {
+    const row = (winCount, lossCount, winRate = winCount / (winCount + lossCount)) => ({ winRate, winCount, lossCount, tradeCount: winCount + lossCount + 1 })
+    expect([row(5, 3), row(2, 0), row(5, 4), row(5, 5), row(18, 12)].map(rateOf)).toEqual(['5 of 8', '2 of 2', '5 of 9', '50%', '60%'])
+    expect([row(5, 3), row(5, 5), row(18, 12)].map(rateWithCount)).toEqual(['5 of 8', '50% (5 of 10)', '60% (18 of 30)'])
+    expect([rateOf, rateWithCount].map((of) => of({ winRate: null, winCount: 0, lossCount: 0, tradeCount: 3 }))).toEqual(['—', '—'])      // all of them broke even
+    expect([rateOf, rateWithCount].map((of) => of({ winRate: 0.6, tradeCount: 5 }))).toEqual(['60%', '60%'])      // an answer that does not count them
+  })
+  it('the trades of no setup: how many they are, and the way to give them one', () => {
+    expect([noSetupText(1), noSetupText(9)]).toEqual(['1 closed trade has no setup and is not here.', '9 closed trades have no setup and are not here.'])
+    expect([giveSetup(1), giveSetup(9)]).toEqual(['Give it a setup', 'Give them a setup'])
+    const counted = (tradeCount, ...of) => withoutSetup({ tradeCount, attribution: { bySetup: of.map((n) => ({ tradeCount: n })) } })
+    expect([counted(37, 20, 8), counted(28, 20, 8), counted(4), withoutSetup(null)]).toEqual([9, 0, 4, 0])
+  })
+  it('a trade whose opening day nobody knows is in no group of time held, and that is said', () => {
+    expect([noOpenDayText(1), noOpenDayText(3), noOpenDayText(2, false)]).toEqual([
+      '1 trade has no opening day and is not under time held.', '3 trades have no opening day and are not under time held.', 'No opening day was logged, so there is nothing by time held.',
+    ])
   })
   it('ten is enough to judge, nine is not, and no count is not', () => {
     expect([10, 9, 0, undefined, NaN].map(tooFew)).toEqual([false, true, true, true, true])
@@ -122,6 +144,58 @@ describe('StatTable', () => {
     expect(within(row('A')).getByText('a note')).toBeInTheDocument()
   })
 
+  // Until 2026-12-31 the words stood under every single name, twelve times on one page.
+  describe('where every row has too few', () => {
+    const said = () => screen.queryAllByText(/^Too few/).map((el) => el.textContent)
+    it('it is said once, under the table, and the figures of the rows stay quiet', () => {
+      const { container } = draw({ rows: rows.map((r) => ({ ...r, n: 3 })) })
+      expect(said()).toEqual(['Too few trades in each to judge yet.'])
+      expect(container.querySelector('table').contains(screen.getByText(/^Too few/))).toBe(false)
+      for (const name of ['A', 'B', 'C']) expect(row(name)).toHaveAttribute('data-few')
+    })
+    it('one row alone has no "each"', () => {
+      draw({ rows: [rows[1]] })
+      expect(said()).toEqual(['Too few trades to judge yet.'])
+    })
+    it('a row with nothing to judge does not count: the others are still every one of them', () => {
+      draw({ rows: rows.map((r) => ({ ...r, n: r.name === 'C' ? Infinity : 3 })) })
+      expect(said()).toEqual(['Too few trades in each to judge yet.'])
+      expect(row('C')).not.toHaveAttribute('data-few')
+    })
+    it('a table that does not say how many trades its rows stand on says nothing', () => {
+      draw({ countOf: undefined })
+      expect(said()).toEqual([])
+    })
+  })
+
+  // Under 1024 px the headings are hidden and each figure has its name beside it, except the main one.
+  describe('on a narrow card', () => {
+    const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/analytics/parts.module.css'), 'utf8')
+    const said = [columns[0], { ...columns[1], label: 'Expectancy', said: true, title: 'What it is' }, columns[2]]
+
+    it('a main figure that is no total is marked, with the name to print before it; a total is not', () => {
+      const { unmount } = draw({ columns: said })
+      expect(screen.getByRole('table')).toHaveAttribute('data-said')
+      expect(row('A').querySelector('td[data-main]')).toHaveAttribute('data-said')
+      expect(row('A').querySelector('td[data-main]')).toHaveAttribute('data-label', 'Expectancy')
+      expect(screen.getByRole('columnheader', { name: 'Expectancy' })).toHaveAttribute('title', 'What it is')
+      unmount()
+      draw()
+      expect(document.querySelectorAll('[data-said]')).toHaveLength(0)
+      expect(css).toMatch(/\.table\[data-narrow\] tbody td\[data-said\]::before \{ content: attr\(data-label\)/)
+    })
+
+    it('a table that asks for it keeps its first heading over the rows', () => {
+      const { unmount } = draw({ titled: true })
+      expect(screen.getByRole('table')).toHaveAttribute('data-titled')
+      unmount()
+      draw()
+      expect(screen.getByRole('table')).not.toHaveAttribute('data-titled')
+      expect(css).toMatch(/\.table\[data-narrow\]\[data-titled\] thead \{[^}]*position: static;[^}]*clip-path: none;/)
+      expect(css).toMatch(/\.table\[data-narrow\]\[data-titled\] thead th:not\(:first-child\) \{[^}]*clip-path: inset\(50%\);/)
+    })
+  })
+
   describe('how wide it needs to be', () => {
     const cols = [{ key: 'name', label: 'Name', cell: (r) => r.name }, { key: 'a', label: 'A', cell: () => 1 }]     // 196px, by the number of columns
     let tell; let box; let table
@@ -170,6 +244,17 @@ describe('StatTable', () => {
       expect(row(name).querySelector('[style*="--zero"]')).toBeNull()
       expect(row(name).querySelector('[data-none]')).not.toBeNull()
     }
+  })
+})
+
+describe('TradesButton', () => {
+  it('is the number, and says whose trades it opens', () => {
+    const open = vi.fn()
+    render(<><TradesButton n={8} of="NVDA" onClick={open} /><TradesButton n={1} of="short" onClick={open} /></>)
+    const one = screen.getByRole('button', { name: 'View 1 short trade in the journal' })
+    expect(screen.getByRole('button', { name: 'View 8 NVDA trades in the journal' }).textContent).toBe('8')
+    fireEvent.click(one)
+    expect(open).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -197,8 +197,14 @@ class BlockHandleView {
     try { dom = this.view.nodeDOM(this.block.pos) } catch { dom = null }
     const rect = dom && typeof dom.getBoundingClientRect === 'function' ? dom.getBoundingClientRect() : null
     if (!rect) return
+    const style = this.handle.style
+    style.width = style.minWidth = ''
     const w = this.handle.offsetWidth || 24
-    this.handle.style.left = `${Math.max(0, Math.round(rect.left - w - 6))}px`
+    // On a phone the margin is narrower than the grip's 44px: there it is as wide as the margin and ends where the block begins. Until
+    // 2026-12-31 it lay over the start of its block, and the first box of a task list could not be ticked while the caret was in the list.
+    const room = Math.max(24, Math.floor(rect.left))
+    if (w > room) style.width = style.minWidth = `${room}px`
+    style.left = `${Math.max(0, Math.round(rect.left - w - 6))}px`
     this.handle.style.top = `${Math.round(this.gripTop(dom, rect))}px`
   }
 

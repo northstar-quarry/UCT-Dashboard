@@ -535,6 +535,22 @@ def _measured_alike(o: dict, n: dict) -> bool:
             and all(_instant(o.get(c)) == _instant(n.get(c)) for c in ("entry_date", "exit_date", "closed_at")))
 
 
+def _both(first: str, other: str) -> str:
+    """Two notes as one; what stands in both is said once. What was written when a position was opened goes along to every trade it makes
+    (trade_refs.with_closing_words), so the parts of one have it in common, each with its own closing words behind it."""
+    def holds(note: str, part: str) -> bool:
+        return f"\n\n{part}\n\n" in f"\n\n{note}\n\n"
+    if holds(first, other):
+        return first
+    if holds(other, first):
+        return other
+    opening = other.split(trade_refs.CLOSING_WORDS)[0]
+    if first.split(trade_refs.CLOSING_WORDS)[0] != opening:
+        return f"{first}\n\n{other}"
+    rest = other[len(opening):]
+    return first if f"{rest}\n\n" in f"{first}\n\n" else first + rest
+
+
 def _given(olds: list[dict], first: dict | None = None) -> dict:
     """What the member gave these trades, as one: the largest that has anything of theirs (or `first`), and what only another one has."""
     first = first or max(olds, key=lambda o: (_written_on(o), _size(o)))
@@ -543,7 +559,7 @@ def _given(olds: list[dict], first: dict | None = None) -> dict:
         if o is first:
             continue
         if not _empty(o["notes"]) and o["notes"] != given["notes"]:
-            given["notes"] = o["notes"] if _empty(given["notes"]) else f"{given['notes']}\n\n{o['notes']}"
+            given["notes"] = o["notes"] if _empty(given["notes"]) else _both(given["notes"], o["notes"])
         for c in _WORDS:
             if c != "notes" and c in given and _empty(given[c]):
                 given[c] = o.get(c)

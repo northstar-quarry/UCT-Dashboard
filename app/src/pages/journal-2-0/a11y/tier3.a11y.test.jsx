@@ -88,7 +88,7 @@ describe('a11y: Tier 3 surfaces (P2 Tier 3, Task 10)', () => {
     render(<Shell><CheckInOutcomes checkIns={checkIns} /></Shell>)
     const mood = screen.getByRole('table', { name: 'Results by mood' })
     expect(within(mood).getAllByRole('rowheader').map((th) => th.firstChild.textContent)).toEqual(['Rough', 'Low', 'Okay', 'Good', 'Great'])
-    expect(within(mood).getAllByText('Too few to judge').length).toBeGreaterThan(0)
+    expect(mood.parentElement).toHaveTextContent('Too few trades in each to judge yet.')
     await userEvent.click(screen.getByRole('button', { name: 'Check-in: By mood' }))
     await userEvent.click(screen.getByRole('option', { name: 'By focus' }))
     expect(within(screen.getByRole('table', { name: 'Results by focus' })).getByRole('rowheader', { name: /^Locked in/ })).toBeTruthy()

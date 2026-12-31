@@ -253,7 +253,7 @@ function SetupsAndTags({ of, checklist }) {
   const usual = (tags, name) => {
     const missing = tags.filter((t) => !form[name].includes(t))
     if (!missing.length) return null
-    const noun = name === 'mistakeTags' ? 'mistakes' : 'emotions'
+    const noun = name === 'mistakeTags' ? 'mistakes' : 'feelings'
     return <button type="button" className={s.quiet} aria-label={`Add the usual ${tags.length} ${noun}`} onClick={() => set((was) => ({ ...was, [name]: [...was[name], ...missing] }))}>Add the usual {tags.length}</button>
   }
   return (
@@ -310,9 +310,9 @@ function SetupsAndTags({ of, checklist }) {
         <Tags label="Mistakes" tags={form.mistakeTags} onRemove={(t) => set((was) => ({ ...was, mistakeTags: was.mistakeTags.filter((x) => x !== t) }))} />
         <AddRow of={of} name="newMistake" add={addMistake} label="New mistake" placeholder="New mistake">{usual(STANDARD_MISTAKES, 'mistakeTags')}</AddRow>
       </Part>
-      <Part title="Emotions" hint="To tag a closed trade with how you felt.">
-        <Tags label="Emotions" tags={form.emotionTags} onRemove={(t) => set((was) => ({ ...was, emotionTags: was.emotionTags.filter((x) => x !== t) }))} />
-        <AddRow of={of} name="newEmotion" add={addEmotion} label="New emotion" placeholder="New emotion">{usual(STANDARD_EMOTIONS, 'emotionTags')}</AddRow>
+      <Part title="Feelings" hint="To tag a closed trade with how you felt.">
+        <Tags label="Feelings" tags={form.emotionTags} onRemove={(t) => set((was) => ({ ...was, emotionTags: was.emotionTags.filter((x) => x !== t) }))} />
+        <AddRow of={of} name="newEmotion" add={addEmotion} label="New feeling" placeholder="New feeling">{usual(STANDARD_EMOTIONS, 'emotionTags')}</AddRow>
       </Part>
     </>
   )

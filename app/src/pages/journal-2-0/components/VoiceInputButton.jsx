@@ -11,6 +11,9 @@
  *                                        (filler removal, ticker fixes,
  *                                        punctuation). Default true. Only
  *                                        applies to the Whisper path.
+ *   inBar?: bool                       — the microphone stands in a bar that slides sideways and cuts off what hangs
+ *                                        below it (the note's toolbar): what it says is placed against the window,
+ *                                        as that bar's own menus are.
  *
  * What the member said is never dropped without a word. When it cannot be turned into text, the recording is KEPT, a
  * sentence says why (monthly cap, plan, network, a blocked microphone, nothing heard), and Try again / Discard stand
@@ -27,10 +30,12 @@
  * asks the toolbar mic of ITS editor to start. Every existing caller passes no
  * ref and renders exactly as before (VoiceInputButton.ref.test.jsx rails it).
  */
-import { forwardRef, useState, useRef, useEffect, useCallback, useImperativeHandle } from 'react'
+import { forwardRef, useState, useRef, useEffect, useLayoutEffect, useCallback, useImperativeHandle } from 'react'
 import { useIsPaid } from '../../../context/AuthContext'
+import { isNotNow } from '../../../lib/aiConsent'
 import useKeepOnScreen from '../../../hooks/useKeepOnScreen'
 import UIcon from '../../../components/ui/UIcon'
+import underButton from '../lib/underButton'
 import styles from './VoiceInputButton.module.css'
 
 function getSpeechRecognitionCtor() {
@@ -53,6 +58,7 @@ function hasMediaRecorder() {
 // the server's failure.
 const KEPT = 'Nothing was added. Your recording is kept.'
 export const FAILURE_SENTENCES = {
+  notNow: { sentence: KEPT },      // "Not now" to the question about AI: nothing failed
   cap: { sentence: `You've used this month's dictation. ${KEPT}` },
   rate: { sentence: `Too many dictations in a minute. ${KEPT} Try again in a moment.` },
   plan: { sentence: `Dictation isn't included in your plan. ${KEPT}` },
@@ -67,6 +73,7 @@ export const FAILURE_SENTENCES = {
 const SPEECH_FAILURES = { 'not-allowed': 'microphone', 'service-not-allowed': 'microphone', 'audio-capture': 'microphone', 'no-speech': 'silent' }
 
 export function transcribeFailureSentence(status, detail) {
+  if (isNotNow(detail)) return FAILURE_SENTENCES.notNow
   const said = String(detail || '').toLowerCase()
   if (status === 429) return said.includes('monthly') ? FAILURE_SENTENCES.cap : FAILURE_SENTENCES.rate
   if (status === 402) return FAILURE_SENTENCES.plan
@@ -75,7 +82,7 @@ export function transcribeFailureSentence(status, detail) {
 }
 
 const VoiceInputButton = forwardRef(function VoiceInputButton(
-  { onTranscript, disabled = false, className, cleanup = true }, ref,
+  { onTranscript, disabled = false, className, cleanup = true, inBar = false }, ref,
 ) {
   const isPaid = useIsPaid()
   const SR = getSpeechRecognitionCtor()
@@ -255,7 +262,17 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
   const showFailure = Boolean(failure) && !recording && !uploading
   const micRef = useRef(null)
   const saidRef = useRef(null)
-  useKeepOnScreen(saidRef, showFailure, micRef, { inside: true })
+  // Until 2026-12-31 the note's toolbar cut it off to a strip over its own buttons: nobody could read it.
+  const [at, setAt] = useState(null)
+  useLayoutEffect(() => { setAt(showFailure && inBar ? underButton(micRef.current, saidRef.current) : null) }, [showFailure, failure, inBar])
+  useKeepOnScreen(saidRef, showFailure, micRef, { inside: !inBar })
+  // With no recording kept in it, it goes as soon as anything else is touched: in the Compass chat it lies over the field to type in instead.
+  useEffect(() => {
+    if (!showFailure || heldBlobRef.current) return undefined
+    const away = (e) => { if (!saidRef.current?.contains(e.target)) setFailure(null) }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [showFailure, failure])
 
   // Voice dictation hits the paid Whisper transcription endpoint — hidden
   // entirely for free users (placed after all hooks to respect rules-of-hooks).
@@ -305,7 +322,8 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
           ref={saidRef}
           role="alert"
           data-testid="dictation-failure"
-          className={styles.failed}
+          className={`${styles.failed} ${inBar ? styles.placed : ''}`}
+          style={at || undefined}
         >
           {failure.sentence}
           <span className={styles.failedActions}>

@@ -33,7 +33,7 @@ export function Marks({ marks }) {
 /**
  * @param {Object} props
  * @param {Object|null} props.cell - { date, day, inMonth }
- * @param {Object|undefined} props.summary - { pnlDollar, pnlPercent, rSum, tradeCount, hasNotes }
+ * @param {Object|undefined} props.summary - { pnlDollar, pnlPercent, rSum, tradeCount, hasNotes }; rSum is null when none of its trades had an R
  * @param {'pct'|'dollar'|'r'} props.mode
  * @param {boolean} props.isToday
  * @param {'closed'|'account'} props.basis
@@ -65,7 +65,7 @@ export default function DayCell({ cell, summary, mode = 'pct', isToday = false, 
   const showPnl = trades > 0 || (basis === 'account' && Number.isFinite(summary?.pnlDollar))
   const marks = dayMarks(summary, { noted, tilt: psychologyOn })
   const tile = dayTile(value, mode)
-  const figure = !showPnl ? '' : mode === 'r' ? fmtSignedR(summary.rSum) : mode === 'pct' ? fmtSignedPct(summary.pnlPercent) : ''
+  const figure = !showPnl ? '' : mode === 'r' ? fmtSignedR(summary.rSum) || '—' : mode === 'pct' ? fmtSignedPct(summary.pnlPercent) : ''
   const said = [
     `${dayInWords(cell.date)}${showPnl ? (privacy ? ', P&L hidden' : `, P&L ${/* privacy: label switched by usePrivacyOn */ fmtSignedDollar(summary.pnlDollar)}`) : ', no trades'}`,
     trades > 0 && `${trades} trade${trades === 1 ? '' : 's'}`,

@@ -39,6 +39,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
+import { still } from '../../../../hooks/useKeepOnScreen'
 import { MQ } from '../../../../styles/breakpoints'
 import useDisclosureFocus from '../../lib/useDisclosureFocus'
 import { trackMenuRow } from '../../lib/notebookTelemetry'
@@ -153,11 +154,13 @@ export default function NoteMoreMenu({ children, buttonClassName = '' }) {
   const place = useCallback(() => {
     const el = panelRef.current
     if (!el) return
-    el.style.transform = ''
-    if (el.hidden) return
-    const r = el.getBoundingClientRect()
-    const dx = onScreenShift(r.left, r.right, window.innerWidth)
-    if (dx) el.style.transform = `translateX(${Math.round(dx)}px)`
+    still(el, () => {
+      el.style.transform = ''
+      if (el.hidden) return
+      const r = el.getBoundingClientRect()
+      const dx = onScreenShift(r.left, r.right, window.innerWidth)
+      if (dx) el.style.transform = `translateX(${Math.round(dx)}px)`
+    })
   }, [])
   // After EVERY render while open: Lock unmounts Writing help and the door moves under the panel.
   useLayoutEffect(() => { if (open) place() })

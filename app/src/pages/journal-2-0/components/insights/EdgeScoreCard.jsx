@@ -19,8 +19,9 @@ import { renderEdgeCardPng } from '../../lib/edgeCardPng'
 import Toast from '../Toast'
 import Chart from '../analytics/Chart'
 import { lineAxis, tipLines, useKit } from '../analytics/charts'
-import { factorText, tooFew } from '../analytics/partWords'
+import { factorText, rateOf, tooFew } from '../analytics/partWords'
 import { Figure, Figures, Nothing, Part } from '../analytics/parts'
+import { inDays } from '../../lib/filterAddress'
 import p from '../analytics/parts.module.css'
 import s from './EdgeScoreCard.module.css'
 
@@ -28,10 +29,10 @@ const NEEDED = 10
 const WINDOW = 30   // the server's: each point of the line is the score of the 30 trades up to it
 const share = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`)
 
-/** The address of this section with the filters that are set (`sc_*`). */
+/** The address of this section with the dates and filters that are set (`sc_*`), a page's or a board's. */
 function shareUrl(scope) {
   const params = new URLSearchParams({ j2tab: 'analytics', ins: 'edge' })
-  for (const [k, v] of scopeToSearchParams(scope).entries()) params.set(k, v)
+  for (const [k, v] of scopeToSearchParams(inDays(scope) || scope).entries()) params.set(k, v)
   return `${window.location.origin}/journal?${params.toString()}`
 }
 
@@ -44,7 +45,7 @@ export default function EdgeScoreCard({ edge, tradeCount: counted = 0 }) {
   const [link, setLink] = useState(null)
   const score = edge?.score ?? null
   const parts = edge?.components
-  const { winRate, profitFactor, rConsistency, tradeCount = counted } = parts || {}
+  const { profitFactor, rConsistency, tradeCount = counted } = parts || {}
   const few = tooFew(tradeCount)
   const images = imagesOn && score != null
 
@@ -91,7 +92,7 @@ export default function EdgeScoreCard({ edge, tradeCount: counted = 0 }) {
         {(score != null || (parts && tradeCount > 0)) && (
           <Figures>
             {score != null && <Figure label="Score" value={score.toFixed(3)} lead />}
-            <Figure label="Win rate" value={share(winRate)} few={few} />
+            <Figure label="Win rate" value={rateOf(parts || {})} few={few} />
             <Figure label="Profit factor" value={factorText(profitFactor)} few={few} />
             <Figure label="R consistency" value={share(rConsistency)} few={few} />
             <Figure label="Trades" value={tradeCount.toLocaleString('en-US')} />

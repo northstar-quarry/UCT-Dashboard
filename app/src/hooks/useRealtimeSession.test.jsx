@@ -88,6 +88,17 @@ describe('a live talk', () => {
     expect(voice.realtimeError).not.toHaveBeenCalled()
   })
 
+  it('"Not now" to the AI question ends it quietly: no failure, nothing to try again', async () => {
+    const { connect } = talk()
+    const refused = (code) => new Response(JSON.stringify({ detail: { code } }), { status: 428, headers: { 'Content-Type': 'application/json' } })
+    await press(connect); token.waiting[0].go(refused('ai_consent_required')); await settle(); await settle()
+    expect([voice.realtimeDisconnect.mock.calls.length, voice.realtimeError.mock.calls.length]).toEqual([1, 0])
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled()
+    // Any other 428 is a failure like the rest.
+    await press(connect); token.waiting[1].go(refused('something_else')); await settle(); await settle()
+    expect(voice.realtimeError).toHaveBeenCalledWith("Couldn't start voice (error 428). Try again.")
+  })
+
   it('ended while the browser asked for the microphone: it is closed again as soon as it is allowed', async () => {
     const { connect, disconnect } = talk()
     await press(connect); await giveToken(); await press(disconnect); await giveMicrophone()

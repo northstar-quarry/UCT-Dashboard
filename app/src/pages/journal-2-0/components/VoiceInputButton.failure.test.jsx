@@ -9,6 +9,7 @@
  * THE CONTRACT: the sentence RENDERS (asserted as text on the page, never as state), naming the cause; the recording is
  * KEPT (Try again re-sends the same audio); the browser's own speech is a VISIBLE choice, never an automatic switch.
  */
+import fs from 'node:fs'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -121,6 +122,17 @@ describe('a failed dictation never drops the member\'s words silently', () => {
     expect(alert.textContent).toMatch(/Your recording is kept/)
   })
 
+  it('"Not now" to the question about AI: nothing failed, and the recording is kept', async () => {
+    installMediaRecorderMock()
+    installSpeechRecognitionMock()
+    answer(refused(428, { code: 'ai_consent_required', providers: ['OpenAI'] }))
+    const user = userEvent.setup()
+    render(<VoiceInputButton onTranscript={vi.fn()} />)
+    await speakAndStop(user)
+    expect((await screen.findByRole('alert')).firstChild.textContent).toBe('Nothing was added. Your recording is kept.')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
   it('browser speech is a VISIBLE choice the member makes', async () => {
     installMediaRecorderMock()
     installSpeechRecognitionMock()
@@ -159,6 +171,25 @@ describe('a failed dictation never drops the member\'s words silently', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
+  // On a phone it lay over the Compass chat's field until "Dismiss" was found.
+  it.each([
+    ['a blocked microphone: there is nothing to keep, it goes', true, false],
+    ['a recording that is kept: it stays, with its "Try again"', false, true],
+  ])('when something else is touched: %s', async (_, micDenied, stays) => {
+    installMediaRecorderMock({ micDenied })
+    globalThis.SpeechRecognition = undefined
+    answer(refused(500, 'boom'))
+    const user = userEvent.setup()
+    render(<><textarea aria-label="Message" /><VoiceInputButton onTranscript={vi.fn()} /></>)
+    if (micDenied) await user.click(screen.getByRole('button', { name: 'Start voice input' }))
+    else await speakAndStop(user)
+    await user.click(await screen.findByRole('alert'))
+    expect(screen.getByRole('alert'), 'a tap on the sentence itself changes nothing').toBeTruthy()
+    await user.click(screen.getByRole('textbox', { name: 'Message' }))
+    expect(Boolean(screen.queryByRole('alert'))).toBe(stays)
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus()
+  })
+
   it('a blocked microphone says so instead of doing nothing', async () => {
     installMediaRecorderMock({ micDenied: true })
     globalThis.SpeechRecognition = undefined
@@ -166,5 +197,22 @@ describe('a failed dictation never drops the member\'s words silently', () => {
     render(<VoiceInputButton onTranscript={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: 'Start voice input' }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn't use the microphone/)
+  })
+
+  it('in a bar that cuts off what hangs below it (the note\'s toolbar) the sentence stands under the microphone, against the window', async () => {
+    installMediaRecorderMock({ micDenied: true })
+    const user = userEvent.setup()
+    const at = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 640, right: 668, top: 100, bottom: 128, width: 28, height: 28 })
+    const { unmount } = render(<VoiceInputButton inBar onTranscript={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Start voice input' }))
+    const said = await screen.findByRole('alert')
+    expect([said.style.top, said.style.left]).toEqual(['132px', '640px'])
+    expect(said.className).toMatch(/placed/)
+    expect(fs.readFileSync('src/pages/journal-2-0/components/VoiceInputButton.module.css', 'utf8')).toMatch(/\.failed\.placed \{ position: fixed; \}/)
+    unmount()
+    render(<VoiceInputButton onTranscript={vi.fn()} />)       // anywhere else it hangs from the microphone, inside its window
+    await user.click(screen.getByRole('button', { name: 'Start voice input' }))
+    expect((await screen.findByRole('alert')).style.top).toBe('')
+    at.mockRestore()
   })
 })

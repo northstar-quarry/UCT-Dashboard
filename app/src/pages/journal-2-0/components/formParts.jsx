@@ -1,6 +1,6 @@
 // What a form of the Journal is made of: the window it opens in, named fields two to a line, the line that says what is wrong
 // beside the button that was pressed. Every form uses these, so they look and behave alike (formParts.module.css).
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Sheet from '../../../components/mobile/Sheet'
 import { SheetSkin } from '../../../components/mobile/sheetSkin'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
@@ -124,10 +124,24 @@ export function AreaField({ label, tools = null, onChange, id, ...rest }) {
   )
 }
 
-/** The member's own mistakes and emotions, to pick from. A list they have not made yet takes no room; the trade's own page says
- *  where it is made. */
+/** What was written on a position before it is closed, over the Notes field of the form that closes it: to read, the server puts it before
+ *  what is typed there. */
+export function NotesSoFar({ children }) {
+  const nameId = useId()
+  if (!children?.trim()) return null
+  return (
+    <div className={f.field}>
+      <div className={f.name} id={nameId}>Your notes so far, kept with the trade</div>
+      {/* Long ones scroll in their own place, so the keyboard can reach them. */}
+      <div className={f.soFar} role="region" aria-labelledby={nameId} tabIndex={0}>{children}</div>
+    </div>
+  )
+}
+
+/** The member's own mistakes and feelings, to pick from. A list they have not made yet takes no room; the trade's own page says
+ *  where it is made. ("Feelings" wherever a member reads it. What is stored, sent and asked for keeps its old name, emotionTags.) */
 export function TagFields({ settings, mistakes, onMistakes, emotions, onEmotions }) {
-  const lists = [['Mistakes', settings?.mistakeTags || [], mistakes, onMistakes], ['Emotions', settings?.emotionTags || [], emotions, onEmotions]]
+  const lists = [['Mistakes', settings?.mistakeTags || [], mistakes, onMistakes], ['Feelings', settings?.emotionTags || [], emotions, onEmotions]]
   return lists.map(([label, tags, picked, onChange]) => (tags.length || picked.length
     ? <FormField key={label} label={label} group><TagChipPicker label={label} available={tags} selected={picked} onChange={onChange} /></FormField>
     : null))

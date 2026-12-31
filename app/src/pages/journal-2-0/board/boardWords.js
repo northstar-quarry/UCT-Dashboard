@@ -18,4 +18,11 @@ export function unappliedScope(asked, applied) {
   const got = applied && typeof applied === 'object' ? applied : {}
   return Object.keys(a).filter(k => SCOPE_WORDS[k] && !(k in got)).map(k => SCOPE_WORDS[k])
 }
-export const EXAMPLE_HINT = 'Example numbers. Yours replace them once you have enough closed trades.'
+// The board engine answers with example numbers until the member has this many closed trades, shares and options in all accounts together:
+// `SAMPLE_BELOW` in widget_engine/run.py (tests/test_journal_board_catalogue.py compares the two). Until 2026-12-31 the board said "until you
+// log trades", and a member's first trade changed nothing.
+export const SAMPLE_BELOW = 5
+export const EXAMPLE_NOTE = `Example numbers until you have ${SAMPLE_BELOW} closed trades`
+const YOURS = `Yours replace them once you have ${SAMPLE_BELOW} closed trades.`
+export const EXAMPLE_HINT = `Example numbers. ${YOURS}`
+export const THESE_ARE_EXAMPLES = `These are example numbers. ${YOURS}`

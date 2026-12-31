@@ -12,8 +12,9 @@ import useFollowButton from '../../hooks/useFollowButton'
 // `ariaNote` (optional) is appended to the accessible name, e.g. "(coming soon)" on a disabled preview.
 // `btnClassName` (optional) adds a class to the button (a compact seat, e.g. the replay step bar); `heading` (optional)
 // is a small grey group label above the options (UCT Signature menus label groups instead of drawing dividers). `face` (optional) is
-// what the button says instead of the chosen option's own words (its name stays "label: chosen option").
-export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, ariaNote, title, disabled = false, guide, btnClassName = '', heading = null, face = null }) {
+// what the button says instead of the chosen option's own words (its name stays "label: chosen option"). `tall` (optional): a list of a
+// dozen lines shows whole where the window has the room; without it a long list stops at ten and scrolls.
+export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, ariaNote, title, disabled = false, guide, btnClassName = '', heading = null, face = null, tall = false }) {
   const cur = options.find((o) => String(o.value) === String(value)) || options[0] || { label: '' }
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState(null)
@@ -30,11 +31,12 @@ export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, a
     // on touch the entries are a finger high, and the list is taller for it: ten ranges show whole (the .css)
     const touch = !!win.matchMedia?.('(max-width: 1024px)').matches
     const each = touch ? 45 : 32
-    const H = Math.min(touch ? 480 : 320, win.innerHeight - 12, options.length * each + 12 + (heading ? 26 : 0))
+    const room = win.innerHeight - 12
+    const H = Math.min(tall ? room : touch ? 480 : 320, room, options.length * each + 12 + (heading ? 26 : 0))
     const left = Math.max(6, Math.min(r.right - W, win.innerWidth - W - 6))
     const top = r.bottom + 4 + H > win.innerHeight - 6 ? Math.max(6, r.top - 4 - H) : r.bottom + 4
-    setPos({ left: Math.round(left), top: Math.round(top), width: W, target: doc.body, menus: menusOf(btnRef.current) })
-  }, [options.length, heading])
+    setPos({ left: Math.round(left), top: Math.round(top), width: W, maxHeight: tall ? room : undefined, target: doc.body, menus: menusOf(btnRef.current) })
+  }, [options.length, heading, tall])
   useLayoutEffect(() => { if (open) place(); else setPos(null) }, [open, place])
   useFollowButton(open, btnRef, place, () => setOpen(false))
 
@@ -116,7 +118,7 @@ export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, a
         <div
           ref={menuRef}
           className={styles.menu}
-          style={{ left: pos.left, top: pos.top, minWidth: pos.width }}
+          style={{ left: pos.left, top: pos.top, minWidth: pos.width, maxHeight: pos.maxHeight }}
           role="listbox"
           aria-label={ariaLabel}
           data-choice-menu=""

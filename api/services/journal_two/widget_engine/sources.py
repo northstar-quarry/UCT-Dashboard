@@ -124,7 +124,7 @@ class Field:
     #: the group order: a tuple, or a callable returning one (read at call time, M-3)
     bucket: tuple | Callable[[], tuple] | None = None
     needs_times: bool = False
-    #: case-insensitive text (`UPPER(...)` in SQL, ASCII-only like SQLite's UPPER, in Python)
+    #: a ticker: compared without its case (`UPPER(...)` in SQL, ASCII-only like SQLite's UPPER, in Python), a dot as a hyphen
     ci: bool = False
     #: value -> the label a group shows (else `str(value)`)
     fmt: Callable[[Any], str] | None = None
@@ -457,8 +457,9 @@ CLOSED_FIELDS: dict[str, Field] = {f.key: f for f in [
        none_label="No regime", choices=_regime_choices, fmt=_regime_label, option_lacks="no regime stored"),
     _f("mistake", "Mistake", "tag", sql="t.mistake_tags", py=lambda r: r.get("mistake"),
        split=True, none_label="No mistake tagged", option_lacks="no mistake tags"),
-    _f("emotion", "Emotion", "tag", sql="t.emotion_tags", py=lambda r: r.get("emotion"),
-       split=True, none_label="No emotion tagged", option_lacks="no emotion tags"),
+    # A "feeling" wherever a member reads it (the page says so too); the key is stored in their widgets and keeps its name.
+    _f("emotion", "Feeling", "tag", sql="t.emotion_tags", py=lambda r: r.get("emotion"),
+       split=True, none_label="No feeling tagged", option_lacks="no feeling tags"),
     _f("origin", "How it was logged", "enum", sql=_T_ORIGIN, split=True,
        fmt=lambda v: _ORIGIN_LABELS.get(v, str(v)), bucket=("manual", "csv", "broker")),
     _f("account", "Account", "enum", sql="t.account_id", split=True, label_from="account_name",

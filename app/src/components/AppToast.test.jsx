@@ -1,4 +1,6 @@
 // lib/appToast.js + AppToast: lib/ code with no screen says a sentence in the page, never a native alert() (2026-12-21).
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import AppToast from './AppToast'
@@ -31,6 +33,20 @@ describe('AppToast', () => {
     expect(screen.getByRole('status')).toHaveTextContent('second')
     act(() => { vi.advanceTimersByTime(3000) })
     expect(screen.queryByRole('status')).toBeNull()
+  })
+})
+
+describe('AppToast: its frame', () => {
+  const css = readFileSync(resolve(globalThis.process.cwd(), 'src/components/AppToast.module.css'), 'utf8')
+  const rule = (name) => new RegExp(`\\.${name} \\{([^}]*)\\}`).exec(css)[1]
+  it('good news has the quiet frame, never the gold of "here" and "chosen"; a failure keeps its own', () => {
+    expect(rule('toast')).toMatch(/border: 1px solid var\(--border-accent\);/)
+    expect(rule('error')).toMatch(/border-color: var\(--error/)
+    render(<AppToast />)
+    act(() => { showAppToast('Trade deleted.', 'info') })
+    expect(screen.getByRole('status').className).not.toMatch(/error/)
+    act(() => { showAppToast('The trade could not be deleted. Nothing was removed.') })
+    expect(screen.getByRole('status').className).toMatch(/error/)
   })
 })
 

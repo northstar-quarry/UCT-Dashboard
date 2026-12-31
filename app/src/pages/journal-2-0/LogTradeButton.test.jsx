@@ -8,8 +8,9 @@
  * silently skipped every time — with no error shown, because the code path
  * that would have surfaced one never ran.
  */
+import { createRef } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const navigateSpy = vi.fn()
@@ -65,6 +66,17 @@ function openPositionModal() {
   fireEvent.click(screen.getByRole('button', { name: /log trade/i }))
   fireEvent.click(screen.getByRole('menuitem', { name: /log open position/i }))
 }
+
+describe('LogTradeButton — opened from another button', () => {
+  it('the first-steps card gets the same choices, never one form for everybody', () => {
+    const openRef = createRef()
+    render(<MemoryRouter><button type="button">Log a trade</button><LogTradeButton stay openRef={openRef} /></MemoryRouter>)
+    const card = screen.getByRole('button', { name: 'Log a trade' })
+    act(() => openRef.current(card))
+    expect(screen.getAllByRole('menuitem').map((e) => e.textContent)).toEqual(['Log open position', 'Log closed trade', 'Log option strategy', 'Import a CSV file'])
+    expect(screen.queryByTestId('stub-trade-modal')).toBeNull()
+  })
+})
 
 describe('LogTradeButton — handleCreatePosition (P0-18 fix)', () => {
   it('returns the created position -- AddPositionModal needs created.id to attach a thesis link', async () => {

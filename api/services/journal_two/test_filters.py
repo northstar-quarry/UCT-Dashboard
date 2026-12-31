@@ -80,6 +80,23 @@ def test_symbol_exact_excludes_longer_tickers_and_default_stays_prefix():
     assert _ids(conn, FilterSpec(symbol="NV")) == ["t1", "t3"]
 
 
+@pytest.mark.parametrize("typed", ["BRK.B", "brk.b", " BRK-B "])
+def test_a_share_class_is_found_however_it_is_written(typed):
+    """Shares are stored as BRK-B (`symbol_normalize`), an option put in by hand as it was typed. Until 2026-12-31 "BRK.B" found no trade."""
+    from api.services.journal_two.filters import strategies_where
+    conn = _conn_with_trades()
+    for tid, sym in (("b1", "BRK-B"), ("b2", "BRK-A"), ("b3", "RY.TO")):
+        _insert(conn, tid, sym, "Long", "VCP", "2026-04-22")
+    assert _ids(conn, FilterSpec(symbol=typed, symbol_exact=True)) == _ids(conn, FilterSpec(symbol=typed)) == ["b1"]
+    assert _ids(conn, FilterSpec(symbol="brk.")) == ["b1", "b2"]
+    assert _ids(conn, FilterSpec(symbol="RY.TO", symbol_exact=True)) == _ids(conn, FilterSpec(symbol="ry-to")) == ["b3"]
+    conn.execute("CREATE TABLE o (id TEXT, underlying TEXT)")
+    conn.executemany("INSERT INTO o VALUES (?, ?)", [("o1", "BRK.B"), ("o2", "BRK-B"), ("o3", "BRK.A")])
+    for exact in (True, False):
+        sql, params = strategies_where(FilterSpec(symbol=typed, symbol_exact=exact))
+        assert [r["id"] for r in conn.execute(f"SELECT id FROM o WHERE 1 {sql} ORDER BY id", params)] == ["o1", "o2"]
+
+
 def test_symbol_exact_applies_to_option_trades_too():
     from api.services.journal_two.filters import strategies_where
     assert strategies_where(None) == strategies_where(FilterSpec()) == ("", [])

@@ -52,7 +52,7 @@ describe('EquityChart: one chart', () => {
   it('draws the closed trades with their figures, blurred in privacy mode', () => {
     open()
     expect(screen.getAllByTestId('echart')).toHaveLength(1)
-    expect(figures()).toEqual({ Result: '+$100.00', 'Peak P&L': '+$1,500.00', 'Max drawdown': '-$400.00', 'Drawdown now': '$0', 'Longest drawdown': '9 days' })
+    expect(figures()).toEqual({ 'Net P&L': '+$100.00', 'Peak P&L': '+$1,500.00', 'Max drawdown': '-$400.00', 'Drawdown now': '$0', 'Longest drawdown': '9 days' })
     for (const words of ['+$100.00', '+$1,500.00', '-$400.00']) expect(screen.getByText(words)).toHaveAttribute('data-private')
     expect(screen.getByRole('img', { name: 'Balance after each closed trade' })).toHaveAttribute('data-private-chart')
     expect(drawn.option.series.map((x) => x.name)).toEqual(['Balance'])
@@ -101,7 +101,7 @@ describe('EquityChart: one chart', () => {
   it('one day only: the figures, and no chart of a single point', () => {
     open({ ...EQUITY, curve: EQUITY.curve.slice(0, 1) })
     expect(screen.queryByTestId('echart')).toBeNull()
-    expect(figures().Result).toBe('+$100.00')
+    expect(figures()['Net P&L']).toBe('+$100.00')
   })
 })
 
@@ -203,6 +203,6 @@ describe('EquityChart: the account value', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(broker.mutate).toHaveBeenCalledTimes(1)
     pick('Closed trades')
-    expect(figures().Result).toBe('+$100.00')
+    expect(figures()['Net P&L']).toBe('+$100.00')
   })
 })

@@ -137,7 +137,9 @@
 
 /* On a Journal card (`card`): the card's own ground and inks, one hairline between two rows. The card scrolls, so the
    list is as tall as its rows. */
-.onCard { height: auto; overflow: visible; background: none; color: var(--set-text); }
+/* `--widget-text-strong`: "Row stripes" (density/boardDensity.css) mixes its shade from it. A card that did not name it had the shade for a dark
+   widget, white, and so no stripes on a light one (until 2026-12-31). */
+.onCard { --widget-text-strong: var(--set-bright); height: auto; overflow: visible; background: none; color: var(--set-text); }
 .onCard .list { flex: 1 0 auto; overflow: visible; padding: 0; }
 .onCard .row { padding: 8px 0; border-bottom-color: var(--set-line); }
 .onCard .rowLabel { font-size: 13px; color: var(--set-dim); }

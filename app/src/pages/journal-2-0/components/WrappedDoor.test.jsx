@@ -9,11 +9,14 @@
 //
 // The door is mounted through the REAL Report page, so a door that is built but never placed reds.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, within, act } from '@testing-library/react'
+import { render, screen, waitFor, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { computeAccessibleName } from 'dom-accessibility-api'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import process from 'node:process'
 import ReportPage from './ReportPage'
 import WrappedSurface from '../surfaces/WrappedSurface'
 import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/notebookFlags'
@@ -129,6 +132,21 @@ describe('the Report page door to Your <year> in trading', () => {
     const door = await screen.findByRole('navigation', { name: 'Your trading year' })
     expect(within(door).getByRole('link', { name: 'Your 2025 in trading' })).toBeTruthy()
     expect(within(door).queryByRole('button')).toBeNull()
+  })
+
+  // The arrow has room around it, so it hangs over the edge of the paper with that. Until 2026-12-31 the words did too, where there is no arrow.
+  it('on a phone the words end at the edge of the paper, and only a list of earlier years hangs over it', async () => {
+    const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/WrappedDoor.module.css'), 'utf8')
+    const phone = css.slice(css.indexOf('@media (max-width: 640px)'))
+    expect(phone).toMatch(/\.door \{[^}]*margin: 0; \}/)
+    expect(phone).toMatch(/\.door\[data-list\] \{ margin-right: -8px; \}/)
+    pin('2026-10-17T16:00:00Z')
+    const { unmount } = renderReport()
+    await waitFor(() => expect(screen.getByRole('navigation', { name: 'Your trading year' })).toHaveAttribute('data-list'))
+    unmount()
+    years = [2026, 2025]
+    renderReport()
+    expect(await screen.findByRole('navigation', { name: 'Your trading year' })).not.toHaveAttribute('data-list')
   })
 
   it('no earlier year and not yet December: no door at all', async () => {

@@ -27,7 +27,7 @@ import asyncio
 import hashlib
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -444,6 +444,15 @@ async def poll_account(user_id: str, ba: dict) -> dict[str, Any]:
     return await asyncio.to_thread(_apply_orders, user_id, ba, orders)
 
 
+def _note_looks(looked: list[str], asked_at: str) -> None:
+    """When these accounts were last asked for new trades, for the broker line. Only a look that worked is in `looked`: the broker answered,
+    and no rebuild is owed (a trade the member cannot see yet). Never raises: a time that cannot be written now is the next look's."""
+    try:
+        connections.record_fills_checked(looked, asked_at)
+    except Exception:  # noqa: BLE001
+        logger.info("the time of a look for new trades was left out", exc_info=True)
+
+
 _FETCH_CONCURRENCY = 8
 
 
@@ -457,6 +466,7 @@ async def poll_all_accounts() -> dict[str, Any]:
     from api.services.journal_two.broker.sync import _user_is_paid
     polled = new_total = errors = 0
     paid_cache: dict[str, bool] = {}
+    looked: list[str] = []
     try:
         due = []
         for ba in connections.list_all_sync_enabled_accounts():
@@ -470,6 +480,7 @@ async def poll_all_accounts() -> dict[str, Any]:
             due.append(ba)
 
         sem = asyncio.Semaphore(_FETCH_CONCURRENCY)
+        asked_at = datetime.now(timezone.utc).isoformat()
 
         async def _fetch_one(acct: dict):
             async with sem:
@@ -493,10 +504,13 @@ async def poll_all_accounts() -> dict[str, Any]:
                 out = _apply_orders(ba["userId"], ba, orders)
                 polled += 1
                 new_total += int(out.get("new") or 0)
+                if ba["id"] not in _rebuild_owed:
+                    looked.append(ba["id"])
             except Exception:  # noqa: BLE001 — one account never blocks the rest
                 errors += 1
                 logger.warning("recent-orders apply failed for %s", ba["id"],
                                exc_info=True)
+        _note_looks(looked, asked_at)      # one write for all of them
     except Exception:  # noqa: BLE001
         logger.exception("recent-orders sweep failed")
     return {"polled": polled, "newFills": new_total, "errors": errors}
@@ -511,6 +525,8 @@ async def check_user_now(user_id: str) -> dict[str, Any]:
     if not (_enabled() and snap.is_configured() and _in_market_window()):
         return {"checked": 0, "newFills": 0, "skipped": True}
     checked = new_total = 0
+    looked: list[str] = []
+    asked_at = datetime.now(timezone.utc).isoformat()
     try:
         for ba in connections.list_broker_accounts(user_id):
             if not ba.get("syncEnabled") or ba.get("status") != "active":
@@ -522,11 +538,15 @@ async def check_user_now(user_id: str) -> dict[str, Any]:
                 out = await poll_account(user_id, ba)
                 checked += 1
                 new_total += int(out.get("new") or 0)
+                if not out.get("skipped") and ba["id"] not in _rebuild_owed:
+                    looked.append(ba["id"])
             except Exception:  # noqa: BLE001
                 logger.warning("on-open fills check failed for %s", ba["id"],
                                exc_info=True)
     except Exception:  # noqa: BLE001
         logger.exception("on-open fills check failed")
+    if looked:
+        await asyncio.to_thread(_note_looks, looked, asked_at)      # this runs on the site's own loop, and a write may wait
     return {"checked": checked, "newFills": new_total}
 
 

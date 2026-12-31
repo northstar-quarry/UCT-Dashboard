@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import UIcon from '../../../../../../components/ui/UIcon'
 import ChoiceMenu from '../../../../../../components/chart/ChoiceMenu'
+import usePrivacyOn from '../../../../../../components/a11y/usePrivacyOn'
+import { hideDollars } from '../../../../../../lib/privacyMode'
 import Section, { AddBtn } from './Section'
 import { reasonOf } from '../builderCatalog'
 import { FUNCTION_DOCS, suggest } from '../../../../lib/widgetFormula/widgetFormula'
@@ -44,6 +46,7 @@ export default function FormulaSection({
   const formulas = Array.isArray(plan.formulas) ? plan.formulas : []
   const capId = useId()
   const baseId = useId()
+  usePrivacyOn()      // the trial value of a formula can be an amount: "First trade: -$12.50"
   const [drafts, setDrafts] = useState(() => new Map())
   // What the plan held for each field the last time this section and the plan agreed: an edit from elsewhere
   // (undo, redo, a draft resumed) is a plan value that differs from it, and then the plan wins.
@@ -270,7 +273,7 @@ export default function FormulaSection({
           ? sErr : null
         const probe = probes?.get(f.id)
         const probeShown = r.ok && !serverShown && probe && probe.sentExpr === storedNow ? probe.probe : null
-        const firstLine = probeShown ? probeLine(probeShown, { kind: r.compiled.kind, format: f.format, unit }) : ''
+        const firstLine = probeShown ? hideDollars(probeLine(probeShown, { kind: r.compiled.kind, format: f.format, unit })) : ''
         // W10.8: a name problem is said once the member typed in the Name, left the field, or tried to save.
         const nameErr = showErrors || touched.has(f.id) ? nameProblem(cat, draftPlan, f.id) : null
         const open = list?.id === f.id

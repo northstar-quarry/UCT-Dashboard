@@ -4,6 +4,7 @@
  * (WritingHelpPanel.jsx), so none of it is in a note's first open; the eager
  * half (scope capture, Accept) is `writingHelp.js`.
  */
+import { consentRefusal } from '../../../lib/aiConsent'
 import { failureDetail } from '../../../lib/responseBody'
 
 /** The actions, in the panel's order. `style` / `lang` complete two of them. */
@@ -64,7 +65,8 @@ export function drainSseEvents(buf) {
 /**
  * Stream one draft. → `{ ok, text, model, action, instruction, error }`.
  * ⛔ Every way it can fail comes back as a SENTENCE in `error` — the panel says
- * it; nothing here is ever a silent no-op. An abort returns `{ aborted: true }`.
+ * it; nothing here is ever a silent no-op. An abort returns `{ aborted: true }`,
+ * the member's "Not now" to the question about AI `{ notNow: true }`.
  */
 export async function streamWritingHelp({ noteId, choice, lang, scope, text, signal, onStart, onDelta }) {
   if (!text || !text.trim()) return { ok: false, error: WH_MESSAGES.nothing }
@@ -84,6 +86,7 @@ export async function streamWritingHelp({ noteId, choice, lang, scope, text, sig
     if (e?.name === 'AbortError') return { ok: false, aborted: true }
     return { ok: false, error: WH_MESSAGES.network }
   }
+  if (await consentRefusal(r)) return { ok: false, notNow: true }
   if (!r.ok) {
     // TERM-033: the status decides the failure below; the body only explains it.
     const detail = (await failureDetail(r)) || ''

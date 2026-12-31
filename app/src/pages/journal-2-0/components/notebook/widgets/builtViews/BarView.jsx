@@ -165,7 +165,7 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
           const y = PAD + i * rowH
           const slotsTop = y + (rowH - ms.length * slotH) / 2
           const speech = `${what}: ${ms.map((m, k) => `${multi ? `${m.label || `Measure ${k + 1}`} ` : ''}${cellSpeech(r.values[k], m)}`).join('; ')}`
-            + `${r.flagged ? ', Flagged' : ''}`
+            + `${r.values[0]?.aside ? `, ${r.values[0].aside}` : ''}${r.flagged ? ', Flagged' : ''}`      // also where the card has no room for it
           return (
             <g key={r.key} className={styles.mark} {...group.itemProps(i, drillFor(onDrill, r, what), speech)}>
               <title>{speech}</title>

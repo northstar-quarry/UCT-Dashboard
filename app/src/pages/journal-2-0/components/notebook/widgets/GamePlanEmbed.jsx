@@ -18,7 +18,7 @@ export default function GamePlanEmbed({ attrs, height = 360, editable = false, o
         return (
           <section key={key} className={d.section} data-part={key} aria-label={heading}>
             <h3 className={d.heading}>{heading}</h3>
-            <Lines lines={part.lines} />
+            <Lines lines={part.lines} money={key === 'risk'} />
           </section>
         )
       })}

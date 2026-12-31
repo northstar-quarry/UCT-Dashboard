@@ -365,9 +365,9 @@ describe('PortfolioSettingsModal', () => {
   it('a tag is added with Enter and taken away with its cross', async () => {
     const { user, onSave } = show({ ...baseSettings, emotionTags: ['calm'] })
     await go(user, 'Setups and tags')
-    await user.type(screen.getByLabelText('New emotion'), 'Tired{Enter}')
+    await user.type(screen.getByLabelText('New feeling'), 'Tired{Enter}')
     await user.click(screen.getByRole('button', { name: 'Remove Calm' }))
-    expect(within(screen.getByRole('list', { name: 'Emotions' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Tired'])
+    expect(within(screen.getByRole('list', { name: 'Feelings' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Tired'])
     await save(user)
     expect(onSave.mock.calls[0][0].emotionTags).toEqual(['Tired'])
   })
@@ -404,7 +404,7 @@ describe('PortfolioSettingsModal', () => {
     await user.type(screen.getByLabelText('New item for the Breakout checklist'), 'Volume')
     await user.type(screen.getByLabelText('New setup'), 'Pullback')
     await user.type(screen.getByLabelText('New mistake'), 'Too early')
-    await user.type(screen.getByLabelText('New emotion'), 'Tired')
+    await user.type(screen.getByLabelText('New feeling'), 'Tired')
     await save(user)
     const payload = onSave.mock.calls[0][0]
     expect(payload).toMatchObject({ setups: ['Breakout', 'Pullback'], mistakeTags: ['Too early'], emotionTags: ['Tired'] })

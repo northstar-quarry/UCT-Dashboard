@@ -140,6 +140,15 @@ describe('which share trades a filter shows, for a list that is already here', (
     expect([{ tags: ['late'] }, { tags: ['calm', 'x'] }, { tags: ['x'] }, { sides: [], setups: [], tags: [] }].map(by)).toEqual([true, true, false, true])
     expect(tradeInScope({ symbol: 'NVDA' }, { tags: ['late'] })).toBe(false)
   })
+  it('a symbol that is meant whole, as a board\'s is, finds only that one', () => {
+    expect([{ symbol: 'NV', exact: true }, { symbol: 'nvda', exact: true }, { symbol: 'NVDAX', exact: true }, { symbol: null, exact: true }].map(by)).toEqual([false, true, false, true])
+  })
+  it('BRK.B and BRK-B are one stock, for shares and for an option put in by hand', () => {
+    const asked = [{ symbol: 'BRK.B' }, { symbol: 'brk-' }, { symbol: 'BRK.B', exact: true }, { symbol: 'BRK-B', exact: true }, { symbol: 'BRK.A', exact: true }]
+    const option = optionClosedToRow({ id: 'o2', underlying: 'BRK.B', strategyType: 'long_call', closedAt: '2026-10-05T20:00:00Z', legs: [] })
+    expect(asked.map((s) => tradeInScope({ ...t, symbol: 'BRK-B' }, s))).toEqual([true, true, true, true, false])
+    expect(asked.map((s) => optionInScope(option, s))).toEqual([true, true, true, true, false])
+  })
   it('and by the trading day it was closed on', () => {
     expect([{ to: '2026-10-09' }, { from: '2026-10-10' }, { from: '2026-10-09', to: '2026-10-09' }].map(by)).toEqual([true, false, true])
     expect(tradeInScope({ ...t, exitDate: '2026-10-09T00:00:00Z' }, { from: '2026-10-09', to: '2026-10-09' })).toBe(true)      // a day typed without a time

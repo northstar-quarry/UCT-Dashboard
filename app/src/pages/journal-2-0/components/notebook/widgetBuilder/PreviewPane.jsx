@@ -11,7 +11,8 @@ import HeatView from '../widgets/builtViews/HeatView'
 import ListView from '../widgets/builtViews/ListView'
 import ProgressView from '../widgets/builtViews/ProgressView'
 import { CoverageNote, Footnotes } from '../widgets/builtViews/Counts'
-import { measuresOf, cellOf, countNoun, emptySentenceOf } from '../widgets/builtViews/builtModel'
+import { DRAWN, measuresOf, cellOf, countNoun, emptySentenceOf } from '../widgets/builtViews/builtModel'
+import usePrivatePayload from '../widgets/builtViews/usePrivatePayload'
 import { failureText, LAST_RESULT_SENTENCE } from '../../../lib/builtWidgets'
 import p from '../library/parts.module.css'
 import styles from './WidgetBuilderSheet.module.css'
@@ -82,6 +83,7 @@ function useAnnounced(summary) {
 
 function PreviewBody({ payload, status, error, onRetry, onSuggestRange, canSuggestRange, suggestOff, stale }) {
   const [asTable, setAsTable] = useState(false)
+  const { shown, masked } = usePrivatePayload(payload)
   const failed = status === 'error' && error
   const last = showingLast(payload, status, error, stale)
   const text = failed ? failureText(error.code, error.message, { failed: "The preview didn't load." }) : ''
@@ -102,6 +104,8 @@ function PreviewBody({ payload, status, error, onRetry, onSuggestRange, canSugge
   const View = VIEWS[view]
   const empty = emptySentenceOf(payload)
   const canToggle = !empty && view !== 'table' && measuresOf(payload).length > 0
+  const table = asTable && canToggle
+  const drawn = table ? <TableAlt params={shown} onDrill={null} /> : <View params={shown} onDrill={null} />
   return (
     <>
       {payload.sample === true && <p className={p.label}>{SAMPLE_LABEL}</p>}
@@ -114,15 +118,14 @@ function PreviewBody({ payload, status, error, onRetry, onSuggestRange, canSugge
       )}
       {last && <p className={p.note} data-testid="builder-preview-last">{LAST_RESULT_SENTENCE}</p>}
       <div className={`${styles.previewView} ${last ? styles.dimmed : ''}`} aria-busy={status === 'loading'}
-        data-stale={stale ? '' : undefined}
+        data-stale={stale ? '' : undefined} data-masked={masked ? '' : undefined}
         data-testid="builder-preview-view">
         {payload.title && <p className={styles.previewTitle}>{payload.title}</p>}
         {(payload.scopeLabel || payload.rangeLabel) && (
           <p className={p.note}>{[payload.scopeLabel, payload.rangeLabel].filter(Boolean).join(' · ')}</p>
         )}
         {empty ? <p className={p.note}>{empty}</p>
-          : asTable && canToggle ? <TableAlt params={payload} onDrill={null} />
-            : <View params={payload} onDrill={null} />}
+          : masked && !table && DRAWN.has(view) ? <div data-private-chart="">{drawn}</div> : drawn}
         {!empty && view !== 'number' && view !== 'compare' && view !== 'progress' && <CoverageNote params={payload} />}
         {typeof payload.notice === 'string' && payload.notice && <p className={p.note}>{payload.notice}</p>}
         {!empty && <Footnotes params={payload} />}
@@ -160,6 +163,7 @@ export default function PreviewPane({
   stale = false,
 }) {
   const [open, setOpen] = useState(false)
+  const { shown } = usePrivatePayload(payload)
   const bodyId = useId()
   const last = showingLast(payload, status, error, stale)
   // W11-R84 New-1: over an empty source the server's summary counts a zero ("... 0 strategies."). The live region says
@@ -187,7 +191,7 @@ export default function PreviewPane({
             <button type="button" className={styles.summaryBar} aria-expanded={open} aria-controls={bodyId}
               onClick={() => setOpen((v) => !v)} data-testid="builder-summary-bar">
               <span className={`${styles.summaryText} ${last ? styles.dimmed : ''}`}>
-                {last ? `${LAST_RESULT_SENTENCE} ` : ''}{summaryLine(name, payload, unit)}
+                {last ? `${LAST_RESULT_SENTENCE} ` : ''}{summaryLine(name, shown, unit)}
               </span>
               <UIcon name={open ? 'chevronUp' : 'chevronDown'} size={16} gold={false} aria-hidden="true" />
               <span className={styles.srOnly}>{open ? 'Hide the preview' : 'Show the preview'}</span>

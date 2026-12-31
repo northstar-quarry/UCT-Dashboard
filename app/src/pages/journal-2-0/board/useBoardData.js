@@ -6,6 +6,7 @@ import { useMemo } from 'react'
 import useSWR from 'swr'
 import { runBoard, failureText } from '../lib/builtWidgets'
 import { cardsFor } from './widgetRegistry'
+import { todayET } from '../lib/tradingDay'
 
 export const BOARD_DATA_KEY = '/api/j2/analytics/board'
 const NONE = Object.freeze({})
@@ -41,7 +42,9 @@ async function ask(cards) {
 // `view` = { range, accountId, scope }. Returns `{ cards: { [widgetId]: {payload} | {code, message} },
 // loading, error, refresh }`.
 export default function useBoardData(widgets, view, enabled = true) {
-  const body = useMemo(() => JSON.stringify((widgets || []).flatMap(w => cardsFor(w, view))), [widgets, view])
+  // The day is part of what is asked: dates without a last one go on with today, also in a tab that was left open over night.
+  const today = todayET()
+  const body = useMemo(() => JSON.stringify((widgets || []).flatMap(w => cardsFor(w, { ...view, today }))), [widgets, view, today])
   const { data, error, isLoading, isValidating, mutate } = useSWR(enabled ? [BOARD_DATA_KEY, body] : null, load, {
     keepPreviousData: true, revalidateOnFocus: true, dedupingInterval: 1000, shouldRetryOnError: false,
   })

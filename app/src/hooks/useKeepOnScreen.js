@@ -39,6 +39,16 @@ export function seenThrough(el) {
   return seen
 }
 
+/** Runs `work` while nothing about `el` moves softly. With "reduce motion" every change of style is a very short transition (tokens.css),
+ *  and a place or size read in the same breath is the one before: a popup drawn a second time was moved off the screen (seen 2026-12-31). */
+export function still(el, work) {
+  const softly = el.style.transition
+  el.style.transition = 'none'
+  work()
+  el.getBoundingClientRect()                    // it stands there now, before it may move softly again
+  el.style.transition = softly
+}
+
 /**
  * @param ref       the popup element
  * @param open      re-measure whenever this changes (pass the open flag / position)
@@ -49,19 +59,21 @@ export default function useKeepOnScreen(ref, open, anchorRef = null, { inside = 
   useLayoutEffect(() => {
     const el = ref?.current
     if (!open || !el || typeof window === 'undefined') return
-    el.style.translate = ''
-    let r = el.getBoundingClientRect()
-    if (!r.width && !r.height) return
-    const room = inside ? seenThrough(el) : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
-    const [vw, vh] = [room.right - room.left, room.bottom - room.top]
-    if (r.height > vh - 16) {   // taller than the screen: cap it first, then place it
-      el.style.maxHeight = `${vh - 16}px`
-      el.style.overflowY = 'auto'
-      r = el.getBoundingClientRect()
-    }
-    const a = anchorRef?.current?.getBoundingClientRect?.() || null
-    const at = (x) => x && { left: x.left - room.left, right: x.right - room.left, top: x.top - room.top, bottom: x.bottom - room.top, height: x.height }
-    const { dx, dy } = keepOnScreenShift(at(r), at(a), vw, vh)
-    if (dx || dy) el.style.translate = `${dx}px ${dy}px`
+    still(el, () => {
+      el.style.translate = ''
+      let r = el.getBoundingClientRect()
+      if (!r.width && !r.height) return
+      const room = inside ? seenThrough(el) : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+      const [vw, vh] = [room.right - room.left, room.bottom - room.top]
+      if (r.height > vh - 16) {   // taller than the screen: cap it first, then place it
+        el.style.maxHeight = `${vh - 16}px`
+        el.style.overflowY = 'auto'
+        r = el.getBoundingClientRect()
+      }
+      const a = anchorRef?.current?.getBoundingClientRect?.() || null
+      const at = (x) => x && { left: x.left - room.left, right: x.right - room.left, top: x.top - room.top, bottom: x.bottom - room.top, height: x.height }
+      const { dx, dy } = keepOnScreenShift(at(r), at(a), vw, vh)
+      if (dx || dy) el.style.translate = `${dx}px ${dy}px`
+    })
   })
 }

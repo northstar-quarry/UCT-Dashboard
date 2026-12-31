@@ -105,6 +105,7 @@ export default function WritingHelp({ slot, editor, noteId, capture, onAccept, o
       onStart: setMeta, onDelta: setDraft,
     })
     if (ac.signal.aborted || res.aborted) return
+    if (res.notNow) { clear(); return }
     if (!res.ok) { fail(res.error); return }
     setDraft(res.text)
     setMeta({ model: res.model, action: res.action, instruction: res.instruction })

@@ -37,7 +37,7 @@ describe('RiskBlock', () => {
   it('leads with the drawdown, a loss with its sign first, masked in privacy mode', () => {
     render(<RiskBlock risk={READY} />)
     expect(figures()).toEqual({
-      'Max drawdown': '-$150.00', 'Drawdown now': '-$120.00', Expectancy: '+0.40R', 'Win rate': '52% (10 of 20)',
+      'Max drawdown': '-$150.00', 'Drawdown now': '-$120.00', 'Average R': '+0.40R', 'Win rate': '52% (10 of 20)',
       'Longest winning streak': '6 wins', 'Longest losing streak': '4 losses', Now: '2 wins',
     })
     const max = screen.getByText('-$150.00')

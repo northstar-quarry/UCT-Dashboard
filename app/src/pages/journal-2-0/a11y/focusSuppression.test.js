@@ -60,6 +60,7 @@ export const OTHER_LANES = Object.freeze({})
  *              control: nothing happens on it, and Tab goes on to the first one.
  */
 export const RING_ELSEWHERE = Object.freeze({
+  'board/Board.module.css|.panel': { panelOf: 'board/panelKit.jsx' },
   'components/formParts.module.css|.moneyInput:focus-visible': { drawnBy: '.money:focus-within' },
   'components/notebook/WidgetPalette.module.css|.search input': { drawnBy: '.head:has(input:focus-visible)' },
   'components/notebook/widgets/TickerCardPopover.module.css|.body': { panelOf: 'components/notebook/widgets/TickerCardPopover.jsx' },
@@ -70,7 +71,7 @@ const SHOWS_FOCUS = new Set(['outline', 'box-shadow', 'border', 'border-color', 
 export function elsewhere(entry, rules, vars, readSource = (f) => readFileSync(join(J2_DIR, f), 'utf8')) {
   if (entry.panelOf) {
     const cls = entry.selector.slice(1)
-    const el = new RegExp(`<[a-z]+[^>]*className=\\{styles\\.${cls}\\}[^>]*>`).exec(readSource(entry.panelOf))?.[0]
+    const el = new RegExp(`<[a-z]+[^>]*className=\\{(?:styles|s)\\.${cls}\\}[^>]*>`).exec(readSource(entry.panelOf))?.[0]
     if (!el) return `no element with styles.${cls} in ${entry.panelOf}`
     return /tabIndex=\{-1\}/.test(el) && !/onClick|role="button"/.test(el) ? null : `${el} is a control or a Tab stop`
   }

@@ -538,9 +538,11 @@ export function earningsCell(day, unknown, fmt) {
   return <NA reason="No earnings date in the next seven days" />
 }
 
-/** `fmt(value)`, or a dash with `reason` when the value is not a finite number. */
+/** `fmt(value)`, or a dash with `reason` when the value is not a finite number. An amount with its sign is always the member's own result (a
+ *  price has none), so it gets privacy mode's mark here, for every widget of a note. (Until 2026-12-31 a note showed them all.) */
 export function numCell(value, fmt, reason) {
-  return typeof value === 'number' && Number.isFinite(value) ? fmt(value) : <NA reason={reason} />
+  if (typeof value !== 'number' || !Number.isFinite(value)) return <NA reason={reason} />
+  return fmt === fmtMoneySigned ? <span data-private>{fmt(value)}</span> : fmt(value)
 }
 
 /** R60 (privacy audit M-6): a stored value used as a lookup key reads only the map's OWN entries. A crafted or

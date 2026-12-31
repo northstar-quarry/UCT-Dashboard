@@ -8,6 +8,8 @@
 // defRev, title, labels and the viewer settings), so the refresh merge copies nothing from the old params but the
 // member's own `share` switch (spec 5.6). Phase 1's refreshParams is not used: it copies only REQUEST_KEYS.
 
+import { isNotNow } from '../../../lib/aiConsent'
+
 export const BUILT_KIND = 'builtWidget'
 export const DEFS_URL = '/api/j2/widget-definitions'
 export const ACCOUNTS_URL = '/api/j2/accounts'
@@ -48,11 +50,11 @@ export const FAILED_SENTENCE = "Couldn't refresh. The saved snapshot is unchange
 export const LAST_RESULT_SENTENCE = 'Showing the last result.'
 
 /** The member sentence for a failed call. `superseded` is internal (the caller already has a newer request in
- *  flight) and answers '' so the caller shows nothing; `invalid` and `formula` show the server's own sentence.
+ *  flight) and answers '' so the caller shows nothing, and so does `not_now` (asked whether AI may read it, the member said no); `invalid` and `formula` show the server's own sentence.
  *  `own`: what a place without a saved snapshot says instead, for a plain failure (`failed`) and for being offline
  *  (`offline`); '' where it has words of its own. */
 export function failureText(code, message, own = {}) {
-  if (code === 'superseded') return ''
+  if (code === 'superseded' || code === 'not_now') return ''
   if (code === 'offline' && own.offline !== undefined) return own.offline
   if (typeof code === 'string' && Object.hasOwn(FAILURE_COPY, code)) return FAILURE_COPY[code]
   // `invalid` and `formula` (wave 10: one of the member's own fields) carry the server's own sentence.
@@ -66,13 +68,14 @@ const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 /** A refused answer as `{ok: false, code, message, status}` (`status`: the HTTP status). The server's errors are
  *  `{detail: {code, message}}` (a plain-string `detail` is read as a failure with that message); a 404 is the dark
  *  wave (or a widget that is not the member's); a 402 is the plan (`paid`); ruling R-27: a 428 (no If-Match) is a
- *  conflict. */
+ *  conflict, unless it is the question about AI. */
 async function refusal(res) {
   const status = res.status
   if (status === 404) return { ok: false, code: 'unavailable', message: FAILURE_COPY.unavailable, status }
   if (status === 402) return { ok: false, code: 'paid', message: FAILURE_COPY.paid, status }
   let detail = null
   try { detail = (await res.json())?.detail } catch { detail = null }
+  if (isNotNow(detail)) return { ok: false, code: 'not_now', message: '', status }
   if (status === 428) return { ok: false, code: 'conflict', message: FAILURE_COPY.conflict, status }
   const code = isRecord(detail) && typeof detail.code === 'string' && detail.code ? detail.code : 'failed'
   const message = isRecord(detail) && typeof detail.message === 'string' ? detail.message

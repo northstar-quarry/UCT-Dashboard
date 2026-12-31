@@ -7,7 +7,7 @@
 // arrives a moment after the navigation (a lazy chunk, a fetch).
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react'
-import { MemoryRouter, Routes, Route, Link } from 'react-router-dom'
+import { MemoryRouter, Routes, Route, Link, useSearchParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import RouteFocusTarget, { RouteLanding } from './routeFocus'
 
@@ -19,12 +19,12 @@ function Late({ ms, children }) {
   return on ? children : null
 }
 
-function app(page) {
+function app(page, to = '/b') {
   return render(
     <MemoryRouter initialEntries={['/a']}>
       <RouteFocusTarget title="Page title" />
       <Routes>
-        <Route path="/a" element={<Link to="/b">go</Link>} />
+        <Route path="/a" element={<Link to={to}>go</Link>} />
         <Route path="/b" element={page} />
       </Routes>
     </MemoryRouter>,
@@ -63,6 +63,20 @@ describe('a page can mark where focus lands after a navigation', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 200)) })
     expect(screen.getByText('Late list')).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'a filter' }))
+  })
+
+  it('a page that tidies its address as it opens gets the focus all the same, also for a landing that comes late', async () => {
+    // a board takes the filter of a door ("View 8 VCP trades") out of its address
+    function Tidies({ children }) {
+      const [params, setParams] = useSearchParams()
+      useEffect(() => { if (params.has('sc_setup')) setParams({}, { replace: true }) }, [params, setParams])
+      return <div data-asked={params.toString()}>{children}</div>
+    }
+    const { container } = app(<Tidies><button type="button">a filter</button><Late ms={120}><RouteLanding title="Late list" /></Late></Tidies>, '/b?sc_setup=VCP')
+    go()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText('Page title')))
+    expect(container.querySelector('[data-asked]').dataset.asked).toBe('')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText('Late list')))
   })
 
   it('CONTROL: a page with no landing keeps the title as the landing', async () => {

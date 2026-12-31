@@ -15,9 +15,11 @@
 //
 // ⛔ Targets return the TOAST LINE and never render anything: the caller owns
 // its toast surface (hosts differ — header chip, workspace-level, page-level).
+// A line that says nothing was saved is one of captureLines.js: that is how a caller tells.
 
 import { chartsLinkUrl } from '../../../lib/chartDeepLink'
 
+import { CAPTURE_FAILED, COPY_BLOCKED } from './captureLines'
 import { settleNoteWrite } from './offline/settleNoteWrite'
 
 const LAST_NOTE_KEY = 'uct.jw.lastNote'
@@ -110,13 +112,13 @@ export const CAPTURE_TARGETS = {
             ? (last.title
               ? `“${last.title}” is locked — ${label} captured to your inbox until you unlock it`
               : `That note is locked — ${label} captured to your inbox until you unlock it`)
-            : 'Capture failed — try again'
+            : CAPTURE_FAILED
         }
         // outcome === false: 404, the note was deleted since — fall through below.
       }
       return await pushToInbox(widgetId, attrs)
         ? `${label} captured → Notebook inbox`
-        : 'Capture failed — try again'
+        : CAPTURE_FAILED
     },
   },
 
@@ -136,7 +138,7 @@ export const CAPTURE_TARGETS = {
           bodyJson: { type: 'doc', content: [{ type: 'widgetEmbed', attrs }, { type: 'paragraph' }] },
         }),
       })
-      if (!res.ok) return 'Capture failed — try again'
+      if (!res.ok) return CAPTURE_FAILED
       const note = (await res.json().catch(() => ({})))?.note
       // Make the new entry the capture target too, so the next capture from
       // any widget lands in the entry the user just started.
@@ -159,7 +161,7 @@ export const CAPTURE_TARGETS = {
     run: async (attrs, { widgetId, label }) =>
       (await pushToInbox(widgetId, attrs)
         ? `${label} captured → Notebook inbox`
-        : 'Capture failed — try again'),
+        : CAPTURE_FAILED),
   },
 
   // Not a capture at all: a link that re-opens this VIEW on the charts page.
@@ -176,7 +178,7 @@ export const CAPTURE_TARGETS = {
         await navigator.clipboard.writeText(url)
         return 'Chart link copied'
       } catch {
-        return 'Could not copy — clipboard blocked'
+        return COPY_BLOCKED
       }
     },
   },

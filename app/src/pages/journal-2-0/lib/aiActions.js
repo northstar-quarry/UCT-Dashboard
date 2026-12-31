@@ -19,6 +19,7 @@
  * a note with unsent (or uncheckable) words keeps its added blocks back, each
  * named with its reason — the bulk bar's pre-check (`lib/noteBatch.js`), reused.
  */
+import { isNotNow } from '../../../lib/aiConsent'
 import { settleNoteWrites } from './offline/settleNoteWrite'
 import { checkUnsentWork, BLOCKED_TITLE, UNCHECKED_SENTENCE } from './noteBatch'
 
@@ -40,6 +41,7 @@ async function readError(res, fallback) {
   try { detail = (await res.json())?.detail } catch { detail = null }
   const err = new Error(typeof detail === 'string' && detail ? detail : fallback)
   err.status = res.status
+  err.notNow = isNotNow(detail)      // asked whether AI may read it, the member said "Not now"
   return err
 }
 

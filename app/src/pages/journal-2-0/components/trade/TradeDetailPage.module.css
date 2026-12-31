@@ -1,6 +1,8 @@
 /* One closed trade's page. Its head, cards, figures and fields are components/pageParts.module.css; here is what only
-   this page has: the form that adds a missing stop, and the small lines under a field. */
-.addStop { margin-left: 8px; }
+   this page has: the form for its stop, and the small lines under a field. */
+.addStop { margin-left: 4px; }
+.changeStop.changeStop { color: var(--set-dim); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.changeStop.changeStop:hover { color: var(--set-bright); }
 
 .stopForm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--set-line); color: var(--set-dim); font-size: 12.5px; }
 .stopInput { width: 104px; height: 28px; padding: 0 9px; border: 1px solid var(--field-edge); border-radius: 7px; background: var(--set-well); color: var(--set-text); font: 400 13px var(--font-sans, inherit); }

@@ -14,12 +14,24 @@ import { MAX_BOARDS, MAX_NAME, stripMore, stripScroll } from './boardModel'
 import { RANGES } from './widgetRegistry'
 import { CLEARED, chosenFilters } from './filters'
 import MenuButton from './MenuButton'
+import { ownDays, ownWords } from '../lib/rangeDays'
 import { watchSize } from '../lib/watchers'
 import s from './Board.module.css'
 
 const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
+const AFTER_ALL = RANGES.findIndex(([value]) => value === 'all') + 1
+const CUSTOM = 'custom'
+/** The date menu: the ranges with a name and, after "All time", the way to two days of the member's own; the days themselves stand before
+ *  it while the board is on them. */
+const rangeOptions = range => [
+  ...RANGE_OPTIONS.slice(0, AFTER_ALL),
+  ...(ownDays(range) ? [{ value: range, label: ownWords(range) }] : []),
+  { value: CUSTOM, label: 'Custom dates' },
+  ...RANGE_OPTIONS.slice(AFTER_ALL),
+]
 
 // A board tab's right-click menu (the Charts layout dock's): rename, duplicate, move, delete. Undo brings back a delete.
+// `onClose(id)`: it closes with the keyboard in it, which goes to that board's tab, or with '' to the open one's.
 function TabMenu({ menu, boards, api, onRename, onClose }) {
   const ref = useRef(null)
   useEffect(() => {
@@ -30,16 +42,16 @@ function TabMenu({ menu, boards, api, onRename, onClose }) {
   }, [onClose])
   const at = boards.boards.findIndex(b => b.id === menu.id)
   const full = boards.boards.length >= MAX_BOARDS
-  const run = fn => () => { fn(); onClose() }
+  const run = (fn, to) => () => { fn(); onClose(to) }
   const items = [
-    ['Rename', false, () => onRename(menu.id)],
-    ['Duplicate', full, () => api.duplicateBoard(menu.id)],
-    ['Move left', at <= 0, () => api.moveBoard(menu.id, at - 1)],
-    ['Move right', at >= boards.boards.length - 1, () => api.moveBoard(menu.id, at + 1)],
-    ['Delete', boards.boards.length <= 1, () => api.deleteBoard(menu.id)],
+    ['Rename', false, () => onRename(menu.id)],                 // its field takes the keyboard
+    ['Duplicate', full, () => api.duplicateBoard(menu.id), ''],
+    ['Move left', at <= 0, () => api.moveBoard(menu.id, at - 1), menu.id],
+    ['Move right', at >= boards.boards.length - 1, () => api.moveBoard(menu.id, at + 1), menu.id],
+    ['Delete', boards.boards.length <= 1, () => api.deleteBoard(menu.id), ''],
   ]
   const onKey = (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return }
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(menu.id); return }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
     const live = [...ref.current.querySelectorAll('[role="menuitem"]:not([disabled])')]
@@ -49,7 +61,7 @@ function TabMenu({ menu, boards, api, onRename, onClose }) {
   return (
     <div ref={ref} className={s.tabMenu} role="menu" aria-label={`${boards.boards[at]?.name || 'Board'} board`} style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 176)), top: menu.y }} onKeyDown={onKey}
       data-testid="board-tab-menu">
-      {items.map(([name, off, fn]) => <button key={name} type="button" role="menuitem" className={s.tabMenuItem} disabled={off} onClick={run(fn)}>{name}</button>)}
+      {items.map(([name, off, fn, to]) => <button key={name} type="button" role="menuitem" className={s.tabMenuItem} disabled={off} onClick={run(fn, to)}>{name}</button>)}
     </div>
   )
 }
@@ -66,6 +78,9 @@ function BoardTabs({ boards, openId, api, onPick }) {
   const start = (id) => { setDraft(boards.boards.find(b => b.id === id)?.name || ''); setRenaming(id) }
   const openName = boards.boards.find(b => b.id === openId)?.name     // a longer name needs the strip moved again
   const end = (save) => { if (save && renaming && draft.trim()) api.renameBoard(renaming, draft); setRenaming(null) }
+  // The keyboard goes back to the tab whose menu or name field closed ('': the open one's). A frame later, because a tab that is moved in the
+  // strip loses it. Until 2026-12-31 it went nowhere, and the next press of Tab could start at the top of the page.
+  const backTo = id => requestAnimationFrame(() => strip.current?.querySelector(id ? `[data-board="${id}"]` : '[role="tab"][tabindex="0"]')?.focus())
   useEffect(() => {
     const el = strip.current
     if (!el) return undefined
@@ -107,9 +122,9 @@ function BoardTabs({ boards, openId, api, onPick }) {
         {boards.boards.map((b, at) => (renaming === b.id ? (
           <input key={b.id} className={`${s.input} ${s.tabName}`} value={draft} maxLength={MAX_NAME} aria-label="Board name" autoFocus
             onChange={e => setDraft(e.target.value)} onBlur={() => end(true)}
-            onKeyDown={(e) => { if (e.key === 'Enter') end(true); if (e.key === 'Escape') { e.stopPropagation(); end(false) } }} />
+            onKeyDown={(e) => { if (e.key === 'Enter') { end(true); backTo(b.id) } if (e.key === 'Escape') { e.stopPropagation(); end(false); backTo(b.id) } }} />
         ) : (
-          <button key={b.id} type="button" role="tab" className={s.tab} data-name={b.name} aria-selected={b.id === openId} tabIndex={b.id === reach ? 0 : -1}
+          <button key={b.id} type="button" role="tab" className={s.tab} data-name={b.name} data-board={b.id} aria-selected={b.id === openId} tabIndex={b.id === reach ? 0 : -1}
             aria-haspopup="menu" title="Right-click for more, double-click to rename"
             onClick={() => onPick(b.id)} onDoubleClick={() => start(b.id)}
             {...boardTabPress((e) => { e.preventDefault(); setMenu({ id: b.id, x: e.clientX, y: e.clientY }) })}
@@ -122,7 +137,7 @@ function BoardTabs({ boards, openId, api, onPick }) {
             }}>{b.name}</button>
         )))}
       </div>
-      {menu && <TabMenu menu={menu} boards={boards} api={api} onRename={start} onClose={() => setMenu(null)} />}
+      {menu && <TabMenu menu={menu} boards={boards} api={api} onRename={start} onClose={(to = null) => { setMenu(null); if (to !== null) backTo(to) }} />}
     </>
   )
 }
@@ -151,6 +166,11 @@ export default function WorkspaceBar({ boards, openId, api, onPick, open, show, 
   const asks = phone && agent?.allowed && agent.page && !agent.page.owned
   const ruled = menu.items.findIndex(it => it.line), apart = ruled < 0 ? menu.items.length : ruled   // where the ruled group starts
   const icon = (name, size = 14) => <UIcon name={name} size={size} gold={false} />
+  // The two fields stand in the filter window, which opens at them. The menu has given the keyboard back to its button by now.
+  const pickRange = (range) => {
+    if (range !== CUSTOM) api.setSetting('range', range)
+    else if (open?.kind !== 'filters' || open.id !== 'dates') show('filters', { currentTarget: document.activeElement }, 'dates')
+  }
   return (
     <div className={s.head} data-journal-bar="" data-menus="theme" data-quiet={!filterable && !dated && !boards.canUndo && !moving ? '' : undefined}>
       <div className={s.top}>
@@ -158,8 +178,8 @@ export default function WorkspaceBar({ boards, openId, api, onPick, open, show, 
         {!phone && <button type="button" className={s.addTab} aria-label="Add a board" title="Add a board" aria-expanded={open?.kind === 'boards' && open.id === 'add'} onClick={e => show('boards', e, 'add')}>{icon('plus', 15)}</button>}
         <div className={s.actions}>
           {boards.canUndo && <button type="button" className={s.btn} onClick={() => api.undo()}>{icon('refresh')}Undo</button>}
-          {dated && <ChoiceMenu ariaLabel="Date range for this board" value={view.range} options={RANGE_OPTIONS} onChange={v => api.setSetting('range', v)} />}
-          {filterable && <button type="button" className={s.btn} aria-expanded={open?.kind === 'filters'} aria-pressed={chips.length > 0} onClick={e => show('filters', e)}>{icon('screener')}{chips.length ? `Filter · ${chips.length}` : 'Filter'}</button>}
+          {dated && <ChoiceMenu ariaLabel="Date range for this board" value={view.range} options={rangeOptions(view.range)} onChange={pickRange} tall />}
+          {filterable && <button type="button" className={s.btn} aria-expanded={open?.kind === 'filters'} aria-pressed={chips.length > 0} onClick={e => (open?.kind === 'filters' ? onClose() : show('filters', e))}>{icon('screener')}{chips.length ? `Filter · ${chips.length}` : 'Filter'}</button>}
         </div>
         <div className={s.right}>
           {!phone && <AgentDockButton />}

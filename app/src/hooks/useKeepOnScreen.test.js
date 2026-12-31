@@ -27,6 +27,18 @@ describe('keepOnScreenShift (owner 12-07: menus opened off the bottom of a 1280x
   })
 })
 
+it('is measured where it stands now, also with "reduce motion", where every change of style is a very short transition', () => {
+  const [mic, said] = [document.createElement('span'), document.createElement('div')]; document.body.append(mic, said)
+  mic.getBoundingClientRect = () => R(206, 165, 44, 44)
+  let placed = false
+  said.getBoundingClientRect = () => (placed && said.style.transition === 'none' ? R(112, 213, 270, 110) : R(0, 852, 270, 110))      // a transition still shows the place before
+  const { rerender } = renderHook(() => useKeepOnScreen({ current: said }, true, { current: mic }))
+  expect(said.style.translate).toBe('8px -801px')
+  placed = true; rerender()
+  expect(said.style.translate, 'moved as if it still stood below the screen').toBe('')
+  expect(said.style.transition).toBe('')
+})
+
 // jsdom lays nothing out: the boxes are given.
 describe('a popup that is not drawn on the body stays inside the window that would cut it off', () => {
   const put = (el, rect) => { el.getBoundingClientRect = () => rect; return el }

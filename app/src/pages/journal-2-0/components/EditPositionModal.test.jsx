@@ -162,6 +162,13 @@ describe('EditPositionModal: a position with no stop', () => {
     await save(user)
     expect(onSave.mock.calls[0][0]).toMatchObject({ side: 'Short', stopPrice: 0 })
   })
+  it('shows the New York day it was opened on: in the evening that is a day before the stored one', () => {
+    const { unmount } = render(<EditPositionModal position={{ ...YSS, entryDate: '2026-04-10T01:30:00Z' }} settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.getByLabelText(/^Entry date/)).toHaveValue('2026-04-09')
+    unmount()
+    render(<EditPositionModal position={YSS} settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.getByLabelText(/^Entry date/), 'a day typed without a time is that day').toHaveValue('2026-04-09')
+  })
   it('nor does another entry price leave the old one behind as a stop; a real stop is left alone', async () => {
     const user = userEvent.setup()
     const change = async (position) => {
