@@ -70,6 +70,7 @@ upstream subscription here and so no data; it is counted (keys_without_channels)
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import itertools
 import logging
 import os
@@ -966,21 +967,22 @@ class IngestRuntime:
             return
         self._check_next = now + 45.0
         self.counters["wish_checks"] += 1
-        union, off = self.server.union, self.server.union.off_by()
+        union, off, want = self.server.union, self.server.union.off_by(), self.server.union.keys()
         kr, sr, charted = self._key_routes, self._sym_routes, {}
         for s, _ in self._keys:
             charted[s] = charted.get(s, 0) + 1
         self._reindex()
-        if not off and kr == self._key_routes and sr == self._sym_routes and charted == self._charted:
+        if not off and want == self._keys and kr == self._key_routes and sr == self._sym_routes and charted == self._charted:
             return
         self.counters["wish_checks_failed"] += 1
-        log.error("[stream-ingest] the wish lists kept by change are not what the whole lists say (%d tickers' channels, %d key and "
-                  "%d ticker routes, charts %s): put right, and whole lists from now on: %s", len(off),
+        log.error("[stream-ingest] the wish lists kept by change are not what the whole lists say (%d tickers' channels, %d charts, "
+                  "%d key and %d ticker routes, counts %s): put right, and whole lists from now on: %s", len(off), len(want ^ self._keys),
                   sum(1 for k in kr.keys() | self._key_routes.keys() if kr.get(k) != self._key_routes.get(k)),
                   sum(1 for k in sr.keys() | self._sym_routes.keys() if sr.get(k) != self._sym_routes.get(k)),
                   "the same" if charted == self._charted else "differ", sorted(off)[:10])
         self._charted = charted
-        self.server._apply(union.by_whole_lists())
+        self.server._apply(dataclasses.replace(union.by_whole_lists(), keys_added=frozenset(want - self._keys),
+                                               keys_removed=frozenset(self._keys - want)))
 
     # ── data plane ────────────────────────────────────────────────────────────
 
