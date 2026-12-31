@@ -166,6 +166,7 @@ export function templateFromPicture(answer, { pane = null } = {}) {
   const gridColor = hex(measured.grid?.color) || hex(read.grid?.color)
   if (across || along) {
     if (gridColor) cs.grid.color = gridColor
+    if (measured.grid?.style === 'dashed') cs.grid.style = 'dashed'
     add(across && along ? 'Grid' : across ? 'Grid, horizontal lines' : 'Grid, vertical lines', gridColor)
   } else add('No grid')
   const axes = read.axes || {}
@@ -177,11 +178,15 @@ export function templateFromPicture(answer, { pane = null } = {}) {
   if (cs.percentScale) add('Percent scale')
   cs.showPriceLabels = axes.last_price_tag !== false
   cs.showMaLabels = axes.average_price_tags === true
+  cs.straightAverages = true   // every other platform draws its averages point to point
   cs.candles.priceLine = axes.last_price_line === true
   cs.extendedHoursShading = read.extended_hours_shading === true
   for (const k of ['high', 'low', 'close']) cs.prevDayLevels[k] = { ...cs.prevDayLevels[k], enabled: read.previous_day_levels === true }
   const marks = read.markers || {}
-  cs.markers = { ...cs.markers, earnings: !!marks.earnings, dividends: !!marks.dividends, splits: !!marks.splits, ipo: false }
+  cs.markers = { ...cs.markers, earnings: !!marks.earnings, dividends: !!marks.dividends, splits: !!marks.splits, ipo: false,
+    // the markers wear the candles' colors (owner 2026-12-31)
+    earningsBeat: cs.candles.upBorder, earningsMiss: cs.candles.downBorder, dividendColor: cs.candles.upBorder, splitColor: cs.candles.upBorder }
+  if (marks.earnings || marks.dividends || marks.splits) add('Event markers, in the candle colors', cs.candles.upBorder)
 
   // ── volume ──
   const v = read.volume || {}
@@ -195,6 +200,7 @@ export function templateFromPicture(answer, { pane = null } = {}) {
   const own = []
   for (const item of read.indicators || []) {
     if (item.id === 'not_available' || !registry.getDefinition(item.id)) { missing.push(item.label || 'An indicator with no name'); continue }
+    if (item.id === 'avwap') { missing.push('Anchored VWAP starts from a date on one stock, so a template can\'t hold it. Add it with the Anchored VWAP drawing tool'); continue }
     const put = addIndicator(cs, item)
     if (!put.id) { missing.push(item.label || item.id); continue }
     cs = put.cs
