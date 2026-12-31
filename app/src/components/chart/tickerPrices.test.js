@@ -111,8 +111,10 @@ describe('placed prices, by ticker', () => {
     expect(out(null)).not.toMatch(/714|180|prices/)
     const t = captureIndicatorTemplate(pricesOn(cs, 'SPY'), REG, { name: 'Mine' })
     expect(t.ok).toBe(true)
-    expect(JSON.stringify(t.template)).not.toMatch(/714|180|prices/)
-    expect(JSON.stringify(t.template)).toContain('"risk":2')
+    // without its id and the moment it was saved: those hold any digits, and from 15 January 2027 every moment in ms begins with 180
+    const says = JSON.stringify({ ...t.template, id: '', savedAt: 0 })
+    expect(says).not.toMatch(/714|180|prices/)
+    expect(says).toContain('"risk":2')
   })
 
   it('TP12 a plan placed before prices had tickers goes, whole, to the ticker one of them is moved on', () => {
