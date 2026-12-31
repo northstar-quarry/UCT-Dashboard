@@ -12,6 +12,8 @@ secret) and j2_broker_accounts (each connected brokerage account mapped
 
 from __future__ import annotations
 
+import contextlib
+import json
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -19,7 +21,8 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services import crypto_box
-from api.services.journal_two import accounts as accounts_service
+from api.services.journal_two import accounts as accounts_service, timeutil
+from api.services.journal_two.broker import fill_match
 
 
 def _now_iso() -> str:
@@ -119,6 +122,21 @@ def has_broker_user(user_id: str, conn: sqlite3.Connection | None = None) -> boo
             conn.close()
 
 
+def _own_clocks_wait(conn: sqlite3.Connection, user_id: str, link: sqlite3.Row) -> None:
+    """Under the account, for its next link: when each record that has the day alone was filled, with its price and by itself. By its words
+    alone (activities_store.prune_provisional) two sales of as many on one day had one clock between them, and the second stood before its
+    own purchase."""
+    clocks = {}
+    for r in conn.execute("SELECT f.record_id, f.filled_at, a.raw_json FROM j2_broker_fill_records f JOIN j2_broker_activities a "
+                          "ON a.user_id = f.user_id AND a.external_id = f.record_id WHERE f.user_id = ? AND f.broker_account_id = ? "
+                          "AND f.filled_at NOT LIKE '%T00:00:00%' AND a.occurred_at LIKE '%T00:00:00%'", (user_id, link["id"])).fetchall():
+        with contextlib.suppress(TypeError, ValueError):
+            name = f"{fill_match.clock_key(json.loads(r['raw_json']), priced=True)}|{r['record_id']}"
+            clocks[name] = min(clocks.get(name, r["filled_at"]), r["filled_at"], key=timeutil.instant)
+    conn.executemany("INSERT OR REPLACE INTO j2_broker_precise_times (user_id, broker_account_id, match_key, precise_ts) VALUES (?, ?, ?, ?)",
+                     [(user_id, link["j2_account_id"], name, clock) for name, clock in clocks.items()])
+
+
 def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None, *, fills_wait: bool = True) -> None:
     """Remove the SnapTrade identity + every broker-account mapping + the
     per-connection derived ledgers (raw activities, daily equity snapshots,
@@ -145,6 +163,7 @@ def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None, *, 
                              "AND external_id LIKE 'intraday:%'", (link["j2_account_id"], user_id, link["id"]))
                 conn.execute("UPDATE OR REPLACE j2_broker_precise_times SET broker_account_id = ? WHERE user_id = ? AND broker_account_id = ?",
                              (link["j2_account_id"], user_id, link["id"]))
+                _own_clocks_wait(conn, user_id, link)
         conn.execute("DELETE FROM j2_broker_accounts WHERE user_id = ?", (user_id,))
         conn.execute(
             "DELETE FROM j2_broker_activities WHERE user_id = ? AND NOT (? AND external_id LIKE 'intraday:%' AND COALESCE(occurred_at, '') >= ? "

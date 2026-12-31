@@ -22,8 +22,8 @@ from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import activities_store, balances, connections, dedup, option_marks, sync
 from api.services.journal_two.widget_engine import plan as board_plan
 from api.services.journal_two.widget_engine import sources as board_sources
-from tests.test_broker_hand_over import (CALL, Broker, _held, _holding, _lists, _trip, at, broker, day, empty_file, on, order, record,  # noqa: F401
-                                         review, reviews, run, write_on)
+from tests.test_broker_hand_over import (CALL, Broker, _held, _holding, _lists, _trip, _two_sales_of_as_many, at, broker, day,  # noqa: F401
+                                         empty_file, on, order, record, review, reviews, run, write_on)
 
 
 def another(name="Another"):
@@ -427,6 +427,25 @@ def test_the_time_of_day_of_earlier_trades_stays_when_the_broker_is_linked_again
         assert [(t["entry_date"], t[ended]) for t in rows()] == was
     broker.disconnects(purge_trades=True)
     assert rows() == [] and run("SELECT 1 FROM j2_broker_precise_times") == []
+
+
+@pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))
+@pytest.mark.parametrize("price", (5.1, 5.0), ids=("at another price", "at the same price"))
+@pytest.mark.parametrize("dated", (3, 2), ids=("the day of the trade", "the day it settles"))
+def test_two_sales_of_as_many_on_one_day_keep_their_own_hours_when_the_broker_is_linked_again(broker, option, price, dated):  # noqa: F811
+    """What waits for the next link is one clock for each record. By their words alone the two sales of two had one between them: the second
+    stood before its own purchase and closed nothing."""
+    trades = _two_sales_of_as_many(broker, option, price, dated)
+    was = trades()
+    assert was == [(3.0, 5.0, 2, at(3, "09:40"), at(3, "10:10")), (3.1, price, 1, at(3, "13:00"), at(3, "14:45")),
+                   (3.1, price, 2, at(3, "13:00"), at(3, "14:45"))]
+    for _again in range(3):
+        broker.syncs(*broker.links_again(), full=True)
+        assert trades() == was
+    history = [{**r, "id": f"new-{r['id']}"} for r in broker.links_again()]      # and this time it calls every record by another name
+    broker.history = []
+    broker.syncs(*history, full=True)
+    assert trades() == was
 
 
 def test_the_fills_that_wait_are_those_of_a_week_and_go_with_the_imported_trades(broker):  # noqa: F811

@@ -21,8 +21,8 @@ from api.services import auth_db
 from api.services.journal_two import accounts, excursion_jobs, excursions_store, note_trade_links, timeutil, trade_attachments, trade_refs, trader_blocks
 from api.services.journal_two import options as options_service
 from api.services.journal_two import trades as trades_service
-from api.services.journal_two.broker import (activities_store, connections, dedup, hand_over, live_sentinel, mirror_check, option_marks, option_reconstruct,
-                                             recent_orders, service, sync)
+from api.services.journal_two.broker import (activities_store, connections, dedup, fill_match, hand_over, live_sentinel, mirror_check, option_marks,
+                                             option_reconstruct, recent_orders, service, sync)
 from api.services.journal_two.broker import snaptrade_client as snap
 from api.services.journal_two.db import ensure_schema
 
@@ -209,6 +209,18 @@ def _trip(ident, days_ago, *, option=True, units=2, bought=3.0, sold=5.0, what=o
     return [what(f"{ident}-b", first, units, bought, when(days_ago, *clocks[0]), **kw), what(f"{ident}-s", then, units, sold, when(days_ago, *clocks[1]), **kw)]
 
 
+def _two_sales_of_as_many(broker, option, price, dated):
+    """Two bought and sold, and in the afternoon three, whose sale is booked as two and one. The records have the day alone. Returns the
+    trades as they are now, with their hours."""
+    first, then = ("OPEN", "CLOSE") if option else ("BUY", "SELL")
+    fills = [(first, 2, 3.0, "09:40"), (then, 2, 5.0, "10:10"), (first, 3, 3.1, "13:00"), (then, 3, price, "14:45")]
+    broker.looks(*[order(f"o{i}", how, units, paid, at(3, clock)) for i, (how, units, paid, clock) in enumerate(fills)])
+    booked = [*fills[:3], (then, 2, price), (then, 1, price)]
+    broker.syncs(*[record(f"r{i}", fill[0], fill[1], fill[2], day(dated)) for i, fill in enumerate(booked)])
+    size, ended = ("qty", "closed_at") if option else ("shares", "exit_date")
+    return lambda: sorted((t["entry_price"], t["exit_price"], t[size], t["entry_date"], t[ended]) for t in (broker.options if option else broker.shares)())
+
+
 @pytest.mark.parametrize("option", (True, False))
 @pytest.mark.parametrize("when", (at, day))
 def test_yesterdays_record_leaves_todays_trade_of_the_same_kind_alone(broker, option, when):
@@ -301,6 +313,58 @@ def test_two_alike_sales_stay_two_when_one_of_them_is_seen_again(broker):
     broker.looks(late)
     assert [(o["status"], o["pnl_dollar"], o["closed_at"]) for o in broker.options()] == [
         ("closed", 100.0, at(1, "09:50")), ("closed", 200.0, at(1, "14:00"))]
+
+
+def _kept_by_the_version_before(broker, how, units, dated, clock):
+    """One of its clocks: it named a record by its words alone, whatever it cost, and gave it the clock of a fill up to two days off."""
+    act = record("x", how, units, 1.0, day(dated))
+    run("DELETE FROM j2_broker_fill_records")
+    run("INSERT OR REPLACE INTO j2_broker_precise_times (user_id, broker_account_id, match_key, precise_ts) VALUES ('u1', ?, ?, ?)",
+        broker.ba["id"], fill_match.clock_key(act), clock)
+
+
+@pytest.mark.parametrize("option", (True, False))
+def test_a_kept_clock_of_another_day_is_not_the_records(broker, option):
+    """Three sold, booked as one and two, had no record of their size. Two days later three were sold again, and that record was given the clock
+    of the first three (until 2026-12-30). It stood before them, sold what they had sold, and they closed what was bought afterwards."""
+    first, then = ("OPEN", "CLOSE") if option else ("BUY", "SELL")
+    broker.syncs(record("a", first, 3, 3.0, day(5)), record("b", first, 1, 3.1, day(4)), record("c", then, 1, 4.0, day(4)), record("d", then, 2, 4.0, day(4)),
+                 record("e", first, 3, 3.2, day(3)), record("f", then, 3, 5.0, day(2)))
+    for how, units, dated, clock in ((first, 3, 5, at(5, "10:19")), (first, 1, 4, at(4, "10:44")), (then, 3, 2, at(4, "14:53"))):
+        _kept_by_the_version_before(broker, how, units, dated, clock)
+    broker.syncs(full=True)
+    size, ended, rows = ("qty", "closed_at", broker.options) if option else ("shares", "exit_date", broker.shares)
+    sold = [t for t in rows() if t[ended]]
+    assert sorted((t["entry_price"], t["exit_price"], t[size]) for t in sold) == [(3.0, 4.0, 1), (3.0, 4.0, 2), (3.1, 5.0, 1), (3.2, 5.0, 2)]
+    assert {t["entry_date"] for t in sold if t["entry_price"] == 3.0} == {at(5, "10:19")}      # and the others go on having theirs
+
+
+@pytest.mark.parametrize("dated, clock, its", ((2, at(3, "11:00"), True), (3, at(3, "11:00"), False), (1, at(3, "11:00"), True)))
+def test_a_kept_clock_is_of_the_day_that_the_broker_gives(broker, dated, clock, its):
+    """A broker that dates by settlement: a clock of the very day the record names is another order's."""
+    broker.syncs(*[record(f"r{i}", "OPEN" if i % 2 == 0 else "CLOSE", 5 + i // 2, 3.0 + i, day(8 - i // 2)) for i in range(4)],
+                 record("b", "OPEN", 2, 3.0, day(6)), record("s", "CLOSE", 2, 5.0, day(dated)))
+    for i in range(4):
+        _kept_by_the_version_before(broker, "OPEN" if i % 2 == 0 else "CLOSE", 5 + i // 2, 8 - i // 2, at(9 - i // 2, f"1{i}:00"))
+    _kept_by_the_version_before(broker, "CLOSE", 2, dated, clock)
+    broker.syncs(full=True)
+    sold, = [o for o in broker.options() if o["exit_price"] == 5.0]
+    assert (sold["closed_at"] == clock) is its
+
+
+@pytest.mark.parametrize("option", (True, False))
+@pytest.mark.parametrize("when", (at, day))
+def test_one_order_that_two_looks_named_differently_counts_once(broker, option, when):
+    """The version before stored it once more with every look that gave it another name. Its record takes the place of both."""
+    way = ("OPEN", "CLOSE") if option else ("BUY", "SELL")
+    broker.syncs(record("b", way[0], 5, 3.0, when(4)))
+    sale = order("one", way[1], 2, 5.0, at(1, "15:00"))
+    broker.looks(sale)
+    broker.looks({**sale, "brokerage_order_id": "the same by another name"})
+    broker.syncs(record("s", way[1], 2, 5.0, when(1, "15:00") if when is at else when(1)))
+    assert run("SELECT external_id FROM j2_broker_activities WHERE external_id LIKE 'intraday:%'") == []
+    size, rows = ("qty", broker.options) if option else ("shares", broker.shares)
+    assert [(t["exit_price"], t[size]) for t in rows() if t["exit_price"]] == [(5.0, 2)]
 
 
 @pytest.mark.parametrize("option", (True, False))

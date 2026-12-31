@@ -88,6 +88,7 @@ def store_activities(
     rows: dict[str, tuple] = {}
     new = dup = invalid = 0
     now = _now_iso()      # one for all that came together (`_out_of_reach`)
+    again = again or {}
     try:
         links = [broker_account_id, *(r[0] for r in conn.execute("SELECT id FROM j2_broker_accounts WHERE user_id = ?", (user_id,)))]
         seen = f"SELECT 1 FROM j2_broker_activities WHERE user_id = ? AND external_id = ? AND broker_account_id IN ({', '.join('?' * len(links))})"
@@ -113,6 +114,9 @@ def store_activities(
                 json.dumps(act),
                 now,
             )
+        filled = [(again[r["record_id"]], user_id, broker_account_id, r["fill_id"], r["record_id"]) for r in conn.execute(
+            "SELECT fill_id, record_id FROM j2_broker_fill_records WHERE user_id = ? AND broker_account_id = ?", (user_id, broker_account_id))
+            if r["record_id"] in again] if again else []
         for part in in_portions(rows.values(), most=5 * PORTION):      # a record is one row
             with writing(conn):
                 for row in part:
@@ -132,7 +136,10 @@ def store_activities(
                     ).rowcount
                 stored = {row[3] for row in part}
                 conn.executemany("DELETE FROM j2_broker_activities WHERE user_id = ? AND external_id = ?",
-                                 [(user_id, old) for old, ext in (again or {}).items() if ext in stored])
+                                 [(user_id, old) for old, ext in again.items() if ext in stored])
+                # and it keeps its fill, with the time of day
+                conn.executemany("UPDATE OR REPLACE j2_broker_fill_records SET record_id = ? WHERE user_id = ? AND broker_account_id = ? "
+                                 "AND fill_id = ? AND record_id = ?", [f for f in filled if f[0] in stored])
         dup += len(rows) - new
     finally:
         if owned:
@@ -428,7 +435,13 @@ def prune_provisional(
 
         find(very_same=True)
         placed = {f.key["id"] for f, _rec in pairs}
+        # one order under two names: the version before let every look store it again. The same second, price and number
+        named = {(f.same, f.size, f.price, f.at): f for f, _rec in pairs if f.at is not None}
         for f in fills:
+            twin = named.get((f.same, f.size, f.price, f.at)) if f.key["id"] not in placed else None
+            if twin:
+                pairs += [(f, rec) for g, rec in pairs if g is twin]
+                placed.add(f.key["id"])
             for filled_at, rids in settled.values() if f.key["id"] not in placed else ():
                 recs = [records[rid] for rid in rids if rid in records]
                 if fill_match.seen_again(f, recs, filled_at):

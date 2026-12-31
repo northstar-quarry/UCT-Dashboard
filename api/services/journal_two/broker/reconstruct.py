@@ -108,6 +108,52 @@ def _history_truncated(
     return str(ftd)[:10] < earliest
 
 
+def _clocks(activities: list[dict], own: dict[str, list[str]], waited: dict[str, dict[str, str]], memo: dict[str, str]) -> dict[int, str]:
+    """When each record that has the day alone was filled, as far as we know, by its place in `activities`. A clock is one record's and no
+    other's. First come those with a fill of their own, then those that waited when the broker was linked again (by words and price: each
+    record's own, else the earliest left), and last the older ones, which name a record by its words alone: of two equal sales of a day only
+    one can have it. The version before gave them to records up to two days off. So a day counts only if it is one this broker gives: the
+    day of the trade, or a later one if it dates by settlement (what most of its records say), never an earlier one."""
+    alone = [i for i, act in enumerate(activities) if isinstance(act, dict) and "T00:00:00" in str(adapter.normalize_date(act) or "")]
+    ident = {i: str(activities[i].get("id") or "") for i in alone}
+    clocks = {i: min(own[ident[i]], key=timeutil.instant) for i in alone if ident[i] in own}
+
+    def same_moment(one: str, other: str) -> bool:
+        return abs(timeutil.instant(one) - timeutil.instant(other)) <= fill_match.SAME_MOMENT_SECONDS
+
+    def later(i: int, clock: str) -> int:
+        """By how many days the record is dated after that clock. The night session from 8 PM on is the next day's."""
+        apart = (fill_match.ordinal(adapter.normalize_date(activities[i])) or 0) - (fill_match.ordinal(timeutil.compute_trading_day_et(clock)) or 0)
+        return 0 if apart == 1 and (timeutil.compute_hour_et(clock) or 0) >= 20 else apart
+
+    if waited:
+        left = {i: waited.get(fill_match.clock_key(activities[i], priced=True), {}) for i in alone}
+        for i in [i for i in alone if left[i]]:
+            if ident[i] in left[i]:
+                clocks.setdefault(i, left[i].pop(ident[i]))
+            elif i in clocks:      # its fill was seen again after the broker was linked again
+                for name in [name for name, clock in left[i].items() if same_moment(clock, clocks[i])][:1]:
+                    del left[i][name]
+        for i in [i for i in alone if i not in clocks and left[i]]:
+            if left[i]:
+                clocks[i] = left[i].pop(min(left[i], key=lambda name: timeutil.instant(left[i][name])))
+    if memo:
+        known, asking = {}, {}
+        for i in alone:
+            words = fill_match.clock_key(activities[i])
+            if i in clocks:
+                known.setdefault(words, []).extend(own.get(ident[i]) or [clocks[i]])
+            elif words in memo:
+                asking.setdefault(words, []).append(i)
+        older = {of[0]: memo[words] for words, of in asking.items() if not any(same_moment(memo[words], clock) for clock in known.get(words, ()))}
+        apart = {i: later(i, clock) for i, clock in older.items()}
+        dated = [later(i, clock) for i, clock in clocks.items()] + [*apart.values()]
+        by_trade, by_settlement = sum(d == 0 for d in dated), sum(d > 0 for d in dated)
+        clocks.update({i: clock for i, clock in older.items()
+                       if (apart[i] == 0 and by_trade >= by_settlement) or (apart[i] > 0 and by_trade <= by_settlement)})
+    return clocks
+
+
 def _enrich_precise_times(
     user_id: str,
     broker_account_id: str,
@@ -124,11 +170,7 @@ def _enrich_precise_times(
     so trades reconstruct with real entry/exit times, hour-of-day analytics
     stop being silently empty for these members, and the trading-day spine
     gets a real clock instead of a fallback. A record with no fill of its own
-    is looked up by what it says (j2_broker_precise_times: older ones, and
-    history the broker sent again under new ids), unless another record of the
-    same words has THAT clock already: of two equal sales of a day one may
-    have its own fill, and the other the clock that was kept. No memo →
-    unchanged."""
+    is looked up in j2_broker_precise_times (`_clocks`). No memo → unchanged."""
     owned = conn is None
     conn = conn or get_connection()
     try:
@@ -136,36 +178,24 @@ def _enrich_precise_times(
         for r in conn.execute("SELECT record_id, filled_at FROM j2_broker_fill_records WHERE user_id = ? AND broker_account_id = ? "
                               "AND filled_at NOT LIKE '%T00:00:00%'", (user_id, broker_account_id)):
             own.setdefault(r["record_id"], []).append(r["filled_at"])
-        memo = {r["match_key"]: r["precise_ts"] for r in conn.execute(
-            "SELECT match_key, precise_ts FROM j2_broker_precise_times "
-            "WHERE user_id = ? AND broker_account_id = ?",
-            (user_id, broker_account_id),
-        )}
+        memo: dict[str, str] = {}
+        waited: dict[str, dict[str, str]] = {}      # {words and price: {the record as the link before this one called it: its clock}}
+        for r in conn.execute("SELECT match_key, precise_ts FROM j2_broker_precise_times WHERE user_id = ? AND broker_account_id = ?",
+                              (user_id, broker_account_id)):
+            words, priced, its = r["match_key"].partition("|@")
+            if priced:
+                price, _, record_id = its.partition("|")
+                waited.setdefault(f"{words}|@{price}", {})[record_id] = r["precise_ts"]
+            else:
+                memo[words] = r["precise_ts"]
     finally:
         if owned:
             conn.close()
-    if not own and not memo:
+    if not own and not memo and not waited:
         return activities
-
-    def day_alone(act) -> bool:
-        return isinstance(act, dict) and "T00:00:00" in str(adapter.normalize_date(act) or "")
-
-    given: dict[str, list[float]] = {}      # the clocks that records of these words have from their own fills
-    for act in activities:
-        if day_alone(act) and str(act.get("id") or "") in own:
-            given.setdefault(fill_match.clock_key(act), []).extend(map(timeutil.instant, own[str(act["id"])]))
-    out = []
-    for act in activities:
-        if day_alone(act):
-            clock = min(own.get(str(act.get("id") or ""), ()), key=timeutil.instant, default=None)
-            if clock is None:
-                key = fill_match.clock_key(act)
-                kept = memo.get(key)
-                if kept and all(abs(timeutil.instant(kept) - t) > fill_match.SAME_MOMENT_SECONDS for t in given.get(key, ())):
-                    clock = kept
-            if clock:
-                act = {**act, "trade_date": clock}
-        out.append(act)
+    out = list(activities)
+    for i, clock in _clocks(activities, own, waited, memo).items():
+        out[i] = {**activities[i], "trade_date": clock}
     return out
 
 

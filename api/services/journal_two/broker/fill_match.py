@@ -134,15 +134,24 @@ def units(act: dict) -> float:
         return 0.0
 
 
-def clock_key(act: dict) -> str:
+def price(act: dict) -> float:
+    try:
+        return float(act.get("price") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def clock_key(act: dict, *, priced: bool = False) -> str:
     """The name under which j2_broker_precise_times keeps the clock of a record that sends the day alone. Most of its rows are older than
-    j2_broker_fill_records, so the name stays as it was: everything as the record writes it."""
+    j2_broker_fill_records, so the name stays as it was: everything as the record writes it. `priced`: with its price as well. So begin the
+    names of those that waited for the next link, one for each record (connections._own_clocks_wait)."""
     osym = act.get("option_symbol")
     contract = "" if not isinstance(osym, dict) else "|".join([
         str(osym.get("strike_price") or osym.get("strike") or ""), str(osym.get("expiration_date") or osym.get("expiration") or "")[:10],
         str(osym.get("option_type") or osym.get("type") or "")[:1].upper()])
-    return "|".join([(adapter.extract_symbol(act) or "").upper(), str(act.get("type") or "").upper(), str(round(units(act), 4)),
-                     str(adapter.normalize_date(act) or "")[:10], contract])
+    words = "|".join([(adapter.extract_symbol(act) or "").upper(), str(act.get("type") or "").upper(), str(round(units(act), 4)),
+                      str(adapter.normalize_date(act) or "")[:10], contract])
+    return f"{words}|@{round(price(act), 4)}" if priced else words
 
 
 @lru_cache(maxsize=20_000)
@@ -167,10 +176,7 @@ class Fill:
         self.key, self.act, self.same, self.size, self.days = key, act, thing(act), units(act), days(stamp)
         at = timeutil.instant(stamp) if "T00:00:00" not in str(stamp) else -math.inf
         self.at = at if math.isfinite(at) else None      # None: the day alone
-        try:
-            self.price = float(act.get("price") or 0)
-        except (TypeError, ValueError):
-            self.price = 0.0
+        self.price = price(act)
 
 
 def _apart(fill: Fill, record: Fill) -> tuple | None:

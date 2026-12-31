@@ -20,8 +20,8 @@ from api.services.journal_two import adherence_store, plan_grading, trade_attach
 from api.services.journal_two.broker import (activities_store, balances, connections, hand_over, option_reconstruct, recent_orders, reconstruct,
                                              sync)
 from api.services.journal_two.broker import snaptrade_client as snap
-from tests.test_broker_hand_over import (CALL, _held, _holding, _trip, at, broker, day, empty_file, order, record, review, reviews, run,  # noqa: F401
-                                         write_on)
+from tests.test_broker_hand_over import (CALL, _held, _holding, _trip, _two_sales_of_as_many, at, broker, day, empty_file, order,  # noqa: F401
+                                         record, review, reviews, run, write_on)
 
 
 # ── one sync of an account at a time, from whichever loop ─────────────────────
@@ -382,6 +382,19 @@ def test_a_history_that_comes_again_under_other_ids_is_there_once(broker, option
     for _night in range(2):
         broker.syncs(full=True)
         assert (_told(rows()), reviews()) == (was, said)
+
+
+@pytest.mark.parametrize("option", (True, False), ids=("options", "shares"))
+@pytest.mark.parametrize("price", (5.1, 5.0), ids=("at another price", "at the same price"))
+def test_a_history_that_comes_again_keeps_the_hours_of_two_sales_of_as_many(broker, option, price):  # noqa: F811
+    """The records have the day alone: when each was filled goes over to the record that takes its place."""
+    trades = _two_sales_of_as_many(broker, option, price, dated=3)
+    was, history = trades(), list(broker.history)
+    assert len({t[-1] for t in was}) == 2 and not any("T00:00:00" in t[-1] for t in was)
+    _answers(broker, *_again(history))
+    assert trades() == was
+    broker.syncs(full=True)
+    assert trades() == was
 
 
 def test_read_anew_with_the_day_alone_and_its_fees_it_is_the_same_history(broker):  # noqa: F811
