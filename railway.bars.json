@@ -282,6 +282,7 @@
       "api/services/held_only.py",
       "api/services/histfull_marker.py",
       "api/services/history_complete.py",
+      "api/services/index_live.py",
       "api/services/indicator_alert_service.py",
       "api/services/indicator_compute.py",
       "api/services/insider.py",
