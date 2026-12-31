@@ -1,8 +1,9 @@
 /* "Send to Discord" inside the picture window: the window's own look (WorkspaceShotButton.module.css), no gold. */
 .mark, .mark path { fill: currentColor !important; stroke: none !important; }
-.panel { display: flex; flex-direction: column; gap: 6px; padding: 4px 10px 6px; }
+/* (the picture window behind it is this same colour: said here so its words are measured on it) */
+.panel { background: var(--signature-panel); display: flex; flex-direction: column; gap: 6px; padding: 4px 10px 6px; }
 .text, .error { margin: 0; font-size: 12px; line-height: 1.4; color: var(--signature-dim); }
-.error { color: #ff8a80; }
+.error { color: var(--signature-down); }
 .field {
   width: 100%; height: 32px; padding: 0 9px; box-sizing: border-box; border-radius: 6px;
   border: 1px solid var(--signature-outline); background: var(--signature-well); color: var(--signature-text); font: 13px var(--font-sans);
