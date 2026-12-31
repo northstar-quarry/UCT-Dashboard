@@ -6,9 +6,12 @@ has saved nine indicators and used an exponential average in seven of them shoul
 past "Simple" every time: their usual choice is offered FIRST, and says why. It is never applied
 without being chosen; asking stays the rule.
 
-WHAT THIS IS NOT. It reads the FORMULAS of the member's own saved indicators and counts two things:
+WHAT THIS IS NOT. It reads the formulas and programs of the member's own saved indicators and counts two things:
 which kind of average each uses, and with what whole-number length. Nothing else is read, nothing
 is stored (it is derived each time it is needed), and nothing here is another member's.
+
+(2026-12-30) A saved JavaScript PROGRAM is read the same way: the averages its source calls (`bar.ta.ema('close', 20)`), a
+length that is one of its settings read from the setting. Most of what members save now is a program.
 
     habits(definitions)      -> the counts
     usual_kind(counts)       -> the kind to offer first, or None
@@ -19,6 +22,7 @@ coincidence, not a habit.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 #: The kinds of average the door's own question offers (`clarify_questions.json`, `average_kind`),
@@ -72,6 +76,30 @@ def _trees_of(definition: Any) -> List[Any]:
     return [compute["ast"]] if isinstance(compute.get("ast"), Mapping) else []
 
 
+_NOT_CODE = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+_CALLED = re.compile(r"\bta\s*\.\s*(" + "|".join(AVERAGE_KINDS) + r")\s*\(\s*([^()]*)\)")
+MAX_SOURCE_CHARS = 200_000
+
+
+def averages_called(definition: Any) -> List[Tuple[str, Optional[int]]]:
+    """Every average a saved JavaScript program calls, as (kind, its whole-number length or None): a number written there, or
+    the default of the setting it names (`bar.input.len`). [] for anything that is not a program."""
+    doc = definition.get("definition") if isinstance(definition, Mapping) and isinstance(definition.get("definition"), Mapping) else definition
+    compute = doc.get("compute") if isinstance(doc, Mapping) else None
+    source = compute.get("source") if isinstance(compute, Mapping) and compute.get("kind") == "script" else None
+    if not isinstance(source, str):
+        return []
+    rows = doc.get("inputs")
+    kept = {str(r.get("key")): r.get("default") for r in (rows if isinstance(rows, list) else []) if isinstance(r, Mapping)}
+    found: List[Tuple[str, Optional[int]]] = []
+    for m in _CALLED.finditer(_NOT_CODE.sub(" ", source[:MAX_SOURCE_CHARS])):
+        last = m.group(2).split(",")[-1].strip()
+        value: Any = int(last) if last.isdigit() else kept.get(last.rsplit(".", 1)[-1]) if "." in last else None
+        whole = isinstance(value, (int, float)) and not isinstance(value, bool) and float(value).is_integer() and value >= 1
+        found.append((m.group(1), int(value) if whole else None))
+    return found
+
+
 def habits(definitions: Iterable[Any]) -> Dict[str, Any]:
     """Counts over the member's saved indicators. Each indicator counts ONCE for a kind and once for
     a length, however many times it uses it (one ribbon of eight EMAs is one indicator)."""
@@ -80,10 +108,11 @@ def habits(definitions: Iterable[Any]) -> Dict[str, Any]:
     read = with_average = 0
     for definition in list(definitions or [])[:MAX_DEFINITIONS]:
         trees = _trees_of(definition)
-        if not trees:
+        called = averages_called(definition)
+        if not trees and not called:
             continue
         read += 1
-        used = [pair for tree in trees for pair in averages_in(tree)]
+        used = [pair for tree in trees for pair in averages_in(tree)] + called
         if not used:
             continue
         with_average += 1

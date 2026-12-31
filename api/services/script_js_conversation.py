@@ -2249,6 +2249,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     if not prior and code_paste.kind_of(message) not in (code_paste.PINE, code_paste.DEEPVUE) and not tools:
         out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += tools
+    if not prior:                          # (2026-12-30) their own usual colours, risk, average, where the ask leaves one open
+        out[0]["content"] += "".join(f" {line}" for line in door_saved_uses.style_lines(message))
     from api.services import long_spec      # ⭐⭐ (2026-12-22, X068 / X069) a long, exact spec is built whole
     out[0]["content"] += long_spec.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
                                                picture=bool(picture))   # (diag fc76b4b A, 262168a) else `output_budget`'s
