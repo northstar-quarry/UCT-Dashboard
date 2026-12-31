@@ -105,13 +105,13 @@ def test_THE_LANE_is_decided_before_a_formula_is_worked_out():
     assert "one short sentence" in rule and "the same date in each prior year" in rule and "`scheduled_sessions`" in rule
 
 
-# ── a need only Pine holds ───────────────────────────────────────────────────────────────────────────────────────────
+# ── a need only Pine holds (none today: the mechanism is held on a registry where one is) ───────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("on_bench", [False, True])
-@pytest.mark.parametrize("note,want", [("Needs a script: named_choices: pick the symbol from a list", sc.TOOL_NAME),
-                                       ("Needs a script: shifted_back: the lagging span", sc.TOOL_NAME),
-                                       ("Needs a script: scheduled_sessions: shade them", sc.TOOL_NAME),
+@pytest.mark.parametrize("note,want", [("Needs a script: named_choices: pick the symbol from a list", sjs.TOOL_NAME),
+                                       ("Needs a script: shifted_back: the lagging span", sjs.TOOL_NAME),
+                                       ("Needs a script: scheduled_sessions: shade them", sjs.TOOL_NAME),
                                        ("Needs a script: kept_list: a median", sjs.TOOL_NAME)])       # CONTROL
-def test_THE_CASE_a_need_only_pine_holds_goes_to_pine_at_once(conv, clean_env, model, lane, note, want, on_bench):
+def test_THE_CASE_a_need_a_program_holds_goes_to_a_program(conv, clean_env, model, lane, note, want, on_bench):
     client = model([declines(note, revision=1 if on_bench else 0),
                     pine_writes() if want == sc.TOOL_NAME else js_writes()])
     r = ask(conv, "let me choose how it compares", bench() if on_bench else None)
@@ -119,9 +119,16 @@ def test_THE_CASE_a_need_only_pine_holds_goes_to_pine_at_once(conv, clean_env, m
     assert r["ok"] is True and r["turn"] == ("script" if want == sc.TOOL_NAME else "js")
 
 
-def test_THE_RAIL_the_saved_browser_turn_about_the_markets_schedule_reaches_pine(conv, clean_env, model, lane):
-    """(canary session_seasonal-023) the plain ask went to JavaScript, which only guesses a half day once it is over. The
-    lane is picked by the declared need, never by a word of the ask: the same ask with another need goes elsewhere."""
+@pytest.fixture
+def pine_alone(monkeypatch):
+    """The registry as it was: the market's schedule is Pine's alone."""
+    was = reg.capable_lanes
+    monkeypatch.setattr(reg, "capable_lanes", lambda n: ("pine",) if n == "scheduled_sessions" else was(n))
+
+
+def test_THE_RAIL_a_need_only_pine_holds_reaches_pine_from_a_saved_browser_turn(conv, clean_env, model, lane, pine_alone):
+    """(canary session_seasonal-023) the lane is picked by the declared need, never by a word of the ask: the same ask with
+    another need goes elsewhere. (Since 2026-12-30 a program reads the exchange's calendar, so today it is a program's.)"""
     q = json.loads((pathlib.Path(__file__).parent / "fixtures/door/scheduled_sessions_browser_turn.json")
                    .read_text(encoding="utf-8"))["request"]
     for need, want, writes in (("scheduled_sessions", sc.TOOL_NAME, pine_writes), ("kept_list", sjs.TOOL_NAME, js_writes)):
@@ -131,9 +138,14 @@ def test_THE_RAIL_the_saved_browser_turn_about_the_markets_schedule_reaches_pine
         assert f"need:{need}" in r["usage"]["routes"]
 
 
-def test_the_pine_only_needs_are_the_registrys():
-    assert {n["id"] for n in reg.needs() if reg.capable_lanes(n["id"]) == ("pine",)} == {
-        "named_choices", "shifted_back", "scheduled_sessions"}
+def test_no_need_is_pines_alone_and_a_program_holds_what_the_registry_says():
+    from api.services import script_server_lane as ssl
+    assert [n["id"] for n in reg.needs() if reg.capable_lanes(n["id"]) == ("pine",)] == []
+    if ssl.available():                            # a dropdown and a line drawn back in time, run
+        got = ssl.run("indicator({ inputs: { m: { type: 'choice', options: ['A', 'B'], default: 'B', label: 'Kind' } }, "
+                      "outputs: { x: { type: 'line', offset: -26 } }, compute(bar) { return { x: bar.input.m === 'B' ? 2 : 1 } } })",
+                      [{"o": 1, "h": 1, "l": 1, "c": 1, "v": 1, "t": 1_760_000_000 + k * 86400} for k in range(40)])
+        assert got["columns"]["x"] == [2] * 40
 
 
 # ── a table with a row per past event or ranked bar ──────────────────────────────────────────────────────────────────

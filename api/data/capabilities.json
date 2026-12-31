@@ -784,8 +784,8 @@
     "detail": "number settings only"
    },
    "js": {
-    "status": "no",
-    "detail": "int, float and bool inputs only"
+    "status": "yes",
+    "detail": "a `choice` input"
    },
    "pine": {
     "status": "yes",
@@ -801,8 +801,8 @@
     "detail": "an output draws on its own bar"
    },
    "js": {
-    "status": "no",
-    "detail": "an output draws on its own bar"
+    "status": "yes",
+    "detail": "an output's `offset: -N`"
    },
    "pine": {
     "status": "yes",
@@ -818,8 +818,8 @@
     "detail": "no count of the weekdays missing between two sessions"
    },
    "js": {
-    "status": "limited",
-    "detail": "a half day is known only after the session ends"
+    "status": "yes",
+    "detail": "bar.session: halfDay, beforeHoliday and afterHoliday"
    },
    "pine": {
     "status": "yes",
