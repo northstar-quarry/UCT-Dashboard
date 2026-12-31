@@ -865,6 +865,27 @@ def test_the_reader_takes_the_same_frames_with_and_without_the_shortcut(monkeypa
     assert light[3] >= alone[3] > 0, "(the library counts letters, the shortcut bytes)"
 
 
+def test_a_frame_as_bytes_is_the_same_frame(monkeypatch, caplog):
+    """What the shortcut hands over is bytes, not text: the same events, also where orjson leaves it to json (a price of 1E400), and one
+    that is no text at all is skipped (the library would have closed the connection for it)."""
+    texts = [trade(1), '[{"ev":"T","sym":"ZZA","p":1E400,"s":1,"t":1795000000002}]', '[{"ev":"T","sym":"ZZA","p":1.5,"s":2,"t":1795000000003,"x":"\\ud800"}]',
+             '{"ev":"T","sym":"ZZA","p":2.5,"s":3,"t":1795000000004}', "no json", trade(5)]
+
+    def read(frames):
+        got = []
+        ctx = ingest_core.FrameContext(on_bar=lambda s, b, k: got.append((s, b, k)), active={"ZZA"}, trade_listeners=[])
+        line = bs.FrameLine(None, turn_s=10.0)
+        line.put_all(frames, ctx)
+        line._turn()
+        assert len(line) == 0
+        return got
+    want = read(texts)
+    assert len(want) == 5
+    with caplog.at_level(logging.WARNING, logger=bs._logger.name):
+        assert read([x.encode() for x in texts[:3]] + [b'[{"ev":"T","sym":"ZZ\xff"}]'] + [x.encode() for x in texts[3:]]) == want
+    assert "could not be worked off" in caplog.text
+
+
 @pytest.mark.parametrize("wrong,code", [("masked", 1002), ("too large", 1009), ("cut off", None)])
 def test_a_frame_that_cannot_be_right_is_the_librarys(wrong, code):
     good = [ws_frame(b"m%d" % i) for i in range(5)]
