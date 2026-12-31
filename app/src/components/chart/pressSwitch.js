@@ -76,6 +76,7 @@
 //     (data/barStore/prefetch `_deviceSettled`).
 //     A coin's server proves nothing: what its newest answer lacks is not there (prefetch `_coinSaid`; without that a coin with no trade in its
 //     last candle stood 4 s).
+//     A coin's chart shows every hour, whatever its board's setting: the switch reads the chart's own 1h copy and counts all its candles.
 //     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
 //   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
 //     (chart/samePicture). Under the same kill.

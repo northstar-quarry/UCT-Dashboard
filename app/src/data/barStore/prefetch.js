@@ -243,7 +243,8 @@ export function viewKeyFor(sym, tf, { showExtended = false, window = null } = {}
   if (!sym || tf == null) return null
   const native = normTf(tf) ? tf : (isNativeTf(String(tf)) ? null : fetchTf(String(tf)))
   if (native == null || !normTf(native)) return null
-  try { return keyOf({ sym: String(sym), tf: native, session: showExtended ? 'eth' : 'rth', window }) } catch { return null }
+  // (2026-12-31, `uct.press.offHours`) a coin's chart shows every hour whatever its board says (StockChart `_pairId`), so its 1h key is that one
+  try { return keyOf({ sym: String(sym), tf: native, session: showExtended || _allDay({ sym }) ? 'eth' : 'rth', window }) } catch { return null }
 }
 
 /**
@@ -1812,7 +1813,7 @@ export function createPrefetch(o = {}) {
   }
   /** Does a view of parsed key `p` (`ext`: the extended session's) draw only the key's regular-session rows (`_viewRows`)? */
   function _rthView(p, ext) {
-    return !ext && !!p && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth')
+    return !ext && !!p && isIntradayTf(p.tf) && (p.session == null || p.session === 'rth') && !_allDay(p)
   }
   /**
    * ⭐ (2026-12-11, the paired ABBA of #4776: B's clicks onto trimmed rows went down the prepare and waited 50-220 ms on a lake
