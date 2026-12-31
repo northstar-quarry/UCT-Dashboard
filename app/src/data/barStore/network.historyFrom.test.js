@@ -120,7 +120,7 @@ describe('a D/W/M answer that states where its series starts settles the depth',
     ['whole', {}, null, false], ['partial', { partial: true }, null, true],
     ['failed, the full read still out', { sealed: false }, () => new Promise(() => {}), true],
     ['failed, the full read refused under load', { sealed: false }, () => Promise.reject(Object.assign(new Error('503'), { status: 503 })), true],
-    ['failed, the full read failed too', { sealed: false }, () => Promise.reject(Object.assign(new Error('500'), { status: 500 })), false],
+    ['failed, the full read failed too (it is asked again)', { sealed: false }, () => Promise.reject(Object.assign(new Error('500'), { status: 500 })), true],
     ['failed, the full read answered', { sealed: false }, null, false],
   ])('H9 older rows still to come: the history %s', async (_n, more, full, want) => {
     const w = world({ from: null, full, history: async () => ({ ticker: 'YNG', tf: 'M', sealed: true, bars: months(N, '2026-11-01').slice(0, -1).map(bar), ...more }) })

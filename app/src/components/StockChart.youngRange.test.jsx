@@ -10,7 +10,7 @@
 //   G4c (red before) ...and they land while the check of the newest bars is still out: framed as they are drawn
 //   G7 (review of #7029) an old name on a page that renders every 0.1 s, as prices or a moving pointer make it: its history fails and
 //      the full read brings the days later; or it answers partial; or it comes late. Never framed on a first bar that is not the first
-//   G8 its history and the full read both failed: nothing is to come, so it is framed on what there is before the timer, as before
+//   G8 its history and every full read failed (the server is down): the press waits for the timer, then is framed on what there is
 //   G9 a partial history that brings the rows a range needs: framed on them, as before
 //   G5 a partial history (its older rows may still come) proves nothing: the press waits, as before
 //   G6 the switch off ('0'): the 6 s timer, as before
@@ -333,20 +333,21 @@ describe('a range press on a young listing (D / W / M, the bar store)', () => {
   // read that starts and ends while the older rows are still to come. (The history answers partial once, and is asked again 5 s later.)
   it.each([
     ['fails, the full read is refused twice, then brings the days', { down: true, polls: [900, 2000], ends: true }],
+    ['fails, the full read fails twice too (500), then brings the days', { down: true, status: 500, polls: [900, 2000], ends: true }],
     ['answers partial, the check of the newest bars out for 0.9 s', { partial: 600, at: 300, tailMs: 900 }],
     ['answered partial before the press, then comes whole', { partial: 600, at: null, polls: [1500], tailMs: 300, ends: true }],
     ['answers partial with 2,000 of the days', { partial: 2000, polls: [1500], tailMs: 300 }],
     ['comes late, whole', { at: 1500, ends: true }],
-  ])('G7 rendered every 0.1 s, the history of an old name %s: never on a first bar that is not the first', async (_n, { down, partial = 0, tailMs = 20, at = 50, polls = [], ends = false }) => {
+  ])('G7 rendered every 0.1 s, the history of an old name %s: never on a first bar that is not the first', async (_n, { down, status = 503, partial = 0, tailMs = 20, at = 50, polls = [], ends = false }) => {
     const rows = days(4000)
-    const c = await chart('D', rows, { partial, ...(down ? { full: (k) => (k < 2 ? [400, { error: 'busy' }, 503] : [400, { bars: rows }]) } : {}) })
+    const c = await chart('D', rows, { partial, ...(down ? { full: (k) => (k < 2 ? [400, { error: 'busy' }, status] : [400, { bars: rows }]) } : {}) })
     expect(c.first(), 'NON-VACUITY: a short chart').toBe(rows.at(-600).t)
     c.asks.tailMs = tailMs
     if (at == null) { await act(async () => { c.release() }); await wait(2000); expect(c.first(), 'NON-VACUITY: still short').toBe(rows.at(-600).t) }
     c.press('Origin')
     const asked = c.asks.bars
     const seen = await c.watch(4500, { polls, at, down })
-    if (down) expect(c.asks.full, 'NON-VACUITY: the full read was refused twice, and asked again').toBeGreaterThan(2)
+    if (down) expect(c.asks.full, 'NON-VACUITY: the full read was refused, or failed, twice, and asked again').toBeGreaterThan(2)
     if (partial) expect(c.asks.bars, 'NON-VACUITY: the newest bars were asked meanwhile').toBeGreaterThan(asked)
     if (partial > 600) expect(c.first(), 'NON-VACUITY: the partial answer is drawn').toBe(rows.at(-2000).t)
     expect(seen).toEqual(ends ? [rows[0].t] : [])
@@ -354,12 +355,14 @@ describe('a range press on a young listing (D / W / M, the bar store)', () => {
     expect(c.waits()).toBe(!ends)
   }, 20000)
 
-  it('G8 the history failed and the full read failed: nothing is to come, framed on the days there are, not at the timer', async () => {
+  it('G8 the history failed and every full read fails: the press waits for the timer, then is framed on the days there are', async () => {
     const rows = days(4000)
     const c = await chart('D', rows, { full: () => [400, { error: 'down' }, 500] })
     c.press('Origin')
-    expect(await c.watch(4500, { polls: [900, 2000], at: 50, down: true })).toEqual([rows.at(-600).t])
+    expect(await c.watch(4500, { polls: [900, 2000], at: 50, down: true }), 'framed while the full read is asked again').toEqual([])
     expect(c.asks.full, 'NON-VACUITY: the full read was asked, and asked again').toBeGreaterThan(1)
+    expect(c.waits()).toBe(true)
+    expect(await c.watch(2500), 'the timer').toEqual([rows.at(-600).t])
     expect(c.waits()).toBe(false)
   }, 20000)
 

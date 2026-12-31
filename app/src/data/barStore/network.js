@@ -3466,13 +3466,14 @@ export function createNetwork({
     },
     /**
      * ⛔ (2026-12-31, review of #7029) D/W/M: ARE OLDER ROWS OF `key` STILL TO COME THOUGH NO READ MAY BE OUT THIS MOMENT? Its history failed
-     * and the full read asked instead is due (`fullDue`: not brought yet, or refused under load and asked again), or its history answered
-     * partial and is asked again within PARTIAL_RETRY_MS[0]. A read of the newest bars that ends meanwhile is not the history's last word.
-     * False once that full read settled either way, and from the second partial answer on (asked again too late for a press to wait).
+     * and the full read asked instead is due (`fullDue`: not brought yet, or refused under load and asked again) or failed too (`fullFailed`:
+     * the key's loop asks it again 0.03 to 1.5 s later, and mostly gets it), or its history answered partial and is asked again within
+     * PARTIAL_RETRY_MS[0]. A read of the newest bars that ends meanwhile is not the history's last word. With the server down for good a
+     * press waits out its timer. False once that full read answered, and from the second partial answer on (asked again too late).
      */
     historyComing(key) {
       const r = keys.get(key)
-      return !!r && (r.splitOff ? !!r.fullDue : !!r.partialSettled && (r.partialTries || 0) <= 1)
+      return !!r && (r.splitOff ? !!r.fullDue || !!r.fullFailed : !!r.partialSettled && (r.partialTries || 0) <= 1)
     },
     /**
      * ⛔ (follow-up of #3381, F1) D/W/M: is the deep history UNAVAILABLE for `key` now, as opposed to settled? deepPending
