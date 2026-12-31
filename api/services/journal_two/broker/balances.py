@@ -31,7 +31,7 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import timeutil
-from api.services.journal_two.broker import open_positions
+from api.services.journal_two.broker import open_positions, untold
 from api.services.journal_two.broker.snaptrade_adapter import normalize_symbol
 from api.services.placeholder_stop import is_placeholder_stop
 
@@ -361,13 +361,14 @@ def held_by_symbol(raw_positions: list[dict]) -> dict[str, dict[str, Any]]:
 
 def held_by_now(listed: float, ours: float, since: list[float]) -> float:
     """How many are held by now. The broker's list was made at some time, and these purchases and sales (`since`, in their order) came later:
-    without the last of them, or the last two, ... ours is the list's number, so it is ours that holds. When neither fits, the list does."""
+    without the last of them, or the last two, ... ours is the list's number, so it is ours that holds. When neither fits, the list does.
+    Ours has four digits behind the point, the broker may have six (until 2026-12-30 such a purchase was gone again within the hour)."""
     left = ours
-    if abs(listed - ours) <= 1e-6:
+    if abs(listed - ours) <= untold._SAME:
         return listed
     for units in reversed(since):
         left -= units
-        if abs(listed - left) <= 1e-6:
+        if abs(listed - left) <= untold._SAME:
             return ours
     return listed
 
@@ -440,6 +441,7 @@ def reconcile_positions(
         return n if abs(n - ours.get(row["symbol"], 0.0)) <= 0.001 else None
     try:
         conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
+        open_positions.put_right(conn, user_id, broker_account)
         open_positions.hand_on(conn, user_id, j2_account_id, count, moves)      # what was sold out of a position, before its row changes or goes
         _roll_broker_marks(conn, j2_account_id, mark_session)
         for symbol, units in sorted(now_held.items()):
@@ -544,6 +546,8 @@ def reconcile_positions(
                     prior_entry is not None and prior_stop is not None
                     and is_placeholder_stop(prior_stop, prior_entry)
                 )
+                if not (fifo_match and open_positions.before(existing["updated_at"], fifo_match["entryDate"])):      # else all of it was bought since
+                    open_positions.split(conn, existing, shares, entry_price)
                 if entry_estimated == 0:
                     # Fresh real fills (FIFO agrees with the broker). Refresh the
                     # weighted-average entry + entry date + share count regardless
@@ -622,7 +626,8 @@ def reconcile_positions(
                 continue
             if ext in seen_ext:
                 continue
-            superseded = ext[len(prov_prefix):].rpartition(":")[0] in now_held      # sold since, or held the other way round
+            # held the other way round, or sold since the list was made; or sold before that, when our records have none left either
+            superseded = row["symbol"] in now_held or (row["symbol"] in moves and count(row) is not None)
             expired = False
             if not superseded:
                 try:
@@ -717,6 +722,7 @@ def apply_intraday_growth(
     moves = moves_by_symbol(movements)
     try:
         conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
+        open_positions.put_right(conn, user_id, broker_account)
         now = _now_iso()
         for p in fifo_open_positions or []:
             sym = normalize_symbol(p.get("symbol"))
@@ -730,25 +736,26 @@ def apply_intraday_growth(
             if not shares or shares <= 0 or not entry or entry <= 0:
                 continue
             shares = round(abs(shares) * 10000) / 10000
-            existing = conn.execute(
+            there = [dict(r) for r in conn.execute(
                 "SELECT * "
                 "FROM j2_positions WHERE user_id = ? AND account_id = ? "
                 "AND symbol = ? AND side = ? AND closed_at IS NULL "
                 "AND source = 'broker' "
                 "AND (external_id LIKE 'bkpos:%' OR external_id LIKE 'bkprov:%')",
                 (user_id, j2_account_id, sym, side),
-            ).fetchone()
+            )]
             fill_ts, origin = _dt(traded.get(sym)), _dt(p.get("entryDate"))
             from datetime import timedelta as _td
             begins = (fill_ts is not None and origin is not None and origin >= fill_ts - _td(minutes=1)      # else carried history: the sync owns it
                       and not open_positions.moved_away(conn, user_id, broker_account_id, sym, side, str(p.get("entryDate"))))
-            ended = open_positions.sold_out(dict(existing), (held_now or {}).get(sym, shares if side == "Long" else -shares),
-                                            moves.get(sym, ())) if existing is not None and begins else None
-            if ended:
-                open_positions.goes(conn, dict(existing), ended)
-                existing = None
+            for row in list(there) if begins else ():      # all of them: the one that comes now needs the name
+                ended = open_positions.sold_out(row, (held_now or {}).get(sym, shares if side == "Long" else -shares), moves.get(sym, ()))
+                if ended:
+                    open_positions.goes(conn, row, ended)
+                    there.remove(row)
+            existing = there[0] if there else None
             if existing is None:
-                if not begins:
+                if not begins or open_positions.closed_today(conn, user_id, broker_account_id, sym, side, str(p.get("entryDate")), shares):
                     continue
                 called = open_positions.name(broker_account_id, sym, side, listed=False)
                 open_positions.free_name(conn, user_id, called)      # it begins now: one that the member closed by hand is another
@@ -895,6 +902,7 @@ def apply_intraday_fifo_to_open_positions(
         return fifo_shares.get((row["symbol"], "Long"), 0.0) - fifo_shares.get((row["symbol"], "Short"), 0.0)
     try:
         conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
+        open_positions.put_right(conn, user_id, broker_account)
         open_positions.hand_on(conn, user_id, j2_account_id, count, moves)
         rows = conn.execute(
             "SELECT * FROM j2_positions "

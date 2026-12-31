@@ -426,7 +426,8 @@ def _make_trade(symbol: str, side_label: str,
 def _open_position_entry(symbol: str, side_label: str, lots_list: list[Lot]) -> dict:
     total = sum(l.shares for l in lots_list)
     vwap = sum(l.shares * l.price for l in lots_list) / total if total > 0 else 0.0
-    earliest = min(l.date for l in lots_list)
+    # Brokers round parts of a share, so a sale of all may leave a crumb here. What is bought after that did not begin with it.
+    earliest = min(l.date for l in [l for l in lots_list if l.shares >= 0.001] or lots_list)
     return {
         "symbol": symbol,
         "side": side_label,
