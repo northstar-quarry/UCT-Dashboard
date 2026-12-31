@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import UctCtrlPortal from '../UctCtrlPortal'
+import { useUctControlsSlot } from '../uctHeaderSlot'
 import PortfolioMenu, { HideItems } from './portfolio/PortfolioMenu'
 import pf from './portfolio/PortfolioWidget.module.css'
 import useMobileSWR from '../../../hooks/useMobileSWR'
@@ -44,14 +45,15 @@ export default function PositionsList(props) {
   ])].filter(Boolean).sort(), [shares.data, options.data])
   const { rows } = usePortfolio(null).book
   const hide = usePortfolioHide()
+  const slot = useUctControlsSlot()   // null off the board (a phone or tablet): the eye then stands by the list's name
   // the same object until a shown figure is another one: a price that changes nothing here redraws nothing
   const shown = useMemo(() => JSON.stringify(positionColumns(rows, writer(hide), hide.shareUsd)), [rows, hide])
   const scanColumns = useMemo(() => JSON.parse(shown), [shown])
   const empty = shares.data ? 'No open positions. Add one in the Portfolio widget or link your broker.' : shares.error ? 'Your positions could not load. Trying again…' : 'Loading…'
   return (
     <>
-    <HideButton hide={hide} />
-    <Watchlists {...props} pickList="__scan__" pickName={POSITIONS_PICK.name} scanSymbols={symbols} colStorageKey="positions" defaultColCfg={COLS} ephemeralCols={false} scanColumns={scanColumns} scanCatalog={POSITION_CATALOG}
+    {slot && <HideButton hide={hide} />}
+    <Watchlists {...props} pickTitleAfter={slot ? props.pickTitleAfter : <>{props.pickTitleAfter}<HideButton hide={hide} /></>} pickList="__scan__" pickName={POSITIONS_PICK.name} scanSymbols={symbols} colStorageKey="positions" defaultColCfg={COLS} ephemeralCols={false} scanColumns={scanColumns} scanCatalog={POSITION_CATALOG}
       scanEmptyText={empty} scanCriteria={CRITERIA} scanCountText={symbols.length ? `${symbols.length} ${symbols.length === 1 ? 'stock' : 'stocks'}` : null} />
     </>
   )
