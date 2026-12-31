@@ -20,6 +20,8 @@
 //   E2  (red first) the press finds it: nothing is asked again, and the regroup that comes with the quiet misses no frame of it
 //   E3  let go, its connection closes and nothing else changes
 //   E4  THE BOUND is one more than the hidden charts' (QUICK_MAX_EARLY a window); the chart on screen still goes at once
+//   E4b (red first) the two are counted apart: what was asked early takes no hidden chart's turn, nor the other way round; asked for together they
+//       are one connection, in the turn that comes first
 //   E5  the page's regroups leave its connection alone
 //   E6  on a connection others ride too, letting go is a change like any other
 //   E7  HTTP/1: no connection of its own; E8 the kill switch closes it; E9 a pair already on the stream costs nothing
@@ -357,6 +359,26 @@ describe('the chart about to open is asked for before the press', () => {
     expect(carrying('SEEN:5').map((x) => x.at - t0)).toEqual([REBUILD_GATHER_MS])
     tick(QUICK_WINDOW_MS)
     expect(carrying('E11:5').length, 'the one still wanted is asked when the window allows').toBe(1)
+  })
+
+  it('E4b (red first) counted apart: early asks take no hidden chart\'s turn, nor hidden charts theirs', () => {
+    settled(); tick(QUICK_WINDOW_MS)
+    chart('BUSY', '5'); tick(60)                                 // (the pool changed a moment ago: no change is taken in at once)
+    const asks = (make, n, name) => { let c = null; const at = Date.now(); for (let i = 0; i < n; i++) { c?.off(); c = make(name + i, '5'); tick(60) } c?.off(); return MockES.all.filter((e) => e.at >= at && pairs(e).some((p) => p.startsWith(name))).length }
+    expect(asks(early, 3, 'E')).toBe(3)
+    expect(asks(chart, QUICK_MAX + 2, 'H'), 'the hidden charts have all of theirs').toBe(QUICK_MAX)
+    const t0 = Date.now()
+    const h = chart('HX', '5'); tick(100)
+    expect(carrying('HX:5'), 'NON-VACUITY: not one more').toEqual([])
+    const e = early('EX', '5'); tick(5)
+    expect(carrying('EX:5').map((x) => x.at - t0), 'an early one still goes').toEqual([100])
+    expect(pairs(carrying('EX:5')[0]), '...with the hidden chart that waits').toEqual(['EX:5', 'HX:5'])
+    e.off(); h.off()
+    const y = early('EY', '5'); tick(5)
+    expect(carrying('EY:5'), 'its own four are gone').toEqual([])
+    chart('SEEN', '5', { shown: true }); tick(REBUILD_GATHER_MS)
+    expect(carrying('SEEN:5').length, 'the chart on screen has its turns all the same').toBe(1)
+    y.off()
   })
 
   it('E5 the page\'s regroups leave its connection alone', () => {

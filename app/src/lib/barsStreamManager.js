@@ -122,7 +122,9 @@ let _timerAt = 0                  // when `_rebuildTimer` fires (Date.now ms)
 let _missAt = null                // when a chart asked for a pair no connection carries (ms): `_quick` is due from it (streamRebuildDelay.quickLeft)
 let _missShown = false            // ...and one such chart is on screen
 let _missEarly = false            // ...and one is not opened yet (`early`)
+let _missHidden = false           // ...and one is a hidden chart's
 let _quickAt = []                 // when the last quick connections opened (ms, oldest first)
+let _earlyAt = []                 // ...and those that took no chart's turn (`_turnIn`)
 let _regroupAt = -Infinity        // when a chart on screen last regrouped a full pool ahead of the quiet (ms)
 let _frame = null                 // a due quick connection waits for the coming frame's paint: cancels that wait
 let _watchdogTimer = null
@@ -538,13 +540,17 @@ const _failing = (b) => !!b.reconnectTimer || (!b.connected && Date.now() - b.la
  *  connection failing (its backoff decides, and a change waits for the quiet as ever: an outage never meets a page that asks
  *  faster). */
 const _quickIn = () => (_missAt == null || _frame || _gathering || _buckets.some(_failing) ? Infinity
-  : quickLeft(_missAt, _quickAt, _missShown ? QUICK_MAX_SHOWN : _missEarly ? QUICK_MAX_EARLY : QUICK_MAX))
+  : Math.min(_turnIn(), _missEarly ? quickLeft(_missAt, _earlyAt, QUICK_MAX_EARLY) : Infinity))
+/** ...by the charts' own bound. ⛔ (2026-12-31, review) A name typed and a row pointed at take none of their turns, they have a bound of their
+ *  own: the mouse came to a list row, the arrow keys began, and the third row's hidden chart found the three of its two seconds gone. */
+const _turnIn = () => (_missShown || _missHidden ? quickLeft(_missAt, _quickAt, _missShown ? QUICK_MAX_SHOWN : QUICK_MAX) : Infinity)
 
 function _askSoon(key, shown, early = false) {
   if (_carried(key)) return
   // the first ask counts; but a press gathers its own board's charts, never on the tail of a hidden chart's wait
   if (_missAt == null || (shown && !_missShown)) _missAt = Date.now()
   if (shown) _missShown = true
+  else if (!early) _missHidden = true
   // (the linked charts' early asks come in one task: nothing to gather)
   if (early) { _missEarly = true; _missAt = Math.min(_missAt, Date.now() - REBUILD_GATHER_MS) }
   _arm()
@@ -562,9 +568,10 @@ const _maxExtra = () => {
 /** The charts' pairs no connection carries get a connection of their own beside the open ones, whose charts miss no frame.
  *  Returns true when the pool must regroup now instead: no room for one more, and a chart on screen is waiting. */
 function _quick() {
-  const shown = _missShown
+  const shown = _missShown, turn = _turnIn() <= 0
   _missAt = null
   _missShown = false
+  _missHidden = false
   _missEarly = false
   const union = _union()
   const missing = union.pairs.filter(k => !_carried(k))
@@ -580,7 +587,7 @@ function _quick() {
   // a hidden chart's waits for the quiet; so does a chart on screen when one regrouped the pool less than QUICK_WINDOW_MS ago
   // (each regroup takes the page's other charts off the stream for a connect)
   if (full && (!shown || rebuildLeft(false, _regroupAt, QUICK_WINDOW_MS) > 0)) return false
-  _quickAt = [..._quickAt, Date.now()].slice(-QUICK_MAX_SHOWN)
+  if (turn) _quickAt = [..._quickAt, Date.now()].slice(-QUICK_MAX_SHOWN); else _earlyAt = [..._earlyAt, Date.now()].slice(-QUICK_MAX_EARLY)
   if (full) { _regroupAt = Date.now(); return true }
   for (const chunk of chunks) _buckets.push(Object.assign(_openBucket(chunk), { extra: true }))
   _keepWatch()
@@ -595,6 +602,7 @@ function _rebuild() {
   _gathering = false
   _missAt = null
   _missShown = false
+  _missHidden = false
   _missEarly = false
   // the early asks' own connections stay beside the page's until their chart opens, or the ask is let go
   const own = _killed() ? [] : [..._subscribers.values()].map(_apart)
@@ -997,8 +1005,10 @@ export function _resetForTests() {
   _gathering = false
   _missAt = null
   _missShown = false
+  _missHidden = false
   _missEarly = false
   _quickAt = []
+  _earlyAt = []
   _regroupAt = -Infinity
   if (_frame) { _frame(); _frame = null }
   if (_watchdogTimer) { clearInterval(_watchdogTimer); _watchdogTimer = null }
