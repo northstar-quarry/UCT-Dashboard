@@ -1,0 +1,14 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "CL13",
+   "mutant": "a capped push names it again",
+   "file": "api/services/bars_live_ingest.py",
+   "from": " if complete and not _reader_behind() else None,\n",
+   "to": " if not _reader_behind() else None,\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_ingest.py"
+  }
+ ]
+}
