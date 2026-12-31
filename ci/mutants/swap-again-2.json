@@ -1,0 +1,62 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "SW02",
+   "mutant": "another base than the rendered one",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "  if (!swap || swap.base !== base || s.key !== key || !(s.restSeen || liveOnCopy(s))) return false\n",
+   "to": "  if (!swap || s.key !== key || !(s.restSeen || liveOnCopy(s))) return false\n",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW04",
+   "mutant": "any candle before the first answer",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "  if (!swap || swap.base !== base || s.key !== key || !(s.restSeen || liveOnCopy(s))) return false\n",
+   "to": "  if (!swap || swap.base !== base || s.key !== key) return false\n",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW06",
+   "mutant": "a flush of any base",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "  if (s.baseRev !== swap.nb.baseRev || store.getBaseSnapshot(key) !== swap.nb) return false\n",
+   "to": "  if (store.getBaseSnapshot(key) !== swap.nb) return false\n",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW08",
+   "mutant": "a candle that opened since the draw",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "  return !!d && legacyBars(base)?.at(-1)?.t === d.t\n",
+   "to": "  return !!d\n",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW10",
+   "mutant": "the switch does nothing",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "      swap = _layerBoard.showsCurrent && liveSoonOn() ? { base: _baseSnapRef.current, nb: store.getBaseSnapshot(key) } : null\n",
+   "to": "      swap = _layerBoard.showsCurrent ? { base: _baseSnapRef.current, nb: store.getBaseSnapshot(key) } : null\n",
+   "rail": "cd app && npx vitest run src/components/StockChart.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW12",
+   "mutant": "the proof is not kept for the next frames",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "      if (swap) onDev(store.getSnapshot(key))\n",
+   "to": "      if (swap) onDev(store.getSnapshot(key))\n      swap = null\n",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  },
+  {
+   "id": "SW14",
+   "mutant": "the older rule is gone",
+   "file": "app/src/components/chart/useBarSnapshotBars.js",
+   "from": "      if (devFlushTakes(base, s, key, store)) swap = null   // (spent: no old rows are kept for it)\n      else if (",
+   "to": "      if (",
+   "rail": "cd app && npx vitest run src/components/chart/useBarSnapshotBars.swapPrice.test.jsx src/components/chart/useBarSnapshotBars.deferredDev.test.jsx"
+  }
+ ]
+}
