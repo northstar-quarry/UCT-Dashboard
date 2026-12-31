@@ -372,7 +372,7 @@ function ChartSettingsModal({
   applyToAllCharts = null,
   // Create from picture (2026-12-30): `onPickTimeframe(code)` moves this chart to the picture's timeframe, `measurePane()`
   // → `{w, h}` of this chart's plot, so the watermark lands at the picture's size. Both optional.
-  onPickTimeframe = null, measurePane = null,
+  onPickTimeframe = null, measurePane = null, sym = null,
 }) {
   const panelRef = useRef(null)
   const dialogRef = useRef(null)      // the `role="dialog"` layer (the backdrop) -- focus target + trap container
@@ -2282,6 +2282,8 @@ function ChartSettingsModal({
         onUse={usePictureTemplate}
         takenNames={templates.map((t) => t?.name)}
         measurePane={measurePane}
+        sym={sym}
+        chartTf={chartTf}
         themeVars={menus ? null : themeVars}
         menus={menus}
       />

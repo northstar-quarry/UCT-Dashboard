@@ -31,6 +31,7 @@ const WM_FIELDS = ['ticker', 'company', 'sector', 'industry', 'theme']
 const USUAL_PANE = { w: 1000, h: 560 }
 
 export function timeframeCode(tf) {
+  if (tf?.code) return tf.code   // the member asked for it (pictureChanges.js)
   if (!tf || tf.unit === 'not_shown' || !(tf.count > 0)) return null
   const code = makeTfCode(tf.unit, tf.count)
   return code && isValidTf(code) ? code : null
@@ -79,7 +80,7 @@ const numbersOf = (def) => (def.inputs || []).filter((i) => i.type === 'int' || 
 const colorsOf = (def) => (def.inputs || []).filter((i) => i.type === 'color').map((i) => i.key)
 
 /** A value some platforms print on the chart as a plain number: the header stat that shows it here. */
-const PRINTED = { dollarVolume: 'dolvol', relativeVolume: 'rvol', adrPercent: 'adr' }
+export const PRINTED = { dollarVolume: 'dolvol', relativeVolume: 'rvol', adrPercent: 'adr' }
 
 /** A stat UCT prints over a fixed number of days, and the indicator that says it over the picture's own number. */
 const OVER_DAYS = {
@@ -134,13 +135,18 @@ function indicatorName(item, instance) {
  *   template is made on, so the watermark has the same size against the chart as in the picture.
  *   `custom`: a member indicator per read indicator UCT has no built-in for, `{ [index in read.indicators]: { defId?, name } }`;
  *   one with no `defId` yet is listed and not placed.
- * @returns {{ settings, tf, name, items: Array<{label,color?,guess?}>, missing: string[], unmatched: Array<{index,label,where,colors}> }}
+ * @returns {{ settings, tf, name, items, missing: string[], unmatched: Array<{index,label,where,colors}> }} `items` are the
+ *   window's rows: `{ group, name, value, colors, line?, guess?, drop? }`, `line` an indicator's index in `read.indicators`,
+ *   `drop` the change that takes the row off (pictureChanges.js).
  */
 export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
   const read = answer?.read || {}
   const measured = answer?.measured || {}
   const items = [], missing = []
-  const add = (label, color = null, guess = false) => items.push({ label, ...(color ? { color } : {}), ...(guess ? { guess: true } : {}) })
+  const row = (group) => (name, value, colors = [], more = {}) => items.push({ group, name, value, colors: [...new Set([].concat(colors).filter(Boolean))], ...more })
+  const candleRow = row('Candles'), lineRow = row('Lines'), canvasRow = row('Canvas')
+  const without = (what) => ({ drop: { settings: [{ what, value: 'off' }] } })
+  const indicatorRow = (index, name, value, colors, guess) => lineRow(name, value, colors, { line: index, ...(guess ? { guess: true } : {}), drop: { lines: [{ number: index + 1, remove: true }] } })
   let cs = clone(CHART_DEFAULTS)
   cs.preset = 'custom'
   cs.overlays = cs.overlays.map((o) => ({ ...o, removed: true }))
@@ -148,7 +154,6 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
 
   // ── timeframe ──
   const tf = timeframeCode(read.timeframe)
-  if (tf) add(`Timeframe ${tfLabel(tf)}`)
 
   // ── candles ──
   const c = read.candles || {}
@@ -160,16 +165,18 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
     ...cs.candles, upColor: up, downColor: down, oneColor: up,
     upBorder: hex(c.up_border, up), downBorder: hex(c.down_border, down), upWick: hex(c.up_wick, up), downWick: hex(c.down_wick, down),
   }
-  const kind = { candles: 'Candles', hollow: 'Hollow candles', bars: 'Bars', hlc: 'HLC bars', line: 'Line', area: 'Area' }[cs.chartType]
-  add(`${kind}, up color`, up)
-  if (cs.candleColorMode !== 'onecolor' && cs.chartType !== 'line' && cs.chartType !== 'area') add(`${kind}, down color`, down)
+  const kind = { candles: 'Filled', hollow: 'Hollow', bars: 'Bars', hlc: 'HLC bars', line: 'Line', area: 'Area' }[cs.chartType]
+  if (cs.candleColorMode === 'onecolor' || cs.chartType === 'line' || cs.chartType === 'area') candleRow('Price', kind, up)
+  else { candleRow('Up candles', kind, up); candleRow('Down candles', kind, down) }
+  const edges = [cs.candles.upBorder, cs.candles.upWick, cs.candles.downBorder, cs.candles.downWick]
+  if (edges.some((e, i) => e !== (i < 2 ? up : down))) candleRow('Outline and wicks', 'Solid', edges)
   const special = hex(c.special)
   if (special && special !== up && special !== down) {
     const seen = measured.special_candles
     const enough = seen && seen.special >= 3
     if (seen?.is_inside_bar || (!enough && c.special_meaning === 'inside_bar')) {
       cs.candles.insideColor = special
-      add('Inside candles', special, !seen?.is_inside_bar)
+      candleRow('Inside candles', kind, special, { ...(seen?.is_inside_bar ? {} : { guess: true }), ...without('inside_candles') })
     } else {
       missing.push(`Some candles are ${special} and the rule behind them could not be worked out from the picture`)
     }
@@ -181,11 +188,11 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
     cs.bgMode = 'gradient'
     cs.bgGradient = { top: bg.top, bottom: bg.bottom }
     cs.background = bg.bottom
-    add('Background, top', bg.top); add('Background, bottom', bg.bottom)
+    canvasRow('Background', 'Gradient', [bg.top, bg.bottom])
   } else if (bg?.color) {
     cs.bgMode = 'solid'
     cs.background = bg.color
-    add('Background', bg.color)
+    canvasRow('Background', 'Solid', bg.color)
   }
   const across = !!(measured.grid?.horizontal || read.grid?.horizontal), along = !!(measured.grid?.vertical || read.grid?.vertical)
   cs.grid = gridPatchFor(cs.grid, across && along ? 'both' : across ? 'horizontal' : along ? 'vertical' : 'off')
@@ -193,15 +200,15 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
   if (across || along) {
     if (gridColor) cs.grid.color = gridColor
     if (measured.grid?.style === 'dashed') cs.grid.style = 'dashed'
-    add(across && along ? 'Grid' : across ? 'Grid, horizontal lines' : 'Grid, vertical lines', gridColor)
-  } else add('No grid')
+    canvasRow('Grid', across && along ? 'Both ways' : across ? 'Horizontal' : 'Vertical', gridColor, without('grid'))
+  } else canvasRow('Grid', 'Off')
   const axes = read.axes || {}
-  if (hex(axes.price_label_color)) { cs.grid.priceLabelColor = hex(axes.price_label_color); add('Price labels', cs.grid.priceLabelColor) }
-  if (hex(axes.date_label_color)) { cs.grid.dateLabelColor = hex(axes.date_label_color); add('Date labels', cs.grid.dateLabelColor) }
+  if (hex(axes.price_label_color)) { cs.grid.priceLabelColor = hex(axes.price_label_color) }
+  if (hex(axes.date_label_color)) { cs.grid.dateLabelColor = hex(axes.date_label_color) }
+  if (hex(axes.price_label_color) || hex(axes.date_label_color)) canvasRow('Price and date labels', 'Text', [hex(axes.price_label_color), hex(axes.date_label_color)])
   cs.logScale = axes.scale === 'log'
   cs.percentScale = axes.scale === 'percent'
-  if (cs.logScale) add('Log scale')
-  if (cs.percentScale) add('Percent scale')
+  if (cs.logScale || cs.percentScale) canvasRow('Scale', cs.logScale ? 'Log' : 'Percent')
   cs.showPriceLabels = axes.last_price_tag !== false
   cs.showMaLabels = axes.average_price_tags === true
   cs.straightAverages = true   // every other platform draws its averages point to point
@@ -212,15 +219,15 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
   cs.markers = { ...cs.markers, earnings: !!marks.earnings, dividends: !!marks.dividends, splits: !!marks.splits, ipo: false,
     // the markers wear the candles' colors (owner 2026-12-31)
     earningsBeat: cs.candles.upBorder, earningsMiss: cs.candles.downBorder, dividendColor: cs.candles.upBorder, splitColor: cs.candles.upBorder }
-  if (marks.earnings || marks.dividends || marks.splits) add('Event markers, in the candle colors', cs.candles.upBorder)
+  if (marks.earnings || marks.dividends || marks.splits) canvasRow('Event markers', 'Candle colors', [cs.candles.upBorder, cs.candles.downBorder], without('event_markers'))
 
   // ── volume ──
   const v = read.volume || {}
   cs.volume = {
     ...cs.volume, visible: !!v.visible, upColor: hex(v.up, up), downColor: hex(v.down, down), hvcEnabled: false,
     barStyle: v.thin_bars ? 'histogram' : 'columns', displayIn: v.on_price_pane ? 'price' : 'pane', separatePane: !v.on_price_pane,
+    ...(v.on_price_pane ? { fullColor: true } : {}),   // these are the colors as drawn: never faded a second time
   }
-  if (v.visible) { add('Volume, up', cs.volume.upColor); add('Volume, down', cs.volume.downColor) }
 
   // ── averages and indicators ──
   const price = measured.price_pane
@@ -244,6 +251,7 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
   }
   const unmatched = [], printed = []
   ;(read.indicators || []).forEach((raw, index) => {
+    if (raw.removed) return   // its place in the list stays, so every other line keeps its number
     const item = { ...raw }
     const colors = (item.colors || []).map((x) => hex(x)).filter(Boolean)
     let def = item.id === 'not_available' ? null : registry.getDefinition(item.id)
@@ -256,7 +264,7 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
         missing.push(label)
         return
       }
-      add(mine.name || label, colors[0], true)
+      indicatorRow(index, mine.name || label, 'Custom', colors, true)
       if (!mine.defId) return
       const next = addInstance(cs, mine.defId, registry)
       const had = new Set(cs.indicatorInstances.map((i) => i.instanceId))
@@ -278,7 +286,7 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
     if (item.id === 'movingAverage' && item.of === 'volume' && !cs.volume.maPeriod && (v.on_price_pane || !['ema', 'wma', 'vwma', 'hma', 'smma', 'dema', 'tema'].includes(item.average_type))) {
       const period = Math.max(2, Math.min(500, Math.round(item.numbers?.[0] || 50)))
       cs.volume = { ...cs.volume, maPeriod: period, maLineWidth: widthOf(item), ...(colors[0] ? { maColor: colors[0] } : {}) }
-      add(`SMA ${period} of volume`, colors[0], !item.certain || !['sma', 'none'].includes(item.average_type || 'none'))
+      indicatorRow(index, `SMA ${period} of volume`, `${widthOf(item)} px`, colors[0], !item.certain || !['sma', 'none'].includes(item.average_type || 'none'))
       return
     }
     if (item.of === 'volume' && v.on_price_pane) { missing.push('A second average of volume'); return }
@@ -295,10 +303,12 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
       }
       settle(put.id, item)
     }
-    add(indicatorName(item, findInstance(cs, put.id)), colors[0], !item.certain)
+    indicatorRow(index, indicatorName(item, findInstance(cs, put.id)), `${widthOf(item)} px`, colors, !item.certain)
     if (item.id === 'vwap' && !/^\d+$/.test(tf || '')) missing.push('VWAP is on, and UCT draws it on intraday charts only')
   })
   for (const n of read.not_matched || []) if (typeof n === 'string' && n.trim()) missing.push(n.trim().slice(0, 120))
+
+  if (v.visible) lineRow('Volume', v.on_price_pane ? 'Under the price' : 'Own pane', [cs.volume.upColor, cs.volume.downColor], without('volume'))
 
   // ── panes: the picture's own order, each at the picture's own share of the height ──
   if (price && lower.length) {
@@ -310,6 +320,10 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
 
   // ── watermark: which lines, their exact sizes, where they sit ──
   const w = read.watermark || {}
+  const watermarkRow = (fields, color) => {
+    const said = WM_FIELDS.filter((f) => fields[f]).join(', ')
+    canvasRow('Watermark', said.charAt(0).toUpperCase() + said.slice(1), color, without('watermark'))
+  }
   const lines = (measured.watermark?.lines || []).filter((l) => WM_FIELDS.includes(l.field))
   const first = {}
   for (const l of lines) first[l.field] = first[l.field] || l
@@ -338,11 +352,14 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
       x: share(((left + right) / 2 - price[0]) / pw),
       y: share(((top - price[1]) * zoom + reserved / 2) / box.h),
     }
-    add(`Watermark: ${WM_FIELDS.filter((f) => fields[f]).join(', ')}`, hex(w.color))
+    watermarkRow(fields, hex(w.color))
+  } else if (w.added) {
+    // asked for in words, on a picture that has none: UCT's own, in the color asked for
+    cs.watermark = { ...cs.watermark, visible: true, ...(hex(w.color) ? { color: hex(w.color) } : {}) }
+    watermarkRow(cs.watermark.lines, hex(w.color))
   } else {
     cs.watermark = { ...cs.watermark, visible: false }
     if (w.visible) missing.push('A watermark is there, and its size could not be measured')
-    else add('No watermark')
   }
 
   // ── header ──
@@ -369,9 +386,9 @@ export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
     const fields = patch.fields.slice(0, -1)
     fields[at] = key   // in the stat's own place in the row
     cs.header = { ...cs.header, ...patch, fields, statLabels: { ...cs.header.statLabels, [key]: own.name(days) } }
-    add(own.name(days))
   }
-  if (stats.length) add(`Stats: ${stats.map((k) => HEADER_STAT_BY_KEY[k].label).join(', ')}`)
+  if (tf) canvasRow('Timeframe', tfLabel(tf))
+  if (stats.length) canvasRow('Stats', cs.header.fields.map((k) => cs.header.statLabels?.[k] || HEADER_STAT_BY_KEY[k]?.label).join(', '), [], without('stats'))
 
   const place = { tradingview: 'TradingView', deepvue: 'DeepVue', tc2000: 'TC2000', thinkorswim: 'thinkorswim', stockcharts: 'StockCharts', marketsurge: 'MarketSurge' }[read.platform]
   return { settings: mergeChartSettings(cs), tf, name: `${place || 'Picture'}${tf ? ` ${tfLabel(tf)}` : ''}`, items, missing: [...new Set(missing)], unmatched }

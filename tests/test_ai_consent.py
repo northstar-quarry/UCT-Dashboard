@@ -64,6 +64,7 @@ MEMBER_CONTENT_ROUTES = [
     ("POST", "/api/agent/turn/stream"),
     ("POST", "/api/user-definitions/converse"), ("POST", "/api/user-definitions/propose"),
     ("POST", "/api/pine/translate"), ("POST", "/api/indicator-vision/candidates"), ("POST", "/api/chart-picture/read"),
+    ("POST", "/api/chart-picture/custom"), ("POST", "/api/chart-picture/change"),
     ("POST", "/api/screener/compile"),
     ("POST", "/api/breadth-monitor/custom/compile"), ("POST", "/api/breadth-monitor/custom/ask"),
     ("POST", "/api/research/explain/NVDA"), ("POST", "/api/research/compare/NVDA/AMD/explain"),
