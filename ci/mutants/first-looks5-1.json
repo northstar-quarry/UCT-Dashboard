@@ -1,0 +1,46 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "FL18",
+   "mutant": "the others wait on after a loss",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                if not fut.done():\n                    fut.set_exception(SeedChildLost(self._why))\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL28",
+   "mutant": "the clock is the one of the answer",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                return await child.ask(sym, gap, self.bc._clock_ms())\n",
+   "to": "                return await child.ask(sym, gap, self.bc._clock_ms() + 60_000)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL55",
+   "mutant": "a stamp stays after its chart",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            self._wm_drop((cid, sym, key) for cid in self._routes)\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL61",
+   "mutant": "wrong charts are not noticed",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        if not off and want == self._keys and kr",
+   "to": "        if not off and kr",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wish_not_lost.py"
+  },
+  {
+   "id": "FL82",
+   "mutant": "the last late beat, not the latest",
+   "file": "api/services/bar_stream.py",
+   "from": "            if late > worst[0]:\n",
+   "to": "            if True:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bar_stream_late_beat.py"
+  }
+ ]
+}
