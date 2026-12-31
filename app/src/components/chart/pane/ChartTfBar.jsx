@@ -27,6 +27,9 @@ const TF_GROUP = { display: 'flex', alignItems: 'center', gap: 'inherit', flex: 
 export const TF_HOVER_REST_MS = 80
 /** ⚡ (2026-12-30) THE MOUSE ON THE BUTTONS this long names them all (`onTfsNear`): on its way across the row it names none. */
 export const TFS_NEAR_MS = 40
+/** (2026-12-30) ...and with them the menu's, which the arrow beside them opens: a chart too narrow for its buttons keeps the others there, and the
+ *  way to the arrow and down the menu is longer than a connection takes. These five are all there are (a custom one is drawn from one of them). */
+const MENU_TFS = ['1', '5', '15', '30', '60']
 
 // ⚡ (2026-12-03) `onTfIntent(code)`: a LEFT MOUSE PRESS on a timeframe button, before its click (~80-120 ms later): the
 // double buffer prepares that timeframe in its hidden layer so the click flips (useDoubleBuffer `prepareTf`)
@@ -47,7 +50,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, on
   const armRest = (code) => { cancelRest(); restRef.current = setTimeout(() => { restRef.current = 0; onTfIntent?.(code) }, TF_HOVER_REST_MS) }
   useEffect(() => cancelRest, [])
   const nearRef = useRef({ timer: 0, told: false })
-  const tellNear = () => { const n = nearRef.current; clearTimeout(n.timer); n.timer = 0; n.told = true; onTfsNear?.(visibleTfs.map(([code]) => code)) }
+  const tellNear = () => { const n = nearRef.current; clearTimeout(n.timer); n.timer = 0; n.told = true; onTfsNear?.([...new Set([...visibleTfs.map(([code]) => code), ...(showMenu ? MENU_TFS : [])])]) }
   const leaveNear = () => { const n = nearRef.current; clearTimeout(n.timer); n.timer = 0; n.told = false }
   const overNear = (e) => {
     const n = nearRef.current
