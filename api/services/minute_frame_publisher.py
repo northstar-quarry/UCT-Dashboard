@@ -1288,7 +1288,8 @@ class Publisher:
                     done = True
                     if job[0] == "again":
                         with self._today_lock:
-                            entries = _today_entries(mf.maybe_gunzip(self.today.snapshot()))
+                            blob = self.today.snapshot()
+                        entries, blob = _today_entries(mf.maybe_gunzip(blob)), None
                         job = (*job, [raw for _seq, raw in entries])
                         writer.given = entries[-1][0] if entries else -1       # (frames queued since may be in it already)
                     for raw in job[2]:
@@ -2196,11 +2197,14 @@ class _ChildWriter:
         self._child, self.day, self.epoch = child, day, epoch
         self._told = False
 
-    def add_frame(self, raw: bytes) -> None:
-        if not self._told:
+    def _say(self, *word) -> None:
+        if not self._told:                         # (whatever comes first: the child still holds the state before this one)
             self._child.say("day", self.day, self.epoch)
             self._told = True
-        self._child.say("frame", raw)
+        self._child.say(*word)
+
+    def add_frame(self, raw: bytes) -> None:
+        self._say("frame", raw)
 
     def write(self, daily: dict, prefix: str, ident: int) -> dict:
         rows, first = iter(daily.items()), True
@@ -2208,7 +2212,7 @@ class _ChildWriter:
             part = dict(itertools.islice(rows, SNAP_CHILD_DAILY))
             if not part and not first:
                 break
-            self._child.say("daily", first, part)
+            self._say("daily", first, part)
             first = False
         return self._child.ask("write", prefix, ident)
 

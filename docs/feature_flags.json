@@ -5875,6 +5875,18 @@
       "owner": "chart speed (zero-network switch)",
       "note": "How often the publisher writes the day snapshot while MINUTE_FRAMES_SNAPSHOT is on. The trade is stream-ingest's upload (8.5 MB a snapshot at 14:30 ET, ~8 GB a day at 1) against the minute files every page open has to read on top of the snapshot. Unreadable values read as 1. Rails: tests/test_minute_snapshot.py (S3)."
     },
+    "MINUTE_FRAMES_SNAP_CHILD": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-31",
+      "read_at": "api/services/minute_frame_publisher.py::_snap_child_on, read once when stream-ingest's publisher is built",
+      "kind": "switch",
+      "status": "armed",
+      "where": [],
+      "default": "unset = on",
+      "values": ["1 / unset = the day snapshot is added to, joined, compressed and uploaded in a child process", "0 = by a thread of stream-ingest, as before"],
+      "owner": "chart speed (live prices on time)",
+      "note": "WHERE the day snapshot is made (MINUTE_FRAMES_SNAPSHOT says whether). A thread of the process that reads the vendor's socket holds the GIL for all of its pure Python (over 1 s a minute by the afternoon), and the live prices of those seconds came late. The object, its name and what head.json says are the same byte for byte. A child that dies or hangs costs that moment's snapshot; the next one is given the day again; after three in one day the thread does the rest of the day. Rollback: 0 on stream-ingest and a restart of it. Rails: tests/test_minute_snapshot_child.py."
+    },
     "SUPPORT_DIGEST_POST": {
       "repo": "uct-dashboard",
       "since": "2026-12-23",

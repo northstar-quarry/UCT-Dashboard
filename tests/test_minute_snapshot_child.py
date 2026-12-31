@@ -175,10 +175,10 @@ def test_c1_a_whole_day_has_the_same_heads_and_the_same_objects_with_the_child_a
 
 # ── C2: nothing of it here ────────────────────────────────────────
 
-def _drive(pub, clock, k, px=None):
-    clock["ms"] = (rep.M0 + k + 1) * 60000
-    pub.on_am("AAPL", rep._am(rep.M0 + k, px or 10.0 + k))
-    rep._run_to(pub, clock, (rep.M0 + k + 1) * 60 + 5)
+def _drive(pub, clock, k, m0=rep.M0):
+    clock["ms"] = (m0 + k + 1) * 60000
+    pub.on_am("AAPL", rep._am(m0 + k, 10.0 + k))
+    rep._run_to(pub, clock, (m0 + k + 1) * 60 + 5)
 
 
 def test_c2_no_part_of_the_work_is_done_in_this_process(bucket, child, monkeypatch):
@@ -353,25 +353,24 @@ def test_c3_a_snapshot_written_but_not_named_yet_is_named_after_a_loss(bucket, c
 def test_c5_after_three_losses_the_day_is_finished_here_and_the_next_one_has_a_child_again(bucket, child):
     r2, clock = rep.R2(), {"ms": 0}
     pub = rep._pub(r2, clock, 42, snapshot=True, snap_child=child)
+    m1 = fx._unix(rep.DAY, 19, 54) // 60                          # (the day's last six minutes: the next one begins after them)
     for k in range(6):
         if k in (1, 2, 3):
             child._proc.kill()
             child._proc.join(10)
-        _drive(pub, clock, k)
+        _drive(pub, clock, k, m1)
         _heads_are_whole(bucket, r2)
     pub.encode_pending()
     pub.flush_uploads()
     assert pub.stats["snap_child_lost"] == mfp.SNAP_CHILD_LOSSES == 3 and pub._snap_here and child._proc is None
     assert isinstance(pub._snap, ms.SnapWriter) and "in this process for the rest of the day" in _last_warning[-1]
     snap = rep._head(r2)["snap"]
-    assert snap["seq"] == rep.S0 + 5 and f"live1m/{rep.DAY}/{snap['name']}" in r2.objects       # its put is this process's
-    assert [f["seq"] for f in _heads_are_whole(bucket, r2)["frames"]] == [rep.S0 + k for k in range(6)]
+    assert snap["seq"] == 959 and f"live1m/{rep.DAY}/{snap['name']}" in r2.objects               # its put is this process's
+    assert [f["seq"] for f in _heads_are_whole(bucket, r2)["frames"]] == list(range(954, 960))
     day2 = "2026-11-19"
     m2 = fx._unix(day2, 4, 0) // 60
     for k in range(2):
-        clock["ms"] = (m2 + k + 1) * 60000
-        pub.on_am("AAPL", rep._am(m2 + k, 30.0))
-        rep._run_to(pub, clock, (m2 + k + 1) * 60 + 5)
+        _drive(pub, clock, k, m2)
     pub.encode_pending()
     pub.flush_uploads()
     assert child._proc is not None and child.losses == 0 and not pub._snap_here
