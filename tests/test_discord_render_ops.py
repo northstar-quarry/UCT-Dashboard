@@ -172,6 +172,12 @@ def test_a_week_that_stands_still_is_told_from_a_price_that_moves(why, c, h, v, 
     assert ops.week_is_its_days(_DAYS, week, ET_EVENING_WED) is evening, f"{why}: nothing moves in the evening"
 
 
+def test_a_new_week_that_never_came_does_not_pass_on_the_volume_of_the_old_one():
+    week = [_day("2026-09-18", 104.0, 98.0, 5000), _day("2026-09-25", 105.0, 100.1, 5000)]
+    assert not ops.week_is_its_days(_DAYS, week, ET_NOON_WED)
+    assert ops.week_is_its_days(_DAYS, week[1:] + [_day("2026-10-02", 104.0, 100.1, 240)], ET_NOON_WED), "...and with it, it does"
+
+
 def test_a_day_that_is_over_is_compared_exactly_and_nothing_is_no_week():
     yesterday = _DAYS[:-1]                                   # Wednesday noon, and Wednesday has no candle yet
     assert ops.week_is_its_days(yesterday, [_day("2026-10-02", 104.0, 99.0, 200)], ET_NOON_WED)

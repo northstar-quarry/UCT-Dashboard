@@ -302,7 +302,8 @@ def week_is_its_days(days: list | None, week: list | None, now: float | None = N
     ⛔ While the market trades the two are read one after the other, each from its own cache, so the price moves in between:
     on 2026-12-30/31 this check was red 12 times of 17 in market hours, always by a few cents, and never of 28 outside
     them. A week that stands still is told apart by what it is missing: today's trades. So for a day that still runs the
-    week must hold the volume of its days before today and at least half of today's, with a close and a high within 1 %."""
+    week must be this week's (`t` is its Friday: without that, a new week that never came would pass, on the volume of the
+    old one) and hold the volume of its days before today and at least half of today's, with a close and a high within 1 %."""
     if not days or not week:
         return False
     d, w = days[-1], week[-1]
@@ -313,7 +314,8 @@ def week_is_its_days(days: list | None, week: list | None, now: float | None = N
         return False
     monday = (today - dt.timedelta(days=today.weekday())).isoformat()
     before = sum(x["v"] for x in days[:-1] if str(x["t"])[:10] >= monday)
-    return (w["v"] >= before + d["v"] / 2 and abs(w["c"] - d["c"]) <= 0.01 * d["c"] and w["h"] >= 0.99 * d["h"])
+    return (str(w["t"])[:10] >= today.isoformat() and w["v"] >= before + d["v"] / 2
+            and abs(w["c"] - d["c"]) <= 0.01 * d["c"] and w["h"] >= 0.99 * d["h"])
 
 
 def run_smoke(*, produce=None, bars=None, flow=None, clock=time.monotonic, now: float | None = None) -> dict:
