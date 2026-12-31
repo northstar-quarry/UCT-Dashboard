@@ -33,6 +33,10 @@ describe('one row', () => {
     expect(tradeDays({ entryDate: '2026-10-19', exitDate: '2026-10-23' })).toBe('Oct 19 – Oct 23')
     expect(tradeDays({ entryDate: '2026-10-19', exitDate: '2026-10-19' })).toBe('Oct 19')
     expect(tradeDays({ entryDate: null, exitDate: '2026-10-23' })).toBe('Oct 23')      // nobody knows when it was opened: it said "— – Oct 23"
+    // Of another year: the year once, at the end. From January 1 on that is every trade of the year before.
+    expect(tradeDays({ entryDate: '2025-12-29', exitDate: '2025-12-31' })).toBe('Dec 29 – Dec 31, 2025')
+    expect(tradeDays({ entryDate: '2025-12-31', exitDate: '2025-12-31' })).toBe('Dec 31, 2025')
+    expect(tradeDays({ entryDate: '2025-12-29', exitDate: '2026-01-05' })).toBe('Dec 29, 2025 – Jan 5')
   })
 })
 

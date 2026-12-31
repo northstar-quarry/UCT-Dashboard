@@ -112,10 +112,13 @@ export const TRADES_SORT = Object.freeze({
   tiebreak: (a, b) => closedLast(a.of, b.of),
 })
 
-/** "Oct 26", or "Oct 19 – Oct 23" when it was held over a night. Its last day alone, where nobody knows when it was opened. */
+/** "Oct 26", or "Oct 19 – Oct 23" when it was held over a night. Its last day alone, where nobody knows when it was opened. Both in one
+ *  year that is not this one: it is said once, at the end (as in rangeDays.js). A phone's line has no room for it twice. */
 export function tradeDays(t) {
   const [from, to] = [dateWord(t.entryDate), dateWord(t.exitDate)]
-  return from === to || !t.entryDate ? to : `${from} – ${to}`
+  if (from === to || !t.entryDate) return to
+  const year = /, \d{4}$/.exec(to)?.[0]
+  return `${year && from.endsWith(year) ? from.slice(0, -year.length) : from} – ${to}`
 }
 
 /** What a list of closed trades comes to. A break-even trade is one of the trades and in the money, and neither won nor lost: the
