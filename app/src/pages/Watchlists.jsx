@@ -37,6 +37,7 @@ import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useRowPress } from '../components/chart/useRowPress'
+import { rowsBeside } from '../components/chart/useRowAsk'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 
 // Above this many rows a watchlist renders through the virtualizer. Chosen to sit
@@ -297,6 +298,7 @@ export const nextWatchColSort = (prev, key) => nextSort(prev, key, firstSortDir)
 export const WATCHLIST_DEFAULT_SORT = Object.freeze({ key: 'chg', dir: 'desc' })
 // The sort a member picks on a PREBUILT list (whose columns reset on every open) — kept here.
 const EPHEMERAL_SORT_LS = 'uct.charts.watchlist.prebuiltSort.v1'
+const STOCK_ROWS = '[data-watch-sym]:not([data-group-line])'   // (a group's line, a theme or a sector, is a WatchRow too)
 
 // S2 CP4 — resolved ONCE at module scope: a lookup inside the handler would
 // re-scan the table on every keystroke, and a miss would silently disable
@@ -885,6 +887,7 @@ const WatchRow = React.memo(function WatchRow({
   return (
     <div
       data-watch-sym={sym}
+      data-group-line={isGroup || undefined}
       className={`${styles.listRow} ${styles.wlRow}${isSelected ? ' ' + styles.listRowSelected : ''}`}
       style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       data-swipe={swipe.pending || undefined}
@@ -897,7 +900,7 @@ const WatchRow = React.memo(function WatchRow({
       // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
       // charts' next symbol, so the hidden layer is on it by the release (the click is what switches)
       onPointerDown={(e) => { if (!isGroup && e.button === 0 && e.pointerType === 'mouse') onPress?.(sym) }}
-      onPointerEnter={(e) => { if (isGroup) return; onIntent(sym); if (e.pointerType === 'mouse') onHoverRest?.(sym, e.clientX, e.clientY) }}
+      onPointerEnter={(e) => { if (isGroup) return; onIntent(sym); if (e.pointerType === 'mouse') onHoverRest?.(sym, e.clientX, e.clientY, e.currentTarget) }}
       onPointerMove={(e) => { if (isGroup) return; onIntent(sym, e.clientX, e.clientY); if (e.pointerType === 'mouse') onHoverMove?.(sym, e.clientX, e.clientY) }}
       onPointerLeave={() => { if (isGroup) return; onIntent(null); onHoverRest?.(null) }}
       onFocus={() => (isGroup ? undefined : onIntent(sym))}
@@ -3780,6 +3783,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const { onRowIntent, onRowPress, onRowHoverRest, onRowHoverMove, clickCame, dropRowName } = useRowPress({
     center: () => hub.get(), tfs: () => warmTfsRef.current,
   })
+  // (the rows beside the one the mouse has come to, for their live prices: as they lie on the page, where a list is sorted; a group's
+  // line is no ticker)
+  const onRowRest = useCallback((sym, x, y, el) => onRowHoverRest(sym, x, y,
+    el && (() => rowsBeside(pageRef.current, STOCK_ROWS, el).map((r) => r.dataset.watchSym))), [onRowHoverRest])
   /* ⭐ WHERE A REVIEW IS BORN. Picking a row publishes the ordered set ALONGSIDE
    * the symbol, so the chart inherits the context instead of receiving one
    * ticker and losing the list. `visibleSymsFlat` is passed as-is — it is
@@ -3844,7 +3851,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           flagged={isFlagged(sym)} selected={seenSym === sym} orderedKeys={orderedKeys}
           showLogos={wlSettings.showLogos} tintEnabled={wlSettings.tintEnabled} logoSize={rowLogoSize} deferLogo={deferLogo}
           isOwner={isOwner} wlId={wlId} isMember={isMember}
-          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowHoverRest} onHoverMove={onRowHoverMove} onCtx={onRowCtx}
+          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowRest} onHoverMove={onRowHoverMove} onCtx={onRowCtx}
           onSwipeRemove={isTouch && isOwner && wlId ? onRowSwipeRemove : null} onSwipeAlert={isTouch ? onRowSwipeAlert : null}
           chgMode={isTouch ? chgMode : 'pct'} onCycleChg={isTouch ? onCycleChg : null}
         />
@@ -3933,7 +3940,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         onToggleFlag={onRowFlag}
         onIntent={onRowIntent}
         onPress={onRowPress}
-        onHoverRest={onRowHoverRest}
+        onHoverRest={onRowRest}
         onHoverMove={onRowHoverMove}
         onCtx={onRowCtx}
         onAttention={onRowAttention}

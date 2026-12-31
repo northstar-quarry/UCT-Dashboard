@@ -168,7 +168,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const rowPointer = useListPointer(names ? rowPress : null, el => {
     const row = pending || !bus.drives(id) || !hasKeys() ? null : el.closest?.('[data-index]')
     return (row && order[row.dataset.index]) || null
-  })
+  }, '[data-index]')
 
   // A NEW screen puts its first stock on the colour, from the leading list only. A refresh never does:
   // when the selected stock leaves the list, the chart stays on what the member was looking at.

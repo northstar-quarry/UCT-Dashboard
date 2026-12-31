@@ -17,10 +17,10 @@ import { flushSync } from 'react-dom'
 import { pressPreRenderAllowed, timePressRender } from './boardVisibility'
 import { pressChartsFor, pressPreRenderFits, PRESS_RENDER_MAX_CHARTS, pressStepFits, stageRowPrep, stagedRowFor, cancelRowPrep, runRowPrepStep, markPressTargets, slowPressDevice, noteRowRest } from './pressBoard'
 import { publishTypedNext, typedNextFor } from './neighborFrames'
-import { ROW_HOVER_STILL_PX, ROW_PRESS_INTENT, useKeyQuiet } from './useRowAsk'
-import { prefetchBarOnIntent } from '../../utils/barsWarm'
+import { ROW_HOVER_STILL_PX, ROW_NEAR_AFTER_PRESS_MS, ROW_NEAR_MS, ROW_PRESS_INTENT, useKeyQuiet } from './useRowAsk'
+import { prefetchBarOnIntent, rowsNear } from '../../utils/barsWarm'
 import { afterPaint } from '../../utils/afterPaint'
-import { PRESS } from '../../lib/pressClock'
+import { lastPress, PRESS } from '../../lib/pressClock'
 
 export { ROW_HOVER_KEY_QUIET_MS, ROW_HOVER_STILL_PX, ROW_HOVER_WARM_MS, ROW_PRESS_INTENT, useListPointer } from './useRowAsk'
 
@@ -32,13 +32,16 @@ export const ROW_HOVER_REST_MS = 80
 export const ROW_HOVER_STILL_MS = 25
 // (onRowPress, an overdue rest) the presses that make the key-quiet window, less the pointer press being handled now
 const PRESS_BUT_POINTER = PRESS.filter((t) => t !== 'pointerdown')
+// (`near`) those that switch a chart: a wheel turn does not
+const SWITCHES = PRESS.filter((t) => t !== 'wheel')
 
 /**
  * The row handlers of one list. `center()`: the symbol the list's charts show now. `tfs()`: the timeframes they show (each
  * row's bars are warmed on every one). Both are read when the pointer moves or presses, never in a render. `shown`: the charts'
  * symbol as this render saw it, for a host that has no store to follow it by (a row's name is withdrawn once it changes);
  * undefined: the host runs `dropRowName` itself. `ask(sym, tf, opts)`: how a row's bars are asked for, where it is not the
- * lists' own warm (the Terminal's: a coin's go another way).
+ * lists' own warm (the Terminal's: a coin's go another way). `onRowHoverRest`'s fourth: the tickers of the rows
+ * beside the one the mouse has come to, as a function (`near`; useRowAsk.js rowsBeside); none given: no row is asked for this early.
  * Every function returned is stable for the list's life. `clickCame()`: call it first in the row's click.
  */
 export function useRowPress({ center, tfs, shown = undefined, ask = prefetchBarOnIntent }) {
@@ -103,7 +106,20 @@ export function useRowPress({ center, tfs, shown = undefined, ask = prefetchBarO
   // (utils/afterPaint: the frame, then a task of its own), as the timeframe buttons' preparation does (useDoubleBuffer
   // prepareTf). A click that arrives while the hidden layer's split is still running finishes it (finishSplit, #4059).
   useEffect(() => () => { pressNameRef.current?.() }, [])
+  // ⭐⭐ (2026-12-31, production in a session, clicks from far away: the picture there at once, the current candle 24-77 ms behind it: its
+  // price was asked for once the mouse had rested 120 ms) THE MOUSE HAS COME TO A ROW: its live price, and those of the rows beside it, are
+  // asked for ROW_NEAR_MS later (barsWarm rowsNear: one connection for them all). Its bars, and its name, wait for the rest as before.
+  // ⛔ A row a scroll or an arrow walk left under a still pointer is none the member came to (`warmRow`'s rule); a press asks for its own,
+  // and a mouse that moves on right after one waits until its chart stands (ROW_NEAR_AFTER_PRESS_MS).
+  const nearRef = useRef(0)
+  useEffect(() => () => clearTimeout(nearRef.current), [])
+  const near = useCallback((sym, beside) => {
+    const cur = io.current.center()
+    if (!cur || sym === cur || (pointer.quiet() && !pointer.moved())) return
+    try { rowsNear(sym, beside().filter((s) => s !== cur), io.current.tfs()) } catch { /* a warm only */ }
+  }, [pointer])
   const onRowPress = useCallback((sym) => {
+    clearTimeout(nearRef.current)
     // ⭐⭐ (2026-12-17, the slow-PC sweep with the rest counters: 'shadow-other-row' clicks on which the resting mouse decided
     // NOTHING, neither named nor refused, though the pointer had rested 200 ms; the press's after-paint naming was dropped by the
     // click on each) A REST THAT WAS DUE BEFORE THE PRESS IS NAMED BY THE PRESS, IN ITS OWN TASK. On a busy page the rest's timer
@@ -233,12 +249,14 @@ export function useRowPress({ center, tfs, shown = undefined, ask = prefetchBarO
       restNames(h.sym, h.slow, still)
     }, Math.max(0, due - Date.now()))
   }, [restNames])
-  const onRowHoverRest = useCallback((sym, x, y) => {
+  const onRowHoverRest = useCallback((sym, x, y, beside = null) => {
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
+    clearTimeout(nearRef.current)
     hoverRef.current = null
     if (!sym) return
     pointer.note(x, y)
     const now = Date.now()
+    if (beside) nearRef.current = setTimeout(near, Math.max(ROW_NEAR_MS, lastPress(SWITCHES) + ROW_NEAR_AFTER_PRESS_MS - now), sym, beside)
     const slow = slowPressDevice()
     if (slow) noteRowRest('slow')
     // ⭐⭐ (2026-12-20, linked8 row clicks: 2-3 of the 8 charts were prepared by the click, so it drew the other 5-6 as normal
@@ -250,7 +268,7 @@ export function useRowPress({ center, tfs, shown = undefined, ask = prefetchBarO
     const early = slow || (!!cur && pressChartsFor(cur) > PRESS_RENDER_MAX_CHARTS)
     hoverRef.current = { sym, at: now, movedAt: now, slow, early, x: Number(x), y: Number(y) }
     armRest()
-  }, [armRest, pointer])
+  }, [armRest, near, pointer])
   const onRowHoverMove = useCallback((sym, x, y) => {
     pointer.note(x, y)
     const h = hoverRef.current

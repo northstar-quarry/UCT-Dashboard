@@ -381,6 +381,8 @@ describe('the chart about to open is asked for before the press', () => {
     chart('SEEN', '5', { shown: true }); tick(REBUILD_GATHER_MS)
     expect(carrying('SEEN:5').length, 'the chart on screen has its turns all the same').toBe(1)
     y.off()
+    tick(QUICK_WINDOW_MS); chart('BUSY2', '5'); tick(60)
+    expect([asks(chart, 1, 'I'), asks(early, 3, 'J'), asks(chart, QUICK_MAX + 2, 'K')], 'a hidden one, three early ones, and the hidden ones have the rest of theirs').toEqual([1, 3, QUICK_MAX - 1])
   })
 
   it('E5 the page\'s regroups leave its connection alone', () => {
