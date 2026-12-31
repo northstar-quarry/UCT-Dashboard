@@ -129,13 +129,32 @@ export function nameAtNumbers(name, inputs) {
   })
 }
 
+const TICKER = /^[A-Z][A-Z0-9.]{0,9}$/
+/** ⭐⭐ (2026-12-30) ...and each TICKER that is a symbol setting's default, written as the symbol this instance reads: a line named
+ *  "Ratio to SPY" set to QQQ is "Ratio to QQQ". By the rule of the numbers: two settings on one default that now differ change nothing. */
+function atSymbols(name, def, inputs) {
+  const moved = new Map()
+  for (const i of Array.isArray(def.inputs) ? def.inputs : []) {
+    if (!i || i.scriptRead !== 'symbol' || typeof i.default !== 'string' || !TICKER.test(i.default)) continue
+    const now = Object.prototype.hasOwnProperty.call(inputs, i.key) ? inputs[i.key] : i.default
+    const to = typeof now === 'string' && now.trim() ? now.trim().toUpperCase() : i.default
+    moved.set(i.default, moved.has(i.default) && moved.get(i.default) !== to ? null : to)
+  }
+  if (![...moved].some(([from, to]) => to !== null && to !== from)) return name
+  return name.replace(/(^|[^A-Za-z0-9.])([A-Z][A-Z0-9]*(?:\.[A-Z]+)?)(?![A-Za-z0-9])/g, (all, before, word) => {
+    const to = moved.get(word)
+    return typeof to === 'string' ? before + to : all
+  })
+}
+
 /** ⭐⭐ (2026-12-16, graders on two rounds: "the name says '10-bar hold' and goes wrong when the setting is changed") A
  *  JAVASCRIPT INDICATOR'S NAME FOLLOWS ITS SETTINGS. `name` with each number that is a declared numeric setting's DEFAULT
  *  written as this instance's value ("Breakout 20" at a lookback of 55 is "Breakout 55"). Unchanged where the instance
  *  changed nothing, where two settings share that default and now differ (which one the name means cannot be told), and
  *  for every definition that is not a script. Never throws. */
-export function nameAtSettings(name, def, inputs) {
-  if (typeof name !== 'string' || !def || !def.compute || def.compute.kind !== 'script' || !isObj(inputs)) return name
+export function nameAtSettings(given, def, inputs) {
+  if (typeof given !== 'string' || !def || !def.compute || def.compute.kind !== 'script' || !isObj(inputs)) return given
+  const name = atSymbols(given, def, inputs)
   const moved = new Map()
   for (const i of Array.isArray(def.inputs) ? def.inputs : []) {
     if (!i || typeof i.key !== 'string' || typeof i.default !== 'number' || !Number.isFinite(i.default)) continue

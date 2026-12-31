@@ -25,6 +25,16 @@ describe('a script indicator\'s name is written at this instance\'s settings', (
     expect(nameAtSettings('Channel 20', def(same), { a: 30 })).toBe('Channel 20')
     expect(nameAtSettings('Channel 20', def(same), { a: 30, b: 30 })).toBe('Channel 30')
   })
+  it('⭐ (2026-12-30) a ticker that is a symbol setting is the one this copy reads', () => {
+    const vs = [{ key: 'vs', type: 'string', default: 'SPY', scriptRead: 'symbol' }, { key: 'len', type: 'int', default: 50 }]
+    expect(nameAtSettings('Ratio to SPY, 50-day average', def(vs), { vs: 'qqq', len: 20 })).toBe('Ratio to QQQ, 20-day average')
+    expect(nameAtSettings('SPYDER and SPY.X', def(vs), { vs: 'QQQ' })).toBe('SPYDER and SPY.X')             // another word, another ticker
+    expect(nameAtSettings('Ratio to SPY', def(vs), {})).toBe('Ratio to SPY')
+    expect(nameAtSettings('Ratio to SPY', def(vs), { vs: ' ' })).toBe('Ratio to SPY')
+    const two = [vs[0], { ...vs[0], key: 'b' }]
+    expect(nameAtSettings('Ratio to SPY', def(two), { vs: 'QQQ' })).toBe('Ratio to SPY')                    // which one it means cannot be told
+    expect(nameAtSettings('Ratio to SPY', def([{ key: 'vs', type: 'string', default: 'SPY' }]), { vs: 'QQQ' })).toBe('Ratio to SPY')
+  })
   it('a choice, a colour or a missing value never moves a number', () => {
     const mixed = [{ key: 'len', type: 'int', default: 20 }, { key: 'kind', type: 'choice', default: 'EMA' }]
     expect(nameAtSettings('EMA 20', def(mixed), { kind: 'SMA', len: 'x' })).toBe('EMA 20')
