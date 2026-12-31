@@ -236,6 +236,7 @@
 .refGroup { margin: 6px 0; font-size: 12.5px; }
 .refGroup > summary { cursor: pointer; font-weight: 600; color: var(--menu-text, #ededed); }
 .refCount { font-weight: 400; color: var(--menu-text-faint, #93939a); }
+.exampleGroup { margin: 12px 0 0; font-size: 12px; font-weight: 500; color: var(--menu-text, #ededed); }
 .refList { list-style: none; margin: 6px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .refRow { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
 .refName { max-width: 100%; padding: 3px 6px; border: 1px solid var(--menu-border, #2a2a2e); border-radius: 6px; background: #0a0a0b; color: var(--menu-text, #ededed);

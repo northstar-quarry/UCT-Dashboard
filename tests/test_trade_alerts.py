@@ -163,7 +163,7 @@ def test_an_entry_answers_with_the_alert_itself_then_adds_the_chart(desk):
     card = reply["data"]["embeds"][0]
     assert card["title"] == "Long $NVDA" and card["description"] == "Entry @ $100.00"
     assert card["author"]["name"] == "TSDR TRADING", "the alert must say who posted it"
-    assert set(buttons(reply["data"])) == {"Trim", "Exit", "Add", "Edit"}
+    assert set(buttons(reply["data"])) == {"Trim", "Exit", "Add", "Edit", "Update"}
     edit, = desk.discord.of("PATCH")
     assert edit["image"] and edit["path"].endswith("/webhooks/123/tok/messages/@original")
     assert edit["json"]["embeds"][0] == {**card, "image": {"url": "attachment://NVDA_entry.png"}}
@@ -419,7 +419,7 @@ def test_undo_puts_an_exit_back_on(desk):
     assert "All of your $NVDA position is on again" in reply["data"]["content"]
     trade, = store.open_trades(UT_GUILD)
     assert trade.remaining == 1 and trade.closed_at is None
-    assert set(buttons(desk.discord.of("PATCH", image=False)[-1]["json"])) == {"Trim", "Exit", "Add", "Edit"}
+    assert set(buttons(desk.discord.of("PATCH", image=False)[-1]["json"])) == {"Trim", "Exit", "Add", "Edit", "Update"}
 
 
 def test_an_old_alert_is_taken_down_as_the_bot(desk, monkeypatch):
@@ -566,7 +566,7 @@ def test_custom_ids_fit_and_are_unique():
     trade = store.Trade(store.new_id(), "1", "2", "9" * 20, "n", "", "NVDA", "NVDA", "long", 1, 1.0, None, "", "", 0.0)
     ids = [b["custom_id"] for b in ta.entry_buttons(trade)[0]["components"]]
     ids += [ta.modal(a, trade.id, trade.user_id, "x" * 200)["data"]["custom_id"] for a in ("undoentry",)]
-    assert len(set(ids)) == 5 and max(map(len, ids)) <= 100
+    assert len(set(ids)) == 6 and max(map(len, ids)) <= 100
     form = ta.modal("trim", trade.id, trade.user_id, "x" * 200)["data"]
     assert len(form["title"]) <= 45
     for row in form["components"]:

@@ -25,7 +25,7 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   The vendor's own low and high run up to two minutes behind, so the last four minutes are read second by second (`fetch_day`).
 - **The chart's timeframe** is `daily`, `1h`, `30m`, `15m` or `5m` (`hourly`, `30 min chart` and the like too), anywhere in
   the line. Unsaid, it is the one that trader chose last, in any server; Daily until they have chosen one. The read-back
-  shows it. Under every private receipt (entry, add, exit) four buttons draw that alert's chart again in another one, with
+  shows it. Under every private receipt (entry, add, exit, update) four buttons draw that alert's chart again in another one, with
   no new ping, and that choice is remembered too. Edit has it as a box. An exit or a redraw nobody chose a timeframe for goes one or
   more sizes up when the trade is too old to fit (`pick_tf`). Before the open the daily chart gets a flat candle for
   today at the price now. "held the daily 20ema" stays a note; `weekly chart` on its own is refused.
@@ -50,6 +50,13 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   other name can be typed.
 - **Edit**, on the alert, changes the setup, size, stop, chart and note, and draws the card again. It cannot change a price: a
   wrong price is taken down with Undo. A stop may be moved into profit: it is checked against the price now.
+- **Update**, on the alert and in the after-the-close message, posts a new card about a trade that is still on: the result
+  at the price now, how much is on, how long, the stop, and a link to the entry. The form takes a new stop, a note, or
+  both; left blank it posts how the trade stands. `breakeven` (or `b/e`) is what the trade cost, its average after an add.
+  Only a new stop pings the trader's role, and it also redraws the entry's card. A stop named in the note with its own box
+  left empty moves nothing, and the trader is told so privately. Undo takes the card down and puts the former stop back,
+  unless the stop has moved again since. It changes no result and is not in anyone's record (`trade_alert_updates`). It
+  always uses the live price: with none, nothing is posted. A member can post ten in 24 hours, counted apart from entries.
 - **Add**: a second `/entry` in something the trader already holds (same stock or contract, same side), or the Add button,
   joins that trade. The card shows the new average. 2% added to 5% is 2/5 of the money, so the shares depend on the
   price; when a size is missing or in words, each buy counts as the same number of shares and the card says "if equal
@@ -58,7 +65,8 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   Discord picture, or their initial when it cannot be loaded); the company's logo, the ticker, the side as a small green
   or red tag (an option is named in plain black) and one big number (the price paid, or the result on an exit, with the R
   multiple beside it when there was a stop); the chart with volume and price tags; then one row of grey boxes. An entry
-  has stop, size, risk and setup; an add has average, size, stop and setup; an exit has entry, exit, held, size and setup.
+  has stop, size, risk and setup; an add has average, size, stop and setup; an exit has entry, exit, held, size and setup;
+  an update has entry, now, stop, still on and held.
   The price paid is the big number, so an entry has no box for it. On an option's chart the price tags carry the ticker,
   because the prices on it are the stock's. A gold dot marks the entry. On an exit, a faint green or red box marks the trade
   from entry to exit.
@@ -102,7 +110,9 @@ process (`jobs_split` "trade_alert_watch"), or on the leader when there is none.
   option's own bid and ask (the middle, or the ask when they are far apart; one vendor call per strike). A stop reached before the open
   or after the close is told at the next open, if the price is still there.
 - **After the close.** Five minutes after the bell, one private message to each trader with something still on: expired
-  options first, then the rest with their prices, and a list to post an exit from.
+  options first, then the rest with their prices, and two lists: one to post
+  an exit from, and one to post an update from (expired options are not in that one). Nothing is posted until the trader
+  sends the form.
 - A trader who does not take direct messages gets the stop alert in the trade's channel instead, naming only the ticker.
   The after-the-close note is never posted in a channel.
 - Those buttons are the only thing this app answers outside our servers (`from_our_dm`), and each acts only on the
