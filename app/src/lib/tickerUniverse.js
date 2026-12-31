@@ -6,7 +6,8 @@
 // list here, the exact ticker is known on its LAST KEY, and a prefix with one completion names it on the prefix.
 //
 // The list is `/api/ticker-universe` (the cap universe /api/ticker-search ranks, ~3,600 symbols, ~27 KB, ~10 KB gzip),
-// fetched LAZILY (the first time a symbol search opens: never on any page's first open) and kept in localStorage under
+// fetched LAZILY (the first time a symbol search opens, or in a calm moment once a chart that takes typed letters is shown,
+// lib/searchListsAhead: never on the way to a page's first picture) and kept in localStorage under
 // its version, refreshed in the background once a day. Every reader is synchronous and answers null while nothing is
 // loaded, so a caller falls back to what it did before (the typing pause).
 
