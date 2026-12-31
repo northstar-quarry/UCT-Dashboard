@@ -1241,6 +1241,18 @@ def test_m27_the_file_of_covers():
         assert all(20060103 <= d <= 20261231 and datetime.date(d // 10000, d // 100 % 100, d % 100) for d in days) and all(5e3 < n < 3e10 for said in stretches for _d, n in said), ticker
 
 
+@pytest.mark.parametrize("ticker, day, millions, splits", [
+    ("BCS", 20090401, 2400.9, []), ("BCS", 20130920, 3209.0, []), ("BCS", 20150107, 4126.0, []),        # its rights issue of October 2013 came in five years at once
+    ("WIT", 20120613, 2459.6 * 2 * 4 / 3 * 2, [(20170622, 2.0), (20190315, 4 / 3), (20241211, 2.0)]),    # counts that left their line for a few weeks each year
+    ("RTO", 20190806, 368.9, []), ("PUK", 20100601, 1268.9, []), ("CCU", 20140509, 184.75, []), ("AEM", 20150630, 215.9, []), ("KB", 20091008, 343.0, []),
+    ("E", 20180503, 1795.6, []), ("HMC", 20181101, 1776.8, []), ("TM", 20150717, 1578.0, []),             # today's count between two filed ones
+    ("FHN", 20060502, 125.8, []), ("LAD", 20210720, 30.24, []), ("MU", 20100920, 994.7, []), ("TROX", 20151015, 115.6, []), ("VNET", 20240315, 259.7, []),
+    ("GSK", 20210415, 2522.5 * 0.8, [(20220722, 0.8)]),                                                 # without the shares it holds itself, as today's
+])
+def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
+    assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)
+
+
 def test_m27_a_build_without_the_file_answers_as_before(tmp_path, monkeypatch):
     for text in (None, "{", "{}"):
         path = tmp_path / f"{text}.json".replace("{", "a").replace("}", "b")
