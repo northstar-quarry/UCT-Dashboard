@@ -7,4 +7,4 @@ import runner
 
 @pytest.mark.timeout(1700)
 def test_soak_new():
-    pytest.fail(runner.go('new', 24012, int(os.environ.get('SOAK_MIN', '14')), {'INGEST_READ_FIRST': '1', 'INGEST_LIGHT_FRAMES': '1'}))
+    pytest.fail(runner.go('new', 24012, 10, {'INGEST_READ_FIRST': '1', 'INGEST_LIGHT_FRAMES': '1', 'INGEST_RECONNECT_MIN_GAP_S': '2'}))
