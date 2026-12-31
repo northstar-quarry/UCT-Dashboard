@@ -301,6 +301,21 @@ def test_a_run_for_some_names_leaves_the_others_their_grade(market, monkeypatch)
     assert seen == by_some
 
 
+def test_a_run_for_some_names_soon_after_a_day_leaves_the_others_their_grade(market, monkeypatch):
+    """⚰️ 2026-12-31: a day built within `SETTLED_S` of its session is built again as a whole by a run over all names. A run for some
+    took it for such a day too, asked nobody for the others' ratio, and from 2026-09-22 on 380 of 3,700 stocks had a grade."""
+    _some_names(market, monkeypatch)
+    was = {s: B.rows_of(market.day(s)) for s in (S1, S2, S3)}
+    for s in was:
+        market.set_index("backfill", s, at=B._noon(s) + AC.SETTLED_S / 2)
+    market.run(only={"OLDB"})
+    for s in was:
+        now = B.rows_of(market.day(s))
+        assert set(now) == ALL and all(now[t]["accdis"] in tuple("ABCDE") for t in ALL - {"FUND"}), (s, {t: r.get("accdis") for t, r in now.items()})
+        assert all(_own(now[t]) == _own(was[s][t]) for t in ALL - {"OLDB"}), "their rows stay"
+        assert now["OLDB"]["price"] == pytest.approx(2 * was[s]["OLDB"]["price"])
+
+
 def test_the_others_are_asked_for_on_the_days_that_have_them(market, monkeypatch):
     """A name whose chart cannot be read, or has no such day, costs nobody else the grade."""
     _some_names(market, monkeypatch)
