@@ -500,8 +500,11 @@ SPLITS_UNMENDED_ENV = "FFSEED_SPLITS_UNMENDED"
 #: a refused split this young is named even if no stored timeframe jumps by it: its own first day may not have been stored
 #: when the check looked, and a series that ends before it shows no jump yet
 UNMENDED_DAYS = 7
-#: the most tickers this may name in one night (seven on 2026-12-30). A record that names more is taken for a broken one and
-#: adds nobody: copies that are right are never lost in bulk. A person who has read the names raises it
+#: the most failed and refused tickers this may name in one night (seven on 2026-12-30). A record that names more is taken for a
+#: broken one and adds none of them: copies that are right are never lost in bulk. A person who has read the names raises it.
+#: ⛔ A split of the last UNMENDED_DAYS the check WAITS for (the vendor lists it, its prices are not there yet) does not count and
+#: is always named: 25 and more in a day are listed on five days a year (50 on 2026-10-26), and on an evening its vendor is
+#: late, that is the very list this is for
 SPLITS_UNMENDED_MAX_ENV = "FFSEED_SPLITS_UNMENDED_MAX"
 UNMENDED_MAX = 25
 
@@ -510,8 +513,8 @@ def with_unmended_splits(sp: Optional[dict], symbols: Iterable[str], asof: date)
     """`sp` with every ticker added whose split the check's own record has as waiting, failed or refused, without a ratio
     (as the operator's names): devices then refuse all its copies and the server answers. A refused one of UNMENDED_DAYS
     ago or more that no stored timeframe jumps by keeps them: it could only not be PROVEN (`split_auto.summary`). It ONLY
-    adds, no list stays no list, and a record that cannot be used, or that names more than UNMENDED_MAX tickers, adds
-    nobody. One line a build names them all."""
+    adds, no list stays no list, and a record that cannot be used adds nobody; one with more than UNMENDED_MAX failed and
+    refused tickers adds none of those, only the young splits it waits for. One line a build names them all."""
     how = os.environ.get(SPLITS_UNMENDED_ENV, "").strip().lower()
     if how not in ("1", "dry") or not isinstance(sp, dict):
         return sp
@@ -523,24 +526,29 @@ def with_unmended_splits(sp: Optional[dict], symbols: Iterable[str], asof: date)
         # ⛔ not `tick`: that is a function here, and the reach check (tests/test_bars_api_closure.py) goes by the name
         said, seen = record.get("tickers") or {}, split_auto.summary(record)
         young = (asof - timedelta(days=UNMENDED_DAYS)).isoformat()
+        late = {x for x in seen["waiting"] if said[x]["ex"] > young}
         waits = sorted({*seen["unrepaired"], *seen["waiting"],
                         *(x for x in seen["unproven"] if said[x]["ex"] > young)})
         kept = sorted(set(seen["unproven"]) - set(waits))
         packed: Dict[str, List[str]] = {}
         for sym in symbols:
             packed.setdefault(to_polygon_symbol(sym), []).append(sym)
-        more = {sym: None for x in waits for sym in packed.get(x.upper(), ())}
-        named = [f"{x} ({said[x]['ex']} {said[x]['state']}{'' if x.upper() in packed else ', not packed'})" for x in waits]
+        named = {x: f"{x} ({said[x]['ex']} {said[x]['state']}{'' if x.upper() in packed else ', not packed'})" for x in waits}
     except Exception as e:  # noqa: BLE001 - the build goes on with the list it has
         log.warning("%s: the split check's record cannot be used (%s): nobody is added", head, type(e).__name__)
         return sp
     most = _int_env(SPLITS_UNMENDED_MAX_ENV, UNMENDED_MAX)
-    if len(waits) > most:
-        log.warning("%s: ALERT the split check's record names %d tickers, more than %d (%s): nobody is added. The first: %s",
-                    head, len(waits), most, SPLITS_UNMENDED_MAX_ENV, ", ".join(named[:12]))
-        return sp
+    doubt = [x for x in waits if x not in late]
+    if len(doubt) > most:
+        log.warning("%s: ALERT the split check's record names %d failed or refused tickers, more than %d (%s): none of them is "
+                    "added. The first: %s", head, len(doubt), most, SPLITS_UNMENDED_MAX_ENV,
+                    ", ".join(named[x] for x in doubt[:12]))
+        waits = sorted(late)
+        if not waits:
+            return sp
+    more = {sym: None for x in waits for sym in packed.get(x.upper(), ())}
     log.warning("%s: %d %s for the server: %s%s%s", head, len(waits), "wait" if how == "1" else "would wait",
-                ", ".join(named) or "none", f"; refused without a jump, copies kept: {', '.join(kept)}" if kept else "",
+                ", ".join(named[x] for x in waits) or "none", f"; refused without a jump, copies kept: {', '.join(kept)}" if kept else "",
                 "" if said else " (the record is empty)")
     return {**sp, "symbols": dict(sorted({**more, **sp["symbols"]}.items()))} if more and how == "1" else sp
 
