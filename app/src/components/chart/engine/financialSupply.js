@@ -21,12 +21,14 @@ const FINANCIAL = makeDoorCache({ path: '/api/pine/financial/', field: 'financia
 // by strike): the levels are named in the request (`?levels=gex`), so the server works them out for it, and the answer is held
 // minutes, not hours. ⚰️ They were served only while some member had the matching overlay open, and then six hours old.
 export const LEVELS_MAX_AGE_MS = 5 * 60 * 1000
+/** (2026-12-31) Groups that change by the day, not by the minute (`chart_pictures.GROUPS`): held as the figures are. */
+const SLOW_GROUPS = new Set(['congress', 'segments', 'calls', 'blocks', 'holders'])
 const LEVELS = new Map()                 // 'gex,posn' -> its own cache
 const doorOf = (levels) => {
   if (!levels) return FINANCIAL
   if (!LEVELS.has(levels)) {
     LEVELS.set(levels, makeDoorCache({ path: '/api/pine/financial/', query: `?levels=${levels}`, field: 'financial',
-      maxAgeMs: LEVELS_MAX_AGE_MS, keepWhilePending: true, revOf: (doc) => `${doc.refreshedAt == null ? '' : doc.refreshedAt}|${levelsAsOf(doc)}` }))
+      maxAgeMs: levels.split(',').every((g) => SLOW_GROUPS.has(g)) ? FINANCIAL_MAX_AGE_MS : LEVELS_MAX_AGE_MS, keepWhilePending: true, revOf: (doc) => `${doc.refreshedAt == null ? '' : doc.refreshedAt}|${levelsAsOf(doc)}` }))
   }
   return LEVELS.get(levels)
 }

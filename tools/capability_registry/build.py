@@ -241,6 +241,29 @@ _SERVED_EXTRA: Tuple[Tuple[str, str, str, Tuple[str, ...]], ...] = (
     ("options_flow", "options flow net premium and bullish percent (each session's), and the market tide",
      r"\boptions?\s+flow\b|\bflow\s+premium\b|\bnet\s+premium\b|\bmarket\s+tide\b",
      ("SCR:OPT_NET_PREMIUM_1D", "SCR:OPT_BULL_PCT_1D", "EV-FMT-D0")),
+    ("congress", "trades by members of Congress: how many buys and sells were disclosed each session, and each trade as the list "
+                 "stands now (a program's `bar.congress()`)",
+     r"\bcongress(?:ional|m[ae]n|wom[ae]n)?\b|\bsenat(?:e|ors?)\b|\bpoliticians?\b|\bstock\s+act\b",
+     ("EV-FCB-D0", "EV-FCS-D0", "EV-FCX-D0")),
+    ("revenue_segments", "revenue by product and by region, each year and quarter, as it stands now (a program's `bar.segments()`)",
+     r"\b(?:revenues?|sales)\s+(?:by|per)\s+(?:product|business|region|geograph\w*|segment|country|division)s?\b|"
+     r"\b(?:business|product|geographic|revenue|reporting)\s+segments?\b", ("EV-FSG-D0",)),
+    ("earnings_calls", "what was said on a company's last 8 earnings calls: how often a word or phrase was said, and the sentence "
+                       "(a program's `bar.calls(words)`)",
+     r"\btranscripts?\b|\bearnings[\s-]+calls?\b|\bconference\s+calls?\b", ("EV-FCL-D0",)),
+    ("headlines", "news headlines about the company, each with its source, day and time (a program's `bar.headlines(words)`)",
+     r"\b(?:news\s+)?headlines?\b|\bcompany\s+news\b", ("EV-FHL-D0",)),
+    ("dark_pool_blocks", "dark-pool blocks print by print, about 120 sessions (a program's `bar.blocks()`)",
+     r"\bdark[\s-]*pool\s+(?:prints?|blocks?|trades?)\b", ("EV-FDB-D0",)),
+    ("options_prints", "options-flow prints one by one and what traded in each contract, the last 60 days (a program's "
+                       "`bar.prints()`)",
+     r"\b(?:options?\s+)?flow\s+prints?\b|\b(?:options?|call|put)\s+sweeps?\b|\bunusual\s+options\s+activity\b", ("EV-FPR-D0",)),
+    ("fund_holders", "the largest institutional holders by name, their shares and what each added or cut (a program's "
+                     "`bar.holders()`)",
+     r"\b(?:institutional|largest|top|biggest)\s+(?:share)?holders?\b", ("EV-FTH-D0",)),
+    ("options_chain", "the options chain contract by contract as it stands now: price, volume, open interest, implied volatility, "
+                      "Greeks and the expected move, at up to four expirations (a program's `bar.chain()`)",
+     r"\boptions?\s+chains?\b|\bexpected\s+moves?\b|\bstraddles?\b|\bgreeks?\b", ("EV-FCH-D0",)),
     ("new_highs_lows", "new highs and new lows counts (52-week and 20-day) and net new highs",
      r"\bnew[\s-]+(?:52[\s-]*w(?:ee)?k[\s-]+|20[\s-]*day[\s-]+)?(?:highs?|lows?)(?:[\s-]+counts?)?\b|"
      r"\bnh[\s-]*[-/][\s-]*nl\b|\bnhnl\b|\bnet\s+new\s+highs\b",
@@ -269,25 +292,18 @@ def served_topics(vocabulary: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]
 #: to the served read it is narrower than (`anchor`): a row whose anchor leaves the vocabulary is dropped, and so is
 #: its claim, which is then a plain absence (`not_served` from the families below).
 _NARROWER: Tuple[Tuple[str, str, str, str], ...] = (
-    ("dark_pool_by_trade", "individual dark-pool prints, trade by trade (UCT serves each session's block count and "
-                           "notional, and its dark-pool zone levels)",
-     r"\b(?:individual|each|every|single|per)[\s-]+(?:dark[\s-]*pool[\s-]+)?(?:prints?|trades?|blocks?)\b|"
-     r"\b(?:prints?|trades?)\s+(?:by|per)\s+(?:trade|print)\b|\btape\b|\btime\s+and\s+sales\b", "EV-FDV-D0"),
+    # (2026-12-31) dark-pool blocks and options-flow prints are served one by one, and the chain as it stands now (`chart_lists`)
+    ("dark_pool_small_prints", "dark-pool prints under $4M (UCT serves the blocks of $4M or more, print by print)",
+     r"\b(?:every|each|all)\s+(?:single\s+)?dark[\s-]*pool\s+(?:prints?|trades?)\b|\btime\s+and\s+sales\b", "EV-FDB-D0"),
     # (2026-12-30) open interest and gamma BY STRIKE are served, as they stand now (`EV-FOS-D0`, a program's `bar.options()`)
-    ("options_by_contract", "one option contract's price or volume, Greeks, a volatility surface, or open interest by strike on "
-                            "past days (UCT serves open interest and gamma by strike as it stands now, at-the-money implied "
-                            "volatility, IV rank, and open interest and put/call by symbol)",
-     r"\boptions?\s+chains?\b|\b(?:individual|single|each)\s+"
-     r"(?:option\s+)?contracts?\b|\bvolatility\s+(?:surface|smile)\b|\bgreeks?\b|\b(?:delta|gamma|vega|theta)\s+of\s+"
-     r"(?:each|an?)\s+option\b", "EV-FIV-D0"),
-    ("options_flow_by_trade", "individual options flow prints, sweeps or orders (UCT serves each session's net premium "
-                              "and bullish percent)",
-     r"\b(?:individual|each|single|every)\s+(?:options?\s+)?(?:flow\s+)?(?:prints?|sweeps?|orders?)\b|\bsweeps?\b|"
-     r"\bunusual\s+options\s+activity\b", "SCR:OPT_NET_PREMIUM_1D"),
-    ("holdings_per_fund", "one fund's or manager's 13F holdings (UCT serves the stock's aggregate institutional "
-                          "holdings, holders and fund adds)",
-     r"\b(?:per|each|single|individual|one|specific|named)[\s-]+(?:hedge[\s-]+)?(?:fund|manager|filer|institution)s?\b|"
-     r"\bfund[\s-]+level\b|\bhedge[\s-]+funds?\b|\bmutual[\s-]+funds?['’]?\s+(?:holdings?|positions?)\b", "EV-FHS-D0"),
+    ("options_by_contract", "one option contract's price, Greeks or implied volatility on PAST days, or bars of a contract (UCT "
+                            "serves the chain as it stands now, contract by contract)",
+     r"\b(?:past|historical|history\s+of(?:\s+the)?)\s+(?:options?\s+(?:chains?|prices?|contracts?)|greeks?)\b|"
+     r"\b(?:chart|bars?|candles?)\s+of\s+(?:an?|one|the)\s+option\b", "EV-FCH-D0"),
+    ("holdings_per_fund", "everything one fund owns, or a fund outside the stock's largest 15 holders (UCT serves the stock's "
+                          "largest holders by name, and its institutional holdings in total)",
+     r"\bfund[\s-]+level\b|\b(?:funds?|managers?)['’]?s?\s+(?:whole|entire|full|other)\s+(?:portfolio|holdings?|positions?)\b",
+     "EV-FTH-D0"),
     ("real_time", "a read inside the forming session (UCT's data reads are each session's value; below a day they read "
                   "the last finished day)",
      r"\breal[\s-]?time\b|\btick[\s-]+by[\s-]+tick\b|\blive\s+(?:feed|ticks?|quotes?)\b", "EV-FDV-D0"),
