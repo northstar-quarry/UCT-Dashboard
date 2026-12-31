@@ -51,6 +51,7 @@ import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '..
 import { barsSessionQuery, drawnInRth, rthRowCount } from '../../components/chart/barTime'
 import { inExtendedSession, sessionClampApplies } from './extendedSession'
 import { RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
+import { COVER_ROWS } from './coverRows'
 // THE /api/bars URL and count: the one builder, a leaf the page's boot imports too (./barsUrl.js)
 import { barsCountOf, barsUrlOf } from './barsUrl'
 import { rthRowsOf } from './drawnRows'
@@ -59,6 +60,7 @@ import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHist
 import { nextTask } from '../historyLake/source'
 import { pauseOrLeft } from '../../lib/leftWork'
 import { pressLeftWorkOn, pressRefusedCopyOn } from '../../components/chart/pressSwitch'
+import { pageViewNeed } from '../../components/chart/paintLog'
 import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS, besideDeltaFits, unaskedFrom } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
@@ -928,6 +930,10 @@ export function createNetwork({
       // task: the old frame until then (never shown as the new series), the whole new depth after.
       // (`alone`: a refused copy nobody sees, `_refusedUnseen`: nothing on screen can vanish, so the answer waits for no older rows)
       const alone = !delta && unseen && !_onScreen(r.key)
+      // ⛔ (review of #7054) ...UNLESS THE SERVER FILLED IN CANDLES FURTHER BACK THAN IT REACHES (`additive`: every held row stays valid). They are
+      // not in it, and once its history_rev is taken over nothing asks for them again. The copy goes whole then, as for a rewrite.
+      const told = alone && json.history_change_kind === 'additive' && !(json.history_changed_from >= json.bars[0]?.t)
+        ? { ...json, history_change_kind: null } : json
       const stage = delta || alone ? null : _stageDeep(r, gen, json)
       const staged = stage ? await stage : null
       if (stage && !registry.has(r.key)) return { aborted: true, evicted: true }   // (E1: the key went while it waited)
@@ -938,7 +944,7 @@ export function createNetwork({
       // (2026-12-08, diagnostics) a refusal of this answer is named for the switch's record (`tailEnd`)
       const refused = answerRefusal(registry.getSnapshot(r.key), json, { type, gen })
       _noteAnsweredKind(r.key, delta ? 'since' : p?.window ? 'to' : stage ? (isDateTf(p.tf) ? 'full+history' : 'full+to') : 'full')
-      let after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
+      let after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : told,
         ...(delta ? {} : { neverShrink: !alone, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
         // (review of #6538, F3) a regular-hours chart shows this key too: the extended answer's band cut waits (reducer rule 1)
         ...(!delta && (r.sessions.get('rth') || 0) > 0 ? { rthShown: true } : {}),
@@ -2906,10 +2912,12 @@ export function createNetwork({
    * ⛔ NOTHING OF THE REFUSED COPY STAYS, but the rows the server itself says did not change (reducer keepsHeldBelow). The older rows
    * follow as on a first visit (`_noteAnswered`: owed while hidden, paid once shown and quiet), in front of the oldest one held.
    * ⛔ A chart on screen keeps the whole rule. It is asked again when the answer lands: a chart shown meanwhile never shrinks. So does a copy
-   * the server has answered on this page (a staged rise backs off on it, reducer `stagedRise`).
+   * the server has answered on this page (a staged rise backs off on it, reducer `stagedRise`). And so does every copy of
+   * a timeframe the page shows zoomed out (paintLog pageViewNeed): a first visit's bars do not fill that view, the copy's depth was asked
+   * right after them, and the picture came later than before.
    */
   const _refusedUnseen = (r, s, p) => !!s?.needsFull && s.invalidatedFor === 'restored_seal' && isIntradayTf(p?.tf) && !p.window
-    && s.bars.length > 0 && !_onScreen(r.key) && pressRefusedCopyOn()
+    && s.bars.length > 0 && !_onScreen(r.key) && pressRefusedCopyOn() && pageViewNeed(p.tf) <= COVER_ROWS
   /** Whose the lake pieces of `key` are, when no chart waits on them: a shown chart's depth, or a row's around it. */
   const _lakeRank = (key) => (_onScreen(key) ? 1 : 2)
   /** A chart began to wait: the pieces it wants that wait their turn go now (historyLake/lane.js). */

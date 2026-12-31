@@ -11,15 +11,21 @@
 //   F6  the switch off: as before;
 //   F7  CONTROL the same history: the copy stands, nothing is read twice;
 //   F8  CONTROL a copy the server had answered on this page: as before (network.riseNeverShrinks.test.js E1);
-//   F9  CONTROL a daily copy: as before.
+//   F9  CONTROL a daily copy: as before;
+//   F10 the server only FILLED IN candles, further back than a first visit's answer reaches: none of them is missing after it;
+//   F11 CONTROL ...and where the answer reaches them, every row of the copy stays;
+//   F12 the page shows its timeframe zoomed out: as before (a first visit's bars do not fill that view).
+// The same ticker again a little later, with the page's memory and the disk: store.refusedReturn.test.js.
 // Synthetic prices only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { createNetwork, barsCountFor, SHOWN_DEPTH_QUIET_MS } from './network'
 import { keyOf, ACTION } from './types'
+import { COVER_ROWS } from './coverRows'
 import { etUnix } from './__fixtures__/seededSeries'
 import { isHolidayISO } from '../../utils/marketSession'
 import { __setPressRefusedCopyForTests } from '../../components/chart/pressSwitch'
+import { noteMemberView, memberViewSpan, VIEW_LOOKBACK_ROWS, __resetPageViewForTests } from '../../components/chart/paintLog'
 
 const NOW = etUnix('2026-11-24', 9 * 60 + 20) * 1000            // Tue 09:20 ET: the extended session runs
 const K = keyOf({ sym: 'SIM', tf: '60', session: 'eth' })
@@ -39,24 +45,26 @@ const rows = (ts, c) => ts.map((t) => ({ t, o: 50, h: 51, l: 49, c, v: 100 }))
 const FIRST = barsCountFor(K, { session: 'eth' })               // what a first visit asks
 const HELD = FIRST + 900                                        // the copy held more than that
 const FILLED = 20                                               // ...and lacks candles the server has since filled in: why its history changed
-const heldTimes = TIMES.slice(-HELD - FILLED).filter((_, i) => i < 100 || i >= 100 + FILLED)
+const held = (at) => TIMES.slice(-HELD - FILLED).filter((_, i) => i < at || i >= at + FILLED)
+const heldTimes = held(100)
 const meta = (rev) => ({ contract: 1, grid: 'eth-clock', session: 'eth', cache_key: 'b1:SIM:60:eth-clock', series_rev: 3000 + rev, history_rev: rev,
-  adj_basis: 'A', complete_through: TIMES.at(-1) + 3600, verified_through: Math.floor(NOW / 1000) - 5, tail_status: 'verified' })
+  adj_basis: 'A', history_epoch: 1, complete_through: TIMES.at(-1) + 3600, verified_through: Math.floor(NOW / 1000) - 5, tail_status: 'verified' })
 
 let calls
 const param = (u, k) => new URL(u, 'https://x.test').searchParams.get(k)
 const kinds = () => calls.map((u) => (param(u, 'to') ? 'to' : param(u, 'since') ? 'since' : Number(param(u, 'bars'))))
 
 /** A saved copy (history 5) deeper than a first visit, a server at history `rev`, and every picture the entry showed. */
-function world({ rev = 6, gate = null, toAnswers = true, answered = false, lake = false, files = true } = {}) {
+function world({ rev = 6, gate = null, toAnswers = true, answered = false, lake = false, files = true, filledAt = null } = {}) {
   calls = []
-  const c = rev === 5 ? OLD : NEW
+  const c = rev === 5 || filledAt != null ? OLD : NEW, heldTimes = held(filledAt ?? 100)
+  const claim = filledAt == null ? {} : { history_changed_from: TIMES.at(-HELD - FILLED + filledAt), history_changed_since: 5, history_change_kind: 'additive' }
   const request = vi.fn(async (url) => {
     calls.push(url)
-    if (param(url, 'to')) return toAnswers ? { ...meta(rev), bars: rows(TIMES.filter((t) => t < TIMES.at(-FIRST) + 86400), c) } : new Promise(() => {})
-    if (param(url, 'since')) return { ...meta(rev), bars: rows(TIMES.filter((t) => t > Number(param(url, 'since'))), c) }
+    if (param(url, 'to')) return toAnswers ? { ...meta(rev), ...claim, bars: rows(TIMES.filter((t) => t < TIMES.at(-FIRST) + 86400), c) } : new Promise(() => {})
+    if (param(url, 'since')) return { ...meta(rev), ...claim, bars: rows(TIMES.filter((t) => t > Number(param(url, 'since'))), c) }
     if (gate) await gate.promise
-    return { ...meta(rev), bars: rows(TIMES.slice(-Number(param(url, 'bars'))), c) }
+    return { ...meta(rev), ...claim, bars: rows(TIMES.slice(-Number(param(url, 'bars'))), c) }
   })
   const history = { prime: vi.fn(), olderBars: vi.fn(async (_k, before) => ({ bars: lake ? rows(TIMES.filter((t) => t <= before), c) : [] })) }
   const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
@@ -200,5 +208,40 @@ describe('a saved copy of another history, refused by the server', () => {
       await tick()
       expect(Number(param(asked[0], 'bars'))).toBeGreaterThanOrEqual(1200)
     } finally { localStorage.removeItem('uct.barsHistory.enabled') }
+  })
+
+  /** the server's candles from the oldest one held on that are not there */
+  const missing = (s) => { const have = new Set(s.bars.map((b) => b.t)); return TIMES.filter((t) => t >= s.bars[0].t && !have.has(t)).length }
+  it('F10: candles filled in further back than the answer reaches: none is missing after it', async () => {
+    const w = world({ toAnswers: false, filledAt: 100 })
+    expect(missing(w.s0), 'NON-VACUITY: the copy lacks them').toBe(FILLED)
+    start(w, true)
+    await tick()
+    expect(kinds()).toEqual(['since', FIRST])
+    expect(w.snap()).toMatchObject({ historyRev: 6, needsFull: false, restSeen: true })
+    expect(missing(w.snap())).toBe(0)
+  })
+
+  it('F11: CONTROL ...where the answer reaches them, the copy stays', async () => {
+    const w = world({ toAnswers: false, filledAt: HELD + FILLED - 400 })
+    expect(missing(w.s0), 'NON-VACUITY: the copy lacks them').toBe(FILLED)
+    start(w, true)
+    await tick()
+    expect(kinds()).toEqual(['since', FIRST])
+    expect(w.snap()).toMatchObject({ historyRev: 6, needsFull: false, restSeen: true })
+    expect(w.snap().bars.length).toBe(HELD + FILLED)
+    expect(missing(w.snap())).toBe(0)
+  })
+
+  it.each([['60', COVER_ROWS - VIEW_LOOKBACK_ROWS, FIRST], ['60', COVER_ROWS - VIEW_LOOKBACK_ROWS + 1, HELD], ['5', 2000, FIRST]])('F12: a %s-minute chart on the page shows %i bars: %i asked', async (tf, span, asked) => {
+    const member = {}
+    noteMemberView(member, span, { tf })
+    try {
+      const w = world({ toAnswers: false })
+      start(w, true)
+      await tick()
+      expect(kinds().slice(0, 2)).toEqual(['since', asked])
+      expect(memberViewSpan(member)).toBe(span)
+    } finally { __resetPageViewForTests() }
   })
 })
