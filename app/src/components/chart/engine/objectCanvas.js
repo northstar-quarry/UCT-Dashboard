@@ -73,6 +73,7 @@ export const LABEL_ANCHOR = Object.freeze({
   *  number, and two private copies is how they stop meaning one number. */
 import { drawingDash } from './tvDashes.js'
 import { spreadLabels, leftEdgeShift, paneEdgeShift, fitSideways } from './objectLabelSpread.js'
+import { AHEAD_ROOM_BARS as AHEAD_BARS_MAX } from '../labelRoom.js'
 import { staggerLabels, STAGGER_CAP } from './objectLabelStagger.js'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
 import { paintTradeMarkers } from './tradeMarkerPaint.js'
@@ -763,8 +764,11 @@ export function paintObjects(ctx, state, m) {
   // labels with a BODY (`label_center` and the pointed styles, Fred's), whose width is already measured: a text-only
   // label adds no canvas call for it (the painter's calls are pinned by golden).
   let labelOverflowRight = 0
-  const overflowsAt = (anchorX, rightEdge) => {
-    if (!(anchorX >= 0 && anchorX <= plotRight) || !Number.isFinite(rightEdge)) return
+  // ⭐ (2026-12-30: "how it traded after its last 5 breakouts" ends each path on its date, 61 bars ahead: the paths got their room and
+  // the dates fell off the edge) a label placed ahead of the newest bar is counted wherever its point stands, as a line there is
+  const ahead = (bi) => !!fr && Number.isInteger(bi) && bi > fr.n - 1 && bi <= fr.n - 1 + AHEAD_BARS_MAX
+  const overflowsAt = (anchorX, rightEdge, bi) => {
+    if (!(anchorX >= 0 && (anchorX <= plotRight || ahead(bi))) || !Number.isFinite(rightEdge)) return
     if (rightEdge - plotRight > labelOverflowRight) labelOverflowRight = rightEdge - plotRight
   }
   // ⭐⭐ (2026-12-17, dev asks K020, K024, K027: "the projected channel is cut off by the chart's right margin", "only a few
@@ -772,9 +776,8 @@ export function paintObjects(ctx, state, m) {
   // path placed past the last bar by bar position (a channel carried 20 bars on, a cloud shifted ahead, a profile's
   // flat edge) ended under the price scale. It asks for the same room a label does, through the same report, with the
   // same cap (`labelRoom.js`). ⛔ Not an EXTENDED line or box (it has no end), and not one more than this far ahead.
-  const AHEAD_BARS_MAX = 60
   const reachesAhead = (x, bi) => {
-    if (!fr || !Number.isInteger(bi) || bi <= fr.n - 1 || bi > fr.n - 1 + AHEAD_BARS_MAX || !finite(x)) return
+    if (!ahead(bi) || !finite(x)) return
     if (x - plotRight > labelOverflowRight) labelOverflowRight = x - plotRight
   }
   const clipped = typeof ctx.rect === 'function' && typeof ctx.clip === 'function'
@@ -1207,7 +1210,7 @@ export function paintObjects(ctx, state, m) {
     ctx.restore()
     seen(bx, by); seen(bx + w, by + h)
     takes(lb, Math.min(y, by), Math.max(y, by + h))
-    if (text) overflowsAt(p.x, bx + w)
+    if (text) overflowsAt(p.x, bx + w, lb.bx)
     drawn.label += 1
   }
 
