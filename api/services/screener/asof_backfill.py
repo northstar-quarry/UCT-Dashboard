@@ -304,6 +304,11 @@ SAME_SHARE = 1.5
 CLASSES = "ABK"
 
 
+#: Qwest's two notes. They have been on a list of stocks since their tickers changed in June 2026, and the nights to December 28
+#: gave them the count of Lumen, whose Qwest is: $15 to 18 billion apiece.
+NOTES = ("CTGG", "CTHH")
+
+
 def beside_the_share(names: dict, filed_by: dict) -> dict:
     """{TICKER: its own count, None where no night has one} of what companies have listed beside their common share: notes,
     preferred shares, a bank's notes that trade as a fund. `names`: `todays_names`. `filed_by`: {TICKER: cik}.
@@ -320,7 +325,7 @@ def beside_the_share(names: dict, filed_by: dict) -> dict:
     for t, cik in filed_by.items():
         if t in names and not re.search(r"[-.]", t):
             families.setdefault(cik, []).append(t)
-    out = {}
+    out = {t: None for t in NOTES if t in names}
     for family in families.values():
         if len(family) < 2:
             continue
@@ -374,6 +379,16 @@ def _believable(row: dict, facts: dict, close) -> bool:
         return True
     known = {asof_money.LARGE: 1} if now >= asof_money.LARGE_CAP else {}
     return asof_money.believable(size, row.get("dollar_vol_30d"), row.get("price"), close, known)
+
+
+def _corrected_charts() -> bool:
+    """The charts' published corrections (`bars_corrections`), for this process: web, bars-api and the worker load them as they
+    start, a process of its own has none and reads every chart as it is stored.
+
+    ⚰️ The members' charts have them for 1,763 symbols and no day built before 12-31 had one: Cemig and Parke stood at $0.0003,
+    Arrow and Commerce Bancshares on another scale, and 86,000 bars since 2005 are no day of the company at all."""
+    from api.services import bars_corrections
+    return bars_corrections.load_local()
 
 
 def _charts(tickers: list, folder: str, part: int):
@@ -1005,7 +1020,7 @@ class _Paced:
         if now != self.size and not self.busy:
             self._let_go()
             if now:
-                self.pool = ProcessPoolExecutor(max_workers=now, mp_context=multiprocessing.get_context("spawn"))
+                self.pool = ProcessPoolExecutor(max_workers=now, mp_context=multiprocessing.get_context("spawn"), initializer=_corrected_charts)
             log.info("[asof-backfill] %d processes (at most %d; %s)", now, self.most, asof_supervisor.pace_path())
             self.size, self.said = now, time.monotonic()
         if not self.size and time.monotonic() - self.said > PAUSE_SAID_S:
@@ -1046,6 +1061,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
     from api.services import bars_sqlite
     from . import rs_history
     t_start = time.time()
+    log.info("[asof-backfill] charts read %s their published corrections", "with" if _corrected_charts() else "WITHOUT")
     if upload and not dry_run and not asof_archive._r2_configured():
         # every session would be built and then fail to upload, again each pass: refuse loudly instead
         raise asof_archive.StoreUnavailable("R2 is not configured on this pod (DATA_SYNC_*); use --no-upload for a local run")

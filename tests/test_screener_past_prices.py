@@ -404,6 +404,9 @@ def test_p7_what_the_lists_have_wrong_of_a_split():
     # splits the declared list has of companies that had none: Sanofi's receipts were half a share all the time, Chubb's was the old Chubb's and the chart ACE's
     never = {"SNY": [("2010-11-17", 10.0), ("2013-09-30", 5.0)], "BFH": [("2006-06-06", 0.25)], "ES": [("2013-04-30", 2.0)], "CB": [("2006-04-19", 0.5)],
              "MC": [("2014-08-29", 0.5)], "CPA": [("2013-05-16", 0.5)], "HR": [("2014-12-16", 0.5)]}
+    # AgeX (Serina since) and Creek Road Miners (Prairie) made one share of 35.17 and of 28.57 at $0.45 and $0.37, a fund one of 11, and MINT none at all
+    small = {"SER": [("2015-05-06", 16 / 15)], "PROP": [("2020-02-27", 0.05)], "LDDR": [], "MINT": [("2015-04-17", 1 / 1.1), ("2012-04-09", 1 / 1.1)]}
+    assert T.announced(small, list(small), 0) == {"SER": [("2015-05-06", 16 / 15), ("2024-03-15", 1 / 35.17)], "PROP": [("2020-02-27", 0.05), ("2023-10-16", 1 / 28.5714)], "LDDR": [("2025-02-03", 1 / 11)], "MINT": []}
     assert T.announced(never, list(never), 0) == dict.fromkeys(never, []) and T.announced({"CB": [("2006-04-19", 2.0)]}, ["CB"], 1) == {"CB": []}
     assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
     assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)

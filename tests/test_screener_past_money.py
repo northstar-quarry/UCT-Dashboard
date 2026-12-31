@@ -1456,7 +1456,7 @@ def test_m16_a_size_is_set_against_the_price_paid_as_well():
     # InterContinental in June 2016: $36.65, $188 on a chart that is wrong; the filing's count is near what it reported, one a seventh under it is not
     ihg = stock(150.0, 155, **receipt), [(20190114, 0.949)]
     assert told("IHG", 20160615, 7_150, 36.65, 195.1, *ihg, close=188.1) is None
-    assert told("IHG", 20160615, 6_640, 36.65, 181.2, *ihg, close=188.1)["market_cap"] == pytest.approx(36.65 / 0.949 * 195.24 / 6_640, rel=1e-3)
+    assert told("IHG", 20160615, 6_300, 36.65, 171.9, *ihg, close=188.1)["market_cap"] == pytest.approx(36.65 * 197.06 / 6_300, rel=1e-3)
     # Labcorp in June 2016: $126.39 for $15.08; held at a sixth of the filing's 101.6 million shares
     got = told("LH", 20160615, 2_090, 126.39, 101.6, stock(250.0, 82), [(20230703, 1.164)], close=15.08)
     assert got["market_cap"] == pytest.approx(126.39 * 101.6 / 2_090) and got["shares_outstanding"] == 1.0

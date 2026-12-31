@@ -593,6 +593,14 @@ def test_a_banks_note_among_the_funds_is_not_the_bank():
     assert B.beside_the_share(names, _of("DHC DHCNI DHCNL")) == {"DHCNI": None, "DHCNL": None}  # a company typed as a fund, and its notes
 
 
+def test_a_note_the_nights_took_for_the_company_has_no_count():
+    """Qwest's, with Lumen's 1.02 billion shares in the nights of December 2026: alone under their own company, or beside Lumen."""
+    names = _night(LUMN=(8.2, 8.0), CTHH=(18.6, 18.2), CTGG=(17.9, 17.5), KO=(300.0, 70.0))
+    assert B.beside_the_share(names, _of("LUMN", "CTHH CTGG", "KO")) == {"CTHH": None, "CTGG": None} == B.beside_the_share(names, {})
+    assert B.beside_the_share(names, _of("LUMN CTHH CTGG", "KO")) == {"CTHH": None, "CTGG": None}
+    assert B.beside_the_share(_night(KO=(300.0, 70.0)), _of("KO")) == {}                        # not on the list: nothing to say
+
+
 def test_no_company_is_taken_for_a_note():
     names = _night(ONE=(None, 10.0), TWO=(5.0, 10.0), DHCNI=(None, 25.0), DHCNL=(None, 25.0), CO=(None, 9.0), COABZ=(None, 25.0),
                    ALONE=(None, 8.0), iauxx=(None, 40.0), RDI=(0.0401, 1.89), RDIB=(0.33, 14.3), LBRDA=(None, 48.2), LBRDK=(None, 48.0))
@@ -1856,6 +1864,39 @@ def test_a_long_pause_is_logged_so_it_is_not_taken_for_a_hang(paced, monkeypatch
     with caplog.at_level("INFO", logger=B.log.name):
         pool.submit(int)
         _until(lambda: sum("still paused" in r.getMessage() for r in caplog.records) >= 2)
+
+
+def test_a_run_reads_the_charts_with_their_corrections_before_it_reads_one(market, monkeypatch, caplog):
+    from api.services import bars_corrections
+    order, read, there = [], asof_scan.served_daily, {"is": True}
+    monkeypatch.setattr(bars_corrections, "load_local", lambda: order.append("corrections") or there["is"])
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: order.append(t) or read(t))
+    with caplog.at_level("INFO", logger=B.log.name):
+        market.run()
+        assert order[0] == "corrections" and len(order) > 5 and "charts read with their published corrections" in caplog.text
+        there["is"] = False
+        market.run(force=True)
+    assert "charts read WITHOUT their published corrections" in caplog.text
+
+
+def test_real_processes_read_the_charts_with_their_corrections(tmp_path, monkeypatch):
+    """⚰️ 2026-12-31: a process of its own had none of them, and every past day was built so."""
+    from api.services import bars_corrections
+    folder = tmp_path / "bars_corrections"
+    (folder / "v7").mkdir(parents=True)
+    (folder / "manifest.json").write_text(json.dumps({"version": 7, "symbols": ["CIG"], "revs": {"CIG": 7}}), encoding="utf-8")
+    (folder / "v7" / "CIG.json.gz").write_bytes(bars_corrections.encode_payload("CIG", 7, [
+        {"tf": "D", "src": "store", "d": "2008-06-16", "op": "set", "f": {"c": [0.0003, 23.55], "h": [0.0003, 23.9], "l": [0.0003, 23.4], "o": [0.0003, 23.6]}}]))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BARS_CORRECTIONS_SERVE", "1")
+    monkeypatch.setattr(sup, "pace", lambda most: 1)
+    pool = B._Paced(1)
+    try:
+        assert pool.submit(bars_corrections.active, "CIG").result(60) and not pool.submit(bars_corrections.active, "AAPL").result(60)
+        got = pool.submit(bars_corrections.apply_rows, "CIG", "D", [(20080616, 0.0003, 0.0003, 0.0003, 0.0003, 9.0)]).result(60)
+        assert [float(x) for x in got[0][1:5]] == [23.6, 23.9, 23.4, 23.55]
+    finally:
+        pool.close()
 
 
 def test_real_processes_go_with_a_pause_and_come_back(monkeypatch):
