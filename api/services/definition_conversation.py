@@ -7875,11 +7875,11 @@ DATA_GAPS: Tuple[Dict[str, Any], ...] = (
                                     "fund, its industry group's rank and its sector's, industry's or theme's breadth)"),
      "econ": False,
      "asked": ("industry index", "theme index", "group index", "peer group", "peer list", "peers", "peer stocks")},
-    {"id": "exchange_volume_breadth", "label": ("an exchange's own up and down volume, TICK or TRIN (NYSE's or "
-                                                "Nasdaq's official figures; UCT reads its own over its breadth "
-                                                "universe)"), "econ": False,
-     "asked": ("nyse up volume", "nyse down volume", "nasdaq up volume", "nasdaq down volume", "nyse tick",
-               "tick index", "nyse trin", "official up volume")},
+    # (2026-12-31) up and down volume of the NYSE and of Nasdaq are read (UCT's own count, `NYSE:UVOL` ...): TICK is not
+    {"id": "exchange_volume_breadth", "label": ("an exchange's own TICK or TRIN, or the official up and down volume it "
+                                                "publishes (UCT counts the up and down volume of the NYSE's and Nasdaq's "
+                                                "stocks itself, once a day)"), "econ": False,
+     "asked": ("nyse tick", "tick index", "nyse trin", "official up volume")},
 )
 DATA_GAP_IDS = frozenset(g["id"] for g in DATA_GAPS)
 DATA_GAP_SOURCES_MAX = 3

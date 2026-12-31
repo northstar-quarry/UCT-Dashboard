@@ -460,9 +460,9 @@ def _read_uct(sym: str) -> dict:
     return _uct().read_all(sym)
 
 
-def _current_fields(sym: str) -> dict:
+def _current_fields(sym: str, asked=()) -> dict:
     """⭐⭐ E106 Unit 7 -- the current levels as the server holds them now (in-memory caches; nothing is computed)."""
-    return _uct().current_fields(sym)
+    return _uct().current_fields(sym, asked=asked)
 
 
 def _read_iv(sym: str) -> Optional[dict]:
@@ -680,9 +680,9 @@ def held_in_process() -> list:
         return list(_MEM.values())
 
 
-def read(sym: str, now: Optional[float] = None) -> dict:
+def read(sym: str, now: Optional[float] = None, asked=()) -> dict:
     """What a request answers. Never a store read: a copy as it stands (a stale one kicks a refresh), or `pending`
-    with a refresh kicked."""
+    with a refresh kicked. `asked`: the groups of current reads the request named (`level_asks.groups_said`)."""
     now = time.time() if now is None else now
     doc = held(sym)
     if doc is None:
@@ -706,7 +706,7 @@ def read(sym: str, now: Optional[float] = None) -> dict:
     # the copy, never a vendor call): each one point in force for the session it was computed in
     if doc.get("familyState") in ("ok", "none", "unavailable") and isinstance(doc.get("fields"), dict):
         try:
-            cur = _current_fields(sym)
+            cur = _current_fields(sym, asked) if asked else _current_fields(sym)
         except Exception:  # noqa: BLE001 -- a current level never costs the figures
             log.exception("pine_financial current levels failed for %s", sym)
             cur = {}

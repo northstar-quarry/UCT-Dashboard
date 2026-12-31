@@ -73,6 +73,12 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("insider buying and selling (Form 4)",
      r"\binsider[\s-]+(?:buying|selling|purchases?|sales|transactions?|trades?|trading|filings?|ownership|activity)|"
      r"\bform[\s-]+4\b|insider[\s,]+(?:and|or)\s+executive", "EV-FIN-D0"),
+    # (2026-12-31) what `chart_pictures` holds
+    ("trades by members of Congress", r"\bcongress(?:ional|m[ae]n|wom[ae]n)?\b[^.]{0,30}\b(?:trad(?:es?|ing)|buy(?:s|ing)?|sell(?:s|ing)?|"
+     r"purchases?|sales|disclosures?|data)\b|\b(?:senators?|politicians?)'?\s+(?:stock\s+)?(?:trad(?:es?|ing)|purchases?|disclosures?)", "EV-FCB-D0"),
+    ("revenue by segment", r"\b(?:revenues?|sales)\s+(?:by|per)\s+(?:product|business|region|geograph\w*|segment)s?\b|"
+     r"\b(?:business|product|geographic|revenue)\s+segments?\b|\bsegment\s+(?:revenues?|data)\b", "EV-FSG-D0"),
+    ("earnings call transcripts", r"\btranscripts?\b", "EV-FCL-D0"),
     ("the next earnings date", r"earnings[\s-]+(?:calendar|dates?|schedule)|(?:next|upcoming|scheduled|forward)[\s-]+"
      r"earnings[\s-]+(?:dates?|reports?|calendar)", "EV-FND-D0"),
     ("the consensus estimate for the next quarter", r"estimates?\b[^.]{0,40}\b(?:next|upcoming|coming|current)\W+"

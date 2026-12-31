@@ -169,5 +169,9 @@ def supply(reads: Mapping[str, Mapping[str, Any]], bars: Sequence[Mapping[str, A
     if not bars:
         return {did: [] for did in reads}
     from api.services import ast_data_supply as ads
+    from api.services import chart_pictures
+    if any(did in chart_pictures.READS for did in reads):
+        # (2026-12-31) a list (trades, segments, calls) is checked on a made one only: no company's words reach a model
+        raise NotSupplied("a list as it stands now is not run on the member's bars by this check")
     doc = ads.financial_document(symbol)
     return {did: column(read, bars, doc, symbol) for did, read in reads.items()}

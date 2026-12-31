@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-31) Trades by members of Congress, revenue by segment and earnings calls, read by an indicator on the member's own chart.",
+  "mutants": [
+    {
+      "id": "CP-1",
+      "mutant": "a trade is marked on the bar before the day it became public",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (days[mid] < day) lo = mid + 1; else hi = mid; }\n      if (barDays",
+      "to": "if (days[mid] <= day) lo = mid + 1; else hi = mid; }\n      if (barDays",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLanePictures.test.js --maxWorkers=2",
+      "expectRed": "PI1"
+    },
+    {
+      "id": "CP-2",
+      "mutant": "a day before the chart begins is drawn on its first bar",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (!day || !__n || day < days[0]) return null;",
+      "to": "if (!day || !__n) return null;",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLanePictures.test.js --maxWorkers=2",
+      "expectRed": "PI2"
+    },
+    {
+      "id": "CP-3",
+      "mutant": "a list is read on past bars",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (__i !== __n - 1) return null;\n      var p = __dvData[id + \"|now\"];",
+      "to": "var p = __dvData[id + \"|now\"];",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLanePictures.test.js --maxWorkers=2",
+      "expectRed": "PI1"
+    },
+    {
+      "id": "CP-4",
+      "mutant": "a newer list is drawn as the last one",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "s += `${k}:p${pictureStamp(col)};`",
+      "to": "s += `${k}:p;`",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLanePictures.test.js --maxWorkers=2",
+      "expectRed": "PI4"
+    },
+    {
+      "id": "CP-5",
+      "mutant": "the dated counts are never asked for",
+      "file": "app/src/components/chart/engine/otherSymbols.js",
+      "from": "|| ASKED_GROUPS[r.series] : null",
+      "to": " : null",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLanePictures.test.js --maxWorkers=2",
+      "expectRed": "PI7"
+    },
+    {
+      "id": "CP-6",
+      "mutant": "a list that changes by the day is asked for every five minutes",
+      "file": "app/src/components/chart/engine/financialSupply.js",
+      "from": "SLOW_GROUPS.has(g)) ? FINANCIAL_MAX_AGE_MS",
+      "to": "SLOW_GROUPS.has(g)) ? LEVELS_MAX_AGE_MS",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLanePictures.test.js --maxWorkers=2",
+      "expectRed": "PI8"
+    },
+    {
+      "id": "CP-7",
+      "mutant": "a word inside another word is counted",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (at > 0 && wordish(low.charAt(at - 1))) continue;\n        var after",
+      "to": "var after",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_pictures.py",
+      "expectRed": "test_a_program_counts_whole_words_with_their_plurals_and_quotes_the_first"
+    },
+    {
+      "id": "CP-8",
+      "mutant": "the words of a call go to every reader of the figures",
+      "file": "api/services/pine_financial_uct.py",
+      "from": "if group in asked or group not in cp.ASKED_ONLY:",
+      "to": "if True:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_pictures.py",
+      "expectRed": "test_the_words_of_a_call_go_only_to_a_reader_that_asked_for_them"
+    },
+    {
+      "id": "CP-9",
+      "mutant": "a member's check is run on a company's own words",
+      "file": "api/services/door_chart_reads.py",
+      "from": "if any(did in chart_pictures.READS for did in reads):",
+      "to": "if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_pictures.py",
+      "expectRed": "test_the_check_of_a_program_never_runs_on_a_companys_own_words"
+    },
+    {
+      "id": "CP-10",
+      "mutant": "an alert is judged before its list has landed",
+      "file": "api/services/alert_user_series.py",
+      "from": "if doc is None or doc.get(\"state\") != \"ready\":\n            raise ssl.ScriptRefused(ast_data_supply.UNAVAILABLE, f\"{ast_data_supply.GATHERING} what",
+      "to": "if False:\n            raise ssl.ScriptRefused(ast_data_supply.UNAVAILABLE, f\"{ast_data_supply.GATHERING} what",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_pictures.py",
+      "expectRed": "test_an_alert_waits_for_a_list_then_has_it"
+    },
+    {
+      "id": "CP-11",
+      "mutant": "the congress switch leaves the charts open",
+      "file": "api/services/chart_pictures.py",
+      "from": "        if congress_trades.is_enabled():\n            congress_trades.for_symbol(sym)",
+      "to": "        if True:\n            congress_trades.for_symbol(sym)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_pictures.py",
+      "expectRed": "test_the_congress_switch_closes_the_charts_too"
+    }
+  ]
+}

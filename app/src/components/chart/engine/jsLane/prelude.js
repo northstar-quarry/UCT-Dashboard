@@ -3035,6 +3035,98 @@ var __parts = (function () {
     }
     return { asOf: read(0), spot: read(1), callWall: read(2), putWall: read(3), zeroGamma: read(4), strikes: out };
   }
+  // ── ⭐⭐ (2026-12-31) THREE LISTS AS THEY STAND NOW, on the newest bar of any chart ('pictures.js'; the server's 'chart_pictures'):
+  // the trades members of Congress disclosed, revenue by product and region, and the last earnings calls. Each is one object
+  // under '<read>|now'; null on every earlier bar and where UCT holds none. An answer is made of new objects each time (a program
+  // may write on what it is handed), and a day in it comes with the bar of this chart that day falls on, null off the chart.
+  var CONGRESS = "EV-FCX-D0", SEGMENTS = "EV-FSG-D0", CALLS = "EV-FCL-D0";
+  function pictures(sessionAt) {
+    var days = null, lows = null;
+    function held(id, who) {
+      if (__declaredData.indexOf(id) < 0) throw new Error("bar." + who + "() reads '" + id + "': list it in the indicator's data, data: ['" + id + "']");
+      if (__i !== __n - 1) return null;
+      var p = __dvData[id + "|now"];
+      return p && typeof p === "object" && !Array.isArray(p) ? p : null;
+    }
+    // a day below a week is on the first bar of that day or, a weekend or a holiday, of the next one; on a chart of weeks or
+    // months it is on the bar it is inside
+    function barOn(day) {
+      if (!days) { days = []; for (var q = 0; q < __n; q++) { var s = sessionAt(q); days.push(s ? s.day : ""); } }
+      if (!day || !__n || day < days[0]) return null;
+      var lo = 0, hi = __n;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (days[mid] < day) lo = mid + 1; else hi = mid; }
+      if (barDays > 2) return lo < __n && days[lo] === day ? lo : lo - 1;
+      return lo < __n ? lo : null;
+    }
+    function congress() {
+      var p = held(CONGRESS, "congress");
+      if (!p) return null;
+      var buys = 0, sells = 0, list = p.trades.map(function (t) {
+        if (t.disclosed && p.asOf * 1000 - msOf(t.disclosed) <= 90 * DAY) { if (t.side === "buy") buys++; else if (t.side === "sell") sells++; }
+        return { member: t.member, chamber: t.chamber, owner: t.owner, side: t.side, amount: t.amount, low: __num(t.low), high: __num(t.high),
+          asset: t.asset, traded: t.traded, disclosed: t.disclosed, lag: __num(t.lag), tradedBar: barOn(t.traded), disclosedBar: barOn(t.disclosed) };
+      });
+      return { trades: list, buys: buys, sells: sells, missing: p.missing.slice() };
+    }
+    function segments(o) {
+      var by = (o && o.by) || "product", period = (o && o.period) || "year";
+      if (by !== "product" && by !== "region") throw new Error("bar.segments({ by }) takes 'product' or 'region', not " + JSON.stringify(by));
+      if (period !== "year" && period !== "quarter") throw new Error("bar.segments({ period }) takes 'year' or 'quarter', not " + JSON.stringify(period));
+      var p = held(SEGMENTS, "segments"), list = p ? p[by][period] : [];
+      if (!list.length) return null;
+      return list.map(function (x) {
+        // the same period a year before it: its fiscal period ended about a year earlier
+        var was = list.filter(function (w) { var d = (msOf(x.end) - msOf(w.end)) / DAY; return d >= 350 && d <= 380; })[0];
+        return { label: x.label, end: x.end, bar: barOn(x.end), currency: x.currency, total: __num(x.total), segments: x.segments.map(function (s) {
+          var old = was ? was.segments.filter(function (w) { return w[0] === s[0]; })[0] : null;
+          return { name: s[0], revenue: __num(s[1]), share: __num(s[2]), growth: old && old[1] > 0 && __num(s[1]) !== null ? (s[1] / old[1] - 1) * 100 : null };
+        }) };
+      });
+    }
+    function wordish(ch) { return (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9"); }
+    /** Where the whole word (or phrase) stands in the text, its plural and its 's counted with it: [first place, how many]. */
+    function said(low, word) {
+      var first = -1, count = 0;
+      for (var at = low.indexOf(word); at >= 0; at = low.indexOf(word, at + word.length)) {
+        if (at > 0 && wordish(low.charAt(at - 1))) continue;
+        var after = low.substr(at + word.length, 3);
+        if (wordish(after.charAt(0)) && !(after.charAt(0) === "s" && !wordish(after.charAt(1))) && !(after.slice(0, 2) === "es" && !wordish(after.charAt(2)))) continue;
+        if (first < 0) first = at;
+        count++;
+      }
+      return [first, count];
+    }
+    /** The sentence around a place in the text, 240 characters of it at most. */
+    function sentenceAt(text, at) {
+      var from = 0, to = text.length;
+      [". ", "? ", "! "].forEach(function (stop) {
+        var a = at > 0 ? text.lastIndexOf(stop, at - 1) : -1, b = text.indexOf(stop, at);
+        if (a >= 0) from = Math.max(from, a + 2);
+        if (b >= 0) to = Math.min(to, b + 1);
+      });
+      if (to - from <= 240) return text.slice(from, to);
+      var start = Math.max(from, Math.min(at - 100, to - 240));
+      return (start > from ? "..." : "") + text.slice(start, start + 240) + (start + 240 < to ? "..." : "");
+    }
+    function calls(words) {
+      var asked = words === undefined || words === null ? [] : Array.isArray(words) ? words : [words];
+      asked = asked.map(function (w) { return String(w).toLowerCase().trim(); }).filter(function (w, k, all) { return w && all.indexOf(w) === k; });
+      var p = held(CALLS, "calls");
+      if (!p || !p.calls.length) return null;
+      if (!lows) lows = p.calls.map(function (c) { return c.turns.map(function (t) { return t[1].toLowerCase(); }); });
+      return p.calls.map(function (c, k) {
+        var count = 0, quote = null, speaker = null;
+        for (var t = 0; t < c.turns.length; t++) for (var w = 0; w < asked.length; w++) {
+          var r = said(lows[k][t], asked[w]);
+          count += r[1];
+          if (r[1] && quote === null) { quote = sentenceAt(c.turns[t][1], r[0]); speaker = c.turns[t][0] || null; }
+        }
+        return { quarter: c.quarter, date: c.date, bar: barOn(c.date), words: c.words, count: asked.length ? count : null,
+          per1000: asked.length && c.words > 0 ? count / c.words * 1000 : null, quote: quote, speaker: speaker };
+      });
+    }
+    return { congress: congress, segments: segments, calls: calls };
+  }
   /** The new names, on this run's 'bar' and on 'bar.ta'. */
   function add(bar, sessionAt, daily, times) {
     // how long a bar is (its length, never a value of one): the shortest step between two. A chart of weeks holds no one session
@@ -3051,6 +3143,8 @@ var __parts = (function () {
     // (2026-12-13) is this bar inside a session window ("0930-1600", "1800-0200:23456"), in New York or a UTC zone
     name(bar, "inSession", function (spec, tz) { return __inSession(times[__i], sessionAt(__i), daily, spec, tz); });
     name(bar, "fmt", fmt); name(bar, "calendar", calendar(sessionAt, !kind));
+    var lists = pictures(sessionAt);
+    name(bar, "congress", lists.congress); name(bar, "segments", lists.segments); name(bar, "calls", lists.calls);
     // (2026-12-15) bar.gradient / bar.alpha were taken back out: bisect H measured them -- builds that reached for them washed
     // colours out (aesthetics -1.29 across set d; -4.9 on the ideas that used alpha). Colours stay '#RRGGBB(AA)' literals.
     name(bar.ta, "support", function (n) { return level(n, false); });

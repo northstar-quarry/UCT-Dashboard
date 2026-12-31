@@ -405,6 +405,36 @@
           "disclosure": "net dollars of open-market insider purchases less sales filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings",
           "label": "net insider buying"
         },
+        "UCT_CONGRESS_BUYS": {
+          "code": "CB",
+          "unit": "trades",
+          "periods": {
+            "D": "congress_buys"
+          },
+          "store": "asked_pictures",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "chart_congress"
+          },
+          "disclosure": "how many purchases of the stock by members of Congress were disclosed, each session counting the reports of the day before it (0 when none were), from the Senate and House disclosures UCT's source still lists; a trade may be disclosed up to 45 days after it was made, and it counts on the day it became public",
+          "label": "trades bought by members of Congress"
+        },
+        "UCT_CONGRESS_SELLS": {
+          "code": "CS",
+          "unit": "trades",
+          "periods": {
+            "D": "congress_sells"
+          },
+          "store": "asked_pictures",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "chart_congress"
+          },
+          "disclosure": "how many sales of the stock by members of Congress were disclosed, each session counting the reports of the day before it (0 when none were), from the Senate and House disclosures UCT's source still lists; a trade may be disclosed up to 45 days after it was made, and it counts on the day it became public",
+          "label": "trades sold by members of Congress"
+        },
         "UCT_NEWS_COUNT": {
           "code": "NC",
           "unit": "items",
@@ -547,6 +577,54 @@
           },
           "disclosure": "the strike with the most open interest, calls and puts together, among the options expiring within the next week and within 15 percent of the price; the CURRENT reading only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values; a program reads every strike of it with bar.options()",
           "label": "options by strike"
+        },
+        "UCT_CONGRESS_NOW": {
+          "code": "CX",
+          "unit": "trades",
+          "periods": {
+            "D": "congress_recent"
+          },
+          "store": "asked_pictures",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "chart_congress"
+          },
+          "disclosure": "how many trades in the stock members of Congress disclosed in the last 90 days, buys and sells together; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads the list behind it (who, which chamber, side, disclosed amount range, day traded, day disclosed) with bar.congress()",
+          "label": "recent trades by members of Congress"
+        },
+        "UCT_SEGMENTS_NOW": {
+          "code": "SG",
+          "unit": "percent",
+          "periods": {
+            "D": "segment_top_share"
+          },
+          "store": "asked_pictures",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "chart_segments"
+          },
+          "disclosure": "the largest product line's share of the company's revenue in its newest fiscal year (the largest region's where it reports no products), percent of the lines it reports; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads every product and region by year and quarter with bar.segments()",
+          "label": "revenue by segment"
+        },
+        "UCT_CALLS_NOW": {
+          "code": "CL",
+          "unit": "words",
+          "periods": {
+            "D": "call_words"
+          },
+          "store": "asked_pictures",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "chart_transcripts"
+          },
+          "disclosure": "how many words were spoken on the company's newest earnings call; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program counts any word or phrase in each of the last 8 calls, and quotes it, with bar.calls()",
+          "label": "earnings call transcripts"
         },
         "UCT_GEX_CALL_WALL_RECORDED": {
           "code": "KC",

@@ -58,7 +58,7 @@ import threading
 import time
 from typing import Any, Callable, Mapping, Optional, Sequence
 
-from api.services import listing_history
+from api.services import chart_pictures, listing_history
 from api.services.bars_window import HISTORY_WINDOW_BARS
 from api.services.plot_label_text import is_internal_column, shown_indicator_name, shown_plot_label
 
@@ -2169,6 +2169,7 @@ def _used_only(data_fns: Mapping[str, Any]) -> dict:
 
 
 _OPTIONS_READ = "EV-FOS-D0"                     # ``script_server_lane.OPTIONS_READ``
+_PICTURE_READS = frozenset(chart_pictures.READS)
 
 
 def _options_supply(bars: list, sym: Optional[str]) -> dict:
@@ -2189,6 +2190,26 @@ def _options_supply(bars: list, sym: Optional[str]) -> dict:
     return {ssl.OPTIONS_READ: [None] * (n - 1) + [busiest] if n else [], ssl.OPTIONS_NOW_KEY: ssl.options_now_column(now, n)}
 
 
+def _picture_supply(did: str, bars: list, sym: Optional[str]) -> dict:
+    """⭐⭐ (2026-12-31) What ``bar.congress()`` / ``bar.segments()`` / ``bar.calls()`` reads on the newest of these bars, as the
+    chart hands it. Refused by name while it is being read; blank, the run still made, where UCT has none."""
+    from api.services import ast_data_supply, chart_pictures, level_asks, pine_financial
+    from api.services import script_server_lane as ssl
+    group, field_id = chart_pictures.READS[did]
+    n, now, value = len(bars), None, None
+    if sym:
+        doc = None
+        if pine_financial.stage() != "off" and not level_asks.ask(sym, (group,)):
+            doc = pine_financial.read(str(sym).strip().upper(), asked=(group,))
+        if doc is None or doc.get("state") != "ready":
+            raise ssl.ScriptRefused(ast_data_supply.UNAVAILABLE, f"{ast_data_supply.GATHERING} what this indicator reads of {sym}; "
+                                                                 "until it lands this answers nothing")
+        field = (doc.get("fields") or {}).get(f"{field_id}:D") or {}
+        if field.get("state") == "ok" and field.get("now"):
+            now, value = field["now"], ((field.get("points") or [{}])[0] or {}).get("v")
+    return {did: [None] * (n - 1) + [value] if n else [], ssl.now_key(did): now}
+
+
 def _script_data_supply(data_fns: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> dict:
     """``{id: [value|None per bar]}``: each declared data read computed on THESE bars, at the alert's timeframe and on
     its symbol (``call_series``, as a formula plot reading data is called)."""
@@ -2196,6 +2217,9 @@ def _script_data_supply(data_fns: Mapping[str, Any], bars: list, tf: Optional[st
     for did, f in data_fns.items():
         if did == _OPTIONS_READ:
             out.update(_options_supply(bars, sym))
+            continue
+        if did in _PICTURE_READS:
+            out.update(_picture_supply(did, bars, sym))
             continue
         col = list(call_series(f.column, bars, {}, tf=tf, sym=sym) or [])
         col = ([None] * (len(bars) - len(col)) + col)[-len(bars):] if bars else []

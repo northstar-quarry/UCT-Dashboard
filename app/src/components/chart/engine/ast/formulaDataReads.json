@@ -109,6 +109,60 @@
       ]
     },
     {
+      "ticker": "EV-FCB-D0",
+      "family": "financial",
+      "field": "UCT_CONGRESS_BUYS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily trades bought by members of Congress, disclosed that session (how many purchases of the stock by members of Congress were disclosed, each session counting the reports of the day before it (0 when none were), from the Senate and House disclosures UCT's source still lists; a trade may be disclosed up to 45 days after it was made, and it counts on the day it became public)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FCL-D0",
+      "family": "financial",
+      "field": "UCT_CALLS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current words spoken on the newest earnings call (how many words were spoken on the company's newest earnings call; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program counts any word or phrase in each of the last 8 calls, and quotes it, with bar.calls())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FCS-D0",
+      "family": "financial",
+      "field": "UCT_CONGRESS_SELLS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily trades sold by members of Congress, disclosed that session (how many sales of the stock by members of Congress were disclosed, each session counting the reports of the day before it (0 when none were), from the Senate and House disclosures UCT's source still lists; a trade may be disclosed up to 45 days after it was made, and it counts on the day it became public)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FCX-D0",
+      "family": "financial",
+      "field": "UCT_CONGRESS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current trades by members of Congress disclosed in the last 90 days (how many trades in the stock members of Congress disclosed in the last 90 days, buys and sells together; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads the list behind it (who, which chamber, side, disclosed amount range, day traded, day disclosed) with bar.congress())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
       "ticker": "EV-FCY-D0",
       "family": "financial",
       "field": "UCT_CPI_YOY",
@@ -2708,6 +2762,20 @@
         "W",
         "M"
       ]
+    },
+    {
+      "ticker": "EV-FSG-D0",
+      "family": "financial",
+      "field": "UCT_SEGMENTS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current largest segment's share of revenue (the largest product line's share of the company's revenue in its newest fiscal year (the largest region's where it reports no products), percent of the lines it reports; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads every product and region by year and quarter with bar.segments())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
     },
     {
       "ticker": "EV-FSI-D0",

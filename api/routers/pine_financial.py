@@ -37,17 +37,19 @@ def _admitted(user: dict) -> bool:
 
 @router.get("/api/pine/financial/{ticker}")
 def get_pine_financial(ticker: str, user: dict = Depends(require_paid),
-                       levels: str = Query("", max_length=40, description="current levels this chart's indicators read: gex, dpl, posn")):
+                       levels: str = Query("", max_length=60, description="what this chart's indicators read as it stands now: "
+                                          "gex, dpl, posn, congress, segments, calls")):
     if not _admitted(user):
         raise HTTPException(status_code=404, detail="Not Found")
     sym = require_route_symbol(ticker)
     # ⭐⭐ (2026-12-30) a level an indicator on this chart reads is worked out because it reads it (`level_asks`): the figures wait
     # for it, as for a copy being gathered
-    waiting = level_asks.ask(sym, level_asks.groups_said(levels)) if levels else False
-    doc = pine_financial.read(sym)
+    asked = level_asks.groups_said(levels) if levels else ()
+    waiting = level_asks.ask(sym, asked) if asked else False
+    doc = pine_financial.read(sym, asked=asked) if asked else pine_financial.read(sym)
     if waiting and doc.get("state") == "ready":
         doc = {"schema": pine_financial.SCHEMA, "symbol": sym, "state": "pending",
-               "sentence": f"UCT is working out {sym}'s current levels; ask again in a few seconds."}
+               "sentence": f"UCT is working out what this chart reads of {sym} as it stands now; ask again in a few seconds."}
     if doc.get("state") == "pending":
         return JSONResponse(status_code=202, content=doc, headers={"Retry-After": "5"})
     return doc
