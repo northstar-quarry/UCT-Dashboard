@@ -824,7 +824,7 @@ def settle(need, session: int, sess, statics: dict, rows: dict, closes=None) -> 
         for t in none:
             known, price, close = statics.get(t) or {}, sess.value("price", t), charted.get((t, session))
             if t in record and (price or close):                            # at the price paid: the chart's is off by the spin-offs since
-                size = recorded(t, session, splits.get(t)) * on_todays(price, close, splits.get(t), session)[-1]
+                size = recorded(t, session, splits.get(t)) * of_that_day(price, close, splits.get(t), session)
             else:
                 size = close * known[SHARES] if close and close < FALLEN * known[PRICE] else 0.0
             if size and (t in record or believable(size, sess.value("dollar_vol_30d", t), price, close, known)):
@@ -895,6 +895,15 @@ def on_todays(price: float, close: float, splits, session: int) -> tuple:
     return (close,) if splits is None or _near(paid, close, 1.02) else (close, paid)
 
 
+def of_that_day(price: float, close: float, splits, session: int) -> float:
+    """The price that goes with the number of shares a company is on record for that day (`recorded`), both on the same shares: today's,
+    or that day's where nobody has asked for its splits (`splits` None: a ticker of late), so that the number stands as reported.
+
+    ⚰️ 2026-12-31: that number then went with the chart's close, which has every split. OptiPhi (CollPlant until November, 1 for 10
+    in September) was worth $1.55 billion in August 2021 instead of $155 million, ten times too much on every past day."""
+    return price if splits is None and price else on_todays(price, close, splits, session)[-1]
+
+
 def paid_over(session: int, sess, statics: dict, closes) -> dict:
     """{TICKER: so many times the chart's} was the price paid that day, on today's shares, of the receipts where it was another."""
     price = {t: p for t in sess.tickers if RECEIPT in (statics.get(t) or {}) for p in (sess.value("price", t),) if p}
@@ -932,11 +941,12 @@ def correction(ticker: str, session: int, value, price, count, ps, close, known:
     if not (value and price and (close or said)):
         return None
     filed, closes = price * count if count else value, on_todays(price, close, splits, session)
+    paid = of_that_day(price, close, splits, session) if said else closes[-1]   # what it is on record for, or today's shares (a shell)
     own = _near(filed, value, 1.01)
     if own and close and SHELL in known and FOUNDERS[0] < known.get(SHARES, 0.0) * close / value < FOUNDERS[1]:
         said = said or known[SHARES]
     if said:
-        times, many = said * closes[-1] / value, said * closes[-1] / filed  # at the price paid, where that is known
+        times, many = said * paid / value, said * paid / filed              # at the price paid, where that is known
         right, counted = (_near(x, 1.0, within(ticker, session)) for x in (times, many))
         if right and (counted or RECEIPT in known):
             return None
@@ -945,7 +955,7 @@ def correction(ticker: str, session: int, value, price, count, ps, close, known:
         # the size and the number of shares each by itself: of Altisource the one was right beside four tenths of its shares
         return {**_by(size=1.0 if right else times), **({} if counted else {**dict.fromkeys(PER_SHARE - {"eps_ttm"}, 1.0 / many), "shares_outstanding": many})}
     if just_merged(ticker, session):                                        # its ratios stand: sales and shares are the old company's
-        size = recorded(ticker, session, splits) * closes[-1]
+        size = recorded(ticker, session, splits) * of_that_day(price, close, splits, session)
         by = {"market_cap": size / value, "shares_outstanding": size / filed}
         return {c: times for c, times in by.items() if not _near(times, 1.0, BY_REPORT)} or None
     if own and _near(UNCOUNTED.get(ticker, 0.0) * value, close * known[SHARES], 1.3):

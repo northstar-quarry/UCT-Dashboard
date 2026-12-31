@@ -2904,11 +2904,13 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
             if mc_price and not fundamentals.get("market_cap") and _security_types().get(T) != "ETF":
                 if last_sizes is None:
                     last_sizes = _last_sizes()
-                cap = size_since(last_sizes.get(T), bars)
+                cap, told_by = size_since(last_sizes.get(T), bars), "an_earlier_night"
+                if not cap:                      # nobody knew it yet under this ticker
+                    cap, told_by = listed_share.as_printed(T, market_row.get("shares_outstanding"), mc_price), "the_printed_count"
                 if cap:
                     fundamentals["market_cap"] = cap
                     told = sources.setdefault("massive_market_cap", {})
-                    told["an_earlier_night"] = told.get("an_earlier_night", 0) + 1
+                    told[told_by] = told.get(told_by, 0) + 1
             elif mc_price and fundamentals.get("market_cap") and _security_types().get(T) != "ETF":
                 newest = s_ymd or int(bars[-1]["t"])
                 splits = lambda: recent_splits(newest).get(_massive.to_polygon_symbol(T), [])

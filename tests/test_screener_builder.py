@@ -616,22 +616,26 @@ def test_the_market_cap_price_is_the_row_s_own_price(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("why, expected", [
     ("an earlier night had it", 80.0 * B_), ("the source has it", 3.0 * B_), ("a fund", None), ("no night had it", None),
-    ("that night has no close here", None), ("the row is stale", None), ("the nights cannot be read", None)])
+    ("that night has no close here", None), ("the row is stale", None), ("the nights cannot be read", None),
+    ("a new ticker with a printed count", 42.43e6 * 100.0), ("a printed count of nothing", None), ("a note with its company's count", None),
+    ("a printed count and an earlier night", 80.0 * B_), ("a fund with a printed count", None)])
 def test_a_company_the_size_source_does_not_know_tonight_keeps_its_share_count(tmp_path, monkeypatch, why, expected):
     """🔴 Energy Transfer, Dillard's and Cullen/Frost had no market value on 9 of 14 nights in December 2026, while their
-    listings moved to another exchange, and so were in no scan that asks for a size."""
+    listings moved to another exchange, and so were in no scan that asks for a size. Nor was Texas Capital for weeks under its
+    new ticker, which no earlier night knew: it has the count we print (`listed_share.as_printed`)."""
     monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "s5.db"))
     import api.services.screener.snapshot_db as sdb
     import api.services.screener.snapshot_builder as b
     importlib.reload(sdb)
     importlib.reload(b)
-    from api.services.screener import asof_archive
+    from api.services.screener import asof_archive, finviz_universe, listed_share
     stale = why == "the row is stale"
     bars = _bars(60, end=datetime.date.today() - datetime.timedelta(days=120)) if stale else _bars(60)
     bars[-3]["c"] = 125.0                                               # that night's close; the newest is 100
     then, before, older = (int(bars[i]["t"]) for i in (-3, -5, -9))
     nights = {then: {"AAA": 100.0 * B_, "ZZZ": 1.0}, before: {"AAA": 500.0 * B_}, older: {"AAA": 900.0 * B_}}
-    if why == "no night had it":
+    printed = "printed count" in why or "its company's count" in why
+    if why == "no night had it" or printed and "earlier night" not in why:
         nights = {then: {"ZZZ": 1.0}}
     if why == "that night has no close here":
         nights = {19990104: {"AAA": 100.0 * B_}}
@@ -650,14 +654,21 @@ def test_a_company_the_size_source_does_not_know_tonight_keeps_its_share_count(t
     _stub_run_build_readers(monkeypatch, b, ["AAA", "BBB"], bars, {})
     monkeypatch.setattr(asof_archive, "load", load)
     monkeypatch.setattr(asof_archive, "kept_sessions", nights_kept)
-    monkeypatch.setattr(b, "_security_types", lambda: {"AAA": "ETF" if why == "a fund" else "Stock", "BBB": "Stock"})
+    monkeypatch.setattr(b, "_security_types", lambda: {"AAA": "ETF" if why.startswith("a fund") else "Stock", "BBB": "Stock"})
+    if printed:
+        monkeypatch.setattr(finviz_universe, "read_finviz_fields", lambda targets, failures=None: {
+            "AAA": {"shares_outstanding": 0.0 if "of nothing" in why else 42.43e6}})
+    if why == "a note with its company's count":
+        monkeypatch.setattr(listed_share, "NOTES", (*listed_share.NOTES, "AAA"))
     if why == "the source has it":
         monkeypatch.setattr(b, "_read_fundamentals", lambda t, price=None, failures=None: {"market_cap": 3.0 * B_})
     receipt = b.run_build(max_tickers=2)
     row = sdb.get_row("AAA")
     assert row["market_cap"] == (None if expected is None else pytest.approx(expected)) and row["price"] == 100.0
     assert sdb.get_row("BBB")["price"] == 100.0 and receipt["errors"] == 0
-    assert (receipt["sources"].get("massive_market_cap") or {}).get("an_earlier_night", 0) == (why == "an earlier night had it")
+    told = receipt["sources"].get("massive_market_cap") or {}
+    assert told.get("an_earlier_night", 0) == (why in ("an earlier night had it", "a printed count and an earlier night"))
+    assert told.get("the_printed_count", 0) == (why == "a new ticker with a printed count")
     assert len(loaded) == len(set(loaded)) == (0 if stale or why in ("the source has it", "the nights cannot be read") else len(nights))
 
 

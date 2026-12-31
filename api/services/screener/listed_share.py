@@ -278,6 +278,16 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
     return shares * price if twice or at_home else market_cap
 
 
+def as_printed(sym: str, shares: Optional[float], price: float) -> Optional[float]:
+    """The company's market value by the "Shares Outstanding" we print beside it (`shares`), for one the source counts no shares of and
+    no earlier night had a size of: a ticker of these days. None without that count.
+
+    ⚰️ 2026-12-31: the source knows a company's new ticker weeks after the exchange does. Texas Capital ($3.5 billion, TXCP since
+    November 9) and Treeline ($1.5 billion) had no size in the list, and so were on no screen that asks for one. Of the 89 stocks
+    without a size that night 16 had a printed count, companies all of them: the notes and preferred shares have none."""
+    return shares * price if shares and shares > 0 and sym not in NOTES else None
+
+
 def _nearer(market_cap: float, factor: float, then: Optional[float]) -> bool:
     """Whether a witness is nearer to tonight's value with a split taken in than to the value as it came. The printed count at
     tonight's price: a count under it has taken a reverse split in already, perhaps before its day, and Ocean Power had sold so

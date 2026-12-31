@@ -901,6 +901,13 @@ def test_abroad_the_word_special_says_nothing():
     assert _yield((5.0,), country="BR") == pytest.approx(2.0) and _yield((5.0,), country="") == pytest.approx(2.0)
 
 
+@pytest.mark.parametrize("ticker, shares, size", [
+    ("TXCP", 42.43e6, 3475.017e6), ("AVRX", 0.0, None), ("AVRX", -1.0, None), ("AVRX", None, None), ("CTGG", 42.43e6, None)])
+def test_a_ticker_the_source_does_not_count_yet_is_worth_the_count_we_print(ticker, shares, size):
+    """A note carries its company's count: CTGG's $25 is no price of a share of it."""
+    assert ls.as_printed(ticker, shares, 81.9) == (size and pytest.approx(size))
+
+
 def test_the_yield_moves_with_the_price_beside_it():
     # the vendor worked the row out at $299.13: 2% of it is $5.98 a share, $0.98 of it paid regularly, on the $344 of today
     assert _yield((5.0,), moved=1.15) == pytest.approx(100 * (0.02 * 344.0 / 1.15 - 5.0) / 344.0)
