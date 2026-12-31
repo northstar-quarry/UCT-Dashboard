@@ -50901,6 +50901,63 @@
     "TSLA",
     "AAPL"
    ]
+  },
+  {
+   "id": "cloud/53042200635-1/LIVE-m5h1-typed-ext",
+   "at": "2026-12-31T21:51:03+00:00",
+   "source": "cloud",
+   "tickers": [
+    "QQQ",
+    "SPY",
+    "COIN",
+    "HOOD",
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "IWM",
+    "AVGO",
+    "CRM",
+    "ORCL",
+    "UBER",
+    "NFLX",
+    "MRVL",
+    "LLY",
+    "COST",
+    "PFE",
+    "JPM"
+   ],
+   "reused": [
+    "QQQ",
+    "SPY",
+    "COIN",
+    "HOOD",
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "IWM",
+    "AVGO",
+    "CRM",
+    "ORCL",
+    "UBER",
+    "NFLX",
+    "MRVL",
+    "LLY",
+    "COST",
+    "PFE",
+    "JPM"
+   ]
   }
  ]
 }
