@@ -1463,8 +1463,9 @@ def test_m10_a_nights_own_row_is_left_as_it_is():
     assert out == {"V": {"market_cap": None}}
 
 
-def test_m11_a_receipt_counted_in_part():
-    # NatWest in November 2026: its home shares halved for receipts, and halved again
+def test_m11_a_receipt_counted_in_part(monkeypatch):
+    # NatWest in November 2026: its home shares halved for receipts, and halved again (by this rule alone: the table has it by now)
+    monkeypatch.setattr(asof_money, "covers", dict)
     known = stock(15.28, 3945, **{asof_money.RECEIPT: 1})
     got = told("NWG", 20261116, 30_800, 15.5, 1987, known)
     assert got["market_cap"] == pytest.approx(15.5 * 3945 / 30_800) and {c for c, by in got.items() if by is None} == PRICED | {"shares_outstanding"}
@@ -1540,6 +1541,7 @@ def test_m11_a_count_filed_in_thousands():
 def test_m11_the_day_finds_each_of_them(monkeypatch):
     """What a whole day looks at is chosen before the rule is asked: receipts counted in part and counts in thousands are both
     far under today's, where most companies that grew are."""
+    monkeypatch.setattr(asof_money, "covers", dict)                                         # NatWest's own counts are on record by now
     rows = {"NWG": filed(15.5, 1.987 * B, 1.0, 20 * B), "THOU": filed(52.39, 1.022e6, 1.7, 19.7 * B), "DHR": filed(241.3, 0.7273 * B, 9.0, 30 * B, value=25.9 * B)}
     today = {"NWG": stock(15.28, 3945, **{asof_money.RECEIPT: 1}), "THOU": stock(32, 1147), "DHR": stock(230, 707)}
     prices = lambda tickers, sessions: {(t, s): rows[t]["price"] for t in tickers for s in sessions}
