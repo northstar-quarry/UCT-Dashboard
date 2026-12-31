@@ -72,6 +72,14 @@ NEWS_SOURCE_CLASSES = ("primary", "wire", "journalism", "social")
 SENTIMENT_WEIGHT = {"bullish": 1, "bearish": -1}
 
 
+def news_providers_served() -> List[str]:
+    """The news providers whose licence row lets a member's chart show their items: the one place that is decided, for the counts
+    here and for the headlines a program reads (`chart_lists`)."""
+    from api.services import pine_data_catalog as cat
+    from api.services.provider_licensing_class import licensing_class_for
+    return [p for p, pair in NEWS_PROVIDERS.items() if licensing_class_for(*pair) in cat.servable_classes()]
+
+
 # ── shared placement helpers (pine_financial's own calendar) ─────────────────────────────────────────────────────
 def _pf():
     from api.services import pine_financial
@@ -427,14 +435,12 @@ def _instant(iso: str) -> Optional[float]:
 def read_news(sym: str, now: Optional[float] = None) -> Optional[dict]:
     """``{published: [instants], storeDays: {ISO}}`` from the company news store, read-only; None without a store."""
     import time as _time
-    from api.services import pine_data_catalog as cat
     from api.services.news import store
-    from api.services.provider_licensing_class import licensing_class_for
     now = _time.time() if now is None else now
     path = store.db_path()
     if not os.path.exists(path):
         return None
-    ok = [p for p, pair in NEWS_PROVIDERS.items() if licensing_class_for(*pair) in cat.servable_classes()]
+    ok = news_providers_served()
     if not ok:
         return None
     floor = datetime.fromtimestamp(now - NEWS_MAX_DAYS * 86400, tz=timezone.utc).isoformat()

@@ -97,14 +97,13 @@ def _new_york(day: str, clock: Any) -> Tuple[Optional[float], Optional[str]]:
 # ── headlines ────────────────────────────────────────────────────────────────────────────────────
 def _headlines(sym: str) -> dict:
     import os
-    from api.services import chart_pictures, pine_data_catalog as cat, pine_financial_uct as pu
+    from api.services import chart_pictures, pine_financial_uct as pu
     from api.services.fundamentals_pit.filings import ET
     from api.services.news import store
-    from api.services.provider_licensing_class import licensing_class_for
     path = store.db_path()
     if not os.path.exists(path):
         raise FileNotFoundError("no news store")
-    ok = [p for p, pair in pu.NEWS_PROVIDERS.items() if licensing_class_for(*pair) in cat.servable_classes()]
+    ok = pu.news_providers_served()
     floor = datetime.fromtimestamp(time.time() - HEADLINE_DAYS * 86400, tz=timezone.utc).isoformat()
     if not ok:
         return {"items": []}

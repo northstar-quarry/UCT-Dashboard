@@ -320,6 +320,7 @@ def test_an_options_bid_and_ask_are_held_and_the_stocks_are_not():
     ids = lambda s: [f["id"] for f in data_catalogue.impossible_asked(s)]            # noqa: E731
     assert ids("table of the bid and ask for each strike") == [] and ids("bid/ask spread of the front month options") == []
     assert ids("cumulative delta from the bid and ask") == ["order_flow"] and ids("plot the bid ask spread") == ["quote_spread"]
+    assert ids("show the bid and ask of the at the money call and put in the corner") == [] and ids("show the bid and ask") == ["order_flow"]
     assert ids("options panel. show the bid ask spread") == ["quote_spread"]
 
 

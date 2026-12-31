@@ -925,7 +925,8 @@ def book_asked(message: Any) -> bool:
 
 
 #: (2026-12-31) The bid and the ask of an OPTION are held, as the chain stands now (`EV-FCH-D0`); the stock's own are not.
-_OPTION_WORD = r"\b(?:options?|strikes?|straddles?)\b"
+_OPTION_WORD = (r"\b(?:options?|strikes?|straddles?|strangles?|atm|(?:at|in|out\s+of)[\s-]the[\s-]money|calls?\s*(?:and|or|&|/)\s*puts?|"
+                r"puts?\s*(?:and|or|&|/)\s*calls?)\b")
 _BID_ASK = r"\bbid[\s/-]*(?:(?:and|vs\.?|versus|to|or)\s+)?ask\b(?:[\s/-]*spreads?\b)?"
 _OPTION_QUOTE = re.compile(_OPTION_WORD + r"[^.;\n]{0,60}?" + _BID_ASK + "|" + _BID_ASK + r"[^.;\n]{0,60}?" + _OPTION_WORD, re.I)
 

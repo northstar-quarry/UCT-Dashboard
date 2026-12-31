@@ -78,8 +78,8 @@
       "id": "CP-9",
       "mutant": "a member's check is run on a company's own words",
       "file": "api/services/door_chart_reads.py",
-      "from": "if any(did in chart_pictures.READS for did in reads):",
-      "to": "if False:",
+      "from": "    for did in [d for d in reads if d in chart_pictures.READS]:",
+      "to": "    for did in []:",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_pictures.py",
       "expectRed": "test_the_check_of_a_program_never_runs_on_a_companys_own_words"
     },

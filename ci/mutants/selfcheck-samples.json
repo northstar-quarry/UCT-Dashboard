@@ -1,0 +1,59 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "SS-1",
+   "mutant": "the check of a build that reads a list is skipped again, and every reply says it could not be tested",
+   "file": "api/services/door_chart_reads.py",
+   "from": "    for did in [d for d in reads if d in chart_pictures.READS]:\n        out.update(made_up(did, bars))",
+   "to": "    for did in [d for d in reads if d in chart_pictures.READS]:\n        raise NotSupplied(\"not run\")",
+   "expectRed": "test_a_build_that_reads_a_list_is_run_and_the_line_says_with_what",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py"
+  },
+  {
+   "id": "SS-2",
+   "mutant": "what a run counted of made entries is kept, and said as the member's",
+   "file": "api/services/door_self_verify.py",
+   "from": "        door_selfcheck_samples.unsaid(v, empty)",
+   "to": "        pass",
+   "expectRed": "test_nothing_the_run_counted_is_kept",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py"
+  },
+  {
+   "id": "SS-3",
+   "mutant": "the made read counts as held, so a build a sample does not trigger is called empty",
+   "file": "api/services/door_self_verify.py",
+   "from": "            if isinstance(col, der.MadeUp) or (",
+   "to": "            if (",
+   "expectRed": "test_a_build_that_draws_nothing_on_samples_is_not_called_empty",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py"
+  },
+  {
+   "id": "SS-4",
+   "mutant": "made prices sit at 100 whatever the member's stock trades at",
+   "file": "api/services/door_chart_reads.py",
+   "from": "        picture = chart_lists.at_price(group, picture, float(close))",
+   "to": "        pass",
+   "expectRed": "test_made_prices_are_around_the_members_own",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py"
+  },
+  {
+   "id": "SS-5",
+   "mutant": "the sample line is said over another read that was not in hand",
+   "file": "api/services/door_selfcheck_samples.py",
+   "from": "    if not made or set(facts.get(\"unread\") or []) - set(made):",
+   "to": "    if not made:",
+   "expectRed": "test_another_read_not_in_hand_keeps_its_own_line",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py"
+  },
+  {
+   "id": "SS-6",
+   "mutant": "on a weekly or an intraday chart the build is not run",
+   "file": "api/services/door_self_verify.py",
+   "from": "if (tf == \"D\" or d in door_selfcheck_samples.ids()) and",
+   "to": "if tf == \"D\" and",
+   "expectRed": "test_on_a_weekly_and_an_intraday_chart_too",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_samples.py"
+  }
+ ]
+}

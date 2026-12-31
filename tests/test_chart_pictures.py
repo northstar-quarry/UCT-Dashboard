@@ -247,8 +247,10 @@ def test_the_check_of_a_program_never_runs_on_a_companys_own_words(monkeypatch):
     fields = pu.current_fields("AAPL", held=HELD, now=READ_AT, asked={"calls"})
     monkeypatch.setattr(ast_data_supply, "financial_document",
                         lambda sym: {"state": "ready", "familyState": "ok", "symbol": sym, "fields": fields})
-    with pytest.raises(door_chart_reads.NotSupplied):
-        door_chart_reads.supply({"EV-FCL-D0": {"field": "UCT_CALLS_NOW", "gaps": False, "derive": None}}, _days(5), "AAPL")
+    real = fields["UCT_CALLS_NOW:D"]["now"]
+    got = door_chart_reads.supply({"EV-FCL-D0": {"field": "UCT_CALLS_NOW", "gaps": False, "derive": None}}, _days(5), "AAPL")
+    handed = got["EV-FCL-D0|now"]                       # (it runs on made calls: `door_chart_reads.made_up`)
+    assert handed == cp.probe("calls", date.fromisoformat(ast_data_supply.bar_days(_days(5))[-1])) != real
 
 
 @pytest.mark.parametrize("which, did, wants", [("congress", "EV-FCX-D0", "Member A"), ("segments", "EV-FSG-D0", "Segment A"),
