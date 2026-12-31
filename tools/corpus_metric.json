@@ -1,8 +1,8 @@
 {
-  "measured_at": "2026-12-27",
+  "measured_at": "2026-12-31",
   "scripts": 266,
   "host_ok": 93,
-  "screener_ok": 73,
+  "screener_ok": 72,
   "threw": [],
   "rows": [
     {
@@ -1752,7 +1752,7 @@
       "screener": false,
       "hostGuards": [],
       "screenerGuards": [
-        "pine:declaration-strategy"
+        "pine:timeout"
       ]
     },
     {
@@ -1907,19 +1907,10 @@
       "host": false,
       "screener": false,
       "hostGuards": [
-        "pine:text-value",
-        "pine:plot-offset",
-        "pine:reassign",
-        "pine:request",
-        "pine:window"
+        "pine:timeout"
       ],
       "screenerGuards": [
-        "pine:text-value",
-        "pine:plot-offset",
-        "pine:reassign",
-        "pine:request",
-        "pine:window",
-        "pine:builtin"
+        "pine:timeout"
       ]
     },
     {
@@ -2110,7 +2101,7 @@
     {
       "file": "smart-money-concepts-by-welotrades__0bff41a2e5.pine",
       "host": false,
-      "screener": true,
+      "screener": false,
       "hostGuards": [
         "pine:collection",
         "pine:reassign",
@@ -2121,14 +2112,7 @@
         "pine:offset-literal"
       ],
       "screenerGuards": [
-        "pine:function",
-        "pine:collection",
-        "pine:reassign",
-        "pine:builtin",
-        "pine:drawing",
-        "pine:block",
-        "pine:window",
-        "pine:offset-literal"
+        "pine:timeout"
       ]
     },
     {

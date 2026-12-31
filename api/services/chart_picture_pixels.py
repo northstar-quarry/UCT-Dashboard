@@ -66,7 +66,7 @@ class Picture:
         self.h, self.w = self.px.shape[:2]
         self._palette: list[dict] = []
         self._ground = np.zeros(3, dtype=np.int16)
-        self._tags: Optional[list[dict]] = None
+        self._tags: dict[int, list[dict]] = {}
         self._named: list[str] = []
 
     # ── the palette ──
@@ -122,13 +122,13 @@ class Picture:
         vals, counts = np.unique((px[:, 0] << 16) | (px[:, 1] << 8) | px[:, 2], return_counts=True)
         return [to_hex(rgb) for _v, rgb, _n in self._distinct(vals, counts, max(8, self.w // 60), 26, 28)]
 
-    def tags(self) -> list[dict]:
+    def tags(self, right_of: Optional[int] = None) -> list[dict]:
         """The filled boxes on the price scale, top to bottom: `{hex, y}`. The one place a thin line's color is printed solid."""
-        if self._tags is not None:
-            return self._tags
+        x0 = int(self.w * 0.6) if right_of is None else max(0, min(self.w - 30, right_of))
+        if x0 in self._tags:
+            return self._tags[x0]
         if not self._palette:
             self.palette()
-        x0 = int(self.w * 0.85)
         strip = self.px[:, x0:].astype(np.int16)
         flat = np.zeros((strip.shape[1], self.h + 1), dtype=np.int8)
         flat[:, 1:-1] = ((np.abs(np.diff(strip, axis=0)).max(axis=2) <= 20) & (np.abs(strip[1:] - self._ground).max(axis=2) >= 24)).T
@@ -144,9 +144,9 @@ class Picture:
             if ends_.shape[1] >= 20 and np.abs(ends_ - ends_[:, :1]).max(axis=2).mean(axis=1).min() <= 14:
                 found.setdefault(int(c), []).append((int(a), int(b)))
         best = max(found.items(), key=lambda kv: (len(kv[1]), kv[0]), default=None)
-        self._tags = [{"hex": to_hex(np.median(strip[a + 2:b - 1, best[0]:best[0] + 3].reshape(-1, 3), axis=0)), "y": (a + b) // 2}
+        self._tags[x0] = [{"hex": to_hex(np.median(strip[a + 2:b - 1, best[0]:best[0] + 3].reshape(-1, 3), axis=0)), "y": (a + b) // 2}
                       for a, b in best[1]] if best else []
-        return self._tags
+        return self._tags[x0]
 
     def _where(self, value: int, packed: np.ndarray) -> str:
         at = np.flatnonzero(packed == value)
@@ -166,17 +166,53 @@ class Picture:
         best = min(self._named, key=lambda h: int(np.abs(from_hex(h) - c).sum()), default=None)
         return best if best and int(np.abs(from_hex(best) - c).sum()) <= 60 else to_hex(c)
 
-    def tag_color(self, value: str, not_these: Iterable[str], rows: Optional[tuple[int, int]] = None) -> str:
-        """A line's color as its own price tag prints it, or the color given when no tag has its hue.
+    def line_color(self, value: str, not_these: Iterable[str], pane: tuple[int, int, int, int]) -> str:
+        """The exact color of a drawn line from the color it LOOKS: its own price tag's, else its own strongest pixels'.
 
-        Two tags can share a hue (a line's and the last price's): the candles' colors are left out, then the nearest wins."""
+        A thin line in a compressed picture never reaches its true color: every pixel of it is a blend with the ground. The
+        blends all lie on one ray from the ground, so the strongest of them give the ray, and the look says how far along."""
         c = from_hex(value)
         if c is None:
             return value
+        x0, y0, x1, y1 = pane
         skip = [k for k in (from_hex(h) for h in not_these) if k is not None]
-        near = [t for t in (from_hex(t["hex"]) for t in self.tags() if rows is None or rows[0] <= t["y"] <= rows[1])
+        near = [t for t in (from_hex(t["hex"]) for t in self.tags(x1 - max(8, self.w // 100)) if y0 <= t["y"] <= y1)
                 if _hue_gap(t, c) <= 16 and not any(np.abs(t - k).max() <= 16 for k in skip)]
-        return to_hex(min(near, key=lambda t: int(np.abs(t - c).sum()))) if near else value
+        if near:
+            return to_hex(min(near, key=lambda t: int(np.abs(t - c).sum())))
+        look = int(c.max()) - int(c.min())
+        if look < 30:
+            return value.lower()                                   # white, black and gray lines have no hue to follow
+        area = self.px[y0:y1, x0:x1].reshape(-1, 3).astype(np.int16)
+        ground, _ = _mode(self.px[y0:y1, x0:x1].reshape(-1, 3))
+        ground = np.asarray(ground, dtype=np.float64)
+        want = c - ground
+        reach = float(np.sqrt((want ** 2).sum()))
+        if reach < 24:
+            return value.lower()
+        d = area - ground
+        size = np.sqrt((d ** 2).sum(axis=1))
+        along = (d @ want) / (np.maximum(size, 1) * reach)
+        mine = (size >= reach * 0.45) & (size <= reach * 1.35) & (along >= 0.965)
+        for k in skip:
+            if np.abs(k - c).max() > 24:
+                mine &= np.abs(area - k).max(axis=1) > 20
+        if mine.sum() < max(12, (x1 - x0) // 25):
+            return value.lower()
+        size, d = size[mine], d[mine]
+        ray = np.median(d[size >= np.percentile(size, 85)], axis=0)
+        far = float((ray @ want) / max(1.0, float(ray @ ray)))
+        return to_hex(np.clip(ground + ray * min(1.6, max(1.0, far)), 0, 255))
+
+    def whole_color(self, value: str, body: str, pane: tuple[int, int, int, int]) -> str:
+        """A wick's color: the body's own when the one read is only the body's faded into the ground."""
+        c, b = from_hex(value), from_hex(body)
+        if c is None or b is None:
+            return value
+        ground = np.asarray(_mode(self.px[pane[1]:pane[3], pane[0]:pane[2]].reshape(-1, 3))[0], dtype=np.float64)
+        want = b - ground
+        t = float(((c - ground) @ want) / max(1.0, float(want @ want)))
+        return body.lower() if 0.15 <= t < 1 and np.abs(ground + want * t - c).max() <= 26 else value
 
     # ── everything that needs to know where things are ──
     def box(self, raw: Any, scale: float = 1.0) -> Optional[tuple[int, int, int, int]]:
@@ -192,9 +228,9 @@ class Picture:
 
     def measure(self, read: dict, scale: float = 1.0) -> dict:
         """The exact half of the answer. Also rewrites every color in `read` to the measured one."""
-        self._snap_all(read)
+        self._snap_all({k: v for k, v in read.items() if k != "indicators"})
+        self._true_lines(read, scale)
         pane = self.box(read.get("price_pane"), scale)
-        self._line_tags(read, pane)
         if pane is None or pane[2] - pane[0] < 60 or pane[3] - pane[1] < 60:
             return {}
         lower = [b for b in (self.box((p or {}).get("box"), scale) for p in read.get("lower_panes") or []) if b]
@@ -218,14 +254,25 @@ class Picture:
             elif isinstance(v, str) and _HEX.match(v.strip()):
                 node[k] = self.snap(v)
 
-    def _line_tags(self, read: dict, pane) -> None:
-        if not (read.get("axes") or {}).get("average_price_tags"):
+    def _true_lines(self, read: dict, scale: float) -> None:
+        """Every line's and wick's color put right where it is drawn."""
+        pane = self.box(read.get("price_pane"), scale)
+        if not pane:
             return
         candles = read.get("candles") or {}
+        for wick, body in (("up_wick", "up_border"), ("down_wick", "down_border")):
+            whole = candles.get(body) or candles.get(body[:-7])
+            if isinstance(candles.get(wick), str) and isinstance(whole, str) and candles[wick] and whole:
+                candles[wick] = self.whole_color(candles[wick], whole, pane)
         mine = [candles.get(k) for k in ("up", "down", "up_border", "down_border")]
+        lower = [self.box((p or {}).get("box"), scale) for p in read.get("lower_panes") or []]
         for ind in read.get("indicators") or []:
-            if isinstance(ind, dict) and ind.get("pane") == "price":
-                ind["colors"] = [self.tag_color(c, mine, (pane[1], pane[3]) if pane else None) if isinstance(c, str) else c for c in ind.get("colors") or []]
+            if not isinstance(ind, dict):
+                continue
+            n = ind.get("pane_number")
+            where = (lower[n - 1] if isinstance(n, int) and 1 <= n <= len(lower) else None) or pane
+            ind["colors"] = [self.line_color(c, mine if where is pane else (), where) if isinstance(c, str) else c
+                             for c in ind.get("colors") or []]
 
     def _row_grounds(self, pane) -> tuple[np.ndarray, np.ndarray]:
         x0, y0, x1, y1 = pane

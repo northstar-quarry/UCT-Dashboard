@@ -151,10 +151,10 @@ def test_a_thin_line_in_a_compressed_picture_gets_the_color_its_price_tag_prints
     pic.measure(read)
     assert _near(lines[0]["colors"][0], "#de6f2c", 12) and _near(lines[1]["colors"][0], "#87e3f2", 12), lines
     assert not _near(lines[2]["colors"][0], "#1fc255", 30)          # the volume pane's tag is no average's
-    # with no tags on the scale the line keeps a color measured in the picture
+    # the tag is found in the picture, whether or not the reader said there are any
     read["axes"]["average_price_tags"], lines[0]["colors"] = False, ["#8a6646"]
     pic.measure(read)
-    assert not _near(lines[0]["colors"][0], "#de6f2c", 12)
+    assert _near(lines[0]["colors"][0], "#de6f2c", 12)
 
 
 def test_a_faint_dashed_grid_is_found_behind_drawn_boxes_and_the_boxes_are_not_the_grid():
@@ -336,3 +336,45 @@ def test_only_an_admin_picks_the_model_or_sees_the_cost(monkeypatch):
                         data={"model": "claude-haiku-5-5"})
         assert r.status_code == 200 and seen["model"] == model
         assert ("cost_usd" in r.json()) is shown
+
+
+# ── an indicator UCT has no built-in for ──
+
+WANTED = json.dumps([{"label": "Trend Cloud 20", "where": "drawn over the candles", "colors": "#26a69a"}, {"nope": 1}])
+
+
+def custom(client, wanted=WANTED):
+    return svc.build_custom(image_bytes=png(draw()), media_type="image/png", user_id="u1", wanted=wanted, client=client)
+
+
+def test_a_missing_indicator_is_asked_for_once_and_paid_from_the_same_day(ledger):
+    body = {"indicators": [{"number": 1, "name": "Trend Cloud", "script": "//@version=5"}, {"number": 9, "name": "x", "script": "y"}]}
+    c = Client(body)
+    out = custom(c)
+    assert out["ok"] and [r["name"] for r in out["indicators"]] == ["Trend Cloud"] and 0 < out["cost_usd"] < 0.05
+    assert len(c.sent) == 1 and "Trend Cloud 20" in c.sent[0]["messages"][0]["content"][1]["text"]
+    assert "tool_choice" not in c.sent[0] and "thinking" not in c.sent[0]
+    # a script the chart refused goes back with the reason
+    custom(c, json.dumps([{"label": "Trend Cloud", "script": "plot(nope(", "why": "nope is not a function"}]))
+    assert "nope is not a function" in c.sent[1]["messages"][0]["content"][1]["text"]
+
+
+@pytest.mark.parametrize("wanted", [None, "", "{}", "[]", "not json", '[{"label": "  "}]'])
+def test_nothing_missing_costs_nothing(ledger, wanted):
+    c = Client({"indicators": []})
+    assert custom(c, wanted)["ok"] is False and c.sent == []
+
+
+def test_a_broken_script_answer_is_a_sentence(ledger):
+    assert custom(Client({"indicators": []}, stop="max_tokens"))["reason"]
+
+
+def test_a_picture_framed_in_a_wider_one_still_gives_its_price_tags_up():
+    from PIL import Image
+    im = compressed()
+    wide = Image.new("RGB", (int(im.width * 1.3), im.height + 120), (14, 14, 14))
+    wide.paste(im, (int(im.width * 0.1), 60))
+    pic, dx = pixels.Picture(wide), int(im.width * 0.1)
+    lines = [{"pane": "price", "pane_number": 0, "colors": ["#ff9800"]}]
+    pic.measure({"price_pane": [dx, 60, 1100 + dx, 625], "indicators": lines, "candles": {"up": "#1b8a3c", "down": "#ff5057"}})
+    assert _near(lines[0]["colors"][0], "#de6f2c", 14), lines

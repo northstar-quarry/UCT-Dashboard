@@ -10,6 +10,8 @@ import { CHART_DEFAULTS, mergeChartSettings } from '../chartDefaults'
 import * as registry from '../engine/nativeRegistry'
 import { addInstance, setInstanceInput, setInstanceAppearance, setInstanceDisplayTarget, findInstance } from '../engine/instanceControls'
 import { setPaneSizes } from '../engine/paneSizes'
+import { setPaneOrder, PRICE_PANE, VOLUME_PANE } from '../engine/paneOrder'
+import { paneOfTarget, instanceSource } from '../engine/sourceRef'
 import { gridPatchFor } from '../chartViewOptions'
 import { HEADER_STAT_BY_KEY } from '../headerStatCatalog'
 import { makeTfCode, isValidTf, tfLabel } from '../timeframes'
@@ -74,6 +76,9 @@ function groundAt(background, share) {
 const numbersOf = (def) => (def.inputs || []).filter((i) => i.type === 'int' || i.type === 'float').map((i) => i.key).filter((k) => k !== 'lineWidth' && k !== 'opacity')
 const colorsOf = (def) => (def.inputs || []).filter((i) => i.type === 'color').map((i) => i.key)
 
+/** A value some platforms print on the chart as a plain number: the header stat that shows it here. */
+const PRINTED = { dollarVolume: 'dolvol', relativeVolume: 'rvol', adrPercent: 'adr' }
+
 /** One read indicator onto the settings. Returns `{ cs, id }`, `id` null when UCT refused it. */
 function addIndicator(cs, item) {
   const def = registry.getDefinition(item.id)
@@ -93,7 +98,6 @@ function addIndicator(cs, item) {
   put('lineStyle', item.line_style)
   out = setInstanceAppearance(out, id, 'lineWidth', width, registry)
   out = setInstanceAppearance(out, id, 'lineStyle', item.line_style, registry)
-  if (item.pane === 'volume' && item.of !== 'volume' && def.placement?.target === 'pane') out = setInstanceDisplayTarget(out, id, 'volume', registry)
   return { cs: out, id }
 }
 
@@ -108,9 +112,11 @@ function indicatorName(item, instance) {
  * @param {object} answer the route's answer: `{ read, measured }`
  * @param {{ pane?: {w:number,h:number}|null, timeframes?: string[] }} [opts] `pane`: the price area of the chart the
  *   template is made on, so the watermark has the same size against the chart as in the picture.
- * @returns {{ settings, tf, name, items: Array<{label,color?,guess?}>, missing: string[] }}
+ *   `custom`: a member indicator per read indicator UCT has no built-in for, `{ [index in read.indicators]: { defId?, name } }`;
+ *   one with no `defId` yet is listed and not placed.
+ * @returns {{ settings, tf, name, items: Array<{label,color?,guess?}>, missing: string[], unmatched: Array<{index,label,where,colors}> }}
  */
-export function templateFromPicture(answer, { pane = null } = {}) {
+export function templateFromPicture(answer, { pane = null, custom = {} } = {}) {
   const read = answer?.read || {}
   const measured = answer?.measured || {}
   const items = [], missing = []
@@ -197,32 +203,85 @@ export function templateFromPicture(answer, { pane = null } = {}) {
   if (v.visible) { add('Volume, up', cs.volume.upColor); add('Volume, down', cs.volume.downColor) }
 
   // ── averages and indicators ──
-  const own = []
-  for (const item of read.indicators || []) {
-    if (item.id === 'not_available' || !registry.getDefinition(item.id)) { missing.push(item.label || 'An indicator with no name'); continue }
-    if (item.id === 'avwap') { missing.push('Anchored VWAP starts from a date on one stock, so a template can\'t hold it. Add it with the Anchored VWAP drawing tool'); continue }
-    const put = addIndicator(cs, item)
-    if (!put.id) { missing.push(item.label || item.id); continue }
-    cs = put.cs
-    const inst = findInstance(cs, put.id)
-    const name = indicatorName(item, inst)
-    add(name, hex(item.colors?.[0]), !item.certain)
-    if (item.pane === 'own') own.push(put.id)
-    if (item.id === 'vwap' && !/^\d+$/.test(tf || '')) missing.push('VWAP is on, and UCT draws it on intraday charts only')
-  }
-  for (const n of read.not_matched || []) if (typeof n === 'string' && n.trim()) missing.push(n.trim().slice(0, 120))
-
-  // ── pane heights: the volume pane and each indicator's own pane keep their share of the picture ──
   const price = measured.price_pane
   const lower = measured.lower_panes || []
+  const holds = (n) => read.lower_panes?.[n - 1]?.holds || []
+  const hosts = {}         // pane number in the picture → the key of the pane that stands for it here
+  ;(read.lower_panes || []).forEach((p, i) => { if (v.visible && !v.on_price_pane && holds(i + 1).includes('volume')) hosts[i + 1] = VOLUME_PANE })
+  // the first free pane under the candles, for a read that did not say which one
+  const freePane = () => (read.lower_panes || []).findIndex((p, i) => !hosts[i + 1]) + 1
+  /** `id` into the picture's pane `n`: it opens that pane, or joins what already stands there. */
+  const settle = (id, item) => {
+    const n = item.pane_number >= 1 ? item.pane_number : item.pane === 'volume' ? Number(Object.keys(hosts).find((k) => hosts[k] === VOLUME_PANE)) || 0 : freePane()
+    const host = hosts[n]
+    if (host === VOLUME_PANE) cs = setInstanceDisplayTarget(cs, id, 'volume', registry)
+    else if (host) cs = setInstanceDisplayTarget(cs, id, paneOfTarget(host), registry)
+    else if (n) { hosts[n] = id; if (registry.getDefinition(findInstance(cs, id).defId).placement?.target !== 'pane') cs = setInstanceDisplayTarget(cs, id, 'pane', registry) }
+  }
+  const unmatched = [], printed = []
+  ;(read.indicators || []).forEach((raw, index) => {
+    const item = { ...raw }
+    const colors = (item.colors || []).map((x) => hex(x)).filter(Boolean)
+    let def = item.id === 'not_available' ? null : registry.getDefinition(item.id)
+    if (!def) {
+      const label = item.label || 'An indicator with no name'
+      const mine = custom[index]
+      if (!mine) {
+        unmatched.push({ index, label: [label, (item.numbers || []).join(', ')].filter(Boolean).join(' '), colors: colors.join(' '),
+          where: item.pane_number >= 1 ? `its own pane, number ${item.pane_number} below the candles` : 'drawn over the candles' })
+        missing.push(label)
+        return
+      }
+      add(mine.name || label, colors[0], true)
+      if (!mine.defId) return
+      const next = addInstance(cs, mine.defId, registry)
+      const had = new Set(cs.indicatorInstances.map((i) => i.instanceId))
+      const id = next.indicatorInstances.find((i) => !had.has(i.instanceId))?.instanceId
+      if (!id) { missing.push(label); return }
+      cs = next
+      if (item.pane_number >= 1) settle(id, item)
+      return
+    }
+    if (item.id === 'avwap') { missing.push('Anchored VWAP starts from a date on one stock, so a template can\'t hold it. Add it with the Anchored VWAP drawing tool'); return }
+    const inPane = def.placement?.target === 'pane'
+    // a pane study with no pane in the picture is only a number printed on the chart
+    if (inPane && item.pane_number === 0) {
+      if (PRINTED[item.id]) printed.push(PRINTED[item.id])
+      else missing.push(`${def.meta?.name || item.label}: the picture shows only its number`)
+      return
+    }
+    // The chart's own volume average stands on the volume bars' scale wherever the bars are drawn.
+    if (item.id === 'movingAverage' && item.of === 'volume' && !cs.volume.maPeriod && (v.on_price_pane || !['ema', 'wma', 'vwma', 'hma', 'smma', 'dema', 'tema'].includes(item.average_type))) {
+      const period = Math.max(2, Math.min(500, Math.round(item.numbers?.[0] || 50)))
+      cs.volume = { ...cs.volume, maPeriod: period, maLineWidth: Math.max(1, Math.min(4, item.line_width || 1)), ...(colors[0] ? { maColor: colors[0] } : {}) }
+      add(`SMA ${period} of volume`, colors[0], !item.certain || !['sma', 'none'].includes(item.average_type || 'none'))
+      return
+    }
+    if (item.of === 'volume' && v.on_price_pane) { missing.push('A second average of volume'); return }
+    const put = addIndicator(cs, item)
+    if (!put.id) { missing.push(item.label || item.id); return }
+    cs = put.cs
+    if (item.pane !== 'price' && item.of !== 'volume' && (inPane || item.pane_number >= 1)) {
+      const host = hosts[item.pane_number]
+      // an average drawn in another indicator's pane averages that indicator (TradingView's line over its RSI)
+      if (item.id === 'movingAverage' && host && host !== VOLUME_PANE) {
+        const owner = registry.getDefinition(findInstance(cs, host).defId)
+        const plot = owner.plots.find((p) => p.role === 'primary') || owner.plots[0]
+        cs = setInstanceInput(cs, put.id, 'source', instanceSource(host, plot.key), registry)
+      }
+      settle(put.id, item)
+    }
+    add(indicatorName(item, findInstance(cs, put.id)), colors[0], !item.certain)
+    if (item.id === 'vwap' && !/^\d+$/.test(tf || '')) missing.push('VWAP is on, and UCT draws it on intraday charts only')
+  })
+  for (const n of read.not_matched || []) if (typeof n === 'string' && n.trim()) missing.push(n.trim().slice(0, 120))
+
+  // ── panes: the picture's own order, each at the picture's own share of the height ──
   if (price && lower.length) {
-    const height = (b) => b[3] - b[1]
-    const total = height(price) + lower.reduce((s, b) => s + height(b), 0)
-    const keys = []
-    const waiting = [...own]
-    ;(read.lower_panes || []).forEach((p, i) => { if (lower[i]) keys.push([(p.holds || []).includes('volume') ? 'volume' : waiting.shift(), lower[i]]) })
-    const sizes = Object.fromEntries(keys.filter(([k]) => k).map(([k, b]) => [k, height(b) / total]))
-    cs = setPaneSizes(cs, sizes)
+    const stack = [[PRICE_PANE, price], ...lower.map((b, i) => [hosts[i + 1], b])].filter(([k]) => k).sort((p, q) => p[1][1] - q[1][1])
+    const total = stack.reduce((s, [, b]) => s + b[3] - b[1], 0)
+    cs = setPaneOrder(cs, stack.map(([k]) => k))
+    cs = setPaneSizes(cs, Object.fromEntries(stack.map(([k, b]) => [k, (b[3] - b[1]) / total])))
   }
 
   // ── watermark: which lines, their exact sizes, where they sit ──
@@ -264,7 +323,7 @@ export function templateFromPicture(answer, { pane = null } = {}) {
 
   // ── header ──
   const h = read.header || {}
-  const stats = [...new Set(h.stats || [])].filter((k) => HEADER_STAT_BY_KEY[k])
+  const stats = [...new Set([...(h.stats || []), ...printed])].filter((k) => HEADER_STAT_BY_KEY[k])
   const buttons = [...new Set((read.timeframe_buttons || []).map(buttonCode).filter(Boolean))]
   if (tf && buttons.length && !buttons.includes(tf)) buttons.push(tf)
   cs.header = {
@@ -278,5 +337,5 @@ export function templateFromPicture(answer, { pane = null } = {}) {
   if (stats.length) add(`Stats: ${stats.map((k) => HEADER_STAT_BY_KEY[k].label).join(', ')}`)
 
   const place = { tradingview: 'TradingView', deepvue: 'DeepVue', tc2000: 'TC2000', thinkorswim: 'thinkorswim', stockcharts: 'StockCharts', marketsurge: 'MarketSurge' }[read.platform]
-  return { settings: mergeChartSettings(cs), tf, name: `${place || 'Picture'}${tf ? ` ${tfLabel(tf)}` : ''}`, items, missing: [...new Set(missing)] }
+  return { settings: mergeChartSettings(cs), tf, name: `${place || 'Picture'}${tf ? ` ${tfLabel(tf)}` : ''}`, items, missing: [...new Set(missing)], unmatched }
 }

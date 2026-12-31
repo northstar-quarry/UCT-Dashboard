@@ -66,6 +66,45 @@ describe('Create from picture', () => {
   })
 })
 
+describe('an indicator UCT has no built-in for', () => {
+  const script = '//@version=5\nindicator("Trend Line X", overlay=true)\nplot(ta.ema(close, 20), "Line", color=#26a69a)'
+  const picture = JSON.parse(JSON.stringify(ZETA))
+  picture.read.indicators = [{ ...picture.read.indicators[0], id: 'not_available', label: 'Trend Line X', numbers: [], colors: ['#26a69a'], pane: 'price', pane_number: 0 }]
+  const serve = (store) => fetch.mockImplementation(async (url) => (url.endsWith('/read') ? answer(picture)
+    : url.endsWith('/custom') ? answer({ ok: true, indicators: [{ number: 1, name: 'Trend Line X', script }] }) : store()))
+  const saveButton = () => screen.getByRole('button', { name: 'Save' })
+
+  it('joins the list as a best guess after the template is shown, and is saved and placed with the template', async () => {
+    serve(() => answer({ def_id: 'u_00000000aaaa', version: 1, rev: 1 }))
+    const onSave = vi.fn()
+    render(<ChartFromPicture onSave={onSave} onClose={() => {}} />)
+    choose()
+    await screen.findByText('Timeframe 1D')
+    await waitFor(() => expect(saveButton().disabled).toBe(false), { timeout: 20000 })
+    expect(screen.getByText('Trend Line X').parentElement.textContent).toMatch(/Best guess/)
+    expect(screen.queryByText('Not matched')).toBeNull()
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0].settings.indicatorInstances.filter((i) => !i.deleted).map((i) => i.defId)).toEqual(['u_00000000aaaa'])
+  }, 30000)
+
+  it('that cannot be saved says so, and the template is not saved without it', async () => {
+    serve(() => answer({ detail: 'You have reached your limit of saved indicators.' }, 422))
+    const onSave = vi.fn()
+    render(<ChartFromPicture onSave={onSave} onClose={() => {}} />)
+    choose()
+    await screen.findByText('Timeframe 1D')
+    await waitFor(() => expect(saveButton().disabled).toBe(false), { timeout: 20000 })
+    fireEvent.click(saveButton())
+    expect((await screen.findByRole('alert')).textContent).toMatch(/reached your limit/)
+    expect(onSave).not.toHaveBeenCalled()
+    // pressed again it is kept without the indicator, which is listed as not matched
+    await waitFor(() => expect(screen.getByText('Not matched')).toBeTruthy())
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+  }, 30000)
+})
+
 describe('from Chart Settings', () => {
   it('Save and use: the chart gets the picture\'s settings and timeframe, and both windows close', async () => {
     const onChange = vi.fn(), onPickTimeframe = vi.fn(), onClose = vi.fn()
