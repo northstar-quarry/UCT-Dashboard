@@ -8,7 +8,7 @@
 //   QC3 the page's price row names a trade since: held, until the answer
 //   QC4 what was shown is not taken back while the chart is being drawn
 //   QC5 the press's record names it
-//   QC6 a copy that does not fill the view is held as before
+//   QC6 a copy too short for the view, its older candles on the way, is held as before; one that fills it is not
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
@@ -76,12 +76,14 @@ function params(over) {
 }
 
 /** `c.from` is on screen, the device's copy of `c.to` is in the page, and the member presses `c.to`. `answered`: the server has answered
- *  that key too, before the press. `price`: the page's price row at the press. `days`: how far back the ticker's candles go. */
-async function press(c, { on = true, answered = false, price = null, days } = {}) {
+ *  that key too, before the press. `price`: the page's price row at the press. `days`: how far back the ticker's
+ *  candles go. `olderDue`: the history files have not answered yet. */
+async function press(c, { on = true, answered = false, price = null, days, olderDue = false } = {}) {
   SYM = `QQ${String.fromCharCode(65 + presses++)}`
   __setPressQuietCopyForTests(on)
   S.prices = {}
   const w = world(c, market(c, days))
+  if (olderDue) S.store = Object.create(S.store, { lakePending: { value: () => true } })
   const key = viewKeyFor(SYM, c.to, { showExtended: c.ext })
   const p = params({ resolvedTf: c.from, _barsTf: c.from, showExtended: c.ext, activeTfRef: { current: c.from } })
   const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
@@ -184,10 +186,10 @@ describe('around that press', () => {
     expect(rec()[0].hold).not.toContain('vouched')
   })
 
-  it('QC6 a copy that does not fill the view is held as before', async () => {
-    for (const on of [false, true]) {
-      const a = await press(REG, { on, days: 3 })
-      expect([on, a.at().held]).toEqual([on, true])
+  it('QC6 a copy too short for the view, its older candles on the way, is held as before', async () => {
+    for (const [days, held] of [[REG.days, false], [3, true]]) {
+      const a = await press(REG, { days, olderDue: true })
+      expect([days, a.at().held]).toEqual([days, held])
       a.end()
     }
   })
