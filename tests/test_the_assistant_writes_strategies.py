@@ -40,10 +40,13 @@ def test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first(co
     assert "doesn't write strategies" not in r["reply"] and "strategy tester" not in r["reply"]
 
 
-def test_a_gate_refusal_for_an_unpinned_rule_is_converted_by_name(conv, clean_env, model, lane):
+def test_a_gate_refusal_for_an_unpinned_rule_is_converted_by_name(conv, clean_env, model, lane, monkeypatch):
     # outdated expectation: since 64989d4d07 (2026-12-05) an unpinned rule is CONVERTED to the self-simulating
     # indicator in one call that names the rule, never refused with no call
-    rule = sorted(set(sa.broker_rules()) - sa.pinned_rules())[0]
+    # (2026-12-30) every rule has its capture now, so one is taken out of the pinned set for this test
+    rule = sorted(sa.broker_rules())[0]
+    pinned = sa.pinned_rules() - {rule}
+    monkeypatch.setattr(sa, "pinned_rules", lambda: pinned)
     client = model([writes(pine=GOOD + 'plot(close * (1 - 7 / 100), "Stop")\n')])        # it holds the 7% stop W26 names
     r = ask(conv, W26, script_refusal={"pine": STRATEGY, "round": 1, "errors": [
         f"strategy-wall run:runtime:strategy-unpinned:{rule}: the broker rule {rule} is not pinned by a matching capture"]})

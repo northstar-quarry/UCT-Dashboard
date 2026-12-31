@@ -186,6 +186,7 @@ export function createObjectLayer(host) {
   let lastFold = null
   let corner = null
   let besideX = null
+  let labelBoxes = []               // where the newest paint wrote its labels (`objectCanvas.js`, `onLabelBox`)
   const placeStyle = (p) => (p === BESIDE ? { ...anchorStyle(TABLE_ANCHORS.top_left), left: `${Math.round(besideX || 0)}px` } : anchorStyle(TABLE_ANCHORS[p]))
   let settle = 0
   const placeAuto = (map, pane, w, h) => {
@@ -197,7 +198,7 @@ export function createObjectLayer(host) {
     const area = { left: 0, top, right: w - (lastRightInset || 0), bottom: pane ? pane.top + pane.height : h }
     let next = corner
     let room = null
-    try { room = map.tableRoom(pane === map.pane); next = cornerFor({ size, area, current: corner, margin: TABLE_MARGIN_EDGE, ...room }) } catch { return }
+    try { room = map.tableRoom(pane === map.pane); next = cornerFor({ size, area, current: corner, margin: TABLE_MARGIN_EDGE, labels: labelBoxes, ...room }) } catch { return }
     if (next === corner && next !== BESIDE) return
     corner = next
     besideX = room.beside
@@ -366,8 +367,10 @@ export function createObjectLayer(host) {
         fit.scaled ? `${fit.factor.toFixed(3)}${fit.wrap ? ':wrap' : ''}` : 'none')
       setPaneScaled(String((host.instanceId) || '1'), !!fit.scaled)
     }
-    if (tables.some((t) => t.auto)) {
-      if (corner === null) placeAuto(map, pane, w, h)
+    const auto = tables.some((t) => t.auto)
+    const unplaced = auto && corner === null
+    if (auto) {
+      if (unplaced) placeAuto(map, pane, w, h)
       else {
         clearTimeout(settle)
         settle = setTimeout(() => { if (!dead) { placeAuto(mapping() || map, pane, w, h); restackTables(container) } }, 400)
@@ -380,11 +383,16 @@ export function createObjectLayer(host) {
     if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     if (ctx.clearRect) ctx.clearRect(0, 0, w, h)
     const at = { timeToX: map.timeToX, width: w, height: h, rightInset: map.rightInset }
+    const boxes = []
+    if (auto) at.onLabelBox = (b) => boxes.push(b)
     const shown = under.own || under.over ? onCanvas : state
     const [own, over] = map.over ? splitOverlay(shown) : [shown, null]
     stats = paintObjects(ctx, own, { ...at, priceToY: map.priceToY, band: map.band, ownPane: !!map.over })
     // `force_overlay`: on the price chart, by the candles' scale, whatever pane the indicator is in
     if (over) stats = sumOfPaints(stats, paintObjects(ctx, over, { ...at, priceToY: map.over.priceToY, band: map.over.band }))
+    // a table just given its first place was given it before the labels were written: asked again now they are
+    labelBoxes = boxes
+    if (unplaced && boxes.length) { placeAuto(map, pane, w, h); restackTables(container) }
     // what is under the candles was painted with the chart: one report for both
     reported = underReport()
     if (under.own && under.own.stats()) stats = sumOfPaints(stats, inContainer(under.own.stats(), map.band))

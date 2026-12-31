@@ -74,6 +74,26 @@ describe('the corner nobody chose', () => {
     expect(cornerFor(at)).toBe('top_center')
     expect(cornerFor({ ...at, size: { w: 700, h: 44 }, beside: 172 })).not.toBe('top_beside')
   })
+  it('the room between two lines far apart is room', () => {
+    // one line along the top, one along the bottom: a table in the middle of a tall pane's height would hide neither, one at an edge hides one
+    const both = marks(() => 0).map((m) => ({ x: m.x, top: 0, bottom: 400, spans: [{ top: 0, bottom: 4 }, { top: 396, bottom: 400 }] }))
+    const free = { size: { w: 200, h: 100 }, area: { left: 0, top: 0, right: 800, bottom: 400 }, margin: 20 }
+    const legend = { left: 0, top: 0, right: 150, bottom: 150 }
+    // CONTROL: read as one piece from the top line to the bottom one, every place hides the newest or the older bars and a place on the left wins
+    expect(cornerFor({ ...free, marks: both.map(({ x, top, bottom }) => ({ x, top, bottom })), avoid: [legend] })).toBe('bottom_left')
+    expect(cornerFor({ ...free, marks: both, avoid: [legend] })).toBe('top_right')
+  })
+  it('keeps off the indicator\'s own labels, and off one at the newest bar as off the newest bar', () => {
+    const flat = marks(() => 200)
+    expect(cornerFor({ size, area, marks: flat })).toBe('top_right')                       // CONTROL: no labels, the first corner
+    const end = { left: 730, top: 20, right: 790, bottom: 36 }
+    expect(cornerFor({ size, area, marks: flat, labels: [end] })).toBe('bottom_right')
+    expect(cornerFor({ size, area, marks: flat, labels: [end, { ...end, top: 360, bottom: 376 }] })).toBe('bottom_left')
+    // old labels cost less than the newest bars: three of them on the left never send a table over the newest
+    const old = [20, 60, 100].map((left) => ({ left, top: 350, right: left + 30, bottom: 366 }))
+    const newest = marks((i) => (i > 71 ? 350 : 200)).map((m, i) => (i > 71 ? { ...m, top: 0, bottom: 400 } : m))
+    expect(cornerFor({ size, area, marks: newest, labels: old, avoid: [{ left: 0, top: 0, right: 800, bottom: 30 }, { left: 300, top: 380, right: 500, bottom: 390 }] })).toBe('bottom_left')
+  })
   it('the box it measures is the box it takes', () => {
     expect(boxAt('bottom_right', size, area, 8)).toEqual({ left: 592, top: 292, right: 792, bottom: 392 })
   })
@@ -129,6 +149,22 @@ describe('the bars it looks at', () => {
   it('are the ones in view, in the container\'s pixels', () => {
     const ts = { getVisibleRange: () => ({ from: '2026-01-02', to: '2026-01-05' }), timeToCoordinate: (t) => Number(t.slice(-2)) }
     expect(tableMarksOf([series], ts, 50)).toEqual([{ x: 2, top: 139, bottom: 144 }, { x: 5, top: 138, bottom: 143 }])
+  })
+})
+
+describe('several lines in one pane', () => {
+  const ts = { getVisibleRange: () => ({ from: '2026-01-01', to: '2026-01-05' }), timeToCoordinate: (t) => Number(t.slice(-2)) }
+  const line = (values) => ({ data: () => ['2026-01-01', '2026-01-02', '2026-01-05'].map((time, i) => ({ time, ...(values[i] === null ? {} : { value: values[i] }) })),
+    priceToCoordinate: (p) => 100 - p })          // a blank point is placed at NaN, as the library places it
+  it('a blank in one never hides the others: the newest bars still count', () => {
+    // ⚰️ a table stood on the newest values of three lines because a fourth had none there
+    const got = tableMarksOf([line([10, 11, 12]), line([50, 51, null])], ts)
+    expect(got.map((m) => [m.x, m.top, m.bottom])).toEqual([[1, 50, 90], [2, 49, 89], [5, 88, 88]])
+    expect(tableMarksOf([line([50, 51, null]), line([10, 11, 12])], ts).at(-1)).toEqual({ x: 5, top: 88, bottom: 88 })
+  })
+  it('each keeps its own piece of a bar', () => {
+    const got = tableMarksOf([line([10, 11, 12]), line([50, 51, 52]), line([30, 31, 32])], ts, 5)
+    expect(got[2]).toEqual({ x: 5, top: 53, bottom: 93, spans: [{ top: 93, bottom: 93 }, { top: 53, bottom: 53 }, { top: 73, bottom: 73 }] })
   })
 })
 

@@ -1,3 +1,4 @@
+import { WHOLE_NUMBER_FORMAT } from './wholeNumberFormat.js'
 import { describe, it, expect } from 'vitest'
 // Node builtins, for ONE assertion: reading the installed lightweight-charts
 // bundle's own source to pin what "no autoscaleInfoProvider" does. See
@@ -866,8 +867,8 @@ describe('`plots[].precision` is honoured on every pool key', () => {
       expect(seriesOptionsForPlot({ ...bareplot('line'), precision: bad }, {}).priceFormat)
         .toEqual({ type: 'price', precision: 2, minMove: 0.01 })
     }
-    expect(seriesOptionsForPlot({ ...bareplot('line'), precision: 0 }, {}).priceFormat)
-      .toEqual({ type: 'price', precision: 0, minMove: 1 })
+    // (2026-12-30) whole numbers through the one format that rounds them (`wholeNumberFormat.js`)
+    expect(seriesOptionsForPlot({ ...bareplot('line'), precision: 0 }, {}).priceFormat).toBe(WHOLE_NUMBER_FORMAT)
   })
 
   it("MACD's shipped histogram still asks for 5, exactly as the legacy call did", () => {
@@ -908,7 +909,7 @@ describe('B1: every engine priceFormat carries minMove = 10^-precision', () => {
     // means a step that is not one unit of the last printed decimal.
     for (let p = 0; p <= 10; p++) {
       const pf = seriesOptionsForPlot({ ...bareplot('line'), precision: p }, {}).priceFormat
-      expect(pf, `precision ${p}`).toEqual({ type: 'price', precision: p, minMove: STEP[p] })
+      expect(pf, `precision ${p}`).toMatchObject({ type: p === 0 ? 'custom' : 'price', precision: p, minMove: STEP[p] })
       expect(pf.minMove * 10 ** p, `precision ${p}`).toBe(1)
     }
   })
@@ -921,7 +922,7 @@ describe('B1: every engine priceFormat carries minMove = 10^-precision', () => {
       for (const plot of def.plots || []) {
         if (!Number.isInteger(plot.precision) || !poolKey(plot)) continue
         const pf = seriesOptionsForPlot(plot, {}).priceFormat
-        expect(pf, `${def.id}.${plot.key}`).toEqual({ type: 'price', precision: plot.precision, minMove: STEP[plot.precision] })
+        expect(pf, `${def.id}.${plot.key}`).toMatchObject({ type: plot.precision === 0 ? 'custom' : 'price', precision: plot.precision, minMove: STEP[plot.precision] })
         seen.push(`${def.id}.${plot.key}`)
       }
     }
