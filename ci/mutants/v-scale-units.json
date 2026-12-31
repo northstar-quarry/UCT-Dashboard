@@ -42,8 +42,8 @@
       "id": "SU-5",
       "mutant": "the price pane is checked for units",
       "file": "api/services/door_self_verify.py",
-      "from": "    if not isinstance(meta, Mapping) or meta.get(\"pane\") == \"price\":\n        return []\n    drawn = []",
-      "to": "    drawn = []",
+      "from": "    if not isinstance(meta, Mapping) or meta.get(\"pane\") == \"price\":\n        return []\n    drawn, moving = [], []",
+      "to": "    drawn, moving = [], []",
       "rail": "python -m pytest tests/test_door_scale_units.py -q -p no:cacheprovider -k \"test_CONTROL_the_price_pane\"",
       "expectRed": "test_CONTROL_the_price_pane"
     },

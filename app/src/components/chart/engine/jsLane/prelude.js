@@ -5391,7 +5391,10 @@ function __run(IN) {
     else if (od.decimals === undefined && (t3 === "line" || t3 === "histogram" || t3 === "step")
         && (od.pane === undefined ? meta.pane === "own" : String(od.pane).indexOf("own") === 0) && __wholeColumn(out[keys[k3]])) m3.decimals = 0;
     // (2026-12-17) a value the member READS in the legend and the chart does not draw: a rate, a count, a state's number
-    if (t3 === "value" && od.legend === true) m3.legend = true;
+    if (t3 === "value" && (od.legend === true || od.header === true)) m3.legend = true;
+    // ⭐⭐ (2026-12-30, "as a number in the chart header": the reply said it was there, and it was in the legend) the output's
+    // latest value goes in the chart's header bar when the indicator is saved (conversationSave.headerPlots)
+    if (od.header === true && (t3 === "value" || t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area")) m3.header = true;
     // ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number instead of its name") the NAMES of its
     // values (names: { 1: "Accumulation", 2: "Advance" }): the legend prints the name for that value, the column keeps the
     // number. At most 12, whole-number keys, a name of 1 to 24 characters; one that is not all of that is ignored whole

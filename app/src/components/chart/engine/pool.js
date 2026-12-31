@@ -476,7 +476,9 @@ function priceFormatFor(plot) {
   // ⭐ visual step 12 — a member's per-output value format: LWC's own volume (K / M / B) formatter, and a percent (`%`)
   // of our own (above), at the same precision and step
   const vf = plot && plot.valueFormat
-  if (vf === 'percent') return percentFormat(precision)
+  // ⭐ (2026-12-30: a pane counting days read "20.00%" on its axis, from the return beside its name) not from a value the
+  // chart does not draw: its number is the legend's, and the axis is for what stands in the pane
+  if (vf === 'percent' && plot.readingOnly !== true) return percentFormat(precision)
   const type = vf === 'volume' ? vf : 'price'
   return { type, precision, minMove: Number(`1e-${precision}`) }
 }
