@@ -107,12 +107,12 @@ def night():
 def test_c1_the_days_that_differ_and_the_highest_price_are_kept(pod):
     out, asked = go({**CHARTS, "IHG": [(20120615, 35.0, 36.0, 34.0, 35.80, 7.0) if b[0] == 20120615 else b for b in whole(CHART)]})
     assert asked == ["IHG", "AAPL"]
-    assert out == {"ended": "done", "asked": 2, "answered": 2, "no_answer": 0, "stocks": 2, "differ": 1, "days": 3,
-                   "lacked": 0, "begin": 0, "begin_such_as": [], "not_from_the_start": 0, "such_as": []}
+    assert out == {"ended": "done", "asked": 2, "answered": 2, "no_answer": 0, "stocks": 2, "differ": 1, "days": 4,
+                   "lacked": 1, "begin": 0, "begin_such_as": [], "not_from_the_start": 0, "such_as": []}
     ihg, aapl = kept(pod, "IHG"), kept(pod, "AAPL")
     # 2005 is before a past day can be picked; a quarter of a percent is no other price
     assert ihg.days == [(20120615, 1421.26, 35.0, 36.0, 34.0, 35.80, 7.0), (20160615, 169.6, 40.0, 41.0, 40.0, 40.0, 500.0),
-                        (20261228, 170.0, 174.12, 176.0, 174.12, 174.12, 500.0)]
+                        (20180615, cp.LACKS, 62.0, 63.0, 62.0, 62.0, 500.0), (20261228, 170.0, 174.12, 176.0, 174.12, 174.12, 500.0)]
     assert aapl.days == [] and ihg.since == aapl.since == 0
     # the high up to a week ago: the later ones are the build's own bars
     assert ihg.top == (180.0, 20261221, 178.0) and aapl.top[:2] == (351.0, 20261221) and ihg.asked == 20261229 == night()
@@ -300,7 +300,7 @@ def test_c2_a_past_day_reads_the_charts_close(pod):
     assert before[("IHG", 20120615)] == 1421.26 and ("IHG", 20180615) not in before
     go()
     got = closes(["IHG", "AAPL", "NONE"], DAYS)
-    assert got == {**before, ("IHG", 20120615): 35.80, ("IHG", 20160615): 40.0, ("IHG", 20261228): 174.12}
+    assert got == {**before, ("IHG", 20120615): 35.80, ("IHG", 20160615): 40.0, ("IHG", 20180615): 62.0, ("IHG", 20261228): 174.12}
     assert closes(["IHG"], [20120618]) == {("IHG", 20120618): 36.0}
     assert closes(["AAPL"], [20120615]) == {("AAPL", 20120615): 20.0}
 
@@ -321,7 +321,8 @@ def test_c2_no_stock_is_answered_for_that_was_not_asked_for(pod):
 def test_c2_once_the_store_holds_another_close_the_store_is_right(pod):
     go()
     store(pod.db, "IHG", [(20120615, 35.79), (20160615, 169.5)])
-    assert closes(["IHG"], DAYS) == {("IHG", 20120615): 35.79, ("IHG", 20120618): 36.0, ("IHG", 20160615): 169.5, ("IHG", 20261228): 174.12}
+    assert closes(["IHG"], DAYS) == {("IHG", 20120615): 35.79, ("IHG", 20120618): 36.0, ("IHG", 20160615): 169.5, ("IHG", 20180615): 62.0,
+                                      ("IHG", 20261228): 174.12}
 
 
 def test_c2_a_day_the_store_no_longer_holds_stays_empty(pod):
@@ -492,7 +493,7 @@ def test_c5_an_empty_list_of_the_screener_clears_nothing(pod):
     go()
     pod.listed[:] = []
     out, asked = go(now=NOW + timedelta(days=1))
-    assert asked == [] and (out["stocks"], out["days"]) == (2, 3) and night() == 20261229
+    assert asked == [] and (out["stocks"], out["days"]) == (2, 4) and night() == 20261229
 
 
 def test_c5_every_ticker_of_the_screener_the_largest_first(tmp_path, monkeypatch):
@@ -517,16 +518,16 @@ def test_c5_a_stock_no_longer_listed_leaves_and_one_put_right_stays_as_that(pod)
     pod.listed.remove("AAPL")
     store(pod.db, "IHG", [(20120615, 35.80), (20160615, 40.0), (20261228, 174.12)])
     out, asked = go(now=NOW + timedelta(days=1))
-    assert asked == ["IHG"] and (out["stocks"], out["differ"], out["days"]) == (1, 0, 0)
+    assert asked == ["IHG"] and (out["stocks"], out["differ"], out["days"], out["lacked"]) == (1, 1, 1, 1)
 
 
 # ── C6 ──────────────────────────────────────────────────────────────
 
 def test_c6_with_far_too_many_days_the_pass_ends(pod, monkeypatch):
     go()
+    monkeypatch.setattr(cp, "MOST_DAYS", 4)
+    assert go(now=NOW + timedelta(days=1))[0]["ended"] == "done"                  # the same four in the place of the old ones
     monkeypatch.setattr(cp, "MOST_DAYS", 3)
-    assert go(now=NOW + timedelta(days=1))[0]["ended"] == "done"                  # the same three in the place of the old ones
-    monkeypatch.setattr(cp, "MOST_DAYS", 2)
     out, asked = go(now=NOW + timedelta(days=2))
     assert out["ended"] == "too many days" and asked == [] and night() == 20261230
     assert closes(["IHG"], [20120615])[("IHG", 20120615)] == 35.80
@@ -698,7 +699,7 @@ def test_c7_a_restart_loses_nothing(pod):
     charts = dict.fromkeys(pod.listed, CHART)
     with pytest.raises(KeyboardInterrupt):
         go(charts | {"T6": KeyboardInterrupt()})
-    assert cp._read("SELECT count(*) FROM stocks") == 6 and len(kept(pod, "T5").days) == 3 and night() == 0
+    assert cp._read("SELECT count(*) FROM stocks") == 6 and len(kept(pod, "T5").days) == 4 and night() == 0
     assert go(charts)[1] == ["T6"] and night() == 20261229
 
 
@@ -915,9 +916,9 @@ def test_c10_the_days_before_a_listing_and_the_years_the_chart_lacks(pod, monkey
     assert row["dist_52w_high_pct"] == row["dist_ath_pct"] == pytest.approx((127.0 / (130.0 if new else 140.0) - 1) * 100, abs=0.01)
 
 
-def test_c10_a_stock_that_was_renamed_this_month_has_its_year(pod, monkeypatch):
-    """SLTE: two weeks in the store, seven years on the chart. The last year is what the averages, the 52 weeks and the
-    changes are read from."""
+def test_c10_a_stock_that_was_renamed_this_month_has_its_years(pod, monkeypatch):
+    """SLTE: two weeks in the store, seven years on the chart. The averages, the 52 weeks and the changes are read from them,
+    and a past day's price, which until December 31 stood at what the share traded for on every day older than 400."""
     from api.services.screener import snapshot_builder as b, sparks
     monkeypatch.setattr(sparks, "_CACHE", {})
     d = weekdays(700)
@@ -926,27 +927,25 @@ def test_c10_a_stock_that_was_renamed_this_month_has_its_year(pod, monkeypatch):
     charts = pair(pod, monkeypatch, "SLTE", chart, ours)
     assert technicals.compute_technicals(b._read_daily_bars("SLTE"))["chg_pct_1y"] is None
     out, _ = go(charts)
-    year = [bar for bar in chart if bar[0] >= 20251124]                        # 400 days before the 29th
-    assert out["lacked"] == out["days"] == len(year) - 10 and out["begin"] == 0
+    assert out["lacked"] == out["days"] == 700 - 10 and out["begin"] == 0
     got = b._read_daily_bars("SLTE")
-    assert [tuple(x[k] for k in "tohlcv") for x in got] == [pytest.approx(bar) for bar in year] and len(year) > 253
+    assert [tuple(x[k] for k in "tohlcv") for x in got] == [pytest.approx(bar) for bar in chart]
     assert technicals.compute_technicals(got)["chg_pct_1y"] == pytest.approx((chart[-1][4] / chart[-253][4] - 1) * 100, abs=0.01)
     assert sparks.closes_for(["SLTE"])["SLTE"] == {"c": [round(x[4], 4) for x in chart[-sparks.SESSIONS:]], "asof": 20261228}
-    assert closes(["SLTE"], [year[0][0], chart[0][0]]) == {("SLTE", year[0][0]): year[0][4]}
+    assert closes(["SLTE"], [chart[0][0], chart[300][0]]) == {("SLTE", chart[0][0]): chart[0][4], ("SLTE", chart[300][0]): chart[300][4]}
     # what the store holds since then is the store's, and the last days are the build's own to fetch
-    ours.insert(1, (year[-10][0], 1.0, 1.0, 1.0, 1.0, 1.0))
-    store(pod.db, "SLTE", [(year[-10][0], 1.0)])
+    ours.insert(1, (chart[-10][0], 1.0, 1.0, 1.0, 1.0, 1.0))
+    store(pod.db, "SLTE", [(chart[-10][0], 1.0)])
     got = b._read_daily_bars("SLTE")
-    assert [x["t"] for x in got] == [bar[0] for bar in year] and got[-10]["c"] == 1.0
-    assert closes(["SLTE"], [year[-10][0]]) == {("SLTE", year[-10][0]): 1.0}
+    assert [x["t"] for x in got] == [bar[0] for bar in chart] and got[-10]["c"] == 1.0
+    assert closes(["SLTE"], [chart[-10][0]]) == {("SLTE", chart[-10][0]): 1.0}
 
 
 def test_c10_the_days_the_store_lacks():
-    week, year = 20261222, 20251124                       # both still in: seven days ago, four hundred days ago
-    chart = [(20120615, 9.0, 9.0), (20251121, 9.0, 9.0), (year, 9.0, 9.0), (20260615, 9.0, 9.0), (week, 9.0, 9.0), (20261223, 9.0, 9.0),
-             (20261228, 9.0, 9.0)]
+    week, first = 20261222, 20060103                      # both still in: seven days ago, the first day of the past days
+    chart = [(d, 9.0, 9.0) for d in (20051230, first, 20120615, 20190806, 20251121, 20260615, week, 20261223, 20261228)]
     got = beside(chart, [(20120615, 9.0), (20251121, 9.0), (20261228, 9.0)])
-    assert got.days == tuple((d, cp.LACKS, 9.0, 9.0, 9.0, 9.0, 500.0) for d in (year, 20260615, week))
+    assert got.days == tuple((d, cp.LACKS, 9.0, 9.0, 9.0, 9.0, 500.0) for d in (first, 20190806, 20260615, week))
     # of a chart that is taken in part, the days since then
     broken = [(d, c * 6 if d < D[60] else c, c * 6 if d < D[60] else c) for d, c in zip(D, CALM)]
     got = beside(broken, [(d, c) for d, c in zip(D, CALM) if d not in (D[30], D[90])])
