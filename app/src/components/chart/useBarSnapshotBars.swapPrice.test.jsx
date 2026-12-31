@@ -30,9 +30,9 @@ for (let t = et(9, 30); t <= et(13, 15); t += 300) CLOSED.push({ t, o: 10, h: 11
 const K = keyOf({ sym: 'SIMX', tf: '5' })
 const dispatch = (action) => { const st = getBarStore(); st.registry.dispatch(K, { key: K, gen: st.getSnapshot(K).gen, ...action }) }
 /** The server's answer: the closed rows, and the forming candle as of the minute it is sure of. */
-const answer = (n, { c, v }) => dispatch({ type: 'rest-full', payload: {
+const answer = (n, { c, v }, closed = CLOSED) => dispatch({ type: 'rest-full', payload: {
   ticker: 'SIMX', tf: '5', contract: 1, grid: 'session', session: 'rth', cache_key: 'b1:SIMX:5:session', series_rev: n, history_rev: 7,
-  tail_status: 'verified', verified_through: et(13, 20 + n), bars: CLOSED.map((b) => ({ ...b })), developing: { t: et(13, 20), o: 10, h: 11, l: 9, c, v, rev: NOW - 10_000 + n } } })
+  tail_status: 'verified', verified_through: et(13, 20 + n), bars: closed.map((b) => ({ ...b })), developing: { t: et(13, 20), o: 10, h: 11, l: 9, c, v, rev: NOW - 10_000 + n } } })
 const push = ({ t = et(13, 20), h = 11.5, l = 9, c, v }, rev = NOW) => dispatch({ type: 'push-bar', event: { sym: 'SIMX', bar: { t: t * 1000, o: 10, h, l, c, v }, rev } })
 const ref = (v = null) => ({ current: v })
 
@@ -44,7 +44,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear(); __resetLiveSoonForTests() })
 
 /** A chart in a double buffer's layer that has drawn the first answer (10.5) and is hidden. */
-function hidden() {
+function hidden(over = {}, drew = { t: et(13, 20), c: 10.5 }) {
   const vis = createBoardVisibility({ layer: true, current: true }), painted = [], devRef = ref()
   const p = {
     sym: 'SIMX', resolvedTf: '5', _barsTf: '5', _econId: null, showExtended: false, isIntraday: true, breadthSeries: false, replayCutoff: null,
@@ -52,13 +52,13 @@ function hidden() {
     instFetcher: vi.fn(), _pinnedFull: false, _overlayActive: false, barCount: 600, _intradayDeepArmed: false, _setIntradayDeepArmed: () => {},
     axisWidthRatchetRef: ref(0), barsMutateRef: ref(), _timingIdRef: ref(), activeTfRef: ref('5'), _onScreenSrcRef: ref(), tfSwitchHoldRef: ref(false),
     provisionalStaleRef: ref(false), _developingBarISO: () => null, _effLivePrice: () => null, _intradayDeepBackfillEnabled: () => false,
-    _intradaySmoothSwitchEnabled: () => false, _storeDevRef: devRef, _storeDevPaintRef: ref(() => painted.push(devRef.current)),
+    _intradaySmoothSwitchEnabled: () => false, _storeDevRef: devRef, _storeDevPaintRef: ref(() => painted.push(devRef.current)), ...over,
   }
   answer(1, { c: 10.5, v: 100 })
   const view = renderHook(() => useBarSnapshotBars(p), { wrapper: ({ children }) => <BoardVisibilityContext.Provider value={vis}>{children}</BoardVisibilityContext.Provider> })
   act(() => { vis.set('hidden') })
   const drawn = view.result.current.bars, base = getBarStore().getBaseSnapshot(K)
-  expect(drawn.at(-1), 'NON-VACUITY: it draws the first answer').toMatchObject({ t: et(13, 20), c: 10.5 })
+  expect(drawn.at(-1), 'NON-VACUITY: it draws the first answer').toMatchObject(drew)
   expect(painted.at(-1), 'NON-VACUITY: and has painted its forming candle').toMatchObject({ c: 10.5 })
   return { vis, view, painted, drawn, base }
 }
@@ -152,6 +152,21 @@ describe('the first frame of a chart that a swap shows', () => {
     }
     for (const [why, [w, x, y]] of Object.entries(no)) expect(swapFlushTakes(w, x ?? w.base, y, K, store), why).toBe(false)
     expect(swapFlushTakes(swap, base, now(), K, { getBaseSnapshot: () => s({ baseRev: 2 }) }), 'the store has moved on').toBe(false)
+  })
+
+  it('SW8 (review of #7063) a made-up timeframe: a closed part the answer has corrected is in the live candle too', async () => {
+    // 20 minutes over 5-minute rows: the 13:10 candle is 13:10 and 13:15, both closed, and the forming 13:20
+    const x = hidden({ resolvedTf: '20', _barsTf: '20', isIntraday: false, activeTfRef: ref('20') }, { t: et(13, 10), h: 11, l: 9, c: 10.5, v: 300 })
+    answer(2, { c: 10.6, v: 150 }, CLOSED.map((b) => (b.t === et(13, 15) ? { ...b, h: 12.5, l: 8, v: 160 } : b)))
+    push({ c: 11.1, v: 210 })
+    await settle()
+    expect(x.view.result.current.bars, 'NON-VACUITY: nothing has rendered').toBe(x.drawn)
+    const want = { t: et(13, 10), o: 10, h: 12.5, l: 8, c: 11.1, v: 100 + 160 + 210 }
+    expect(show(x, 'tail')).toMatchObject(want)
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    expect(x.view.result.current.bars, 'NON-VACUITY: the re-render has come').not.toBe(x.drawn)
+    expect(x.painted.at(-1), 'and draws the same candle').toMatchObject(want)
+    x.view.unmount()
   })
 
   it('SW7 a chart that is gone paints nothing', async () => {

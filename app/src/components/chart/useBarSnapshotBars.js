@@ -1431,7 +1431,8 @@ export function useBarSnapshotBars({
       const h = _devHeldRef.current
       if (h.key === key && s.devRev <= h.devRev) return
       _devHeldRef.current = { key, devRev: s.devRev }
-      _storeDevRef.current = viewDevelopingOf(s, base, _devViewRef.current)
+      // (a made-up timeframe's candle is put together from closed rows: the store's, one of which the answer may have corrected)
+      _storeDevRef.current = viewDevelopingOf(s, swap ? swap.nb : base, _devViewRef.current)
       try { _storeDevPaintRef?.current?.() } catch { /* a paint failure never breaks the feed */ }
     }
     // (2026-12-31, swapFlushTakes) the double buffer gives its proof in the very call that shows the layer, and only then: the candle is
