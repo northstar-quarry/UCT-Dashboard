@@ -15,6 +15,8 @@ current ticker, the dates it took each symbol), every publish now:
   STITCH  the company's earlier symbols: their entries inside the window it traded under each, keyed
           `<period>~<symbol>` with `period` and `sym` (the piece is read where it is stored) and
           `from` / `until` (epoch seconds, New York midnight; `until` exclusive);
+  JOIN    a ROUND TRIP (2026-12-31: QQQ was QQQQ from 2004-12-01 to 2011-03-22): the other symbol's entries for exactly
+          the days between, in the MIDDLE of the symbol's own (`round_trip_joins`, `_join_middle`), the same keys;
   SPLITS  the split table follows the same windows. Splits are keyed by the symbol at execution: FI's
           2021 reverse split is Frank's International's, and must never scale Fiserv's FISV bars.
 
@@ -131,6 +133,11 @@ STITCH_SEP = "~"
 #: (publish.py on the PC, cloud_daily.py in the cloud) run this code, so one committed value keeps them agreeing.
 #: Rollback: set it back to False (the next publish cuts at the event day again; nothing is deleted).
 EVENTS_RUN_BOUND = False
+#: (2026-12-31) The other symbol's bars are joined into the middle of a proven ROUND TRIP (`round_trip_joins`): QQQ's index
+#: had no bar from 2004-12-01 to 2011-03-22, so its 60m chart at 2007-01-27 ended on 2004-11-30 and said nothing. One
+#: committed value for both lake writers, as above. Rollback: False (the next publish leaves the joined entries out again;
+#: publish.refuse_lost_history lets exactly those go).
+ROUND_TRIP_JOIN = True
 
 
 def et_midnight(day: str) -> int:
@@ -703,6 +710,70 @@ def _events_cut_day(T: str, me: tuple, since: str, claims: Iterable[tuple], ends
     return first_day
 
 
+def round_trip_joins(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str, dict],
+                     keep: Optional[Dict[str, dict]] = None) -> Dict[str, dict]:
+    """{symbol: {"cut": False, "segments": [], "joined": {"sym", "from", "until"}}} for the ROUND TRIPS `_proven` never
+    cuts: the symbol's gap (`current_runs`) is the one its holder record was read for, and the vendor's record of another
+    lake symbol IN that gap (`via`) names today's security. `from`: the day after the symbol's last own day before the
+    gap; `until`: the day it was back (exclusive). A reviewed `"verdict": "cut"` of that gap joins nothing."""
+    records, keep = list(records), keep or {}
+    by_ticker: Dict[str, dict] = {}
+    for r in records:
+        by_ticker.setdefault(r.get("ticker"), r)
+    runs = current_runs(indexes, records)
+    out: Dict[str, dict] = {}
+    for t, h in sorted(holders.items()):
+        run, k = runs.get(t), keep.get(t) or {}
+        if not h.get("via") or run is None or h.get("asof") != et_day_of(run["last"]):
+            continue
+        if k.get("verdict") == "cut" and k.get("asof") == h["asof"]:
+            continue
+        record = by_ticker.get(t) or h.get("current") or {}
+        via = next((v for v in h["via"] if isinstance(v, dict) and v.get("sym") in indexes and v["sym"] != t
+                    and _same_series(v, record)), None)
+        if via is not None:
+            after = (_dt.date.fromisoformat(h["asof"]) + _dt.timedelta(days=1)).isoformat()
+            out[t] = {"cut": False, "segments": [],
+                      "joined": {"sym": via["sym"], "from": after, "until": et_day_of(run["first"])}}
+    return out
+
+
+def _join_middle(doc: dict, other: dict, j: dict) -> int:
+    """Put `other`'s entries for [`from`, `until`) between the symbol's own, in place; how many entries that added.
+
+    ⛔ THE READERS ORDER ENTRIES BY THE FIRST BAR THEY COUNT, never by key (source.js `periodsFor`, ffseed_lake_rows
+    `periods`), and refuse pieces that overlap. So an own piece with bars on BOTH sides of the gap (a year that holds all
+    of it) is named twice: its newer half under its own key (`from`), its older half under `<period>~<symbol>` (`until`)."""
+    own, f, u = doc["symbol"], et_midnight(j["from"]), et_midnight(j["until"])
+    added = 0
+    for s, periods in (doc.get("series") or {}).items():
+        got = {}
+        for per, e in ((other.get("series") or {}).get(s) or {}).items():
+            if e["last"] < f or e["first"] >= u:
+                continue
+            got[f"{per}{STITCH_SEP}{j['sym']}"] = {**e, "period": per, "sym": j["sym"],
+                                                   **({"from": f} if e["first"] < f else {}),
+                                                   **({"until": u} if e["last"] >= u else {})}
+        if not got:
+            continue
+        for per, e in list(periods.items()):
+            if e["first"] < f and e["last"] >= u:
+                got[f"{per}{STITCH_SEP}{own}"] = {**e, "period": per, "sym": own, "until": f}
+                periods[per] = {**e, "from": u}
+        periods.update(got)
+        added += len(got)
+    if added and "splits" in doc:
+        # the vendor lists a split under either symbol. One executed on the day the symbol was back (IFMI's 1:10 of
+        # 2017-09-05, COHN again that day) scales every bar before it: `until` counts here
+        dates = {row[0] for row in doc["splits"]}
+        doc["splits"] = sorted([list(row) for row in doc["splits"]]
+                               + [list(row) for row in other.get("splits") or ()
+                                  if j["from"] <= row[0] <= j["until"] and row[0] not in dates])
+    if added:
+        doc["identity"] = {"joined": dict(j)}
+    return added
+
+
 def _splits_in(table, lo: Optional[str], hi: Optional[str]) -> list:
     return [list(s) for s in (table or ()) if (lo is None or s[0] >= lo) and (hi is None or s[0] < hi)]
 
@@ -713,11 +784,18 @@ def apply(indexes: Dict[str, dict], plans: Dict[str, dict]) -> dict:
     src = set()
     for p in plans.values():
         src.update(s["sym"] for s in p["segments"])
+        if p.get("joined"):
+            src.add(p["joined"]["sym"])
     snap = {s: copy.deepcopy(indexes[s]) for s in src if s in indexes}
-    stats = {"cut": 0, "stitched": 0, "entries_dropped": 0, "entries_added": 0}
+    stats = {"cut": 0, "stitched": 0, "joined": 0, "entries_dropped": 0, "entries_added": 0}
     for sym, p in plans.items():
         doc = indexes.get(sym)
         if doc is None:
+            continue
+        if p.get("joined"):                          # nothing of its own goes: the middle comes in
+            n = _join_middle(doc, snap.get(p["joined"]["sym"]) or {}, p["joined"])
+            stats["joined"] += bool(n)
+            stats["entries_added"] += n
             continue
         vf = et_midnight(p["since"])
         series: Dict[str, dict] = {}
