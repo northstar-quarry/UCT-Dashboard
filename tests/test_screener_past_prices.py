@@ -1,7 +1,7 @@
 """A past day's rows have the price that was paid that day (asof_traded), and what rests on it follows.
 
   P1 the same share keeps step with the chart on one scale; another company under its ticker does not
-  P2 a company that changed its ticker is found by its moves; a fund is not looked for
+  P2 a company that changed its ticker is found by its moves, or known; a fund is not looked for
   P3 a day's file for the whole market, in the app's spelling, and nothing left in memory
   P4 a price put right moves the size, the P/E and the volumes, not what was filed
   P5 where the two split lists differ by the same factor, the count was put back wrongly and the size was right
@@ -120,6 +120,38 @@ def test_p2_its_own_ticker_first_then_the_ones_before(monkeypatch):
     assert got == {days[3]: closes[1, 3], days[17]: closes[1, 17]}
 
 
+def test_p2_a_former_ticker_that_is_known(monkeypatch):
+    """Fury Gold was Auryn's until October 2020: under two dollars nobody is looked for, and the chart's $1.84 stood for $1.24."""
+    days = list(range(20120601, 20120601 + DAYS))
+    chart = {d: float(p) for d, p in zip(days, WALK)}
+    row, was, first, last = {"FURY": 0, "AUG": 1, "UTX": 2}, _cents(WALK / 40.0), days[2], days[12]
+    tape = np.vstack([_cents(np.where(np.arange(DAYS) > 12, WALK / 2.0, OTHER)), was, _cents(WALK * 1.5887)])
+    on = lambda t="FURY", fund=False, chart=chart, row=row, tape=tape: T.paid_on(days, days, row, tape, t, chart, fund)
+    assert not {days[5], days[11]} & on(fund=True).keys() and on()[days[5]] == tape[2, 5], "another company in step with the chart is taken"
+    monkeypatch.setattr(T, "FORMER", {"FURY": [("AUG", first, last)]})
+    want = {**{d: tape[2, i] for i, d in enumerate(days) if i < 2}, **{d: was[i] for i, d in enumerate(days) if 2 <= i <= 12}, **{d: tape[0, i] for i, d in enumerate(days) if i > 12}}
+    monkeypatch.setattr(T, "FOUND", 10)
+    monkeypatch.setattr(T, "RUN", 6)
+    assert on() == want
+    assert on(fund=True) == {d: c for d, c in want.items() if d >= first}, "a fund has those that are known and no others"
+    step = tape.copy()
+    step[0] = _cents(WALK / 2.0)
+    assert on(tape=step) == {**want, days[0]: step[0, 0], days[1]: step[0, 1]}, "the one it became one with kept step with it for months before"
+    off = {d: p * (1.0 + 0.4 * (i % 3)) for i, (d, p) in enumerate(chart.items())}                 # whatever the chart says of those days,
+    got = on(chart={d: p for d, p in off.items() if d != days[4]})
+    assert [got.get(d) for d in days[2:13]] == [None if i == 4 else was[i] for i in range(2, 13)]   # but none where it has no bar
+    assert first not in on(row={"FURY": 0, "UTX": 2}, fund=True), "a ticker the days' files have not"
+    gone = tape.copy()
+    gone[1, 5:8] = np.nan
+    assert not {days[5], days[6], days[7]} & on(tape=gone, fund=True).keys() and on(tape=gone)[days[6]] == tape[2, 6]
+
+
+def test_p2_the_known_ones_follow_one_another():
+    assert all(a < b <= 20261231 and a >= 20060103 for v in T.FORMER.values() for _old, a, b in v)
+    assert all(x[2] < y[1] for v in T.FORMER.values() for x, y in zip(v, v[1:])) and not any(old == t for t, v in T.FORMER.items() for old, _a, _b in v)
+    assert T.FORMER["FURY"] == [("AUG", 20170717, 20201009)] and T.FORMER["GPUS"][1] == ("NILE", 20211213, 20221230)
+
+
 def test_p10_days_on_which_the_chart_itself_is_off():
     """InterContinental's in June 2006 stands 59 to 240 times too high, another time on every day."""
     assert [T.bridged([5, 21], i) for i in (4, 6, 20, 22)] == [False, True, True, False] and not T.bridged([], 5)
@@ -136,6 +168,9 @@ def test_p10_days_on_which_the_chart_itself_is_off():
         assert on("RTX") == {d: tape[1, i] for i, d in enumerate(days) if not 9 <= i < 12} == on("NONE")
     some = lambda *at: T.paid_on([days[i] for i in at], days, {"UTX": 1}, tape, "UTX", chart, False).keys()
     assert some(8, 9, 10) == {days[8], days[9], days[10]} == some(9, 10, 8) and some(10) == set()            # the right one after it is beside the block
+    with pytest.MonkeyPatch.context() as m:                            # one paid under a former ticker says nothing of today's
+        m.setattr(T, "FORMER", {"UTX": [("RTX", days[8], days[8])]})
+        assert T.paid_on([days[8], days[10]], days, {"RTX": 0, "UTX": 1}, tape, "UTX", chart, False) == {days[8]: tape[0, 8]}
     gone = tape.copy()
     gone[1, 10] = np.nan
     assert on("UTX", gone).keys() == set(days) - {days[10]}
@@ -409,11 +444,13 @@ def test_p7_what_the_lists_have_wrong_of_a_split():
     assert T.announced(small, list(small), 0) == {"SER": [("2015-05-06", 16 / 15), ("2024-03-15", 1 / 35.17)], "PROP": [("2020-02-27", 0.05), ("2023-10-16", 1 / 28.5714)], "LDDR": [("2025-02-03", 1 / 11)], "MINT": []}
     # splits told by the price paid: one the declared list has not, one it has twice or of a fund that had none, one it has at another ratio
     told = {"PIII": [], "MYSZ": [("2022-12-09", 0.04)], "RAYA": [("2026-04-20", 0.1)], "SVRE": [("2025-02-21", 1 / 13)], "FRGT": [], "VABK": [], "IMNN": [("2017-05-30", 1 / 14)],
-            "GPUS": [("2024-01-17", 0.04), ("2024-09-04", 0.04)], "BGH": [("2014-04-29", 0.1)], "PED": [("2017-04-10", 0.1), ("2017-07-10", 0.1)], "XTLB": [("2025-12-24", 0.25), ("2026-03-25", 0.25)]}
+            "GPUS": [("2024-01-17", 0.04), ("2024-09-04", 0.04)], "BGH": [("2014-04-29", 0.1)], "PED": [("2017-04-10", 0.1), ("2017-07-10", 0.1)], "XTLB": [("2025-12-24", 0.25), ("2026-03-25", 0.25)],
+            "PBHC": [("1998-02-06", 1.5)]}
     assert T.announced(told, list(told), 0) == {
         "PIII": [("2025-04-14", 1 / 50)], "MYSZ": [("2022-12-09", 0.04), ("2026-12-11", 1 / 2.65)], "RAYA": [("2025-09-30", 1 / 220), ("2026-04-20", 0.1)], "SVRE": [("2025-02-21", 0.075)],
         "FRGT": [("2022-02-15", 1 / 2.2)], "VABK": [("2026-11-20", 1.08)], "IMNN": [("2013-10-29", 1 / 4.5), ("2017-05-30", 1 / 14), ("2025-08-07", 1.15)],
-        "GPUS": [("2024-01-17", 0.04), ("2024-11-25", 1 / 35)], "BGH": [], "PED": [("2017-04-10", 0.1)], "XTLB": [("2026-03-25", 0.25)]}
+        "GPUS": [("2024-01-17", 0.04), ("2024-11-25", 1 / 35)], "BGH": [], "PED": [("2017-04-10", 0.1)], "XTLB": [("2026-03-25", 0.25)],
+        "PBHC": [("1998-02-06", 1.5), ("2014-10-17", 1.6472)]}                # Pathfinder Bancorp: 1.6472 new shares for each one, 16.75 and then 9.75
     assert T.announced(never, list(never), 0) == dict.fromkeys(never, []) and T.announced({"CB": [("2006-04-19", 2.0)]}, ["CB"], 1) == {"CB": []}
     assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
     assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)
