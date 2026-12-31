@@ -222,6 +222,14 @@ what is left). One log line every SNAP_LOG_EVERY snapshots says what the worker 
 14:30), and until it holds every frame again the head names none (`snap`: null) and devices read today.bin as
 before. Any failure of it (a frame it cannot follow, a build that raises) turns it off for the day: frames, today.bin
 and the head go on.
+⭐ ...AND NONE OF IT IN THIS PROCESS (2026-12-31, MINUTE_FRAMES_SNAP_CHILD, default ON; `SnapChild`). A thread keeps the
+encode free, not the reader's loop: adding a frame and the join are pure Python, so for all that time the loop waited for
+the GIL at every socket call. It grows with the day: measured in production that day, join 0.08 s at 13:30Z, 0.63 at 15:00Z,
+1.16 at 17:00Z, and each minute's live prices, 0.14 s old otherwise, came up to 2 s late in its seconds 5 to 10. The writer
+now lives in a child process: the worker thread hands it each frame's bytes and the daily rows, and the child joins,
+compresses and puts. A child that dies or hangs costs the snapshots of that moment, never one that is named: the head keeps
+the one before (its day has not changed), a new child is given the day's frames again from today's stream (`_snap_again`),
+and after SNAP_CHILD_LOSSES in one day the thread does it for the rest of that day, as before.
 
 COST ON THE READER'S LOOP. `on_am` is a dict write per event. The encode (~10-40 ms for a busy
 full-market minute) and the gzip run on a worker thread; uploads run on a worker thread.
@@ -232,6 +240,7 @@ from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the s
 import asyncio
 import bisect
 import collections
+import itertools
 import json
 import logging
 import os
@@ -279,6 +288,11 @@ def _snapshot_on() -> bool:
     (Read by its literal name, as MINUTE_FRAMES_SNAP_EVERY below: docs/feature_flags.json `knobs` holds both to
     the code by an AST scan, which sees only a literal.)"""
     return os.environ.get("MINUTE_FRAMES_SNAPSHOT", "1").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _snap_child_on() -> bool:
+    """MINUTE_FRAMES_SNAP_CHILD (default ON): the day snapshot is made in a child process (`SnapChild`; see the header)."""
+    return os.environ.get("MINUTE_FRAMES_SNAP_CHILD", "1").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _snap_every_env() -> int:
@@ -491,7 +505,8 @@ class Publisher:
                  burst_missing: Optional[bool] = None, repair_max_burst: Optional[int] = None,
                  snapshot: Optional[bool] = None, snap_every: Optional[int] = None,
                  snap_spawn: Optional[Callable[[Callable[[], None]], None]] = None,
-                 delete: Optional[Callable[[str], bool]] = None):
+                 delete: Optional[Callable[[str], bool]] = None,
+                 snap_child: Optional["SnapChild"] = None):
         self.put = put
         self.get = get
         self.live = live or (lambda: True)
@@ -591,7 +606,12 @@ class Publisher:
         self.delete = delete
         self.deletes: list = []                    # keys to delete once every queued upload is written
         self._snap_lock = threading.Lock()
-        self._snap: Optional[msnap.SnapWriter] = None
+        # the process the snapshots are made in (see the header; None: here, by the worker), and whether this day has given
+        # up on it. `_today_lock`: the worker copies today's stream (`_snap_again`) while the encode thread adds to it.
+        self.snap_child = snap_child
+        self._snap_here = False
+        self._today_lock = threading.Lock()
+        self._snap = None                          # msnap.SnapWriter, or its stand-in for the child's (_ChildWriter)
         self._snap_gen = 0                         # a new day, a repair: work begun for an older one is dropped
         self._snap_ready = False                   # the writer holds every frame of the day (False: being rebuilt)
         self._snap_q: collections.deque = collections.deque()   # the worker's jobs, in order: a rebuild, then frames
@@ -764,6 +784,9 @@ class Publisher:
         self.late.clear()
         self.replace.clear()
         self.daily_sent = {}
+        self._snap_here = False
+        if self.snap_child is not None:
+            self.snap_child.losses = 0
         self._snap_reset(prepared.get("frames_raw") or [])
 
     def _first_minute(self, now: int) -> Optional[int]:
@@ -1106,7 +1129,8 @@ class Publisher:
             self.stats["last_frame_bytes"] = len(gz)
             if self.today is None or self.today.day != fr["day"]:
                 self.today = mf.TodayWriter(day=fr["day"], epoch=self.epoch)
-            self.today.add(raw, fr["seq"])
+            with self._today_lock:
+                self.today.add(raw, fr["seq"])
             self.uploads.append((frame_key(fr["day"], fr["seq"], self.prefix), gz, "application/octet-stream"))
             self._snap_add(raw, fr)
             rolled = False
@@ -1169,11 +1193,36 @@ class Publisher:
             if not self.snapshot or self.day is None:
                 self._snap, self._snap_ready = None, False
                 return
-            self._snap = msnap.SnapWriter(day=self.day, epoch=self.epoch)
+            self._snap = self._snap_writer()
             self._snap_ready = not frames
             if frames:
                 self._snap_q.append(("day", gen, frames))
         self._snap_kick()
+
+    def _snap_writer(self):
+        if self.snap_child is None or self._snap_here:
+            return msnap.SnapWriter(day=self.day, epoch=self.epoch)
+        return _ChildWriter(self.snap_child, day=self.day, epoch=self.epoch)
+
+    def _snap_again(self, gen: int, why: str) -> None:
+        """SNAPSHOT WORKER: the child that held the day is gone. The day's frames are not (today's stream has them all), so
+        the next writer starts from them; the snapshot the heads name stays named, its day has not changed."""
+        n = self.stats["snap_child_lost"] = self.stats.get("snap_child_lost", 0) + 1
+        with self._snap_lock:
+            if gen != self._snap_gen:
+                return                             # (a newer state of the day is queued already: it starts its own)
+            if self.snap_child.losses >= SNAP_CHILD_LOSSES:
+                self._snap_here = True
+            here = self._snap_here
+            self._snap_gen += 1
+            if self._snap_done is not None:        # (written, not named yet: it still is the day through its seq)
+                self._snap_done = (self._snap_gen, *self._snap_done[1:])
+            self._snap = self._snap_writer()
+            self._snap_ready = False
+            self._snap_q.clear()
+            self._snap_q.append(("again", self._snap_gen))
+        _log.warning("[minute-frames] the day snapshot's process is lost (%s; %d so far): %s", why, n,
+                     "made in this process for the rest of the day" if here else "a new one takes the day again")
 
     def _snap_off(self, gen: int, why: str) -> None:
         """The snapshot cannot be vouched for: none is written or named for the rest of the day."""
@@ -1201,6 +1250,8 @@ class Publisher:
             if self._snap is None:
                 return
             self._snap_q.append(("frame", self._snap_gen, raw, seq, daily))
+        if self.snap_child is not None:
+            self.snap_child.end_if_stuck()         # (the worker itself may be stuck in it)
         self._snap_kick()
 
     def _snap_kick(self) -> None:
@@ -1233,8 +1284,14 @@ class Publisher:
                     continue
                 more = any(j[0] == "frame" for j in self._snap_q)
             try:
-                if job[0] == "day":
+                if job[0] in ("day", "again"):
                     done = True
+                    if job[0] == "again":
+                        with self._today_lock:
+                            blob = self.today.snapshot()
+                        entries, blob = _today_entries(mf.maybe_gunzip(blob)), None
+                        job = (*job, [raw for _seq, raw in entries])
+                        writer.given = entries[-1][0] if entries else -1       # (frames queued since may be in it already)
                     for raw in job[2]:
                         if gen != self._snap_gen:
                             done = False
@@ -1247,7 +1304,8 @@ class Publisher:
                     continue
                 _kind, _gen, raw, seq, daily = job
                 t0 = time.perf_counter()
-                writer.add_frame(raw)
+                if seq > getattr(writer, "given", -1):   # (else it came with the copy of today's stream: `again`)
+                    writer.add_frame(raw)
                 self.stats["snap_add_ms"] = round((time.perf_counter() - t0) * 1000, 1)
                 if not (self._snap_ready and (self._snap_due(seq) or self._snap_force)):
                     continue
@@ -1255,28 +1313,31 @@ class Publisher:
                     # (a newer frame is already queued, or this one came without its daily rows: the next one writes it)
                     self._snap_force = True
                     continue
-                t0 = time.perf_counter()
-                parts = writer.parts(daily)
-                t1 = time.perf_counter()
-                body, meta = msnap.assemble(parts)
-                t2 = time.perf_counter()
-                with self._snap_lock:
-                    if gen != self._snap_gen:
-                        continue                         # (the day changed while it was built: not written at all)
-                # ⛔ written HERE, never through the frames' upload queue (see the header), and handed on only once
-                # the put has answered True
-                name = msnap.snap_name(meta["seq"], self._now())
-                key = snap_key(parts["day"], name, self.prefix)
-                ok = False
-                try:
-                    ok = bool(self.put(key, body, "application/octet-stream"))
-                except Exception as e:  # noqa: BLE001 - R2's failure is this snapshot's, never the day's
-                    if self.stats.get("snap_put_errors", 0) % 20 == 0:
-                        _log.warning("[minute-frames] snapshot put %s failed: %s", key, e)
-                t3 = time.perf_counter()
-                self.stats["snap_join_ms"] = round((t1 - t0) * 1000, 1)
-                self.stats["snap_gzip_ms"] = round((t2 - t1) * 1000, 1)
-                self.stats["snap_put_ms"] = round((t3 - t2) * 1000, 1)
+                if isinstance(writer, _ChildWriter):
+                    ok, key, name, meta = self._snap_from_child(writer, daily)
+                else:
+                    t0 = time.perf_counter()
+                    parts = writer.parts(daily)
+                    t1 = time.perf_counter()
+                    body, meta = msnap.assemble(parts)
+                    t2 = time.perf_counter()
+                    with self._snap_lock:
+                        if gen != self._snap_gen:
+                            continue                     # (the day changed while it was built: not written at all)
+                    # ⛔ written HERE, never through the frames' upload queue (see the header), and handed on only once
+                    # the put has answered True
+                    name = msnap.snap_name(meta["seq"], self._now())
+                    key = snap_key(parts["day"], name, self.prefix)
+                    ok = False
+                    try:
+                        ok = bool(self.put(key, body, "application/octet-stream"))
+                    except Exception as e:  # noqa: BLE001 - R2's failure is this snapshot's, never the day's
+                        if self.stats.get("snap_put_errors", 0) % 20 == 0:
+                            _log.warning("[minute-frames] snapshot put %s failed: %s", key, e)
+                    t3 = time.perf_counter()
+                    self.stats["snap_join_ms"] = round((t1 - t0) * 1000, 1)
+                    self.stats["snap_gzip_ms"] = round((t2 - t1) * 1000, 1)
+                    self.stats["snap_put_ms"] = round((t3 - t2) * 1000, 1)
                 if not ok:
                     self.stats["snap_put_errors"] = self.stats.get("snap_put_errors", 0) + 1
                     self._snap_force = True              # (the next frame writes the next one, whatever the cadence)
@@ -1288,8 +1349,20 @@ class Publisher:
                         self._snap_force = False
                 if not named:
                     self.deletes.append(key)             # (the day changed during the put: written, never named)
+            except SnapChildLost as e:
+                self._snap_again(gen, str(e))
             except Exception as e:  # noqa: BLE001 - never the frames' problem
                 self._snap_off(gen, f"{job[0]}: {e}")
+
+    def _snap_from_child(self, writer: "_ChildWriter", daily: dict) -> tuple:
+        """SNAPSHOT WORKER: the snapshot through the newest frame, made and WRITTEN by the child: (written?, key, name, meta)."""
+        got = writer.write(daily, self.prefix, self._now())
+        if got.get("wrong"):
+            raise RuntimeError(got["wrong"])             # (a frame it cannot follow, a build that raised: off for the day)
+        self.stats.update({k: got[k] for k in ("snap_add_ms", "snap_join_ms", "snap_gzip_ms", "snap_put_ms", "snap_child_mb")})
+        if not got["ok"] and got.get("why") and self.stats.get("snap_put_errors", 0) % 20 == 0:
+            _log.warning("[minute-frames] snapshot put %s failed: %s", got["key"], got["why"])
+        return got["ok"], got["key"], got["name"], got["meta"]
 
     def _snap_publish(self) -> bool:
         """ENCODE THREAD: the snapshot the worker WROTE to R2 is the one every head names from here; the ones past
@@ -1308,9 +1381,11 @@ class Publisher:
         if n == 1 or n % SNAP_LOG_EVERY == 0:
             st = self.stats
             _log.info("[minute-frames] snapshot n=%d seq=%s bytes=%d add_ms=%s join_ms=%s gzip_ms=%s put_ms=%s "
-                      "queued=%d put_errors=%d delete_errors=%d", n, meta["seq"], meta["bytes"], st.get("snap_add_ms"),
-                      st.get("snap_join_ms"), st.get("snap_gzip_ms"), st.get("snap_put_ms"), len(self._snap_q),
-                      st.get("snap_put_errors", 0), st.get("snap_delete_errors", 0))
+                      "queued=%d put_errors=%d delete_errors=%d child_mb=%s child_lost=%d", n, meta["seq"], meta["bytes"],
+                      st.get("snap_add_ms"), st.get("snap_join_ms"), st.get("snap_gzip_ms"), st.get("snap_put_ms"),
+                      len(self._snap_q), st.get("snap_put_errors", 0), st.get("snap_delete_errors", 0),
+                      "off" if self.snap_child is None or self._snap_here else st.get("snap_child_mb"),
+                      st.get("snap_child_lost", 0))
         return True
 
     # ── the hole repair (encode thread; the fetch runs in a child process) ──────────
@@ -1963,6 +2038,191 @@ def spawn_repair(job: dict, done: Callable[[dict], None]) -> None:
     threading.Thread(target=_cpu_pin.bg(wait), daemon=True, name="minute-frames-repair-wait").start()
 
 
+# ── the day snapshot in a child process (see the header) ──────────────────────────
+
+class SnapChildLost(RuntimeError):
+    """The snapshot's process is gone or does not answer; what it held is gone with it."""
+
+
+#: one word with the child may take this long (its put has limits of its own: three tries of 25 s at most); then it is ended
+SNAP_CHILD_LIMIT_S = 120.0
+#: this many lost in one day: the worker makes the rest of that day's snapshots here, as before the child
+SNAP_CHILD_LOSSES = 3
+#: the daily rows go over in pieces of this many: pickling one holds the GIL for well under a millisecond
+SNAP_CHILD_DAILY = 1000
+#: the child steps back by this much (`nice`): on a busy machine the live prices come first, a file can be a second later
+SNAP_CHILD_NICE = 10
+
+
+def _rss_mb() -> Optional[int]:
+    try:
+        with open("/proc/self/status") as f:
+            return next(int(ln.split()[1]) // 1024 for ln in f if ln.startswith("VmRSS"))
+    except Exception:  # noqa: BLE001 - not Linux
+        return None
+
+
+def _snap_child(conn, put: Callable[[str, bytes, str], bool]) -> None:
+    """CHILD PROCESS: the day's `SnapWriter`, its join, its compression and its put, off the reader's GIL. Its words:
+    ("day", day, epoch) a new, empty day; ("frame", raw); ("daily", first piece?, {sym: row}); ("write", prefix, ident),
+    the only one answered. It ends when the pipe does, so never outlives its parent."""
+    try:
+        os.nice(SNAP_CHILD_NICE)
+    except (AttributeError, OSError):          # (Windows has none)
+        pass
+    writer, daily, wrong, add_ms = None, {}, None, 0.0
+    while True:
+        try:
+            what, *said = conn.recv()
+        except (EOFError, OSError):
+            return
+        try:
+            if what == "day":
+                writer, daily, wrong, add_ms = msnap.SnapWriter(day=said[0], epoch=said[1]), {}, None, 0.0
+            elif what == "frame":
+                if wrong is None:
+                    t0 = time.perf_counter()
+                    writer.add_frame(said[0])
+                    add_ms += (time.perf_counter() - t0) * 1000
+            elif what == "daily":
+                if said[0]:
+                    daily = {}
+                daily.update(said[1])
+            elif what == "write":
+                if wrong is not None:
+                    conn.send({"wrong": wrong})
+                    continue
+                t0 = time.perf_counter()
+                parts = writer.parts(daily)
+                t1 = time.perf_counter()
+                body, meta = msnap.assemble(parts)
+                t2 = time.perf_counter()
+                name = msnap.snap_name(meta["seq"], said[1])
+                key = snap_key(parts["day"], name, said[0])
+                parts, ok, why = None, False, None
+                try:
+                    ok = bool(put(key, body, "application/octet-stream"))
+                except Exception as e:  # noqa: BLE001 - R2's failure is this snapshot's, never the day's
+                    why = f"{type(e).__name__}: {e}"[:200]
+                t3 = time.perf_counter()
+                conn.send({"ok": ok, "why": why, "key": key, "name": name, "meta": meta, "snap_child_mb": _rss_mb(),
+                           "snap_add_ms": round(add_ms, 1), "snap_join_ms": round((t1 - t0) * 1000, 1),
+                           "snap_gzip_ms": round((t2 - t1) * 1000, 1), "snap_put_ms": round((t3 - t2) * 1000, 1)})
+                body, add_ms = None, 0.0
+        except Exception as e:  # noqa: BLE001 - said with the next answer (the worker then turns the snapshot off)
+            wrong = f"{what}: {type(e).__name__}: {e}"[:200]
+            if what == "write":
+                conn.send({"wrong": wrong})
+
+
+class SnapChild:
+    """The one child the day snapshots are made in, started with its first word and again after a loss. Only the snapshot
+    worker talks to it (one word at a time); `end_if_stuck` is for the encode thread. `put` is pickled by name."""
+
+    def __init__(self, put: Callable[[str, bytes, str], bool], *, limit_s: float = SNAP_CHILD_LIMIT_S,
+                 clock: Callable[[], float] = time.monotonic):
+        self._put = put
+        self.limit_s = float(limit_s)
+        self._clock = clock
+        self._proc = self._conn = None
+        self._since: Optional[float] = None        # when the word being said now began (None: none is)
+        self.losses = 0                            # ...in this day (`Publisher.start_day`)
+
+    def say(self, *word) -> None:
+        self._word(word, False)
+
+    def ask(self, *word) -> dict:
+        return self._word(word, True)
+
+    def _word(self, word: tuple, answered: bool):
+        self._since = self._clock()
+        try:
+            if self._conn is None:
+                self._start()
+            self._conn.send(word)
+            if not answered:
+                return None
+            if not self._conn.poll(self.limit_s):
+                raise TimeoutError(f"no answer in {self.limit_s:.0f}s")
+            return self._conn.recv()
+        except Exception as e:  # noqa: BLE001 - whatever it is, this child is done with
+            self.losses += 1
+            code = self._exit_code() if isinstance(e, (EOFError, OSError)) and not isinstance(e, TimeoutError) else None
+            self.end()
+            raise SnapChildLost(f"{word[0]}: {type(e).__name__}: {e}"[:160] + (f", exit code {code}" if code is not None else "")) from None
+        finally:
+            self._since = None
+
+    def _start(self) -> None:
+        import multiprocessing as mp
+        ctx = mp.get_context("spawn")
+        self._conn, there = ctx.Pipe()
+        try:
+            self._proc = ctx.Process(target=_snap_child, args=(there, self._put), daemon=True, name="minute-frames-snapshot")
+            self._proc.start()
+        finally:
+            there.close()                          # (its own copy keeps it open: its end is then this pipe's end)
+
+    def _exit_code(self) -> Optional[int]:
+        """How it ended, for the log: a pipe that broke is a child that is ending or has."""
+        try:
+            self._proc.join(1)
+            return self._proc.exitcode
+        except Exception:  # noqa: BLE001 - never started
+            return None
+
+    def end_if_stuck(self) -> None:
+        """A child that stopped reading holds the worker inside `send`, where no time limit reaches: ended from outside, the
+        pipe breaks and the worker goes on (`SnapChildLost`)."""
+        proc, since = self._proc, self._since      # (in this order: an old time never meets a new process)
+        if since is not None and proc is not None and self._clock() - since > self.limit_s + 5:
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def end(self) -> None:
+        proc, conn = self._proc, self._conn
+        self._proc = self._conn = None
+        try:
+            if conn is not None:
+                conn.close()
+            if proc is not None and proc.is_alive():
+                proc.kill()
+            if proc is not None and proc.pid is not None:
+                proc.join(5)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+class _ChildWriter:
+    """One state of the day at the child: the snapshot worker's writer (msnap.SnapWriter's place). The child hears of it
+    with its first frame, so making one says nothing (`_snap_reset` runs on the loop)."""
+
+    def __init__(self, child: SnapChild, *, day: int, epoch: int):
+        self._child, self.day, self.epoch = child, day, epoch
+        self._told = False
+
+    def _say(self, *word) -> None:
+        if not self._told:                         # (whatever comes first: the child still holds the state before this one)
+            self._child.say("day", self.day, self.epoch)
+            self._told = True
+        self._child.say(*word)
+
+    def add_frame(self, raw: bytes) -> None:
+        self._say("frame", raw)
+
+    def write(self, daily: dict, prefix: str, ident: int) -> dict:
+        rows, first = iter(daily.items()), True
+        while True:
+            part = dict(itertools.islice(rows, SNAP_CHILD_DAILY))
+            if not part and not first:
+                break
+            self._say("daily", first, part)
+            first = False
+        return self._child.ask("write", prefix, ident)
+
+
 # ── the process's one publisher + its loop task ───────────────────────────────────
 
 _publisher: Optional[Publisher] = None
@@ -2236,6 +2496,8 @@ def publisher() -> Publisher:
         _publisher = Publisher(put=_default_put, get=_default_get, live=_socket_live, daily=daily,
                                repair=spawn_repair if _repair_on() else None,
                                snapshot=_snapshot_on(), snap_spawn=_thread_spawn, delete=_default_delete)
+        if _snapshot_on() and _snap_child_on():
+            _publisher.snap_child = SnapChild(_default_put)
     return _publisher
 
 
