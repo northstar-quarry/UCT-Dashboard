@@ -29,6 +29,7 @@ import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnap
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { liveOnCopy } from './liveOnCopy'
+import { liveSoonOn } from '../../data/barStore/liveSoonSwitch'
 import { windowReadRows, windowDrawnRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { drawnWithLookback, NO_TRIM } from '../../data/barStore/windowLookback'
 import { windowHeldPastEnd } from '../../data/barStore/historyFeed'
@@ -248,6 +249,24 @@ export function devFlushTakes(base, s, key, store) {
   if (s.baseRev === base.baseRev) return true
   const nb = store?.getBaseSnapshot?.(key)
   return !!nb && nb.baseRev === s.baseRev && drawsSameBase(base, nb)
+}
+
+/**
+ * ⭐ (2026-12-31, two charts in the session: 21 of 288 switched by click or arrow key and 12 of 48 by timeframe button came up with an
+ * older price in their newest candle while the page held the live one, right again 50 to 110 ms later) ...OR A SWAP HAS PROVED WHAT THE
+ * CHART DRAWS. The server's answer lands after the hidden chart's last draw, so the store's base is another one, with another newest bar:
+ * `devFlushTakes` says no, and the re-render that brings the bar runs after the paint (boardVisibility `deferCatchUp`). But the swap has
+ * just compared the drawn rows with that very base (useDoubleBuffer `showsCurrent`): they are the store's but for the newest bar, or
+ * further back than the picture reads. So the store's forming candle belongs on them.
+ * `swap`: { base, nb }, what the chart rendered and the store's base at the swap. It ends with either: a render brings another `base`, a
+ * change of the store another base. ⛔ And only over the bar it is: a candle that opened since the draw comes with the re-render,
+ * which moves the view with it.
+ */
+export function swapFlushTakes(swap, base, s, key, store) {
+  if (!swap || swap.base !== base || !s || s.key !== key || !(s.restSeen || liveOnCopy(s))) return false
+  if (s.baseRev !== swap.nb.baseRev || store?.getBaseSnapshot?.(key) !== swap.nb) return false
+  const d = legacyDevelopingOf(s), rows = legacyBars(base)
+  return !!d && rows?.length > 0 && rows[rows.length - 1].t === d.t
 }
 
 /** Daily value sanity of a LOCAL copy's last bar (the legacy `_idbDailyLastInsane`). */
@@ -1403,21 +1422,32 @@ export function useBarSnapshotBars({
   const _layerBoard = useLayerBoard()
   useEffect(() => {
     if (!key || !_storeDevRef) return undefined
+    let swap = null   // what the swap that showed this chart proved (swapFlushTakes)
     const onDev = (s) => {
       const base = _baseSnapRef.current
       // A flush for a base this hook has not rendered yet is left to that render (fix (a) above), unless that base draws
-      // the same as the one it rendered (devFlushTakes: a proved flip's deferred catch-up)
-      if (!devFlushTakes(base, s, key, store)) return
+      // the same as the one it rendered (devFlushTakes: a proved flip's deferred catch-up), or does but for this candle
+      if (!devFlushTakes(base, s, key, store) && !swapFlushTakes(swap, base, s, key, store)) return
       const h = _devHeldRef.current
       if (h.key === key && s.devRev <= h.devRev) return
       _devHeldRef.current = { key, devRev: s.devRev }
       _storeDevRef.current = viewDevelopingOf(s, base, _devViewRef.current)
       try { _storeDevPaintRef?.current?.() } catch { /* a paint failure never breaks the feed */ }
     }
+    // (2026-12-31, swapFlushTakes) the double buffer says its proof in the very call that shows the layer: the candle is painted in it,
+    // before the first frame. ⛔ Asked of the store here: an answer that brought the newer price itself flushed nothing to catch up
+    const offSwap = _layerBoard?.subscribe?.(() => {
+      swap = null
+      if (_layerBoard.state !== 'visible' || !_layerBoard.showsCurrent || !liveSoonOn()) return
+      const base = _baseSnapRef.current, nb = store.getBaseSnapshot(key), s = store.getSnapshot(key)
+      if (!base || !nb || !s || nb === base) return
+      swap = { base, nb }
+      onDev(s)
+    })
     // (Lane G) a KEPT current board paints its developing bar in an idle task about once a second
     const f = forwardWhileShown(_layerBoard, onDev, () => { const s = store.getSnapshot(key); if (s) onDev(s) }, { idle: true })
     const off = store.subscribeDeveloping(key, f.cb)
-    return () => { f.stop(); off() }
+    return () => { offSwap?.(); f.stop(); off() }
   }, [key, store, _layerBoard])  // eslint-disable-line react-hooks/exhaustive-deps
   // (2026-12-30) ...and a chart drawn ahead takes the price as it is shown: no render happens then, and its candle is the one of its last answer
   const _dayOnShow = useLatestCallback(() => {
