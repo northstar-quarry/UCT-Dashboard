@@ -1272,9 +1272,14 @@ class IngestRuntime:
                 log.info("[stream-ingest] first Massive connect in %.0fs (deploy handoff grace)", grace)
                 await asyncio.sleep(grace)
             # HOT STANDBY (INGEST_HOT_STANDBY=1): a second socket with the same subscriptions, its own
-            # reconnect ladder; its connects never re-seed (bar_stream: only a gap does).
+            # reconnect ladder. Only a gap re-seeds (bar_stream: `notify`), and WHICHEVER OF THE TWO IS BACK
+            # FIRST ends it, so this one is listened to as well. (2026-12-31, review of #7062) Nobody did: at
+            # 14:30:07Z it was the first one back, no chart started over, and every running candle lacked the
+            # trades of the break until its minute bar came.
             self.standby_policy = (massive_reconnect.MaxConnLadder()
                                    if bar_stream._hot_standby_enabled() else None)
+            if self.standby_policy is not None:
+                self.standby_policy.on_connected = self._on_vendor_connected
             # ONE socket-opening call (test_the_one_vendor_socket_path_is_behind_every_gate); the
             # standby argument rides along only when the standby is on.
             standby = {"standby_policy": self.standby_policy} if self.standby_policy is not None else {}
