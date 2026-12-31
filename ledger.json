@@ -49704,6 +49704,72 @@
     "META",
     "SPY"
    ]
+  },
+  {
+   "id": "cloud/52922933233-1/LIVE-m5h1-typed-drawn",
+   "at": "2026-12-31T07:30:30+00:00",
+   "source": "cloud",
+   "tickers": [
+    "COIN",
+    "SMCI",
+    "MSTR",
+    "NFLX",
+    "GOOGL",
+    "JPM",
+    "BA",
+    "DIS",
+    "UBER",
+    "HOOD",
+    "CRWD",
+    "MU"
+   ],
+   "reused": [
+    "COIN",
+    "SMCI",
+    "MSTR",
+    "NFLX",
+    "GOOGL",
+    "JPM",
+    "BA",
+    "DIS",
+    "UBER",
+    "HOOD",
+    "CRWD",
+    "MU"
+   ]
+  },
+  {
+   "id": "cloud/52922933233-1/LIVE-m1-typed-drawn",
+   "at": "2026-12-31T07:30:30+00:00",
+   "source": "cloud",
+   "tickers": [
+    "COIN",
+    "SMCI",
+    "MSTR",
+    "NFLX",
+    "GOOGL",
+    "JPM",
+    "BA",
+    "DIS",
+    "UBER",
+    "HOOD",
+    "CRWD",
+    "MU"
+   ],
+   "reused": [
+    "COIN",
+    "SMCI",
+    "MSTR",
+    "NFLX",
+    "GOOGL",
+    "JPM",
+    "BA",
+    "DIS",
+    "UBER",
+    "HOOD",
+    "CRWD",
+    "MU"
+   ]
   }
  ]
 }
