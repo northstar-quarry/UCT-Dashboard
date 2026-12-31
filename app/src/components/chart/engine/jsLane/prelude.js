@@ -2858,6 +2858,25 @@ var __parts = (function () {
     return { reported: !!m.rep[__i], barsSince: m.since[__i] === undefined ? null : m.since[__i],
              daysSince: d[__i] === undefined ? null : d[__i], gap: m.gap[__i] === undefined ? null : m.gap[__i] };
   }
+  // ── ⭐⭐ (2026-12-30) THE OPTIONS PICTURE AS IT STANDS NOW, on the newest bar of any chart: the walls, zero gamma and every strike
+  // UCT read. The host hands it at the end of a column as long as the bars ('<id>|now', 'optionsNow.js'), newest bar first:
+  // asOf, spot, call wall, put wall, zero gamma, how many strikes, then five numbers a strike. It is a reading of NOW: null on
+  // every earlier bar, and null where UCT holds none. (No read of where the chart ends, '__liveRead': the reading is said to be
+  // of now, so an alert may be set on it; the bar it was read on moves with the chart by its nature.)
+  var OPTIONS = "EV-FOS-D0";
+  function options() {
+    if (__declaredData.indexOf(OPTIONS) < 0) throw new Error("bar.options() reads '" + OPTIONS + "': list it in the indicator's data, data: ['" + OPTIONS + "']");
+    if (__i !== __n - 1) return null;
+    var col = __dvData[OPTIONS + "|now"], at = Array.isArray(col) ? col.length - 1 : -1;
+    function read(k) { return at - k >= 0 ? __num(col[at - k]) : null; }
+    var count = read(5), out = [];
+    if (!count) return null;
+    for (var q = 0; q < count; q++) {
+      var b = 6 + 5 * q, co = read(b + 1) || 0, po = read(b + 2) || 0, cg = read(b + 3) || 0, pg = read(b + 4) || 0;
+      out.push({ strike: read(b), callOI: co, putOI: po, totalOI: co + po, callGex: cg, putGex: pg, netGex: cg + pg });
+    }
+    return { asOf: read(0), spot: read(1), callWall: read(2), putWall: read(3), zeroGamma: read(4), strikes: out };
+  }
   /** The new names, on this run's 'bar' and on 'bar.ta'. */
   function add(bar, sessionAt, daily, times) {
     // how long a bar is (its length, never a value of one): the shortest step between two. A chart of weeks holds no one session
@@ -2870,7 +2889,7 @@ var __parts = (function () {
     Object.defineProperty(bar, "day", { configurable: true, enumerable: false,
       get: function () { return dayOf(at, __i); },
       set: function (v) { Object.defineProperty(bar, "day", { value: v, writable: true, configurable: true, enumerable: true }); } });
-    name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows); name(bar, "earnings", earnings);
+    name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows); name(bar, "earnings", earnings); name(bar, "options", options);
     // (2026-12-13) is this bar inside a session window ("0930-1600", "1800-0200:23456"), in New York or a UTC zone
     name(bar, "inSession", function (spec, tz) { return __inSession(times[__i], sessionAt(__i), daily, spec, tz); });
     name(bar, "fmt", fmt);

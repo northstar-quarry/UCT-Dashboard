@@ -158,3 +158,11 @@ def test_a_guide_or_an_unlabelled_output_never_grows_the_title():
     assert rc.synced_title_js(base, "% days beating", bare, "% days beating")[1] == "% days beating"
     peer = base.replace("label: '% days beating' }", "label: '% days beating' },\n  avg: { type: 'line', label: '20-day average' }")
     assert rc.synced_title_js(base, "% days beating", peer, "% days beating")[1] == "% days beating + 20-day average"  # CONTROL
+
+
+def test_a_line_the_title_already_names_adds_nothing_to_it():
+    # (2026-12-30, canary multi_part-002: "BB/KC squeeze panel + Squeeze")
+    named = EMA10_SMA.replace("'10 EMA',\n  pane", "'EMA and SMA panel',\n  pane").replace("label: '50 SMA'", "label: 'SMA'")
+    before = EMA10.replace("'21 EMA'", "'EMA and SMA panel'").replace("'10 EMA'", "'EMA and SMA panel'")
+    named = named.replace("name: '21 EMA'", "name: 'EMA and SMA panel'")
+    assert rc.synced_title_js(before, "EMA and SMA panel", named, "EMA and SMA panel")[1] == "EMA and SMA panel"

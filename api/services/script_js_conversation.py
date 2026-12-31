@@ -723,9 +723,23 @@ def _probe_data_columns(ids: Any, n: int) -> Dict[str, List[Optional[float]]]:
         for k, i in enumerate(list(ids or [])):
             out[str(i)] = [None if j < PROBE_DATA_BLANK else round(100.0 + 10.0 * math.sin((j // 5) / 3.0 + k), 4)
                            for j in range(n)]
+        out.update(_probe_options(n) if OPTIONS_READ in out else {})
         return out
     except Exception:                              # noqa: BLE001
         return {}
+
+
+OPTIONS_READ = "EV-FOS-D0"                      # ``script_server_lane.OPTIONS_READ``: what ``bar.options()`` reads
+
+
+def _probe_options(n: int) -> Dict[str, List[Optional[float]]]:
+    """A made options picture around the probe's price, as ``bar.options()`` is handed it: 21 strikes, a wall either side."""
+    from api.services import script_server_lane as ssl
+    rows = [[float(PROBE_PRICE * (0.9 + 0.01 * k)), 1000.0 + 300 * (k % 5), 900.0 + 250 * (k % 4), 2e6 + 1e5 * k, -2e6 + 5e4 * k]
+            for k in range(21)]
+    return {ssl.OPTIONS_NOW_KEY: ssl.options_now_column({
+        "asOf": 1_700_000_000, "spot": PROBE_PRICE, "callWall": rows[15][0], "putWall": rows[5][0], "zeroGamma": rows[9][0],
+        "strikes": rows}, n)}
 
 
 #: ⭐⭐ (2026-12-10, picture round 5) the sandbox's refusals of an OUTPUT's value or declaration (`prelude.js`
@@ -1390,16 +1404,23 @@ def code_claim_problems(reply: str, source: str) -> List[Dict[str, Any]]:
     return out
 
 
+#: (2026-12-30, canary multi_part-008) the writer's own offer of a separate pane: "I can move it to its own pane"
+_PANE_OFFERED = re.compile(r"(?=.*\b(?:own|separate) pane\b)(?=.*\b(?:can|could|would you|want|like me to|if you)\b)", re.I | re.S)
+
+
 def without_repeated_advice(said: str, advice: Optional[str], turns: Any) -> str:
     """⭐ (2026-12-15, failure map class 7 REPLY_NOISE: "every turn repeats a boilerplate axis-format 'choice for you' line")
     the look offer (`door_self_verify.advice_line`) is made ONCE: on a follow-up whose earlier assistant turn already said it,
-    word for word, it is taken out of this reply. Never raises."""
+    word for word, it is taken out of this reply. (2026-12-30) So is a pane offer the writer already makes in its own words.
+    Never raises."""
     try:
         if not advice or advice not in said:
             return said
         earlier = [t.get("text") for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "assistant"
                    and isinstance(t.get("text"), str)]
-        if not any(advice in e for e in earlier):
+        own = "pane of its own if you ask" in advice and any(
+            _PANE_OFFERED.search(s) for _a, _b, s in sentences_of(said.replace(advice, "")))
+        if not own and not any(advice in e for e in earlier):
             return said
         return re.sub(r"\s{2,}", " ", said.replace(advice, "")).strip()
     except Exception:                                   # noqa: BLE001
@@ -2249,6 +2270,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     if not prior and code_paste.kind_of(message) not in (code_paste.PINE, code_paste.DEEPVUE) and not tools:
         out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += tools
+    if not prior:                          # (2026-12-30) their own usual colours, risk, average, where the ask leaves one open
+        out[0]["content"] += "".join(f" {line}" for line in door_saved_uses.style_lines(message))
     from api.services import long_spec      # ⭐⭐ (2026-12-22, X068 / X069) a long, exact spec is built whole
     out[0]["content"] += long_spec.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
                                                picture=bool(picture))   # (diag fc76b4b A, 262168a) else `output_budget`'s

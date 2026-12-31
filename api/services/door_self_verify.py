@@ -792,6 +792,10 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
             out.append(Finding("plots-sparse", key,
                                f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
                                f"history to use, so it is not working on this chart"))
+        # ⭐ (2026-12-30, canary multi_part-002: "Squeeze is the same value (0) on every bar" of the asked squeeze dots) a
+        # row on one level whose COLOUR changes bar by bar says its state in the colour: flat by design
+        elif _state_row(columns.get(f"{key}__color"), range(len(columns.get(key) or []))):
+            continue
         elif (not intent.constant_ok and key not in edges and spec.get("type") not in UNDRAWN_TYPES and len(vals) >= 2
               and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))) and not _GUIDE_NAME.match(name)):
             out.append(Finding("plots-flat", key, f"`{name}` is the same value ({plain_number(vals[0])}) on every bar"))

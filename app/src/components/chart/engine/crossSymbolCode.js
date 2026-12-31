@@ -4,7 +4,7 @@
 // indicator may read, decided from the bounds file both languages read (`builder/authoring/crossContext.json`):
 //   · a store-servable spelling (`tickerPattern`), else `other-symbol:unservable`;
 //   · never one that also names an index or commodity (`ambiguousBare`), else `other-symbol:ambiguous`;
-//   · at most `maxOtherSymbols` distinct store tickers (THE FETCH BUDGET of one indicator, 12), else
+//   · at most `maxOtherSymbols` distinct store tickers (THE FETCH BUDGET of one indicator, 40), else
 //     `other-symbol:fan-out`, and nothing is fetched for it.
 // Twin of `api/services/alert_user_series.py::cross_symbol_refusal` (same codes, same order). Read by the alert gate
 // (`evaluability.js::crossSymbolAlertCode`), the chart's formula-lane fetch (`otherSymbols.js`) and the JavaScript

@@ -190,8 +190,8 @@ def test_settings_says_what_the_member_usually_uses_on_the_row_it_belongs_to(con
     view = conv.memory_view(memory_of(), EMA_MEMBER)
     rows = {r["id"]: r for r in view["questions"]}
     assert rows["average_kind"]["usual"] == (
-        "From your saved indicators: Exponential (EMA), in 7 of 9 that use an average. Offered first when it asks, never "
-        "used without you choosing; nothing is stored.")
+        "From your saved indicators: Exponential (EMA), in 7 of 9 that use an average. Used when you name none, and "
+        "said each time; nothing is stored.")
     assert rows["average_length"]["usual"].startswith("From your saved indicators: 21 (in 4), 9 (in 3).")
     assert all(r["usual"] is None for qid, r in rows.items() if qid not in conv.HABIT_QUESTIONS)
     # no habit, or no indicators handed in: no line

@@ -15,7 +15,7 @@ reached. Nobody is taken out of a trade by this: the trader presses a button, or
 * The log decides who is told (`claim_stop_hit`): one message per stop, over restarts and in any process.
 
 After the close: one message to each trader with something still on, expired options first, with a list to
-post an exit from.
+post an exit from and one to post an update from.
 
 Messages are private. Only when a trader does not take messages from the bot does the stop alert go to
 the channel the trade was posted in, naming the ticker and nothing else about the trade.
@@ -199,7 +199,7 @@ def day_message(trades: list[Trade], prices: dict[str, float], now: float) -> di
     n = len(trades)
     return {"embeds": [{"title": f"You have {n} open trade{'s' if n > 1 else ''}", "color": ta.GREY,
                         "description": "\n\n".join(blocks)}],
-            "components": ta.close_menu([*gone, *(t for t in trades if t not in gone)], trades[0].user_id),
+            "components": ta.day_menu("close", [*gone, *rest], trades[0].user_id) + ta.day_menu("say", rest, trades[0].user_id),
             "allowed_mentions": di.NO_MENTIONS}
 
 

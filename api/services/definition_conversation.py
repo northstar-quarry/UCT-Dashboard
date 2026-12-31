@@ -10595,7 +10595,7 @@ def usual_sentence(question_id: str, definitions: Any) -> Optional[str]:
         said = f"{habit['labels'][0]}, in {top['indicators']} of {top['of']} that use an average"
     else:
         said = ", ".join(f"{r['value']} (in {r['indicators']})" for r in habit["counts"])
-    return (f"From your saved indicators: {said}. Offered first when it asks, never used without you choosing; "
+    return (f"From your saved indicators: {said}. Used when you name none, and said each time; "
             "nothing is stored.")
 
 
@@ -10622,7 +10622,9 @@ def memory_view(memory: Any, definitions: Any = None) -> Dict[str, Any]:
         })
     # ⭐⭐ G6 -- the house definitions a member can make their own (their number, kept in this same row)
     terms = house_terms.settings_rows(memory)
-    return {"questions": rows, "terms": terms,
+    # (2026-12-30) and their own usual colours, risk and higher timeframe, read from what they saved (`member_style`)
+    from api.services import member_style
+    return {"questions": rows, "terms": terms, "style": member_style.settings_rows(definitions, memory) if definitions else [],
             "remembers": sum(1 for r in rows if r["remembered"]) + sum(1 for t in terms if t["mine"])}
 
 
@@ -10632,6 +10634,9 @@ def set_memory(memory: Any, question_id: Any, value: Any) -> bool:
     number for a house term (`house_terms.set_override`, a whole number in that term's range)."""
     if house_terms.term_of_memory_id(question_id) is not None:
         return house_terms.set_override(memory, question_id, value)
+    from api.services import member_style
+    if member_style.part_of(question_id) is not None:
+        return member_style.set_used(memory, question_id, value)
     question = clarify_registry().get(question_id) if isinstance(question_id, str) else None
     if question is None or isinstance(value, bool):
         return False
@@ -10642,6 +10647,12 @@ def set_memory(memory: Any, question_id: Any, value: Any) -> bool:
         return memory.remember(question_id, int(value), _number_label(question, int(value)), source="settings")
     label = next((c["label"] for c in memory_choices(question_id) if c["value"] == value), None)
     return label is not None and memory.remember(question_id, value, label, source="settings")
+
+
+def forget_memory(memory: Any, question_id: Optional[str] = None) -> bool:
+    """Forget one remembered choice, or everything. A part of their style they switched OFF stays off (`member_style`)."""
+    from api.services import member_style
+    return memory.forget(question_id) if question_id is not None else member_style.forget_everything(memory)
 
 
 def standard_defaults(message: str, understood: Dict[str, Any], view: Any,
@@ -16880,7 +16891,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     if as_new is True:
         script, trace["as_new"] = None, True
     from api.services import door_saved_uses
-    door_saved_uses.open_turn(saved, user_id)      # (2026-12-30) their saved indicators, read only when a turn needs them
+    door_saved_uses.open_turn(saved, user_id, memory)   # (2026-12-30) their saved indicators, read only when a turn needs them
     spec_handle = None                             # ⭐⭐ (2026-12-10) the turn's intent spec (`door_spec`), when switched on
     # ⭐ 2026-11-30 -- "what does my <saved indicator> say on <TICKER>": the door hands it to the browser's
     # `definition.valueOn` answer (`saved_value_turn`), with no model call; any other turn goes on as before.
