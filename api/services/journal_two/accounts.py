@@ -17,6 +17,7 @@ Spec: docs/superpowers/specs/2026-04-18-accounts-design.md
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -974,6 +975,96 @@ def _leave_their_broker(conn: sqlite3.Connection, user_id: str, account_id: str)
         conn.execute(f"UPDATE {table} SET source = 'moved'{last_price} {whose}", (user_id, account_id))
 
 
+def _one_at_the_broker(conn: sqlite3.Connection, user_id: str, source_id: str, target_id: str) -> bool:
+    """Are these two one account at the broker, and is the second one linked? Linked again under another id, or connected anew because its
+    connection was broken, it became a second one here, "Schwab ••1234 (2)", with the whole history once more. Its broker and number say so:
+    the link has them, or `broker_label`; the name that it bears is asked only of one that was cut off before that was kept."""
+    from api.services.journal_two.broker import connections
+
+    def label(account_id: str) -> str | None:
+        link = conn.execute("SELECT brokerage_name, account_number_masked FROM j2_broker_accounts WHERE user_id = ? AND j2_account_id = ?",
+                            (user_id, account_id)).fetchone()
+        if link or account_id == target_id:
+            return connections._account_name(link) if link and link["account_number_masked"] else None
+        left = conn.execute("SELECT broker_label, name FROM j2_accounts WHERE id = ? AND snaptrade_account_ref IS NOT NULL", (account_id,)).fetchone()
+        return left and (left["broker_label"] or re.sub(r" \(\d+\)$", "", left["name"]))
+    return label(target_id) is not None and label(target_id) == label(source_id)
+
+
+def _open_shares_join(conn: sqlite3.Connection, user_id: str, source_id: str, target_id: str, link_id: str) -> None:
+    """The open positions that the broker sent to `source` go on in `target`, under a name of its link. One that both have is one row at once,
+    the one with something of the member's on it (open_positions.row_of), and has the numbers of the broker's next list."""
+    from api.services.journal_two.broker import open_positions
+    opens = conn.execute("SELECT id, symbol, side FROM j2_positions WHERE user_id = ? AND account_id = ? AND source = 'broker' AND closed_at IS NULL",
+                         (user_id, source_id)).fetchall()
+    conn.execute("UPDATE j2_positions SET account_id = ? WHERE user_id = ? AND account_id = ? AND source = 'broker'", (target_id, user_id, source_id))
+    for p in opens:
+        called = open_positions.name(link_id, p["symbol"], p["side"])
+        conn.execute("UPDATE j2_positions SET external_id = ? WHERE id = ?", (f"{called}:{p['id']}", p["id"]))      # no two have one name
+        open_positions.row_of(conn, user_id, {"id": link_id, "j2AccountId": target_id}, p["symbol"], p["side"], called=called, bought=None, average=None)
+
+
+def _open_options_join(conn: sqlite3.Connection, user_id: str, opens: list[dict], there: list[dict]) -> list[tuple[str, str]]:
+    """The open options among those: what the member wrote on one goes to what `there` tells of the same purchase, still held or ended since,
+    and it goes itself. One that `there` knows nothing of stays where it is. Returns the names whose screenshots' files have to move."""
+    from api.services.journal_two.broker import fill_match, hand_over
+
+    def one_purchase(o: dict, n: dict) -> tuple | None:
+        known = hand_over._stood_for(o, n) if hand_over._listed(o) else hand_over._one_lot(o, n)
+        if known or hand_over._listed(n):      # the broker's list says only that so many are held
+            return 0 if known else 1, 0, *hand_over._options_near(o, n)
+        return None
+    files, done = [], set()
+    for size in (hand_over._size, hand_over._any_size):
+        left = ([t for t in ts if t["id"] not in done] for ts in (opens, there))
+        for olds, news in fill_match.matches(*left, same=hand_over._contract, size=size, apart=one_purchase):
+            done.update(t["id"] for t in (*olds, *news))
+            conn.execute("PRAGMA defer_foreign_keys = ON")      # a leg names its trade: see hand_over._replaced
+            conn.executemany("DELETE FROM j2_option_legs WHERE strategy_id = ?", [(o["id"],) for o in olds])
+            conn.executemany("DELETE FROM j2_option_strategies WHERE id = ?", [(o["id"],) for o in olds])
+            files += hand_over._options_take(conn, user_id, olds, [{**n, "made": False} for n in news], "")
+    return files
+
+
+def _join_their_broker(conn: sqlite3.Connection, user_id: str, source_id: str, target_id: str) -> tuple[list[set[str]], list[tuple[str, str]]]:
+    """What the broker sent to `source` goes to `target`, which is the same account there (`_one_at_the_broker`), and stays the broker's, as
+    when it is linked again. Until 2026-12-30 all of it became the member's own, as in any other account, and stood there twice for good.
+
+    What nobody would find again does not: a trade with something of the member's on it, of which `target` has another one that ended that day
+    but not the very same, and an open option of which it knows nothing. They are the member's own from now on (`_leave_their_broker`).
+
+    Returns the names of the share trades and of the option trades that are there once now: all others are second ones, which give what the
+    member wrote on them to the first and go (hand_over.shares, hand_over.options). And the names whose screenshots' files have to move."""
+    from api.services.journal_two.broker import fill_match, hand_over
+    link = conn.execute("SELECT id, created_at FROM j2_broker_accounts WHERE user_id = ? AND j2_account_id = ? ORDER BY created_at",
+                        (user_id, target_id)).fetchone()
+    _open_shares_join(conn, user_id, source_id, target_id, link["id"])
+    once, files = [], []
+    for table, select, same in (("j2_trades", "SELECT * FROM j2_trades", lambda t: (t["symbol"], t["side"])),
+                                ("j2_option_strategies", f"SELECT * FROM ({hand_over.OPTIONS})", hand_over._contract)):
+        theirs, there = ([dict(r) for r in conn.execute(
+            f"{select} WHERE user_id = ? AND account_id = ? AND source = 'broker' AND external_id IS NOT NULL", (user_id, a))] for a in (source_id, target_id))
+        opens, theirs = ([t for t in theirs if (t.get("status") == "open") == is_open] for is_open in (True, False))
+        if opens:
+            files += _open_options_join(conn, user_id, opens, there)
+        twins = {t["id"] for olds, _news in fill_match.matches(theirs, there, same=same, size=hand_over._size, apart=hand_over._twin, at=hand_over._ended,
+                                                               around=lambda t: (hand_over._ended(t),)) for t in olds}
+        that_day = {(same(t), hand_over._ended(t)) for t in there if t.get("status") != "open"}
+        names, go = {t["external_id"] for t in there}, []
+        for t in theirs:
+            known = (same(t), hand_over._ended(t)) in that_day
+            if known and t["id"] not in twins and (hand_over._written_on(t) or hand_over._real_stop(t) or hand_over._counts(t) is not None
+                                                   or hand_over._is_named(conn, user_id, t)):
+                continue
+            go.append((target_id, link["created_at"][:19], t["id"]))
+            if not known:
+                names.add(t["external_id"])
+        # from before the link of `target`, as after a new link: its next sync does not miss them (hand_over._settle)
+        conn.executemany(f"UPDATE {table} SET account_id = ?, created_at = MIN(created_at, ?) WHERE id = ?", go)
+        once.append(names)
+    return once, files
+
+
 def move_all_to(
     user_id: str,
     source_id: str,
@@ -983,7 +1074,8 @@ def move_all_to(
     """Atomically reassign everything traded in `source` to `target`: positions, trades
     and option trades, with the notes and Compass reviews written about them. The counts
     are what a member calls positions and trades, options included. What a broker sent is
-    the member's own from now on (`_leave_their_broker`)."""
+    the member's own from now on (`_leave_their_broker`), except when the two are one
+    account at the broker (`_join_their_broker`)."""
     if source_id == target_id:
         raise AccountValidationError("source and target must differ")
 
@@ -999,11 +1091,14 @@ def move_all_to(
             if row is None:
                 raise AccountValidationError(f"account {acc_id} not found")
 
-        from api.services.journal_two.broker import activities_store
-        with activities_store.at_rest(_links(conn, user_id, source_id)):      # else a sync goes on writing what is moved already
+        from api.services.journal_two.broker import activities_store, hand_over
+        one = _one_at_the_broker(conn, user_id, source_id, target_id)
+        links = _links(conn, user_id, source_id) + (_links(conn, user_id, target_id) if one else [])
+        with activities_store.at_rest(links):      # else a sync goes on writing what is moved already
             try:
                 conn.execute("BEGIN IMMEDIATE")      # it reads first: see broker/activities_store.store_activities
                 pos, tr = _held(conn, user_id, source_id)
+                once, files = _join_their_broker(conn, user_id, source_id, target_id) if one else ([], [])
                 _leave_their_broker(conn, user_id, source_id)
                 for table in ("j2_positions", "j2_trades", "j2_option_strategies",
                               "j2_trade_reviews", "j2_verdicts", "j2_notes"):
@@ -1013,10 +1108,13 @@ def move_all_to(
                         (target_id, user_id, source_id),
                     )
                 conn.commit()
-                return {"movedPositions": pos, "movedTrades": tr}
             except Exception:
                 conn.rollback()
                 raise
+            hand_over.move_files(user_id, files)
+            for second_ones_go, names in zip((hand_over.shares, hand_over.options), once):
+                second_ones_go(user_id, target_id, names, {}, conn=conn)
+        return {"movedPositions": pos, "movedTrades": tr}
     finally:
         if owned:
             conn.close()

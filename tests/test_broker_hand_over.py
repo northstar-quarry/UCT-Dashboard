@@ -83,14 +83,15 @@ class _NoThrottle:
 class Broker:
     """One member's account at a broker, and the journal behind it."""
 
-    def __init__(self, user="u1", snap_id="S1"):
-        self.user, self.snap_id, self.history = user, snap_id, []
+    def __init__(self, user="u1", snap_id="S1", number="1"):
+        self.user, self.snap_id, self.number, self.history = user, snap_id, number, []
         self.cash, self.meanwhile = [], {}      # what happens while the broker answers a question of the sync
         connections.save_broker_user(user, f"snap-{user}", "secret")
         self.link()
 
     def link(self):
-        self.ba = connections.map_snaptrade_account(self.user, {"id": self.snap_id, "name": "Schwab", "number": "1", "institution_name": "Schwab"})
+        self.ba = connections.map_snaptrade_account(self.user, {"id": self.snap_id, "name": "Schwab", "number": self.number,
+                                                                 "institution_name": "Schwab"})
         self.account = self.ba["j2AccountId"]
 
     def looks(self, *orders):
