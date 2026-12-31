@@ -59,6 +59,11 @@ PARTS = {"BRK-B": 1 / 1500, "SMFG": 1.2}
 #: of a common and a preferred share, and stood at $35.9 billion instead of $18.0 billion.
 INTERESTS = {"AMRO": 40.0, "AACG": 2.0, "BSBR": 2.0}
 
+#: Counts the source has wrong by themselves, as (what it says, what there are); each only while it says about that number. CNH's
+#: holds its 370.4 million special voting shares, which vote and own next to nothing; Fox's is of early 2022, four years of
+#: buybacks ago: $42 billion for a company of $31 billion.
+MISSTATED = {"CNH": (1605.8e6, 1235.4e6), "FOX": (567.9e6, 421.0e6), "FOXA": (567.9e6, 421.0e6)}
+
 #: Qwest's two notes. They have been on a list of stocks since their tickers changed in June 2026, and on most nights the source
 #: gives them the count of Lumen, whose Qwest is: $15 to 18 billion apiece. They have no market value here, by day or by night.
 NOTES = ("CTGG", "CTHH")
@@ -248,11 +253,15 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
       * a receipt's shares at home, at the price of the receipt: Resolution Minerals at $8.6 billion instead of $37 million.
         A company that is no receipt has them only where it is known (`INTERESTS`): Amaero at $7.4 billion instead of $185 million.
         So has a receipt of two shares.
+    And three counts are known to be no number of the company's shares (`MISSTATED`).
     """
     his = _over((raw or {}).get("listed_cap"), (raw or {}).get("price"))
     n = market_cap / price
     if sym in INTERESTS and any(_within(_over(n / INTERESTS[sym], count), SAME_COUNT) for count in (his, shares)):
         return market_cap / INTERESTS[sym]
+    says, are = MISSTATED.get(sym, (0.0, 0.0))
+    if _within(_over(n, says), AGREE):
+        return market_cap * are / says
     if _within(_over(n, shares), SAME_COUNT) or _within(_over(n, his), SAME_COUNT):
         return market_cap
     since, factor = sorted(splits(), reverse=True), 1.0
