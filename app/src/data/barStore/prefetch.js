@@ -93,7 +93,7 @@ import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, rthWalk } from '../../components/chart/barTime'
-import { pressExtHourOn, pressExtHourMode, pressDayReturnOn } from '../../components/chart/pressSwitch'
+import { pressExtHourOn, pressExtHourMode, pressDayReturnOn, pressTurnOn } from '../../components/chart/pressSwitch'
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
@@ -468,6 +468,17 @@ export const ROLL_HOLD_MAX_MS = 400
  *  its end: until then "no frame" can mean "not delivered yet" (the server's 0.25 s ahead poll plus 100-300 ms delivery). Inside
  *  it the copy is behind: the roll hold, then UPDATING. (Every missing bucket older than M closed a bucket ago: no margin.) */
 export const RULE_A_MARGIN_MS = 1500
+/** ⭐⭐ (2026-12-30, `uct.press.turn`) A BAR THAT CLOSED A MOMENT AGO IS NOT WAITED FOR (createPrefetch `_justTurned`). How long after a turn
+ *  the server's answer may show without it (the market's last minute, and with it the proof, was 4 to 10 s late on 2026-12-30)... */
+export const TURN_ANSWERED_MS = 15_000
+/** ...while that answer landed no longer ago than this (a later look asks again: recheckBehind)... */
+export const TURN_ANSWER_AGE_MS = 1000
+/** ...and how long a copy answered before the press may. ⛔ Under 3 s: from there on the server has most of these bars. */
+export const TURN_HELD_MS = 2500
+/** ...and how long the chart itself draws the device's (deviceRefusalOf `turnMs`): what the switch has just shown is not refused there. */
+export const TURN_DRAWN_MS = TURN_HELD_MS + 500
+/** Entry fields that say more is amiss than one bar: a repair due, a gap, local rows kept (heldVouch's list, less the forming candle). */
+const TURN_REFUSES = Object.freeze(['needsFull', 'error', 'pendingHistoryRev', 'stagedRise', 'liveGapFrom', 'extGapFrom', 'localHoleFrom', 'keptFrom'])
 /** The no-trade watermark's `since` must precede the first missing bucket's open by this much (review of #4354, N1). */
 export const PROOF_EDGE_GUARD_MS = 1000
 /** (review of #2721, LOW) How often a hold re-checks its rows ahead on the push stream: released when the page turns hidden
@@ -505,9 +516,11 @@ const SHORT_FULL_MAX = 4000
  *               copy short of the bucket that just rolled is the same case, which a separate 'rolling' rule used to
  *               catch: this one covers it (the push-closed short row included: its bucket ended at the current
  *               bucket's start, after the stamp), so 'rolling' is gone.
+ *               ⭐ (2026-12-30, `uct.press.turn`) ...but for the first `turnMs` after a bucket ends: then complete through
+ *               the minute BEFORE that end is enough (_deviceTurn; the server's answers: createPrefetch _justTurned).
  * `nowMs`: the SERVER'S time (lib/serverClock.serverNow), named by every caller; none named reads 'stale' (fresh.js).
  */
-export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false, ethOff = ethOffSeen(), overnight = viewShowOvernight() } = {}) {
+export function deviceRefusalOf(s, { extended = false, through = null, nowMs, killed = false, ethOff = ethOffSeen(), overnight = viewShowOvernight(), turnMs = TURN_HELD_MS } = {}) {
   if (!s || s.deviceRows !== true || s.restSeen) return null
   // ⛔ A KILL SEEN ON THIS PAGE (review of #2565, P6-L2): the device's rows stop painting with its worker. The rollback for
   // wrong device data must reach the rows an open page already holds, not only its next reload. `killed`: the caller's
@@ -521,9 +534,22 @@ export function deviceRefusalOf(s, { extended = false, through = null, nowMs, ki
   const ext = intraday && (p.session === 'eth' || (p.session == null && extended === true))
   if (ext && (s.deviceExt !== true || overnight || viewShowOvernight())) return 'ext-hours'
   if (!deviceCopyFresh(through, p.tf, nowMs, { extended: ext })) return 'stale'
-  if (intraday && (ext ? sessionRunningAt(Math.floor(nowMs / 1000), true) : inRegularSession(nowMs)) && !(through >= bucketOf(Math.floor(nowMs / 1000), s))) return 'stale'
+  if (intraday && (ext ? sessionRunningAt(Math.floor(nowMs / 1000), true) : inRegularSession(nowMs))) {
+    const start = bucketOf(Math.floor(nowMs / 1000), s)
+    if (!(through >= start) && !_deviceTurn(through, start, s, ext, nowMs, turnMs)) return 'stale'
+  }
   return null
 }
+/**
+ * ⭐ (2026-12-30, `uct.press.turn`) THE DEVICE'S COPY IN THE FIRST SECONDS AFTER A BAR CLOSES. The device has a minute 7 to 10 s after it
+ * ends, so on a 1m chart its copy was refused for that long in every minute: of 43 presses in the first 6 s none was shown from it, of 100 later
+ * in the minute about 14; with the server's answer, only 21 of 100 of the first 2.5 s' presses were in time (the runs of that day).
+ * The candle that closed less than 3 s ago is not one the chart must have yet. It is allowed when it is ALL that is missing:
+ * complete through the minute before `start`, and the bar that just closed not the session's first (it can rescale the chart).
+ * ⛔ The guard is there for WRONG pictures (a copy minutes old, a hole, yesterday's), and there it stands, as it does from `turnMs` on.
+ */
+const _deviceTurn = (through, start, s, ext, nowMs, turnMs) => pressTurnOn() && nowMs - start * 1000 < turnMs && through >= start - 60
+  && etMinuteOfDay(bucketOf(start - 1, s)) > (ext ? 240 : 570)
 
 /** The refusals of a delta answer that only a full read repairs (reducer.applyRest), and that prefetch.ensure repairs. */
 export const FULL_READ_FOR = Object.freeze(new Set(['history_rev', 'cache_key', 'adj_basis', 'restored_seal']))
@@ -1125,6 +1151,38 @@ export function createPrefetch(o = {}) {
     return !_ownGrace(key, s, n, showExtended)
   }
   /**
+   * ⭐⭐ (2026-12-30, `uct.press.turn`) DOES THE COPY LACK NOTHING BUT THE BAR THAT CLOSED A MOMENT AGO? Then a switch shows it now, and the
+   * bar comes when it lands, as on a chart that is open (the live stream's own closed candle, usually before the server has it).
+   * The server proves a minute only once the whole market's has landed. Until then its answer is proven to the START of the minute
+   * that just closed, exactly 60 s before the turn, and for a name that printed nothing no later answer said more: the switch asked
+   * again after 1, 2 and 3 s and showed the same rows at its 4 s hang guard (21 presses in the runs of 12-30: FSMD, AMTM, HUYA,
+   * MATE 5m...; with the old ticker on screen, and every chart linked to it).
+   *   * proven up to the last minute before the turn; at 5m to 60m too, at their own turn
+   *   * an answer that landed after the turn (TURN_ANSWERED_MS), or, for TURN_HELD_MS, any answer of this page
+   * ⛔ NOT: a proof any older (COOL 5m: 5 minutes), a repair due, a gap, the session's first bar (it can rescale the chart: #2733), a session
+   * that is over, a window, a saved, lake or device copy. ⛔ THE COPY STAYS "BEHIND" for everyone who asks for bars (`_behindClock`: the
+   * warms, a list's tail asks) and reads UPDATING (_markShort). It only no longer keeps a chart back.
+   * ⛔ This takes back, for these seconds, "never a newest bar that comes in after the picture" (#2708, #2721, #4554), which had no bound.
+   */
+  function _justTurned(key, s, showExtended) {
+    if (!pressTurnOn() || !_answeredHere(s, key) || !s.bars.length || TURN_REFUSES.some((f) => s[f] != null && s[f] !== false)) return false
+    const p = parseKey(key)
+    if (!p || p.window || !isIntradayTf(p.tf)) return false
+    const roll = _proofRoll(key, p, showExtended)
+    const age = now() - roll.ms
+    if (roll.out || !(age < TURN_ANSWERED_MS)) return false
+    if (!(Number.isFinite(s.verifiedThrough) && s.verifiedThrough * 1000 >= roll.ms - 60_000)) return false
+    const closed = _startOf(Math.floor(roll.ms / 1000) - 1, p)   // (the bar that just closed)
+    const opened = _sessionOpenUnix(now(), _viewExt(key, showExtended))
+    if (opened != null && closed <= opened) return false
+    const at = S().network?.lastAnsweredAt?.(key) ?? null
+    if (at != null && now() - at <= TURN_ANSWER_AGE_MS) return true
+    // ⛔ An answer from before the turn: only with every bar BEFORE that one in it. Its own newest says so, or a proof that had had its time
+    // when it landed (`_closeProofLanded`, the one landing rule: a heal in a minute's first seconds can prove it before its bar is stored).
+    const newest = Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ?? -Infinity)
+    return age < TURN_HELD_MS && (newest >= _startOf(closed - 1, p) || _closeProofLanded(s, closed * 1000))
+  }
+  /**
    * ⭐⭐ (2026-11-28, B9: the cold-coverage run after the 11-27 half day, CRAI on a 1m + 15m board: the switch held the
    * previous chart to the 4 s hang guard) THE ROLL A PROOF MUST REACH IS THE VIEW'S NEWEST CLOSED BUCKET, NOT THE CLOCK'S.
    * In the session the two are one instant (the current bucket opened when the newest closed one ended). After the close
@@ -1407,12 +1465,12 @@ export function createPrefetch(o = {}) {
   /** Does `cur` hold every closed bucket of `key`'s view: not behind the clock (`_behindClock`), and, holding a device copy's
    *  rows, one the device rule paints (`_deviceRefusal`: fresh, and complete through the current bucket's start)? */
   function _closedHeld(key, cur, showExtended) {
-    return !!cur && !_behindClock(key, cur, showExtended) && !_deviceRefusal(cur, showExtended)
+    return !!cur && (!_behindClock(key, cur, showExtended) || _justTurned(key, cur, showExtended)) && !_deviceRefusal(cur, showExtended)
   }
   /** The one full re-ask (see _askOwn), or null when the answer `s1` needs none. */
   function _reaskWhole(key, s1, { signal = null, showExtended, need = 0 } = {}) {
     const cur = S().peek(key)
-    if (signal?.aborted || !s1 || !cur || s1.error || !_behindClock(key, cur, showExtended)) return null
+    if (signal?.aborted || !s1 || !cur || s1.error || !_behindClock(key, cur, showExtended) || _justTurned(key, cur, showExtended)) return null
     // only after a `since=` delta: a full read would meet the same serve path again (review of #2708, LOW a)
     if (S().network?.askedDelta?.(key) === false) return null
     return ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: cur, session: session(showExtended), own: true, full: true, need })
@@ -1468,8 +1526,9 @@ export function createPrefetch(o = {}) {
     // (A status in HANDOFF_PAINTS already means rows are held: status.deriveStatus answers
     // empty / unavailable for an entry with none. No second rows test here: it could not be
     // proved by a test, 2026-11-16 mutation run.)
-    // ...and a copy behind the clock is not painted at once: prepareForDisplay asks for the tail first
-    return !!s && HANDOFF_PAINTS.includes(s.status) && !_behindClock(key, s, showExtended)
+    // ...and a copy behind the clock is not painted at once: prepareForDisplay asks for the tail first (but for the bar that
+    // closed a moment ago: _justTurned)
+    return !!s && HANDOFF_PAINTS.includes(s.status) && (!_behindClock(key, s, showExtended) || _justTurned(key, s, showExtended))
   }
 
   /**
@@ -3435,6 +3494,7 @@ export function createPrefetch(o = {}) {
    *   bar that just closed (_ownGrace's rule; 7-42 s late at the open). Split by how it trades (_tradesEveryBar):
    *   'active'     in every bar: refused, with no time limit, until the bar lands or is proved
    *   'printing'   in some bars: refused less than TAIL_LAG_WINDOW_MS after the roll
+   * ⭐ (2026-12-30) 'no-proof', 'proof-short', 'active' and 'printing' are not asked of the bar that closed a moment ago (_justTurned).
    * All are read when they are ASKED, on the copy held then: the same answer whichever path the prepare reported on (a saved,
    * lake or device copy reports before the server's answer lands, with no roll hold spent on that answer).
    */
@@ -3457,7 +3517,8 @@ export function createPrefetch(o = {}) {
     // ⛔ Only then: in a running session, or on an answer from before the close plus the lag, the proof rules stand.
     const at = roll.out ? (S().network?.lastAnsweredAt?.(key) ?? null) : null
     const settled = roll.out && at != null && at >= rollMs + CLOSED_ANSWER_SETTLE_MS
-    if (!settled) {
+    const turned = _justTurned(key, s, showExtended)
+    if (!settled && !turned) {
       if (!Number.isFinite(s.verifiedThrough)) return 'no-proof'
       if (s.verifiedThrough * 1000 <= rollMs - 60_000) return 'proof-short'   // (verifiedThrough: unix s; it subsumes `< newest`)
     }
@@ -3466,7 +3527,7 @@ export function createPrefetch(o = {}) {
     if (s.liveGapFrom != null || (s.developing && s.developing.t > newest)) return 'gap'
     const tail = Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ?? -Infinity)
     // (a settled closed session: the bar it lacks is not coming, however the name trades)
-    if (!settled && _endOf(tail, p) >= newest) {
+    if (!settled && !turned && _endOf(tail, p) >= newest) {
       if (_tradesEveryBar(s, p, newest, _viewExt(key, showExtended))) return 'active'
       if (now() - rollMs < TAIL_LAG_WINDOW_MS) return 'printing'
     }

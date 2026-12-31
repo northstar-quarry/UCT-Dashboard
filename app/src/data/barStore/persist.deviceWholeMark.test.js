@@ -15,7 +15,7 @@ import { keyOf, ACTION } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { memClear } from '../../utils/barsMemCache'
-import { __setPressWholeCopyForTests } from '../../components/chart/pressSwitch'
+import { __setPressWholeCopyForTests, __setPressPriceDisputeForTests } from '../../components/chart/pressSwitch'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -30,7 +30,7 @@ const hit = (rows, extra = {}) => ({ rows, n: rows.length, through: THROUGH, sav
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { __setPressWholeCopyForTests(true); memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NOW); localStorage.clear(); localStorage.setItem('uct.barsHistory.bucket', '5') })
-afterEach(() => { vi.useRealTimers(); localStorage.clear(); __setPressWholeCopyForTests(null) })
+afterEach(() => { vi.useRealTimers(); localStorage.clear(); __setPressWholeCopyForTests(null); __setPressPriceDisputeForTests(null) })
 
 function boot(tf = 'M') {
   const cur = { copy: null }
@@ -74,14 +74,17 @@ describe('the whole-series mark of a device copy', () => {
     b.store.dispose()
   })
 
-  it('PW2 a copy the reducer refuses leaves the mark as it was', async () => {
+  // (2026-12-30: with `uct.press.priceDispute` neither copy is held then, prefetch.priceDispute.test.js; off, the saved rows stay)
+  it.each([['neither is held', true], ['the switch off: the saved rows stay', false]])('PW2 a copy on another price basis leaves the mark as it was: %s', async (_, on) => {
+    __setPressPriceDisputeForTests(on)
     const b = boot('D')
     b.store.registry.dispatch(b.key, { type: ACTION.IDB_HIT, key: b.key, payload: { sym: 'NEWB', bars: days(90).slice(0, 89), saved_at: NOW - 3600e3 } })
     const before = b.store.peek(b.key)
     expect(before.source, 'NON-VACUITY: a saved copy with no stamp').toBe('idb')
-    expect(await land(b, hit(days(90, 2))), 'on another price basis: never joined').toBe(false)
+    await land(b, hit(days(90, 2)))
     expect(b.device.read, 'NON-VACUITY: the device was asked').toHaveBeenCalled()
-    expect(b.store.peek(b.key)).toBe(before)
+    if (on) expect([b.store.peek(b.key).priceDispute, b.store.peek(b.key).bars.length]).toEqual([true, 0])
+    else expect(b.store.peek(b.key), 'never joined').toBe(before)
     expect(b.store.persist.deviceWhole(b.key), 'the refused copy’s mark does not stand on the saved rows').toBe(false)
     b.store.dispose()
   })

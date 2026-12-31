@@ -45,6 +45,7 @@ const IGNORED = Object.freeze({
   liveGapFrom: 'merge bookkeeping of the store (its effect is in status)',
   lakeOnly: 'merge bookkeeping of the store (its effect is in status)',
   keptFrom: 'merge bookkeeping of the store (its effect is in status: updating)',
+  priceDispute: 'two copies disagreed on the prices (reducer _disputed): set only as the bars go, cleared only by an answer (restSeen, compared)',
   awaitingClosed: 'the switch hold of the store (its effect is in status)',
   deviceThrough: 'the device copy stamp (deviceRows is compared)',
   verifiedAt: 'when the answer that set verifiedThrough landed: changes only with verifiedThrough or restSeen (compared)',
