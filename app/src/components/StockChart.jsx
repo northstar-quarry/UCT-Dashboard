@@ -15311,7 +15311,7 @@ function StockChartBody({
         // "1.02M") re-measuring on every ~1s live volume update could exceed the
         // main pane's pinned width and re-flow the shared column each tick — the
         // whole plot shakes left-right once a second. Pin it to the same floor.
-        volumeSeriesRef.current.priceScale().applyOptions({ borderVisible: false, autoScale: true, minimumWidth: _axisMinWidth, scaleMargins: { top: 0.12, bottom: 0 } })
+        volumeSeriesRef.current.priceScale().applyOptions({ borderVisible: false, mode: 0, autoScale: true, minimumWidth: _axisMinWidth, scaleMargins: { top: 0.12, bottom: 0 } })
         try {
           // Stretch factors are relative. Address panes by their series' own
           // pane object (getPane) rather than raw index, so an index-comparison

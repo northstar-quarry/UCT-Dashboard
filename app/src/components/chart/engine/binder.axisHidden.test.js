@@ -89,7 +89,7 @@ describe('a hidden-axis definition, bound alone', () => {
     const writes = fake.seriesCreated.flatMap(scaleWritesFor)
     expect(writes.length).toBeGreaterThan(0)
     for (const w of writes) {
-      expect(w).toEqual({ borderVisible: false, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true })
+      expect(w).toEqual({ borderVisible: false, mode: 0, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true })
       expect(w).not.toHaveProperty('visible')
     }
     // ⛔ And nothing at chart level: the chart's own right scale is never asked.
