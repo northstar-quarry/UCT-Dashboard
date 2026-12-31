@@ -15,6 +15,7 @@ import { WL_COLS_LS } from '../../watchlist/watchlistTemplates'
 import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace } from '../WorkspaceContext'
 import { useListSymContext } from '../listSymTracker'
+import { FooterShotButton } from '../share/WidgetShotButton'
 import styles from './ScannerResults.module.css'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
 import { fmtScanTime, scanPerfOverride, buildScanCapture } from './captures/scannerCapture'
@@ -299,6 +300,7 @@ export default function ScannerResults({ scanKey, scanName, color, settingsOverr
       {/* (2026-12-04) "0 stocks" while the scan still runs read as "nothing matched" (the owner's board: ~20 s after a load) */}
       <span className={styles.scanCount}>{data ? `${symbols.length} ${symbols.length === 1 ? 'stock' : 'stocks'}` : (error ? 'Scan failed' : 'Running the scan…')}</span>
       {data?.as_of && <span className={styles.scanUpdated}>· Updated {fmtScanTime(data.as_of)} ET</span>}
+      <FooterShotButton />
       <button
         type="button"
         className={styles.scanRefresh}

@@ -46,13 +46,13 @@ describe('EditPositionModal', () => {
     const user = userEvent.setup()
     render(<EditPositionModal position={YSS} settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
 
-    // Before toggle: no "Breakeven stop" label
-    expect(screen.queryByText(/^Breakeven stop$/)).not.toBeInTheDocument()
+    // Before toggle: no "Stop now" label
+    expect(screen.queryByText(/^Stop now$/)).not.toBeInTheDocument()
 
-    await user.click(screen.getByLabelText(/Raise stop to breakeven/))
-    expect(screen.getByText(/^Breakeven stop$/)).toBeInTheDocument()
+    await user.click(screen.getByLabelText(/I’ve moved my stop/))
+    expect(screen.getByText(/^Stop now$/)).toBeInTheDocument()
     // Default BE stop defaults to entryPrice (29.57)
-    const beInput = screen.getByLabelText(/Breakeven stop/)
+    const beInput = screen.getByLabelText(/Stop now/)
     expect(beInput).toHaveValue(29.57)
   })
 
@@ -61,7 +61,7 @@ describe('EditPositionModal', () => {
     const onSave = vi.fn().mockResolvedValue({})
     render(<EditPositionModal position={YSS} settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
 
-    await user.click(screen.getByLabelText(/Raise stop to breakeven/))
+    await user.click(screen.getByLabelText(/I’ve moved my stop/))
     await user.click(screen.getByRole('button', { name: /Save Changes/i }))
 
     expect(onSave).toHaveBeenCalledTimes(1)
@@ -78,7 +78,7 @@ describe('EditPositionModal', () => {
     const raised = { ...YSS, raiseToBreakeven: true, breakevenStop: 29.57 }
     render(<EditPositionModal position={raised} settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
 
-    await user.click(screen.getByLabelText(/Raise stop to breakeven/))
+    await user.click(screen.getByLabelText(/I’ve moved my stop/))
     await user.click(screen.getByRole('button', { name: /Save Changes/i }))
 
     const patch = onSave.mock.calls[0][0]
@@ -100,9 +100,9 @@ describe('EditPositionModal', () => {
     expect(patch.stopPrice).toBe(28.5)
   })
 
-  it('rejects save when stop >= entry for Long', async () => {
+  it('a stop typed in profit is where the stop is now; the first one is left as it was', async () => {
     const user = userEvent.setup()
-    const onSave = vi.fn()
+    const onSave = vi.fn().mockResolvedValue({})
     render(<EditPositionModal position={YSS} settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
 
     const stopInput = screen.getByDisplayValue('27.9')
@@ -110,15 +110,14 @@ describe('EditPositionModal', () => {
     await user.type(stopInput, '35')  // above entry 29.57
 
     await user.click(screen.getByRole('button', { name: /Save Changes/i }))
-    expect(onSave).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent(/On a long position the stop goes below the entry/)
+    expect(onSave.mock.calls[0][0]).toEqual({ raiseToBreakeven: true, breakevenStop: 35 })
   })
 
   it('a setup that was taken off the list since stays the one that is chosen, and can be chosen again', async () => {
     const user = userEvent.setup()
     render(<EditPositionModal position={{ ...YSS, setup: 'Old flag' }} settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: 'Setup: Old flag' }))
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['None', 'Old flag✓', 'VCP', 'Breakout', 'Pullback'])
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['None', 'Old flag✓', 'VCP', 'Breakout', 'Pullback', 'Something else…'])
   })
 })
 
@@ -142,15 +141,16 @@ describe('EditPositionModal: a position with no stop', () => {
     expect(onSave.mock.calls[0][0]).toEqual({ notes: 'Trimmed', raiseToBreakeven: false, breakevenStop: null })
   })
 
-  it('CONTROL: a stop on the wrong side of a short is still refused, and its field has the focus', async () => {
+  it('CONTROL: once the stop was moved, a FIRST stop in profit is refused, and its field has the focus', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn()
     render(<EditPositionModal position={NO_STOP} settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
-    await user.type(screen.getByRole('spinbutton', { name: 'Stop price' }), '20')
+    await user.click(screen.getByLabelText(/I’ve moved my stop/))
+    await user.type(screen.getByRole('spinbutton', { name: 'First stop' }), '20')
     await save(user)
     expect(onSave).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent('On a short position the stop goes above the entry.')
-    expect(screen.getByRole('spinbutton', { name: 'Stop price' })).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent('On a short position the first stop goes above the entry.')
+    expect(screen.getByRole('spinbutton', { name: 'First stop' })).toHaveFocus()
   })
 
   it("changing the side of a broker's import sends \"no stop\", not the entry price it is stored with", async () => {

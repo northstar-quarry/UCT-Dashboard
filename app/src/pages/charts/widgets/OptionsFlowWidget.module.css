@@ -334,14 +334,6 @@
 :global(.uct-frame) .segBtn + .segBtn { border-left: none; }
 :global(.uct-frame) .segBtn:hover { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
 :global(.uct-frame) .segBtnOn { background: none; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); font-weight: 700; }
-:global(.uct-frame) .segBtnOn::after {
-  content: '';
-  position: absolute;
-  left: 7px;
-  right: 7px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--widget-accent, var(--accent, #dcbb5e));
-}
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+:global(.uct-frame) .segBtn:not(.segBtnOn):not(:hover) { opacity: 0.62; }
 :global(.uct-frame) .seg + .seg { padding-left: 10px; border-left: 1px solid var(--flow-divider, var(--widget-divider, var(--border))); }

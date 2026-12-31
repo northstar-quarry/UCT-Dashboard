@@ -37,8 +37,11 @@ let nhnlPulseDoor = null
 const NhnlPulseWidget = (nhnlPulseDoor = lazyDoor(() => import('./widgets/NhnlPulseWidget'))).Component
 let scatterDoor = null
 const ScatterWidget = (scatterDoor = lazyDoor(() => import('./widgets/ScatterWidget'))).Component
+// The Portfolio widget brings the Journal's forms with it: loaded only on a board that has one.
+let portfolioDoor = null
+const PortfolioWidget = (portfolioDoor = lazyDoor(() => import('./widgets/portfolio/PortfolioWidget'))).Component
 /** Tests only: the two widget doors (a load elsewhere is `door.preload()`). */
-export const __widgetDoorsForTests = { nhnlPulse: nhnlPulseDoor, scatter: scatterDoor }
+export const __widgetDoorsForTests = { nhnlPulse: nhnlPulseDoor, scatter: scatterDoor, portfolio: portfolioDoor }
 import WidgetHeader from './WidgetHeader'
 import { profWrap } from '../../lib/ReactProfBoundary'
 import { useBodySurface } from './uctSurface'
@@ -52,6 +55,8 @@ import { editsOwnLook } from './matchChartLook'
 import { effectiveGroup } from './colorGroups'
 import useExtraGroupsEnabled from './useExtraGroupsEnabled'
 import ErrorBoundary from '../../components/ErrorBoundary'
+import { WidgetShotContext } from './share/widgetShotContext'
+import WidgetShotPopover from './share/WidgetShotPopover'
 import ReportThis from '../../components/ReportThis'
 import { noteChartFault } from './chartFaults'
 import { useWorkspace } from './WorkspaceContext'
@@ -123,6 +128,7 @@ export const WORKSPACE_WIDGETS = {
   scatter: { component: ScatterWidget, props: standardProps },
   tradeExchangeNews: { component: TradeExchangeNewsWidget, props: standardProps },
   indicators: { component: IndicatorsWidget, props: standardProps },
+  portfolio: { component: PortfolioWidget, props: standardProps },
   // RETIRED (UCT News V2): a Research Library already in a saved layout opens as UCT News
   // on its Saved Headlines view, with the same filters (collection / ticker / sort opts).
   // The layout is never rewritten and the instance is never dropped.
@@ -398,6 +404,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   const uct = uctFrame
   // UCT frame: the header wears the colour the body actually paints (one surface).
   const bodyRef = useRef(null)
+  const widgetRootRef = useRef(null)
   // One-row slot: the header's slot element, offered to the body only while the header is
   // wide enough (and the slot shows a single widget — tabs take that space otherwise).
   const [slotEl, setSlotEl] = useState(null)
@@ -445,6 +452,18 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   }, [slotEl, rowKey])
   const uctSurface = useBodySurface(bodyRef, uct && !(integratedChartHeader && !floating && active.type === 'chart' && !(Array.isArray(tabList) && tabList.length > 1)), `${active.type}|${mounted}`)
   const [latest] = useState(makeLatestFns)
+  // ── "Share a picture of this widget" (owner 2026-12-30, share/): one camera per widget, this widget only ──
+  const shotLabel = TYPE_LABEL[active.type] || host?.types[active.type]?.label || active.type
+  const [shotAnchor, setShotAnchor] = useState(null)
+  const shotSourceRef = useRef(null)
+  const shotOn = !preview || !!ownChrome || floating   // (the settings window's preview is a look, not a widget)
+  const shotCtx = useMemo(() => (shotOn ? {
+    toggle: (el) => setShotAnchor((a) => (a ? null : el)),
+    setSource: (fn) => { shotSourceRef.current = fn; return () => { if (shotSourceRef.current === fn) shotSourceRef.current = null } },
+  } : null), [shotOn])
+  const takeShot = async (user) => (await import('./share/widgetPicture')).takeWidgetPicture({
+    root: widgetRootRef.current, body: bodyRef.current, source: shotSourceRef.current, label: shotLabel, type: active.type, user,
+  })
   const header = (
     <WidgetHeader
       label={TYPE_LABEL[active.type] || host?.types[active.type]?.label || active.type}
@@ -471,6 +490,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
       floatTabTargets={floatTabTargets}
       onFloatToTab={latest('onFloatToTab', onFloatToTab)}
       onHeaderDragStart={latest('onHeaderDragStart', onHeaderDragStart)}
+      onShot={shotCtx?.toggle}
       look={uct ? 'uct' : null}
       slotRef={uct ? setSlotEl : null}
       ctrlSlotRef={uct ? setCtrlSlotEl : null}
@@ -484,7 +504,6 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   // UCT-framed from an attribute on its grid item (ChartsWorkspace.module.css `.react-grid-item[data-uct-frame]`), never
   // from `:has(.widgetUct)`, which re-searched the widget's whole subtree on every restyle. Set on the grid item (this
   // root's parent: react-grid-layout's own element) in the commit; React never touches an attribute it did not set.
-  const widgetRootRef = useRef(null)
   const uctFramed = !!(uct && !integrated)
   const mergedOn = !!merged
   useLayoutEffect(() => {
@@ -629,8 +648,10 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   // blend together at the seam (no header in the middle).
   return profWrap(`w:${active.type}:${widget.id}`,
     <PlacedThemeContext.Provider value={frozenTheme}>
+    <WidgetShotContext.Provider value={shotCtx}>
       <div
         ref={widgetRootRef}
+        data-shot-root=""
         className={`${styles.widget}${merged ? ' ' + styles.widgetMerged : ''}${integrated ? ' ' + styles.widgetIntegrated + ' uct-chart-frame' : ''}${uct && !integrated ? ' ' + styles.widgetUct + ' uct-frame' : ''}${mounted && active.type === 'chart' ? ' ' + styles.widgetHasChart : ''}${
           frozenLightOn
             ? ' ' + styles.widgetFrozenLight            /* UNCUSTOMIZED light placement → force light chrome regardless of app theme */
@@ -655,6 +676,8 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
               : (headerAtBottom ? <>{subRow}{body}{header}</> : <>{header}{subRow}{body}</>)}
         </ErrorBoundary>
       </div>
+      {shotAnchor && <WidgetShotPopover anchor={shotAnchor} take={takeShot} onClose={() => setShotAnchor(null)} />}
+    </WidgetShotContext.Provider>
     </PlacedThemeContext.Provider>,
   )
 }

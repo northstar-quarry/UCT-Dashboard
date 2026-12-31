@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest'
+import { addedTo, addPatch, shownCols, brokerDays, buildBook, closedTodayMove, DEFAULT_COLUMNS, flagsOf, groupRows, monthWeeks, periodOf, pickedAccounts, realAccounts, sessionOf, shareRow, sortRows, totalOf, viewOf } from './portfolioModel'
+import { combined, positionColumns } from './positionColumns'
+import { writer } from './portfolioText'
+
+const today = '2026-12-30'                       // a Wednesday
+const typed = { id: 'm', name: 'Swing', balanceSource: 'manual', startingBalance: 10000 }
+const broker = { id: 'b', name: 'Broker', balanceSource: 'broker', brokerTotalEquity: 20000, brokerCash: 18000 }
+const pos = (o) => ({ id: 'p1', accountId: 'm', symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 100, stopPrice: 90, entryDate: '2026-12-10', source: 'manual', ...o })
+const trade = (o) => ({ id: 't1', accountId: 'm', symbol: 'BBB', side: 'Long', shares: 10, entryPrice: 50, exitPrice: 60, entryDate: '2026-12-01', exitDate: '2026-12-15', pnlDollar: 100, pnlDollarNet: 98, ...o })
+const prices = { AAA: { price: 110, prev_close: 108, change_pct: 1.85 }, BBB: { price: 61, prev_close: 58 } }
+const book = (o) => buildBook({ accounts: [typed], positions: [], trades: [], options: [], prices, marks: null, perf: {}, today, sessionClosed: false, lastClosedSessionET: '2026-12-29', ...o })
+
+describe('My positions columns', () => {
+  const rows = [shareRow(pos(), { prices, today }), shareRow(pos({ id: 'p2', shares: 30, entryPrice: 104, stopPrice: 95 }), { prices, today })]
+  it('a stock held twice is one line: shares added, average weighted, a stop only when they agree', () => {
+    expect([combined('qty', rows), combined('avg', rows), combined('pnl', rows), combined('stop', rows), combined('side', rows)]).toEqual([40, 103, 280, null, 'Long'])
+    expect(combined('pct', rows)).toBeCloseTo(280 / 4120 * 100, 6)
+  })
+  it('dollars follow the hide choice and stay out of a picture', () => {
+    const open = positionColumns(rows, writer(), true), hid = positionColumns(rows, writer({ hideUsd: true }), true)
+    expect([open.pf_pnl.cells.AAA.t, open.pf_pnl.shareHidden, open.pf_avg.shareHidden]).toEqual(['+$280.00', false, false])
+    expect([hid.pf_pnl.cells.AAA.t, hid.pf_qty.cells.AAA.t, hid.pf_pnl.shareHidden]).toEqual(['•••••', '••••', true])
+    expect(positionColumns(rows, writer()).pf_value.shareHidden).toBe(true)
+    expect(shownCols({ cols: DEFAULT_COLUMNS }, { hideUsd: true, hidePct: false })).toEqual(['side', 'pct', 'avg', 'last'])
+  })
+})
+
+describe('a row', () => {
+  it('a long: P&L, today, stop, R and risk', () => {
+    const r = shareRow(pos(), { prices, today })
+    expect(r).toMatchObject({ value: 1100, pnl: 100, pct: 10, day: 20, r: 1, risk: 200, stop: 90 })
+    expect(r.sdist).toBeCloseTo(18.18, 2)
+  })
+  it('a short earns as the price falls', () => {
+    const r = shareRow(pos({ side: 'Short', entryPrice: 120, stopPrice: 130 }), { prices, today })
+    expect(r).toMatchObject({ pnl: 100, day: -20, r: 1, risk: 200 })
+  })
+  it('opened today: the day runs from the entry; a broker’s placeholder stop is no stop', () => {
+    expect(shareRow(pos({ entryDate: today, entryPrice: 109 }), { prices, today }).day).toBe(10)
+    expect(shareRow(pos({ source: 'broker', stopPrice: 100 }), { prices, today })).toMatchObject({ stop: null, r: null, risk: null })
+  })
+  it('past its stop: not nothing at risk, but past it; a stop in profit locks that in', () => {
+    expect(shareRow(pos({ entryPrice: 130, stopPrice: 120 }), { prices, today })).toMatchObject({ risk: null, past: 100, locked: null })
+    expect(shareRow(pos({ raiseToBreakeven: true, breakevenStop: 105 }), { prices, today })).toMatchObject({ risk: 50, past: null, locked: 50 })
+    expect(shareRow(pos({ side: 'Short', entryPrice: 130, stopPrice: 140, raiseToBreakeven: true, breakevenStop: 120 }), { prices, today })).toMatchObject({ risk: 100, locked: 100 })
+  })
+  it('more shares: the new average, and a first stop left in profit becomes the stop now', () => {
+    expect(addedTo(pos(), '10', '120')).toEqual({ shares: 20, entryPrice: 110 })
+    expect(addedTo(pos(), '', '120')).toBe(null)
+    expect(addPatch(pos(), { shares: 20, entryPrice: 110 })).toEqual({ shares: 20, entryPrice: 110 })
+    expect(addPatch(pos(), { shares: 40, entryPrice: 85 })).toEqual({ shares: 40, entryPrice: 85, stopPrice: 0, raiseToBreakeven: true, breakevenStop: 90 })
+  })
+  it('no price: no figure, never a zero', () => {
+    expect(shareRow(pos({ symbol: 'ZZZ' }), { prices, today })).toMatchObject({ px: null, pnl: null, day: null, value: null })
+  })
+})
+
+describe('an account typed in', () => {
+  it('start, plus what closed after fees, plus what is open; the day it closed carries it', () => {
+    const b = book({ positions: [pos()], trades: [trade()] })
+    expect(b.value).toBe(10000 + 98 + 100)
+    expect(b.days.get('2026-12-15')).toBe(98)
+    expect(b.today).toBe(20)
+    expect(periodOf(b, 'month', today).v).toBe(118)
+    expect(b.curve.at(-1).value).toBe(b.value)
+  })
+  it('a trade closed today counts once, from yesterday’s close', () => {
+    const b = book({ trades: [trade({ exitDate: today })] })
+    expect(b.today).toBe(20)                      // 10 × (60 − 58)
+    expect(b.closedToday).toHaveLength(1)
+    expect(b.value).toBe(10098)
+    expect(closedTodayMove({ kind: 'share', pnl: 98, opened: today, sym: 'BBB' }, prices, today)).toBe(98)
+  })
+})
+
+describe('a broker account', () => {
+  const perf = { equitySeries: [{ date: '2026-12-23', value: 19000 }, { date: '2026-12-28', value: 21100 }, { date: '2026-12-29', value: 21000 }, { date: '2026-12-30', value: 99 }], flows: [{ date: '2026-12-26', amount: 2000 }] }
+  it('its days are the steps of its value without the money put in; today is live', () => {
+    const { days, since } = brokerDays(perf, today)
+    expect([...days]).toEqual([['2026-12-28', 100], ['2026-12-29', -100]])
+    expect(since).toBe('2026-12-23')
+  })
+  it('the tiles are the sum of the calendar, and say when the history starts late', () => {
+    const b = book({ accounts: [typed, broker], positions: [pos({ accountId: 'b', source: 'broker' })], perf: { b: perf } })
+    expect(b.value).toBe(10000 + 18000 + 1100)
+    expect(b.today).toBe(20)
+    expect(periodOf(b, 'week', today)).toMatchObject({ v: 20, since: null })
+    expect(periodOf(b, 'year', today)).toMatchObject({ v: 20, since: '2026-12-23' })
+    const shown = monthWeeks(b.days, '2026-12', today).reduce((s, w) => s + (w.v || 0), 0)
+    expect(shown).toBe(periodOf(b, 'month', today).v)
+  })
+})
+
+describe('the calendar', () => {
+  it('a weekend counts as its Friday; days with nothing known stay empty', () => {
+    expect(sessionOf('2026-12-27')).toBe('2026-12-25')
+    const w = monthWeeks(new Map([['2026-12-15', 98]]), '2026-12', today)
+    expect(w).toHaveLength(5)
+    expect(w[0].cells[0]).toMatchObject({ day: '2026-11-30', inMonth: false, v: null })
+    expect(w[2]).toMatchObject({ v: 98 })
+    expect(w[0].v).toBeNull()
+  })
+})
+
+describe('the table', () => {
+  const rows = [{ name: 'A', pct: null, side: 'Long' }, { name: 'B', pct: 2, side: 'Short', pnl: 2, cost: 100 }, { name: 'C', pct: 5, side: 'Long', pnl: 10, cost: 100 }]
+  it('empty cells stay last both ways', () => {
+    expect(sortRows(rows, { key: 'pct', dir: -1 }).map((r) => r.name)).toEqual(['C', 'B', 'A'])
+    expect(sortRows(rows, { key: 'pct', dir: 1 }).map((r) => r.name)).toEqual(['B', 'C', 'A'])
+  })
+  it('groups, and a total percent weighed by cost', () => {
+    expect(groupRows(rows, 'side').map((g) => [g.name, g.rows.length])).toEqual([['Long', 2], ['Short', 1]])
+    expect(totalOf('pct', rows)).toBe(6)
+    expect(totalOf('avg', rows)).toBeNull()
+  })
+  it('heads-up badges', () => {
+    const r = { kind: 'share', sym: 'A', stop: 9, sdist: 1.2, weight: 25 }
+    expect(flagsOf(r, 3).map((f) => f.label)).toEqual(['Earnings 3d', 'Near stop', 'Large'])
+    expect(flagsOf({ ...r, sdist: -1, weight: 5 }).map((f) => f.label)).toEqual(['Past stop'])
+    expect(flagsOf(r, null, { hidePct: true }).at(-1).words).toBe('A is a large part of your account')
+    expect(flagsOf({ kind: 'option', sym: 'A', stop: null, weight: 1 })).toEqual([])
+  })
+})
+
+describe('the saved choices', () => {
+  it('opens on Overview with the default columns', () => {
+    expect(viewOf(null)).toMatchObject({ tab: 'overview', cols: DEFAULT_COLUMNS, sort: { key: 'pct', dir: -1 }, accounts: null, hideUsd: false, hidePct: false, shareUsd: false })
+  })
+  it('puts right what is no longer known', () => {
+    expect(viewOf({ tab: 'overview', tabsOff: ['overview'], cols: ['side', 'gone'], sort: { key: 'gone' } })).toMatchObject({ tab: 'positions', cols: ['side'], sort: { key: 'sym', dir: 1 } })
+  })
+  it('the untouched Default account adds nothing; used, or alone, it counts', () => {
+    const spare = { id: 'd', name: 'Default', balanceSource: 'manual', startingBalance: 100000, accountSizeIsDefault: true }
+    expect(realAccounts([broker, spare], [])).toEqual([broker])
+    expect(realAccounts([broker, spare], [{ accountId: 'd' }])).toEqual([broker, spare])
+    expect(realAccounts([spare], [])).toEqual([spare])
+  })
+  it('an account that was deleted does not empty the widget', () => {
+    expect(pickedAccounts([typed, broker], ['b'])).toEqual([broker])
+    expect(pickedAccounts([typed], ['gone'])).toEqual([typed])
+  })
+})

@@ -48,13 +48,14 @@ describe('todayCapture', () => {
 
   it('frames the card off-screen with the brand line, and removes the frame after the capture', async () => {
     const el = card()
-    const { holder } = buildCardClone(el, { footer: 'UCT Intelligence · Breadth · Dec 2, 2026' })
+    const { holder } = buildCardClone(el, { now: new Date('2026-12-30T19:13:00Z') })
     expect(holder.getAttribute('style')).toContain('-100000px')
     expect(holder.textContent).toContain('UCT Intelligence')
-    expect(holder.textContent).toContain('Breadth  ·  Dec 2, 2026')
+    expect(holder.lastChild.firstChild.textContent).toBe('UCT Intelligence  ·  Breadth')
+    expect(holder.lastChild.lastChild.textContent).toBe('Dec 30, 2026  ·  2:13 PM ET')
     holder.remove()
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 400, height: 300, top: 0, left: 0, right: 400, bottom: 300 })
-    const out = await captureCard(el, { footer: 'UCT Intelligence', filename: 'x.png' })
+    const out = await captureCard(el, { filename: 'x.png' })
     expect(out.filename).toBe('x.png')
     expect(out.blob.size).toBeGreaterThan(0)
     expect(document.querySelector('[data-today-capture]')).toBeNull()
@@ -68,7 +69,7 @@ describe('CardCapture', () => {
     render(
       <section data-capture-root="">
         <span>Health</span>
-        <CardCapture label="Health chart" footer="UCT Intelligence" filename="h.png" />
+        <CardCapture label="Health chart" filename="h.png" />
       </section>,
     )
     fireEvent.click(screen.getByTestId('card-capture'))
@@ -120,24 +121,24 @@ describe('todayCapture · Today\'s moves as a floating card (owner 2026-12-02: "
     const flat = buildCardClone(el, { fit: true, cs: () => ({ backgroundColor: 'rgba(0, 0, 0, 0)', getPropertyValue: () => ' #1a1c22 ' }) })
     const c = flat.holder.firstChild
     expect(c.style.getPropertyValue('background-color')).toBe('rgb(26, 28, 34)')
-    expect(c.style.getPropertyValue('border-radius')).toBe('14px')
+    expect(c.style.getPropertyValue('border-radius')).toBe('16px')
     expect(c.style.height).toBe('auto')
     flat.holder.remove()
     const solid = buildCardClone(el, { cs: () => ({ backgroundColor: 'rgb(26, 28, 34)' }) })
-    expect(solid.holder.firstChild.style.getPropertyValue('border-radius')).toBe('')
+    expect(solid.holder.firstChild.style.getPropertyValue('border-radius')).toBe('16px')   // one frame for every picture (2026-12-30)
     solid.holder.remove()
   })
 })
 
 describe('todayCapture · the compass on the brand line (owner 2026-12-02)', () => {
-  it('leads the brand line, flush with the card\'s left edge', () => {
+  it('leads the brand line, just inside the card\'s left edge', () => {
     const el = card()
-    const { holder, markRoot } = buildCardClone(el, { footer: 'UCT Intelligence · Breadth' })
+    const { holder, markRoot } = buildCardClone(el)
     const strip = holder.lastChild
-    const mark = strip.firstChild
+    const mark = strip.firstChild.firstChild
     expect(mark.hasAttribute('data-capture-mark')).toBe(true)
     expect(mark.querySelector('svg')).not.toBeNull()
-    expect(strip.style.paddingLeft).toBe('0px')
+    expect(strip.style.paddingLeft).toBe('8px')
     expect(strip.textContent).toContain('UCT Intelligence')
     markRoot?.unmount()
     holder.remove()
@@ -152,11 +153,12 @@ describe('todayCapture · the frame is the PAGE color (owner 2026-12-02: the bra
     const rail = document.createElement('div')
     rail.style.backgroundColor = 'rgb(26, 28, 34)'
     const el = document.createElement('section')
+    el.style.backgroundColor = 'rgb(26, 28, 34)'
     rail.appendChild(el)
     tab.appendChild(rail)
     document.body.appendChild(tab)
     const { holder } = buildCardClone(el, {})
-    expect(holder.style.getPropertyValue('background')).toContain('rgb(14, 15, 18)')
+    expect(holder.style.getPropertyValue('background-color')).toBe('rgb(14, 15, 18)')
     holder.remove()
   })
 })
@@ -165,11 +167,11 @@ describe('todayCapture · share polish (owner 2026-12-02)', () => {
   it('reveals capture-only marks and drops menu arrows; the brand line keeps no site', () => {
     const el = card()
     el.insertAdjacentHTML('beforeend', '<svg data-snapshot-skip=""><path/></svg><svg><text data-capture-only="" style="display:none">Prior</text></svg>')
-    const { holder, markRoot } = buildCardClone(el, { footer: 'UCT Intelligence · Breadth · UCT' })
+    const { holder, markRoot } = buildCardClone(el)
     const c = holder.firstChild
     expect(c.querySelector('[data-capture-only]').style.getPropertyValue('display')).toBe('inline')
     expect(c.querySelectorAll('svg[data-snapshot-skip]')).toHaveLength(0)
-    expect(holder.lastChild.textContent).toContain('Breadth  ·  UCT')
+    expect(holder.lastChild.textContent).toContain('Breadth')
     expect(holder.lastChild.textContent).not.toMatch(/\.com/)
     markRoot?.unmount()
     holder.remove()

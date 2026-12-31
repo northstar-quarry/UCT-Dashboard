@@ -42,6 +42,7 @@ import {
   CARD_CELLS,
 } from './breadthWidgetSettings'
 import styles from './BreadthWidget.module.css'
+import { FooterShotButton } from '../share/WidgetShotButton'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
 
 const TickListMenu = lazy(() => import('./TickListMenu'))   // in no page's first load; fetched ahead of the press that opens it
@@ -543,6 +544,7 @@ export default function BreadthWidget({
       {/* Footer: last-updated + refresh (mirrors the Scanner widget). A Journal card with nothing on it has none. */}
       {(!card || currentRow) && <div className={styles.footer} data-chrome="footer">
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
+        {!card && <FooterShotButton />}
         {!readOnly && !card && (
         <button type="button" className={styles.footerRefresh} onClick={refreshAll} title="Refresh" aria-label="Refresh">
           <UIcon name="refresh" size={12} gold={false} className={spinning ? styles.footerRefreshSpin : undefined} />

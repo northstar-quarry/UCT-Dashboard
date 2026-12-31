@@ -31,6 +31,7 @@ import { INDEX_SYMBOLS, INDEX_LABELS, chgDirection, rowsFromSnapshot } from './i
 import CoinGeckoCredit, { COINGECKO_SOURCE, chgTitle, chgWithSpan } from '../../../components/attribution/CoinGeckoCredit'
 import { INDEXES_URL, indexesUpdated, buildIndexesCapture } from './captures/indexesCapture'
 import lazy from '../../../utils/lazyWithRetry'
+import { FooterShotButton } from '../share/WidgetShotButton'
 import styles from './IndexesWidget.module.css'
 
 const TickListMenu = lazy(() => import('./TickListMenu'))   // in no page's first load; fetched ahead of the press that opens it
@@ -203,6 +204,7 @@ export default function IndexesWidget({
       {(!card || rows.length > 0) && <div className={styles.footer} data-chrome="footer">
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
         <CoinGeckoCredit source={rows.some((r) => r.source === COINGECKO_SOURCE) ? COINGECKO_SOURCE : null} className={styles.footerCredit} />
+        {!card && <FooterShotButton />}
       </div>}
     </div>
   )

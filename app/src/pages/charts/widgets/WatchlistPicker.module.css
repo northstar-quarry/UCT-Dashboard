@@ -543,16 +543,8 @@
   font-weight: 700;
   background: none;
 }
-:global(.uct-frame) .tabFlatActive::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--widget-accent, var(--accent, #dcbb5e));
-}
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+:global(.uct-frame) .tabFlat:not(.tabFlatActive):not(:hover) { opacity: 0.62; }
 :global(.uct-frame) .newAction {
   padding: 4px 8px;
   border: none;

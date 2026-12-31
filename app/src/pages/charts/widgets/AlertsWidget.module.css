@@ -84,10 +84,7 @@
 }
 .v2Tab:hover  { opacity: 1; color: var(--widget-text-strong, var(--text-bright)); }
 .v2TabOn  { opacity: 1; color: var(--widget-text-strong, var(--text-bright)); }
-.v2TabOn::after  {
-  content: ''; position: absolute; left: 5px; right: 5px; bottom: 1px; height: 2px; border-radius: 2px;
-  background: var(--widget-accent, var(--accent, #dcbb5e));
-}
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
 /* "Set": the News widget's list button (neutral fill, white text) */
 
 .v2Refused {

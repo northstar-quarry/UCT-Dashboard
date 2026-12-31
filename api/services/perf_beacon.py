@@ -328,7 +328,7 @@ RUM_TYPES = ("flip-key", "flip-click", "typed", "tf", "scroll", "menu", "other")
 RUM_WIDGETS = ("chart", "watchlist", "themes", "scanner", "fundamentals", "breadth", "indexes", "marketcontext", "aisearch",
                "news", "notebook", "profile", "alerts", "calendar", "optionsflow", "periodsort", "nhnl", "nhnlPulse",
                "volumescan", "scatter", "tradeExchangeNews", "researchLibrary", "screener", "cot", "modelbook",
-               "tradeExchangeHeadline", "indicators", "other")
+               "tradeExchangeHeadline", "indicators", "portfolio", "other")
 RUM_TF = ("intraday-1m", "intraday-other", "daily-plus", "none")
 RUM_MEM = ("unknown", "<=1", "2", "4", ">=8")
 RUM_CORES = ("unknown", "<=2", "<=4", "<=8", "<=16", ">16")

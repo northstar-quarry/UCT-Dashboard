@@ -261,7 +261,8 @@
 }
 .pickTab:hover { color: #f8f7f3; }
 .pickTabOn { color: #f8f7f3; }
-.pickTabOn::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--ut-gold, #dcbb5e); }
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+.pickTabOn { font-weight: 700; }
 .pickList { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 5px; scrollbar-width: thin; }
 .pickRow {
   width: 100%;
