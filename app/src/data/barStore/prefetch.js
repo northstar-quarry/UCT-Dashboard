@@ -65,7 +65,7 @@ import { drawnWithLookback, pageWindowLookback } from './windowLookback'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
 import { sessionClampApplies } from './extendedSession'
-import { createIndexFeed, daySettleMs, dayAgainMs } from './indexFeed'
+import { createIndexFeed, daySettleMs, dayAgainMs, dayOpensMs } from './indexFeed'
 import { DAILY_POLL_MS, barsCountFor } from './network'
 import { appHeldVouch } from './heldVouchSwitch'
 import { legacyBars } from './adapter'
@@ -1710,14 +1710,14 @@ export function createPrefetch(o = {}) {
    * daily copy asked only the copies saved in the browser: come back to at 17:05, a chart read at 15:40 was shown with 15:40's
    * candle, by the switch and by the swap to a hidden chart, and the day's own came in after it. One rule for both (dailyCopyRefused,
    * savedHold), for the chart's own timeframe press, and for the asks that must not take the held answer for a new one (`ensure`,
-   * `_warmOne`). ⛔ Never in the session, for a request that failed, for a wait that ran out (persist.releasedNow), for a series
+   * `_warmOne`). ⛔ Never in the session (but for an index: `dayOpensMs`), for a request that failed, for a wait that ran out (persist.releasedNow), for a series
    * with no regular close of its own (breadth, a crypto pair), or for a window. A read only.
    */
   function _dayBehind(key, s, ahead = false) {
     if (!s?.restSeen || s.error != null || !(s.bars?.length || s.developing) || !pressDayReturnOn()) return false
     const p = parseKey(key)
     if (!p || p.window || !isDateTf(p.tf) || isBreadthSymbol(p.sym) || pairCandidate(p.sym)) return false
-    return answeredDayBehind(S().network?.lastAnsweredAt?.(key), now(), { ahead, settleMs: daySettleMs(p.sym), againMs: dayAgainMs(p.sym) }) && S().persist?.releasedNow?.(key) !== true
+    return answeredDayBehind(S().network?.lastAnsweredAt?.(key), now(), { ahead, settleMs: daySettleMs(p.sym), againMs: dayAgainMs(p.sym), openMs: dayOpensMs(p.sym) }) && S().persist?.releasedNow?.(key) !== true
   }
   /** ...of the plain D / W / M chart of `sym`: for the switch (useSymbolHandoff) and the chart (useBarSnapshotBars). */
   function dayAnswerBehind(sym, tf) {

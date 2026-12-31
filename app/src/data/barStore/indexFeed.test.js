@@ -8,7 +8,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createIndexFeed, daySettleMs, dayAgainMs, INDEX_KEPT_S, INDEX_LATE_S, INDEX_NAMES } from './indexFeed'
+import { createIndexFeed, daySettleMs, dayAgainMs, dayOpensMs, INDEX_KEPT_S, INDEX_LATE_S, INDEX_NAMES } from './indexFeed'
 import { parseKey, keyOf } from './types'
 import { bucketStartUnix, isRthBar } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -100,6 +100,15 @@ it('IF1c it is asked for twice more, ten minutes after two of the server\'s own 
   expect(['SPY', 'AAPL', 'VIXY'].flatMap(dayAgainMs)).toEqual([])
   __setPressIndexClockForTests(false)
   expect(dayAgainMs('SPX'), 'the index clock off').toEqual([])
+})
+
+it('IF1d after the open the server may have no candle of today for as long as it keeps the bars it makes it from, and two minutes; VIX\'s come late; 0 for any other name', () => {
+  const py = readFileSync(path.resolve(process.cwd(), '../api/index_bars.py'), 'utf8')
+  const tf = /^DEVELOPING_SOURCE_TF = "(\d+)"/m.exec(py)[1]
+  for (const s of INDEX_NAMES) expect(dayOpensMs(s) / 1000 - (INDEX_LATE_S[s] ?? 0), s).toBe(INDEX_KEPT_S[tf] + 120)
+  expect(['SPX', 'VIX', 'SPY', 'AAPL', 'VIXY'].map((s) => dayOpensMs(s) / 60_000)).toEqual([7, 22, 0, 0, 0])
+  __setPressIndexClockForTests(false)
+  expect(dayOpensMs('SPX'), 'the index clock off').toBe(0)
 })
 
 describe.each(Object.keys(NAMES))('%s', (sym) => {
