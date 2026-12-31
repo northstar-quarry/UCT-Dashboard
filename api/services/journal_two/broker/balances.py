@@ -624,7 +624,8 @@ def reconcile_positions(
                 continue
             if ext in seen_ext:
                 continue
-            superseded = ext[len(prov_prefix):].rpartition(":")[0] in now_held      # sold since, or held the other way round
+            # held the other way round, or sold since the list was made; or sold before that, when our records have none left either
+            superseded = row["symbol"] in now_held or (row["symbol"] in moves and count(row) is not None)
             expired = False
             if not superseded:
                 try:

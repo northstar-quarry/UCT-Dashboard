@@ -192,6 +192,21 @@ def test_the_list_knows_of_the_sale_before_the_records_do(desk):
     assert (held(desk), sold(desk)) == ([], [(10, 220.0, *WRITTEN)])
 
 
+@pytest.mark.parametrize("asked", (True, False), ids=("the look saw the purchase", "at a broker that is asked at night only"))
+def test_sold_before_any_list_named_it(desk, asked):
+    """Bought at 14:00 and sold the next day. The records of both are there that night, and a list that does not name the stock. It went on standing open for
+    another two days, beside its own trade."""
+    bought = record("b", "BUY", 10, 200.0, at(6, "14:00"))
+    night(desk, 7)
+    if asked:
+        looks(desk, 6, "14:05", order("b", "BUY", 10, 200.0, at(6, "14:00")))
+    else:
+        night(desk, 5, bought, made=(6, "11:00"))
+    write(desk)
+    night(desk, 4, *([bought] if asked else []), record("s", "SELL", 10, 220.0, at(5, "11:40")))
+    assert (held(desk), sold(desk)) == ([], [(10, 220.0, *WRITTEN)])
+
+
 def test_the_next_purchase_is_another_position(desk):
     """Sold, and bought again an hour later: what was written on the first one is about the first one."""
     night(desk, 4, record("b", "BUY", 10, 200.0, at(5)), holds=[("NVDA", 10, 200.0)])
