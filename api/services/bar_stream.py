@@ -111,6 +111,9 @@ LIVENESS_S = float(os.environ.get("BAR_STREAM_LIVENESS_S", "90"))
 _PING_EVERY_S = 10.0
 #: The WS loop is "stalled" when its 0.5 s beat is this late.
 _STALL_S = float(os.environ.get("BAR_STREAM_STALL_S", "3"))
+#: A beat this late is told, the worst of each minute, with where its time went (`_where_it_went`). 2026-12-31 20:00:05Z: every
+#: price up to 6 s late, and nothing said whether this thread worked, waited for a processor or for the interpreter's lock.
+_LATE_S = 0.3
 _loop_beat_mono: Optional[float] = None
 _ws_thread_ident: Optional[int] = None
 _stall = {"count": 0, "max_s": 0.0, "last_s": 0.0, "last_at": None, "dumps": 0}
@@ -720,21 +723,68 @@ async def _liveness_watch(ws, frames=None) -> None:
             return
 
 
+def _thread_times() -> Optional[tuple]:
+    """Seconds the calling thread (ran, was ready to run and waited for a processor) so far; None where the kernel does not say."""
+    try:
+        with open("/proc/thread-self/schedstat", "rb") as f:
+            ran, waited = f.read().split()[:2]
+        return int(ran) / 1e9, int(waited) / 1e9
+    except (OSError, ValueError):
+        return None
+
+
+def _held_back() -> Optional[float]:
+    """Seconds the whole container was stopped by its processor limit so far (cgroup v2); None where nobody says."""
+    try:
+        with open("/sys/fs/cgroup/cpu.stat", "rb") as f:
+            for line in f:
+                if line.startswith(b"throttled_usec "):
+                    return int(line.split()[1]) / 1e6
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _where_it_went(took: float, was: Optional[tuple], now: Optional[tuple]) -> str:
+    """The `took` seconds between two beats: this thread's own work, a busy machine, or neither (then it slept: the
+    interpreter's lock was elsewhere, or there was nothing to read)."""
+    if was is None or now is None:
+        return "no thread times on this machine"
+    ran, waited = now[0] - was[0], now[1] - was[1]
+    return "of %.2fs it ran %.2f, waited %.2f for a processor, %.2f for anything else (the lock, the network)" % (
+        took, ran, waited, max(0.0, took - ran - waited))
+
+
 async def _loop_beat() -> None:
     """0.5 s heartbeat of the WS loop; a late beat is a measured stall."""
     global _loop_beat_mono
     _loop_beat_mono = time.monotonic()
+    times, held = _thread_times(), _held_back()
+    minute, worst, n = time.time() // 60, (0.0, 0.0, ""), 0       # the minute's latest beat: (how late, when, where it went)
     while True:
         await asyncio.sleep(0.5)
         now = time.monotonic()
         late = now - _loop_beat_mono - 0.5
         _loop_beat_mono = now
+        was, times = times, _thread_times()
+        wall = time.time()
+        if wall // 60 != minute:
+            if n:
+                before, held = held, _held_back()
+                _logger.info("[bar_stream] loop late %.2fs at %s (%d beats over %.1fs in that minute): %s; the container held back %s",
+                             worst[0], time.strftime("%H:%M:%S", time.gmtime(worst[1])), n, _LATE_S, worst[2],
+                             "unknown" if held is None or before is None else "%.2fs" % (held - before))
+            minute, worst, n = wall // 60, (0.0, 0.0, ""), 0
+        if late >= _LATE_S:
+            n += 1
+            if late > worst[0]:
+                worst = (late, wall, _where_it_went(late + 0.5, was, times))
         if late >= _STALL_S:
             _stall["count"] += 1
             _stall["last_s"] = round(late, 2)
             _stall["last_at"] = time.time()
             _stall["max_s"] = max(_stall["max_s"], round(late, 2))
-            _logger.warning("[bar_stream] WS loop stalled %.1fs", late)
+            _logger.warning("[bar_stream] WS loop stalled %.1fs: %s", late, _where_it_went(late + 0.5, was, times))
 
 
 def _stall_watch() -> None:
