@@ -31,6 +31,11 @@ describe('the name being typed on a single chart', () => {
     expect(bars.tailAhead.mock.calls.map((c) => c[0])).toEqual(['BAC'])
     expect(bars.typedBeside.mock.invocationCallOrder[0]).toBeLessThan(bars.tailAhead.mock.invocationCallOrder[0])
   })
+  it('(red first, 2026-12-31) ...and its further completions, told for the live stream alone: nothing is read or asked of them', () => {
+    typing()(['CRM', 'CRWD', 'CRBG'], { live: ['CRM', 'CRWD', 'CRBG', 'CRS', 'CRBN'] })
+    expect(bars.typedBeside.mock.calls).toEqual([['CRM', ['CRWD', 'CRBG', 'CRS', 'CRBN']]])
+    expect([bars.tailAhead, bars.deviceWarm].map((f) => f.mock.calls.map((c) => c[0]))).toEqual([['CRM'], ['CRM']])
+  })
   it('CONTROL one letter, the chart\'s own ticker, an emptied text and a closed search: nothing', () => {
     const t = typing()
     t(['T']); t(['NVDA']); t([]); t(null)

@@ -92,7 +92,7 @@ export default function useSoloSwitch(requested, tf, extRef) {
       if (top && deviceStoreEnabled()) _quiet(() => deviceWarm(top, t, { showExtended: _extFor(top, extRef) }))
       // (2026-12-29) ...and the likeliest name's newest candles and live stream, before Enter (prefetch tailAhead), in every browser
       const likely = typedLikely(list, opts, cur)
-      if (likely) _quiet(() => { typedBeside(likely, typedOthers(list, likely, cur)); return tailAhead(likely, t, { showExtended: _extFor(likely, extRef), lane: 'guess' }) })
+      if (likely) _quiet(() => { typedBeside(likely, typedOthers(opts?.live || list, likely, cur)); return tailAhead(likely, t, { showExtended: _extFor(likely, extRef), lane: 'guess' }) })
     }
     return { onTypedIntent, onTypedCandidates, onTypedLocal }
   }, [onTypedIntent, extRef])
