@@ -78,7 +78,7 @@
 //     last candle stood 4 s).
 //     A coin's chart shows every hour, whatever its board's setting: the switch reads the chart's own 1h copy and counts all its candles.
 //     And a coin has no session: by the stocks' clock it was shown without its newest candles from 20:00 to 04:00 and all weekend. At every
-//     hour it is judged, and asked ahead, as at noon (utils/marketSession `sessionFor`).
+//     hour it is judged, and asked ahead, as at noon (utils/symbolSession `sessionFor`).
 //     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
 //   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
 //     (chart/samePicture). Under the same kill.
@@ -392,7 +392,7 @@ function _storedOffHours() {
 let _offHours = null
 /** Is a chart outside its session judged by that session's last close alone (utils/marketSession expectedLatestCompletedBar), a device copy
  *  there by its own word, whatever older candles joined it (data/barStore/prefetch `_deviceSettled`), and a coin as one that is always in
- *  its session (marketSession `sessionFor`)? Yes, unless the
+ *  its session (utils/symbolSession `sessionFor`)? Yes, unless the
  *  browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
 export function pressOffHoursOn() {
   if (chartSpeedKilled()) return false

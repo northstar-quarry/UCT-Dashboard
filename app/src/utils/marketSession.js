@@ -12,7 +12,6 @@
 import { hasCoverage, holidayOn, earlyCloseOn } from '../lib/marketClock/nyseCalendar'
 import { bucketStartUnix as _sharedBucketStartUnix, isRthBar, etDateOf, etMinuteOfDay, sixtyMinGridFor } from '../components/chart/barTime'
 import { pressExtHourOn, pressOffHoursOn } from '../components/chart/pressSwitch'
-import { isPairShaped } from '../lib/pairShape'
 import { etWallDate } from './etWall'
 // ⛔ (2026-12-10) EVERY DEFAULT CLOCK IN THIS MODULE IS THE SERVER'S (lib/serverClock; lib/oneClock.test.js): a member's PC
 // 48 s fast called a bar closed while it was still forming
@@ -482,10 +481,9 @@ export function prevSessionCloseUnix(fromSec, ext) {
 /** ⭐ (2026-12-31, `uct.press.offHours`) THE SESSION OF A COIN (BTCUSD, by its shape: lib/pairShape). It trades at every hour of every day, so
  *  it is always in its session: no open, no close, no holiday, its 1h candles on the clock's hours. A value of `session`, and of `ext`
  *  (historyLookback's word for it). Judged by the stocks' clock, a coin's copy of this afternoon lacked nothing from 20:00 to 04:00 and all
- *  weekend: a switch showed it without its newest candles, and they came in after the picture. */
+ *  weekend: a switch showed it without its newest candles, and they came in after the picture. Which symbol has it: utils/symbolSession
+ *  `sessionFor`, never this file (pages without a chart load this one, and that rule is a file of the chart engine). */
 export const ALL_DAY = 'allDay'
-/** The session a chart of `sym` is judged by (`ext`: its view shows extended hours). */
-export const sessionFor = (sym, ext) => (isPairShaped(sym) && pressOffHoursOn() ? ALL_DAY : ext ? 'extended' : 'rth')
 const _extOf = (session) => (session === ALL_DAY ? ALL_DAY : session === 'extended')
 /** Is the view's session (regular 09:30 to the close, extended 04:00 to the extended close; early closes, weekends and
  *  NYSE holidays) running at `sec`? (`ext`: true, false or ALL_DAY) */

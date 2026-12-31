@@ -6,7 +6,8 @@
 //   CC3 a copy short of N candles is N behind, 600 at most, at night and over a weekend as at noon; more than one short, it is not current
 //   CC4 with the switch off, and under the server's kill, a coin is judged as a stock is
 import { describe, it, expect, afterEach } from 'vitest'
-import { ALL_DAY, sessionFor, sessionRunningAt, closedSessionCloseUnix, expectedLatestCompletedBar, expectedFormingBar, barsBehindFrontier, expectedBarsBehind, isCurrentEnoughForPaint, isCacheCurrentForView, intradayBarCurrentness, CURRENTNESS } from './marketSession'
+import { ALL_DAY, sessionRunningAt, closedSessionCloseUnix, expectedLatestCompletedBar, expectedFormingBar, barsBehindFrontier, expectedBarsBehind, isCurrentEnoughForPaint, isCacheCurrentForView, intradayBarCurrentness, CURRENTNESS } from './marketSession'
+import { sessionFor } from './symbolSession'
 import { __setPressOffHoursForTests } from '../components/chart/pressSwitch'
 import { CHART_SPEED_COOKIE, __resetChartSpeedForTests } from '../lib/chartSpeed'
 
