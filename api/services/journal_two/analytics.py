@@ -2,7 +2,8 @@
 Journal 2.0 — Analytics aggregation.
 
 Single mega-endpoint that returns all chart data for the Analytics tab
-in one round-trip. Reads from j2_trades, optionally filtered by
+in one round-trip. Reads the member's finished trades, shares and option
+trades alike (`option_trades`, 2026-12-30), optionally filtered by
 account_id and date range. Aggregation done in Python (faster than
 shipping raw trades + computing in JS for the typical user payload).
 
@@ -23,14 +24,9 @@ except ImportError:  # pragma: no cover
     from backports.zoneinfo import ZoneInfo  # type: ignore
 
 from api.services.auth_db import get_connection
-from api.services.journal_two import excursions_store, revenge_detect, sample_marker
-from api.services.journal_two.calendar import (
-    _row_et_day,
-    to_et_date,
-)
-from api.services.journal_two.filters import (
-    ANALYTICS_INCLUDED_SQL, FilterSpec, strategies_where, trades_where,
-)
+from api.services.journal_two import excursions_store, option_trades, revenge_detect, sample_marker
+from api.services.journal_two.calendar import _row_et_day
+from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL, FilterSpec, close_order, trades_where
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
 
@@ -50,23 +46,6 @@ _R_BUCKETS = [
     ("2R..3R",   lambda r: 2 <= r < 3),
     ("> 3R",    lambda r: r >= 3),
 ]
-
-
-def _valid_date_bound(d: str | None) -> str | None:
-    """Return ``d`` iff it parses as an ISO date, else None (Finding 2).
-
-    Used by the option-strategy fetch to defuse a malformed shared-link date
-    (``?sc_from=garbage``): a non-ISO bound is treated as ABSENT rather than
-    raising ``ValueError`` → HTTP 500. The equity path stays untouched — it
-    compares dates as opaque strings and never parses them.
-    """
-    if not d:
-        return None
-    try:
-        Date.fromisoformat(d)
-        return d
-    except (ValueError, TypeError):
-        return None
 
 
 def _net_pnl(r) -> float:
@@ -92,9 +71,15 @@ def get_analytics(
     date_from: str | None = None,
     date_to: str | None = None,
     spec: FilterSpec | None = None,
+    options: bool = True,
     conn: sqlite3.Connection | None = None,
 ) -> dict[str, Any]:
     """Return the full analytics payload (4 sections, ~16 charts of data).
+
+    A finished option trade is a trade (2026-12-30): every total, average, curve and count holds the member's share trades and option
+    trades together, as the calendar, the goals and the balances do. Three parts stay on share trades, and their screens say so: exit
+    quality (it reads the share price's path and the stop), the market backdrop and the tags (neither is stored on an option trade).
+    `options=False` leaves option trades out of everything: a public track record that its member shared as share trades alone.
 
     Scope: `account_id` stays a base predicate (its own ``account_id = ?``
     clause, mirroring ``list_trades_for_user``); the FilterSpec's WHERE
@@ -108,31 +93,25 @@ def get_analytics(
     owned = conn is None
     conn = conn or get_connection()
     try:
-        rows = _fetch_trades(conn, user_id, account_id=account_id, spec=spec)
+        shares = _fetch_trades(conn, user_id, account_id=account_id, spec=spec)
+        # by the trade log's own filter and the calendar's own day; "the last N trades" are the newest N of both kinds
+        strategies = option_trades.finished(conn, user_id, account_id=account_id, spec=spec) if options else []
+        rows = option_trades.with_options(shares, map(option_trades.as_trade, strategies), last_n=spec.last_n)
+        if spec.last_n is not None:
+            shares = [r for r in rows if not option_trades.is_option(r)]
+            counted = {r["strategy_id"] for r in rows if option_trades.is_option(r)}
+            strategies = [s for s in strategies if s["id"] in counted]
 
         starting_balance = _starting_balance(conn, user_id, account_id)
         # For a single broker-linked account, anchor the equity curve so its
         # final point matches the broker's real net-liquidation equity (keeps
         # analytics consistent with the comparison view). baseline =
-        # broker_equity − realized P&L; manual accounts keep startingBalance.
+        # broker_equity − realized P&L (of both kinds: the broker's equity holds both); manual
+        # accounts keep startingBalance.
         if account_id:
             be = _broker_equity_baseline(conn, user_id, account_id, rows)
             if be is not None:
                 starting_balance = be
-
-        # Option strategies honor the Scope date facet AND the symbol facet
-        # (symbol-only, on `underlying` — mirroring the SHIPPED Calendar/Trade
-        # Journal rule; side/setups/tags have no option-strategy analog). Passing
-        # the full spec keeps Analytics "Options Breakdown"/strategyCount/exit-
-        # quality in agreement with Calendar/Journal under a symbol scope.
-        # date_from/date_to come off the same spec so the synthesized and
-        # passed-spec paths stay identical.
-        strategies = _fetch_option_strategies(
-            conn, user_id,
-            account_id=account_id,
-            date_from=spec.date_from, date_to=spec.date_to,
-            spec=spec,
-        )
 
         # trade_ref → excursion dict (all of the user's persisted excursions;
         # keyed by the stable trade_ref so it survives broker resync). The
@@ -145,10 +124,12 @@ def get_analytics(
         r_map, r_sources = _effective_r_map(rows, excursions_map)
 
         return {
+            # every finished trade counted; `strategyCount` of THEM are option trades (part of it, never added to it)
             "tradeCount": len(rows),
             "strategyCount": len(strategies),
+            "shareTradeCount": len(shares),
             "dateRange": {"from": spec.date_from, "to": spec.date_to},
-            # Where each trade's R came from -- {"stop","trueR","none"} counts --
+            # Where each trade's R came from -- {"stop","trueR","maxRisk","none"} counts --
             # so the UI annotates R charts instead of silently mixing measures.
             "rSources": r_sources,
             "equity": _equity_section(rows, starting_balance),
@@ -160,9 +141,10 @@ def get_analytics(
             # streaks, loss-streak odds). Its own decisive-trade coverage gate,
             # independent of exit-quality's excursion coverage.
             "risk": _risk_section(rows, r_map),
-            "exitQuality": _exit_quality_section(rows, excursions_map, strategies),
-            "options": _options_section(rows, strategies),
-            "regime": _regime_section(rows, r_map),
+            "exitQuality": _exit_quality_section(shares, excursions_map, strategies),
+            # the share trades beside the option trades: never `rows`, which holds both
+            "options": _options_section(shares, strategies),
+            "regime": _regime_section(shares, r_map),
             # Coverage-gated trading-psychology aggregates (Task A8). The
             # `suppressed_pairs` (dismissed revenge pairs) default to empty here —
             # the dismissal-persistence wiring is a later frontend task; the
@@ -170,7 +152,7 @@ def get_analytics(
             # P2 Tier 3 Task 5: `checkIns` rides beside the existing keys, which
             # are untouched. The check-in days are read for the same date range.
             "psychology": {
-                **_psychology_section(rows),
+                **_psychology_section(shares),
                 "checkIns": _checkin_section(
                     conn, user_id, rows,
                     date_from=spec.date_from, date_to=spec.date_to,
@@ -223,7 +205,7 @@ def _fetch_trades(
     if frag:
         sql += " " + frag
         params.extend(filter_params)
-    sql += " ORDER BY exit_date ASC"
+    sql += f" ORDER BY {close_order()}"
 
     return conn.execute(sql, params).fetchall()
 
@@ -240,11 +222,19 @@ def _effective_r_map(
     source counts are surfaced as the payload's `rSources` so the UI can say
     "includes True R for N stop-less trades" instead of silently mixing.
 
-    Returns ({row id -> R}, {"stop": n, "trueR": n, "none": n}).
+    An option trade's R is its stored one alone, the result against the most it
+    could lose ("maxRisk"); it has no stop-free R (`option_trades` says why).
+
+    Returns ({row id -> R}, {"stop": n, "trueR": n, "maxRisk": n, "none": n}).
     """
     out: dict[Any, float] = {}
-    counts = {"stop": 0, "trueR": 0, "none": 0}
+    counts = {"stop": 0, "trueR": 0, "maxRisk": 0, "none": 0}
     for r in rows:
+        if option_trades.is_option(r):
+            if r["r_multiple"] is not None:
+                out[r["id"]] = float(r["r_multiple"])
+            counts["none" if r["r_multiple"] is None else "maxRisk"] += 1
+            continue
         if r["r_multiple"] is not None:
             out[r["id"]] = float(r["r_multiple"])
             counts["stop"] += 1
@@ -434,7 +424,9 @@ def _performance_section(rows: list[sqlite3.Row]) -> dict[str, Any]:
         "dayOfWeek": [
             {"day": dow, "pnl": round(by_dow.get(dow, {"pnl": 0})["pnl"], 2),
              "tradeCount": by_dow.get(dow, {"tradeCount": 0})["tradeCount"]}
-            for dow in DOW_LABELS[:5]  # Mon-Fri only (markets closed weekends typically)
+            # Mon-Fri, and a weekend day only when a trade was closed on one (a broker dates an expiry on the Saturday),
+            # so the bars always add up to the total
+            for dow in DOW_LABELS if dow in DOW_LABELS[:5] or dow in by_dow
         ],
     }
 
@@ -1377,11 +1369,11 @@ def _exit_quality_section(
     and undefined at r_multiple None/0, so we report the excursions' native R
     rather than fabricate a dollar figure.
 
-    Options-derived excursions (data_quality='underlying') are equity-only
-    excluded from every aggregate; `optionsExcluded` counts the user's closed
-    option strategies that DO have a computed underlying excursion (they key on
-    id:<strategy_id> in `excursions_map`, distinct from equity id:<trade_id> /
-    ext: refs — so an equity row can never resolve to one).
+    `rows` are the share trades alone: this part reads a share price's path and the
+    stop. `optionsExcluded` is how many finished option trades the member has beside
+    them, so the screen can say that they are not in it. (Until 2026-12-30 it counted
+    only the ones with a stored underlying excursion: "2 option trades are not in it"
+    for a member who had 40.)
     """
     eligible = len(rows)
 
@@ -1398,23 +1390,12 @@ def _exit_quality_section(
             continue
         computed_pairs.append((r, exc))
 
-    # Honest options-excluded count: closed option strategies (already scoped to
-    # this account/date range by the caller's fetch) that have a computed
-    # underlying-move excursion. This surfaces the deliberate equity-only omission
-    # truthfully — the old equity-loop count was structurally always 0 because
-    # equity refs never match an option strategy's id:<strategy_id> excursion.
-    options_excluded = sum(
-        1 for s in (strategies or [])
-        if (excursions_map.get(f"id:{s['id']}") or {}).get("dataQuality")
-        in ("underlying", "option_daily")
-    )
-
     computed = [exc for _row, exc in computed_pairs]
     computed_n = len(computed)
     coverage = {
         "eligible": eligible,
         "computed": computed_n,
-        "optionsExcluded": options_excluded,
+        "optionsExcluded": len(strategies or []),
     }
     coverage_ready = eligible > 0 and (computed_n / eligible) >= _COVERAGE_READY_RATIO
 
@@ -1525,83 +1506,6 @@ def _rolling_win_rate(rows: list[sqlite3.Row], window: int) -> list[dict[str, An
 
 
 # ── Section 6: Options breakdown (Phase 5) ──────────────────────────────────
-
-
-def _fetch_option_strategies(
-    conn: sqlite3.Connection,
-    user_id: str,
-    *,
-    account_id: str | None,
-    date_from: str | None,
-    date_to: str | None,
-    spec: FilterSpec | None = None,
-) -> list[dict[str, Any]]:
-    """All CLOSED option strategies for the user, re-filtered on ET date.
-
-    Open strategies are excluded from analytics since they have no realized
-    P&L yet; they're still visible in Open Positions + Expiring-soon banner.
-
-    The filter's symbol, side, setup and tags apply by the one rule the trade log and
-    the calendar follow (``strategies_where``), and so do its dates (date_from/date_to).
-    """
-    # Defensive date parse (Finding 2): a shared link with a non-ISO bound
-    # (e.g. ?sc_from=garbage) must NOT 500. A bound that won't parse as an ISO
-    # date is treated as ABSENT (the date filter for that bound is skipped),
-    # consistent with the tolerant equity path — trades_where compares dates as
-    # opaque strings and never parses them, so it can't raise.
-    date_from = _valid_date_bound(date_from)
-    date_to = _valid_date_bound(date_to)
-
-    sql = (
-        "SELECT id, underlying, strategy_type, direction, net_entry, fees, "
-        "       entry_date, closed_at, net_exit, exit_fees, pnl_dollar, "
-        "       pnl_percent, r_multiple, result, status, account_id, "
-        "       trading_day_et "
-        "  FROM j2_option_strategies "
-        " WHERE user_id = ? AND status != 'open'"
-    )
-    params: list[Any] = [user_id]
-    if account_id:
-        sql += " AND account_id = ?"
-        params.append(account_id)
-    # Spine rows filter on trading_day_et; legacy NULL rows keep the old
-    # ±1-day UTC buffer + Python to_et_date re-filter.
-    if date_from:
-        sql += (" AND (COALESCE(trading_day_et, '') >= ?"
-                " OR (trading_day_et IS NULL AND closed_at >= ?))")
-        params.append(date_from)
-        params.append((Date.fromisoformat(date_from) - timedelta(days=1)).isoformat() + "T00:00:00Z")
-    if date_to:
-        sql += (" AND (COALESCE(trading_day_et, '~') <= ?"
-                " OR (trading_day_et IS NULL AND closed_at <= ?))")
-        params.append(date_to)
-        params.append((Date.fromisoformat(date_to) + timedelta(days=1)).isoformat() + "T23:59:59Z")
-    scope_frag, scope_params = strategies_where(spec)
-    if scope_frag:
-        sql += " " + scope_frag
-        params.extend(scope_params)
-    sql += " ORDER BY closed_at ASC"
-
-    rows = conn.execute(sql, params).fetchall()
-    # Re-filter on the ET trading day if a range was given (spine wins;
-    # legacy NULL rows get exactly the pre-spine behavior).
-    if date_from or date_to:
-        out = []
-        for r in rows:
-            if "trading_day_et" in r.keys() and r["trading_day_et"]:
-                d = r["trading_day_et"]
-            else:
-                closed = r["closed_at"]
-                if closed is None:
-                    continue
-                d = to_et_date(closed)
-            if date_from and d < date_from:
-                continue
-            if date_to and d > date_to:
-                continue
-            out.append(dict(r))
-        return out
-    return [dict(r) for r in rows]
 
 
 def _fetch_legs_for_strategies(
@@ -1736,7 +1640,7 @@ def _options_section(
         pass
     dte_scatter = []
     for s in strategies:
-        if s["r_multiple"] is None:
+        if s["r_multiple"] is None or option_trades.opened(s) is None:
             continue
         # Days held from entry_date to closed_at (ISO timestamps)
         try:

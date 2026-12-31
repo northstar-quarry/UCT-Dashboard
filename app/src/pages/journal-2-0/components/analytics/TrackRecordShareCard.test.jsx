@@ -35,7 +35,7 @@ describe('TrackRecordShareCard', () => {
   it('says what the page shows before it is made, and makes it when asked', async () => {
     state = { enabled: false, token: null }
     await open()
-    expect(screen.getByText(/your figures, your P&L in dollars, the equity line and your recent trades\. Your email and your accounts are never on it\./)).toBeInTheDocument()
+    expect(screen.getByText(/the figures of your share trades, their P&L in dollars, the equity line and the latest of them\. Your option trades, your email and your accounts are never on it\./)).toBeInTheDocument()
     expect(link()).toBeNull()
     fireEvent.click(await screen.findByRole('button', { name: 'Create my public link' }))
     await waitFor(() => expect(link()).toBe(buildTrackRecordUrl('tok-2')))

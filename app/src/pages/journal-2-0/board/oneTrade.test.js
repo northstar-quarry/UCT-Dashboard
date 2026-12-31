@@ -25,6 +25,11 @@ describe('one row of a list of trades', () => {
     answer([{ id: 't-1', net: 10, r: 1 }, { id: 't-2', net: -4.25, r: null }])
     await expect(tradeOfRow(LIST, {}, { v1: -4.25, v2: null })).resolves.toBe('/journal-2-0/trade/t-2')
   })
+  it('gives the window of an option trade, never the page of a share trade that has the same number', async () => {
+    answer([{ id: null, strategyId: '7', strategy: 'Long call', symbol: 'META', net: 10, r: 1 }, { id: '7', symbol: 'META', net: -3, r: null }])
+    await expect(tradeOfRow(LIST, {}, { v1: 10, v2: 1 })).resolves.toBe('/journal?j2tab=journal&openTrade=7')
+    await expect(tradeOfRow(LIST, {}, { v1: -3, v2: null })).resolves.toBe('/journal-2-0/trade/7')
+  })
   it('says nothing where it cannot be sure, or nothing came back', async () => {
     answer([{ id: 't-1', net: 10, r: 1 }, { id: 't-2', net: 10, r: 1 }])
     await expect(tradeOfRow(LIST, {}, { v1: 10, v2: 1 })).resolves.toBeNull()

@@ -100,7 +100,7 @@ vi.mock('../../../hooks/useRealtimePrices', () => ({
 
 // heavy leaf children → stubs so tests are about routing, not the components
 vi.mock('../components/BrokerAccountHero', () => ({
-  default: () => <div data-testid="broker-hero" />,
+  default: ({ optionMarketValue }) => <div data-testid="broker-hero" data-options={optionMarketValue} />,
 }))
 vi.mock('../components/EODRecap', () => ({
   default: () => <div data-testid="eod-recap" />,
@@ -208,6 +208,14 @@ describe('TodaySurface — session leads (concrete account with data)', () => {
     renderToday()
     expect(screen.getByTestId('broker-hero')).toBeInTheDocument()
     expect(screen.queryByTestId('today-premarket')).not.toBeInTheDocument()
+  })
+
+  // The move after the close is said in percent of what the account was worth then. An option moved there from another broker is no part of it.
+  it('market (broker account) → the hero hears only of the options that this broker sent', () => {
+    market = { isOpen: true, isPremarket: false, isExtended: false }
+    optionStrategies = [{ id: 'o1', source: 'broker', brokerCurrentValue: 300 }, { id: 'o2', source: 'moved', brokerCurrentValue: 5000 }]
+    renderToday()
+    expect(screen.getByTestId('broker-hero')).toHaveAttribute('data-options', '300')
   })
 
   it('post-close → the EOD recap lead renders with a Generate CTA when no recap', () => {

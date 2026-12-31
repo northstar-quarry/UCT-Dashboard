@@ -66,6 +66,15 @@ export default function DisciplineRecord({ accountId }) {
       </Part>
     )
   }
+  // How many trades it looks back on. Other sizes may hold share trades where this one has none, so the menu stays.
+  const right = windows.length > 1 && <ChoiceMenu ariaLabel="Trades counted" value={w.size} options={windows.map((x) => ({ value: x.size, label: `Last ${x.size} trades` }))} onChange={setSize} />
+  if (w.options === w.trades) {
+    return (
+      <Part title={TITLE} help={HELP} data-testid="discipline-record" hint={plural(w.trades, 'option trade')} right={right}>
+        <Nothing>A plan is checked against share trades, and {w.trades === 1 ? 'this is an option trade' : 'all of these are option trades'}.</Nothing>
+      </Part>
+    )
+  }
   const notes = [
     w.needsPick > 0 && `${plural(w.needsPick, 'trade')} ${w.needsPick === 1 ? 'waits' : 'wait'} for you to pick its plan.`,
     w.options > 0 && `${plural(w.options, 'option trade')} ${w.options === 1 ? 'is' : 'are'} not graded.`,
@@ -76,7 +85,7 @@ export default function DisciplineRecord({ accountId }) {
     <Part
       title={TITLE} help={HELP} data-testid="discipline-record"
       hint={`${plural(w.trades, 'closed trade')}: ${w.planned} planned, ${w.unplanned} not`}
-      right={windows.length > 1 && <ChoiceMenu ariaLabel="Trades counted" value={w.size} options={windows.map((x) => ({ value: x.size, label: `Last ${x.size} trades` }))} onChange={setSize} />}
+      right={right}
     >
       {!w.planned && <Nothing>None of these trades had a plan. Write one before you enter, and its entry, stop, size and target are checked here.</Nothing>}
       <StatTable

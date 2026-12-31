@@ -76,6 +76,10 @@ def _compiled(source, raw):
     return p, rng, wcompile.compile_scan(source, p, {}, rng, UID)
 
 
+#: What decides between trades of one moment, before the id (tests/test_one_order_of_closed_trades.py).
+TIES = "julianday(t.entry_date) DESC, CASE WHEN t.source IN ('broker', 'moved') THEN t.external_id END DESC"
+
+
 def _labels(payload):
     return [r["label"] for r in payload["rows"]]
 
@@ -84,7 +88,7 @@ def _labels(payload):
 
 def test_the_pushdown_sql_orders_a_day_by_close_time(seeded):
     _p, _rng, (sql, params) = _compiled(sources.CLOSED, _list())
-    assert sql.endswith("DESC, julianday(t.exit_date) DESC, t.id DESC LIMIT 5001")
+    assert sql.endswith(f"{TIES}, t.id DESC LIMIT 5001") and "DESC, julianday(t.exit_date) DESC, " in sql
     assert [r["symbol"] for r in seeded.execute(sql, params)] == EXPECTED
 
 
@@ -138,7 +142,7 @@ def test_the_shared_batch_scan_keeps_the_order(seeded):
 def test_the_sample_book_sorts_the_same_way():
     rows = wrun.sample_rows("closed_trades")
     book = {t["id"]: t for t in wrun._book()["data"]["closed_trades"]}
-    keys = [(r["day"], book[r["_tid"]]["exit_at"], r["_tid"]) for r in rows]
+    keys = [(r["day"], book[r["_tid"]]["exit_at"], book[r["_tid"]]["entry_at"], r["_tid"]) for r in rows]      # filters.close_order
     assert keys == sorted(keys, reverse=True)
     days = [k[0] for k in keys]
     assert any(days.count(d) > 1 for d in set(days))         # non-vacuous: the book has shared days
@@ -164,9 +168,9 @@ def test_the_tie_break_rides_in_the_one_existing_sort(seeded):
     # julianday (never the stamp as text, never the id second); the plan still has exactly ONE
     # temp B-tree (the day expression already forced it), so the new key added no sort.
     for source, raw, keys in (
-            (sources.CLOSED, _list(), "julianday(t.exit_date) DESC, t.id DESC LIMIT"),
+            (sources.CLOSED, _list(), f"julianday(t.exit_date) DESC, {TIES}, t.id DESC LIMIT"),
             (sources.CLOSED, raw_plan(range={"token": "last_20_trades"}),
-             "julianday(t.exit_date) DESC, t.id DESC LIMIT"),
+             f"julianday(t.exit_date) DESC, {TIES}, t.id DESC LIMIT"),
             (sources.OPTIONS, opt_raw(measures=("strategies",)),
              "julianday(COALESCE(o.closed_at, o.entry_date)) DESC, o.id DESC LIMIT")):
         _p, _rng, (sql, params) = _compiled(source, raw)

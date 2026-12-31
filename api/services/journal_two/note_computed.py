@@ -443,6 +443,8 @@ def _trade_sets(conn, user_id, field: str | None, src_ids: list[str] | None) -> 
         # trade; a typed option strategy; an untyped legacy ref only when it names
         # exactly one of the two tables; and an open position that closed into
         # exactly one trade. An ambiguous legacy ref is in neither branch.
+        # Not read here: the form the charts of a self-written review hold ("id:<id>",
+        # `note_trade_links._row_id`). Its best and its worst trade are no set a member chose.
         rows = (
             f"SELECT r.src AS src, 't:' || t.id AS mid, t.exit_date AS ord, {tval} AS val"
             " FROM refs r JOIN j2_trades t ON t.id = r.ref AND t.user_id = ?"

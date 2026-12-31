@@ -15,7 +15,7 @@ import CollapsibleSection from '../CollapsibleSection'
 import Chart from './Chart'
 import { axisMoney, barsOption, lineAxis, tipLines, tipMoney, useKit } from './charts'
 import EquityChart from './EquityChart'
-import { factorText, hourWord, plural, rateText, rText, tooFew, weekdayWord } from './partWords'
+import { factorText, hourWord, noTimeText, plural, rateText, rText, tooFew, weekdayWord } from './partWords'
 import { Figure, Figures, Nothing, Part, StatTable } from './parts'
 import s from './parts.module.css'
 import TaxCenterSection from './TaxCenterSection'
@@ -28,7 +28,7 @@ export default function AnalyticsSection({ analytics }) {
     <>
       {equity && <EquityChart equity={equity} performance={performance} tradeCount={tradeCount} />}
       <div className={s.folds}>
-        {performance && <CollapsibleSection id="performance" title="Results over time"><ResultsOverTime performance={performance} /></CollapsibleSection>}
+        {performance && <CollapsibleSection id="performance" title="Results over time"><ResultsOverTime performance={performance} tradeCount={tradeCount} /></CollapsibleSection>}
         {distribution && <CollapsibleSection id="distribution" title="Long and short, sizes and streaks"><Spread distribution={distribution} /></CollapsibleSection>}
         {windows && <CollapsibleSection id="attribution" title="Win rate over time"><RollingWinRate windows={windows} /></CollapsibleSection>}
         <OptionsFold analytics={analytics} />
@@ -40,7 +40,7 @@ export default function AnalyticsSection({ analytics }) {
 }
 
 /** The options row, where the member has option strategies. */
-export function OptionsFold({ analytics, defaultOpen = false }) {
+function OptionsFold({ analytics }) {
   const hidden = usePrivacyOn()   // the row's words are a string, which the mask in the stylesheet cannot reach
   const head = analytics?.options?.headline
   if (!(analytics?.strategyCount > 0) || !head) return null
@@ -48,7 +48,7 @@ export function OptionsFold({ analytics, defaultOpen = false }) {
     plural(head.count, 'strategy', 'strategies'),
     hidden ? null : fmtSignedDollar(head.totalPnl),   // privacy: left out by usePrivacyOn
   ].filter(Boolean).join(' · ')
-  return <CollapsibleSection id="options" title="Options" meta={meta} defaultOpen={defaultOpen}><Options options={analytics.options} /></CollapsibleSection>
+  return <CollapsibleSection id="options" title="Options" meta={meta}><Options options={analytics.options} /></CollapsibleSection>
 }
 
 // ── Results over time ──
@@ -70,7 +70,7 @@ const PERIOD_OPTIONS = Object.entries(PERIODS).map(([value, p]) => ({ value, lab
 
 const withCount = (rows, full) => (r) => tipLines(full(r), tipMoney(r.value, { signed: true }), plural(r.n, 'trade'))
 
-function ResultsOverTime({ performance }) {
+function ResultsOverTime({ performance, tradeCount }) {
   const kit = useKit()
   const [period, setPeriod] = useState('byMonth')
   const p = PERIODS[period]
@@ -86,6 +86,7 @@ function ResultsOverTime({ performance }) {
     const used = all.filter((h) => h.tradeCount > 0).map((h) => h.hour)
     return all.filter((h) => h.hour >= Math.min(...used) && h.hour <= Math.max(...used)).map((h) => ({ name: hourWord(h.hour), value: h.pnl, n: h.tradeCount }))
   }, [performance])
+  const noTime = tradeCount - hours.reduce((n, h) => n + h.n, 0)
   const weekdays = useMemo(() => (performance.dayOfWeek || []).map((d) => ({ name: d.day, value: d.pnl, n: d.tradeCount })), [performance])
 
   return (
@@ -96,7 +97,7 @@ function ResultsOverTime({ performance }) {
       <Part>
         <div className={s.pair}>
           <Part title="By weekday" hint="The day you got out"><Chart option={barsOption(kit, weekdays, { every: true, tip: withCount(weekdays, (r) => weekdayWord(r.name)) })} money height={200} label="P&L by weekday" /></Part>
-          {hours.length > 0 && <Part title="By hour of the day" hint="When you got out, New York time"><Chart option={barsOption(kit, hours, { tip: withCount(hours, (r) => r.name) })} money height={200} label="P&L by hour of the day" /></Part>}
+          {hours.length > 0 && <Part title="By hour of the day" hint="When you got out, New York time"><Chart option={barsOption(kit, hours, { tip: withCount(hours, (r) => r.name) })} money height={200} label="P&L by hour of the day" />{noTime > 0 && <p className={s.foot}>{noTimeText(noTime)}</p>}</Part>}
         </div>
       </Part>
     </>

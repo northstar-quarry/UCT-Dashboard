@@ -1782,6 +1782,53 @@ CREATE TABLE IF NOT EXISTS j2_broker_precise_times (
     PRIMARY KEY (user_id, broker_account_id, match_key)
 );
 
+-- Which of the broker's records took the place of which fill of the day (broker/fill_match.py). A record stands for its own fill for
+-- good: it removes no other one, the look for new fills does not store its fill again, and it has the fill's clock where the broker
+-- sends the day alone. `record_id` is j2_broker_activities.external_id, `fill_id` the 'intraday:...' id the fill had there.
+CREATE TABLE IF NOT EXISTS j2_broker_fill_records (
+    user_id            TEXT NOT NULL,
+    broker_account_id  TEXT NOT NULL,
+    fill_id            TEXT NOT NULL,
+    record_id          TEXT NOT NULL,
+    filled_at          TEXT,
+    PRIMARY KEY (user_id, broker_account_id, fill_id, record_id)
+);
+
+-- A broker's trade that went before its successor came, with what the member had given it (broker/hand_over.py): it waits a few weeks.
+CREATE TABLE IF NOT EXISTS j2_broker_trades_aside (
+    id                 TEXT PRIMARY KEY,
+    user_id            TEXT NOT NULL,
+    account_id         TEXT,
+    row_json           TEXT NOT NULL,
+    aside_at           TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_j2_broker_trades_aside_user
+    ON j2_broker_trades_aside(user_id, account_id);
+
+-- The links to a broker's account that have ended, and how (broker/connections.end_link): 'account deleted' or 'disconnected'. What came
+-- over one of them goes over to the next link that brings it again (broker/activities_store.store_activities); one that ended before this
+-- table came (2026-12-30) is not in it, and keeps what it brought. An account that was deleted here is not made again by itself
+-- (broker/service.refresh_accounts). Under `j2_account_id` the last fills of a broker that was disconnected wait.
+CREATE TABLE IF NOT EXISTS j2_broker_links_gone (
+    user_id              TEXT NOT NULL,
+    broker_account_id    TEXT NOT NULL,
+    snaptrade_account_id TEXT NOT NULL,
+    j2_account_id        TEXT,
+    how                  TEXT NOT NULL,
+    gone_at              TEXT NOT NULL,
+    PRIMARY KEY (user_id, broker_account_id)
+);
+
+-- The names a trade went by before (trade_refs.rename): a note or a review written meanwhile still finds it.
+CREATE TABLE IF NOT EXISTS j2_trade_former_refs (
+    user_id            TEXT NOT NULL,
+    former_ref         TEXT NOT NULL,
+    trade_ref          TEXT NOT NULL,
+    PRIMARY KEY (user_id, former_ref)
+);
+CREATE INDEX IF NOT EXISTS idx_j2_trade_former_refs_now
+    ON j2_trade_former_refs(user_id, trade_ref);
+
 -- Live-composition sentinel (between-sync conservation law): one row per
 -- broker account, latest verdict + the component snapshot that produced it
 -- (the flight recorder — the 2026-08-26 display could not be reconstructed
@@ -1907,6 +1954,15 @@ _PHASE_2_ALTERS = [
     "ALTER TABLE j2_option_strategies ADD COLUMN broker_current_value_prev REAL",
     "ALTER TABLE j2_option_strategies ADD COLUMN broker_current_value_prev_session TEXT",
     "ALTER TABLE j2_option_strategies ADD COLUMN broker_mark_synced_at TEXT",
+    # How many contracts the broker's records say, while the trade is cut here to the number its list of holdings still names
+    # (option_reconstruct.reconcile_option_holdings). NULL: `qty` is the records' number.
+    "ALTER TABLE j2_option_legs ADD COLUMN record_qty REAL",
+    # 1: how the trade ended is the member's word, not the broker's record (options.write_end; broker/hand_over.ended_by_hand).
+    "ALTER TABLE j2_option_strategies ADD COLUMN ended_by_member INTEGER",
+    # of a row from the broker's list of holdings: when a list last named more of it than the one before
+    "ALTER TABLE j2_option_strategies ADD COLUMN listed_more_at TEXT",
+    # of such a row: what later lists have said of it (JSON, broker/hand_over.list_memory)
+    "ALTER TABLE j2_option_strategies ADD COLUMN list_memory TEXT",
     # Partial unique indexes — SQLite supports WHERE clauses on CREATE INDEX
     # so NULL external_ids (the entire legacy population) don't collide.
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_j2_trades_extid ON j2_trades(user_id, external_id) WHERE external_id IS NOT NULL",
@@ -1929,6 +1985,9 @@ _PHASE_2_ALTERS = [
     "ALTER TABLE j2_accounts ADD COLUMN snaptrade_account_ref TEXT",
     "CREATE INDEX IF NOT EXISTS idx_j2_accounts_snap_ref "
     "ON j2_accounts(user_id, snaptrade_account_ref)",
+    # ... and its broker and masked number ("Robinhood ••2364"), whatever its member calls it here: SnapTrade forgets who
+    # disconnects, and can give the same account another id (connections._reattachable_account_id).
+    "ALTER TABLE j2_accounts ADD COLUMN broker_label TEXT",
     # Broker import "warming" — after connect, the scheduler runs short full
     # re-syncs until SnapTrade's async backfill stabilizes. Nullable; null = not
     # warming. See docs/superpowers/specs/2026-06-22-broker-seamless-onboarding-design.md
@@ -1994,6 +2053,8 @@ _PHASE_2_ALTERS = [
     # refresh stamp so we can request a budgeted on-demand refresh for stale
     # intraday holdings.
     "ALTER TABLE j2_broker_accounts ADD COLUMN holdings_synced_at TEXT",
+    # What the broker's lists of holdings said, as far as it still says something: broker/untold.py.
+    "ALTER TABLE j2_broker_accounts ADD COLUMN holdings_seen TEXT",
     "ALTER TABLE j2_broker_accounts ADD COLUMN brokerage_authorization_id TEXT",
     "ALTER TABLE j2_broker_accounts ADD COLUMN last_manual_refresh_at TEXT",
     # SnapTrade sync_status.transactions (2026-07-17) — deterministic backfill

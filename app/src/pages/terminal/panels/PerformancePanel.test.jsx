@@ -253,7 +253,7 @@ describe('PERF pure shaping: the numbers', () => {
     })
     const a = analyticsRead(ANALYTICS)
     expect(a).toMatchObject({
-      state: 'ok', trades: 24, strategies: 0, untagged: 6, rSources: { stop: 15, trueR: 6, none: 3 },
+      state: 'ok', trades: 24, untagged: 6, rSources: { stop: 15, trueR: 6, maxRisk: 0, none: 3 },
       edge: { score: 1.2345, tradeCount: 24, hasParts: true }, risk: { ready: true, decisive: 23, noR: 3, expectancyR: 0.412 },
     })
     expect(a.curve).toHaveLength(4)
@@ -336,18 +336,22 @@ describe('PERF pure shaping: the numbers', () => {
   })
 
   it('rSourcesSentence says how many trades use a logged stop, True R, or have no R at all', () => {
-    expect(rSourcesSentence({ stop: 15, trueR: 6, none: 3 })).toBe(
+    expect(rSourcesSentence({ stop: 15, trueR: 6, maxRisk: 0, none: 3 })).toBe(
       'R is known for 21 of 24 trades. 15 trades use the stop you logged. 6 trades had no stop logged (a broker import carries none), so their R is '
-      + "True R: the result against the trade's own worst drawdown. 3 trades have no R at all (no stop logged and no True R worked out yet), so they "
+      + "True R: the result against the trade's own worst drawdown. 3 trades have no R at all: what was risked on them is not recorded. So they "
       + 'are left out of every R number, never counted as zero.',
     )
-    expect(rSourcesSentence({ stop: 1, trueR: 1, none: 1 })).toBe(
+    expect(rSourcesSentence({ stop: 1, trueR: 1, maxRisk: 0, none: 1 })).toBe(
       'R is known for 2 of 3 trades. 1 trade uses the stop you logged. 1 trade had no stop logged (a broker import carries none), so its R is '
-      + "True R: the result against the trade's own worst drawdown. 1 trade has no R at all (no stop logged and no True R worked out yet), so it is "
+      + "True R: the result against the trade's own worst drawdown. 1 trade has no R at all: what was risked on it is not recorded. So it is "
       + 'left out of every R number, never counted as zero.',
     )
-    expect(rSourcesSentence({ stop: 8, trueR: 0, none: 0 })).toBe('R is known for 8 of 8 trades. 8 trades use the stop you logged.')
-    expect(rSourcesSentence({ stop: 0, trueR: 0, none: 0 })).toBe('')
+    // an option trade has no stop: its R is against the most it could lose, and it is known
+    expect(rSourcesSentence({ stop: 2, trueR: 0, maxRisk: 5, none: 1 })).toBe('R is known for 7 of 8 trades. 2 trades use the stop you logged. 5 option trades use the most they could lose. '
+      + '1 trade has no R at all: what was risked on it is not recorded. So it is left out of every R number, never counted as zero.')
+    expect(rSourcesSentence({ stop: 0, trueR: 0, maxRisk: 1, none: 0 })).toBe('R is known for 1 of 1 trade. 1 option trade uses the most it could lose.')
+    expect(rSourcesSentence({ stop: 8, trueR: 0, maxRisk: 0, none: 0 })).toBe('R is known for 8 of 8 trades. 8 trades use the stop you logged.')
+    expect(rSourcesSentence({ stop: 0, trueR: 0, maxRisk: 0, none: 0 })).toBe('')
     expect(rSourcesSentence(null)).toBe('')
   })
 
@@ -473,13 +477,13 @@ describe('PERF panel states', () => {
   })
 
   it('an account with no closed trades says so: no stat is drawn as zero', async () => {
-    serve({ ...BASE, [M1]: METRICS_NONE, [A1]: { ...ANALYTICS_NONE, strategyCount: 3 } })
+    serve({ ...BASE, [M1]: METRICS_NONE, [A1]: ANALYTICS_NONE })
     const { setFreshness } = renderPanel()
     const empty = await screen.findByTestId('terminal-perf-empty')
     expect(empty.getAttribute('data-kind')).toBe('empty')
     expect(empty.textContent).toContain('No closed trades in Default yet.')
     await waitFor(() => expect(screen.getByTestId('terminal-perf-empty').textContent)
-      .toContain('Open positions are not counted, and neither are option strategies (3 here; they are in the Journal). Log a closed trade in the Journal (JRNL).'))
+      .toContain('Your stats start with your first closed trade. Open positions are not counted. Log a closed trade in the Journal (JRNL).'))
     expect(screen.queryByTestId('terminal-perf-stats')).toBeNull()
     expect(screen.queryByTestId('terminal-perf-setup-table')).toBeNull()
     expect(screen.queryByTestId('terminal-perf-curve')).toBeNull()
@@ -548,11 +552,31 @@ describe('PERF panel, populated', () => {
     // the header says "Your journal" and when it was read
     await waitFor(() => expect(setFreshness).toHaveBeenCalledWith(expect.objectContaining({ source: SOURCE, age: expect.any(Object), observedAt: expect.any(String) })))
     const method = screen.getByTestId('terminal-perf-method').textContent
-    expect(method).toContain('These are your own numbers, read from your Journal: closed stock trades only')
+    expect(method).toContain('These are your own numbers, read from your Journal: closed trades, shares and options, and only the trades the Journal counts in its stats. Open positions are not in them.')
     expect(method).toContain('the Journal does not work out an average win or loss in R.')
     expect(method).toContain('A number from fewer than 10 trades is marked a small sample.')
     expect(method).toMatch(/Read at \d{1,2}:\d{2} [AP]M ET\./)
     expect(document.body.textContent).not.toMatch(/[—–]/)
+  })
+
+  // Privacy mode hides what carries `data-private` (styles/tokens.css); a drawing is blurred. Until 2026-12-30 nothing here carried it.
+  it('privacy mode can hide every dollar on the panel, and what the curve is called names none while it is on', async () => {
+    serve(FULL)
+    renderPanel()
+    await screen.findByTestId('terminal-perf-setup-table')
+    const panel = screen.getByTestId('terminal-perf')
+    const dollars = []
+    for (let walk = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT), at = walk.nextNode(); at; at = walk.nextNode()) if (/\$\d/.test(at.data)) dollars.push(at)
+    expect(dollars.length).toBeGreaterThan(12)
+    expect(dollars.filter((at) => !at.parentElement.closest('[data-private]')).map((at) => at.data)).toEqual([])
+    // a rate, a count and an R stay readable
+    for (const key of ['trades', 'winRate', 'expectancyR', 'profitFactor']) expect(screen.getByTestId(`terminal-perf-stat-${key}`).querySelector('[data-private]')).toBeNull()
+    const curve = screen.getByTestId('terminal-perf-curve')
+    expect(curve.hasAttribute('data-private-chart')).toBe(true)
+    document.documentElement.dataset.privacy = 'on'
+    try {
+      await waitFor(() => expect(curve.getAttribute('aria-label')).toBe('Closed-trade equity from 2026-09-01 to 2026-11-13'))
+    } finally { delete document.documentElement.dataset.privacy }
   })
 
   it('PERSONAL DATA: only the member\'s own Journal routes are read, and none is given a member id', async () => {
@@ -587,7 +611,7 @@ describe('PERF panel, populated', () => {
     // broker-imported trades with no stop: R is True R where there is one, and unknown otherwise
     expect(screen.getByTestId('terminal-perf-r-sources').textContent).toBe(
       'R is known for 4 of 6 trades. 4 trades had no stop logged (a broker import carries none), so their R is True R: the result against the '
-      + "trade's own worst drawdown. 2 trades have no R at all (no stop logged and no True R worked out yet), so they are left out of every R number, "
+      + "trade's own worst drawdown. 2 trades have no R at all: what was risked on them is not recorded. So they are left out of every R number, "
       + 'never counted as zero.',
     )
     expect(screen.getByTestId('terminal-perf-account').textContent).toBe('Showing Broker account. It is linked to your broker.')

@@ -122,10 +122,10 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
         wtd_start_et = now_et - timedelta(days=now_et.weekday())
         today_iso = now_et.date().isoformat()
         monday_iso = wtd_start_et.date().isoformat()
-        week = [r for a in coach_data_assembler.resolve_account_scope(_conn, user_id, account_id)
-                for r in closed_results(_conn, user_id, a, since=monday_iso) if r["day"] <= today_iso]
+        scope = coach_data_assembler.resolve_account_scope(_conn, user_id, account_id)
+        week = [r for a in scope for r in closed_results(_conn, user_id, a, since=monday_iso) if r["day"] <= today_iso]
         # a trade without a stop has its stop-free R, as everywhere Compass reads one
-        true_r = coach_data_assembler._true_r_by_ref(_conn, user_id, [r["ref"] for r in week if r["r"] is None])
+        true_r = coach_data_assembler._true_r_by_ref(_conn, user_id, [r["ref"] for r in week if r["r"] is None and r["ref"]])
         week = [{**r, "r": r["r"] if r["r"] is not None else true_r.get(r["ref"])} for r in week]
         wtd_agg = _totals(week)
         today_agg = _totals([r for r in week if r["day"] == today_iso])
@@ -163,18 +163,19 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
             active_interventions = []
         active_interventions_count = len(active_interventions)
 
-        # Recent 3 trade reviews
+        # Recent 3 trade reviews. One is filed under its trade's own account, never under all of them together: with "All accounts" chosen
+        # none was ever shown (until 2026-12-30).
         recent_reviews_rows = _conn.execute(
-            """SELECT tr.id, tr.body, tr.summary, tr.created_at, tr.trade_id,
+            f"""SELECT tr.id, tr.body, tr.summary, tr.created_at, tr.trade_id,
                       COALESCE(t.symbol, o.underlying) AS symbol, COALESCE(t.r_multiple, o.r_multiple) AS r_multiple,
                       COALESCE(t.result, o.result) AS result, t.id IS NULL AS is_option
                FROM j2_trade_reviews tr
                LEFT JOIN j2_trades t ON t.id = tr.trade_id AND t.user_id = tr.user_id
                LEFT JOIN j2_option_strategies o ON o.id = tr.trade_id AND o.user_id = tr.user_id
-               WHERE tr.user_id = ? AND tr.account_id = ? AND tr.forgotten = 0
+               WHERE tr.user_id = ? AND tr.account_id IN ({",".join("?" * len(scope))}) AND tr.forgotten = 0
                  AND COALESCE(t.id, o.id) IS NOT NULL     -- a trade that was deleted since has no name and no page
                ORDER BY tr.created_at DESC LIMIT 3""",
-            (user_id, account_id),
+            (user_id, *scope),
         ).fetchall()
         recent_reviews = []
         for r in recent_reviews_rows:
@@ -229,13 +230,13 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
         try:
             t_row = _conn.execute(
                 "SELECT COUNT(*) AS n FROM j2_trades WHERE user_id = ? "
-                "AND source = 'broker' AND (setup IS NULL OR setup = '') "
+                "AND source IN ('broker', 'moved') AND (setup IS NULL OR setup = '') "
                 "AND exit_date >= date('now', '-14 days')",
                 (user_id,),
             ).fetchone()
             p_row = _conn.execute(
                 "SELECT COUNT(*) AS n FROM j2_positions WHERE user_id = ? "
-                "AND source = 'broker' AND closed_at IS NULL AND (setup IS NULL OR setup = '')",
+                "AND source IN ('broker', 'moved') AND closed_at IS NULL AND (setup IS NULL OR setup = '')",
                 (user_id,),
             ).fetchone()
             broker_unreviewed_count = (
@@ -264,9 +265,10 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
                 # here — celebration detection must not re-run get_nudges_state
                 # (the report-card asserts a single bounded limit=60 read).
                 goal = goal_progress
-                discipline_state = discipline_service.compute_discipline_state(
-                    user_id, account_id, conn=_conn,
-                )
+                # All accounts together have no lock of their own: a day on which one of them was locked or warned was praised as
+                # "no discipline breaches" (until 2026-12-30).
+                discipline_state = {"locked": any(
+                    discipline_service.compute_discipline_state(user_id, a, conn=_conn)["locked"] for a in scope)}
                 # Clean-day celebration must reflect whether ANY discipline
                 # intervention fired TODAY — cooling-off / no-trade-window locks
                 # EXPIRE by EOD, so the instantaneous `discipline.locked` misses a
@@ -276,10 +278,11 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
                 # never falsely awarded.
                 intervention_fired_today = True
                 try:
+                    warned = coach_data_assembler.filed_under(_conn, user_id, account_id)
                     iv_row = _conn.execute(
-                        """SELECT COUNT(*) AS n FROM j2_interventions
-                           WHERE user_id = ? AND account_id = ? AND fired_at >= ?""",
-                        (user_id, account_id, today_start.isoformat()),
+                        f"""SELECT COUNT(*) AS n FROM j2_interventions
+                           WHERE user_id = ? AND account_id IN ({",".join("?" * len(warned))}) AND fired_at >= ?""",
+                        (user_id, *warned, today_start.isoformat()),
                     ).fetchone()
                     intervention_fired_today = int(
                         (iv_row["n"] if iv_row else 0) or 0

@@ -95,7 +95,7 @@ describe('AnalyticsTab before the first closed trade', () => {
     expect(await screen.findByText('Sections of 3 trades')).toBeInTheDocument()
     expect(screen.queryByText(/^Equity after/)).toBeNull()
   })
-  it.each([[44, 0, '44 trades'], [44, 6, '44 share trades'], [0, 1, '1 option trade'], [0, 0, '0 trades']])('%i share and %i option trades: its head says %s', async (tradeCount, strategyCount, said) => {
+  it.each([[44, 0, '44 trades'], [50, 6, '50 trades, 6 in options'], [6, 6, '6 option trades'], [1, 1, '1 option trade'], [0, 0, '0 trades']])('%i trades, %i of them options: its head says %s', async (tradeCount, strategyCount, said) => {
     mockData = { tradeCount, strategyCount }
     renderTab()
     const head = await screen.findByRole('heading', { level: 2, name: 'Insights' })
@@ -201,11 +201,11 @@ describe('AnalyticsTab — what stands under the filters', () => {
     await waitFor(() => expect(screen.getByTestId('where').textContent).not.toContain('sc_sym'))
   })
 
-  it('a member who trades only options sees them, open, not "no trades"', async () => {
-    mockData = { tradeCount: 0, strategyCount: 3, options: { headline: { count: 3, totalPnl: 120, winRate: 0.66, avgR: 0.5, profitFactor: 2 } } }
+  // Until 2026-12-30 only the row about options stood here: every other section left them out.
+  it('a member who trades only options has every section, not "no trades"', async () => {
+    mockData = { tradeCount: 3, strategyCount: 3 }
     renderTab()
-    expect(await screen.findByRole('button', { name: /^Options/ })).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('3 strategies')).toBeInTheDocument()
+    expect(await screen.findByText('Sections of 3 trades')).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/show here once|No closed trades/)
   })
 })

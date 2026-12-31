@@ -97,7 +97,7 @@ def _bulk_load_user_contexts() -> dict[str, dict]:
                 "symbol": sym,
                 "side": r["side"],
                 "entry_price": r["entry_price"],
-                "stop_price": r["stop_price"],
+                "stop_price": r["stop_price"] or None,      # 0 is "none", and on a short a stop of 0 is always reached
                 "source": r["source"],
             })
 

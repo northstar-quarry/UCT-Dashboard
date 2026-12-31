@@ -52,10 +52,19 @@ describe('EdgeScoreCard', () => {
     for (const dd of [...document.querySelectorAll('dd')].slice(0, 3)) expect(dd).toHaveAttribute('data-few')
   })
 
-  it('enough trades but none with an R: says that a stop is missing', () => {
+  it('enough trades but none with an R: says what gives a trade one', () => {
     render(<EdgeScoreCard edge={NO_R} />)
-    expect(screen.getByText('The score needs your results in R, and those need a stop. Add a stop to your trades and it shows here.')).toBeInTheDocument()
+    expect(screen.getByText('The score needs your results in R. A share trade has one when it had a stop, an option trade when you closed it in the Journal and its loss is limited.')).toBeInTheDocument()
     expect(figures()).not.toHaveProperty('Score')
+  })
+
+  // The server sends no parts while no trade was won or lost, and the section said "You have 0" to a member with twelve.
+  it('all of them broke even: how many there are, and why there is no score', () => {
+    const { rerender } = render(<EdgeScoreCard edge={{ score: null, components: null, trend: [] }} tradeCount={12} />)
+    expect(screen.getByText('All of your 12 trades broke even. The score needs some that were won or lost.')).toBeInTheDocument()
+    expect(document.querySelector('dl')).toBeNull()
+    rerender(<EdgeScoreCard edge={{ score: null, components: null, trend: [] }} tradeCount={6} />)
+    expect(screen.getByText('The score needs 10 closed trades. You have 6.')).toBeInTheDocument()
   })
 
   it('no trades at all: no row of dashes', () => {

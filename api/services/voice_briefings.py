@@ -200,8 +200,7 @@ def pre_trade_check(*, symbol: str, user_id: str) -> dict:
 
 
 def post_trade_review(*, symbol: str, user_id: str) -> dict:
-    """Recap the most recent trade for a symbol. Reads from j2_trades
-    (close-trade history)."""
+    """Recap the most recently closed trade for a symbol, a share trade or an option trade."""
     sym = (symbol or "").upper().strip()
     if not sym:
         return {"narration": "I need a ticker to look up.", "sections": []}
@@ -210,6 +209,8 @@ def post_trade_review(*, symbol: str, user_id: str) -> dict:
     try:
         from api.services.journal_two import trades as j2_trades
         from api.services.journal_two import accounts as j2_accounts
+        from api.services.journal_two.timeutil import instant
+        from api.services.voice_trades import closed_options
         account_id = j2_accounts.get_or_migrate_default_account(user_id)["id"]
         rows = j2_trades.list_trades_for_user(user_id, account_id=account_id) or []
         for r in rows:
@@ -217,6 +218,7 @@ def post_trade_review(*, symbol: str, user_id: str) -> dict:
                 entries.append(r)
                 if len(entries) >= 20:
                     break
+        entries += [o for o in closed_options(user_id, account_id) if (o["symbol"] or "").upper() == sym]
     except Exception:
         entries = []
 
@@ -228,8 +230,14 @@ def post_trade_review(*, symbol: str, user_id: str) -> dict:
 
     # Already in newest-entry-first order from list_trades_for_user, but
     # re-sort by exitDate to pick the most recent CLOSE specifically.
-    entries_sorted = sorted(entries, key=lambda e: e.get("exitDate") or "", reverse=True)
-    last = entries_sorted[0]
+    last = max(entries, key=lambda e: instant(e.get("exitDate")))
+    if last.get("option"):
+        net, share = last["pnlDollarNet"], last["pnlPercent"]
+        sections = [f"Your most recent {sym} trade was an option trade: {last['option'].lower()}. "
+                    f"Setup {last['setup'] or 'unspecified'}, status closed."]
+        if net is not None:
+            sections.append(f"Result was {round(net)} dollars after fees" + (f", {round(share * 100, 1)} percent." if share is not None else "."))
+        return {"narration": _truncate(" ".join(sections)), "sections": sections}
     entry = last.get("entryPrice")
     exitp = last.get("exitPrice")
     # j2_trades stores pnlPercent as a fraction (e.g. 0.052 = 5.2%).

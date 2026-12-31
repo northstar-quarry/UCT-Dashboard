@@ -96,8 +96,7 @@ describe('MYH: every read is kept to exactly this ticker', () => {
     const o = optionsRead(body, 'NVDA')
     expect(o.state).toBe('ok')
     expect(o.open.map((s) => s.id)).toEqual(['s-open'])
-    expect(o.closed.map((s) => s.id)).toEqual(['s-closed'])
-    expect(o.other).toBe(2)
+    expect(o.closed.map((s) => s.id)).toEqual(['s-closed', 's-expired', 's-roll'])      // over is over, as in the Journal's trade log
   })
 
   it('notes keep a title, the dates and the link: a note\'s text is never kept', () => {
@@ -119,8 +118,8 @@ describe('MYH: every read is kept to exactly this ticker', () => {
 
 describe('MYH: the numbers are the Journal\'s own', () => {
   it('⭐ the stats equal the Journal\'s summaryStats over the union its Trade Journal tab builds', () => {
-    // The union, built here the way tabs/TradeJournalTab.jsx builds it (never through the model).
-    const journalUnion = [...NVDA_TRADES, ...[CLOSED_CALL].map(optionClosedToRow)]
+    // The union, built here the way tabs/TradeJournalTab.jsx builds it (never through the model), each result after fees as it is there.
+    const journalUnion = [...NVDA_TRADES.map((t) => ({ ...t, pnlDollar: t.pnlDollarNet })), ...[CLOSED_CALL].map(optionClosedToRow)]
     const rows = journalRows({ trades: tradesRead(TRADES_BODY, 'NVDA').trades, closedStrategies: [CLOSED_CALL] })
     expect(rows).toEqual(journalUnion)
     const want = summaryStats(journalUnion)
@@ -136,7 +135,7 @@ describe('MYH: the numbers are the Journal\'s own', () => {
     expect(s.hold.value).toBe(want.avgHold)
     // and the totals are the ones this fixture adds up to by hand
     expect(want.totalTrades).toBe(6)
-    expect(want.totalPnl).toBeCloseTo(1887.4, 6)
+    expect(want.totalPnl).toBeCloseTo(1880.4, 6)
     expect([want.wins, want.losses, want.bes]).toEqual([4, 1, 1])
     expect(got.options).toBe(1)
   })
@@ -147,10 +146,10 @@ describe('MYH: the numbers are the Journal\'s own', () => {
     expect(got.stats.map((x) => x.key)).toEqual(['trades', 'winRate', 'total', 'average', 'averageR', 'best', 'worst', 'hold'])
     expect(s.trades).toMatchObject({ value: 5, state: 'ok', note: '3 wins, 1 loss, 1 breakeven' })
     expect(s.winRate).toMatchObject({ value: 75, state: 'thin', n: 4, min: CONFIDENCE_MIN, of: 'wins and losses' })
-    expect(s.total).toMatchObject({ value: 1590, state: 'ok', note: 'Before fees.' })
-    expect(s.average).toMatchObject({ value: 318, state: 'thin', n: 5, of: 'trades' })
-    expect(s.best).toMatchObject({ value: 1000, state: 'ok' })
-    expect(s.worst).toMatchObject({ value: -350, state: 'ok' })
+    expect(s.total).toMatchObject({ value: 1583, state: 'ok', note: 'After fees.' })
+    expect(s.average).toMatchObject({ value: 316.6, state: 'thin', n: 5, of: 'trades' })
+    expect(s.best).toMatchObject({ value: 998, state: 'ok' })
+    expect(s.worst).toMatchObject({ value: -352, state: 'ok' })
     expect(s.hold).toMatchObject({ value: 4, state: 'thin', n: 5 })
     expect(got.excluded).toBe(0)
   })
@@ -169,7 +168,7 @@ describe('MYH: the numbers are the Journal\'s own', () => {
     expect(rCoverageSentence(none.r, 2)).toBe('R is known for 0 of 2 trades. 2 stock trades have no stop logged (a broker import carries none), so they have no R and are left out of the average, never counted as zero.')
     expect(rCoverageSentence(historyStats([]).r, 0)).toBe('')
     const opt = historyStats([optionClosedToRow({ ...CLOSED_CALL, rMultiple: null })])
-    expect(rCoverageSentence(opt.r, 1)).toBe('R is known for 0 of 1 trade. 1 option trade has no set maximum risk, so no R either.')
+    expect(rCoverageSentence(opt.r, 1)).toBe('R is known for 0 of 1 trade. 1 option trade has no R: an option trade has one when you closed it in the Journal and its loss was limited.')
     expect(rCoverageSentence(historyStats([trade('a')]).r, 1)).toBe('R is known for 1 of 1 trade.')
   })
 
@@ -185,6 +184,18 @@ describe('MYH: the numbers are the Journal\'s own', () => {
     expect(sampleText(big.averageR)).toBe('From 12 trades with a known R.')
   })
 
+  it('an option trade whose opening day nobody knows is not held 0 days', () => {
+    const listed = { ...CLOSED_CALL, entryEstimated: true }
+    const mixed = byKey(historyStats(journalRows({ trades: NVDA_TRADES, closedStrategies: [listed] })).stats)
+    expect(mixed.trades.value).toBe(6)
+    expect(mixed.hold).toMatchObject({ value: 4, n: 5 })
+    expect(sampleText(mixed.hold)).toBe('Small sample: 5 trades with a known opening day, 10 needed.')
+    const alone = byKey(historyStats(journalRows({ closedStrategies: [listed] })).stats)
+    expect(alone.hold).toMatchObject({ state: 'none', value: null, why: 'Nobody knows since when these were held.' })
+    const one = byKey(historyStats(journalRows({ trades: [trade('a')], closedStrategies: [listed] })).stats)
+    expect(sampleText(one.hold)).toBe('Small sample: 1 trade with a known opening day, 10 needed.')
+  })
+
   it('nothing to work a number out from says what is missing, never zero', () => {
     const allBe = byKey(historyStats([trade('a', { result: 'BE', pnlDollar: 0 }), trade('b', { result: 'BE', pnlDollar: 0 })]).stats)
     expect(allBe.winRate).toMatchObject({ state: 'none', value: null, why: 'No winning or losing trades yet.' })
@@ -196,10 +207,10 @@ describe('MYH: the numbers are the Journal\'s own', () => {
     expect(empty.hold).toMatchObject({ state: 'none', value: null })
   })
 
-  it('the fees line says which trades are before fees; a trade the Journal leaves out of Analytics is counted and flagged', () => {
-    expect(byKey(historyStats([optionClosedToRow(CLOSED_CALL)]).stats).total.note).toBe('After fees.')
-    expect(byKey(historyStats(journalRows({ trades: NVDA_TRADES, closedStrategies: [CLOSED_CALL] })).stats).total.note)
-      .toBe('Stock trades before fees, option trades after.')
+  it('stock trades and option trades alike are after fees; a trade from before fees were kept has its one number; one the Journal leaves out of Analytics is flagged', () => {
+    const rows = journalRows({ trades: [...NVDA_TRADES, trade('old', { pnlDollar: 70, pnlDollarNet: null })], closedStrategies: [CLOSED_CALL, EXPIRED_PUT] })
+    expect(rows.map((r) => r.pnlDollar)).toEqual([440, -1, 498, -352, 998, 70, 297.4, -151.3])
+    expect(byKey(historyStats(rows).stats).total.note).toBe('After fees.')
     const got = historyStats([trade('a'), trade('b', { analyticsExcluded: true })])
     expect(got.summary.totalTrades).toBe(2)
     expect(got.excluded).toBe(1)
@@ -214,12 +225,12 @@ describe('MYH: the closed-trade rows', () => {
       isOption: false, side: 'Long', size: 40, sizeUnit: 'share', fractional: false, entry: 160, exit: 171, result: 440, r: null,
       rWhy: 'no-stop', setup: null, name: null, several: false, excluded: false,
     })
-    expect(rows[4]).toMatchObject({ result: 1000, r: 2.0, rWhy: null, setup: 'Breakout', opened: '2026-10-01T16:00:00+00:00' })
+    expect(rows[4]).toMatchObject({ result: 998, r: 2.0, rWhy: null, setup: 'Breakout', opened: '2026-10-01T16:00:00+00:00' })
     for (const [i, t] of [...NVDA_TRADES].entries()) {
-      expect(rows[i].result).toBe(t.pnlDollar)
+      expect(rows[i].result).toBe(t.pnlDollarNet)
       expect(rows[i].r).toBe(t.rMultiple)
     }
-    expect(NO_R_TEXT).toEqual({ 'no-stop': 'No stop logged', 'no-risk': 'No set risk' })
+    expect(NO_R_TEXT).toEqual({ 'no-stop': 'No stop logged', 'no-risk': 'Risk not recorded' })
     expect(tradeRows(null)).toEqual([])
   })
 
@@ -278,6 +289,12 @@ describe('MYH: what is held now', () => {
     expect(spread.name).toMatch(/^NVDA 150\/155 call credit spread/)
     for (const h of [call, spread]) expect(h).not.toHaveProperty('result')
     expect(holdingRows()).toEqual([])
+  })
+
+  it('an option the broker had before it was connected has no opening day, as a stock position of that kind', () => {
+    const [known, carried] = holdingRows({ openStrategies: [OPEN_CALL, { ...OPEN_CALL, id: 's-carried', entryEstimated: true }] })
+    expect(known.opened).not.toBeNull()
+    expect(carried.opened).toBeNull()
   })
 })
 

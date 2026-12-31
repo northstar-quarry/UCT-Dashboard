@@ -1,7 +1,7 @@
 """Scenario sizing simulator — re-run the user's closed trades with a
 different sizing rule to see what would have happened.
 
-Reads j2_trades for the user/account, applies a sizing rule, returns
+Reads the closed trades of the user/account (shares and options), applies a sizing rule, returns
 {actual_pnl, scenario_pnl, delta, by_setup_breakdown}.
 
 Supported rules (v1):
@@ -44,6 +44,20 @@ def _trade_actual_pnl(trade: dict) -> float:
         return float(trade.get("pnl_dollar") or 0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _at_risk(trade: dict, risk: float) -> float | None:
+    """What the trade would have made with `risk` dollars on it. None: nobody knows what it risked (no stop, or an option trade
+    without an R), so a rule about risk says nothing about it."""
+    r = _trade_r_multiple(trade)
+    return None if r is None else r * risk
+
+
+def _left_out_note(n: int) -> str | None:
+    if not n:
+        return None
+    return (f"{n} trade{' is' if n == 1 else 's are'} in neither total: "
+            f"what {'it' if n == 1 else 'they'} risked is not known.")
 
 
 def _trade_r_multiple(trade: dict) -> float | None:
@@ -123,38 +137,25 @@ def simulate(
 
     if not trades:
         return {"trade_count": 0, "actual_pnl": 0, "scenario_pnl": 0, "delta": 0}
+    if rule == "flat_pct" and (not account_size or account_size <= 0):
+        return {"error": "the account size is 0, so a percent of it is no amount"}
 
     # Compute actual aggregates + scenario aggregates per trade
     actual_total = 0.0
     scenario_total = 0.0
+    counted = 0
     by_setup_actual: dict[str, float] = {}
     by_setup_scenario: dict[str, float] = {}
 
     for t in trades:
         actual_pnl = _trade_actual_pnl(t)
-        actual_risk = _trade_actual_risk(t)
-        r = _trade_r_multiple(t)
         setup = t.get("setup") or "Unknown"
-
-        # Determine the scenario dollar risk
-        if rule == "flat_pct":
-            if not account_size or account_size <= 0:
-                continue
-            scenario_risk = account_size * (float(rule_value) / 100.0)
-        elif rule == "flat_dollar":
-            scenario_risk = float(rule_value)
-        elif rule == "multiplier":
-            scenario_risk = actual_risk * float(rule_value)
-        else:
-            continue
-
-        # Scenario P&L = R multiple × scenario_risk (if R known) else proportional
-        if r is not None:
-            scenario_pnl = r * scenario_risk
-        elif actual_risk > 0:
-            scenario_pnl = actual_pnl * (scenario_risk / actual_risk)
-        else:
-            scenario_pnl = 0.0
+        # the risk per trade under the rule, in dollars (a multiplier asks for none)
+        risk = float(rule_value) * (account_size / 100.0 if rule == "flat_pct" else 1.0)
+        scenario_pnl = _trade_actual_pnl(t) * float(rule_value) if rule == "multiplier" else _at_risk(t, risk)
+        if scenario_pnl is None:
+            continue                    # on neither side: its result beside a 0 read as money the rule had lost
+        counted += 1
 
         actual_total += actual_pnl
         scenario_total += scenario_pnl
@@ -177,7 +178,9 @@ def simulate(
         "rule": rule,
         "rule_value": rule_value,
         "days": days,
-        "trade_count": len(trades),
+        "trade_count": counted,
+        "trades_left_out": len(trades) - counted,
+        "left_out_note": _left_out_note(len(trades) - counted),
         "trades_capped": trades_capped,
         "account_size": account_size,
         "account_size_is_default": account_size_is_default,

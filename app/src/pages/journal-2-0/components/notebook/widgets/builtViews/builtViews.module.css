@@ -855,7 +855,8 @@
   :global([data-jboard]) .listRow { min-height: max(30px, var(--jb-row, 30px)); }
 }
 @container (max-width: 300px) {
-  :global([data-jboard]) .listTrack {
+  :global([data-jboard]) .listTrack,
+  :global([data-jboard]) .listKind {
     display: none;
   }
   :global([data-jboard]) .list[data-bars] {
@@ -1054,6 +1055,25 @@ a.drillName::after {
   }
   .drillTrade[data-why] > :is(.drillName, .drillPart) {
     align-self: end;
+  }
+  /* A trade: what it was ("Call debit spread") takes the room of its day, so the day stands under the name too, the setup beside it. */
+  .drillTrade[data-two] > .drillName {
+    grid-column: 1 / 4;
+    flex-wrap: wrap;
+    align-self: end;
+    white-space: normal;
+  }
+  .drillTrade[data-two] > :is(.drillPart, .drillWhy) {
+    grid-row: 2;
+    align-self: start;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .drillTrade[data-two] > .drillWhy {
+    grid-column: 2 / 4;
+  }
+  .drillTrade[data-two] > .drillWhy ~ * {
+    grid-row: 1 / span 2;
   }
 }
 :global([data-jboard]) .drillPanel {

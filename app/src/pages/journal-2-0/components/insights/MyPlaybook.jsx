@@ -26,6 +26,7 @@ import { useRouteOpened } from '../../lib/notebookUsage'
 import { cardStats, findingText, fmtDollar } from '../../lib/playbookFormat'
 import { RouteLanding } from '../../lib/routeFocus'
 import { WORDING } from '../../lib/sampleSize'
+import { closedHref, tradeHref } from '../../lib/tradeLinks'
 import LoadFailed, { SaveFailed } from '../LoadFailed'
 import { inside, plural, rText, sentence } from '../analytics/partWords'
 import { Help, Nothing, StatTable } from '../analytics/parts'
@@ -51,7 +52,6 @@ async function defaultSaveSnapshot(payload) {
 }
 
 const noteHref = (id) => `/journal/notebook?note=${encodeURIComponent(id)}`
-const tradeHref = (id) => `/journal-2-0/trade/${encodeURIComponent(id)}`
 const DOLLARS = ['expectancy', 'totalPnl']
 const FOLD = <UIcon name="chevronRight" size={11} gold={false} />
 
@@ -91,7 +91,8 @@ export function StatCell({ label, stat, fmt, onDrill, total = stat?.n, said = fa
 }
 
 const TRADE_COLUMNS = [
-  { key: 'symbol', label: 'Trade', cell: (t) => <Link className={styles.link} to={tradeHref(t.id)}>{t.symbol}</Link> },
+  // An option trade has a `strategyId`: it opens in its window, and says what it was.
+  { key: 'symbol', label: 'Trade', cell: (t) => <><Link className={styles.link} to={closedHref(t)}>{t.symbol}</Link>{t.strategyId && `, ${inside(t.strategy || 'Option trade')}`}</> },
   { key: 'pnl', label: 'P&L', main: true, money: true, sign: (t) => t.pnlDollar, cell: (t) => fmtDollar(t.pnlDollar) },   // privacy: a money column (StatTable)
   { key: 'exit', label: 'Closed', cell: (t) => (t.exitDate ? dateWord(t.exitDate) : '—') },
   { key: 'result', label: 'Result', cell: (t) => t.result || '—' },

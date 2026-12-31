@@ -62,6 +62,18 @@ const kept = () => prefs.setPref.mock.calls.at(-1)
 const shown = async () => { open(); await screen.findByText('75% (9 of 12)') }
 
 describe('MetricsDashboard', () => {
+  it.each([[3, '3 option trades have no share size and are not in it.'], [1, '1 option trade has no share size and is not in it.'], [0, null]])(
+    'results by size, with %s option trades: says which trades are not in the table', async (optionTrades, words) => {
+      prefs.value = JSON.stringify({ cards: ['size_buckets'], kpis: [] })
+      const bucket = (label, pnl) => ({ label, trades: 2, pnl, winRate: 0.5 })
+      const buckets = [bucket('< $1,000', 10), bucket('$1,000-$2,000', 20), bucket('$2,000-$3,000', -5), bucket('> $3,000', 40)]
+      metrics = { ...METRICS, metrics: { size_buckets: { trades: 8, buckets, optionTrades } }, custom: [] }
+      open()
+      expect(within(await screen.findByRole('table', { name: 'Results by size at entry' })).getAllByRole('row')).toHaveLength(5)
+      if (words) expect(screen.getByText(words)).toBeInTheDocument()
+      else expect(screen.queryByText(/no share size/)).toBeNull()
+    })
+
   it('shows the chosen cards and KPIs from one request, with the page’s filters', async () => {
     await shown()
     expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Consistency', 'Payoff and Kelly', 'My KPIs'])
@@ -87,6 +99,29 @@ describe('MetricsDashboard', () => {
     expect(box).toMatchObject({ 'Win rate': '6 of 8', 'Average win': '+$200.00', 'Average loss': '-$100.00', Payoff: '2.00' })
     expect(box).not.toHaveProperty('Kelly')
     expect(within(card('Payoff and Kelly')).getByText('Too few to judge')).toBeInTheDocument()
+  })
+
+  it.each([
+    [{ stop: 5, trueR: 0, maxRisk: 0, unknown: 0 }, 'From the stop of 5 trades.'],
+    [{ stop: 1200, trueR: 3, maxRisk: 1500, unknown: 1 }, 'From the stop of 1,200 trades, the R of 3 trades and the most that 1,500 option trades could lose. 1 trade has no stop and no R.'],
+    [{ stop: 0, trueR: 2, maxRisk: 1, unknown: 0 }, 'From the R of 2 trades and the most that 1 option trade could lose.'],
+  ])('risk per trade says what it is worked out from: %o', async (sources, words) => {
+    prefs.value = JSON.stringify({ cards: ['consistency', 'risk_per_trade'], kpis: [] })
+    metrics = { ...METRICS, metrics: { ...METRICS.metrics, risk_per_trade: { median: 300, mean: 320, p90: 500, max: 900, sources } } }
+    await shown()
+    expect(screen.getByText(words)).toBeInTheDocument()
+    expect(figures(card('Risk per trade'))).toMatchObject({ 'Half of your trades risk less than': '$300.00', Largest: '$900.00' })
+  })
+
+  it.each([
+    [[{ hour: 14, trades: 3, pnl: 90, winRate: 1 }], '2 trades have no time of exit and are not in the hours.'],
+    [[], 'No time of exit was logged, so there is nothing by hour of the day.'],
+  ])('trades whose close is known only by its day: %o', async (byHour, words) => {
+    prefs.value = JSON.stringify({ cards: ['consistency', 'time_intel'], kpis: [] })
+    metrics = { ...METRICS, metrics: { ...METRICS.metrics, time_intel: { byHour, byWeekday: [{ weekday: 'Mon', trades: 5, pnl: 90, winRate: 1 }], holdBuckets: [], hourUnknown: 2 } } }
+    await shown()
+    expect(screen.getByText(words)).toBeInTheDocument()
+    expect(screen.getByText('Monday')).toBeInTheDocument()
   })
 
   it('masks every amount in privacy mode, a KPI made of dollars too', async () => {

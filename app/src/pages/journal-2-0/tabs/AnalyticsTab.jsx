@@ -9,7 +9,6 @@
 import { useContext } from 'react'
 import { scopeFilterCount } from '../../../lib/journal-2-0/scope'
 import Waiting from '../board/Waiting'
-import { OptionsFold } from '../components/analytics/AnalyticsSection'
 import EquityChart from '../components/analytics/EquityChart'
 import { plural } from '../components/analytics/partWords'
 import { Nothing } from '../components/analytics/parts'
@@ -27,8 +26,9 @@ export default function AnalyticsTab() {
   const { scope, apiParams, clearScope } = useScope()
   const { data, isLoading, error, refresh } = useJ2Analytics(apiParams)
   const onBoard = useContext(BoardPartContext)
+  // Every closed trade, shares and options; `ofOptions` of them are option trades.
   const trades = data?.tradeCount ?? 0
-  const strategies = data?.strategyCount ?? 0
+  const ofOptions = data?.strategyCount ?? 0
   const filtered = scopeFilterCount(scope) > 0
   const { account, accounts, isAllAccounts } = useJ2SelectedAccount()
   const connected = (isAllAccounts ? accounts || [] : [account]).some((a) => a?.balanceSource === 'broker')
@@ -38,7 +38,7 @@ export default function AnalyticsTab() {
       <ScopeBar surface="analytics" lead={(
         <>
           <h2 className={styles.title}>Insights</h2>
-          {data && <span className={styles.count}>{!strategies ? plural(trades, 'trade') : trades ? plural(trades, 'share trade') : plural(strategies, 'option trade')}</span>}
+          {data && <span className={styles.count}>{ofOptions && ofOptions >= trades ? plural(trades, 'option trade') : `${plural(trades, 'trade')}${ofOptions ? `, ${ofOptions.toLocaleString('en-US')} in options` : ''}`}</span>}
         </>
       )} />
 
@@ -48,9 +48,7 @@ export default function AnalyticsTab() {
       {data && trades > 0 && <InsightsHub analytics={data} />}
       {/* What a connected account did can be read before its first closed trade. */}
       {data && !trades && connected && <div className={onBoard ? undefined : styles.card}><EquityChart equity={data.equity} performance={data.performance} tradeCount={0} /></div>}
-      {/* A member who trades only options: the parts above read closed stock trades. */}
-      {data && !trades && strategies > 0 && <div className={onBoard ? undefined : styles.card}><OptionsFold analytics={data} defaultOpen /></div>}
-      {data && !trades && !strategies && (
+      {data && !trades && (
         <Nothing action={filtered ? <button type="button" className={p.quiet} onClick={clearScope}>Clear the filters</button> : null}>
           {filtered ? 'No closed trades match these filters.' : `Your setups${connected ? '' : ', equity line'} and habits show here once you have closed trades.`}
         </Nothing>

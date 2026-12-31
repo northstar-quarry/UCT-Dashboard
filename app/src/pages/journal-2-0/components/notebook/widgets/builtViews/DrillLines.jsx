@@ -28,7 +28,8 @@ export default function DrillLines({ lines, more = 0, notes = [], onGone }) {
             const name = <><b>{l.name}</b>{l.tag && <span className={styles.drillPart}>{l.tag}</span>}</>
             const said = typeof l.net === 'number'
             return (
-              <li key={`d${i}`} className={styles.drillTrade} data-why={l.why ? '' : undefined} data-open={l.href ? '' : undefined} data-wide={l.wide ? '' : undefined}>
+              <li key={`d${i}`} className={styles.drillTrade} data-why={l.why ? '' : undefined} data-open={l.href ? '' : undefined} data-wide={l.wide ? '' : undefined}
+                data-two={l.tag && (l.part || l.why) ? '' : undefined}>
                 {l.href ? <Go className={styles.drillName} href={l.href} onGone={onGone}>{name}</Go> : <span className={styles.drillName}>{name}</span>}
                 <span className={styles.drillPart}>{l.part}</span>
                 <span className={styles.drillWhy}>{l.why}</span>

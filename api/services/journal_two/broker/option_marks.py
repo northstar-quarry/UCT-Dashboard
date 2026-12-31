@@ -37,6 +37,7 @@ from zoneinfo import ZoneInfo
 
 from api.services import massive
 from api.services.auth_db import get_connection
+from api.services.journal_two import timeutil
 from api.services.journal_two.broker.historical_equity import occ_symbol
 
 _ET = ZoneInfo("America/New_York")
@@ -47,12 +48,12 @@ _AGG_TTL_SECONDS = 60.0
 _agg_cache: dict[str, tuple[float, list[dict]]] = {}
 
 _OPEN_BROKER_OPT_SQL = """
-    SELECT s.id, s.external_id, s.underlying, s.net_entry, s.entry_date,
+    SELECT s.id, s.source, s.external_id, s.underlying, s.net_entry, s.entry_date, s.broker_current_value,
            l.strike, l.expiration, l.contract_type,
            l.qty AS leg_qty, l.entry_price AS leg_entry, l.side AS leg_side
     FROM j2_option_strategies s
     JOIN j2_option_legs l ON l.strategy_id = s.id
-    WHERE s.user_id = ? AND s.source = 'broker'
+    WHERE s.user_id = ? AND s.source IN ('broker', 'moved')
       AND s.status = 'open' AND s.closed_at IS NULL
 """
 
@@ -170,6 +171,10 @@ def get_option_marks(user_id: str, account_id: str | None = None,
     out: dict[str, Any] = {}
     for r in rows:
         if leg_counts.get(r["id"], 0) > 1:
+            continue
+        # Run out, and the broker counts it no more: the trade waits for its end at zero (option_reconstruct). The contract's last close
+        # would be found for ten days, beside the shares or the cash that an exercise has made of it. Of a moved one no broker says it.
+        if (r["broker_current_value"] == 0 or r["source"] == "moved") and timeutil.is_over(r["expiration"]):
             continue
         try:
             occ = occ_symbol(r["underlying"], r["expiration"],
