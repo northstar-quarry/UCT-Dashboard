@@ -1,0 +1,54 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "SB01",
+   "mutant": "nobody listens to the second one (before the change)",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                self.standby_policy.on_connected = self._on_vendor_connected\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_ingest_runtime.py -k \"back_first\""
+  },
+  {
+   "id": "SB03",
+   "mutant": "both say so",
+   "file": "api/services/bar_stream.py",
+   "from": "                        policy.connected(notify=gap)\n",
+   "to": "                        policy.connected(notify=True)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_ingest_hot_standby.py -k \"back_first or gap\""
+  },
+  {
+   "id": "SB05",
+   "mutant": "the break is overlooked while frames wait (before the change)",
+   "file": "api/services/bar_stream.py",
+   "from": "                    await _behind_a_break(line)\n",
+   "to": "                    pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break or nothing_left or hang_up\""
+  },
+  {
+   "id": "SB07",
+   "mutant": "one that is closing counts as open",
+   "file": "api/services/bar_stream.py",
+   "from": "in (State.CLOSING, State.CLOSED)",
+   "to": "in (State.CLOSED,)",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break or nothing_left or hang_up\""
+  },
+  {
+   "id": "SB09",
+   "mutant": "it waits for the end of the line (before the review)",
+   "file": "api/services/bar_stream.py",
+   "from": "        if not len(line) and not any(_recv_queue_of(ws)[0] for ws in _live_sockets):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break or nothing_left or hang_up\""
+  },
+  {
+   "id": "SB11",
+   "mutant": "a frame the library holds is forgotten",
+   "file": "api/services/bar_stream.py",
+   "from": "        if not len(line) and not any(_recv_queue_of(ws)[0] for ws in _live_sockets):\n",
+   "to": "        if not len(line):\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break or nothing_left or hang_up\""
+  }
+ ]
+}

@@ -1,0 +1,54 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "SB02",
+   "mutant": "only the second one is listened to",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                self.standby_policy.on_connected = self._on_vendor_connected\n",
+   "to": "                self.standby_policy.on_connected = self._on_vendor_connected\n                self.policy.on_connected = lambda n: None\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_ingest_runtime.py -k \"back_first\""
+  },
+  {
+   "id": "SB04",
+   "mutant": "the second one never says so",
+   "file": "api/services/bar_stream.py",
+   "from": "                        policy.connected(notify=gap)\n",
+   "to": "                        policy.connected(notify=gap and slot == 0)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_ingest_hot_standby.py -k \"back_first or gap\""
+  },
+  {
+   "id": "SB06",
+   "mutant": "it waits for an open one too",
+   "file": "api/services/bar_stream.py",
+   "from": "    while _live_sockets and all(map(_ended, _live_sockets)):\n",
+   "to": "    while _live_sockets:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break or nothing_left or hang_up\""
+  },
+  {
+   "id": "SB08",
+   "mutant": "it does not wait for the frames",
+   "file": "api/services/bar_stream.py",
+   "from": "        await line.passed()\n        await asyncio.sleep(0.005)                           # (its own loop takes it down)\n",
+   "to": "        _live_sockets.clear()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break or nothing_left or hang_up\""
+  },
+  {
+   "id": "SB10",
+   "mutant": "a frame that has come into the line is forgotten",
+   "file": "api/services/bar_stream.py",
+   "from": "        if not len(line) and not any(_recv_queue_of(ws)[0] for ws in _live_sockets):\n",
+   "to": "        if not any(_recv_queue_of(ws)[0] for ws in _live_sockets):\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break or nothing_left or hang_up\""
+  },
+  {
+   "id": "SB12",
+   "mutant": "the one that is back is taken down too",
+   "file": "api/services/bar_stream.py",
+   "from": "in list(filter(_ended, _live_sockets)):   #",
+   "to": "in list(_live_sockets):   #",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hides_no_break or nothing_left or hang_up\""
+  }
+ ]
+}
