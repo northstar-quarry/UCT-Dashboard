@@ -403,7 +403,7 @@ def test_p7_what_the_lists_have_wrong_of_a_split():
     assert T.announced({"DRK": [], "TONX": verb[:2]}, ["DRK", "TONX"], 0) == {"DRK": dark, "TONX": verb} and T.announced({"TONX": []}, ["TONX", "DRK"], 1) == {"TONX": verb}
     # splits the declared list has of companies that had none: Sanofi's receipts were half a share all the time, Chubb's was the old Chubb's and the chart ACE's
     never = {"SNY": [("2010-11-17", 10.0), ("2013-09-30", 5.0)], "BFH": [("2006-06-06", 0.25)], "ES": [("2013-04-30", 2.0)], "CB": [("2006-04-19", 0.5)],
-             "MC": [("2014-08-29", 0.5)], "HR": [("2014-12-16", 0.5)]}
+             "MC": [("2014-08-29", 0.5)], "CPA": [("2013-05-16", 0.5)], "HR": [("2014-12-16", 0.5)]}
     assert T.announced(never, list(never), 0) == dict.fromkeys(never, []) and T.announced({"CB": [("2006-04-19", 2.0)]}, ["CB"], 1) == {"CB": []}
     assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
     assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)
