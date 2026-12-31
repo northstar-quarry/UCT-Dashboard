@@ -1,0 +1,94 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "SC01",
+   "mutant": "a new state of the day is not announced",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        if not self._told:                         # (whatever",
+   "to": "        if False:                         # (whatever",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC04",
+   "mutant": "after a loss the heads name nothing",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            self._snap = self._snap_writer()\n            self._snap_ready = False\n            self._snap_q.clear()\n",
+   "to": "            self._snap = self._snap_writer()\n            self.snap_meta = None\n            self._snap_ready = False\n            self._snap_q.clear()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC07",
+   "mutant": "it never gives up on children",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            if self.snap_child.losses >= SNAP_CHILD_LOSSES:\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC10",
+   "mutant": "the next day stays in this process",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        self.daily_sent = {}\n        self._snap_here = False\n",
+   "to": "        self.daily_sent = {}\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC13",
+   "mutant": "a stuck child is left alone",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "                proc.kill()\n            except Exception:  # noqa: BLE001\n                pass\n",
+   "to": "                pass\n            except Exception:  # noqa: BLE001\n                pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC16",
+   "mutant": "the child goes on after a frame it could not follow",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "                if wrong is not None:\n                    conn.send({\"wrong\": wrong})\n                    continue\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC19",
+   "mutant": "the daily rows of the minute before stay",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "                if said[0]:\n                    daily = {}\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC22",
+   "mutant": "the end of a child is not seen",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            there.close()                          #",
+   "to": "            self._there = there                          #",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC25",
+   "mutant": "the thread does it as before",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        if _snapshot_on() and _snap_child_on():\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC28",
+   "mutant": "the child is asked for by nobody",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        if self.snap_child is None or self._snap_here:\n            return msnap",
+   "to": "        if True:\n            return msnap",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC31",
+   "mutant": "no reason in the log",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "(f\", exit code {code}\" if code is not None else \"\")",
+   "to": "\"\"",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  }
+ ]
+}

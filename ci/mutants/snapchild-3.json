@@ -1,0 +1,86 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "SC03",
+   "mutant": "the newest frame of the copy is added again",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "if seq > getattr(writer, \"given\", -1):   #",
+   "to": "if seq >= getattr(writer, \"given\", -1):   #",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC06",
+   "mutant": "after a loss the day goes on without its past",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            self._snap_ready = False\n            self._snap_q.clear()\n            self._snap_q.append((\"again\", self._snap_gen))\n",
+   "to": "            self._snap_ready = True\n            self._snap_q.clear()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC09",
+   "mutant": "it gives up at the first loss",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            if self.snap_child.losses >= SNAP_CHILD_LOSSES:\n",
+   "to": "            if self.snap_child.losses >= 1:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC12",
+   "mutant": "it waits for an answer a hundred times as long",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            if not self._conn.poll(self.limit_s):\n",
+   "to": "            if not self._conn.poll(self.limit_s * 100):\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC15",
+   "mutant": "nobody looks for a stuck child",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            self.snap_child.end_if_stuck()         #",
+   "to": "            pass         #",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC18",
+   "mutant": "a put that raised is the end of the child",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "                except Exception as e:  # noqa: BLE001 - R2's failure is this snapshot's, never the day's\n                    why = f\"{type(e).__name__}: {e}\"[:200]\n",
+   "to": "                except ValueError as e:\n                    why = f\"{type(e).__name__}: {e}\"[:200]\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC21",
+   "mutant": "the child is no daemon",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "args=(there, self._put), daemon=True, name=\"minute-frames-snapshot\")",
+   "to": "args=(there, self._put), daemon=False, name=\"minute-frames-snapshot\")",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC24",
+   "mutant": "a child that hangs is not ended",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            if proc is not None and proc.is_alive():\n                proc.kill()\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC27",
+   "mutant": "a child for nothing",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        if _snapshot_on() and _snap_child_on():\n",
+   "to": "        if _snap_child_on():\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC30",
+   "mutant": "the snapshot is named although the day changed meanwhile",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "                    named = gen == self._snap_gen\n",
+   "to": "                    named = True\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py tests/test_minute_snapshot.py"
+  }
+ ]
+}

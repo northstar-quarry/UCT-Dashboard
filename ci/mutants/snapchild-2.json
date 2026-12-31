@@ -1,0 +1,94 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "SC02",
+   "mutant": "frames that came with the copy are added again",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "if seq > getattr(writer, \"given\", -1):   #",
+   "to": "if True:   #",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC05",
+   "mutant": "a snapshot not named yet is lost with the child",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "                self._snap_done = (self._snap_gen, *self._snap_done[1:])\n",
+   "to": "                self._snap_done = None\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC08",
+   "mutant": "one more loss than said",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            if self.snap_child.losses >= SNAP_CHILD_LOSSES:\n",
+   "to": "            if self.snap_child.losses > SNAP_CHILD_LOSSES:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC11",
+   "mutant": "the losses of all days are one sum",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            self.snap_child.losses = 0\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC14",
+   "mutant": "a child at work is ended",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "proc is not None and self._clock() - since > self.limit_s + 5:",
+   "to": "proc is not None:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC17",
+   "mutant": "a put that was refused counts",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "                    ok = bool(put(key, body, \"application/octet-stream\"))\n                except Exception as e:  # noqa: BLE001 - R2's failure is this snapshot's, never the day's\n                    why =",
+   "to": "                    ok = put(key, body, \"application/octet-stream\") is not None\n                except Exception as e:  # noqa: BLE001 - R2's failure is this snapshot's, never the day's\n                    why =",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC20",
+   "mutant": "only the first piece of the daily rows",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            self._say(\"daily\", first, part)\n            first = False\n",
+   "to": "            self._say(\"daily\", first, part)\n            break\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC23",
+   "mutant": "a lost child is kept",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "            code = self._exit_code() if isinstance(e, (EOFError, OSError)) and not isinstance(e, TimeoutError) else None\n            self.end()\n",
+   "to": "            code = self._exit_code() if isinstance(e, (EOFError, OSError)) and not isinstance(e, TimeoutError) else None\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC26",
+   "mutant": "the switch does nothing",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        if _snapshot_on() and _snap_child_on():\n",
+   "to": "        if _snapshot_on():\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC29",
+   "mutant": "the name does not hold the time",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "got = writer.write(daily, self.prefix, self._now())",
+   "to": "got = writer.write(daily, self.prefix, 0)",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  },
+  {
+   "id": "SC32",
+   "mutant": "the child does not step back",
+   "file": "api/services/minute_frame_publisher.py",
+   "from": "        os.nice(SNAP_CHILD_NICE)\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_minute_snapshot_child.py"
+  }
+ ]
+}
