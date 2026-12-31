@@ -1247,6 +1247,8 @@ def test_m27_the_file_of_covers():
     ("RTO", 20190806, 368.9, []), ("PUK", 20100601, 1268.9, []), ("CCU", 20140509, 184.75, []), ("AEM", 20150630, 215.9, []), ("KB", 20091008, 343.0, []),
     ("E", 20180503, 1795.6, []), ("HMC", 20181101, 1776.8, []), ("TM", 20150717, 1578.0, []),             # today's count between two filed ones
     ("FHN", 20060502, 125.8, []), ("LAD", 20210720, 30.24, []), ("MU", 20100920, 994.7, []), ("TROX", 20151015, 115.6, []), ("VNET", 20240315, 259.7, []),
+    ("BHP", 20070716, 2857.0, []), ("BHP", 20150527, 2661.5, []), ("BHP", 20190109, 2528.5, []),          # the buyback of December 2018 in one day
+    ("HDB", 20230630, 1864.0, []), ("HDB", 20230808, 2513.5, []), ("AUR", 20211116, 1124.0, []), ("PGY", 20220804, 667.0, []),          # from the day of the merger on
     ("GSK", 20210415, 2522.5 * 0.8, [(20220722, 0.8)]),                                                 # without the shares it holds itself, as today's
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
