@@ -3,6 +3,9 @@ const GAP = 4
 const MARGIN = 8
 const LEAST_H = 120
 const FLOAT_W = 400
+/** An option trade says what it was ("Call credit spread") where a share trade says "Long": this wide, its setup is still read whole. */
+const FLOAT_WIDE = 500
+export const floatWidth = (lines) => (lines.some((l) => (l.tag || '').length > 'Short'.length) ? FLOAT_WIDE : FLOAT_W)
 export const FLOAT_MAX_H = 420
 /** Where the floating panel stands in a window `vw` by `vh`: its left edge at the mark's, under it when there is room for
  *  the whole panel or more room than over it, else over it; always whole inside the window. Pure. */

@@ -164,6 +164,21 @@ describe('what stands around the positions', () => {
     expect([url, sent.method, JSON.parse(sent.body)]).toEqual(['/api/j2/options/mark-expired-batch', 'POST', { strategyIds: ['o1'] }])
     expect(refresh).toHaveBeenCalled()
   })
+  it('one with a leg that still runs is not over; and nothing is called closed that the server left open', async () => {
+    const near = { ...CALL.legs[0], expiration: '2020-01-17' }, two = (id, ...legs) => ({ ...CALL, id, strategyType: 'calendar', legs })
+    world.options = { strategies: [two('o1', near, { ...CALL.legs[0], legIndex: 1 })], refresh: vi.fn() }
+    const { unmount } = book()
+    expect(screen.queryByRole('alert')).toBeNull()
+    unmount()
+    world.options = { strategies: [two('o1', near), two('o2', near)], refresh: vi.fn() }
+    for (const [marked, said] of [[1, '1 of 2 options closed as expired. The others could not be closed.'], [0, 'Those options could not be closed. Nothing was changed.']]) {
+      globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ marked, skipped: [] }) }))
+      const { unmount: gone } = book()
+      fireEvent.click(screen.getByRole('button', { name: 'Close as expired' }))
+      expect(await screen.findByText(said)).toBeInTheDocument()
+      gone()
+    }
+  })
   it('a board’s filter that hides them all is said, and can be cleared there; "no open positions" would be untrue', () => {
     const { clear } = book({}, { scope: { symbol: 'TSLA' } })
     expect(screen.getByText('None of your 3 open positions match this board’s filters.')).toBeInTheDocument()

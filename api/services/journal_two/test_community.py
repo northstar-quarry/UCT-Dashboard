@@ -121,6 +121,19 @@ def test_only_opted_in_users_appear(db_conn):
     assert got[0]["trader"] == "Alice"
 
 
+def test_settings_that_cannot_be_read_hide_only_their_own_member(db_conn):
+    from api.services.journal_two import community as svc
+
+    for uid in ("u1", "u2"):
+        _add_user(db_conn, uid, f"{uid}@x.com")
+        _set_sharing(db_conn, uid, True)
+        _add_trade(db_conn, uid)
+        _add_position(db_conn, uid)
+    db_conn.execute("UPDATE j2_settings SET data = '{' WHERE user_id = 'u2'")
+    db_conn.commit()
+    assert [len(f(conn=db_conn)) for f in (svc.list_shared_trades, svc.list_shared_open_positions, svc.list_trader_summaries)] == [1, 1, 1]
+
+
 def test_user_without_settings_row_is_excluded(db_conn):
     """A user who never saved settings shouldn't appear (no opt-in)."""
     from api.services.journal_two import community as svc

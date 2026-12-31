@@ -49,7 +49,9 @@ export function accountHeadline({ account, live = null, perfBase = null, positio
   }
   // ⛔ Under the broker's own marks the day is not split into the session and what came after it: the split is made of our feed's
   // prices, and one line would then be two vendors' (measured 2026-08-29: −$30.71 where the broker's app showed +$2.28).
-  const split = live && !preferBrokerMarks ? extendedSessionSplit(positions, prices, { cash: effectiveBrokerCash(account) ?? 0, optionMarketValue, todayIso }) : null
+  // Only what this broker sent, as in the account's value (brokerLiveSummary): not what was typed in here, or moved here from another one.
+  const its = (positions || []).filter((p) => p?.source === 'broker')
+  const split = live && !preferBrokerMarks ? extendedSessionSplit(its, prices, { cash: effectiveBrokerCash(account) ?? 0, optionMarketValue, todayIso }) : null
   if (!split) return head
   if (split.session !== 'post_market') return { ...head, word: 'overnight' }
   // After the close "today" stands still at 4 pm and the move since has its own words.

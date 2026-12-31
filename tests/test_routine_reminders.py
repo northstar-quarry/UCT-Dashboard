@@ -49,7 +49,7 @@ def on(monkeypatch):
 def bell(monkeypatch):
     """Spies the one delivery: records each add_alert call and fills the `channels` out-dict from
     the REAL add_alert, so the test reads what the alerts module itself reports."""
-    from api.services import alerts
+    from api.services import alerts, watchlist_alert_service  # noqa: F401 -- loaded before the patch: loaded under it, it keeps the spy
     real = alerts.add_alert
     calls: list[dict] = []
 

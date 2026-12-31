@@ -28,6 +28,7 @@ import Waiting from '../../board/Waiting'
 import useJournalRules from '../../hooks/useJournalRules'
 import { editRule } from '../../lib/blocks/rulesApi'
 import { wordStat } from '../../lib/sampleSize'
+import { tradeHref } from '../../lib/tradeLinks'
 import tagWords from '../../lib/tagWords'
 import LoadFailed, { SaveFailed } from '../LoadFailed'
 import Toast from '../Toast'
@@ -46,7 +47,6 @@ const fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => {
   if (!r.ok) throw new Error(`${r.status}`)
   return r.json()
 })
-const tradeHref = (id) => `/journal-2-0/trade/${encodeURIComponent(id)}`
 
 export default function ChecklistFromWinners({ accountId }) {
   const scope = accountId || 'all'

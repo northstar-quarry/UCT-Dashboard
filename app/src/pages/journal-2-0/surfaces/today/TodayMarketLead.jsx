@@ -72,6 +72,7 @@ export default function TodayMarketLead({
   const optionMarketValue = useMemo(
     () => (optionStrategies || []).reduce(
       (s, o) => {
+        if (o?.source !== 'broker') return s
         const live = optionMarks?.[o?.id]?.currentValue
         const v = Number.isFinite(live) ? live : o?.brokerCurrentValue
         return s + (Number.isFinite(v) ? v : 0)

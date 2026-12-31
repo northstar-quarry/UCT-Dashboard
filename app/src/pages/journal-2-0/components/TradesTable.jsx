@@ -13,8 +13,9 @@ import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { dateWord, money, moneySigned, percent, rMultiple, shares as fmtShares } from '../../../lib/journal-2-0'
 import { usePlanStatuses } from '../hooks/usePlanGrade'
 import { pickOfTrade, rowsAhead, useBoardPick, useBoardPickedId } from '../lib/boardChart'
+import { dayInOnePiece } from '../lib/optionCalcs'
 import { isFractional } from '../lib/positionColumns'
-import { PRIVATE_TRADE_COLUMNS, TRADES_SORT, tradeDays, tradeFigures } from '../lib/tradeLog'
+import { NO_OPTION_R, PRIVATE_TRADE_COLUMNS, TRADES_SORT, tradeDays, tradeFigures } from '../lib/tradeLog'
 import useBookRows from '../lib/useBookRows'
 import BookList, { BookRow } from './BookList'
 import BookTable, { MoreRows } from './BookTable'
@@ -33,6 +34,7 @@ const MISSING = {
   entryPrice: 'The entry price is not known.', exitPrice: 'The exit price is not known.', holdDays: 'The days are not known.',
   rMultiple: 'There was no stop, so there is nothing to compare it with.', originalStop: 'There was no stop.', fees: 'No fees.', setup: 'No setup.',
 }
+const whyNone = (key, trade) => (key === 'rMultiple' && trade.isOption ? NO_OPTION_R : MISSING[key] || 'It is not known.')
 
 /** One figure in words. */
 function figure(key, v, trade) {
@@ -61,9 +63,9 @@ function Marks({ unplanned, reviewed }) {
   )
 }
 
-/** The setup of a trade: words until it is pressed, then the member's own list. An option strategy's is read here and changed in its own form. */
+/** The setup of a trade: words until it is pressed, then the member's own list. */
 function Setup({ trade, setups, onPick }) {
-  if (!onPick || trade.isOption) return trade.setup || <NoFigure why={MISSING.setup} />
+  if (!onPick) return trade.setup || <NoFigure why={MISSING.setup} />
   const names = !trade.setup || setups.includes(trade.setup) ? setups : [...setups, trade.setup]      // one taken off the list since
   return (
     <ChoiceMenu
@@ -94,9 +96,9 @@ export default function TradesTable({ trades, accountNames = null, columns, revi
   const walk = useMemo(() => ({ walk: list.sorted.filter((r) => !r.of.isOption).map((r) => String(r.of.id)) }), [list.sorted])
   const open = (x) => (x.isOption ? onOption(x) : navigate(hrefOf(x), { state: walk }))
   const press = (x) => { if (!toChart?.(pickOfTrade(x))) open(x) }
-  const name = (x, className) => (x.isOption
-    ? <button type="button" className={className} title="Open the trade" aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)}>{x.symbol}</button>
-    : <Link className={className} to={hrefOf(x)} state={walk} title="Open the trade" data-row-key={String(x.id)}>{x.symbol}</Link>)
+  const name = (x, className, said = x.symbol) => (x.isOption
+    ? <button type="button" className={className} title="Open the trade" aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)}>{said}</button>
+    : <Link className={className} to={hrefOf(x)} state={walk} title="Open the trade" data-row-key={String(x.id)}>{said}</Link>)
 
   if (isPhone) {
     return (
@@ -110,7 +112,7 @@ export default function TradesTable({ trades, accountNames = null, columns, revi
                 : x.isOption
                   ? <button type="button" className={l.cover} aria-label={`Open ${x.symbol}`} aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)} />
                   : <Link className={l.cover} to={hrefOf(x)} state={walk} aria-label={`Open ${x.symbol}`} data-row-key={String(x.id)} />}
-              name={<>{toChart ? name(x, l.open) : x.symbol}{marks(x)}</>}
+              name={<>{toChart ? name(x, l.open, dayInOnePiece(x.symbol)) : dayInOnePiece(x.symbol)}{marks(x)}</>}
               under={<span className={t.one}>{!x.isOption && `${x.side} `}<span data-private>{figure('shares', is.shares, x)}</span>{x.isOption && (is.shares === 1 ? ' contract' : ' contracts')} · {tradeDays(x)}{is.account && ` · ${is.account}`}{x.setup && ` · ${x.setup}`}</span>}
               made={is.pnlDollarNet} pct={is.pnlPercent} dp={x.isOption ? 1 : 2} why="The result is not known."
               beneath={is.rMultiple == null ? null : rMultiple(is.rMultiple)}
@@ -125,7 +127,7 @@ export default function TradesTable({ trades, accountNames = null, columns, revi
   const cell = (key, { of: x, is }) => {
     if (key === 'symbol') return <span className={t.named}>{name(x, t.name)}{marks(x)}</span>
     if (key === 'setup') return <Setup trade={x} setups={setups} onPick={onSetup} />
-    return is[key] == null ? <NoFigure why={MISSING[key] || 'It is not known.'} /> : figure(key, is[key], x)
+    return is[key] == null ? <NoFigure why={whyNone(key, x)} /> : figure(key, is[key], x)
   }
   return (
     <BookTable

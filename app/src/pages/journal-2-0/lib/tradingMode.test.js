@@ -38,9 +38,13 @@ it('a new trade goes to the first account that shows its kind; where none does, 
 
 it('an empty list says what is hidden and where that is chosen, or nothing', () => {
   const where = ' Change it in the menu at the top, under Account settings.'
-  expect(leftOutWords({}, 'trade')).toBeNull()
-  expect(leftOutWords({ shares: 7 }, 'position')).toBe(`7 share positions are hidden: only options are shown.${where}`)
-  expect(leftOutWords({ shares: 1 }, 'position')).toBe(`1 share position is hidden: only options are shown.${where}`)
-  expect(leftOutWords({ options: 3 }, 'trade')).toBe(`3 option trades are hidden: only shares are shown.${where}`)
-  expect(leftOutWords({ shares: 2, options: 3 }, 'trade')).toBe(`5 trades are hidden: each account shows one kind only.${where}`)
+  expect(leftOutWords({}, 'trade', 'both')).toBeNull()
+  expect(leftOutWords({ shares: 7 }, 'position', 'options')).toBe(`7 share positions are hidden: only options are shown.${where}`)
+  expect(leftOutWords({ shares: 1 }, 'position', 'options')).toBe(`1 share position is hidden: only options are shown.${where}`)
+  // a hidden trade is in every result, as it is in the account's balance: the log says so
+  expect(leftOutWords({ options: 3 }, 'trade', 'shares')).toBe(`3 option trades are hidden, but still count in your results: only shares are shown.${where}`)
+  expect(leftOutWords({ shares: 1 }, 'trade', 'options')).toBe(`1 share trade is hidden, but still counts in your results: only options are shown.${where}`)
+  // All accounts, and they are set differently: "only shares are shown" would be untrue of a list that shows both
+  expect(leftOutWords({ shares: 2, options: 3 }, 'trade', 'both')).toBe(`5 trades are hidden, but still count in your results: some of your accounts show one kind only.${where}`)
+  expect(leftOutWords({ options: 1 }, 'trade', 'both')).toBe(`1 option trade is hidden, but still counts in your results: some of your accounts show one kind only.${where}`)
 })

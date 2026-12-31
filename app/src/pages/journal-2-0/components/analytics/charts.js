@@ -39,8 +39,9 @@ export function useKit() {
         grid: { left: 1, right: 10, top: 12, bottom: 4, containLabel: true },
         tooltip: { ...kit.base.tooltip, trigger: 'axis', padding: [8, 10], textStyle: { color: ink.bright, fontSize: 12 }, axisPointer: { type: 'line', lineStyle: { color: ink.edge, type: 'solid' } } },
       },
-      // The words stay under the chart when a bar goes below the zero line.
-      category: { type: 'category', axisLine: { show: false, onZero: false }, axisTick: { show: false }, axisLabel: { ...label, hideOverlap: true } },
+      // The words stay under the chart when a bar goes below the zero line. A month may have its year below it: left alone, the library takes
+      // the height of a line from the width of a Chinese character, and on a computer without one the year lay on the month (2026-12-30).
+      category: { type: 'category', axisLine: { show: false, onZero: false }, axisTick: { show: false }, axisLabel: { ...label, lineHeight: 14, hideOverlap: true } },
       money: { ...value, axisLabel: { ...label, formatter: axisMoney } },
       count: { ...value, minInterval: 1 },
       share: { ...value, min: 0, max: 1, interval: 0.25, axisLabel: { ...label, formatter: (v) => `${Math.round(v * 100)}%` } },

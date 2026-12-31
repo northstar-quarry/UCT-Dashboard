@@ -1236,7 +1236,7 @@ def _what_compass_did_this_week(*, user, days: int = 7) -> dict:
             rows = conn.execute(
                 """SELECT output_type FROM j2_coach_outputs
                     WHERE user_id = ? AND created_at >= ?
-                      AND forgotten = 0""",
+                      AND forgotten = 0 AND body != ''""",      # a focus alone is no review
                 (uid, cutoff_iso),
             ).fetchall()
         finally:
@@ -3511,8 +3511,9 @@ def _register_all() -> None:
     _vt.voice_tool(
         name="analyze_hold_duration",
         description=(
-            "Compare winners' vs losers' average hold times. Surfaces "
-            "cutting-winners-short or holding-losers patterns. Call for 'am I "
+            "Compare winners' vs losers' average hold times. `hint` is "
+            "holding_losers when losers were held clearly longer than winners, "
+            "else balanced. Call for 'am I "
             "cutting winners short', 'am I holding losers too long', 'how long "
             "do I hold trades'."
         ),

@@ -39,6 +39,7 @@ export default function TableView({ params, onDrill, label = 'Widget rows, as ca
                   <td key={model.columns[i]?.key || i} title={[c.full, board && c.small ? 'Small sample' : ''].filter(Boolean).join(', ') || undefined} className={tone(c, i)}>
                     {board && c.text === NO_DATA ? <span aria-label={NO_DATA}>—</span> : c.text}
                     {i === 0 && r.flagged && <span className={styles.flagged}>Flagged</span>}
+                    {i === 0 && r.option && <span className={styles.flagged}>Option</span>}
                     {c.small && <Small board={board} />}
                   </td>
                 ))}

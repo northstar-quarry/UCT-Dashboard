@@ -42,6 +42,11 @@ def number(value: Any) -> str:
         return str(value)
 
 
+def profit_factor(value: Any) -> str:
+    """It is kept up to 5 (measures._profit_factor), and a time without a loss has that 5: "5 or more", as the boards say it ("5+")."""
+    return "—" if value is None else "5 or more" if value >= 5 else f"{value:.2f}"
+
+
 def listed(words: Iterable[str]) -> str:
     """"VCP", "VCP and Flag", "VCP, Flag and Pullback"."""
     all_ = [w for w in words if w]

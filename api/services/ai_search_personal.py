@@ -156,7 +156,8 @@ def _fmt_heat(user_id, account_id):
     return ("EXPOSURE: " + "; ".join(bits)) if bits else ""
 
 def _fmt_edge(user_id, account_id):
-    # edge_for_setups returns {setup_name: {n, avg_r, total_r, win_rate, verdict, muted, note}}
+    # edge_for_setups returns {setup_name: {n, r_n, avg_r, total_r, win_rate, verdict, muted, note}}; the average is over the r_n trades
+    # that have an R (a broker's option trades have none), so that is the number beside it
     try:
         e = _edge_for(user_id, account_id)
     except Exception:
@@ -166,7 +167,8 @@ def _fmt_edge(user_id, account_id):
     out = []
     for setup, d in list(e.items())[:6]:
         if d.get("avg_r") is not None:
-            out.append(f"{setup} {d['avg_r']:+.2f}R" + (f"/{d.get('n')}t" if d.get("n") else ""))
+            n = d.get("r_n", d.get("n"))
+            out.append(f"{setup} {d['avg_r']:+.2f}R" + (f"/{n}t" if n else ""))
         elif d.get("note"):
             out.append(f"{setup} ({d['note']})")
     return ("YOUR EDGE BY SETUP: " + "; ".join(out)) if out else ""

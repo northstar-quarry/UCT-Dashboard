@@ -49,6 +49,28 @@ def test_get_settings_idempotent_after_seed(db_conn):
     assert first["createdAt"] == second["createdAt"]
 
 
+@pytest.mark.parametrize("ask", ("read", "save"))
+def test_two_requests_of_a_first_visit_at_once(db_conn, monkeypatch, ask):
+    """Both find no settings yet. Until 2026-12-31 the second one to write them answered with a server error."""
+    from api.services.journal_two import settings as svc
+    path, make, others = db_conn.execute("PRAGMA database_list").fetchone()["file"], svc.uuid.uuid4, []
+
+    def meanwhile():
+        if not others:
+            others.append("on its way")
+            other = sqlite3.connect(path)
+            other.row_factory = sqlite3.Row
+            others.append(svc.get_settings("user-1", conn=other)["id"])
+            other.close()
+        return make()
+
+    monkeypatch.setattr(svc.uuid, "uuid4", meanwhile)
+    got = svc.get_settings("user-1", conn=db_conn) if ask == "read" else svc.upsert_settings("user-1", _make_payload(account_size=50_000), conn=db_conn)
+    kept = svc.get_settings("user-1", conn=db_conn)
+    assert got["id"] == kept["id"] == others[1]
+    assert got["accountSize"] == kept["accountSize"] == (100_000 if ask == "read" else 50_000)
+
+
 def test_user_isolation(db_conn):
     from api.services.journal_two import settings as svc
     svc.upsert_settings("user-A", _make_payload(account_size=50_000), conn=db_conn)

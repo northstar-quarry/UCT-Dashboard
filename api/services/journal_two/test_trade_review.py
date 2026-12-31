@@ -134,7 +134,7 @@ def test_a_closed_option_strategy_is_reviewed_from_its_legs(db_conn):
         "bought 2 x 550 call expiring 2099-01-15, opened at 8.0, ended at 12.0",
         "sold 2 x 560 call expiring 2099-01-15, opened at 3.0, ended at 4.0",
         "Opened: 2026-05-01, paid $1,000.00", "Ended: 2026-05-11, closed", "$P&L after fees: 597.0", "Hold days: 10",
-        "Trader's notes: Sold too early.", "(Bull Flag, share trades only)",
+        "Trader's notes: Sold too early.", "(Bull Flag)",
     ):
         assert words in said, words
     assert "Shares:" not in said and "Stop:" not in said
@@ -220,6 +220,18 @@ def test_list_reviews_returns_recent_first(db_conn):
     assert (only("u_r", t1), only("somebody else", t1), only("u_r", "no such trade")) == (["review one"], [], [])
     tr.forget_review(out["reviews"][1]["id"], user_id="u_r", conn=db_conn)
     assert only("u_r", t1) == []
+
+
+def test_the_review_of_a_deleted_trade_is_not_listed(db_conn):
+    """The voice reads out the first of this list as "your latest review" (2026-12-30)."""
+    from api.services.journal_two import trade_review as tr, trades
+    acc = _seed_account(db_conn)
+    kept, gone = [_insert_trade(db_conn, user_id="u_r", account_id=acc["id"], exit_iso=f"2026-05-1{i}T20:00:00+00:00") for i in (0, 1)]
+    for trade, words in ((kept, "review one"), (gone, "review two")):
+        tr.generate_review(user_id="u_r", account_id=acc["id"], trade_id=trade, client=FakeReviewClient(words), conn=db_conn)
+    assert trades.delete_trade("u_r", gone, conn=db_conn) is True
+    assert [r["body"] for r in tr.list_reviews(user_id="u_r", account_id=acc["id"], conn=db_conn)["reviews"]] == ["review one"]
+    assert tr.list_reviews(user_id="u_r", account_id=acc["id"], trade_id=gone, conn=db_conn)["reviews"] == []
 
 
 def test_set_feedback_updates_row(db_conn):

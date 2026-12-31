@@ -132,7 +132,7 @@ def reconcile_cash_flows(user_id: str, broker_account: dict,
     flows += [to_share_transfer_flow(adj, broker_account_id)
               for adj in (share_adjustments or [])]
     try:
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
         for flow in flows:
             if flow is None:
                 continue
