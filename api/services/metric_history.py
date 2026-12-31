@@ -360,8 +360,8 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
     sized = lines if column == "market_cap" or not others else _on(days, others, *_read("market_cap", since))
     closes, recounted = asof_scan._closes(others, days), False
     paid = _paid_over(days, rebuilt, [t for t in others if asof_money.RECEIPT in known[t]])
-    record = [t for t in others if t in asof_money.REPORTED or t in asof_money.held() or t in asof_money.mergers()]
-    worth, held = _on_record(days, rebuilt, record, closes, known), {t: (lines[t].copy(), sized[t].copy()) for t in record}
+    record = [t for t in others if any(t in told for told in (asof_money.REPORTED, asof_money.held(), asof_money.mergers(), asof_money.covers()))]
+    worth, held = _on_record(days, rebuilt, record, closes, known, since), {t: (lines[t].copy(), sized[t].copy()) for t in record}
     for t, by in _through(column, days, rebuilt, [t for t in ours if asof_money.RECEIPT not in known[t]], sized, closes).items():
         lines[t] = lines[t] * by
     for t in (t for t in others if asof_money.FUND not in known[t]):
@@ -421,19 +421,26 @@ def _paid_over(days: List[int], rebuilt: np.ndarray, receipts: List[str]) -> Dic
     return out
 
 
-def _on_record(days: List[int], rebuilt: np.ndarray, tickers: List[str], closes: Mapping[tuple, float], known: dict) -> Dict[str, np.ndarray]:
+def _on_record(days: List[int], rebuilt: np.ndarray, tickers: List[str], closes: Mapping[tuple, float], known: dict, since: int = 0) -> Dict[str, np.ndarray]:
     """{ticker: what the company was worth on each rebuilt day by its own reports and mergers (`asof_money.recorded`)}, nan on a
-    day they say nothing of. A receipt at the price paid, as the last rebuilt day of that half-year has it over the chart's."""
+    day they say nothing of. A receipt at the price paid, as the last rebuilt day of that half-year has it over the chart's. On days
+    before the chart begins (the ticker was another company's) at the price the day's own row has."""
     from api.services.screener import asof_money
     marks, splits = _marks(days, rebuilt), asof_money._declared(tickers) if tickers else {}
     over = _factors([days[i] for i in marks]) if any(asof_money.RECEIPT in known[t] for t in tickers) else {}
-    out = {t: np.full(len(days), np.nan) for t in tickers}
+    out, bare = {t: np.full(len(days), np.nan) for t in tickers}, {}
     for t in tickers:
         for i in np.flatnonzero(rebuilt):
             close, shares = closes.get((t, days[i])), asof_money.recorded(t, days[i], splits.get(t))
             if close and shares:
                 mark = days[next(m for m in marks if m >= i)]
                 out[t][i] = close * shares * (over[mark][1].get(t, 1.0) if mark in over else 1.0)
+            elif shares:
+                bare.setdefault(t, {})[i] = shares
+    paid = _on(days, list(bare), *_read("price", since)) if bare else {}
+    for t, by_day in bare.items():
+        for i, shares in by_day.items():
+            out[t][i] = asof_money.on_todays(float(paid[t][i]), None, splits.get(t), days[i])[-1] * shares
     return out
 
 
