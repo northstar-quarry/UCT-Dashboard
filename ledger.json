@@ -50180,6 +50180,17 @@
     "SPY",
     "QQQ"
    ]
+  },
+  {
+   "id": "cloud/52983827829-1/LIVE-stay",
+   "at": "2026-12-31T14:55:11+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA"
+   ],
+   "reused": [
+    "NVDA"
+   ]
   }
  ]
 }
