@@ -75,6 +75,31 @@ describe('BrokerConnectionsCard — Webull incident regressions (2026-07-15)', (
   })
 })
 
+describe('BrokerConnectionsCard: no account has come in yet', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+  const asked = () => global.fetch.mock.calls.filter(([url]) => String(url).includes('/accounts/refresh')).length
+  const synced = () => global.fetch.mock.calls.filter(([url]) => String(url).includes('/broker/sync')).length
+
+  it('Sync now asks for the accounts, as the card says, and then for their trades', async () => {
+    mockFetch([['/api/j2/broker/status', { body: STATUS }]])
+    render(<BrokerConnectionsCard />)
+    await screen.findByText(/Press Sync now to ask again\./)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled())
+    const [before, was] = [asked(), synced()]
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
+    await waitFor(() => expect(synced()).toBe(was + 1))
+    expect(asked()).toBe(before + 1)
+  })
+
+  it('with accounts here a sync asks for no others', async () => {
+    mockFetch([['/api/j2/broker/status', { body: { ...STATUS, accounts: [{ id: 'a1', accountName: 'Schwab', brokerage: 'Schwab', syncEnabled: true }] } }]])
+    render(<BrokerConnectionsCard />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync now' }))
+    await waitFor(() => expect(synced()).toBe(1))
+    expect(asked()).toBe(0)
+  })
+})
+
 describe('BrokerConnectionsCard — portal return path', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/settings?broker=connected')

@@ -19,6 +19,7 @@ Dismiss just records the user's decision; both rows stay.
 
 from __future__ import annotations
 
+import math
 import sqlite3
 import threading
 import uuid
@@ -26,6 +27,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
+from api.services.journal_two import timeutil
 from api.services.journal_two.broker import hand_over
 from api.services.journal_two.trade_refs import FROM_A_BROKER
 
@@ -37,12 +39,9 @@ def _now_iso() -> str:
 
 
 def _days_apart(a: str, b: str) -> float:
-    try:
-        da = datetime.fromisoformat((a or "").replace("Z", "+00:00"))
-        db = datetime.fromisoformat((b or "").replace("Z", "+00:00"))
-        return abs((da - db).total_seconds()) / 86400.0
-    except (ValueError, AttributeError):
-        return 999.0
+    """999: one of them cannot be read. (One stamp without a time zone stopped the whole search until 2026-12-31.)"""
+    apart = abs(timeutil.instant(a) - timeutil.instant(b)) / 86400.0
+    return apart if math.isfinite(apart) else 999.0
 
 
 def _close_ratio(a: float, b: float) -> float:

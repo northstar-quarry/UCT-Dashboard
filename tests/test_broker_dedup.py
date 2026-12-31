@@ -47,6 +47,14 @@ def _flag_count(user="u1", status="pending"):
         conn.close()
 
 
+def _flags(user="u1"):
+    conn = auth_db.get_connection()
+    try:
+        return [dict(r) for r in conn.execute("SELECT * FROM j2_broker_dup_flags WHERE user_id=?", (user,))]
+    finally:
+        conn.close()
+
+
 def _trade_ids(user="u1"):
     conn = auth_db.get_connection()
     try:
@@ -61,6 +69,17 @@ def test_exact_match_flagged(env):
     out = dedup.scan_for_duplicates("u1")
     assert out["flagged"] == 1
     assert _flag_count() == 1
+
+
+@pytest.mark.parametrize("odd", ("2026-06-01T09:30:00", "2026-06-01", "some day", ""))
+def test_a_date_that_reads_oddly_does_not_stop_the_search(env, odd):
+    """Until 2026-12-31 one stamp without a time zone ended it for all trades, and nobody heard of it."""
+    _ins("odd", ed=odd, source=None)
+    _ins("manual1", symbol="AMD", source=None)
+    _ins("broker1", source="broker")
+    _ins("broker2", symbol="AMD", source="broker")
+    dedup.scan_for_duplicates("u1")
+    assert ("manual1", "broker2") in {(f["manual_trade_id"], f["broker_trade_id"]) for f in _flags()}
 
 
 def test_different_symbol_not_flagged(env):

@@ -137,7 +137,10 @@ export default function BrokerConnectionsCard() {
     try {
       // full=1 re-fetches ALL history (catches activities SnapTrade backfilled
       // after the first sync, e.g. options); force=1 also bypasses the cooldown.
-      const r = await fetch('/api/j2/broker/sync?full=1&force=1', { method: 'POST', credentials: 'include' })
+      // A sync asks only about the accounts that are here. With none yet, they are asked for first, as the card says.
+      const none = !(status?.accounts || []).length && !status?.accountsDeletedHere
+      const asked = none ? await fetch('/api/j2/broker/accounts/refresh', { method: 'POST', credentials: 'include' }) : null
+      const r = asked && !asked.ok ? asked : await fetch('/api/j2/broker/sync?full=1&force=1', { method: 'POST', credentials: 'include' })
       if (r.ok) setSaid(broughtWords(syncCounts(await r.json())))
       else setError(refusedWords(r.status, failed))
     } catch {
