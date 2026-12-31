@@ -83,12 +83,17 @@ export function savedWmBehind(savedAtMs, nowMs, settleMs = DAILY_CLOSE_SETTLE_MS
  * daySettleMs). In a time that long a warm asks as the switch does, or every press in it on a name the page expected would wait.
  * `againMs`: the later times after the close from which an index's day is asked for once more (barStore/indexFeed dayAgainMs): an answer from before
  * the last of them that has passed is behind, for a press and for a warm. Between two of them an answer is good.
+ * `openMs`: how long after today's open the server may still have no candle of today for an index (barStore/indexFeed dayOpensMs). The page has no price of an index
+ * to draw that candle with, so in the session its answer from before the open is behind too. In those first minutes an answer is good for DAILY_TODAY_MAX_AGE_MS,
+ * at their end one from within them is asked for once more, and from then on nothing waits until the close.
  */
-export function answeredDayBehind(answeredAtMs, nowMs, { ahead = false, settleMs = DAILY_CLOSE_SETTLE_MS, againMs = [] } = {}) {
+export function answeredDayBehind(answeredAtMs, nowMs, { ahead = false, settleMs = DAILY_CLOSE_SETTLE_MS, againMs = [], openMs = 0 } = {}) {
   if (!Number.isFinite(answeredAtMs) || !Number.isFinite(nowMs)) return false
   // (as of the minute before today's open: savedWmBehind names the session before it there)
   const at = inRegularSession(nowMs) ? nowMs - (etMinuteOfDay(Math.floor(nowMs / 1000)) - RTH_OPEN_MIN + 1) * 60_000 : nowMs
   if (againMs.some((ms) => !savedWmBehind(at, at, ms) && savedWmBehind(answeredAtMs, at, ms))) return true
+  const open = (Math.floor(at / 60_000) + 1) * 60_000   // (today's, in the session)
+  if (at < nowMs && openMs > 0) return answeredAtMs < (nowMs < open + openMs ? Math.max(open, nowMs - DAILY_TODAY_MAX_AGE_MS) : open + openMs)
   if (at < nowMs) return savedWmBehind(answeredAtMs, at, settleMs)
   if (!savedWmBehind(answeredAtMs, nowMs, settleMs)) return false
   if (!savedWmBehind(nowMs, nowMs, settleMs)) return true
