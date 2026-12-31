@@ -15,9 +15,12 @@ Two checks, both cheap:
     before collecting, so peak memory tracks the CAP, not the need (first CI run: 5,857 MB =
     95 % of a 6144 cap, for a build that fit in ~4 GB). What survives a full GC is the need. Fix by
     shrinking the build, or raise the cap in EVERY file of BUILD_FILES together (the rail
-    makes that one change) AND in Railway's stored build commands (worker, flow-worker,
-    bars-api, breadth-v2-runner, terminal-next-monitor, fundamentals-v5-runner), which no
-    file reaches after 2026-12-01.
+    makes that one change) AND in Railway's stored build commands (econ-ingest, fundamentals-v5-runner,
+    breadth-v2-runner, stream-edge, flow-worker, terminal-next-monitor, worker, stream-ingest:
+    read 2026-12-31), which no file reaches after 2026-12-01.
+
+    (2026-12-31) 6144 -> 8192: the build's live heap was 4,753-4,880 MB, 77-79 % of 6144, one feature
+    from the alarm. A build machine there has 24.7 GB (MemTotal 24,671,088 kB, 8 cpus: web's own build log, 2026-12-31).
 
     python tools/build_heap.py values              # print each file's cap
     python tools/build_heap.py headroom heap.log   # CI: exit 1 when the build is too close
