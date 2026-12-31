@@ -40,13 +40,15 @@ export default function WidgetShotPopover({ anchor, take, onClose }) {
     return () => { live = false; if (url) { try { URL.revokeObjectURL(url) } catch { /* jsdom */ } } }
   }, [])
 
+  // the keyboard is where the actions are, so Esc is heard here (in a popped-out window too)
+  useEffect(() => { ref.current?.focus({ preventScroll: true }) }, [])
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); anchor.focus?.() } }
+
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') closeRef.current() }
     // the camera itself toggles, so a press on it is not an outside press
     const onDown = (e) => { if (!ref.current?.contains(e.target) && !anchor.contains(e.target)) closeRef.current() }
-    doc.addEventListener('keydown', onKey)
     doc.addEventListener('pointerdown', onDown, true)
-    return () => { doc.removeEventListener('keydown', onKey); doc.removeEventListener('pointerdown', onDown, true) }
+    return () => { doc.removeEventListener('pointerdown', onDown, true) }
   }, [doc, anchor])
 
   const copy = useCallback(async () => {
@@ -59,7 +61,7 @@ export default function WidgetShotPopover({ anchor, take, onClose }) {
   }, [state])
 
   return createPortal(
-    <div ref={ref} className={`${menu.menu} ${s.pop}`} style={{ right: 'auto', top: 'auto', ...spot }} role="dialog" aria-label="Picture of this widget"
+    <div ref={ref} className={`${menu.menu} ${s.pop}`} style={{ right: 'auto', top: 'auto', ...spot }} role="dialog" tabIndex={-1} onKeyDown={onKey} aria-label="Picture of this widget"
       data-testid="widget-shot-menu" data-shot-exclude="">
       {state.status === 'busy' && <div className={menu.status} role="status">Making the picture…</div>}
       {state.status === 'error' && <div className={menu.status} role="alert">Couldn’t make the picture. Try again</div>}

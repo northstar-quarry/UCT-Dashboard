@@ -26,13 +26,21 @@ export const set = (el, decls, important = false) => {
 }
 export const make = (doc, tag, decls, text) => { const n = set(doc.createElement(tag), decls); if (text != null) n.textContent = text; return n }
 
+// A picture is seen away from the app, on a surface the member's own widget settings may have made light or dark whatever the
+// theme is: so its words take one of two fixed inks, by how light that surface really is. Every other shade is made from them.
+const INKS = { dark: 'var(--paper-surface)', light: 'var(--paper-text-heading)' }
+export const inkOn = (dark) => (dark ? INKS.dark : INKS.light)
+export const faint = (ink, percent) => `color-mix(in srgb, ${ink} ${percent}%, transparent)`
+/** The thin edge round a card. */
+export const edgeOn = (dark) => `1px solid ${faint(inkOn(dark), dark ? 10 : 12)}`
+
 export const isDark = (color) => { const rgb = parseColor(color); return rgb ? luminance(rgb) <= 0.5 : true }
 
 /** The page behind the card: never the card's own color, or the card's edge is lost. */
 export function pageBehind(surface, page) {
   if (surface !== page) return { bg: page, dark: isDark(page) }
   const dark = isDark(surface)
-  return { bg: `color-mix(in srgb, ${surface} ${dark ? 62 : 93}%, #000)`, dark }
+  return { bg: `color-mix(in srgb, ${surface} ${dark ? 60 : 92}%, var(--paper-text-bright))`, dark }
 }
 
 // Each widget names its own up / down (its settings, or the theme it follows); the app theme's own come last.
@@ -47,7 +55,7 @@ export function upDownOf(el) {
     probe.remove()
     return parseColor(c) ? c : null
   }
-  return { up: read('up', 'gain') || 'rgb(47, 175, 104)', down: read('down', 'loss') || 'rgb(223, 70, 70)' }
+  return { up: read('up', 'gain') || 'var(--gain)', down: read('down', 'loss') || 'var(--loss)' }
 }
 
 /** The frame's own styles: the page, with the widget's up color faint in one corner and its down color in the other. A
@@ -68,12 +76,12 @@ export function frameStyles({ bg, dark }, { up, down }) {
   }
 }
 
-export const cardShadow = (dark) => (dark ? '0 18px 44px rgba(0, 0, 0, 0.45)' : '0 14px 34px rgba(20, 24, 32, 0.14)')
+export const cardShadow = (dark) => (dark ? '0 18px 44px rgba(0, 0, 0, 0.45)' : `0 14px 34px ${faint(INKS.light, 14)}`)
 
 // The lines on the frame, lettered like the card's own rows: the first word as a ticker, the rest as the cells beside it.
 // Above the card (z-index), whose shadow would otherwise fall on the words and gray them.
 const LINE = { position: 'relative', 'z-index': 1, display: 'flex', 'align-items': 'center', 'justify-content': 'space-between', gap: '24px', 'white-space': 'pre', padding: `0 ${INSET}px`, height: `${MARK}px`, 'box-sizing': 'border-box', 'font-family': 'var(--font-sans)', 'font-size': '14px', 'line-height': '18px', 'font-weight': 500, 'letter-spacing': 'normal', 'font-variant-numeric': 'tabular-nums' }
-const lineInk = (dark) => ({ ink: dark ? '#f8f7f3' : '#15171b', dim: dark ? 'rgba(248, 247, 243, 0.9)' : 'rgba(21, 23, 27, 0.84)' })
+const lineInk = (dark) => { const ink = inkOn(dark); return { ink, dim: faint(ink, dark ? 90 : 84) } }
 
 /** A chart's top line, the bottom line's twin over the card: logo, ticker · company · timeframe, and the member. It never
  *  widens the picture: on a narrow one the company's name gives way. */

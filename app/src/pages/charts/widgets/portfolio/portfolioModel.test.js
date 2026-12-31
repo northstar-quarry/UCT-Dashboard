@@ -106,8 +106,8 @@ describe('the calendar', () => {
 describe('the table', () => {
   const rows = [{ name: 'A', pct: null, side: 'Long' }, { name: 'B', pct: 2, side: 'Short', pnl: 2, cost: 100 }, { name: 'C', pct: 5, side: 'Long', pnl: 10, cost: 100 }]
   it('empty cells stay last both ways', () => {
-    expect(sortRows(rows, { key: 'pct', dir: -1 }).map((r) => r.name)).toEqual(['C', 'B', 'A'])
-    expect(sortRows(rows, { key: 'pct', dir: 1 }).map((r) => r.name)).toEqual(['B', 'C', 'A'])
+    expect(sortRows(rows, { key: 'pct', dir: 'desc' }).map((r) => r.name)).toEqual(['C', 'B', 'A'])
+    expect(sortRows(rows, { key: 'pct', dir: 'asc' }).map((r) => r.name)).toEqual(['B', 'C', 'A'])
   })
   it('groups, and a total percent weighed by cost', () => {
     expect(groupRows(rows, 'side').map((g) => [g.name, g.rows.length])).toEqual([['Long', 2], ['Short', 1]])
@@ -125,10 +125,10 @@ describe('the table', () => {
 
 describe('the saved choices', () => {
   it('opens on Overview with the default columns', () => {
-    expect(viewOf(null)).toMatchObject({ tab: 'overview', cols: DEFAULT_COLUMNS, sort: { key: 'pct', dir: -1 }, accounts: null, hideUsd: false, hidePct: false, shareUsd: false })
+    expect(viewOf(null)).toMatchObject({ tab: 'overview', cols: DEFAULT_COLUMNS, sort: { key: 'pct', dir: 'desc' }, accounts: null, hideUsd: false, hidePct: false, shareUsd: false })
   })
   it('puts right what is no longer known', () => {
-    expect(viewOf({ tab: 'overview', tabsOff: ['overview'], cols: ['side', 'gone'], sort: { key: 'gone' } })).toMatchObject({ tab: 'positions', cols: ['side'], sort: { key: 'sym', dir: 1 } })
+    expect(viewOf({ tab: 'overview', tabsOff: ['overview'], cols: ['side', 'gone'], sort: { key: 'gone' } })).toMatchObject({ tab: 'positions', cols: ['side'], sort: { key: 'sym', dir: 'asc' } })
   })
   it('the untouched Default account adds nothing; used, or alone, it counts', () => {
     const spare = { id: 'd', name: 'Default', balanceSource: 'manual', startingBalance: 100000, accountSizeIsDefault: true }

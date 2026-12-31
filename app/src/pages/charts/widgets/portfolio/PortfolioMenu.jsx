@@ -35,16 +35,15 @@ export default function PortfolioMenu({ anchor, label, onClose, children }) {
   useEffect(() => {
     ref.current?.querySelector('button')?.focus({ preventScroll: true })
     const down = (e) => { if (!ref.current?.contains(e.target) && !anchor.contains(e.target)) onClose() }
-    const key = (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); anchor.focus?.() }
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-      const all = [...(ref.current?.querySelectorAll('button:not(:disabled)') || [])]
-      const next = all[(all.indexOf(doc.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]
-      if (next) { e.preventDefault(); e.stopPropagation(); next.focus() }
-    }
     doc.addEventListener('pointerdown', down, true)
-    doc.addEventListener('keydown', key, true)
-    return () => { doc.removeEventListener('pointerdown', down, true); doc.removeEventListener('keydown', key, true) }
+    return () => doc.removeEventListener('pointerdown', down, true)
   }, [doc, anchor, onClose])
-  return createPortal(<div ref={ref} role="menu" aria-label={label} className={`${s.menu} charts-no-drag`} style={{ left: Math.round(r.left), top: Math.round(r.bottom + 4) }}>{children}</div>, doc.body)
+  const key = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); anchor.focus?.() }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const all = [...(ref.current?.querySelectorAll('button:not(:disabled)') || [])]
+    const next = all[(all.indexOf(doc.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]
+    if (next) { e.preventDefault(); e.stopPropagation(); next.focus() }
+  }
+  return createPortal(<div ref={ref} role="menu" tabIndex={-1} onKeyDown={key} aria-label={label} className={`${s.menu} charts-no-drag`} style={{ left: Math.round(r.left), top: Math.round(r.bottom + 4) }}>{children}</div>, doc.body)
 }

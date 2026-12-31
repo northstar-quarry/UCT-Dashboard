@@ -23,6 +23,8 @@ import { mergeNhnlSettings, nhnlDefaultsForTheme, nhnlWidgetStyleVars } from '..
 import { isBrokerAccount } from '../../../journal-2-0/lib/accountHeadline'
 import { CONNECTIONS } from '../../../journal-2-0/components/trust/brokerWords'
 import { COLUMNS, DEFAULT_COLUMNS, GROUPS, TABS, pictureColumns, viewOf } from './portfolioModel'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import CoinGeckoCredit from '../../../../components/attribution/CoinGeckoCredit'
 import usePortfolio from './usePortfolio'
 import { useSharePortfolioHide } from './portfolioHide'
 import PortfolioForms from './PortfolioForms'
@@ -80,7 +82,10 @@ export default function PortfolioWidget({ color, opts, onOptsChange }) {
 
   // ── the shared picture: this tab as it stands, dollars left out unless the member says otherwise ──
   const shot = useRef(null)
-  const shareF = useMemo(() => writer({ hideUsd: view.hideUsd || !view.shareUsd, hidePct: view.hidePct }), [view])
+  // the app's privacy mode hides the dollars here as well, in the words themselves: a mark drawn over them would show
+  // through a board that is kept hidden behind this one
+  const isPrivate = usePrivacyOn(), hideUsd = view.hideUsd || isPrivate
+  const shareF = useMemo(() => writer({ hideUsd: hideUsd || !view.shareUsd, hidePct: view.hidePct }), [hideUsd, view])
   useSharePortfolioHide(view, set)
   const [shooting, setShooting] = useState(null)     // the width to draw it at
   useWidgetShotSource(async () => {
@@ -92,7 +97,7 @@ export default function PortfolioWidget({ color, opts, onOptsChange }) {
 
   const View = VIEWS[view.tab]
   const Picture = view.tab === 'positions' ? PositionsPicture : View
-  const f = useMemo(() => writer(view), [view])
+  const f = useMemo(() => writer({ hideUsd, hidePct: view.hidePct }), [hideUsd, view])
   const shared = { book, view, set, today, open, menu: openMenu, linked, add, edit, month, setMonth, day, setDay, find, setFind, setBalance: (id) => form.current?.balance(id) }
 
   const slot = useUctHeaderSlotAlways('row'), sub = useUctRowIsSub()
@@ -105,7 +110,7 @@ export default function PortfolioWidget({ color, opts, onOptsChange }) {
   const hidden = view.hideUsd || view.hidePct
 
   return (
-    <div ref={setRoot} className={`${s.root} ${view.tight ? s.tight : ''}`} style={vars}>
+    <div ref={setRoot} className={`${s.root} ${view.tight ? s.tight : ''} ${isPrivate ? s.private : ''}`} style={vars}>
       {settingsOpen && (
         <NhnlSettingsPanel settings={settings} title="Portfolio settings" widgetType="portfolio" gearEl={gear} hostEl={root} themeVars={panelVars}
           upLabel="Up" upHint="profits" downLabel="Down" downHint="losses" showLogos={view.logos} onToggleLogos={(logos) => set({ logos })}
@@ -133,6 +138,7 @@ export default function PortfolioWidget({ color, opts, onOptsChange }) {
               </div>
             ) : <View {...shared} f={f} />}
       </div>
+      {data.credit && <div className={s.credit}><CoinGeckoCredit source={data.credit} /></div>}
       <div className={s.foot} data-chrome="footer">
         <b>{book.rows.length} position{book.rows.length === 1 ? '' : 's'}</b>
         {data.status && data.status.level >= 2
@@ -179,7 +185,7 @@ export default function PortfolioWidget({ color, opts, onOptsChange }) {
               )
             })}
             <hr />
-            <MenuItem icon="refresh" onClick={() => set({ cols: DEFAULT_COLUMNS, sort: { key: 'pct', dir: -1 } })}>Reset columns</MenuItem>
+            <MenuItem icon="refresh" onClick={() => set({ cols: DEFAULT_COLUMNS, sort: { key: 'pct', dir: 'desc' } })}>Reset columns</MenuItem>
           </>}
           {menu.name === 'row' && menu.row && <>
             {menu.row.kind === 'share' && <MenuItem icon="edit" onClick={() => { shut(); edit(menu.row) }}>{menu.row.broker ? 'Edit stop, setup and notes' : 'Edit position'}</MenuItem>}

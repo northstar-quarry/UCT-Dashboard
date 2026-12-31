@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import useSWR, { useSWRConfig } from 'swr'
 import useMobileSWR from '../../../../hooks/useMobileSWR'
+import { listCreditSource } from '../../../../components/attribution/CoinGeckoCredit'
 import useRealtimePrices from '../../../../hooks/useRealtimePrices'
 import useWatchlistThemes from '../../../../hooks/useWatchlistThemes'
 import useWatchlistFacts from '../../../../hooks/useWatchlistFacts'
@@ -41,7 +42,7 @@ export default function usePortfolio(pickedIds) {
   const accounts = useMemo(() => realAccounts(every, positions, options, trades), [every, positions, options, trades])
   const picked = useMemo(() => pickedAccounts(accounts, pickedIds), [accounts, pickedIds])
   const brokers = useMemo(() => picked.filter(isBrokerAccount).map((a) => a.id), [picked])
-  const perfRead = useSWR(brokers.length ? ['/api/j2/broker/performance', ...brokers] : null, readPerf, { ...CALM, keepPreviousData: true, refreshInterval: 15 * 60_000 })
+  const perfRead = useMobileSWR(brokers.length ? ['/api/j2/broker/performance', ...brokers] : null, readPerf, { ...CALM, keepPreviousData: true, refreshInterval: 15 * 60_000 })
   const statusRead = useMobileSWR(accounts.some(isBrokerAccount) ? '/api/j2/broker/status' : null, read, { ...LIVE, refreshInterval: 60_000 })
 
   const today = todayET()
@@ -83,6 +84,7 @@ export default function usePortfolio(pickedIds) {
 
   const links = (statusRead.data?.accounts || NONE)
   return {
+    credit: listCreditSource(symbols, prices),   // a coin's price is CoinGecko's, and the widget says so
     accounts, every, picked, book, prices, today, refresh, sync, busy,
     status: links.length ? brokersState(links) : null,
     lastSync: links.map((a) => a.lastSyncAt).filter(Boolean).sort().at(0) || null,

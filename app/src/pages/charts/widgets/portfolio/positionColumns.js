@@ -29,7 +29,7 @@ export function combined(c, rows) {
   return rows.every((r) => col.get(r) === first) ? first : null
 }
 
-/** The Watchlist's `scanColumns`: { [key]: { label, width, signed, text, priv, shareHidden, cells: { [sym]: { v, t } } } }.
+/** The Watchlist's `scanColumns`: { [key]: { label, width, signed, text, shareHidden, cells: { [sym]: { v, t } } } }.
  *  `f`: how a figure is written (portfolioText.js `writer`); `shareUsd`: dollars may stand in a shared picture. */
 export function positionColumns(rows, f, shareUsd = false) {
   const bySym = new Map()
@@ -37,6 +37,6 @@ export function positionColumns(rows, f, shareUsd = false) {
   return Object.fromEntries(Object.keys(OFFERED).map((c) => {
     const col = COLUMNS[c], money = MONEY.has(col.kind)
     const cells = Object.fromEntries([...bySym].map(([sym, list]) => { const v = combined(c, list); return [sym, { v: typeof v === 'number' ? v : null, t: f.write(col.kind, v) }] }))
-    return [keyOf(c), { label: label(c), width: c === 'setup' ? 110 : Math.max(66, col.w), signed: !!col.tone, text: col.kind === 'text', priv: money, shareHidden: (money && (f.hideUsd || !shareUsd)) || (f.hidePct && (col.kind === 'pct' || col.kind === 'pct1')), cells }]
+    return [keyOf(c), { label: label(c), width: c === 'setup' ? 110 : Math.max(66, col.w), signed: !!col.tone, text: col.kind === 'text', shareHidden: (money && (f.hideUsd || !shareUsd)) || (f.hidePct && (col.kind === 'pct' || col.kind === 'pct1')), cells }]
   }))
 }

@@ -755,7 +755,7 @@ const WatchRow = React.memo(function WatchRow({
       if (c.check) return <span key={key} className={`${styles.metaCell} ${styles.checkCell}`} aria-label={c.v ? 'Meets this criterion' : 'No value'}>{c.t}</span>
       if (c.text) return <span key={key} className={styles.textCell} title={c.t}>{c.t}</span>
       return (
-        <span key={key} title={c.title} data-private={c.priv ? '' : undefined} className={c.signed ? `${styles.changeCell} ${c.v != null ? (c.v >= 0 ? styles.gain : styles.loss) : ''}` : styles.metaCell}>{c.t}</span>
+        <span key={key} title={c.title} className={c.signed ? `${styles.changeCell} ${c.v != null ? (c.v >= 0 ? styles.gain : styles.loss) : ''}` : styles.metaCell}>{c.t}</span>
       )
     }
     if (key === 'price') return (
@@ -3266,7 +3266,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // A scan's own column: the value the scan itself measured (or ✓ for a yes/no criterion).
         const cell = sc.cells?.[sym]
         if (sc.check) out[k] = { v: cell ? 1 : null, t: cell ? '✓' : '—', check: true }
-        else out[k] = { v: cell?.v ?? null, t: cell?.t ?? '—', signed: !!sc.signed, text: !!sc.text, title: cell?.title, priv: !!sc.priv }
+        else out[k] = { v: cell?.v ?? null, t: cell?.t ?? '—', signed: !!sc.signed, text: !!sc.text, title: cell?.title }
         continue
       }
       const live = LIVE_COLUMNS[k]
@@ -3975,7 +3975,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     await imagesReady(host)
     return {
       kind: 'table', host, rows: [...host.children], title: pickTitle,
-      note: all.length > SHARE_MAX_ROWS ? `First ${SHARE_MAX_ROWS} of ${all.length.toLocaleString()}` : null,
+      note: all.length > SHARE_MAX_ROWS ? `First ${SHARE_MAX_ROWS} of ${all.length}` : null,
       columns: orderedKeys.map((key, index) => ({
         key, index, label: labelFor(key), sort: colSort?.key === key ? colSort.dir : null,
         kind: key === 'sym' ? 'sym' : SHARE_TEXT_COLS.has(key) || FACT_COLUMNS[key]?.text || scanColumns?.[key]?.text ? 'text' : 'num',

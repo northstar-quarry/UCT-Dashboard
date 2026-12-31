@@ -114,8 +114,8 @@
       "id": "IW-13",
       "mutant": "the widget enters UCT Agent's widget.add list (its 1000-character contract) by being offered to members",
       "file": "app/src/widgets/registry.js",
-      "from": "export const PICKER_ONLY_WIDGETS = Object.freeze(['tradeExchangeNews', 'researchLibrary', 'indicators'])",
-      "to": "export const PICKER_ONLY_WIDGETS = Object.freeze(['tradeExchangeNews', 'researchLibrary'])",
+      "from": "export const PICKER_ONLY_WIDGETS = Object.freeze(['tradeExchangeNews', 'researchLibrary', 'indicators', 'portfolio'])",
+      "to": "export const PICKER_ONLY_WIDGETS = Object.freeze(['tradeExchangeNews', 'researchLibrary', 'portfolio'])",
       "rail": "cd app && npx vitest run src/pages/charts/widgets/tradeExchangeNews.registry.test.js --maxWorkers=2",
       "expectRed": "leaves UCT Agent's widget list"
     },

@@ -5,6 +5,7 @@
 // A broker account is worth what the broker says (accountHeadline.js), and its past days are the steps of its own daily value with
 // deposits and withdrawals taken out. An account typed in by hand has no daily value: it is the balance it started with, what closed
 // since and what is open now, and a closed trade counts on the day it closed.
+import { sortRows as sortGrid } from '../../../../lib/presentation/dataGrid/gridSort'
 import { activeStop, stopInProfit, brokerLiveSummary, currentPriceFor, openedTodayFill, preferBrokerMarks, realStop, todayReferenceFor, isBrokerPlaceholderStop } from '../../../../lib/journal-2-0'
 import { isBrokerAccount, resolveHeadlineEquity } from '../../../journal-2-0/lib/accountHeadline'
 import { optionToRow } from '../../../journal-2-0/lib/openBook'
@@ -249,22 +250,18 @@ const DOLLARS = new Set(['usd', 'usd0', 'usdSigned', 'qty']), PERCENTS = new Set
 /** The columns a picture shows: one whose every figure is hidden says nothing. */
 export const shownCols = (view, { hideUsd, hidePct }) => view.cols.filter((c) => !(hideUsd && DOLLARS.has(COLUMNS[c].kind)) && !(hidePct && PERCENTS.has(COLUMNS[c].kind)))
 export const pictureColumns = (view, f) => [['sym', 'Symbol', 'sym'], ...shownCols(view, f).map((c) => [c, COLUMNS[c].label, COLUMNS[c].left ? 'text' : 'num'])]
-  .map(([key, label, kind], index) => ({ key, index, label, kind, sort: view.sort.key !== key ? null : view.sort.dir < 0 ? 'desc' : 'asc' }))
+  .map(([key, label, kind], index) => ({ key, index, label, kind, sort: view.sort.key !== key ? null : view.sort.dir }))
 export const DEFAULT_COLUMNS = ['side', 'pct', 'avg', 'last', 'qty', 'value', 'pnl', 'day']
 export const TABS = [['overview', 'Overview'], ['positions', 'Positions'], ['calendar', 'Calendar'], ['activity', 'Activity'], ['risk', 'Risk']]
 export const GROUPS = { none: 'None', side: 'Long / short', acct: 'Account', theme: 'Theme', setup: 'Setup' }
 const GROUP_OF = { side: (r) => r.side, acct: (r) => r.account || 'No account', theme: (r) => r.theme || 'No theme', setup: (r) => r.setup || 'No setup' }
 
 /** Rows with nothing in the sorted column stay last, either way round. */
-export function sortRows(rows, { key, dir }) {
+export function sortRows(rows, sort) {
+  const { key } = sort
   const get = key === 'sym' ? (r) => r.name : COLUMNS[key]?.get
   if (!get) return rows
-  const none = (v) => v == null || v === ''
-  return [...rows].sort((a, b) => {
-    const x = get(a), y = get(b)
-    if (none(x) || none(y)) return none(x) - none(y)
-    return (x > y ? 1 : x < y ? -1 : 0) * dir
-  })
+  return sortGrid(rows, sort, { valueOf: (_, r) => get(r), isNumeric: () => rows.some((r) => typeof get(r) === 'number') })
 }
 export function groupRows(rows, by) {
   if (!GROUP_OF[by]) return [{ name: null, rows }]
@@ -299,7 +296,7 @@ export function viewOf(saved) {
   const tabsOff = off.length < TABS.length ? off : []
   const shown = TABS.filter(([k]) => !tabsOff.includes(k))
   const cols = known(v.cols) || DEFAULT_COLUMNS
-  const sort = v.sort && (v.sort.key === 'sym' || cols.includes(v.sort.key)) ? { key: v.sort.key, dir: v.sort.dir === 1 ? 1 : -1 } : cols.includes('pct') ? { key: 'pct', dir: -1 } : { key: 'sym', dir: 1 }
+  const sort = v.sort && (v.sort.key === 'sym' || cols.includes(v.sort.key)) ? { key: v.sort.key, dir: v.sort.dir === 'asc' || v.sort.dir === 1 ? 'asc' : 'desc' } : cols.includes('pct') ? { key: 'pct', dir: 'desc' } : { key: 'sym', dir: 'asc' }
   return {
     tab: shown.some(([k]) => k === v.tab) ? v.tab : shown[0][0], tabsOff, cols, sort,
     accounts: Array.isArray(v.accounts) && v.accounts.length ? v.accounts : null,        // null: all of them, new ones too

@@ -39,7 +39,7 @@ describe('widget share picture', () => {
 
 describe('who a shared picture is from', () => {
   afterEach(() => vi.unstubAllGlobals())
-  const answer = (type) => vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['x'], { type }), { headers: { 'content-type': type } })))
+  const answer = (type) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, headers: new Headers({ 'content-type': type }), blob: async () => new Blob(['x'], { type }) })))
   it('names a member only when the account has a name and an uploaded photo', async () => {
     answer('image/webp')
     expect(await sharerOf({ id: '7', display_name: ' Ada Lane ' })).toMatchObject({ name: 'Ada Lane', photo: expect.stringMatching(/^data:/) })

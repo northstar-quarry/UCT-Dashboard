@@ -8,7 +8,7 @@
 //
 // ⛔ LAZY: loaded with import('./todayCapture') when a capture opens; modern-screenshot comes with it.
 
-import { brandLine, cardShadow, frameStyles, isDark, pageBehind, pictureStamp, set, sharerOf, sharerTag, upDownOf } from '../../charts/share/pictureFrame'
+import { brandLine, cardShadow, edgeOn, frameStyles, inkOn, isDark, pageBehind, pictureStamp, set, sharerOf, sharerTag, upDownOf } from '../../charts/share/pictureFrame'
 import { shotScale, SHOT_STYLE_PROPS, boardBackground, copyPng, downloadBlob } from '../../charts/workspaceShot'
 
 export { copyPng, downloadBlob }
@@ -159,7 +159,7 @@ export function buildCardClone(el, { brand = true, now = new Date(), fit = false
   holder.setAttribute('aria-hidden', 'true')
   holder.setAttribute('data-today-capture', '')
   set(holder, frameStyles(behind, upDownOf(el)))   // (a sibling rule, the rail's hairline, must not reach the frame: it sets them all)
-  set(clone, { 'border-radius': '16px', border: `1px solid ${isDark(surfaceNow) ? 'rgba(248, 247, 243, 0.10)' : 'rgba(21, 23, 27, 0.12)'}`, 'box-shadow': cardShadow(behind.dark), 'box-sizing': 'border-box' })
+  set(clone, { 'border-radius': '16px', border: edgeOn(isDark(surfaceNow)), 'box-shadow': cardShadow(behind.dark), 'box-sizing': 'border-box' })
   holder.appendChild(clone)
   let markRoot = null
   if (brand) {
@@ -169,7 +169,7 @@ export function buildCardClone(el, { brand = true, now = new Date(), fit = false
     holder.appendChild(line.strip)
   }
   ;(el.parentElement || document.body).appendChild(holder)
-  if (sharer) placeSharer(clone, sharerTag(document, sharer, isDark(surfaceNow) ? '#f8f7f3' : '#15171b'), holder)
+  if (sharer) placeSharer(clone, sharerTag(document, sharer, inkOn(isDark(surfaceNow))), holder)
   return { holder, background: bg, markRoot }
 }
 

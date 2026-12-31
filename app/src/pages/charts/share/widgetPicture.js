@@ -16,7 +16,7 @@
 
 import { shotScale, SHOT_STYLE_PROPS, boardBackground } from '../workspaceShot'
 import { renameIds, freezeSubgrids } from '../../breadth/today/todayCapture'
-import { FRAME, brandLine, cardShadow, frameStyles, isDark, make, pageBehind, pictureStamp, set, sharerOf, sharerTag, topLine, LINE_MARK, upDownOf } from './pictureFrame'
+import { FRAME, brandLine, cardShadow, edgeOn, faint, frameStyles, inkOn, isDark, make, pageBehind, pictureStamp, set, sharerOf, sharerTag, topLine, LINE_MARK, upDownOf } from './pictureFrame'
 
 const BLANK_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 const STYLE_PROPS = Object.freeze([...SHOT_STYLE_PROPS, 'content', 'zoom'])
@@ -395,15 +395,14 @@ export async function takeWidgetPicture({ root, body, source = null, label = 'Wi
     const page = boardBackground(root.parentElement || root)
     const behind = pageBehind(surface.color, page)
     const look = {
-      ink: dark ? '#f8f7f3' : '#15171b', dim: dark ? 'rgba(248, 247, 243, 0.56)' : 'rgba(21, 23, 27, 0.6)', line: dark ? 'rgba(248, 247, 243, 0.075)' : 'rgba(21, 23, 27, 0.09)',
-      edge: dark ? 'rgba(248, 247, 243, 0.10)' : 'rgba(21, 23, 27, 0.12)',
+      ink: inkOn(dark), dim: faint(inkOn(dark), dark ? 56 : 60), line: faint(inkOn(dark), dark ? 7.5 : 9),
     }
     holder = make(doc, 'div', frameStyles(behind, src?.up && src?.down ? src : upDownOf(paints)))
     holder.setAttribute('aria-hidden', 'true')
     holder.setAttribute('data-widget-picture', '')
     const chart = src ? src.kind === 'chart' : type === 'chart'
     const card = make(doc, 'div', {
-      position: 'relative', overflow: 'hidden', 'box-sizing': 'border-box', 'border-radius': '16px', border: `1px solid ${look.edge}`,
+      position: 'relative', overflow: 'hidden', 'box-sizing': 'border-box', 'border-radius': '16px', border: edgeOn(dark),
       'background-color': surface.color, 'background-image': surface.image, color: look.ink, padding: chart ? 0 : '18px 14px 14px',
       'box-shadow': cardShadow(behind.dark),
     })

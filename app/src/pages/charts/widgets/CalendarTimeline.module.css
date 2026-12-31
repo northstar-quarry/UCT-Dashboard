@@ -118,7 +118,7 @@
 .tab[aria-selected="true"] { color: var(--c-text); }
 /* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
 .tab:not([aria-selected="true"]):not(:hover) { opacity: 0.8; }
-.tabToday { color: var(--c-text); }
+.tabToday { font-weight: 650; }
 .tabDot { width: 4px; height: 4px; flex: 0 0 auto; border-radius: 50%; background: var(--c-gold); }
 
 /* Dark menu, dark scrollbar (owner 11-14): the browser draws a thin dark scrollbar, never the

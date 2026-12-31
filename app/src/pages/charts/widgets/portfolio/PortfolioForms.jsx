@@ -8,6 +8,8 @@ import { CancelButton, FormRow, FormWindow, MainButton, NumberField } from '../.
 import OutOfCard from '../../../journal-2-0/components/OutOfCard'
 import usePositionActions from '../../../journal-2-0/hooks/usePositionActions'
 import { isBrokerAccount } from '../../../journal-2-0/lib/accountHeadline'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import { PRIVACY_MASK } from '../../../../lib/privacyMode'
 import { addedTo, addPatch } from './portfolioModel'
 import { sendJson } from '../../../journal-2-0/lib/sendJson'
 
@@ -34,6 +36,7 @@ function BalanceForm({ account, onClose, onSaved }) {
 /** Bought more of it: the shares go up and the entry becomes the average. */
 function MoreForm({ row, price, onClose, onSaved }) {
   const p = row.raw
+  const isPrivate = usePrivacyOn(), count = (v) => (isPrivate ? PRIVACY_MASK : shareCount(v))
   const [shares, setShares] = useState('')
   const [paid, setPaid] = useState(price > 0 ? String(Number(price.toFixed(price < 1 ? 4 : 2))) : '')
   const [wrong, setWrong] = useState(null)
@@ -46,13 +49,13 @@ function MoreForm({ row, price, onClose, onSaved }) {
     try { await sendJson(`/api/j2/positions/${p.id}`, 'PUT', addPatch(p, next)); await onSaved(p.symbol); onClose() } catch { setWrong({ words: 'Couldn’t add these shares. Nothing was changed; try again.' }) } finally { setSaving(false) }
   }
   return (
-    <FormWindow title={`Add to ${p.symbol}`} note={<>You {p.side === 'Short' ? 'are short' : 'hold'} <span data-private>{shareCount(p.shares)}</span> at an average of {paidPrice(p.entryPrice)}.</>} onClose={onClose} onEdit={() => setWrong(null)} problem={wrong?.words}
+    <FormWindow title={`Add to ${p.symbol}`} note={<>You {p.side === 'Short' ? 'are short' : 'hold'} {count(p.shares)} at an average of {paidPrice(p.entryPrice)}.</>} onClose={onClose} onEdit={() => setWrong(null)} problem={wrong?.words}
       foot={<><CancelButton onClick={onClose} disabled={saving} /><MainButton onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Add shares'}</MainButton></>}>
       <FormRow>
         <NumberField label="Shares" needed value={shares} onChange={setShares} wrong={wrong?.field === 'shares'} />
         <NumberField label="Price" needed money value={paid} onChange={setPaid} wrong={wrong?.field === 'paid'} />
       </FormRow>
-      <p style={{ margin: 0 }} role="status">{next ? <>New average <b>{paidPrice(next.entryPrice)}</b> on <b data-private>{shareCount(next.shares)}</b> shares.</> : 'Your new average shows here.'}</p>
+      <p style={{ margin: 0 }} role="status">{next ? <>New average <b>{paidPrice(next.entryPrice)}</b> on <b>{count(next.shares)}</b> shares.</> : 'Your new average shows here.'}</p>
     </FormWindow>
   )
 }

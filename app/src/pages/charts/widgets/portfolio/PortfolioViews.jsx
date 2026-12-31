@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import CompanyLogo from '../../../../components/CompanyLogo'
 import UIcon from '../../../../components/ui/UIcon'
+import { ASC, ariaSortFor, DESC, nextSort, sortCaretFor } from '../../../../lib/presentation/dataGrid'
 import { COLUMNS, GROUPS, shownCols, flagsOf, groupRows, monthWeeks, onPlaceholder, periodOf, sessionOf, sortRows, totalOf } from './portfolioModel'
 import { MONTHS, NO, monthName, n } from './portfolioText'
 import s from './PortfolioWidget.module.css'
@@ -10,7 +11,6 @@ import s from './PortfolioWidget.module.css'
 const nice = (day, today) => `${MONTHS[Number(day.slice(5, 7)) - 1].slice(0, 3)} ${Number(day.slice(8, 10))}${today && day.slice(0, 4) !== today.slice(0, 4) ? `, ${day.slice(0, 4)}` : ''}`
 const MONEY = new Set(['usd', 'usd0', 'usdSigned', 'qty'])
 const tone = (v) => (v > 0 ? s.up : v < 0 ? s.down : '')
-const priv = (yes) => (yes ? { 'data-private': '' } : {})
 const tint = (v, full) => (v ? { background: `color-mix(in srgb, var(${v > 0 ? '--pf-up' : '--pf-down'}) ${Math.round(Math.min(1, Math.abs(v) / full) * 30 + 14)}%, var(--pf-solid))` } : undefined)
 
 export function Seg({ value, options, onChange, label }) {
@@ -23,15 +23,15 @@ export function Seg({ value, options, onChange, label }) {
 const UNITS = [['usd', '$'], ['pct', '%']]
 const Unit = ({ view, set }) => <Seg label="Show dollars or percent" value={view.unit} options={UNITS} onChange={(unit) => set({ unit })} />
 const Logo = ({ sym, on }) => (on ? <CompanyLogo sym={sym} size={16} round /> : null)
-const Tile = ({ label, children, money, color }) => <div className={s.tile}><small>{label}</small><b className={color} {...priv(money)}>{children}</b></div>
+const Tile = ({ label, children, color }) => <div className={s.tile}><small>{label}</small><b className={color}>{children}</b></div>
 const Badge = ({ flag }) => <span className={`${s.badge} ${flag.tone ? s[flag.tone] : ''}`}>{flag.label}</span>
 
 function TradeLine({ t, f, view, open }) {
   return (
     <button type="button" className={s.line} onClick={() => open(t.sym)}>
       <Logo sym={t.sym} on={view.logos} />
-      <span className={s.grow}><b>{t.name}</b> <small>{t.dir > 0 ? 'Sold' : 'Covered'} <span {...priv(true)}>{f.qty(t.qty)}</span> at {f.price(t.ex)}, from {f.price(t.en)}</small></span>
-      <span className={`${s.end} ${tone(t.pnl)}`}><b {...priv(true)}>{f.usd(t.pnl, true)}</b> <small>{f.pct(t.pct)}</small></span>
+      <span className={s.grow}><b>{t.name}</b> <small>{t.dir > 0 ? 'Sold' : 'Covered'} <span>{f.qty(t.qty)}</span> at {f.price(t.ex)}, from {f.price(t.en)}</small></span>
+      <span className={`${s.end} ${tone(t.pnl)}`}><b>{f.usd(t.pnl, true)}</b> <small>{f.pct(t.pct)}</small></span>
     </button>
   )
 }
@@ -56,12 +56,12 @@ function Growth({ curve, view, set, f, today }) {
         <span className={s.ranges} role="group" aria-label="How far back" data-shot-exclude="">{['1W', '1M', '3M', 'YTD', 'ALL'].map((r) => <button key={r} type="button" aria-pressed={view.range === r} className={view.range === r ? s.on : ''} onClick={() => set({ range: r })}>{r === 'ALL' ? 'All' : r}</button>)}</span>
       </div>
       {pts.length < 2 ? <p className={s.note}>The line starts with your next trading day.</p> : (
-        <div ref={box} className={s.curve} data-private-chart="" onPointerMove={move} onPointerLeave={() => setHover(null)}>
+        <div ref={box} className={s.curve} onPointerMove={move} onPointerLeave={() => setHover(null)}>
           <svg viewBox="0 0 600 118" preserveAspectRatio="none" role="img" aria-label="Account value over time">
             <path d={`M${path}L600 118L0 118Z`} fill={color} opacity=".1" />
             <path d={`M${path}`} fill="none" stroke={color} strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
           </svg>
-          {at && <span className={s.tip} style={{ left: `${x(hover) / 6}%`, transform: `translateX(-${x(hover) / 6}%)` }} data-shot-exclude="">{nice(at.date, today)} <b {...priv(true)}>{f.usd(at.value)}</b></span>}
+          {at && <span className={s.tip} style={{ left: `${x(hover) / 6}%`, transform: `translateX(-${x(hover) / 6}%)` }} data-shot-exclude="">{nice(at.date, today)} <b>{f.usd(at.value)}</b></span>}
         </div>
       )}
     </>
@@ -78,8 +78,8 @@ export function Overview({ book, view, set, f, today, edit, setBalance }) {
       <div className={s.hero}>
         <div>
           <p>Account value</p>
-          <strong {...priv(true)}>{f.usd(book.value, false, 2)}</strong>
-          <em className={tone(day.v)}><span {...priv(true)}>{f.usd(day.v, true, 2)}</span> ({f.pct(day.pct)}) today</em>
+          <strong>{f.usd(book.value, false, 2)}</strong>
+          <em className={tone(day.v)}><span>{f.usd(day.v, true, 2)}</span> ({f.pct(day.pct)}) today</em>
         </div>
         <Unit view={view} set={set} />
       </div>
@@ -89,16 +89,16 @@ export function Overview({ book, view, set, f, today, edit, setBalance }) {
           return (
             <button key={k} type="button" className={s.tile} style={tint(p.pct ?? p.v, full)} title="Switch between dollars and percent" onClick={() => set({ unit: view.unit === 'usd' ? 'pct' : 'usd' })}>
               <small>{label}{p.since && <i> since {nice(p.since, today)}</i>}</small>
-              <b {...priv(view.unit === 'usd')}>{view.unit === 'usd' ? f.usd(p.v, true) : f.pct(p.pct)}</b>
+              <b>{view.unit === 'usd' ? f.usd(p.v, true) : f.pct(p.pct)}</b>
             </button>
           )
         })}
       </div>
       <Growth curve={book.curve} view={view} set={set} f={f} today={today} />
       <div className={s.kv}>
-        <Tile label="Open P&L" money color={tone(book.open)}>{f.usd(book.open, true)}</Tile>
-        <Tile label="Closed today" money color={tone(closed)}>{f.usd(closed, true)}</Tile>
-        <Tile label="Cash" money>{f.usd(book.cash)}</Tile>
+        <Tile label="Open P&L" color={tone(book.open)}>{f.usd(book.open, true)}</Tile>
+        <Tile label="Closed today" color={tone(closed)}>{f.usd(closed, true)}</Tile>
+        <Tile label="Cash">{f.usd(book.cash)}</Tile>
         <Tile label="Invested">{book.value > 0 ? f.pct(long / book.value * 100, false, 0) : NO}</Tile>
         <Tile label="Positions">{book.rows.length}</Tile>
       </div>
@@ -121,9 +121,9 @@ const wide = (c) => ({ width: `calc(${COLUMNS[c].w}px * var(--pf-s))` })
 export function Positions({ book, view, set, f, open, menu, linked, add }) {
   const rows = sortRows(book.rows.filter((r) => view.side === 'all' || r.side === view.side), view.sort)
   const groups = groupRows(rows, view.group)
-  const press = (key) => set({ sort: view.sort.key === key ? { key, dir: -view.sort.dir } : { key, dir: key === 'sym' || COLUMNS[key].left ? 1 : -1 } })
-  const arrow = (key) => (view.sort.key === key ? (view.sort.dir < 0 ? ' ▼' : ' ▲') : '')
-  const sorted = (key) => (view.sort.key === key ? (view.sort.dir < 0 ? 'descending' : 'ascending') : undefined)
+  const press = (key) => set({ sort: nextSort(view.sort, key, (k) => (k === 'sym' || COLUMNS[k].left ? ASC : DESC)) })
+  const arrow = (key) => { const mark = sortCaretFor(view.sort, key); return mark && ` ${mark}` }
+  const sorted = (key) => ariaSortFor(view.sort, key)
   const keys = (e, r) => {
     if (e.target !== e.currentTarget) return
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(r.sym); return }
@@ -135,12 +135,12 @@ export function Positions({ book, view, set, f, open, menu, linked, add }) {
   }
   const cell = (r, c) => {
     const col = COLUMNS[c], v = col.get(r)
-    return <span key={c} role="cell" className={`${col.left ? s.left : ''} ${col.tone ? tone(v) : ''}`} style={wide(c)} title={c === 'notes' && v ? v : undefined} {...priv(MONEY.has(col.kind))}>{f.write(col.kind, v)}</span>
+    return <span key={c} role="cell" className={`${col.left ? s.left : ''} ${col.tone ? tone(v) : ''}`} style={wide(c)} title={c === 'notes' && v ? v : undefined}>{f.write(col.kind, v)}</span>
   }
   const totals = (name, list, cls) => (
     <div key={`t${name}`} role="row" className={`${s.tr} ${cls}`}>
       <span role="cell" className={s.sym}>{name}</span>
-      {view.cols.map((c) => { const v = totalOf(c, list); const col = COLUMNS[c]; return <span key={c} role="cell" className={col.tone ? tone(v) : ''} style={wide(c)} {...priv(MONEY.has(col.kind))}>{v == null ? '' : f.write(col.kind, v)}</span> })}
+      {view.cols.map((c) => { const v = totalOf(c, list); const col = COLUMNS[c]; return <span key={c} role="cell" className={col.tone ? tone(v) : ''} style={wide(c)}>{v == null ? '' : f.write(col.kind, v)}</span> })}
       <i className={s.dots} />
     </div>
   )
@@ -163,6 +163,7 @@ export function Positions({ book, view, set, f, open, menu, linked, add }) {
             const flags = flagsOf(r, r.earn, { hidePct: f.hidePct })
             return (
               <div key={r.id} role="row" tabIndex={0} data-pf-row={r.sym} data-row-key={r.id} className={`${s.tr} ${s.go} ${linked === r.sym ? s.sel : ''}`}
+                /* touch-menu: the row's own ⋯ button opens the same menu */
                 onClick={() => open(r.sym)} onKeyDown={(e) => keys(e, r)} onContextMenu={(e) => { e.preventDefault(); menu('row', e.currentTarget.lastElementChild, r) }}>
                 <span role="cell" className={s.sym} title={r.kind === 'option' ? r.name : undefined}><Logo sym={r.sym} on={view.logos} /><span className={s.name}>{r.name}</span>{flags[0] && <span title={flags.map((x) => x.words).join('. ')}><Badge flag={flags[0]} /></span>}</span>
                 {view.cols.map((c) => cell(r, c))}
@@ -231,21 +232,21 @@ export function Calendar({ book, view, set, f, today, open, month: at, setMonth,
         {weeks.map((w) => [
           ...w.cells.map((c) => (c.v == null
             ? <div key={c.day} className={`${s.day} ${s.off}`}><small>{c.n}</small></div>
-            : <button key={c.day} type="button" className={`${s.day} ${day === c.day ? s.picked : ''}`} style={tint(pctOf(c.v, c.day) ?? c.v, 2)} onClick={() => setDay(day === c.day ? null : c.day)}><small>{c.n}</small><b {...priv(view.unit === 'usd')}>{show(c.v, c.day)}</b></button>)),
-          <div key={`w${w.cells[0].day}`} className={`${s.day} ${s.week}`}><small>Week</small><b className={tone(w.v)} {...priv(view.unit === 'usd')}>{w.v == null ? '' : show(w.v, w.cells[0].day)}</b></div>,
+            : <button key={c.day} type="button" className={`${s.day} ${day === c.day ? s.picked : ''}`} style={tint(pctOf(c.v, c.day) ?? c.v, 2)} onClick={() => setDay(day === c.day ? null : c.day)}><small>{c.n}</small><b>{show(c.v, c.day)}</b></button>)),
+          <div key={`w${w.cells[0].day}`} className={`${s.day} ${s.week}`}><small>Week</small><b className={tone(w.v)}>{w.v == null ? '' : show(w.v, w.cells[0].day)}</b></div>,
         ])}
       </div>
       <div className={`${s.kv} ${s.three}`}>
-        <Tile label={monthName(month).split(' ')[0]} money={view.unit === 'usd'} color={tone(total)}>{show(total, `${month}-01`)}</Tile>
+        <Tile label={monthName(month).split(' ')[0]} color={tone(total)}>{show(total, `${month}-01`)}</Tile>
         <Tile label="Green days">{known.filter((c) => c.v > 0).length}</Tile>
         <Tile label="Red days">{known.filter((c) => c.v < 0).length}</Tile>
       </div>
       {day ? (
         <>
-          <div className={s.head}><span>{nice(day, today)}</span><span className={tone(dayV)} {...priv(true)}>{f.usd(dayV, true)}</span></div>
+          <div className={s.head}><span>{nice(day, today)}</span><span className={tone(dayV)}>{f.usd(dayV, true)}</span></div>
           <div className={s.bleed}>
             {trades.map((t) => <TradeLine key={t.id} t={t} f={f} view={view} open={open} />)}
-            {book.linked && Math.abs(dayV - fromTrades) >= 0.005 && <div className={s.line}><span className={s.grow}>Everything else that day</span><b className={tone(dayV - fromTrades)} {...priv(true)}>{f.usd(dayV - fromTrades, true)}</b></div>}
+            {book.linked && Math.abs(dayV - fromTrades) >= 0.005 && <div className={s.line}><span className={s.grow}>Everything else that day</span><b className={tone(dayV - fromTrades)}>{f.usd(dayV - fromTrades, true)}</b></div>}
             {!trades.length && <p className={s.none}>No trades closed that day.</p>}
           </div>
         </>
@@ -275,7 +276,7 @@ export function Activity({ book, view, set, f, today, open, edit, find, setFind 
           {e.kind === 'closed' ? <TradeLine t={e.x} f={f} view={view} open={open} /> : (
             <button type="button" className={s.line} onClick={() => open(e.sym)} onDoubleClick={() => e.x.raw && edit(e.x)}>
               <Logo sym={e.sym} on={view.logos} />
-              <span className={s.grow}><b>{e.x.name}</b> <small>{e.x.dir > 0 ? 'Bought' : 'Sold short'} <span {...priv(true)}>{f.qty(e.x.qty)}</span> at {f.price(e.x.avg)}</small></span>
+              <span className={s.grow}><b>{e.x.name}</b> <small>{e.x.dir > 0 ? 'Bought' : 'Sold short'} <span>{f.qty(e.x.qty)}</span> at {f.price(e.x.avg)}</small></span>
               <small className={s.end}>{e.x.account}</small>
             </button>
           )}
@@ -302,9 +303,9 @@ export function Risk({ book, view, f, edit }) {
   return (
     <div className={s.pad}>
       <div className={`${s.kv} ${s.four}`}>
-        <Tile label="If every stop hits" money>{f.usd(-lose)}</Tile>
+        <Tile label="If every stop hits">{f.usd(-lose)}</Tile>
         <Tile label="Of your account">{f.pct(of(lose), false, 1)}</Tile>
-        <Tile label="Locked in by stops" money color={tone(locked)}>{f.usd(locked, true)}</Tile>
+        <Tile label="Locked in by stops" color={tone(locked)}>{f.usd(locked, true)}</Tile>
         <Tile label="Biggest position">{big?.sym} {f.pct(big?.weight, false, 0)}</Tile>
       </div>
       {past.length > 0 && <p className={s.note}>{names(past)} {past.length > 1 ? 'are' : 'is'} past {past.length > 1 ? 'their stops' : 'its stop'} and still open, so {past.length > 1 ? 'they are' : 'it is'} not counted.</p>}
@@ -321,8 +322,8 @@ export function Risk({ book, view, f, edit }) {
             <Logo sym={r.sym} on={view.logos} />
             <span className={s.grow}><b>{r.sym}</b> <small>{r.stop == null ? 'no stop' : `stop ${f.price(r.stop)}${r.sdist == null ? '' : `, ${n(r.sdist, 1)}% ${r.sdist < 0 ? 'past' : 'away'}`}`}</small></span>
             <span className={s.end}>
-              {r.locked != null && <small className={s.up}><span {...priv(true)}>{f.usd(r.locked, true)}</span> locked in</small>}{' '}
-              {r.past != null ? <b className={s.down}><span {...priv(true)}>{f.usd(r.past)}</span> past stop</b> : <b {...priv(true)}>{f.usd(r.risk)}</b>}
+              {r.locked != null && <small className={s.up}><span>{f.usd(r.locked, true)}</span> locked in</small>}{' '}
+              {r.past != null ? <b className={s.down}><span>{f.usd(r.past)}</span> past stop</b> : <b>{f.usd(r.risk)}</b>}
             </span>
           </button>
         ))}
