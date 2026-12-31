@@ -115,3 +115,23 @@ describe('barsMemCache row budget', () => {
     expect(_memStats()).toEqual({ entries: 3, rows: 1800 })   // the default budget again
   })
 })
+
+// (2026-12-31, review of #7054) the refused copy's deeper rows were kept below a shorter answer of the new history, under its stamp
+describe('barsMemCache: a record of another history is replaced, never merged', () => {
+  beforeEach(() => memClear())
+  const stamp = (o = {}) => ({ cacheKey: 'b1:SIM:60:eth-clock', historyRev: 5, adjBasis: 'A', ...o })
+  /** the oldest row held after `n` newer rows are written with envelope `b` onto a hundred held with `a` */
+  const oldestAfter = (tf, a, b) => { memClear(); memPutMonotonic('SIM', tf, bars(100, 1000), { meta: a }); memPutMonotonic('SIM', tf, bars(50, 1050), { meta: b }); return memPeek('SIM', tf)[0].t }
+
+  it.each([['history_rev', { historyRev: 6 }], ['cache_key', { cacheKey: 'b2:SIM:60:eth-clock' }], ['adj_basis', { adjBasis: 'B' }]])('another %s: only the new rows', (_n, other) => {
+    expect(oldestAfter('60e', stamp(), stamp(other))).toBe(1050)
+    expect(oldestAfter('5', stamp(), stamp(other))).toBe(1050)
+  })
+
+  it('CONTROL the same history, a side without an envelope, a daily series: the deeper rows stay', () => {
+    expect(oldestAfter('60e', stamp(), stamp())).toBe(1000)
+    expect(oldestAfter('60e', undefined, stamp())).toBe(1000)
+    expect(oldestAfter('60e', stamp(), undefined)).toBe(1000)
+    expect(oldestAfter('D', stamp(), stamp({ historyRev: 6 }))).toBe(1000)
+  })
+})
