@@ -19,6 +19,7 @@ function read(file) {
   const F = { 1: [], 5: [] }, C = { 1: [], 5: [] }, CON = new Map()  // every frame and every change of the chart's newest candle (wall ms); connection -> { asked, open, close, pairs }
   const V = { 1: new Map(), 5: new Map() }                      // candle -> its volume on the chart when it was first seen 3 s or more after its end
   const newest = { 1: null, 5: null }, G = new Map(), firsts = [], seenPre = { 1: null, 5: null }
+  const on = rows.find((r) => r.opened)?.opened                 // the ticker on screen: the prepared one's frames say nothing about these charts
   let loads = 0, perfWas = 0                                    // a page left alone loads itself again after a release (lib/quietReload.js): its connections are numbered from 1 again
   for (const r of rows) {
     if (!r.log) continue
@@ -38,6 +39,7 @@ function read(file) {
       else if (e[2] === 'bar' && F[e[4]]) {
         const tf = e[4]
         F[tf].push(at); g.n[tf]++; if (g.last) g.gap = Math.max(g.gap, at - g.last); g.last = at
+        if (on && e[3] !== on) continue
         if (!newest[tf] || e[5] >= newest[tf].t) newest[tf] = { t: e[5], c: e[6], at }
         if (seenPre[tf] == null && shownHour(e[5]) && e[5] > rows[0].at) seenPre[tf] = { t: e[5], at }
       }
