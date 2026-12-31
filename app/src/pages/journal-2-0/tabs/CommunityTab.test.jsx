@@ -198,6 +198,18 @@ describe('the page of a trader', () => {
     expect(smci).not.toHaveTextContent('breakeven')
   })
 
+  it('says where a stop is, and that there is none', async () => {
+    const [nvda, smci] = HELD
+    answers.positions = { positions: [{ ...nvda, breakevenStop: 108 }, { ...smci, stopPrice: 50 }] }      // a broker's import has its entry for a stop
+    show({ at: '/journal/community?trader=u1' })
+    const table = await screen.findByRole('table', { name: 'Open positions' })
+    const [won, none] = ['NVDA', 'SMCI'].map((symbol) => within(table).getByText(symbol).closest('tr'))
+    expect(won).toHaveTextContent('in profit$108.00')
+    expect(won).toHaveTextContent('Stop $108.00, in profit')
+    expect(won).not.toHaveTextContent('breakeven')
+    expect(none).toHaveTextContent('No stop')
+  })
+
   it('trades and positions that did not load are not "none"', async () => {
     answers.trades = null
     answers.positions = null

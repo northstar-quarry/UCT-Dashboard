@@ -317,7 +317,7 @@ _PLAN_LINKS_STAMP = "SELECT trade_ref FROM j2_trade_plan_links WHERE user_id = ?
 _ACCOUNTS_STAMP = "SELECT COUNT(*), MAX(updated_at) FROM j2_accounts WHERE user_id = ?"
 _POSITIONS_STAMP = (
     "SELECT COUNT(*), MAX(updated_at), COUNT(closed_at), TOTAL(COALESCE(broker_price, 0)), "
-    "TOTAL(COALESCE(stop_price, 0)), TOTAL(LENGTH(COALESCE(setup, '')))"
+    "TOTAL(COALESCE(stop_price, 0)), TOTAL(COALESCE(breakeven_stop, 0)), SUM(raise_to_breakeven), TOTAL(LENGTH(COALESCE(setup, '')))"
     " FROM j2_positions WHERE user_id = ?")
 _STRATEGIES_STAMP = "SELECT MAX(updated_at), COUNT(*) FROM j2_option_strategies WHERE user_id = ?"
 # 2026-12-30: `closed_trades` counts finished option trades too. A fingerprint of the FINISHED ones, not the stamp above: a broker

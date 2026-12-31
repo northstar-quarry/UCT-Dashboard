@@ -21,6 +21,7 @@ from datetime import date, timedelta
 from api.services import ratio_symbol
 from api.services.awareness import regime_snapshots, rules
 from api.services.awareness.rules import InsightCandidate
+from api.services.placeholder_stop import stop_now
 
 _log = logging.getLogger(__name__)
 
@@ -86,18 +87,20 @@ def _bulk_load_user_contexts() -> dict[str, dict]:
     conn = get_connection()
     try:
         prows = conn.execute(
-            "SELECT user_id, symbol, side, entry_price, stop_price, source "
+            "SELECT user_id, symbol, side, entry_price, stop_price, breakeven_stop, raise_to_breakeven, source "
             "FROM j2_positions WHERE closed_at IS NULL"
         ).fetchall()
         for r in prows:
             sym = (r["symbol"] or "").upper()
             if not sym:
                 continue
+            stop, moved = stop_now(r["stop_price"], r["raise_to_breakeven"], r["breakeven_stop"])
             positions_by_user.setdefault(r["user_id"], []).append({
                 "symbol": sym,
                 "side": r["side"],
                 "entry_price": r["entry_price"],
-                "stop_price": r["stop_price"] or None,      # 0 is "none", and on a short a stop of 0 is always reached
+                "stop_price": stop or None,      # 0 is "none", and on a short a stop of 0 is always reached
+                "stop_moved": moved,             # by the member, to breakeven or into profit: a real one, also exactly at the entry
                 "source": r["source"],
             })
 

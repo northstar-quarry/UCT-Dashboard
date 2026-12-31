@@ -108,7 +108,7 @@ export default function EditPositionModal({ position, settings, onSave, onClose,
         <input type="checkbox" checked={raised} onChange={(e) => setRaised(e.target.checked)} />
         <span className={f.tickWords}>
           I’ve moved my stop
-          <small>To breakeven or into profit. It counts for your open risk; R stays on your first stop.</small>
+          <small>Closer, to breakeven or into profit. It counts for your open risk; R stays on your first stop.</small>
         </span>
       </label>
       {raised && (

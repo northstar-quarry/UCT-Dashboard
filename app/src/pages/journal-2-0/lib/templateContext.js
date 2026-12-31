@@ -31,6 +31,7 @@
  * The SERVER route is the real authority regardless (404s while its own env
  * flag is off) -- this is belt-and-braces, not the only gate.
  */
+import { realStop } from '../../../lib/journal-2-0/calculations'
 import { earningsPrepEnabled, requestPrepDraft } from './earningsPrepShared'
 
 const TIMEOUT_MS = 2500
@@ -76,14 +77,15 @@ const regimeLineFrom = (b) => {
   return parts.join(' — ')
 }
 
-/** Open positions as display lines. */
+/** Open positions as display lines, each with the stop it has now. (Until 2026-12-31 the first one, and a broker's entry price as one.) */
 const positionLinesFrom = (data) => {
   const rows = (data && (data.positions || data.rows)) || []
   if (!Array.isArray(rows) || rows.length === 0) return []
   return rows.slice(0, 12).map((r) => {
     const side = (r.side || 'long').toUpperCase()
     const entry = r.entryPrice != null ? `$${Number(r.entryPrice).toFixed(2)}` : '—'
-    const stop = r.stopPrice != null ? `$${Number(r.stopPrice).toFixed(2)}` : '—'
+    const at = realStop(r)
+    const stop = at != null ? `$${at.toFixed(2)}` : '—'
     return `${r.symbol} ${side} · in ${entry} · stop ${stop}`
   })
 }

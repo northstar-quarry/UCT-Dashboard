@@ -45,6 +45,10 @@ describe('a row', () => {
     expect(shareRow(pos({ raiseToBreakeven: true, breakevenStop: 105 }), { prices, today })).toMatchObject({ risk: 50, past: null, locked: 50 })
     expect(shareRow(pos({ side: 'Short', entryPrice: 130, stopPrice: 140, raiseToBreakeven: true, breakevenStop: 120 }), { prices, today })).toMatchObject({ risk: 100, locked: 100 })
   })
+  it('a broker’s position raised to breakeven: its stop is the entry, nothing is locked in, and it has no R', () => {
+    expect(shareRow(pos({ source: 'broker', stopPrice: 100, raiseToBreakeven: true, breakevenStop: 100 }), { prices, today })).toMatchObject({ stop: 100, risk: 100, locked: null, r: null })
+    expect(shareRow(pos({ source: 'broker', stopPrice: 100, raiseToBreakeven: true, breakevenStop: 105 }), { prices, today })).toMatchObject({ stop: 105, locked: 50, r: null })
+  })
   it('more shares: the new average, and a first stop left in profit becomes the stop now', () => {
     expect(addedTo(pos(), '10', '120')).toEqual({ shares: 20, entryPrice: 110 })
     expect(addedTo(pos(), '', '120')).toBe(null)

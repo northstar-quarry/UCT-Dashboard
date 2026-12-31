@@ -60,6 +60,18 @@ describe('assembleTemplateContext', () => {
     expect(ctx.dateShort.length).toBeGreaterThan(0)
   })
 
+  it('says the stop a position has now, and a dash when it has none', async () => {
+    const at = { side: 'Long', entryPrice: 120, stopPrice: 112, shares: 10 }
+    vi.stubGlobal('fetch', vi.fn(async () => okJson({ positions: [
+      { ...at, symbol: 'WON', raiseToBreakeven: true, breakevenStop: 131.5 },
+      { ...at, symbol: 'EVEN', source: 'broker', stopPrice: 120, raiseToBreakeven: true, breakevenStop: 120 },
+      { ...at, symbol: 'NONE', source: 'broker', stopPrice: 120 },      // a broker's import has its entry for a stop
+      { ...at, symbol: 'ZERO', stopPrice: 0 },
+    ] })))
+    const ctx = await assembleTemplateContext({ needs: { positions: true } })
+    expect(ctx.positionLines.map((line) => line.replace(' LONG · in $120.00 · stop', ''))).toEqual(['WON $131.50', 'EVEN $120.00', 'NONE —', 'ZERO —'])
+  })
+
   it('every source failing still yields a usable blank context', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('down'))))
     const ctx = await assembleTemplateContext({ needs: { regime: true, positions: true, gamePlan: true } })

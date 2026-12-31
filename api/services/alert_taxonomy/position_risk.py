@@ -19,13 +19,14 @@ file and both absent from the stripped source, while `def rule_stop_watch` and
 `is_placeholder_stop` are still visible. The stripper removes prose and still
 sees code.
 
-**What `rule_stop_watch` READS — five position fields and one context key:**
+**What `rule_stop_watch` READS — six position fields and one context key:**
 
     pos['symbol']       upper-cased; a falsy symbol skips the row
     pos['side']         must be in ('Long', 'Short') — the membership guard
     pos['stop_price']   None skips the row
     pos['entry_price']  None skips the row
     pos['source']       consulted ONLY by the placeholder policy gate
+    pos['stop_moved']   the same gate: a stop the member moved is never one
     scan_ctx['live_prices']   {SYMBOL: price}; a miss skips the row silently
     user_ctx['positions']     the population
 
@@ -55,8 +56,13 @@ in `rules.py` goes red here rather than drifting.
 
 **The population** (`engine.py`, one query for every user):
 
-    SELECT user_id, symbol, side, entry_price, stop_price, source
+    SELECT user_id, symbol, side, entry_price, stop_price, breakeven_stop,
+           raise_to_breakeven, source
     FROM j2_positions WHERE closed_at IS NULL
+
+(2026-12-31: `stop_price` and `stop_moved` of a row come from
+`placeholder_stop.stop_now`, the stop the position has today. Until then the
+first stop was watched for good, also after the member had raised it.)
 
 **The away-delivery gate** (`engine.py`): `_DELIVER_IMPORTANCE_FLOOR = 8`, and
 `stop_hit` always scores 10 with a symbol, so `_fire_candidate` calls
@@ -349,7 +355,7 @@ def _legacy_admits(pos: dict[str, Any]) -> bool:
     entry = pos.get("entry_price")
     if not sym or side not in SIDES or stop is None or entry is None:
         return False
-    if pos.get("source") == "broker" and is_placeholder_stop(stop, entry):
+    if pos.get("source") == "broker" and not pos.get("stop_moved") and is_placeholder_stop(stop, entry):
         return False
     return True
 
@@ -385,7 +391,7 @@ def would_fire(params: dict[str, Any], *,
     unable to see a member's inbox multiply.
 
     `positions` is `engine._bulk_load_user_contexts`'s own row shape:
-    `{symbol, side, entry_price, stop_price, source}`. `live_prices` is the
+    `{symbol, side, entry_price, stop_price, stop_moved, source}`. `live_prices` is the
     shared cache `engine._build_market_scan_ctx` builds — never a per-position
     fetch, here or there.
     """

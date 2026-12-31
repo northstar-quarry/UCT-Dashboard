@@ -1,0 +1,10 @@
+[
+  { "is": "the first stop", "first": 95, "raised": false, "movedTo": null, "now": 95, "moved": false },
+  { "is": "raised to the entry", "first": 95, "raised": true, "movedTo": 100, "now": 100, "moved": true },
+  { "is": "a broker's position, raised to the entry", "first": 100, "raised": true, "movedTo": 100, "now": 100, "moved": true },
+  { "is": "raised into profit, never a first stop", "first": 0, "raised": true, "movedTo": 112.5, "now": 112.5, "moved": true },
+  { "is": "moved up, still below the entry", "first": 90, "raised": true, "movedTo": 96, "now": 96, "moved": true },
+  { "is": "raised once and taken back", "first": 95, "raised": false, "movedTo": 100, "now": 95, "moved": false },
+  { "is": "ticked, and no number beside it", "first": 95, "raised": true, "movedTo": null, "now": 95, "moved": false },
+  { "is": "ticked, and a zero beside it", "first": 95, "raised": true, "movedTo": 0, "now": 95, "moved": false }
+]

@@ -47,13 +47,16 @@ export const roundShares = (x, allowFractional) =>
 // Shared
 // ───────────────────────────────────────────────────────────────────────────
 
+/** Has the member raised the stop (to breakeven or into profit)? Such a stop is theirs, also when it is exactly at the entry. */
+const stopWasMoved = (p) => Boolean(p.raiseToBreakeven) && p.breakevenStop > 0 && p.breakevenStop < Infinity
+
 /**
  * The stop price actually used for live risk/heat math.
  * Breakeven override when raiseToBreakeven is true AND breakevenStop is set.
+ * The server's rule is `stop_now` (api/services/placeholder_stop.py); both are held to stopNow.json.
  * @param {Position} p
  */
-export const activeStop = (p) =>
-  p.raiseToBreakeven && p.breakevenStop != null ? p.breakevenStop : p.stopPrice
+export const activeStop = (p) => (stopWasMoved(p) ? p.breakevenStop : p.stopPrice)
 
 /** A stop at the entry or past it, in profit: it was moved there, so it is where the stop is NOW (`breakevenStop`), never the one the
  *  trade was opened with. As typed: strings are fine. */
@@ -82,7 +85,8 @@ export const isStop = (stop, entry) =>
 export const isBrokerPlaceholderStop = (p) => {
   const active = activeStop(p)
   if (p?.source !== 'broker' || active == null || !Number.isFinite(p?.entryPrice)) return false
-  return atEntry(active, p.entryPrice)
+  // Until 2026-12-31 a broker's position whose stop had been raised to breakeven, exactly the entry, read "no stop" from then on.
+  return !stopWasMoved(p) && atEntry(active, p.entryPrice)
 }
 
 /**

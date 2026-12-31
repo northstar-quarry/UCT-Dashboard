@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import stopNow from './stopNow.json'
 import {
   EPSILON,
   safeDivide,
@@ -102,6 +103,9 @@ describe('activeStop', () => {
   it('falls back to stopPrice when raiseToBreakeven is true but breakevenStop is null', () => {
     const p = { stopPrice: 27.9, breakevenStop: null, raiseToBreakeven: true }
     expect(activeStop(p)).toBe(27.9)
+  })
+  it.each(stopNow)('the same rule as on the server: $is', ({ first, raised, movedTo, now }) => {
+    expect(activeStop({ stopPrice: first, raiseToBreakeven: raised, breakevenStop: movedTo })).toBe(now)
   })
 })
 
@@ -1199,6 +1203,15 @@ describe('🔴 realStop / hasNoRealStop — the ONE stop predicate every surface
 
   it('the broker placeholder still counts as no stop', () => {
     expect(realStop({ ...base, stopPrice: 100, source: 'broker' })).toBeNull()
+  })
+
+  it('a broker’s position raised to breakeven has a stop: exactly at its entry (2026-12-31)', () => {
+    const even = { ...base, source: 'broker', stopPrice: 100, raiseToBreakeven: true, breakevenStop: 100 }
+    expect(realStop(even)).toBe(100)
+    expect(isBrokerPlaceholderStop(even)).toBe(false)
+    expect(positionRiskDollar(even)).toBe(0)
+    // taken back: the placeholder is no stop again
+    expect(realStop({ ...even, raiseToBreakeven: false })).toBeNull()
   })
 
   it('CONTROL: a real stop passes, and the breakeven override still wins', () => {

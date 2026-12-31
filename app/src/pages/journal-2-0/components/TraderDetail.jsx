@@ -10,7 +10,7 @@ import UIcon from '../../../components/ui/UIcon'
 import Waiting from '../board/Waiting'
 import LoadFailed from './LoadFailed'
 import { Figure, NoFigure, Signed } from './pageParts'
-import { averageR, factorWords, heldWords, winRateWords, FACTOR_HINT } from './traderWords'
+import { averageR, factorWords, heldWords, stopOf, winRateWords, FACTOR_HINT } from './traderWords'
 import { plural, rText } from './analytics/partWords'
 import { BoardPartContext } from '../lib/tabHotkey'
 import { todayET } from '../lib/calendar'
@@ -62,7 +62,7 @@ function Positions({ list }) {
         </thead>
         <tbody>
           {list.map((x) => {
-            const even = x.raiseToBreakeven && x.breakevenStop != null
+            const { stop, word } = stopOf(x)
             const now = prices[x.symbol]?.price
             const made = openShare(x, now)
             const held = daysOpen(x.entryDate)
@@ -71,14 +71,14 @@ function Positions({ list }) {
                 <td>
                   <span className={s.symbol}>{x.symbol}</span>
                   <span className={s.under}>{line(x.side, x.setup, dateWord(x.entryDate))}</span>
-                  <span className={s.under}>Stop {/* privacy: price */ price(even ? x.breakevenStop : x.stopPrice)}{even && ', at breakeven'}</span>
+                  <span className={s.under}>{stop == null ? 'No stop' : <>Stop {/* privacy: price */ price(stop)}{word && `, ${word === 'breakeven' ? 'at breakeven' : word}`}</>}</span>
                   {x.notes && <span className={s.under}><Notes text={x.notes} /></span>}
                 </td>
                 <td data-spare="">{x.side}</td>
                 {setups && <td data-spare="">{x.setup || <span className={s.dim}>—</span>}</td>}
                 <td data-spare="">{dateWord(x.entryDate)}{held > 0 && <span className={s.beside}>{plural(held, 'day')}</span>}</td>
                 <td data-spare="" data-number="">{/* privacy: price */ price(x.entryPrice)}</td>
-                <td data-spare="" data-number="">{even && <span className={s.before}>breakeven</span>}{/* privacy: price */ price(even ? x.breakevenStop : x.stopPrice)}</td>
+                <td data-spare="" data-number="">{word && <span className={s.before}>{word}</span>}{/* privacy: price */ price(stop)}</td>
                 <td data-spare="" data-number="">{/* privacy: price */ price(now)}</td>
                 <td data-number="">
                   <span className={tone(made)}>{made == null ? '—' : share(made)}</span>

@@ -92,7 +92,7 @@ CLOSED_COLUMNS = (
 )
 
 POSITION_COLUMNS = (
-    "p.id, p.symbol, p.side, p.entry_date, p.shares, p.entry_price, p.stop_price, p.setup, "
+    "p.id, p.symbol, p.side, p.entry_date, p.shares, p.entry_price, p.stop_price, p.breakeven_stop, p.raise_to_breakeven, p.setup, "
     "p.account_id, p.source, p.entry_estimated, p.broker_price"
 )
 
