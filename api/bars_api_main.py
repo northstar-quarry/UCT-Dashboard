@@ -31,6 +31,7 @@ survived:
      to starve. Also extract onto the 50GB VOLUME (TMPDIR), not the small
      ephemeral /tmp.
 """
+import asyncio
 import os
 import logging
 import threading
@@ -291,9 +292,63 @@ def _watch_collections(role: str) -> None:
         _log.warning("[bars-api] the collections are Python's own (non-fatal): %s", e)
 
 
+#: files and sockets one process may hold open, where the container allows that many (`_raise_file_limit`)
+_FILE_LIMIT = 65_536
+#: a line from every process about the ones it holds, this often (`_say_open_files`)
+_FILES_EVERY_S = 600.0
+
+
+def _raise_file_limit() -> None:
+    """(2026-12-30) A process starts with a limit on the files and sockets it may hold open, 1,024 on many systems, and may
+    raise it up to the container's own. One that reaches it takes no connection and opens no store. Over the New Year's weekend
+    these run 64 hours without a restart for the first time, so something small left open an hour could get there. Never lowered.
+    Off: BARS_API_RAISE_FILE_LIMIT=0."""
+    if os.environ.get("BARS_API_RAISE_FILE_LIMIT", "1").strip() == "0":
+        return
+    try:
+        import resource                      # (a workstation has none)
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        want = _FILE_LIMIT if hard == resource.RLIM_INFINITY else min(hard, _FILE_LIMIT)
+        if soft != resource.RLIM_INFINITY and soft < want:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+            _log.info("[bars-api] this process may hold %d files and sockets open (it was %d)", want, soft)
+    except ImportError:
+        pass
+    except Exception as e:  # noqa: BLE001 - whatever the system says, the server starts
+        _log.warning("[bars-api] the limit of open files stays as it was (non-fatal): %s", e)
+
+
+def _open_files() -> tuple[int, int] | None:
+    """(files and sockets this process holds open, how many it may); None where the system does not say."""
+    try:
+        import resource
+        return len(os.listdir("/proc/self/fd")) - 1, resource.getrlimit(resource.RLIMIT_NOFILE)[0]      # (less the listing's own)
+    except (ImportError, OSError):
+        return None
+
+
+async def _say_open_files() -> None:
+    """How many files and sockets this process holds open: at its start and every ten minutes, a warning when it is more than half
+    of what it may. One listing on the event loop; no thread."""
+    from api.services import bars_api_roles
+    while True:
+        try:
+            got = _open_files()
+            if got:
+                held, may = got
+                (_log.warning if held * 2 > may else _log.info)(
+                    "[bars-api] %s pid=%d holds %d files and sockets open, of %d%s", bars_api_roles.role(), os.getpid(), held, may,
+                    ": MORE THAN HALF" if held * 2 > may else "")
+        except Exception as e:  # noqa: BLE001 - a line lost, never the task
+            _log.warning("[bars-api] open files not counted (non-fatal): %s", e)
+        await asyncio.sleep(_FILES_EVERY_S)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     _tune_interpreter()          # first: before any of the threads below exists
+    _raise_file_limit()
+    files = asyncio.create_task(_say_open_files())      # (kept here: the loop itself holds a task only weakly)
     # ⭐ The SERVING threads on one CPU of their own (api/services/bars_cpu_pin.py, armed by BARS_API_PIN_CPUS_ENABLED=1): the
     # bench measured a multi-core GIL convoy (66 -> 27 req/s from 1 to 16 concurrent on 32 cores; 59 -> 107 pinned).
     # This thread (the event loop; the anyio workers it creates inherit it) is pinned here; every background thread
@@ -322,12 +377,14 @@ async def _lifespan(app: FastAPI):
             bars_boot_warm.start(None, pre_read=False)
         _log.info("[bars-api] serving tier UP (follower) - /api/bars + /api/bars-history")
         yield
+        files.cancel()
         return
     with bars_cpu_pin.background_spawning():
         _watch_collections(role)
         _start_background_work()
     bars_api_roles.start_leader_services()      # a no-op in the single process; its hand-off port SERVES (this CPU)
     yield
+    files.cancel()
 
 
 def _promoted_background_work() -> None:
