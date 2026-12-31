@@ -341,7 +341,7 @@ class SeedChild:
             self._why = "ended"
             raise
         except Exception as e:  # noqa: BLE001 - whatever it is, this child is done with
-            why = self._why or type(e).__name__
+            why = self._why = self._why or type(e).__name__
             self.counters["lost"] += 1
             self._lost_at.append(time.monotonic())
             log.warning("[stream-ingest] the seeds' process is lost (%s), %d were waiting: this process's threads ask%s", why,
@@ -377,7 +377,7 @@ class SeedChild:
 #: 45 of 80 well-known ETFs, live site, 12-30). Kept, its candles go on being built here and the chart finds them.
 #: At most CHART_KEEP_MAX tickers without a chart are kept (INGEST_CHART_KEEP_MAX, default 500): the one whose last chart closed
 #: longest ago goes first. They are held like any pod's wish, by a client of the union that is this process itself (KEEP_CLIENT),
-#: brought up to date once per CHART_KEEP_EVERY_S: one change of the union costs ~4 ms (3,600 tickers), as much as a chart's own.
+#: brought up to date once per CHART_KEEP_EVERY_S (with whole lists one change of the union cost ~4 ms, as much as a chart's own).
 CHART_KEEP_S = float(os.environ.get("INGEST_CHART_KEEP_S", "1800"))
 CHART_KEEP_MAX = int(os.environ.get("INGEST_CHART_KEEP_MAX", "500"))
 CHART_KEEP_EVERY_S = 1.0
