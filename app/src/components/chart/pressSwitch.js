@@ -68,6 +68,13 @@
 //     one bounded line (data/barStore/saveLine), and the loads and saved-copy reads of a ticker's history end 5 s after the last
 //     chart left it (lib/leftWork). Memory, not press time: on a slow PC the page grew from 750 to 2,140 MB over 200 clicks.
 //     ⭐ ON FOR EVERYONE, with the early fit's ways back: '0' in the key, VITE_PRESS_LEFT_WORK=0, the server's kill.
+//   ONE TICKER CHANGED IN A GRID RENDERS ONE CHART   localStorage 'uct.grid.axisKeep'   no build variable
+//     (2026-12-30) The Multi Chart grid's shared price-axis width lasts (chart/axisFitContext createKeptAxisShare) instead of being made
+//     again for every ticker, which rendered and redrew all its charts. Read when the grid opens. Off under the server's kill.
+//   THE TICKER TYPED INTO A GRID'S CELL IS DRAWN BEFORE ENTER   localStorage 'uct.grid.typedLayer'   no build variable
+//     (2026-12-30) The Multi Chart cell with the keyboard holds the grid's one hidden chart (charts/grid/gridTypedLayer), as a linked
+//     board's hidden charts do: Enter shows it when the double buffer's own proofs allow. Only with the lasting axis share above on.
+//     Read when the grid opens. Off under the server's kill.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the ones marked ON: no member gets a change until its count test and the
@@ -373,3 +380,37 @@ export function pressLeftWorkOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressLeftWorkForTests(v) { _leftWork = v === null || v === undefined ? null : !!v }
+
+export const GRID_AXIS_KEEP_KEY = 'uct.grid.axisKeep'
+
+function _storedGridAxisKeep() {
+  try { return globalThis.localStorage?.getItem(GRID_AXIS_KEEP_KEY) ?? null } catch { return null }
+}
+
+let _gridAxisKeep = null
+/** Does the Multi Chart grid keep one price-axis share for its life (chart/axisFitContext)? Only in a browser that says '1', until it
+ *  is timed; never under the server's kill, as above. */
+export function gridAxisKeepOn() {
+  if (chartSpeedKilled()) return false
+  if (_gridAxisKeep === null) _gridAxisKeep = resolvePressSwitch({ stored: _storedGridAxisKeep() })
+  return _gridAxisKeep
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setGridAxisKeepForTests(v) { _gridAxisKeep = v === null || v === undefined ? null : !!v }
+
+export const GRID_TYPED_LAYER_KEY = 'uct.grid.typedLayer'
+
+function _storedGridTypedLayer() {
+  try { return globalThis.localStorage?.getItem(GRID_TYPED_LAYER_KEY) ?? null } catch { return null }
+}
+
+let _gridTypedLayer = null
+/** Does the Multi Chart cell being typed into draw the typed ticker in a hidden chart before Enter (charts/grid/gridTypedLayer)? Only in
+ *  a browser that says '1', until it is timed; never under the server's kill, as above. */
+export function gridTypedLayerOn() {
+  if (chartSpeedKilled()) return false
+  if (_gridTypedLayer === null) _gridTypedLayer = resolvePressSwitch({ stored: _storedGridTypedLayer() })
+  return _gridTypedLayer
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setGridTypedLayerForTests(v) { _gridTypedLayer = v === null || v === undefined ? null : !!v }

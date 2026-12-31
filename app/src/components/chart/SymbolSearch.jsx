@@ -676,7 +676,9 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     const toldHere = !!og && toldUnderGateRef.current.gate === og && toldUnderGateRef.current.names.has(chosen)
     if (og) { if (chosen && (chosen === og.text || toldHere)) og.open(); else og.cancel() }
     if (clean && clean !== sym) { typedSelectedRef.current = true; onSymbolChange(clean) }
-    const close = () => { if (closingRef.current === token) { closingRef.current = false; setOpen(false); setQuery('') } }
+    // ⛔ (2026-12-30) `closingRef` stands until the next opening (`reshow`), not until the close is asked for: a letter before React had rendered
+    // it (a slow PC's charts draw there) set `open` back, and the dialog hidden above was the one that stayed, unseen
+    const close = () => { if (closingRef.current === token) { setOpen(false); setQuery('') } }
     if (document.hidden) close()
     else requestAnimationFrame(() => setTimeout(close, 0))
   }, [sym, onSymbolChange, breadthAll])
