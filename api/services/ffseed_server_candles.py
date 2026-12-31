@@ -1,5 +1,5 @@
-"""A WRONG CANDLE OF A WIDER COPY TAKES THE SERVER'S PRICES (2026-12-31, chart speed; FFSEED_SERVER_CANDLES = 0 | dry | 1,
-off by default).
+"""A WRONG CANDLE OF A WIDER COPY TAKES THE SERVER'S PRICES (2026-12-31, chart speed; FFSEED_SERVER_CANDLES = 0 | dry | 1 |
+keep, off by default).
 
 WHY. A press paints the device's copy first and the server's answer a moment later: a candle that differs between the two
 changes under the member's eyes. The wider list's packs are made of this worker's own rows, and its 30m and 1h of the
@@ -30,27 +30,46 @@ in a row that both hold, the middle one of the closes' ratios is off by more tha
 not show), `known_wrong` (the known-wrong list names a bar of the result), `no_common_candle`, `same` (nothing to change),
 and the reasons of the read (`ffseed_left_out.Reads`).
 
-⛔ IT LASTS ONE BUILD. Every build starts from this worker's own rows again. The reads of a pack stand before its upload and
-those of every pack before `latest.json`, so the whole build is out later by what they take (one read a copy, at most
-FFSEED_SERVER_CANDLES_BUDGET_S seconds a build, of which each pack has its share by the number of its listed copies, and
-what the packs before it left): meant for a build that has the time (a weekend's), off on a trading night.
+⛔ `1` IS FOR A BUILD THAT HAS THE TIME (a weekend's). Every build starts from this worker's own rows again. The reads of a
+pack stand before its upload and those of every pack before `latest.json`, so the whole build is out later by what they take
+(one read a copy, at most FFSEED_SERVER_CANDLES_BUDGET_S seconds a build, of which each pack has its share by the number of
+its listed copies, and what the packs before it left).
+
+KEEP: THE BUILDS AFTER IT, WITHOUT A READ. This store cannot simply be put right: its 15m of those months still holds candles
+that have no trade in the vendor's files (18% of them on 10-28, under 1% since 12-10), the night pass makes the 30m and 1h of
+about 2,800 thin series again from it every night, over their whole length, and a deleted row voids the series' proofs. So a
+build with `1` writes down what it changed, a file a timeframe (`kept_path`: each candle's time, the four prices this
+worker's had, the five values it took), and every build with `keep`, the pre-open one too, puts those values in again:
+  * only where the candle STILL HAS THE FOUR PRICES IT HAD THEN (or the kept ones already). After a split, or once the row has
+    been made again otherwise, it has not: the candle stays the worker's (`moved`). Its volume may be another: the night
+    pass reads that anew;
+  * under the list as it is now: a ticker it no longer names, a time that stays, a day after its last one is not touched;
+  * no file (no build with `1` yet), or one that is not what it says: nothing is put in, and the pack's line says why.
+The file is written whole beside the old one and then takes its place. A ticker the build with `1` did not settle (not
+reached, no answer) keeps what an earlier one wrote for it; one it did settle has the newest word, also when that is nothing.
+A server whose own old candles are mended later makes the kept ones old: then a build with `1` again.
 
 ⛔ THE ONE WRITER keeps off these copies (`one_writer.server_names`): it never gives bars-api this worker's rows of a ticker
-the list names, in the build that used it nor for the days in which the next build differs from it.
+the list names, in the build that used it (`1` or `keep`) nor for the days in which the next build differs from it.
 
-WAY BACK: FFSEED_SERVER_CANDLES=0 (or no list): the next build is the worker's own rows, as before this module.
+WAY BACK: FFSEED_SERVER_CANDLES=0 (or no list): the next build is the worker's own rows, as before this module. Nothing in
+the store has changed.
 """
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import logging
 import os
 import re
 import threading
+import time
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 from typing import Dict, FrozenSet, Iterable, List, Optional, Tuple
+
+import numpy as np
 
 from api.services import ffseed_format as fmt, ffseed_left_out as lo, ffseed_served as served
 
@@ -58,7 +77,7 @@ log = logging.getLogger(__name__)
 
 ENV = "FFSEED_SERVER_CANDLES"
 #: (docs/feature_flags.json) the default and the values
-SERVER_CANDLES_MODE_FLAGS = {"FFSEED_SERVER_CANDLES": ("0", ("0", "dry", "1"))}
+SERVER_CANDLES_MODE_FLAGS = {"FFSEED_SERVER_CANDLES": ("0", ("0", "dry", "1", "keep"))}
 BUDGET_S = 2400                     # the longest these reads may take in one build, in all (FFSEED_SERVER_CANDLES_BUDGET_S)
 PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "ffseed_server_candles.json")
 TFS = ("1", "5", "15", "30", "60")
@@ -67,13 +86,15 @@ _TICKER = re.compile(r"[A-Z0-9.\-]+$")
 
 
 def mode() -> str:
-    """"off" (the default), "dry" (all of it, and the pack stays as it is) or "on". Only the exact values arm it."""
+    """"off" (the default), "dry" (all of it, and the pack stays as it is), "on" or "keep" (the module doc). Only the exact
+    values arm it."""
     v = os.environ.get(ENV, SERVER_CANDLES_MODE_FLAGS[ENV][0]).strip().lower()
-    return {"1": "on", "dry": "dry"}.get(v, "off")
+    return {"1": "on", "dry": "dry", "keep": "keep"}.get(v, "off")
 
 
 def budget_s() -> float:
-    return lo._number("FFSEED_SERVER_CANDLES_BUDGET_S", BUDGET_S)
+    """The most seconds the reads may take in one build: none with `keep`, which makes no read."""
+    return 0.0 if mode() == "keep" else lo._number("FFSEED_SERVER_CANDLES_BUDGET_S", BUDGET_S)
 
 
 # ---- the list ------------------------------------------------------------------------------------------------
@@ -154,6 +175,71 @@ def same_candles_fault(old: bytes, tr: dict, new: bytes, syms: Iterable[str]) ->
     return None
 
 
+# ---- the kept candles ----------------------------------------------------------------------------------------
+
+#: one ticker's kept candles: their times, the four prices this worker's candles had, the five values they took
+Kept = Tuple[np.ndarray, np.ndarray, np.ndarray]
+
+
+def kept_path(tf: str) -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), "ffseed_server_candles", f"{tf}.npz")
+
+
+def write_kept(tf: str, got: Dict[str, Kept], build: str) -> int:
+    """Write the file of `tf` whole, or leave the one that is there. Its bytes."""
+    syms = sorted(got)
+    head = json.dumps({"v": 1, "tf": tf, "build": build, "names": syms}).encode("ascii")
+    parts = [np.concatenate([got[s][i] for s in syms]) for i in range(3)]
+    box = io.BytesIO()
+    np.savez_compressed(box, head=np.frombuffer(head, np.uint8), at=np.cumsum([0] + [len(got[s][0]) for s in syms]),
+                        t=parts[0], old=parts[1], new=parts[2])
+    lo._write(kept_path(tf), box.getvalue())
+    return len(box.getvalue())
+
+
+def read_kept(tf: str) -> Tuple[Dict[str, Kept], str]:
+    """(what is kept of `tf`, the build that wrote it). Raises where there is no file, or one that is not what it says."""
+    with np.load(kept_path(tf), allow_pickle=False) as z:
+        head = json.loads(bytes(z["head"]).decode("ascii"))
+        at, t, old, new = (z[k] for k in ("at", "t", "old", "new"))
+    names, n = head["names"], len(t)
+    if (head["v"] != 1 or head["tf"] != tf or len(at) != len(names) + 1 or at[0] != 0 or at[-1] != n or (np.diff(at) < 0).any()
+            or old.shape != (n, 4) or new.shape != (n, 5) or not (np.isfinite(old).all() and np.isfinite(new).all())):
+        raise ValueError("it does not hold what it says")
+    return {s: (t[a:b], old[a:b], new[a:b]) for s, a, b in zip(names, at[:-1].tolist(), at[1:].tolist())}, str(head["build"])
+
+
+def to_keep(a: dict, b: dict) -> Kept:
+    """The candles in which the record `b` is not the record `a` (both as the pack's decoder gives them, of the same times)."""
+    def cols(c: dict) -> np.ndarray:
+        return np.column_stack([np.asarray(c[k], np.float64) / c["vscale" if k == "v" else "pscale"] for k in "ohlcv"])
+    was, now = cols(a), cols(b)
+    at = (was != now).any(axis=1)
+    return np.asarray(a["t"], np.int64)[at], was[at, :4], now[at]
+
+
+def laid(mine: List[dict], kept: Kept, end: int, stay: Iterable[int]) -> Tuple[List[dict], int, int]:
+    """(the copy `mine` with the kept values in each candle that still has the prices it had, how many candles change, how many
+    have other prices by now): not from `end` on, and not the candles `stay`."""
+    stay = frozenset(stay)
+    box = {t: (was, now) for t, was, now in zip(*(x.tolist() for x in kept)) if t < end and t not in stay}
+    rows, n, moved = [], 0, 0
+    for b in mine:
+        was, now = box.get(b["t"], (None, None))
+        if was is not None:
+            if [b[k] for k in "ohlc"] in (was, now[:4]):
+                row = dict(zip("tohlcv", (b["t"], *now)))
+                n, b = n + changed(b, row), row
+            else:
+                moved += 1
+        rows.append(b)
+    return rows, n, moved
+
+
+#: what a build with `1` says of a copy when it has judged the server's answer (any other word: it has none, or no whole one)
+_SETTLED = frozenset({"no_common_candle", "same", "scale", "basis", "known_wrong"})
+
+
 class Run(lo.Run):
     """One build's listed copies: the left-out names' step (`ffseed_left_out.Run`) on copies the pack holds. A record is
     encoded as soon as it is judged: thousands of them are never in memory as rows."""
@@ -171,6 +257,9 @@ class Run(lo.Run):
         rule = lo.Rule(lo._first_read, self._judge)
         super().__init__(asof, build, {k: [] for k in keys}, store_only, how=how,
                          rule_of={f"{served.EXT}/{tf}": rule for tf in self.list["tfs"]}, **kw)
+        self.dry = how not in ("on", "keep")
+        if how == "keep":
+            self.LAST = ("listed", "kept", "taken", "candles", "moved", "refused", "result")
         self._secs = self.budget = budget_s()
         self._names = self.list["copies"]
         #: the packs still to come, each with its listed copies: what is left of the seconds is shared by these numbers
@@ -179,7 +268,6 @@ class Run(lo.Run):
 
     def _judge(self, ctx: lo.Ctx, sym: str, payloads: List[dict]):
         """The copy of `sym` with the server's candles in it, or why it stays as it is (the module doc)."""
-        from api.services import ffseed
         j, tf = payloads[0], ctx.frame
         if j.get("filling") is True:
             return lo.Later("filling")
@@ -190,14 +278,58 @@ class Run(lo.Run):
         n = sum(changed(a, b) for a, b in both)
         if not n:
             return "same"
-        if off_scale(both):
-            return "scale"
+        return "scale" if off_scale(both) else self._take(ctx, sym, rows, n)
+
+    def _take(self, ctx: lo.Ctx, sym: str, rows: List[dict], n: int):
+        """The copy of `sym` as `rows`, `n` of its candles changed, or why it stays as it is."""
+        from api.services import ffseed
         if ffseed.unapplied_splits(sym, rows):
             return "basis"
-        if served.known_wrong(sym, tf, rows):
+        if served.known_wrong(sym, ctx.frame, rows):
             return "known_wrong"
         self._n[sym] = n
         return lo.Take(rows, ctx.marks(sym))
+
+    def _lay(self, ctx: lo.Ctx, ask: List[str], put, why: Dict[str, List[str]]) -> dict:
+        """`keep`: the kept candles of the listed copies `ask` handed to `put`. What the report says of it."""
+        t0, rep = time.monotonic(), {"asked": 0, "kept": 0, "moved": 0}
+        try:
+            kept, rep["from"] = read_kept(ctx.frame)
+        except FileNotFoundError:
+            return dict(rep, nothing="nothing is kept yet: no build with 1 has changed this pack")
+        except Exception as e:  # noqa: BLE001 - never sinks a build: nothing is put in, and it is said
+            return dict(rep, nothing=f"nothing is put in, the kept file was not used ({type(e).__name__}: {e})"[:200])
+        for sym in ask:
+            if sym not in kept:
+                continue
+            rep["kept"] += 1
+            try:
+                rows, n, moved = laid(ctx.copy(sym), kept[sym], self.list["end"], times(self.list["tfs"][ctx.frame][sym]))
+                rep["moved"] += moved
+                got = self._take(ctx, sym, rows, n) if n else "same"
+                if isinstance(got, lo.Take):
+                    put(sym, got)
+                    continue
+            except Exception:  # noqa: BLE001 - one copy never ends the others
+                log.exception("[%s] %s: %s could not be laid", self.TAG, ctx.key, sym)
+                got = "error"
+            why.setdefault(got, []).append(sym)
+        return dict(rep, secs=round(time.monotonic() - t0, 1))
+
+    def _note(self, tf: str, data: bytes, tr: dict, new: bytes, judged: Iterable[str], why: Dict[str, List[str]]) -> dict:
+        """`1`: write down what this pack changed, for the builds with `keep`. What the report says of it. Never raises."""
+        try:
+            settled = {s for k in _SETTLED for s in why.get(k, ())}
+            try:
+                got = {s: x for s, x in read_kept(tf)[0].items() if s in self.list["tfs"][tf] and s not in settled}
+            except Exception:  # noqa: BLE001 - none yet, or one nobody can use: this build's begins it
+                got = {}
+            after = fmt.read_trailer(new)
+            got.update({s: to_keep(fmt.decode_symbol_fast(data, tr, s), fmt.decode_symbol_fast(new, after, s)) for s in judged})
+            return {"copies": len(got), "candles": sum(len(x[0]) for x in got.values()), "bytes": write_kept(tf, got, self.build)}
+        except Exception as e:  # noqa: BLE001 - the pack goes out whatever happens here
+            log.exception("[%s] tf=%s: what this build changed could not be kept", self.TAG, tf)
+            return {"failed": type(e).__name__}
 
     def _fill(self, key: str, data: bytes, stats: dict, one_source) -> Tuple[bytes, dict, FrozenSet[str]]:
         same = (data, stats, frozenset())
@@ -210,7 +342,7 @@ class Run(lo.Run):
             self.report[key] = {"result": f"not taken: a pack of {tf} that is not this key's"}
             return same
         ctx = lo.Ctx(self.asof, key, depth, lake=self._lake)
-        ctx.copy = lambda sym: fmt.read_served(data, sym, tr)
+        ctx.copy = lambda sym: served._record_rows(data, tr, sym)
         ctx.marks = lambda sym: {k: box[sym] if isinstance(box, dict) else True
                                  for k in served._MARKS for box in (tr.get(k) or (),) if sym in box}
         was = stats.get("left_out") or {"taken": 0, "whole": 0, "lake": 0, "names": []}
@@ -233,27 +365,33 @@ class Run(lo.Run):
                     candles[0] += self._n[sym]
                 else:
                     why.setdefault(fault, []).append(sym)
-        got = lo.read_judge(key, ask, ctx, rule, budget_s=secs, cap=self._names,
-                            reads=self._reads, threads=self.THREADS, on_take=put,
-                            front=getattr(getattr(one_source, "reader", None), "front", None) or contextlib.nullcontext)
-        self.reads_s += got.n["secs"]
-        self._secs = max(0.0, self._secs - got.n["secs"])
-        for sym, g in got.items():
-            if g is not True:
-                why.setdefault(str(g), []).append(sym)
+        if self.how == "keep":
+            rep = self._lay(ctx, ask, put, why)
+        else:
+            got = lo.read_judge(key, ask, ctx, rule, budget_s=secs, cap=self._names,
+                                reads=self._reads, threads=self.THREADS, on_take=put,
+                                front=getattr(getattr(one_source, "reader", None), "front", None) or contextlib.nullcontext)
+            self.reads_s += got.n["secs"]
+            self._secs = max(0.0, self._secs - got.n["secs"])
+            for sym, g in got.items():
+                if g is not True:
+                    why.setdefault(str(g), []).append(sym)
+            rep = {"secs": got.n["secs"], **{k: int(got.n[k]) for k in ("asked", "gets", "fetches", "again")}}
+        nothing = rep.pop("nothing", "nothing to change")
         self.report[key] = {
-            "listed": len(ask), "asked": int(got.n["asked"]), "taken": len(judged), "candles": candles[0],
+            "listed": len(ask), "taken": len(judged), "candles": candles[0], **rep,
             "refused": {k: len(v) for k, v in sorted(why.items())},
-            "examples": {k: v[:lo.EXAMPLES] for k, v in sorted(why.items())},
-            "secs": got.n["secs"], "gets": int(got.n["gets"]), "fetches": int(got.n["fetches"]), "again": int(got.n["again"])}
+            "examples": {k: v[:lo.EXAMPLES] for k, v in sorted(why.items())}}
         if not judged:
-            return self._say(key, "nothing to change", same)
+            return self._say(key, nothing, same)
         new = fmt.splice(data, donor.finish(), judged)
         fault = lo.added_fault(data, new, judged, marks, judged) or same_candles_fault(data, tr, new, judged)
         if fault:
             return self._say(key, f"NOT changed: {fault}", same)
         if self.dry:
             return self._say(key, "dry: nothing is changed", same)
+        if self.how == "on":
+            self.report[key]["keeps"] = self._note(tf, data, tr, new, judged, why)
         # (every count of the pack stands: no candle came or went. The box is read by the one writer, `server_names`; the
         # tickers are the list's: thousands of them stay out of the manifest)
         st = dict(stats, left_out=dict(was, server_candles={"list": self.list["made"], "copies": len(judged),
