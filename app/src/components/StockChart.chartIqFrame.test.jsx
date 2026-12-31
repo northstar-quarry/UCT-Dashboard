@@ -10,9 +10,11 @@
 //   V6 the button pressed, and another stock opened before the answer: neither one moves
 //   V7 the button pressed, and the member moved the view before the answer: it stays where the member put it
 //   V8 CONTROL `uct.chartIq.frameOnPress` = '0': as it was, 829 days and 12 shown; V9 the server's chart speed kill does the same
+//   V10 the button pressed, and the answer 10 minutes later (it had failed, and was asked again): nothing moves
+//   V11 a stock Chart IQ framed, the next one opened and zoomed by hand to just that width: the one after it opens at that width
 // Mutation proof: the frame without its ask -> V2 red; the frame as it was (the key's old branch for all) -> V1 V2 V4 red; the ask never made -> V3 red; a press
 // that may narrow -> V4 red; `carriedView` out of any of its three places in StockChart, or the second press's own view taken for the member's -> V5 red; the ticker not
-// compared -> V6 red; `moved` ignored -> V7 red; the key or the kill ignored -> V8 or V9 red. (The day and the axis: chart/chartIq/chartIqV6.test.jsx.)
+// compared -> V6 red; `moved` ignored -> V7 red; the key or the kill ignored -> V8 or V9 red; the press's time ignored -> V10 red; the frame not forgotten -> V11 red. (The day and the axis: chart/chartIq/chartIqV6.test.jsx.)
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -203,3 +205,33 @@ for (const [name, off] of [['V8 CONTROL the browser\'s key', () => localStorage.
     expect(range()).toEqual({ from: 829 - 12 - 0.5, to: 828 + 3 })
   }, 60000)
 }
+
+it('V10 the button, and the answer 10 minutes later: nothing moves', async () => {
+  const c = await open('JPO', false)
+  press()
+  await wait(300)
+  try {
+    clock.retarget(new Date(Date.now() + 10 * 60_000).toISOString())
+    answers('JPO', read('JPO', 300, 160))
+    await wait(400)
+    expect(drawn()).toBe(true)
+    expect(range()).toBe(c.was)
+  } finally { clock.retarget('2026-11-23T22:00:00Z') }
+}, 60000)
+
+it('V11 zoomed by hand to the width Chart IQ gave the last stock: that is the member\'s, and is carried', async () => {
+  const c = await open('JPO', false)
+  press()
+  answers('JPO', read('JPO', 300, 160))
+  await wait(400)
+  const w = span()
+  expect(w, 'NON-VACUITY: the press widened it').toBeGreaterThan(span(c.was) + 30)
+  await c.to('BTCI')
+  expect(span()).toBeCloseTo(span(c.was), 6)
+  const me = lib.charts.at(-1), to = me.range.to
+  act(() => { me.range = { from: to - w, to } })
+  const f = api.now.getDateMeta().frame
+  expect(f.fromRight - f.toRight, 'what the double buffer reads').toBeCloseTo(w, 6)
+  await c.to('RENX')
+  expect(span()).toBeCloseTo(w, 6)
+}, 60000)

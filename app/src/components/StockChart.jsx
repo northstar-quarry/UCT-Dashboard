@@ -156,7 +156,7 @@ import ChartIqOverlay from './chart/chartIq/ChartIqOverlay'
 import ChartIqPanel from './chart/chartIq/ChartIqPanel'
 import { buildPlan as buildChartIqPlan, defaultLayers as chartIqDefaultLayers, CHART_IQ_TFS, levelsOnly as chartIqLevelsOnly } from './chart/chartIq/chartIqPlan'
 import { useChartIqAllowed } from './chart/chartIq/chartIqGate'
-import { askChartIqFrame, carriedView } from './chart/chartIq/chartIqFrame'
+import { askChartIqFrame, carriedView, leaveView } from './chart/chartIq/chartIqFrame'
 import { useChartIq } from '../hooks/useChartIq'
 import PatternSidePanel from './chart/PatternSidePanel'
 import ChartToolbar, { CHART_TOOLBAR_FOOTPRINT_PX, TOOLS as DESKTOP_TOOLS } from './chart/ChartToolbar'
@@ -16488,7 +16488,7 @@ function StockChartBody({
       && replayStepSeenRef.current !== _shownNow && !entryDate && !exactDateRange)
     replayStepSeenRef.current = _shownNow
     if (zoomKeyRef.current !== zoomKey) {
-      oldRange = carriedView(chart, oldRange)   // a view Chart IQ set was the last stock's alone (chartIqFrame.js)
+      oldRange = leaveView(chart, oldRange)   // a view Chart IQ set was the last stock's alone (chartIqFrame.js)
       const isFirstLoad = zoomKeyRef.current === null
       const tfChanged = lastTfRef.current !== null && lastTfRef.current !== resolvedTf
 
