@@ -1288,6 +1288,22 @@ def test_m27_the_file_of_covers():
     ("IKT", 20210701, 25.13, []), ("SCWO", 20210601, 97.4, []), ("AIFA", 20191014, 23.18, []), ("BIOX", 20190405, 36.12, []), ("ALTG", 20200303, 29.51, []), ("XFOR", 20190320, 6.7, []), ("RNAC", 20190405, 44.8, []),
     ("ABEO", 20141120, 16.46, []), ("VRDN", 20161014, 10.79, []), ("VRDN", 20161115, 0.7193, []), ("CRDF", 20120104, 64.5, []), ("SMBK", 20120615, 6.5, []), ("SMBK", 20150910, 22.93, []), ("AEMD", 20080808, 45.5, []),
     ("EJH", 20231222, 15.52, []), ("EJH", 20240718, 85.44, []),                                                                                                  # its covers give the shares at the end of its year, not at the filing
+    # the number that goes with the price under the company's own former ticker (AMB Property until the merger of June 2011)
+    ("PLD", 20110418, 169.5, []), ("PLD", 20110615, 423.7, []), ("RILY", 20080930, 51.75, []),
+    # an offering or a conversion that reached the source a quarter late, 2009 to 2011
+    ("STWD", 20110104, 70.94, []), ("SBCF", 20091201, 52.69, []), ("SBCF", 20100802, 93.39, []), ("NOVT", 20100914, 99.93, []), ("NOVT", 20110308, 33.35, []), ("DX", 20110201, 30.36, []), ("HAFC", 20100802, 151.2, []),
+    ("FBP", 20101018, 319.6, []), ("FBP", 20110315, 21.3, []), ("HRTX", 20110714, 199.7, []), ("GRBK", 20110315, 103.2, []), ("SRXH", 20210617, 66.03, []), ("SRXH", 20210714, 29.39, []), ("DMRA", 20201116, 25.26, []), ("RNAZ", 20260817, 16.97, []),
+    # years at today's shares, at a tenth, or at eight or twenty-five times the number
+    ("BANC", 20080115, 4.357, []), ("BANC", 20110201, 9.87, []), ("BANC", 20110705, 11.6, []), ("CMCT", 20070601, 10.75, []), ("SLNH", 20071015, 38.23, []), ("SLNH", 20091015, 4.786, []), ("HROW", 20100315, 15.8, []),
+    ("DOMH", 20080815, 14.29, []), ("DOMH", 20110601, 2.5625, []), ("DOMH", 20121008, 0.208, []), ("CZFS", 20080815, 2.833, []), ("CZFS", 20150601, 3.029, []),
+    # a stock dividend of a twenty-fifth or a twentieth every year, which only one of the two lists of splits has
+    ("LARK", 20120601, 2.783, []), ("LARK", 20180601, 4.126, []), ("HWBK", 20070601, 4.17, []), ("HWBK", 20160801, 5.631, []), ("FNRN", 20080815, 8.611, []),
+    ("SFST", 20080115, 2.948, []), ("SFST", 20110601, 3.474, []), ("MBBC", 20230801, 2.156, []),
+    # outside both of the company's own covers before and after that day, though these two agree
+    ("MT", 20220110, 910.9, []), ("LAR", 20210615, 119.9, []), ("CVBF", 20260420, 176.5, []), ("CVBF", 20091201, 106.2, []), ("RGA", 20200515, 61.65, []), ("RGA", 20200615, 67.85, []), ("IMTX", 20230201, 76.67, []),
+    ("ARIS", 20250110, 171.0, []), ("FJET", 20260226, 44.04, []), ("PDYN", 20250310, 35.4, []), ("ADMA", 20180131, 45.31, []), ("ADMA", 20180618, 45.99, []), ("VZLA", 20230301, 207.6, []), ("CITR", 20260210, 18.93, []),
+    ("PRE", 20251215, 16.7, []), ("BHB", 20140615, 5.918, []), ("GTBP", 20210303, 20.44, []), ("GTBP", 20210714, 28.8, []), ("HIND", 20211215, 18.0, []), ("HIND", 20220901, 23.0, []), ("ASMB", 20160601, 17.23, []),
+    ("RNAC", 20180415, 22.37, []), ("BON", 20220315, 8.363, []), ("WORX", 20190603, 6.61, []), ("RKTO", 20210415, 23.02, []), ("TOON", 20160115, 11.09, []), ("MTVA", 20170110, 9.272, []), ("LSTA", 20110915, 101.7, []),
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
     assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)
