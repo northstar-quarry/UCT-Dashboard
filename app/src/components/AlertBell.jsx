@@ -28,6 +28,8 @@ import { sectionFetcher } from './research/sections/sectionFetch'
 import { hasNativeCapability, setAppBadge } from '../lib/nativeBridge'
 import { showDesktopNotification } from '../lib/desktopBridge'
 import useAlertVoice, { pollWhileHidden } from '../hooks/useAlertVoice'
+import { alertsSeenBefore } from '../lib/ownReload'
+import jsonFetcher from '../utils/jsonFetcher'
 import { QUICK_ACTION_OPEN_ALERTS } from '../lib/quickActionsEntry'
 // The member's Inbox choices (owner 12-29): this bell lists what the workspace bell lists. Show in Inbox (inboxMuted),
 // a deleted row (inboxHidden) and Clear all (inboxClearedAt) are one setting on every device, in either bell.
@@ -136,7 +138,7 @@ export default function AlertBell() {
   const voice = useAlertVoice(shellNotifies && !!userId)
   const { data: alerts, mutate } = useSWR(
     userId ? ['/api/alerts?limit=20', userId] : null,
-    ([url]) => fetcher(url),
+    ([url]) => jsonFetcher(url),      // an error is no empty feed: the center alert reads this very entry
     { refreshInterval: 60000, refreshWhenHidden: pollWhileHidden(shellNotifies, voice) },
   )
   // Same identity key discipline as the feed above: no poll while signed out,
@@ -206,11 +208,11 @@ export default function AlertBell() {
     if (!items.length) return
     const currentIds = new Set(items.map(a => a.id))
 
-    // Skip first load (don't ding on page refresh)
+    // The first load counts as seen (don't ding on page refresh). Only a page that reloaded ITSELF goes on from the rows the
+    // page before it had seen (lib/ownReload.js): what went off in between is notified now, from the tray too.
     if (initialLoadRef.current) {
       initialLoadRef.current = false
-      prevIdsRef.current = currentIds
-      return
+      prevIdsRef.current = alertsSeenBefore(userId) || currentIds
     }
 
     // Find alerts that are new (not in previous set) AND unread. A QUIET row (an expired alert's notice, Lane R1) is

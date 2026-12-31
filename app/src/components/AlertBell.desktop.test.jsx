@@ -11,6 +11,7 @@ import { mutate as swrMutate } from 'swr'
 import { AuthContext } from '../context/AuthContext'
 import AlertBell from './AlertBell'
 import { pollWhileHidden } from '../hooks/useAlertVoice'
+import { BEGAN_AT, OWN_RELOAD_KEY, keepAlertsSeen } from '../lib/ownReload'
 
 const playAlertSound = vi.fn()
 const showBrowserNotification = vi.fn()
@@ -90,6 +91,22 @@ describe('AlertBell in the desktop app', () => {
     expect(window.uctDesktop.showNotification).toHaveBeenCalledWith({ title: 'Alert new', body: 'm', path: '/research/AAPL', tag: 'uct-alert-new' })
     expect(playAlertSound).not.toHaveBeenCalled()
     expect(showBrowserNotification).not.toHaveBeenCalled() // the page's own Notification is not used as well
+  })
+
+  it('a page that reloaded itself shows what went off in between; one the member loaded does not', async () => {
+    for (const own of [true, false]) {
+      desktopShell()
+      const user = nextUser()
+      keepAlertsSeen(user, ['old'])
+      sessionStorage.setItem(OWN_RELOAD_KEY, JSON.stringify({ target: 'x', at: own ? BEGAN_AT - 1500 : BEGAN_AT - 3600_000 }))
+      feed = [row('missed'), row('gone', { read: true }), row('old')]
+      const page = renderAs(user)
+      await waitFor(() => expect(window.uctDesktop.setBadge).toHaveBeenCalledWith(2))
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+      expect(window.uctDesktop.showNotification.mock.calls.map(([n]) => n.tag), String(own)).toEqual(own ? ['uct-alert-missed'] : [])
+      page.unmount()
+      sessionStorage.clear()
+    }
   })
 
   it('hands the shell the row\'s notification buttons (the server\'s `actions`, as on the phones)', async () => {

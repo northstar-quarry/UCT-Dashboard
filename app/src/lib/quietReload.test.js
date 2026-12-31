@@ -2,7 +2,9 @@
 //
 //   RULES (decide, one per rule)  Q1 no build   Q2 already reloaded toward it   Q3 a hold   Q4 a pop-out   Q5 input just now
 //                                 Q6 visible and in use   Q7 visible during the session   Q8 the cap   Q9 hidden at any hour
-//                                 Q10 the server's switch, fail closed
+//                                 Q10 the server's switch, fail closed   Q11 opened less than MIN_OPEN_MS ago
+//                                 Q12 how long a page has been open (its own load; a clock set back; a sleep)
+//                                 Q13 a browser whose alerts might no longer ring after it
 //   PAGE        P1 an open dialog holds, a hidden one does not   P2 typed text holds, an empty focused field does not
 //               P3 a <video> or <audio> playing holds; paused or ended does not
 //   HOLDS       H1 holdReload / release   H2 a check that throws holds   H3 a preference write in flight or failed holds
@@ -13,6 +15,10 @@
 //               A2 the server says no (or fails): no reload; asked again only after KILL_CHECK_MS
 //               A3 the world is read again after the wait: input during the ask stops it
 //               A4 never twice toward one build; the same build armed twice is one watch; null disarms
+//               A5 what came before the watch is not known: its start counts as input, for a visible and a hidden page
+//               A6 the page's age is read at every look, before the server is asked
+//               A7 coming back to a hidden page counts as input   A8 hiding it: looked at at once
+//               A9 the page asks its own browser about the sound
 //   RESTORE     R1 scroll back on the same URL, warm set always, once   R2 stale or another URL: no scroll
 //               R3 captureHeld: newest first, regular keys only   R4 rewarm waits for the store's warmers, at IDLE
 //               R4b one chunk per idle callback, the next only after the last one's reads
@@ -27,7 +33,7 @@ import { fileURLToPath } from 'node:url'
 import {
   decide, pageHolds, armQuietReload, restoreAfterQuietReload, captureHeld, rewarm, captureScroll, armForBuild,
   QUIET_IDLE_MS, INPUT_SETTLE_MS, FORCE_AFTER_MS, LOOP_GUARD_MS, KILL_CHECK_MS, RESTORE_KEY, LAST_KEY,
-  RESTORE_MAX_AGE_MS, HELD_KEYS_GLOBAL, WARMERS_GLOBAL, MAX_WARM, WARM_CHUNK,
+  RESTORE_MAX_AGE_MS, HELD_KEYS_GLOBAL, WARMERS_GLOBAL, MAX_WARM, WARM_CHUNK, MIN_OPEN_MS, openFor, keepsSound,
 } from './quietReload'
 import {
   holdReload, addReloadCheck, reloadHolds, __resetReloadHoldsForTests, watchFieldInput, markFieldsSaved, fieldOf,
@@ -40,8 +46,8 @@ afterEach(() => { __resetReloadHoldsForTests(); document.body.innerHTML = ''; vi
 
 const H = 3600_000
 const base = {
-  target: 'assets/index-new.js', announcedAt: 0, now: 2 * H, lastInputAt: 0, hidden: false, rth: false,
-  holds: [], popouts: false, looped: false, allowed: true,
+  target: 'assets/index-new.js', announcedAt: 0, now: 2 * H, lastInputAt: 0, hidden: false, rth: false, openMs: MIN_OPEN_MS,
+  holds: [], popouts: false, looped: false, allowed: true, sound: true,
 }
 const d = (o) => decide({ ...base, ...o })
 
@@ -74,6 +80,25 @@ describe('Q the rules', () => {
   })
   it('Q10 the server switch: only an explicit true lets it through', () => {
     for (const allowed of [false, null, undefined, 'true', 1]) expect(d({ allowed, hidden: true }).go).toBe(false)
+  })
+  it('Q11 a page opened less than MIN_OPEN_MS ago stays, hidden or idle, in the session or not; from then on it may go', () => {
+    expect(MIN_OPEN_MS).toBe(2 * H)
+    for (const o of [{ hidden: true }, { hidden: true, rth: true }, {}]) {
+      expect(d({ ...o, openMs: MIN_OPEN_MS - 60_000 })).toMatchObject({ go: false, why: 'opened not long ago' })
+      expect(d({ ...o, openMs: MIN_OPEN_MS }).go).toBe(true)
+    }
+    for (const openMs of [NaN, undefined]) expect(d({ hidden: true, openMs }).go).toBe(false)
+  })
+  it('Q12 openFor counts from this page\'s own load; a clock set back never holds it up, and a sleep counts', () => {
+    expect(openFor(0, 0)).toBe(0)                                          // just loaded: a reload, or a tab the browser brought back
+    expect(openFor(2 * H, 2 * H)).toBe(2 * H)
+    expect(openFor(2 * H, -22 * H)).toBe(2 * H)                            // the computer's clock was set back a day
+    expect(openFor(H, 9 * H)).toBe(9 * H)                                  // asleep for eight hours
+  })
+  it('Q13 a browser whose alerts might no longer ring afterwards: never, past the cap too', () => {
+    for (const sound of [false, undefined]) expect(d({ sound, hidden: true, now: FORCE_AFTER_MS * 3 }).go).toBe(false)
+    expect(keepsSound({ userAgentData: { brands: [] } })).toBe(true)       // Chrome, Edge, the desktop app
+    for (const nav of [{ userAgent: 'Mozilla/5.0 (Macintosh) Version/26.0 Safari/605.1.15' }, null]) expect(keepsSound(nav)).toBe(false)
   })
 })
 
@@ -290,11 +315,12 @@ describe('H4 the generic hold: any field typed into', () => {
   })
 })
 
-/** An armed watch on fakes: { ctl, w } with the world in `w` (move it, then `ctl.check()`). */
-function armed(o = {}) {
+/** An armed watch on fakes: { ctl, w } with the world in `w` (move it, then `ctl.check()`). It was armed QUIET_IDLE_MS ago and
+ *  nobody has touched the page since; `justNow`: it was armed this moment (A5). */
+function armed({ justNow = false, ...o } = {}) {
   const w = {
     t: 10 * H, visible: false, rth: false, holds: [], page: [], popouts: false,
-    health: vi.fn(async () => ({ quiet_reload: true })), reloads: 0, store: new Map(),
+    health: vi.fn(async () => ({ quiet_reload: true })), reloads: 0, store: new Map(), openMs: 10 * H,
   }
   const store = { getItem: (k) => w.store.get(k) ?? null, setItem: (k, v) => w.store.set(k, v), removeItem: (k) => w.store.delete(k) }
   const win = { location: { pathname: '/charts', search: '?x=1', hash: '' }, addEventListener: vi.fn(), removeEventListener: vi.fn() }
@@ -303,10 +329,22 @@ function armed(o = {}) {
     visible: () => w.visible, onDeskChange: () => () => {}, holds: () => w.holds, page: () => w.page,
     deferred: () => w.popouts, rth: () => w.rth, fetchHealth: (...a) => w.health(...a),
     reload: () => { w.reloads++ }, capture: () => ({ x: 0, y: 120, els: [] }), held: () => [['NVDA', '5']],
-    views: () => ({ c1: { date: '2026-03-02', width: 120 } }),
+    views: () => ({ c1: { date: '2026-03-02', width: 120 } }), open: () => w.openMs, sound: () => true,
     setTimer: () => 0, clearTimer: () => {}, presses: () => () => {}, ...o,
   })
+  if (!justNow) w.t += QUIET_IDLE_MS
   return { ctl, w, win }
+}
+/** The same, with what it listens to in hand: heard.tab (the browser's visibilitychange), heard.desk (the desktop app's). */
+function listening() {
+  const heard = {}
+  return {
+    heard,
+    ...armed({
+      doc: { addEventListener: (ev, fn) => { if (ev === 'visibilitychange') heard.tab = fn }, removeEventListener: () => {} },
+      onDeskChange: (fn) => { heard.desk = fn; return () => {} },
+    }),
+  }
 }
 
 describe('A armed', () => {
@@ -409,6 +447,64 @@ describe('A armed', () => {
     const other = armed()
     other.w.store.set(LAST_KEY, JSON.stringify({ target: 'assets/index-older.js', at: other.w.t - 1000 }))
     expect((await other.ctl.check()).go).toBe(true)
+  })
+
+  it('A5 the start of the watch counts as input: a visible page waits QUIET_IDLE_MS from there, a hidden one INPUT_SETTLE_MS', async () => {
+    const seen = armed({ justNow: true })
+    seen.w.visible = true
+    seen.w.t += QUIET_IDLE_MS - 1
+    expect((await seen.ctl.check()).why).toBe('visible and in use')
+    expect(seen.w.reloads).toBe(0)
+    seen.w.t += 1
+    expect((await seen.ctl.check()).go).toBe(true)
+    const hidden = armed({ justNow: true })
+    hidden.w.t += INPUT_SETTLE_MS - 1
+    expect((await hidden.ctl.check()).why).toBe('input just now')
+    hidden.w.t += 1
+    expect((await hidden.ctl.check()).go).toBe(true)
+  })
+
+  it('A6 the page\'s own age is read at every look: too young, then old enough; and by default it is this page\'s', async () => {
+    const { ctl, w } = armed()
+    w.openMs = MIN_OPEN_MS - 1
+    expect((await ctl.check()).why).toBe('opened not long ago')
+    expect(w.health).not.toHaveBeenCalled()
+    w.openMs = MIN_OPEN_MS
+    expect((await ctl.check()).go).toBe(true)
+    const own = armed({ open: undefined })                                 // the default: this test page, a moment old
+    expect((await own.ctl.check()).why).toBe('opened not long ago')
+  })
+
+  it('A7 coming back to the page counts as input, in a browser and in the desktop app: QUIET_IDLE_MS from there', async () => {
+    for (const from of ['tab', 'desk']) {
+      const { heard, ctl, w } = listening()
+      w.holds = ['a note being saved']                                     // hidden for hours, and something held it
+      w.t += 3 * H
+      expect((await ctl.check()).go).toBe(false)
+      w.holds = []
+      w.visible = true
+      heard[from]()
+      w.t += QUIET_IDLE_MS - 1
+      expect((await ctl.check()).why, from).toBe('visible and in use')
+      w.t += 1
+      expect((await ctl.check()).go, from).toBe(true)
+    }
+  })
+
+  it('A8 the moment the page is hidden it is looked at, without waiting for the next CHECK_MS', async () => {
+    for (const from of ['tab', 'desk']) {
+      const { heard, w } = listening()                                     // hidden and quiet; its timer never ticks here
+      heard[from]()
+      await vi.waitFor(() => { expect(w.reloads, from).toBe(1) })
+    }
+  })
+
+  it('A9 by default the page asks its own browser whether alerts can still ring', async () => {
+    const { ctl, w } = armed({ sound: undefined })
+    expect((await ctl.check()).why).toBe('its alerts might no longer ring')
+    expect(w.health).not.toHaveBeenCalled()
+    vi.stubGlobal('navigator', { userAgentData: { brands: [] } })
+    expect((await ctl.check()).go).toBe(true)
   })
 
   it('A4b armForBuild: one watch per build, a new build replaces it, null disarms', () => {
@@ -617,6 +713,8 @@ describe('W wired', () => {
       '../components/chart/ChartDrawingOverlay.jsx': "useReloadHold(pendingPoints.length > 0 || textInput != null, 'a drawing in progress')",
       '../agent/useAgent.js': "useReloadHold(busy, 'an agent run')",
       '../pages/charts/ChartsWorkspace.jsx': 'useEffect(() => addReloadCheck(() => ((groupsSaveTimerRef.current || deferredCommitRef.current',
+      '../pages/charts/ChartsWorkspace.jsx#replay': "useReloadHold(!!replayCutoff, 'a bar replay')",   // ChartsWorkspace.replayHold.test.jsx
+      '../pages/screener/workspace/useReplay.js': "useReloadHold(!!at.cutoff, 'a bar replay')",
       // #4443's review: playing, listening, live and recording
       '../context/VoiceContext.jsx': "useReloadHold(state.status !== 'idle' && state.status !== 'error', 'voice playing or listening')",
       '../pages/journal-2-0/lib/useVoiceRecorder.js': "useReloadHold(state === 'recording' || state === 'paused', 'a recording in progress')",
@@ -631,5 +729,20 @@ describe('W wired', () => {
     }
     expect(fs.readFileSync(path.resolve(HERE, './quietReload.js'), 'utf8'))
       .toContain('holds = () => [...reloadHolds(), ...[preferenceWritesOpen()].filter(Boolean)]')
+  })
+})
+
+// (last in the file: it loads the module anew)
+describe('the page\'s own two clocks', () => {
+  it('Q12b by default openFor asks both, and a browser that slept before this page (it dates it hours too early) shortens nothing', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-31T10:00:00Z') })
+    let t = 60_000
+    vi.stubGlobal('performance', { now: () => t, timeOrigin: Date.now() - 60_000 - 10 * H })
+    vi.resetModules()
+    const page = await import('./quietReload')                             // fetched when the page is a minute old
+    expect(page.openFor()).toBe(60_000)
+    t += H                                                                 // then nine hours pass, eight of them asleep
+    vi.setSystemTime(Date.now() + 9 * H)
+    expect(page.openFor()).toBe(9 * H + 60_000)
   })
 })

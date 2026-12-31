@@ -5,7 +5,12 @@
 // `popAlert()` (the Test alert button). Several at once stack into one card ("2 more").
 //
 // ⛔ The feed's first answer is silent (a page load never replays old alerts), and a change of member resets that,
-// exactly as AlertBell does. A QUIET row (an expired alert's notice) never pops.
+// exactly as AlertBell does. A QUIET row (an expired alert's notice) never pops. An answer the server could not give is an
+// error, never an empty feed (utils/jsonFetcher.js, in every reader of this key): after one, every row there would be new.
+//
+// ⭐ (2026-12-31) A page that reloaded ITSELF (lib/quietReload.js) is no page the member loaded: it goes on where the page before it
+// stood (lib/ownReload.js). A hidden page asks for no alerts, so what went off since its last look is in the new page's first
+// answer: silent, it would never pop and never ring. It waits until the member is back and is shown then, as without the reload.
 import { useContext, useEffect, useRef, useState, useCallback } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import useSWR from 'swr'
@@ -17,9 +22,10 @@ import { playSound, NO_SOUND } from './alertSounds'
 import { claimRing } from './ringClaim'
 import { menusOfPage } from '../components/chart/menusOf'
 import { isMutedRow } from './inboxKinds'
+import { isAppVisible, onDeskHiddenChange } from '../lib/deskVisibility'
+import { alertsSeenBefore, keepAlertsSeen } from '../lib/ownReload'
+import jsonFetcher from '../utils/jsonFetcher'
 import styles from './AlertPop.module.css'
-
-const feedFetcher = (url) => fetch(url, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : []))
 
 export default function AlertPopHost() {
   const auth = useContext(AuthContext)
@@ -61,20 +67,45 @@ export default function AlertPopHost() {
   }, [take])
 
   // The bell feed: new, unread, not-quiet rows pop.
-  const { data: feed } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => feedFetcher(url), { refreshInterval: 60000 })
+  const { data: feed, mutate } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => jsonFetcher(url), { refreshInterval: 60000 })
   const seenRef = useRef(null)
+  const missedRef = useRef(new Set())  // from around this page's own reload, not shown yet (ids)
   const whoRef = useRef(userId)
-  useEffect(() => {
-    if (whoRef.current !== userId) { whoRef.current = userId; seenRef.current = null }
-    if (!userId || !Array.isArray(feed)) return
-    const ids = new Set(feed.map((r) => r.id))
-    if (seenRef.current === null) { seenRef.current = ids; return }
+  const show = useCallback((rows) => {
     // A group the member turned off in the bell's Show in Inbox neither pops nor plays.
     const muted = settingsRef.current.settings.inboxMuted
-    const fresh = feed.filter((r) => !seenRef.current.has(r.id) && !r.read && !r.data?.quiet && !isMutedRow(muted, r))
-    seenRef.current = ids
+    const fresh = rows.filter((r) => !r.read && !r.data?.quiet && !isMutedRow(muted, r))
     fresh.slice(0, 3).reverse().forEach((r) => take(popFromFeedRow(r)))
-  }, [feed, userId, take])
+  }, [take])
+  // for the page after this one: the rows seen, without those that still wait (it may reload itself again before the member is back)
+  const keep = useCallback(() => {
+    keepAlertsSeen(whoRef.current, [...seenRef.current].filter((id) => !missedRef.current.has(id)))
+  }, [])
+  useEffect(() => {
+    if (whoRef.current !== userId) { whoRef.current = userId; seenRef.current = null; missedRef.current = new Set() }
+    if (!userId || !Array.isArray(feed)) return
+    const first = seenRef.current === null
+    const before = first ? alertsSeenBefore(userId) : seenRef.current
+    const rows = before ? feed.filter((r) => !before.has(r.id)) : []
+    seenRef.current = new Set(feed.map((r) => r.id))
+    if (first) missedRef.current = new Set(rows.map((r) => r.id))
+    else show(rows)
+    keep()
+  }, [feed, userId, show, keep])
+  useEffect(() => {
+    const back = () => {
+      const missed = missedRef.current
+      if (!missed.size || !isAppVisible()) return
+      missedRef.current = new Set()
+      keep()
+      // asked once more: one of them may have been dismissed on another device meanwhile (no answer: the rows it has)
+      mutate().then((rows) => show((rows || []).filter((r) => missed.has(r.id))))
+    }
+    back()
+    document.addEventListener('visibilitychange', back)
+    const off = onDeskHiddenChange(back)
+    return () => { document.removeEventListener('visibilitychange', back); off() }
+  }, [feed, mutate, show, keep])
 
   const next = useCallback(() => setQueue((q) => q.slice(1)), [])
   const toastTimer = useRef(null)
