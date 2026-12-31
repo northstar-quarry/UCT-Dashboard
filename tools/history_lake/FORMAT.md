@@ -301,3 +301,7 @@ is merged (section 5); a symbol only in the old pack is carried over unchanged.
 `publish.py` reads the packs, checks every piece header against its trailer
 entry, writes the indexes (section 6, with `off`), and uploads packs and then
 indexes. At the edge a piece is one ranged read of its pack.
+
+In the bucket, `<pack>.prev` is the pack the last publish replaced (one per
+period, never deleted): an index not replaced yet names places in it. It is not a
+pack to any listing here; every one asks for a key that ends in `.pack`.

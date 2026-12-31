@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import worker from "./worker.js";
 import {
   serveLakePiece, lakePiecePath, lakeCacheKey, parseLakePiecePath, lakeTier, readObject, splitPiece, LAKE_ENTRY,
-  LAKE_PIECE_ORIGIN, HIST_PREFIX, encodeSymbol, LAKE_KEY_VERSION,
+  LAKE_PIECE_ORIGIN, HIST_PREFIX, encodeSymbol, LAKE_KEY_VERSION, PREV,
 } from "./history.js";
 import { cachedEntry } from "./__fixtures__/workers_cache.mjs";
 
@@ -290,4 +290,31 @@ test("the data center's copy is keyed by content too: a moved piece is still a h
     { origin: "https://uctintelligence.com", cache });
   assert.equal(moved.cached, true);
   assert.equal(b.asked.length, 1);
+});
+
+// ── THE PACK BEFORE THIS ONE: `<key>.prev` (2026-12-30) ───────────────────────────────────────────
+test("mid-publish: the network's copy fills from the pack that was replaced, once, and keeps it", async () => {
+  const c = CASES[1];
+  const pl = PLACE.get(c.name);
+  const old = PACKS.get(pl.key);
+  const next = new Uint8Array(old.length + 7);
+  next.set(old, 7);                                   // the new pack: every piece moved
+  const { env, ctx, lake } = rig();
+  env.HISTORY = bucket(new Map([[pl.key, next], [pl.key + PREV, old]]));
+  const first = await ask(pathOf(c), { env, ctx });
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get("x-bars-edge"), "history-tier");
+  assert.deepEqual(env.HISTORY.asked, [`${pl.key}@${pl.off}+${pl.n}`, `${pl.key}.prev@${pl.off}+${pl.n}`]);
+  const second = await ask(pathOf(c), { env, ctx });
+  assert.equal(second.status, 200);
+  assert.equal(env.HISTORY.asked.length, 2, "kept: R2 is not asked again");
+  assert.equal(lake.log.runs, 1);
+  assert.deepEqual(new Uint8Array(await second.arrayBuffer()), splitPiece(bytesOf(c.b64)).body);
+
+  // neither pack holds it: 409 from both, nothing kept
+  const none = rig();
+  none.env.HISTORY = bucket(new Map([[pl.key, next], [pl.key + PREV, next]]));
+  assert.equal((await ask(pathOf(c), { env: none.env, ctx: none.ctx })).status, 409);
+  assert.equal(none.lake.store.size, 0);
+  assert.equal(parseLakePiecePath(lakePiecePath(pl.key + PREV, rangeOf(c))), null, "the entrypoint takes no .prev by name");
 });
