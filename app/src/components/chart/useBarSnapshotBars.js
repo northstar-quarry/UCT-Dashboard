@@ -39,7 +39,7 @@ import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { ERROR_RETRY_MS, ERROR_RETRY_MAX_MS } from '../../data/barStore/network'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf, newestBarUnconfirmedOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, TURN_DRAWN_MS, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints, vouchedBy, dayAnswerBehind, askForDisplay } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, TURN_DRAWN_MS, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints, vouchedBy, quietCopy, dayAnswerBehind, askForDisplay } from '../../data/barStore/prefetch'
 import { QUIET_GAPS } from '../../data/barStore/quietDaily'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { pressLeftWorkOn, pressQuietDaily, pressDayReturnOn } from './pressSwitch'
@@ -851,8 +851,17 @@ export function useBarSnapshotBars({
   // #3063 and #4456). Here the copy is proven complete through the newest closed bucket, no bar is known to be forming, and no
   // other timeframe of the ticker on this page, the chart being left among them, shows a later trade. Without that word (and
   // always with the switch off) every rule above and below decides as before.
+  // ⭐ (2026-12-31, `uct.press.quietCopy`) ...NOR THE DEVICE'S OWN COPY OF A TICKER THAT HAS NOT TRADED SINCE (prefetch `quietCopy`: the rule).
+  // Said once for a press, it stands until the timeframe is on screen: what was shown is never taken back. ⛔ Whole rows only (`all`).
+  const _quietRef = useRef(null)   // the key it was said of
+  if (!_fromOtherTf) _quietRef.current = null
+  function _quietNow() {
+    if (!_fromOtherTf || viewWindow) return null
+    if (_quietRef.current !== key && chosen === all && quietCopy(sym, resolvedTf, _shown.tf, { showExtended }) === 'quiet') _quietRef.current = key
+    return _quietRef.current === key ? 'quiet' : null
+  }
   const _vouched = _behindHeld || (_isTfSwitch && !!snap && !_answered && _edgeProvisional)
-    ? (() => { try { return vouchedBy(sym, resolvedTf, { showExtended, viewWindow }) ?? null } catch { return null } })() : null
+    ? (() => { try { return vouchedBy(sym, resolvedTf, { showExtended, viewWindow }) ?? _quietNow() } catch { return null } })() : null
   const _behindForming = _behindHeld && !_vouched
   function _behindUnanswered(snap, tail, f) {
     // ⛔ (review of #4456) THE SESSION CLOCK FIRST, for every copy, the device's included: rows that stop short of the forming
