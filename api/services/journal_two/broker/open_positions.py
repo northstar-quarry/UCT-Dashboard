@@ -70,6 +70,20 @@ def _rows(conn: sqlite3.Connection, user_id: str, j2_account_id: str, only: str,
         f"AND {only} ORDER BY created_at, rowid", (user_id, j2_account_id, *args))]
 
 
+def put_right(conn: sqlite3.Connection, user_id: str, broker_account: dict) -> None:
+    """Which stock an open row stands for, long or short, and in whose account: the broker says so, and the row's name keeps it. Until 2026-12-30
+    the edit window could change the side, and trades moved to another account took the row along, still as the broker's. Then the holding was
+    not found under its name, the name was taken all the same, and no list of holdings got into that account any more."""
+    links = {r["id"]: r["j2_account_id"] for r in conn.execute("SELECT id, j2_account_id FROM j2_broker_accounts WHERE user_id = ?", (user_id,))}
+    links[broker_account["id"]] = broker_account["j2AccountId"]
+    for r in conn.execute("SELECT id, symbol, side, account_id, external_id FROM j2_positions WHERE user_id = ? AND source = 'broker' "
+                          "AND closed_at IS NULL AND external_id IS NOT NULL", (user_id,)).fetchall():
+        link, _, what = r["external_id"].partition(":")[2].partition(":")
+        symbol, _, side = what.rpartition(":")
+        if symbol and link in links and (r["symbol"], r["side"], r["account_id"]) != (symbol, side, links[link]):
+            conn.execute("UPDATE j2_positions SET symbol = ?, side = ?, account_id = ? WHERE id = ?", (symbol, side, links[link], r["id"]))
+
+
 # ── one holding, one row ──────────────────────────────────────────────────────
 
 def sold_out(row: dict, held: float | None, moves: list[tuple[str, float]] | tuple) -> str | None:

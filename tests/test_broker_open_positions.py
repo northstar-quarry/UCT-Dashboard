@@ -409,3 +409,52 @@ def test_one_sold_short_twice(desk):
     looks(desk, 3, "10:35", order("s", "BUY", 10, 190.0, at(3, "10:31")), order("b2", "SELL", 10, 195.0, at(3, "10:33")))
     assert held(desk, "setup", "notes") == [("NVDA", -10, 195.0, None, None)] and position(desk)["id"] != first
     assert sold(desk) == [(10, 190.0, "Fade", "over 205 it is wrong", 205.0)]
+
+
+# ── which stock, which side, whose account ────────────────────────────────────
+
+def test_the_side_of_a_brokers_position_is_the_brokers(desk):
+    """The member taps Short in the edit window by mistake, writes a note and saves. The note is saved, the side is not theirs to change."""
+    night(desk, 5, record("b", "BUY", 10, 200.0, at(6)), holds=[("NVDA", 10, 200.0)])
+    saved = positions_service.update_position("u1", position(desk)["id"], {"symbol": "AMD", "side": "Short", "notes": "out on Friday"})
+    assert (saved["symbol"], saved["side"], saved["notes"]) == ("NVDA", "Long", "out on Friday")
+
+
+@pytest.mark.parametrize("wrong", ("side = 'Short'", "symbol = 'NVDB'", "account_id = 'another'"), ids=("the side", "the stock", "the account"))
+@pytest.mark.parametrize("today", (True, False), ids=("on the day of the purchase", "days later"))
+def test_a_row_with_a_wrong_side_or_account_is_found_again(desk, today, wrong):
+    """The version before let the member change the side, and left the row with the account to which its trades were moved. Its name was taken and nobody
+    found it under that: every sync of that account failed, every look too, and what was bought from then on was never shown."""
+    b, amd = ("b", "BUY", 10, 200.0, at(5)), ("a", "BUY", 5, 100.0, at(5, "10:50"))
+    night(desk, 5)
+    looks(desk, 5, "10:35", order(*b))
+    if not today:
+        night(desk, 4, record(*b), holds=[("NVDA", 10, 200.0)])
+    ident = write(desk)
+    run(f"UPDATE j2_positions SET {wrong} WHERE id = ?", ident)
+    if today:
+        looks(desk, 5, "10:55", order(*b), order(*amd, stock="AMD"))
+        assert held(desk, "setup") == [("AMD", 5, 100.0, None), ("NVDA", 10, 200.0, "Flag")]
+    night(desk, 3, record(*b), record(*amd, stock="AMD"), holds=[("AMD", 5, 100.0), ("NVDA", 10, 200.0)])
+    assert held(desk, "setup", "notes", "stopPrice") == [("AMD", 5, 100.0, None, None, 100.0), ("NVDA", 10, 200.0, *WRITTEN)]
+    assert ident in [p["id"] for p in positions_service.list_open_positions("u1", account_id=desk.account)]
+
+
+def test_a_wrong_side_and_all_of_it_is_sold(desk):
+    """The first thing that is heard of it is its sale. The trade is a long one, and gets what was written on the position."""
+    night(desk, 5, record("b", "BUY", 10, 200.0, at(6)), holds=[("NVDA", 10, 200.0)])
+    run("UPDATE j2_positions SET side = 'Short' WHERE id = ?", write(desk))
+    night(desk, 3, record("s", "SELL", 10, 220.0, at(4)))
+    assert (held(desk), sold(desk)) == ([], [(10, 220.0, *WRITTEN)])
+
+
+def test_a_wrong_side_and_a_second_row_of_the_look(desk):
+    """Sold and bought again, and the look of the version before could not find the first one, whose side was wrong: both stood open. The old one goes, the
+    new one stays, and the next stock is shown."""
+    night(desk, 5, record("b", "BUY", 10, 200.0, at(6)), holds=[("NVDA", 10, 200.0)])
+    first, orders = write(desk), [order("s", "SELL", 10, 220.0, at(4, "10:31")), order("b2", "BUY", 5, 221.0, at(4, "10:33"))]
+    looks(desk, 4, "10:35", *orders)
+    run("UPDATE j2_positions SET side = 'Short', closed_at = NULL, updated_at = ?, external_id = ? WHERE id = ?",
+        at(5, "02:30"), open_positions.name(desk.ba["id"], "NVDA", "Long"), first)
+    looks(desk, 4, "10:45", *orders, order("a", "BUY", 7, 100.0, at(4, "10:41"), stock="AMD"))
+    assert held(desk, "setup") == [("AMD", 7, 100.0, None), ("NVDA", 5, 221.0, None)]

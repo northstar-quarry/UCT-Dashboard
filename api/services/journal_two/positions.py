@@ -317,6 +317,9 @@ def update_position(
     intuitive behavior — original stop is preserved. This function does
     NOT force-preserve stopPrice when the client explicitly sends it;
     users can intentionally edit their original stop if they want to.
+
+    Which stock a broker's position is, long or short, is not changed here: the
+    broker says so (broker/open_positions.put_right). The rest is saved.
     """
     owned_conn = conn is None
     conn = conn or get_connection()
@@ -328,7 +331,7 @@ def update_position(
         # Normalize + validate the patch subset.
         updates: dict[str, Any] = {}
         for key, value in patch.items():
-            if key not in _UPDATABLE_FIELDS:
+            if key not in _UPDATABLE_FIELDS or (key in ("symbol", "side") and existing["source"] == "broker"):
                 continue
             expected = _UPDATABLE_FIELDS[key]
             if not isinstance(value, expected):
