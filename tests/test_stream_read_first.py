@@ -572,7 +572,7 @@ def test_a_vendor_that_hangs_up_on_a_slow_reader(monkeypatch, tmp_path, way):
                     await task
                 except BaseException:  # noqa: BLE001
                     pass
-        asyncio.run(go())
+        asyncio.run(go(), loop_factory=asyncio.SelectorEventLoop)      # as on the server (Windows' own loop reads 64 KB a look: too slow)
         if read_first:
             assert not down and json.loads(p.stdout.readline())["cut"] == []
             assert n[0] == trades
@@ -606,29 +606,34 @@ def ws_frame(payload: bytes, first=0x81, mask=b"") -> bytes:
     return head + mask + (bytes(b ^ mask[i % 4] for i, b in enumerate(payload)) if mask else payload)
 
 
-async def by_hand(stream, cuts, light, sink_from=0):
+async def by_hand(stream, cuts, light, sink_from=0, wait_at=0):
     """A server that writes `stream` in the given pieces, whatever is in them, and the messages one client gets from it in order,
-    how the connection ended, what the client sent back, and how many messages never saw the library."""
+    how the connection ended, what the client sent back, and how many messages never saw the library. The shortcut is on once the
+    client has taken `sink_from` messages; the server waits for that after `wait_at` bytes of the stream (0: after its answer to
+    the handshake; None: it waits for nothing)."""
     import base64
     import hashlib
 
     import websockets
-    got, direct, sent_back = [], [0], bytearray()
+    got, direct, sent_back, on = [], [0], bytearray(), asyncio.Event()
 
     async def server(reader, writer):
         head = await reader.readuntil(b"\r\n\r\n")
         key = next(ln.split(b":", 1)[1].strip() for ln in head.split(b"\r\n") if ln.lower().startswith(b"sec-websocket-key:"))
         accept = base64.b64encode(hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
         whole = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n\r\n" + stream
-        at = 0
+        at, stop = 0, None if wait_at is None else len(whole) - len(stream) + wait_at
         try:
-            for size in cuts:
+            for size in [*cuts, len(whole)]:
+                if stop is not None and at < stop <= at + size:
+                    writer.write(whole[at:stop])
+                    size -= stop - at
+                    at = stop
+                    await asyncio.wait_for(on.wait(), 5)
                 writer.write(whole[at:at + size])
                 await writer.drain()
                 at += size
                 await asyncio.sleep(0.001 if size > 400 or at % 3 == 0 else 0)
-            writer.write(whole[at:])
-            await writer.drain()
             while True:
                 b = await asyncio.wait_for(reader.read(65536), 0.5)
                 sent_back.extend(b)
@@ -651,10 +656,14 @@ async def by_hand(stream, cuts, light, sink_from=0):
                 ws.held = ws.recv_messages.frames
                 if sink_from == 0:                           # (what came with the handshake's answer is the library's already)
                     ws.sink = sink
+            if sink_from == 0:
+                on.set()
             async for m in ws:
                 got.append(m)
-                if light and len(got) >= sink_from and ws.sink is None and not ws.held:
-                    ws.sink = sink
+                if len(got) >= sink_from and not on.is_set() and not ws.recv_messages.frames:
+                    if light:
+                        ws.sink = sink
+                    on.set()
             end = "ended"
     except websockets.exceptions.ConnectionClosed as e:
         end = (type(e).__name__, e.rcvd.code if e.rcvd else None, e.sent.code if e.sent else None)
@@ -679,8 +688,9 @@ SIZES = (0, 1, 2, 124, 125, 126, 127, 128, 255, 256, 257, 300, 1000, 65534, 6553
 
 
 def a_stream(rnd, n, mixed):
-    """n random messages: plain ones of every size, pings and pongs, and, `mixed`, those that are the library's."""
-    out, plain = [], 0
+    """n random messages: plain ones of every size, pings and pongs, and, `mixed`, those that are the library's. Returns the frames,
+    how many are plain, and how many bytes the first four messages take."""
+    out, plain, four, said = [], 0, None, 0
     for k in range(n):
         size = rnd.choice(SIZES) if rnd.random() < 0.25 else rnd.randrange(1, 400)
         b = f"{k}:ü".encode()
@@ -698,7 +708,10 @@ def a_stream(rnd, n, mixed):
             out.append(ws_frame(b"p%d" % k, 0x89))           # a ping: answered
         else:
             out.append(ws_frame(b"", 0x8A))                  # a pong nobody asked for
-    return out, plain
+        said += kind < 0.92
+        if said == 4 and four is None:
+            four = sum(map(len, out))
+    return out, plain, four
 
 
 def pieces(rnd, total, how):
@@ -714,22 +727,27 @@ def pieces(rnd, total, how):
 
 @pytest.mark.parametrize("how,n", [("one by one", 12), ("small", 60), ("large", 400)])
 @pytest.mark.parametrize("mixed", [False, True])
-@pytest.mark.parametrize("sink_from,seed", [(0, 1), (0, 2), (3, 3), (3, 4)])
+@pytest.mark.parametrize("sink_from,seed", [(0, 1), (0, 2), (3, 3), (3, 4), (3, None)])
 def test_light_frames_give_what_the_library_alone_gives(how, n, mixed, sink_from, seed):
-    """The same bytes in the same pieces, once through the library alone and once with the shortcut: the same messages in the same
-    order (one in pieces and a binary one among them), the same answers to pings, the same end."""
+    """The same bytes in the same pieces, once through the library alone and once with the shortcut (from the first message on, or
+    from the fourth): the same messages in the same order (one in pieces and a binary one among them), the same answers to pings,
+    the same end. `seed` None: nobody waits for the shortcut, it comes when it comes."""
     import random
     rnd = random.Random(f"{how}{mixed}{seed}")
-    frames, plain = a_stream(rnd, n, mixed)
+    frames, plain, four = a_stream(rnd, n, mixed)
     stream = b"".join(frames) + ws_frame((1000).to_bytes(2, "big") + b"bye", 0x88)
-    cuts = pieces(rnd, len(stream) + 129, how)
-    alone = asyncio.run(by_hand(stream, cuts, False))
-    light = asyncio.run(by_hand(stream, cuts, True, sink_from))
+    cuts, wait_at = pieces(rnd, len(stream) + 129, how), None if seed is None else four if sink_from else 0
+    alone = asyncio.run(by_hand(stream, cuts, False, sink_from, wait_at))
+    light = asyncio.run(by_hand(stream, cuts, True, sink_from, wait_at))
     texts = lambda ms: [m if isinstance(m, str) else m.hex() for m in ms]      # noqa: E731
     assert texts(light[0]) == texts(alone[0]) and len(alone[0]) > n / 2
     assert light[1] == alone[1] == "ended"
     assert light[2] == alone[2] and light[2][-1][0] == 0x88, "the pongs and the close"
-    assert alone[3] == 0 and light[3] > (0 if mixed else plain / 2), (light[3], plain)
+    assert alone[3] == 0 and light[3] <= plain
+    if seed is not None and not mixed:                       # every plain one after the shortcut came past the library
+        assert light[3] == plain if sink_from == 0 else plain - 4 <= light[3] <= plain - 3
+    elif seed is not None:
+        assert light[3] > 0
 
 
 @pytest.mark.parametrize("wrong,code", [("masked", 1002), ("too large", 1009), ("cut off", None)])
@@ -743,7 +761,7 @@ def test_a_frame_that_cannot_be_right_is_the_librarys(wrong, code):
         bad = ws_frame(b"z" * 900)[:500]                     # and nothing more: the connection ends inside a frame
     stream = b"".join(good) + bad
     alone = asyncio.run(by_hand(stream, [50, 200], False))
-    light = asyncio.run(by_hand(stream, [50, 200], True))
+    light = asyncio.run(by_hand(stream, [50, 200], True))    # (it waits for the shortcut first)
     assert light[:3] == alone[:3]
     assert light[0] == [f"m{i}" for i in range(5)] and light[3] == 5
     assert light[1][0] == "ConnectionClosedError" and light[1][2] == code, light[1]
