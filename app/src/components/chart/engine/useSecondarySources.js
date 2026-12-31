@@ -175,6 +175,7 @@ export function ensureChartSources(keys, tf, barCount, fetcher, chartSymbol = nu
 }
 import { coinBarsAsk } from './pineCrypto.js'
 import { lowerTfWindowsNeeded, lowerTfKeyOf } from './lowerTf'
+import { scriptMinuteWindows, mergeWindows } from './scriptIntrabars'
 import { isAppVisible } from '../../../lib/deskVisibility'
 
 /** ⭐⭐ RS RATING L11 PR 2 — how often a forming series is re-read (`secondaryBars.refreshSecondaryTail`). */
@@ -481,7 +482,9 @@ export function useLowerTfSources(instances, defOf, symbol, tf, barCount, fetche
 
   useEffect(() => {
     const sym = typeof symbol === 'string' ? symbol.trim().toUpperCase() : ''
-    const windows = sym ? lowerTfWindowsNeeded(instances ? instances() : null, defOf, tf, barCount) : []
+    // (2026-12-31) and the minutes a JavaScript indicator reads inside each bar (`bar.intrabars('5', ...)`)
+    const insts = sym && instances ? instances() : null
+    const windows = sym ? mergeWindows(lowerTfWindowsNeeded(insts, defOf, tf, barCount), scriptMinuteWindows(insts, defOf, tf, barCount)) : []
     const key = `${sym}|${tf}|${windows.map((w) => `${lowerTfKeyOf(w)}:${w.bars}`).join(',')}`
     let alive = true
 

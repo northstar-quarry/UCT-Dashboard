@@ -30,7 +30,7 @@ import { getDefinition } from '../../components/chart/engine/nativeRegistry'
 import { calcTimeframeOf } from '../../components/chart/engine/instanceTimeframe'
 import { isNativeTf, isValidTf, NATIVE_TFS, tfLabel } from '../../components/chart/timeframes'
 import {
-  takesTriggerPolicy, signalAlertGate, outputTypeForAddress, compileTriggerPolicy, policyOf, policyLabel, POLICY_OPTIONS,
+  takesTriggerPolicy, signalAlertGate, outputTypeForAddress, alertTypeOf, compileTriggerPolicy, policyOf, policyLabel, POLICY_OPTIONS,
 } from '../../components/chart/engine/triggerPolicy'
 import { alertNeedsAttention } from '../../components/chart/alertState'
 import { showOnOf } from './indicatorControls'
@@ -694,7 +694,8 @@ function cannotWatchFaithfully(found, p, tf) {
 const USER_ADDRESS = /^u_[0-9a-f]{12}\./
 function signalOf(p) {
   const installed = outputTypeForAddress(getDefinition, p.value)
-  return { signal: takesTriggerPolicy(installed ? installed.type : (p.output_type ?? null)), installed }
+  const { fromTree, type } = alertTypeOf(installed, p.output_type)
+  return { signal: takesTriggerPolicy(type), installed: fromTree ? installed : null }     // a script's is the server's to refuse, at arm
 }
 /** Everything one create request resolves to, or { why }: the check's sentence, in the check's order. */
 /** The bounded range an indicator's values live in, from its definition's fixed pane scale; null when unbounded or unknown. */

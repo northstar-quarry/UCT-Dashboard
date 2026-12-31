@@ -20,6 +20,8 @@ import { crossSymbolCode, fanOutSentence, OTHER_SYMBOL_FAN_OUT, OTHER_SYMBOL_UNS
 
 /** The higher timeframes a script may declare (`crossContext.json::scriptTimeframes`). */
 export const SCRIPT_TIMEFRAMES = Object.freeze([...CROSS.scriptTimeframes])
+/** ⭐⭐ (2026-12-31) the minute timeframes read INSIDE each bar (`bar.intrabars('5', ...)`, `scriptIntrabars.js`), which may be declared too. */
+export const SCRIPT_INTRABAR_MINUTES = Object.freeze([...CROSS.scriptIntrabarMinutes])
 /** The bar fields one read supplies (`crossContext.json::scriptReadFields`); hl2 / hlc3 / ohlc4 are derived in the sandbox. */
 export const SCRIPT_READ_FIELDS = Object.freeze([...CROSS.scriptReadFields])
 /** ⭐⭐ (2026-12-13, path 69-99 M3) the most closed periods back one read reaches (`bar.tf(code, src, k)`,
@@ -104,7 +106,7 @@ export function scriptReadRefusal(def) {
       + 'commodity outside the bar store, so which instrument it means cannot be settled; it is not computed'
       + (named ? `. ${named.replace(/\.$/, '')}` : '') }
   }
-  const badTf = timeframes.filter((t) => !SCRIPT_TIMEFRAMES.includes(t))
+  const badTf = timeframes.filter((t) => !SCRIPT_TIMEFRAMES.includes(t) && !SCRIPT_INTRABAR_MINUTES.includes(t))
   if (badTf.length) {
     return { guard: SCRIPT_TIMEFRAME_GUARD, message: `This indicator declares the timeframe ${badTf.join(', ')}; a `
       + `JavaScript indicator reads ${SCRIPT_TIMEFRAMES.join(' or ')} (the last closed period), so it is not computed` }
@@ -168,21 +170,24 @@ export function readHelperOf(field) {
  *  `<field>[]` (`time` included), the chart symbol's own, at a code of `SCRIPT_INTRABAR_CODES`. Its value per chart bar is
  *  the list of that field over the days inside the bar (`scriptColumns.js::intrabarColumn`). Allowed wherever the code's
  *  own read is declared. */
-export const SCRIPT_INTRABAR_CODES = Object.freeze(['D'])
+export const SCRIPT_INTRABAR_CODES = Object.freeze(['D', ...SCRIPT_INTRABAR_MINUTES])
 export const SCRIPT_INTRABAR_FIELDS = Object.freeze(['open', 'high', 'low', 'close', 'volume', 'time'])
-export function intrabarFieldOf(field) {
-  const m = /^([a-z]+)\[\]$/.exec(String(field))
-  return m && SCRIPT_INTRABAR_FIELDS.includes(m[1]) ? m[1] : null
+/** ⭐⭐ (2026-12-31) of the minutes alone: `minute` (New York, after midnight), and `[x]` for the extended hours too */
+export const SCRIPT_INTRABAR_MINUTE_FIELDS = Object.freeze([...SCRIPT_INTRABAR_FIELDS, 'minute'])
+export function intrabarFieldOf(field, tf = 'D') {
+  const m = /^([a-z]+)\[(x?)\]$/.exec(String(field))
+  if (!m || (tf === 'D' && m[2])) return null
+  return (tf === 'D' ? SCRIPT_INTRABAR_FIELDS : SCRIPT_INTRABAR_MINUTE_FIELDS).includes(m[1]) ? m[1] : null
 }
 
 export function parseReadKey(key) {
   const parts = String(key).split('|')
   if (parts.length !== 3 && parts.length !== 4) return null
   const [sym, tf, field] = parts
-  if (String(field).endsWith('[]')) {
-    if (parts.length !== 3 || !intrabarFieldOf(field)) return null
+  if (/\[x?\]$/.test(String(field))) {
+    if (parts.length !== 3 || !intrabarFieldOf(field, tf)) return null
     return !sym && SCRIPT_INTRABAR_CODES.includes(tf)
-      ? { base: `|${tf}|close`, sym, tf, field: intrabarFieldOf(field), back: 0, intrabars: true } : null
+      ? { base: `|${tf}|close`, sym, tf, field: intrabarFieldOf(field, tf), back: 0, intrabars: true, ...(String(field).endsWith('[x]') ? { extended: true } : {}) } : null
   }
   // a helper on a higher timeframe is allowed wherever that timeframe's own read is (its base is the close's)
   if (parts.length === 3 && tf && readHelperOf(field)) return { base: `${sym}|${tf}|close`, sym, tf, field, back: 0 }

@@ -11,6 +11,8 @@ export const JS_CHECK_MS = 400
  *  while a read is still on its way (`ScriptCodeView`, `inspect/jsInspection.js::readNotesOf`): about 12 seconds. */
 export const READ_NOTES_MS = 800
 export const READ_NOTES_TRIES = 15
+/** Then, while a read it named is still late, once every this long (ms), so the note goes when the read arrives. */
+export const READ_NOTES_LATE_MS = 10_000
 
 export const CODE_WORDS = Object.freeze({
   same: 'This is the program drawn on your chart. Change it here; nothing changes on the chart until you apply.',

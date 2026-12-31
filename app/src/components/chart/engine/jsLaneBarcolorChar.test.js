@@ -21,6 +21,7 @@ const run = (source) => {
   expect(r.ok !== false, JSON.stringify(r.error || r.refusal || null)).toBe(true)
   return { r, def: definitionFromScript({ source }, r.meta, { id: 'u_jsbarc0001' }) }
 }
+import { paintGlyphMarkers } from './markerPrimitive.js'
 
 describe('JS barcolor and plotchar', () => {
   it('a barcolor output paints the candles bar by bar, and the stored definition is valid', () => {
@@ -36,14 +37,23 @@ describe('JS barcolor and plotchar', () => {
     if (col) expect(col.some((v) => v !== null && v !== undefined)).toBe(true)
   })
 
-  it('a marker with char draws that character, on a circle unless a shape is named', () => {
+  it('a marker with char draws that character alone, and beside a shape when one is named', () => {
     const { r, def } = run(`indicator({ pane: 'price', outputs: { star: { type: 'marker', position: 'above', char: '★' },
       sq: { type: 'marker', position: 'below', char: 'B', shape: 'square' } },
       compute(bar) { return { star: bar.close > bar.open, sq: bar.close < bar.open } } })`)
     expect(r.meta.outputs.star.char).toBe('★')
     const star = def.plots.find((p) => p.key === 'star')
-    expect(star.marker.text).toBe('★')
-    expect(star.marker.shape).toBe('circle')
+    expect(star.marker).toMatchObject({ char: '★', pine: 'tiny', size: 0.5 })
+    expect(star.marker.text).toBeUndefined()
+    // ⚰️ it was a filled dot with the character under it: what is painted now is the character, and nothing else
+    const drawn = [], ctx = new Proxy({}, { get: (_t, k) => (k === 'measureText' ? () => ({ width: 8 }) : (...a) => { if (['fillText', 'fill', 'arc', 'fillRect'].includes(k)) drawn.push([k, a[0]]) }), set: () => true })
+    const at = (m) => [{ time: 1, color: '#fff', price: 5, ...m, position: 'atPriceMiddle' }]
+    const pane = { timeToX: () => 10, priceToY: () => 50, barAt: () => ({ high: 6, low: 4, value: 5 }), height: 100 }
+    paintGlyphMarkers(ctx, at(star.marker), pane)
+    expect(drawn).toEqual([['fillText', '★']])
+    const word = run(`indicator({ pane: 'price', outputs: { w: { type: 'marker', char: 'CHoCH' }, big: { type: 'marker', char: 'BUY', size: 'huge' } }, compute(bar) { return { w: true, big: true } } })`).def
+    expect(word.plots.find((p) => p.key === 'w').marker).toMatchObject({ text: 'CHoCH', shape: 'circle' })
+    expect(word.plots.find((p) => p.key === 'big').marker).toMatchObject({ char: 'BUY', size: 1 })
     expect(def.plots.find((p) => p.key === 'sq').marker).toMatchObject({ text: 'B', shape: 'square' })
     expect(validateDefinition(def).errors || []).toEqual([])
   })

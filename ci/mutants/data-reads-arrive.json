@@ -1,0 +1,77 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "DRA-1",
+   "mutant": "a late source is not asked again",
+   "file": "api/services/pine_financial.py",
+   "from": " or _late_due(doc, age)\n",
+   "to": "\n",
+   "rail": "python -m pytest -q tests/test_data_reads_arrive_and_reach_back.py",
+   "expectRed": "seconds_then_the_values"
+  },
+  {
+   "id": "DRA-2",
+   "mutant": "a late source wipes what is held",
+   "file": "api/services/pine_financial.py",
+   "from": "doc.update({\"fields\": _keep_held(doc[\"fields\"], prev), \"late\"",
+   "to": "doc.update({\"late\"",
+   "rail": "python -m pytest -q tests/test_data_reads_arrive_and_reach_back.py",
+   "expectRed": "never_wipes"
+  },
+  {
+   "id": "DRA-3",
+   "mutant": "a late source is asked for ever",
+   "file": "api/services/pine_financial.py",
+   "from": "0 < tries <= LATE_TRIES and",
+   "to": "0 < tries and",
+   "rail": "python -m pytest -q tests/test_data_reads_arrive_and_reach_back.py",
+   "expectRed": "not_asked_for_ever"
+  },
+  {
+   "id": "DRA-4",
+   "mutant": "filings still being fetched count as settled",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "(doc.get(\"state\") in (\"pending\", \"unavailable\")",
+   "to": "(doc.get(\"state\") in (\"unavailable\",)",
+   "rail": "python -m pytest -q tests/test_data_reads_arrive_and_reach_back.py",
+   "expectRed": "what_is_late"
+  },
+  {
+   "id": "DRA-5",
+   "mutant": "a capped filing read is thrown away",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "elif doc.get(\"state\") == \"partial\" and doc.get(\"complete_from\"):",
+   "to": "elif False:",
+   "rail": "python -m pytest -q tests/test_data_reads_arrive_and_reach_back.py",
+   "expectRed": "more_filings"
+  },
+  {
+   "id": "DRA-6",
+   "mutant": "the earlier releases are not read",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "    fred = FRED_BEFORE.get(series)\n",
+   "to": "    fred = None\n",
+   "rail": "python -m pytest -q tests/test_pine_financial_econ.py",
+   "expectRed": "the_reader_joins"
+  },
+  {
+   "id": "DRA-7",
+   "mutant": "a later revision of the month UCT captured is let in",
+   "file": "api/services/pine_financial_econ.py",
+   "from": "(t >= first_t or ps >= first_ps)",
+   "to": "False",
+   "rail": "python -m pytest -q tests/test_pine_financial_econ.py",
+   "expectRed": "earlier_releases_come_first"
+  },
+  {
+   "id": "DRA-8",
+   "mutant": "the newest report that meets a condition is read as the newest report",
+   "file": "api/services/door_lints.py",
+   "from": "    return bool(_LATEST_THAT.search(said))",
+   "to": "    return False",
+   "rail": "python -m pytest -q tests/test_door_lint_each_event.py",
+   "expectRed": "THE_LATEST_THAT"
+  }
+ ]
+}

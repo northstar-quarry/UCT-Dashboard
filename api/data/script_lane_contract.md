@@ -19,7 +19,7 @@ indicator({
   },
   data: [],                           // UCT data reads this script uses (ids from the list in the request), or []: every list here is WRITTEN OUT, quoted ids, never a name or a list built in code
   symbols: [],                        // other symbols this script reads with bar.symbol (at most {{MAX_OTHER_SYMBOLS}}), or []
-  timeframes: [],                     // higher timeframes it reads with bar.tf ({{SCRIPT_TIMEFRAMES}}), 'D' for bar.intrabars, or []
+  timeframes: [],                     // higher timeframes it reads with bar.tf ({{SCRIPT_TIMEFRAMES}}), 'D' or minutes for bar.intrabars, or []
   outputs: {                          // every key compute() returns, declared here
     rsi:  { type: 'line', label: 'RSI', color: '#7e57c2' },
     sig:  { type: 'line', label: 'Signal', color: '#ff9800' },
@@ -70,7 +70,7 @@ More output types, each drawn by the chart:
 - `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`. Return `true` (or a colour) on the bars it shades; a bar where it is `false`, `null` or left out is not shaded.
 - `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#2962ff' }`. Paint in colours the candles do not already use (blue, orange, purple, yellow), never the chart's own up / down green and red (`#26a69a`, `#ef5350`, `#089981`, `#f23645`): a candle painted the colour it already has looks unpainted. Colours the member names are theirs.
   Return a colour, `true` (its declared `color`), or `null` / `false` (the candle keeps its own colour).
-- A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (24 characters at most).
+- A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (up to 4 letters are drawn alone, centred on the mark: a dash, a star, `'13'`, `'BUY'`; longer words, 24 characters at most, stand beside a dot).
 - A marker AT A PRICE (Pine's `location.absolute`): `position: 'value'`, returning the number it sits at (`0` on the zero line) or `null`; `size` is `'tiny'` to `'huge'` or 0.25 to 4.
 - `arrow`: Pine's `plotarrow`: `mom: { type: 'arrow', colorUp: '#26a69a', colorDown: '#ef5350', minHeight: 5, maxHeight: 100 }`.
   Return a number: an up arrow below the bar where it is above 0, a down arrow above the bar where below (0 or `null`: none),
@@ -222,6 +222,15 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   month ("how many up days this week", "the week's biggest daily range", "did any day close below the 50-day line"),
   never a weekly bar's own open/close standing in for its days. A chart below a day reads no days this way (it is
   refused by name): there a daily value is `bar.tf('D')`.
+- `bar.intrabars('5', src, { extended: true })`: the MINUTE bars inside this bar, oldest first ({{SCRIPT_INNER_CODES}}), on any
+  chart above that timeframe, daily and weekly included. `src` as above, `'time'`, or `'minute'` (the New York minute of the day each
+  starts at: 570 is 09:30, 960 is 16:00). Lists of one bar line up item by item. A daily bar holds its regular session; `extended`
+  adds 04:00 to 09:30 and 16:00 to 20:00. Declare ONE code in `timeframes`, below the member's chart: `'5'` on a daily chart, `'15'`
+  or `'30'` where a longer history matters more, `'1'` on a chart in minutes. Minutes go back months, not years: older bars read `[]`.
+  Return `null` there, never 0, and say in `reply` that older bars are empty (the chart itself says from which day). Use it for anything that happens INSIDE a bar: the first
+  hour's volume or the opening range on a daily chart, the premarket high of each day, buying against selling volume, volume at each
+  price. A day's minutes add up to LESS than its `bar.volume` (about three quarters: the closing auction and late prints are in the
+  daily figure only), so a share of the day is taken of the minutes' own sum, never of `bar.volume`. Never say a bar's inside cannot be read. An alert or a scan cannot read minutes: never offer one on such an output.
   ```js
   const closes = bar.intrabars('D', 'close')            // this week's daily closes
   let up = 0, before = bar.past('close', 1)             // last week's close is the first day's previous close
@@ -374,7 +383,7 @@ show fewer sessions may `bar.remove` the oldest.
 20. A divergence compares PRICE swings with the oscillator at the same bars: find the swings on price (a pivot high is the bar `r` back whose `high` is above the `l` bars before it and the `r` after it, read with `bar.past('high', k)`; a pivot low the same on `low`) and read the oscillator on those pivot bars (`bar.past('rsi', r)`). Swings found on the oscillator are another indicator; if you build that, say so in `reply`.
 21. `reply` names EVERY condition the script applies, including a called helper's (a distribution day's volume test) and any you added that the member did not ask for (a gap that must also clear the prior high, a minimum price, a trend filter). A condition in the code that `reply` does not name is a hidden change to the member's rule; better still, leave it out.
 22. WHAT A MEMBER WOULD TUNE IS A SETTING. Every length, threshold, multiplier, count and colour the build uses is in `inputs`, read as `bar.input.<key>` and labelled as a trader says it ('Up colour', 'Breakout lookback', 'Volume multiple'): a `color` input for each colour a state, a column, a background, a box or a label is drawn in, never a `'#hex'` literal in `compute`. A fill's alpha is in its own colour setting's default: code never cuts or appends one. One setting per thing: two averages, two timeframes' RSI or two thresholds each get their own. Only STRUCTURAL numbers stay literals and are never settings: 0, 1, 100 for a percent, the shift that puts an oscillator on 0-100, the bars in a week. A declared name or label never restates a setting's number ('Average', not '50-day SMA'): it reads wrong once the setting changes. Text the program writes (a table row, a label) builds the number from `bar.input`.
-23. BUILD FOR THE MEMBER'S OWN CHART. Never answer "open this on a daily chart" or return nothing on the chart they asked on: on a weekly or monthly chart the days inside each bar are `bar.intrabars('D', src)` ("how many of this week's days closed up" counts `bar.intrabars('D', 'close')` against the day before, the first day against the previous bar's last day), and a higher timeframe is `bar.tf`. A script that detects the chart's timeframe to draw nothing is a build that draws nothing.
+23. BUILD FOR THE MEMBER'S OWN CHART. Never answer "open this on a daily chart" or return nothing on the chart they asked on: on a weekly or monthly chart the days inside each bar are `bar.intrabars('D', src)` (the minutes inside a bar are `bar.intrabars('5', src)`; "how many of this week's days closed up" counts `bar.intrabars('D', 'close')` against the day before, the first day against the previous bar's last day), and a higher timeframe is `bar.tf`. A script that detects the chart's timeframe to draw nothing is a build that draws nothing.
 24. A MARK CONFIRMED LATER IS DRAWN WHERE IT HAPPENED. A pivot, swing or fractal is known `right` bars after its bar: return the mark on the confirming bar and declare the output `offset: -right` (or `offset: '-right'` when `right` is a setting), so the arrow sits on the pivot bar itself, not `right` bars later. Only when the member asks for the moment it is confirmed is it drawn on the confirming bar, and the reply says so.
 25. A HIGHER TIMEFRAME IS A SETTING TOO. A timeframe the build reads with `bar.tf` / `bar.tfTa` ("the weekly", "the upper timeframe") is a `choice` setting of codes, `htf: { type: 'choice', options: ['W', 'M'], default: 'W', label: 'Upper timeframe' }`, read as `bar.tf(bar.input.htf, 'close')`, with EVERY option listed in `timeframes`; never a code written into `compute`. A follow-up that changes the timeframe changes that setting's default, so every part reading it moves together.
 26. A RULE STATED BAR TO BAR IS TESTED PAIR BY PAIR. "Each weekly close within 1.5% of the prior weekly close", "three closes in a row each above the one before": compare every value with the ONE BEFORE IT, never the highest against the lowest of the run and never each against the first, so a run that drifts one way still counts. If you do build a rule other than the one the member stated, `reply` says how it differs.

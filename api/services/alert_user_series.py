@@ -2034,12 +2034,29 @@ def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
     none."""
     from api.services import script_server_lane as ssl
     from api.services import ast_interpret as _lane
+    _refuse_minutes_inside(def_id, definition)
     symbols, timeframes = ssl.script_reads(definition)
     out: dict = {}
     for key, sym, tf, field in ssl.read_plan(symbols, timeframes):
         _refuse_intraday_read(def_id, sym, tf, field)
         out[key] = _script_read_fn(def_id, key, sym, tf, field)
     return out
+
+
+def _refuse_minutes_inside(def_id: str, definition: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-31) A PROGRAM THAT READS THE MINUTES INSIDE EACH BAR (`bar.intrabars('5', ...)`) IS A CHART'S: this lane holds
+    the alert's own bars and no smaller ones. Asked first, so the member reads the call they wrote and not `bar.tf`; and it
+    knows the 1-minute code, which no higher-timeframe read may name, so the check below let it through."""
+    from api.services import script_js_conversation as sjs
+    from api.services import script_server_lane as ssl
+    source = str((definition.get("compute") or {}).get("source") or "")
+    inside = [t for t in ssl.script_reads(definition)[1] if sjs._read_inside(source, str(t))]
+    if inside:
+        raise AdmissionRefused(
+            "withheld",
+            f"{def_id!r} reads the {inside[0]}-minute bars inside each bar (`bar.intrabars('{inside[0]}', ...)`), and an alert "
+            "holds only the bars it watches: the chart draws that read, alerts and scans do not. An alert on it would arm and "
+            "never fire. It still draws on a chart that can supply it.")
 
 
 def _refuse_intraday_read(def_id: str, sym: str, tf: str, field: str) -> None:
@@ -2084,6 +2101,7 @@ def _gate_script_reads(definition: Mapping[str, Any], def_id: str) -> None:
     from api.services import script_server_lane as ssl
     if not _sd.is_script(definition) or ssl.read_refusal(definition) is not None:
         return
+    _refuse_minutes_inside(def_id, definition)
     symbols, timeframes = ssl.script_reads(definition)
     for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):
         _refuse_intraday_read(def_id, sym, tf, field)

@@ -51,7 +51,7 @@
       "id": "CRN-6",
       "mutant": "a pending answer's notes are shown as if they were the answer",
       "file": "app/src/components/chart/builder/studio/useScriptReadNotes.js",
-      "from": "      setUnread({ source, notes: r && !r.pending ? notesOf(r) : [] })",
+      "from": "      setUnread({ source, notes: notesOf(r) })",
       "to": "      setUnread({ source, notes: [] })",
       "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReadNotes.test.jsx --maxWorkers=2",
       "expectRed": "the reason is shown"

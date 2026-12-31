@@ -7673,6 +7673,7 @@ _DATA_WORD = re.compile(r"[a-z0-9]+(?:/[a-z0-9]+)?")
 #: `_DATA_PHRASE_READS` is the same table for the market series; the two merge into one when both have landed.)
 _ECON_PHRASE_READS: Tuple[Tuple["re.Pattern[str]", Tuple[str, ...]], ...] = tuple(
     (re.compile(rx, re.I), tickers) for rx, tickers in (
+        (r"\bsahm\b", ("FRED:SAHMREALTIME", "FRED:UNRATE")),
         (r"\bgdp\b|\bgross\s+domestic\s+product\b", ("FRED:GDP", "FRED:GDPC1")),
         (r"\bnfp\b|\bnon[\s-]?farm\b|\bpayrolls?\b|\bjobs\s+report\b", ("FRED:PAYEMS",)),
         (r"\bcore\s+pce\b", ("FRED:PCEPILFE",)),
@@ -20036,6 +20037,10 @@ def with_read_caveats_said(result: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
+#: `bar.intrabars('5', 'high', { extended: true })`
+_READS_EXTENDED_INSIDE = re.compile(r"\bbar\s*\.\s*intrabars\s*\([^)]*\bextended\s*:\s*true")
+
+
 def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
     """⭐⭐ (2026-12-03, frontier F046) A BUILT answer to a request for data UCT serves only on some charts (pre-market and
     after-hours bars: ``data_catalogue.CONDITIONAL_DATA``) always says where it does not draw, whichever lane built it:
@@ -20050,7 +20055,8 @@ def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str,
         if out.get("turn") == "patch" and out.get("disposition") != "change":
             return out
         kinds = data_catalogue.served_where_asked(message)
-        if not kinds:
+        # ⭐⭐ (2026-12-31) a program that reads those hours INSIDE its bars draws on a daily chart: the line would deny what it did
+        if not kinds or _READS_EXTENDED_INSIDE.search(str((out.get("script") or {}).get("source") or "")):
             return out
         said = data_catalogue.with_actions_line(out.get("reply"), kinds)
         if said != (out.get("reply") or "").strip():
