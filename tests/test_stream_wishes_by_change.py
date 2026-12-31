@@ -136,6 +136,11 @@ def _to(union, ev, now):
         return type(e).__name__, str(e)
 
 
+def _who(union, owner) -> dict:
+    """What each client asks for under `owner`; a client that asks for nothing is as good as none."""
+    return {c: syms for c in union.clients() if (syms := union.client_owner_syms(c, owner))}
+
+
 @pytest.mark.parametrize("block", range(8))
 def test_w1_every_delta_and_every_union_is_what_whole_lists_give(block):
     changed = expired = 0
@@ -144,7 +149,7 @@ def test_w1_every_delta_and_every_union_is_what_whole_lists_give(block):
         assert new.by_change and not old.by_change
         for i in range(140):
             ev = h.next()
-            marks = {o: (new.moves(o), {c: new.client_owner_syms(c, o) for c in new.clients()}) for o in OWNERS}
+            marks = {o: (new.moves(o), _who(new, o)) for o in OWNERS}
             seeds = new.moves(None), new.nhnl_seed_candidates()
             a, b = _to(new, ev, h.now), _to(old, ev, h.now)
             assert a == b, (seed, i, ev)
@@ -154,7 +159,7 @@ def test_w1_every_delta_and_every_union_is_what_whole_lists_give(block):
             for c in new.clients():
                 assert new.client_syms(c) == old.client_syms(c) and new.client_keys(c) == old.client_keys(c)
             for o, (n, had) in marks.items():
-                if had != {c: new.client_owner_syms(c, o) for c in new.clients()}:
+                if had != _who(new, o):
                     assert new.moves(o) != n, "a move nobody hears of"
             if seeds[1] != new.nhnl_seed_candidates():
                 assert new.moves(None) != seeds[0]
@@ -445,8 +450,7 @@ def _said_before(m: dict):
                 bad(f"owners[{owner}] must be an object")
             inner = {}
             for s, chans in syms.items():
-                s2 = sym(s)
-                if not isinstance(chans, (list, tuple)):
+                if not isinstance(chans, (list, tuple)):          # (the channels first: `inner[_sym(s)] = _channels(...)`)
                     bad(f"owners[{owner}][{s}] must be an array")
                 out = frozenset(chans)
                 if len(out) != len(chans):
@@ -455,7 +459,7 @@ def _said_before(m: dict):
                     bad(f"owners[{owner}][{s}] channels must be a subset of {list(fp.CHANNELS)}")
                 if not out:
                     bad(f"owners[{owner}][{s}] must name at least one channel")
-                inner[s2] = out
+                inner[sym(s)] = out
             owners[owner] = inner
         for pair in m["keys"]:
             if not isinstance(pair, (list, tuple)):
@@ -466,7 +470,9 @@ def _said_before(m: dict):
             if pair[1] not in fp.BAR_KEYS:
                 bad(f"bar key must be one of {sorted(fp.BAR_KEYS)}")
             keys.add((s, pair[1]))
-    except Exception as e:  # noqa: BLE001 - the refusal is the answer
+    except TypeError:                                                 # something no channel or key can be
+        return fp.MalformedMessage, "TypeError"
+    except fp.MalformedMessage as e:
         return type(e), str(e)
     return owners, frozenset(keys)
 

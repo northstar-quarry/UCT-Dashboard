@@ -293,7 +293,8 @@ def test_s5_s6_the_runtime_gets_its_answer_from_its_own_threads(sym):
         assert (await beside)[0][0]["t"] == T0 + 3 * MIN, "CONTROL: the child answers while it lives"
         got = await rt._ask_vendor(sym, None)
         assert got[0] == [{"t": T0, "from": "here"}] and time.monotonic() - t0 < 5
-        assert rt.counters["seeds_asked_again"] == 1 and child.counters["lost"] == 1
+        assert rt.counters["seeds_asked_again"] == 1
+        await until(lambda: child.counters["lost"] == 1 and child._life is None, 10)          # ...and that child is gone
         rt._pool.shutdown()
     with_child(go)
 
