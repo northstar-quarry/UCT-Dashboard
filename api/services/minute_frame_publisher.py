@@ -2050,6 +2050,8 @@ SNAP_CHILD_LIMIT_S = 120.0
 SNAP_CHILD_LOSSES = 3
 #: the daily rows go over in pieces of this many: pickling one holds the GIL for well under a millisecond
 SNAP_CHILD_DAILY = 1000
+#: the child steps back by this much (`nice`): on a busy machine the live prices come first, a file can be a second later
+SNAP_CHILD_NICE = 10
 
 
 def _rss_mb() -> Optional[int]:
@@ -2064,6 +2066,10 @@ def _snap_child(conn, put: Callable[[str, bytes, str], bool]) -> None:
     """CHILD PROCESS: the day's `SnapWriter`, its join, its compression and its put, off the reader's GIL. Its words:
     ("day", day, epoch) a new, empty day; ("frame", raw); ("daily", first piece?, {sym: row}); ("write", prefix, ident),
     the only one answered. It ends when the pipe does, so never outlives its parent."""
+    try:
+        os.nice(SNAP_CHILD_NICE)
+    except (AttributeError, OSError):          # (Windows has none)
+        pass
     writer, daily, wrong, add_ms = None, {}, None, 0.0
     while True:
         try:

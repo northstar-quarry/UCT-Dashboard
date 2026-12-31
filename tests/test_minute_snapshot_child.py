@@ -197,6 +197,8 @@ def test_c2_no_part_of_the_work_is_done_in_this_process(bucket, child, monkeypat
     assert len(_written(bucket)) == 3 and not [k for k in r2.log if "snap-" in k]      # its put is the child's too
     for k in ("snap_add_ms", "snap_join_ms", "snap_gzip_ms", "snap_put_ms"):
         assert isinstance(pub.stats[k], float), k
+    if sys.platform == "linux":                       # ...and it steps back when the machine is busy
+        assert os.getpriority(os.PRIO_PROCESS, _pid(child)) == min(19, os.getpriority(os.PRIO_PROCESS, 0) + mfp.SNAP_CHILD_NICE)
 
 
 # ── C3, C4: a child that dies, a child that hangs ─────────────────────
