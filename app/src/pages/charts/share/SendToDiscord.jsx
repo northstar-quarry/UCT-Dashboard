@@ -120,7 +120,8 @@ export default function SendToDiscord({ shot, view = window }) {
     if (busy !== 'connecting') return undefined
     const id = setInterval(async () => {
       const gone = !popup.current || popup.current.closed
-      const got = await readMe().catch(() => null)
+      let got
+      try { got = await readMe() } catch { /* a missed read: the next tick asks again */ }
       // the desktop app finishes in the browser and leaves this window empty
       if (got?.linked && !gone) { try { popup.current.close() } catch { /* already closing */ } }
       if (alive.current && (got?.linked || gone)) setBusy((b) => (b === 'connecting' ? '' : b))
