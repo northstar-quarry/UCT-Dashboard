@@ -359,7 +359,7 @@ PLAN_EFFORT = "low"
 PLAN_TIMEOUT_S = 25.0
 NOT_HELD_MAX = 4
 #: data a picture may show that UCT does not hold (`data_catalogue.CLAIMS`' note, and the registry's not-served list)
-NOT_HELD_DATA = ("float (free-float shares)", "a stock borrow fee", "an options chain by strike",
+NOT_HELD_DATA = ("float (free-float shares)", "a stock borrow fee", "an options chain contract by contract",
                  "analysts' forward growth estimates")
 
 

@@ -532,6 +532,22 @@
           "disclosure": "the max pain strike of the nearest monthly expiration in UCT's positioning read; the CURRENT level only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values",
           "label": "max pain"
         },
+        "UCT_OPTIONS_NOW": {
+          "code": "OS",
+          "unit": "price",
+          "periods": {
+            "D": "busiest_strike"
+          },
+          "store": "current_levels",
+          "formulaOnly": true,
+          "current": true,
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "derived_analytics"
+          },
+          "disclosure": "the strike with the most open interest, calls and puts together, among the options expiring within the next week and within 15 percent of the price; the CURRENT reading only, in force for the session it was computed in and never drawn on an earlier bar, so a formula cannot read its past values; a program reads every strike of it with bar.options()",
+          "label": "options by strike"
+        },
         "UCT_GEX_CALL_WALL_RECORDED": {
           "code": "KC",
           "unit": "price",

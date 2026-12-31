@@ -212,7 +212,7 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         "UCT_INSIDER_NET:D": "insider_net", "UCT_NEWS_COUNT:D": "news_count",
         "UCT_GEX_CALL_WALL:D": "call_wall", "UCT_GEX_PUT_WALL:D": "put_wall", "UCT_GEX_ZERO_GAMMA:D": "zero_gamma",
         "UCT_DARK_POOL_LEVEL:D": "dark_pool_level", "UCT_DARK_POOL_ZONE_LOW:D": "dark_pool_zone_low",
-        "UCT_DARK_POOL_ZONE_HIGH:D": "dark_pool_zone_high", "UCT_MAX_PAIN:D": "max_pain",
+        "UCT_DARK_POOL_ZONE_HIGH:D": "dark_pool_zone_high", "UCT_MAX_PAIN:D": "max_pain", "UCT_OPTIONS_NOW:D": "busiest_strike",
         # ⭐ E107 (2026-11-30): earnings as events, tests/test_pine_financial_earnings_events.py
         "UCT_NEXT_EARNINGS_DAYS:D": "next_report_days", "UCT_NEXT_EARNINGS_DATE:D": "next_report_date",
         "UCT_NEXT_EARNINGS_SESSION:D": "next_report_session",

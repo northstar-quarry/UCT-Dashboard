@@ -136,7 +136,8 @@ def test_the_series_are_the_catalogs_current_levels():
     cat = json.loads(CATALOG.read_text(encoding="utf-8"))["families"]["financial"]["fields"]
     current = {list(v["periods"].values())[0] for v in cat.values()
                if isinstance(v, dict) and v.get("store") == "current_levels"}
-    assert current == set(lh.SERIES)
+    # (2026-12-30) the options by strike are a list of now, `bar.options()`; its one number is not recorded a day
+    assert current == set(lh.SERIES) | {"busiest_strike"}
 
 
 def test_the_job_is_scheduled_after_the_close_and_can_be_stopped(store, monkeypatch):

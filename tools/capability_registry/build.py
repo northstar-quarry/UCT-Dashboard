@@ -233,9 +233,11 @@ def _short(words: Any) -> str:
 _SERVED_EXTRA: Tuple[Tuple[str, str, str, Tuple[str, ...]], ...] = (
     ("dark_pool", "dark-pool block prints, notional and zones (each session's, and the current zone)",
      r"\bdark[\s-]*pools?\b", ("EV-FDV-D0", "EV-FDN-D0", "EV-FDK-D0")),
-    ("gex", "GEX call wall, put wall and zero gamma level",
-     r"\bgex\b|\bgamma\s+(?:exposure|walls?|levels?|flip)\b|\bzero[\s-]+gamma\b|\b(?:call|put)\s+walls?\b",
-     ("EV-FGC-D0", "EV-FGP-D0", "EV-FGZ-D0")),
+    ("gex", "GEX call wall, put wall and zero gamma level, and open interest and gamma by strike as it stands now (a program's "
+            "`bar.options()`)",
+     r"\bgex\b|\bgamma\s+(?:exposure|walls?|levels?|flip)\b|\bzero[\s-]+gamma\b|\b(?:call|put)\s+walls?\b|"
+     r"\b(?:open\s+interest|gamma|puts?|calls?)\s+(?:by|per|at\s+each)\s+strikes?\b",
+     ("EV-FGC-D0", "EV-FGP-D0", "EV-FGZ-D0", "EV-FOS-D0")),
     ("options_flow", "options flow net premium and bullish percent (each session's), and the market tide",
      r"\boptions?\s+flow\b|\bflow\s+premium\b|\bnet\s+premium\b|\bmarket\s+tide\b",
      ("SCR:OPT_NET_PREMIUM_1D", "SCR:OPT_BULL_PCT_1D", "EV-FMT-D0")),
@@ -271,9 +273,11 @@ _NARROWER: Tuple[Tuple[str, str, str, str], ...] = (
                            "notional, and its dark-pool zone levels)",
      r"\b(?:individual|each|every|single|per)[\s-]+(?:dark[\s-]*pool[\s-]+)?(?:prints?|trades?|blocks?)\b|"
      r"\b(?:prints?|trades?)\s+(?:by|per)\s+(?:trade|print)\b|\btape\b|\btime\s+and\s+sales\b", "EV-FDV-D0"),
-    ("options_by_strike", "an options chain by strike or contract, Greeks, a volatility surface (UCT serves at-the-money "
-                          "implied volatility, IV rank, open interest and put/call by symbol)",
-     r"\b(?:by|per|each|every|at\s+each)[\s-]+strikes?\b|\boptions?\s+chains?\b|\b(?:individual|single|each)\s+"
+    # (2026-12-30) open interest and gamma BY STRIKE are served, as they stand now (`EV-FOS-D0`, a program's `bar.options()`)
+    ("options_by_contract", "one option contract's price or volume, Greeks, a volatility surface, or open interest by strike on "
+                            "past days (UCT serves open interest and gamma by strike as it stands now, at-the-money implied "
+                            "volatility, IV rank, and open interest and put/call by symbol)",
+     r"\boptions?\s+chains?\b|\b(?:individual|single|each)\s+"
      r"(?:option\s+)?contracts?\b|\bvolatility\s+(?:surface|smile)\b|\bgreeks?\b|\b(?:delta|gamma|vega|theta)\s+of\s+"
      r"(?:each|an?)\s+option\b", "EV-FIV-D0"),
     ("options_flow_by_trade", "individual options flow prints, sweeps or orders (UCT serves each session's net premium "

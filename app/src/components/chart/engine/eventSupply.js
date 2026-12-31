@@ -48,7 +48,7 @@ function _defaultFetch(url) {
  * (`/api/pine/events/`), the entry key its document is filed under (`events`), how long an answer is served, and the
  * document's refresh mark (a refreshed copy recomputes). Every rule above holds for each door alike.
  */
-export function makeDoorCache({ path, field, maxAgeMs, revOf }) {
+export function makeDoorCache({ path, field, maxAgeMs, revOf, query = '', keepWhilePending = false }) {
   const cache = new Map()        // SYMBOL -> entry
   const inflight = new Map()     // SYMBOL -> promise
   const pendingTries = new Map() // SYMBOL -> how many pending answers in a row
@@ -57,7 +57,7 @@ export function makeDoorCache({ path, field, maxAgeMs, revOf }) {
 
   const urlOf = (symbol) => {
     const s = String(symbol == null ? '' : symbol).trim().toUpperCase()
-    return s ? `${path}${encodeURIComponent(s)}` : null
+    return s ? `${path}${encodeURIComponent(s)}${query}` : null
   }
   const notify = (symbol) => {
     for (const fn of [...subscribers]) {
@@ -82,6 +82,14 @@ export function makeDoorCache({ path, field, maxAgeMs, revOf }) {
       notify(symbol)
     }, ms))
   }
+  // the entry held is stale again only once `ms` have passed, so the notify that follows does not ask at once
+  const keepHeld = (s, ms) => {
+    const held = keepWhilePending ? cache.get(s) : null
+    if (!held || held.status !== 'available') return false
+    held.at = Date.now() - maxAgeMs + ms - 1
+    later(s, ms)
+    return true
+  }
   const fetchOne = (symbol, fetcher) => {
     const s = String(symbol == null ? '' : symbol).trim().toUpperCase()
     const url = urlOf(s)
@@ -93,6 +101,8 @@ export function makeDoorCache({ path, field, maxAgeMs, revOf }) {
       .then((doc) => {
         if (!doc || typeof doc !== 'object') throw Object.assign(new Error('an empty answer'), { httpStatus: 0 })
         if (doc.state === 'pending') {
+          // (2026-12-30) a newer answer on its way: what is held stays drawn, and is asked for again shortly
+          if (keepHeld(s, PENDING_RETRY_MS)) return cache.get(s)
           const tries = (pendingTries.get(s) || 0) + 1
           pendingTries.set(s, tries)
           if (tries > PENDING_RETRIES) {
@@ -117,6 +127,7 @@ export function makeDoorCache({ path, field, maxAgeMs, revOf }) {
           cache.set(s, entry)
           return entry
         }
+        if (keepHeld(s, ERROR_RETRY_MS)) return cache.get(s)
         const entry = { status: 'error', symbol: s, at: Date.now(), httpStatus: status }
         cache.set(s, entry)
         later(s, ERROR_RETRY_MS)

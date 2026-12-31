@@ -788,6 +788,8 @@ def current_value(series: str, held: dict) -> tuple[Optional[float], Optional[fl
         kind = {"call_wall": "callWall", "put_wall": "putWall", "zero_gamma": "zeroGamma"}[series]
         hit = next((l for l in g.get("levels") or [] if l.get("kind") == kind), None)
         return (hit.get("price"), g.get("asOf")) if hit else (None, None)
+    if series == "busiest_strike" and isinstance(g, dict) and not g.get("error") and g.get("strikes"):
+        return max(g["strikes"], key=lambda r: r[1] + r[2])[0], g.get("asOf")
     if series in ("dark_pool_level", "dark_pool_zone_low", "dark_pool_zone_high") and isinstance(d, dict) \
             and isinstance(d.get("levels"), list) and d["levels"]:
         top = next((l for l in d["levels"] if l.get("rank") == 1), None)
@@ -800,17 +802,11 @@ def current_value(series: str, held: dict) -> tuple[Optional[float], Optional[fl
 
 
 CURRENT_WHY = {
-    "call_wall": "UCT holds no current GEX reading for this symbol (one is computed while its GEX Walls overlay is open)",
-    "put_wall": "UCT holds no current GEX reading for this symbol (one is computed while its GEX Walls overlay is open)",
-    "zero_gamma": "UCT holds no current GEX reading for this symbol (one is computed while its GEX Walls overlay is open)",
-    "dark_pool_level": "UCT holds no current dark-pool zone for this symbol (one is computed while its Dark Pool Levels "
-                       "overlay is open)",
-    "dark_pool_zone_low": "UCT holds no current dark-pool zone for this symbol (one is computed while its Dark Pool "
-                          "Levels overlay is open)",
-    "dark_pool_zone_high": "UCT holds no current dark-pool zone for this symbol (one is computed while its Dark Pool "
-                           "Levels overlay is open)",
-    "max_pain": "UCT holds no current positioning read for this symbol (one is computed while its positioning levels "
-                "panel is open)",
+    **{k: "UCT has no GEX reading for this symbol just now (its options may be too thin, or the chain could not be read)"
+       for k in ("call_wall", "put_wall", "zero_gamma", "busiest_strike")},
+    **{k: "UCT has no current dark-pool zone for this symbol"
+       for k in ("dark_pool_level", "dark_pool_zone_low", "dark_pool_zone_high")},
+    "max_pain": "UCT has no current positioning read for this symbol",
 }
 
 
@@ -852,4 +848,17 @@ def current_fields(sym: str, catalog: Optional[dict] = None, held: Optional[dict
                         "why": CURRENT_WHY.get(spec["series"], "UCT holds no current level")}
             continue
         out[key] = {**block, "state": "ok", "points": pts, "knownFrom": pts[0]["knownFrom"]}
+        if spec["series"] == "busiest_strike":
+            out[key]["now"] = options_now(held)
     return out
+
+
+def options_now(held: dict) -> Optional[dict]:
+    """⭐⭐ (2026-12-30) What a program's ``bar.options()`` reads: the walls and every strike of the one reading held, as it
+    stands now. None where UCT holds none."""
+    g = held.get("gxw")
+    if not isinstance(g, dict) or g.get("error") or not g.get("strikes"):
+        return None
+    at = {lv.get("kind"): lv.get("price") for lv in g.get("levels") or []}
+    return {"asOf": g.get("asOf"), "spot": g.get("spot"), "callWall": at.get("callWall"), "putWall": at.get("putWall"),
+            "zeroGamma": at.get("zeroGamma"), "strikes": g["strikes"]}
