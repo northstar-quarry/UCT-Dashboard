@@ -1440,7 +1440,7 @@ def drawn_line(source: Any) -> str:
         parts.append(f"{label} ({kinds.get(o['type'], o['type'])}{at})")
     src = source if isinstance(source, str) else ""
     calls = [w for w, rx in (("lines", r"\bbar\s*\.\s*line\s*\("), ("labels", r"\bbar\s*\.\s*label\s*\("),
-                             ("boxes", r"\bbar\s*\.\s*box\s*\("), ("a table", r"\bbar\s*\.\s*table\s*\("))
+                             ("boxes", r"\bbar\s*\.\s*box\s*\("), ("a table", r"\bbar\s*\.\s*(?:table|rows)\s*\("))
              if re.search(rx, src)]
     if calls:
         parts.append(door_reply_facts.drawing_words(calls, bool(parts)))   # (2026-12-22) "a table", never "drawn a table"
