@@ -7,6 +7,7 @@
 //   H2 CONTROL the same answer without the statement: due until the history says so (as before)
 //   H3 CONTROL the statement names an OLDER row than the rows held (a tail of an old name): still due
 //   H5 an unreadable statement is none   H6 an entry rebuilt shorter is due again
+//   H7, H8 (2026-12-31) `historySettled`, the range press's proof: the statement, or the history's own whole answer; never a partial one
 // Real network module over a fake request; synthetic prices.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
@@ -28,9 +29,9 @@ const bar = (t) => ({ t, o: 100, h: 101, l: 99, c: 100, v: 10 })
 const N = 80
 const FIRST = months(N, '2026-11-01')[0]
 
-function world({ from = FIRST } = {}) {
+function world({ from = FIRST, history = () => new Promise(() => {}) } = {}) {
   const request = vi.fn(async (url) => {
-    if (url.startsWith('/api/bars-history/')) return new Promise(() => {})      // the edge MISS: still out
+    if (url.startsWith('/api/bars-history/')) return history()      // (by default the edge MISS: still out)
     const n = Number(/[?&]bars=(\d+)/.exec(url)[1])
     return { ticker: 'YNG', tf: 'M', bars: months(Math.min(n, N), '2026-11-01').map(bar), ...(from ? { history_from: from } : {}) }
   })
@@ -87,5 +88,26 @@ describe('a D/W/M answer that states where its series starts settles the depth',
     w.registry.dispatch(w.key, { key: w.key, gen: s.gen, type: 'rest-full', payload: { ticker: 'YNG', tf: 'M', cache_key: 'other', bars: months(30, '2026-11-01').map(bar) } })
     expect(w.registry.peek(w.key).bars.length, 'non-vacuity: shorter now').toBeLessThan(N - 1)
     expect(w.net.deepPending(w.key)).toBe(true)
+    expect(w.net.historySettled(w.key), 'the proof outlived the rows it was of').toBe(false)
+  })
+  it('H7 the stated start settles it although no history joined (historyComplete never comes); without the statement it is not', async () => {
+    const w = world()
+    expect(w.net.historySettled(w.key), 'no rows').toBe(false)
+    await w.ask()
+    expect(w.net.historyComplete(w.key), 'non-vacuity: no other proof').toBe(false)
+    expect(w.net.historySettled(w.key)).toBe(true)
+    const no = world({ from: null })
+    await no.ask()
+    expect(no.net.historySettled(no.key)).toBe(false)
+  })
+  it.each([
+    ['whole', null, {}, true], ['partial', null, { partial: true }, false], ['failed', null, { sealed: false }, false],
+    ['partial, after a stated start', FIRST, { partial: true }, false], ['failed, after a stated start', FIRST, { sealed: false }, false],
+  ])('H8 the history answers %s', async (_n, from, more, want) => {
+    const w = world({ from, history: async () => ({ ticker: 'YNG', tf: 'M', sealed: true, bars: months(N, '2026-11-01').slice(0, -1).map(bar), ...more }) })
+    w.net.fetchOnce(w.key, { priority: 'visible', depth: fullBarsFor('M') || 0 })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(w.hist(), 'non-vacuity: it was asked').toBeGreaterThan(0)
+    expect(w.net.historySettled(w.key)).toBe(want)
   })
 })

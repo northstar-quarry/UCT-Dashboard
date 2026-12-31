@@ -139,9 +139,10 @@ test('(2026-12-19) whole by ANY of the store\'s proofs: a sealed join, the serve
   expect(wholeProof({ complete: true })).toBe(true)
   expect(wholeProof({ wholeSeries: true })).toBe(true)
   expect(wholeProof({ deviceWhole: true })).toBe(true)
+  expect(wholeProof({ settled: true })).toBe(true)   // (2026-12-31) the deep history settled with nothing older to join
   // CONTROL: none of them, or an unknown, is no proof
   expect(wholeProof({})).toBe(false)
-  expect(wholeProof({ complete: 1, wholeSeries: 'yes', deviceWhole: null })).toBe(false)
+  expect(wholeProof({ complete: 1, wholeSeries: 'yes', deviceWhole: null, settled: 1 })).toBe(false)
 })
 
 test('the chart frames a range press and reads a saved view through them', () => {

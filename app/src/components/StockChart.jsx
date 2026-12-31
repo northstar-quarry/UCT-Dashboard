@@ -2178,7 +2178,7 @@ import { resampleForSpec } from '../utils/resampleBars'
 import { momentOfBars } from './chart/chartMoment'
 import { VISIBLE_SETTLE_MS } from './chart/engine/visibleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
-import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, askDays as storeAskDays, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
+import { deepPending as storeDeepPending, deepJoinedFor as storeDeepJoinedFor, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, askDays as storeAskDays, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
 import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS, rangeWindowHold, rangeWindowReady, RANGE_WINDOW_HOLD_MS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
@@ -22375,8 +22375,10 @@ function StockChartBody({
     try {
       let dev = false
       try { dev = getBarStore().persist?.deviceWhole?.(storeViewKeyFor(sym, resolvedTf, { showExtended })) === true } catch { dev = false }
+      // (2026-12-31) D/W/M: ...or its deep history settled with nothing older to join (network historySettled: a young listing)
+      const settled = !isIntraday && rangeOn('young') && getBarStore().network?.historySettled?.(storeViewKeyFor(sym, resolvedTf, { showExtended })) === true
       return wholeProof({ complete: storeHistoryComplete(sym, resolvedTf, { showExtended }),
-        wholeSeries: storeHoldsWholeSeries(sym, resolvedTf, { showExtended }), deviceWhole: dev })
+        wholeSeries: storeHoldsWholeSeries(sym, resolvedTf, { showExtended }), deviceWhole: dev, settled })
     } catch { return false }
   }
   /**
@@ -22521,6 +22523,11 @@ function StockChartBody({
       }
       Promise.resolve().then(() => storeLakeForView(storeViewKeyFor(sym, resolvedTf, { showExtended }), { showExtended })).then(settled, settled)
     }
+    // ⭐ (2026-12-31, 6M on TSEE monthly, 4 bars: 6 s) ...AND D/W/M'S OLDER ROWS ARE THE DEEP HISTORY'S. An answer that adds none moves no
+    // bar and renders nothing, so the effect below never looked again: it is asked to when that history has settled.
+    if (BARSTORE && !isIntraday && rangeOn('young')) {
+      storeDeepJoinedFor(sym, resolvedTf, { showExtended, ms: 6000 }).then(() => { if (stallStillOurs(pendingNavRef.current, nav)) setOriginReady((n) => n + 1) })
+    }
     setTimeout(() => {
       // stalled fetch — apply on whatever loaded so it can't trap the pill. ⛔ Only THIS press (rangeNav.stallStillOurs):
       // a newer press replaced or framed past it, and an older press landing after it moved the view the member asked for
@@ -22557,6 +22564,11 @@ function StockChartBody({
       // a range press held for its window (holdRangeForWindow): framed once the rows it frames are drawn
       const rows = __heavy.filteredBars
       if (!(rows?.length > 1) || !rangeWindowReady(_rangeWindowRows(nav, rows))) return
+      if (applyPendingNav()) dropPendingNav()
+      return
+    }
+    // (2026-12-31) D/W/M: the history is proved whole and its first bar is drawn: nothing older can come, whatever read is out
+    if (BARSTORE && !isIntraday && rangeOn('young') && _storeWholeNow() && _dateToMs(_originRows()[0]?.t) === _dateToMs(__heavy.filteredBars?.[0]?.t)) {
       if (applyPendingNav()) dropPendingNav()
       return
     }
