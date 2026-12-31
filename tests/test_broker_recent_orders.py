@@ -270,15 +270,20 @@ def test_prune_provisional_on_matching_real_activity(env):
     assert ids == {"real-9"}
 
 
+def _fill(ident, days_ago, how="SELL", units=3, price=20, symbol="F"):
+    return {"id": ident, "type": how, "units": units, "price": price, "symbol": {"symbol": symbol},
+            "trade_date": (NOW - timedelta(days=days_ago)).isoformat()}
+
+
 def test_prune_provisional_age_cap(env):
+    """A fill the broker never booked goes after three days: when its records have come as far as its day, a week at most."""
     ba_id = env["ba"]["id"]
-    old = (NOW - timedelta(days=5)).isoformat()
-    activities_store.store_activities("u1", ba_id, [
-        {"id": "intraday:old", "type": "SELL", "units": 3, "price": 20,
-         "symbol": {"symbol": "F"}, "trade_date": old},
-    ])
-    removed = activities_store.prune_provisional("u1", ba_id, [])
-    assert removed == 1
+    activities_store.store_activities("u1", ba_id, [_fill("intraday:old", 5)])
+    assert activities_store.prune_provisional("u1", ba_id, []) == 0                                       # a long weekend: nothing has come yet
+    assert activities_store.prune_provisional("u1", ba_id, [_fill("r1", 7, symbol="X")]) == 0             # nor has its day
+    assert activities_store.prune_provisional("u1", ba_id, [_fill("r2", 4, symbol="X")]) == 1             # it has, without this fill
+    activities_store.store_activities("u1", ba_id, [_fill("intraday:older", 8)])
+    assert activities_store.prune_provisional("u1", ba_id, []) == 1
 
 
 @pytest.mark.asyncio
@@ -505,3 +510,13 @@ def test_prune_matching_is_contract_aware(env):
                    "trade_date": NOW.isoformat()}
     removed = activities_store.prune_provisional("u1", ba["id"], [option_real])
     assert removed == 1        # the true replacement lands → provisional gone
+
+
+@pytest.mark.parametrize("strike,removed", [(250, 1), ("250", 1), ("250.00", 1), (255.0, 0), (None, 0)])
+def test_prune_matching_reads_a_strike_as_a_number(env, strike, removed):
+    """The day's fill says 250.0. Compared as text, a record that says 250 left it standing, and the trade counted twice."""
+    ba = env["ba"]
+    activities_store.store_activities("u1", ba["id"], [recent_orders.order_to_provisional_option_activity(_opt_order())])
+    real = {"id": "real-opt", "type": "BUY", "units": 3, "price": 11.5, "symbol": {"symbol": "BA"}, "trade_date": NOW.isoformat(),
+            "option_symbol": {"strike_price": strike, "expiration_date": "2027-01-15", "option_type": "CALL"}}
+    assert activities_store.prune_provisional("u1", ba["id"], [real]) == removed

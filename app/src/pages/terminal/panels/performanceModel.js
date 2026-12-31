@@ -18,12 +18,12 @@
 //                                   (api/services/journal_two/metrics_registry.py)
 //   GET /api/j2/analytics?account_id=
 //                                   one large payload (api/services/journal_two/analytics.py). This
-//                                   panel reads tradeCount, strategyCount, rSources, edgeScore,
+//                                   panel reads tradeCount, rSources, edgeScore,
 //                                   risk, attribution.bySetup and equity.curve, nothing else.
 //
 // WHAT THE NUMBERS ARE (read from the services, not assumed)
-//   * Only CLOSED stock trades the Journal counts in its stats (a trade it has flagged as left out
-//     is skipped by every aggregate). Option strategies are counted apart (`strategyCount`).
+//   * The CLOSED trades the Journal counts in its stats, shares and options together (a trade it has
+//     flagged as left out is skipped by every aggregate).
 //   * The `payoff_kelly` card: `winRate` = wins / (wins + losses), a FRACTION; `avgWin` and
 //     `avgLoss` are DOLLARS after fees (avgLoss positive); `decisive` = wins + losses. The card
 //     withholds only Kelly below its 20-trade minimum: win rate and the averages are served from
@@ -35,14 +35,14 @@
 //     trade, dollars). A null variable is `value: null, error: null`; an unknown one has `error`.
 //   * `risk.expectancyR`: the average R per trade over the trades with a known R. Withheld (null,
 //     `coverageReady: false`, counts kept) under 10 winning or losing trades.
-//   * `edgeScore.score` = win rate x profit factor (before fees, capped at 5) x R consistency.
+//   * `edgeScore.score` = win rate x profit factor (after fees, capped at 5) x R consistency.
 //     Null under 10 trades or with fewer than 2 known R values; `components` is null with no
 //     winning or losing trade at all.
-//   * `rSources` { stop, trueR, none }: where each trade's R came from. A trade with a logged stop
-//     uses it; a broker import has no stop, so it uses True R (the result against the trade's own
-//     worst drawdown) when the Journal has worked one out; otherwise the trade has NO R and is
-//     left out of every R number.
-//   * `attribution.bySetup` rows: { setup, totalPnl (BEFORE fees), winRate (fraction, null with no
+//   * `rSources` { stop, trueR, maxRisk, none }: where each trade's R came from. A trade with a logged
+//     stop uses it; a broker import has no stop, so it uses True R (the result against the trade's own
+//     worst drawdown) when the Journal has worked one out; an option trade uses the most it could lose,
+//     where there is a limit to that; otherwise the trade has NO R and is left out of every R number.
+//   * `attribution.bySetup` rows: { setup, totalPnl (after fees), winRate (fraction, null with no
 //     win or loss), avgR (null with no known R), tradeCount, lowConfidence (under 10 trades) }.
 //     Trades with no setup tag are not in it. Expectancy per setup is totalPnl / tradeCount, the
 //     same division the Journal's own first report makes.
@@ -184,7 +184,7 @@ export function analyticsUrl({ accountId = null } = {}) {
   return accountId ? `${ANALYTICS_URL}?account_id=${encodeURIComponent(String(accountId))}` : ANALYTICS_URL
 }
 
-const rSourcesOf = (raw) => (isObj(raw) ? { stop: whole(raw.stop) || 0, trueR: whole(raw.trueR) || 0, none: whole(raw.none) || 0 } : null)
+const rSourcesOf = (raw) => (isObj(raw) ? { stop: whole(raw.stop) || 0, trueR: whole(raw.trueR) || 0, maxRisk: whole(raw.maxRisk) || 0, none: whole(raw.none) || 0 } : null)
 
 /**
  * Pure: the metrics answer.
@@ -217,7 +217,7 @@ export function metricsRead(body) {
  * Pure: the by-setup rows, best expectancy first (a setup with no trades sinks last; ties go to
  * the larger sample, then the name).
  *   { key, setup, trades, lowConfidence, winRatePct (percent, or null with no win or loss),
- *     avgR (or null with no known R), totalPnl, expectancy (dollars per trade, before fees) }
+ *     avgR (or null with no known R), totalPnl, expectancy (dollars per trade, after fees) }
  */
 export function setupRows(body) {
   const list = isObj(body) && isObj(body.attribution) && Array.isArray(body.attribution.bySetup) ? body.attribution.bySetup : []
@@ -290,14 +290,14 @@ export function curveGeometry(points, { width = 300, height = 80, pad = 4 } = {}
 /**
  * Pure: the analytics answer, cut to what this panel states.
  *   state       'ok' | 'failed'
- *   trades, strategies   closed stock trades in the stats; option strategies (counted apart)
+ *   trades      closed trades in the stats, shares and options
  *   edge        { score, tradeCount, hasParts } or null when the payload has no edge score
  *   risk        { ready, decisive, noR, expectancyR } or null
  *   setups, untagged   the by-setup rows, and the trades that carry no setup tag
  *   curve       the equity points
  */
 export function analyticsRead(body) {
-  const none = { state: 'failed', trades: null, strategies: null, edge: null, risk: null, rSources: null, setups: [], untagged: null, curve: [] }
+  const none = { state: 'failed', trades: null, edge: null, risk: null, rSources: null, setups: [], untagged: null, curve: [] }
   if (!isObj(body) || num(body.tradeCount) === null) return none
   const trades = whole(body.tradeCount)
   const e = body.edgeScore
@@ -307,7 +307,6 @@ export function analyticsRead(body) {
   return {
     state: 'ok',
     trades,
-    strategies: whole(body.strategyCount) || 0,
     edge: isObj(e) ? { score: num(e.score), tradeCount: isObj(e.components) ? whole(e.components.tradeCount) : null, hasParts: isObj(e.components) } : null,
     risk: isObj(r) ? { ready: r.coverageReady === true, decisive: whole(r.decisiveCount) || 0, noR: whole(r.noRCount) || 0, expectancyR: num(r.expectancyR) } : null,
     rSources: rSourcesOf(body.rSources),
@@ -401,6 +400,7 @@ export function headlineStats({ metrics = null, analytics = null } = {}) {
 
 const ONE_OF = Object.freeze({
   'wins and losses': 'win or loss', wins: 'win', losses: 'loss', trades: 'trade', 'trades with a known R': 'trade with a known R',
+  'trades with a known opening day': 'trade with a known opening day',
 })
 
 /** Pure: the line under a stat's value. `count` formats a whole number (the panel passes the
@@ -418,16 +418,18 @@ export function sampleText(s, count = String) {
 /** Pure: where the R numbers came from, in sentences ('' with no trades). `count` as above. */
 export function rSourcesSentence(src, count = String) {
   if (!src) return ''
-  const total = src.stop + src.trueR + src.none
+  const known = src.stop + src.trueR + src.maxRisk
+  const total = known + src.none
   if (!total) return ''
   const t = (n) => `${count(n)} ${n === 1 ? 'trade' : 'trades'}`
-  const parts = [`R is known for ${count(src.stop + src.trueR)} of ${t(total)}.`]
+  const parts = [`R is known for ${count(known)} of ${t(total)}.`]
   if (src.stop) parts.push(`${t(src.stop)} ${src.stop === 1 ? 'uses' : 'use'} the stop you logged.`)
   if (src.trueR) {
     parts.push(`${t(src.trueR)} had no stop logged (a broker import carries none), so ${src.trueR === 1 ? 'its' : 'their'} R is True R: the result against the trade's own worst drawdown.`)
   }
+  if (src.maxRisk) parts.push(`${count(src.maxRisk)} option ${src.maxRisk === 1 ? 'trade uses the most it' : 'trades use the most they'} could lose.`)
   if (src.none) {
-    parts.push(`${t(src.none)} ${src.none === 1 ? 'has' : 'have'} no R at all (no stop logged and no True R worked out yet), so ${src.none === 1 ? 'it is' : 'they are'} left out of every R number, never counted as zero.`)
+    parts.push(`${t(src.none)} ${src.none === 1 ? 'has' : 'have'} no R at all: what was risked on ${src.none === 1 ? 'it' : 'them'} is not recorded. So ${src.none === 1 ? 'it is' : 'they are'} left out of every R number, never counted as zero.`)
   }
   return parts.join(' ')
 }

@@ -27,9 +27,7 @@ const fetcher = (url) =>
  * string-concat here would double-encode and the backend split/unquote would
  * not restore it — so never hand-concatenate the query.
  *
- * @returns {{trades: any[], total: number, isLoading: boolean, error: any,
- *   refresh: () => void, mutate: import('swr').KeyedMutator<any>}}
- *   `mutate` is preserved for the optimistic inline setup-tag write.
+ * @returns {{trades: any[], total: number, window: any, isLoading: boolean, error: any, failed: boolean, refresh: () => void}}
  */
 export default function useJ2Trades(apiParams) {
   const { accountId } = useJ2SelectedAccount()
@@ -64,6 +62,5 @@ export default function useJ2Trades(apiParams) {
     // the read failed and there is nothing to show (an earlier good read stays on screen through a failed refresh)
     failed: !!error && data === undefined,
     refresh: () => mutate(),
-    mutate,
   }
 }

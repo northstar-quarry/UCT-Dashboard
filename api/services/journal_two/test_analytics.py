@@ -748,9 +748,9 @@ def test_exit_quality_underlying_excursion_on_equity_ref_not_computed(db_conn):
 
 
 def test_exit_quality_options_excluded_counts_real_strategies(db_conn):
-    """optionsExcluded is HONEST: it counts the user's closed option strategies
-    that have a computed underlying-move excursion (keyed id:<strategy_id>) — NOT
-    equity rows. The equity aggregates never fold options in."""
+    """optionsExcluded is HONEST: it counts every finished option trade the member
+    has beside the share trades, with a computed underlying-move excursion (keyed
+    id:<strategy_id>) or without one. The equity aggregates never fold options in."""
     from datetime import date, timedelta
     from api.services.journal_two.analytics import get_analytics
     from api.services.journal_two.options import create_strategy, close_strategy
@@ -786,9 +786,10 @@ def test_exit_quality_options_excluded_counts_real_strategies(db_conn):
         db_conn,
     )
 
+    _seed_closed_long_call(db_conn, aid, "NVDA")  # a second one, with no excursion stored
     eq = get_analytics("u1", account_id=aid, conn=db_conn)["exitQuality"]
-    # 10 equity eligible + computed; the option strategy is excluded + surfaced
-    assert eq["coverage"] == {"eligible": 10, "computed": 10, "optionsExcluded": 1}
+    # 10 equity eligible + computed; both option trades are excluded + surfaced
+    assert eq["coverage"] == {"eligible": 10, "computed": 10, "optionsExcluded": 2}
     assert eq["coverageReady"] is True
     assert eq["avgExitEfficiency"] == 0.5  # options never fold into the equity mean
 
@@ -933,7 +934,8 @@ def test_options_honor_symbol_scope_matches_calendar_journal(db_conn):
     SYMBOL facet on `underlying` — an AAPL scope drops a NVDA option
     strategy (strategyCount 0), a NVDA scope keeps it (1), and no symbol counts
     both. This aligns Analytics options with the SHIPPED Calendar/Trade Journal
-    rule (previously non-matching strategies were still counted under a scope)."""
+    rule (previously non-matching strategies were still counted under a scope).
+    `tradeCount` holds both kinds; `strategyCount` says how many of them are options."""
     from api.services.journal_two.analytics import get_analytics
     from api.services.journal_two.filters import FilterSpec
     _add_user(db_conn, "u1", "u1@x.com")
@@ -954,13 +956,13 @@ def test_options_honor_symbol_scope_matches_calendar_journal(db_conn):
     nvda = get_analytics("u1", account_id=aid,
                          spec=FilterSpec(symbol="NVDA"), conn=db_conn)
     assert nvda["strategyCount"] == 1
-    assert nvda["tradeCount"] == 0
+    assert (nvda["tradeCount"], nvda["shareTradeCount"]) == (1, 0)
     assert nvda["options"]["headline"]["count"] == 1
 
     # No symbol → both counted (proves the scope, not a blanket exclusion).
     both = get_analytics("u1", account_id=aid, conn=db_conn)
     assert both["strategyCount"] == 1
-    assert both["tradeCount"] == 1
+    assert (both["tradeCount"], both["shareTradeCount"]) == (2, 1)
 
 
 def test_options_symbol_scope_prefix_case_insensitive(db_conn):
@@ -1115,7 +1117,7 @@ def test_true_r_feeds_r_aggregates_for_stopless_trades(db_conn):
                     trade_ref="ext:bk:tr1")
 
     got = get_analytics("u1", account_id=aid, conn=db_conn)
-    assert got["rSources"] == {"stop": 1, "trueR": 1, "none": 0}
+    assert got["rSources"] == {"stop": 1, "trueR": 1, "maxRisk": 0, "none": 0}
     rm = {b["bucket"]: b["count"] for b in got["distribution"]["rMultiples"]}
     assert rm["2R..3R"] == 1
     assert rm["1R..2R"] == 1  # the true_r-fed broker trade
@@ -1137,7 +1139,7 @@ def test_stop_r_wins_over_true_r(db_conn):
     _seed_excursion(db_conn, "u1", tid, efficiency=0.5, true_r=9.9)
 
     got = get_analytics("u1", account_id=aid, conn=db_conn)
-    assert got["rSources"] == {"stop": 1, "trueR": 0, "none": 0}
+    assert got["rSources"] == {"stop": 1, "trueR": 0, "maxRisk": 0, "none": 0}
     rm = {b["bucket"]: b["count"] for b in got["distribution"]["rMultiples"]}
     assert rm["2R..3R"] == 1
     assert rm["> 3R"] == 0  # 9.9 never used
@@ -1154,6 +1156,6 @@ def test_stopless_trade_without_excursion_counts_none(db_conn):
                        exit_date_iso="2026-04-20T18:00:00Z", r=None, pnl=50)
 
     got = get_analytics("u1", account_id=aid, conn=db_conn)
-    assert got["rSources"] == {"stop": 0, "trueR": 0, "none": 1}
+    assert got["rSources"] == {"stop": 0, "trueR": 0, "maxRisk": 0, "none": 1}
     assert sum(b["count"] for b in got["distribution"]["rMultiples"]) == 0
     assert got["risk"]["noRCount"] == 1

@@ -296,7 +296,9 @@ export function computeCustomStat(entry, bars, ctx = {}, registry = shippedRegis
   }
   const plot = def.plots.find((p) => p && p.key === entry.plotKey)
   const legend = (plot && plot.legend) || {}
-  const text = chipValueText({ value, decimals: legend.decimals, compact: legend.compact === true })
+  // an average of VOLUME reads on volume's ladder, as its legend row does: "17.2M", never "17189110.14"
+  const ofVolume = (def.inputs || []).some((i) => i && i.type === 'source' && ((entry.inputs || {})[i.key] ?? i.default) === 'volume')
+  const text = chipValueText({ value, decimals: legend.decimals, compact: ofVolume || legend.compact === true })
   return held(answer(entry, { ...base, state: CUSTOM_STAT_STATES.VALUE, value, text }))
 }
 

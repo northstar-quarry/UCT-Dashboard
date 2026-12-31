@@ -43,6 +43,12 @@ _EXP_BAND = 0.10   # O1: the walk reads CALLS within ±10% of spot only — a fe
 _EXP_BUDGET_S = 20.0    # S4: list_expirations' overall wall-clock budget
 _FLIGHT_WAIT_S = 60.0   # S3: a follower waits at most this long for the leader's fetch
 _ET = ZoneInfo("America/New_York")
+#: The one switch of the chain as members see it: the chain page (`routers/options_chain`) and a chart that reads the chain.
+CHAIN_ENABLED_ENV = "OPTIONS_CHAIN_ENABLED"
+
+
+def chain_enabled() -> bool:
+    return os.environ.get(CHAIN_ENABLED_ENV, "").strip() == "1"
 
 _http = httpx.Client(
     timeout=httpx.Timeout(connect=3.0, read=15.0, write=5.0, pool=8.0),

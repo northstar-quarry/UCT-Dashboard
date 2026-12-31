@@ -32,6 +32,7 @@ from api.services.cache import TTLCache
 # imports the builder modules, which import this module: that one is read on first use (`_builders`).
 from api.services.journal_two import shelf_kind_names as _dedicated
 from api.services.journal_two.option_names import option_face
+from api.services.journal_two.trade_refs import FROM_A_BROKER
 
 _log = logging.getLogger(__name__)
 
@@ -684,13 +685,10 @@ def _my_names_reporting(user_id: str, params: dict, now: datetime) -> dict:
 
 EQUITY_POINTS_MAX = 60
 
-#: The trade `source` value a broker import stamps (`trades.bulk_insert_trades(source="broker")`).
-_BROKER_SOURCE = "broker"
-
 
 def _origin(sources: list) -> str:
     """"broker" when every item is broker-imported, "manual" when none is, else "mixed"."""
-    flags = [s == _BROKER_SOURCE for s in sources]
+    flags = [s in FROM_A_BROKER for s in sources]
     if flags and all(flags):
         return "broker"
     if any(flags):
@@ -778,18 +776,32 @@ def _equity_points(analytics: dict) -> list[list]:
 
 # -- myPnlStats ----------------------------------------------------------------------
 
+def _closed_sources(user_id: str, day_from: str, day_to: str) -> list:
+    """Where the closed trades of a window came from, shares and options: the figures beside this label count both."""
+    from api.services.auth_db import get_connection
+    from api.services.journal_two import option_trades, trades
+    from api.services.journal_two.filters import FilterSpec
+    spec = FilterSpec(date_from=day_from, date_to=day_to)
+    got = trades.list_trades_for_user(user_id, spec=spec)
+    rows = got[0] if isinstance(got, tuple) else got
+    conn = get_connection()
+    try:
+        options = option_trades.finished(conn, user_id, spec=spec)
+    finally:
+        conn.close()
+    return [(t or {}).get("source") for t in rows] + [s["source"] for s in options]
+
+
 def _my_pnl_stats(user_id: str, params: dict, now: datetime) -> dict:
-    from api.services.journal_two import analytics, trades
+    from api.services.journal_two import analytics
     from api.services.journal_two.filters import FilterSpec
     day_from, day_to = _week_range(params, now)
     spec = FilterSpec(date_from=day_from, date_to=day_to)
     payload = analytics.get_analytics(user_id, spec=spec)
-    got = trades.list_trades_for_user(user_id, spec=FilterSpec(date_from=day_from, date_to=day_to))
-    rows = got[0] if isinstance(got, tuple) else got
     fig = _pnl_figures(payload)
     out: dict[str, Any] = {
         "asOf": _iso_utc(now),
-        "source": _origin([(t or {}).get("source") for t in rows]),
+        "source": _origin(_closed_sources(user_id, day_from, day_to)),
         "range": {"from": day_from, "to": day_to},
         "netPnl": fig["netPnl"],
         "winRate": fig["winRate"],
@@ -1616,12 +1628,9 @@ def _pnl_calendar_read(user_id: str, month: str, day_from: str, day_to: str) -> 
     hit = _PNL_CALENDAR_CACHE.get(key)
     if isinstance(hit, dict):
         return hit
-    from api.services.journal_two import analytics, trades
-    from api.services.journal_two.filters import FilterSpec
+    from api.services.journal_two import analytics
     payload = analytics.get_analytics(user_id, date_from=day_from, date_to=day_to)
-    got = trades.list_trades_for_user(user_id, spec=FilterSpec(date_from=day_from, date_to=day_to))
-    rows = got[0] if isinstance(got, tuple) else got
-    out = {"analytics": payload, "source": _origin([(t or {}).get("source") for t in rows])}
+    out = {"analytics": payload, "source": _origin(_closed_sources(user_id, day_from, day_to))}
     _PNL_CALENDAR_CACHE.set(key, out, PNL_CALENDAR_TTL_S)
     return out
 
@@ -1698,12 +1707,13 @@ def _my_setup_edge(user_id: str, params: dict, now: datetime) -> dict:
         e = e if isinstance(e, dict) else {}
         n = e.get("n")
         n = int(n) if isinstance(n, (int, float)) and not isinstance(n, bool) else 0
+        with_r = e.get("r_n")               # the average is over these: "thin" is about them, not about all the trades
         rows.append({
             "setup": str(setup),
             "n": n,
             "expectancyR": _num(e.get("avg_r")),
             "winRate": _num(e.get("win_rate")),
-            "thin": n < thin_below,
+            "thin": (n if with_r is None else with_r) < thin_below,
         })
     rows.sort(key=lambda r: (-r["n"], r["setup"]))
     shown, cut = rows[:ROW_CAP], max(0, len(rows) - ROW_CAP)

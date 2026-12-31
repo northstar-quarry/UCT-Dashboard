@@ -122,7 +122,25 @@ def test_bls_configured_remaining_2026_matches_research():
     assert "PFEI" in ev_map(b, "bls:cpi")["2026-09"].provenance
     jolts = ev_map(b, "bls:jolts")["2026-08"].provenance
     assert "NOT in the PFEI" in jolts and "LOWER CONFIDENCE" in jolts
-    assert b.coverage["bls:cpi"] == ("2026-07-01", "2026-12-31")
+    assert b.coverage["bls:cpi"] == ("2026-07-01", "2027-12-31")
+
+
+def test_2027_is_held_with_its_own_source():
+    """(2026-12-31) Every configured calendar ran out on 2026-12-31: a year ahead is held, each row said to be from where it was read."""
+    b = cal.configured_events()
+    want = {"bls:cpi": ("2026-12", "2027-01-13", 12), "bls:empsit": ("2026-12", "2027-01-08", 12), "bls:ppi": ("2026-12", "2027-01-14", 12),
+            "bls:mxp": ("2026-12", "2027-01-15", 12), "bls:eci": ("2026Q4", "2027-01-29", 4), "bls:jolts": ("2026-11", "2027-01-05", 12),
+            "bls:prod": ("2026Q4/rev1", "2027-03-04", 8), "fed:g19": ("2026-11", "2027-01-08", 12), "nyfed:esms": ("2027-01", "2027-01-15", 12)}
+    for key, (label, day, count) in want.items():
+        m = ev_map(b, key)
+        assert (m[label].sched_date, m[label].precision) == (day, P.EXACT.value), key
+        assert "2026-12-31" in m[label].provenance and "PFEI" not in m[label].provenance and "LOWER" not in m[label].provenance, key
+        ahead = [e for e in m.values() if e.sched_date > "2027"]
+        assert len(ahead) == count and all(cal.timeutil.as_date(e.sched_date).weekday() < 5 for e in ahead), key
+    assert ev_map(b, "bls:jolts")["2027-05"].sched_time == "10:00" and ev_map(b, "fed:g19")["2027-10"].sched_time == "15:00"
+    assert ev_map(b, "fed:g19")["2027-10"].sched_date == "2027-12-07"
+    for key, (_, end) in b.coverage.items():
+        assert end is None or end >= "2027-12-31", key
 
 
 def test_bls_file_never_names_fred_as_a_dependency():
@@ -257,7 +275,7 @@ def test_refresh_idempotent_and_coverage(s):
     r2 = cal.refresh(s, now + 60, payloads=pay)
     assert all(v["changed"] == 0 and v["withdrawn"] == 0 for v in r2.values())
     assert s.conn.execute("SELECT COUNT(*) FROM calendar_event").fetchone()[0] == n
-    assert cal.coverage_end(s, "bls:cpi") == "2026-12-31"
+    assert cal.coverage_end(s, "bls:cpi") == "2027-12-31"
     assert cal.coverage_end(s, "fiscal:mts") == "2027-01-05"
     assert cal.coverage(s, "fed:h15")["coverage_end"] is None
     # the rule batch's past MTS row must not collide with / withdraw the feed's future rows

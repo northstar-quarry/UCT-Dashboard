@@ -287,8 +287,10 @@ def test_options_net_matches_trading_days_options_part(conn):
     add_opt(conn, UID, status="open", entry="2026-10-08T14:00:00Z")
     add_opt(conn, UID, closed_at="2026-09-29T18:00:00Z", pnl=500.0)       # outside the range
     opts = scan_eval(conn, raw(range=rng))[2].total.cells[0].value
-    equity = scan_eval(conn, {"v": 1, "source": "closed_trades", "range": rng,
-                              "measures": [{"key": "net_pnl"}]})[2].total.cells[0].value
+    closed = scan_eval(conn, {"v": 1, "source": "closed_trades", "range": rng,
+                              "measures": [{"key": "net_pnl"}]})[1]
+    equity = round(sum(r["net"] for r in closed.rows if not r["is_option"]), 2)
+    assert equity == 59.0 and round(sum(r["net"] for r in closed.rows if r["is_option"]), 2) == opts     # both kinds are closed trades
     _p, sc, _res = scan_eval(conn, {"v": 1, "source": "trading_days", "range": rng,
                                     "measures": [{"key": "avg_day_pnl"}]})
     day_total = round(sum(r["net"] for r in sc.rows), 6)

@@ -10,10 +10,10 @@
       "avg_r": -0.2647058823529412,
       "bes": 0,
       "losses": 15,
-      "net_pnl_dollar": -600.0,
-      "net_pnl_pct": -0.1411,
+      "net_pnl_dollar": -617.0,
       "process_score_avg": null,
-      "profit_factor": 0.5714285714285714,
+      "profit_factor": 0.5639575971731449,
+      "r_count": 17,
       "trade_count": 17,
       "win_rate": 0.11764705882352941,
       "wins": 2
@@ -32,6 +32,8 @@
       "pnlDollar": 599.0,
       "rMultiple": 2.0,
       "side": "Long",
+      "strategy": null,
+      "strategyId": null,
       "symbol": "RDWN",
       "tradeRef": "id:rd-win"
     },
@@ -139,6 +141,8 @@
             "id": "rd-reentry",
             "pnlDollar": -201.0,
             "rMultiple": -0.67,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RDLS",
             "tradeRef": "id:rd-reentry"
           }
@@ -173,6 +177,8 @@
             "id": "rd-reentry",
             "pnlDollar": -201.0,
             "rMultiple": -0.67,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RDLS",
             "tradeRef": "id:rd-reentry"
           },
@@ -181,6 +187,8 @@
             "id": "rd-win",
             "pnlDollar": 599.0,
             "rMultiple": 2.0,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RDWN",
             "tradeRef": "id:rd-win"
           }
@@ -215,6 +223,8 @@
             "id": "rd-loss",
             "pnlDollar": -501.0,
             "rMultiple": -0.83,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RDLS",
             "tradeRef": "id:rd-loss"
           },
@@ -223,6 +233,8 @@
             "id": "rd-reentry",
             "pnlDollar": -201.0,
             "rMultiple": -0.67,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RDLS",
             "tradeRef": "id:rd-reentry"
           }
@@ -257,6 +269,8 @@
             "id": "rd-m00",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM00",
             "tradeRef": "id:rd-m00"
           },
@@ -265,6 +279,8 @@
             "id": "rd-m01",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM01",
             "tradeRef": "id:rd-m01"
           },
@@ -273,6 +289,8 @@
             "id": "rd-m02",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM02",
             "tradeRef": "id:rd-m02"
           },
@@ -281,6 +299,8 @@
             "id": "rd-m03",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM03",
             "tradeRef": "id:rd-m03"
           },
@@ -289,6 +309,8 @@
             "id": "rd-m04",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM04",
             "tradeRef": "id:rd-m04"
           },
@@ -297,6 +319,8 @@
             "id": "rd-m05",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM05",
             "tradeRef": "id:rd-m05"
           },
@@ -305,6 +329,8 @@
             "id": "rd-m06",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM06",
             "tradeRef": "id:rd-m06"
           },
@@ -313,6 +339,8 @@
             "id": "rd-m07",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM07",
             "tradeRef": "id:rd-m07"
           },
@@ -321,6 +349,8 @@
             "id": "rd-m08",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM08",
             "tradeRef": "id:rd-m08"
           },
@@ -329,6 +359,8 @@
             "id": "rd-m09",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM09",
             "tradeRef": "id:rd-m09"
           },
@@ -337,6 +369,8 @@
             "id": "rd-early",
             "pnlDollar": -101.0,
             "rMultiple": -1.0,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RDEA",
             "tradeRef": "id:rd-early"
           },
@@ -345,6 +379,8 @@
             "id": "rd-m10",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM10",
             "tradeRef": "id:rd-m10"
           },
@@ -353,6 +389,8 @@
             "id": "rd-m11",
             "pnlDollar": -51.0,
             "rMultiple": -0.5,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RM11",
             "tradeRef": "id:rd-m11"
           },
@@ -361,6 +399,8 @@
             "id": "rd-mon",
             "pnlDollar": 199.0,
             "rMultiple": 2.0,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RDMN",
             "tradeRef": "id:rd-mon"
           },
@@ -369,6 +409,8 @@
             "id": "rd-loss",
             "pnlDollar": -501.0,
             "rMultiple": -0.83,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RDLS",
             "tradeRef": "id:rd-loss"
           },
@@ -377,6 +419,8 @@
             "id": "rd-reentry",
             "pnlDollar": -201.0,
             "rMultiple": -0.67,
+            "strategy": null,
+            "strategyId": null,
             "symbol": "RDLS",
             "tradeRef": "id:rd-reentry"
           }
@@ -396,6 +440,7 @@
       "resurfaced": [],
       "reviews": []
     },
+    "optionTrades": 0,
     "period": "monthly",
     "range": {
       "end": "2026-09-30",
@@ -483,6 +528,8 @@
       "pnlDollar": -101.0,
       "rMultiple": -1.0,
       "side": "Long",
+      "strategy": null,
+      "strategyId": null,
       "symbol": "RDEA",
       "tradeRef": "id:rd-early"
     }

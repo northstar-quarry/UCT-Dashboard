@@ -632,9 +632,9 @@ describe('resolvePlacement — its own REAL pane (PANE_MODE panes)', () => {
     const cs = csWith('rsi', 'atr')
     const layout = layoutFor(['rsi', 'atr'])
     expect(resolvePlacement(inst('rsi'), def('rsi'), { ...ctxFor(cs), paneLayout: layout }).scaleOptions)
-      .toEqual({ borderVisible: false, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true, minimum: 0, maximum: 100 })
+      .toEqual({ borderVisible: false, mode: 0, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true, minimum: 0, maximum: 100 })
     expect(resolvePlacement(inst('atr'), def('atr'), { ...ctxFor(cs), paneLayout: layout }).scaleOptions)
-      .toEqual({ borderVisible: false, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true })
+      .toEqual({ borderVisible: false, mode: 0, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true })
   })
 
   it('autoscale is still default — exclude collapses the band in BOTH modes', () => {

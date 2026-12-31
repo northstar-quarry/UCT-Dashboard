@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { templateFromPicture, buttonCode, seeThrough } from './pictureTemplate'
 import { ZETA, ma, ind } from './__tests__/zetaPicture.fixture'
 import { mergeChartSettings } from '../chartDefaults'
+import { gridOptionsFor } from '../chartViewOptions'
 import { chartTemplatesAfterSave, chartTemplateSettings } from '../chartTemplateApply'
 import { getDefinition } from '../engine/nativeRegistry'
 import { HEADER_STAT_BY_KEY } from '../headerStatCatalog'
@@ -85,7 +86,7 @@ describe('what cannot be matched is said, never hidden', () => {
       z.read.indicators = [{ ...ma('sma', 21, '#112233'), certain: false }, { ...ind('not_available', [], '#445566', 'own'), label: 'Zanger Volume Ratio' }]
     }))
     expect(out.missing).toContain('Zanger Volume Ratio')
-    expect(out.items.find((i) => i.label === 'SMA 21').guess).toBe(true)
+    expect(out.items.find((i) => i.name === 'SMA 21').guess).toBe(true)
   })
   it('a broken answer still builds a chart and throws nothing', () => {
     expect(templateFromPicture({}).settings.chartType).toBe('candles')
@@ -102,6 +103,27 @@ describe('the small readers', () => {
     expect(opacity).toBeLessThan(0.2)
     const over = [1, 3, 5].map((i) => Math.round(parseInt(color.slice(i, i + 2), 16) * opacity + parseInt('#e0ffdf'.slice(i, i + 2), 16) * (1 - opacity)))
     ;[0xbd, 0xd7, 0xbc].forEach((v, i) => expect(Math.abs(over[i] - v)).toBeLessThanOrEqual(1))
+  })
+})
+
+describe('the owner\'s first live try (2026-12-31)', () => {
+  const answer = (over = {}) => ({ ...ZETA, read: { ...ZETA.read, markers: { earnings: true, dividends: true, splits: false }, ...over.read }, measured: { ...ZETA.measured, ...over.measured } })
+  it('a faint dashed grid stays faint and dashed', () => {
+    const { settings } = templateFromPicture(answer({ measured: { grid: { horizontal: true, vertical: true, color: '#2a2a2a', style: 'dashed' } } }))
+    expect([settings.grid.color, settings.grid.style]).toEqual(['#2a2a2a', 'dashed'])
+    expect(gridOptionsFor(settings, settings.grid.color).horzLines).toEqual({ color: '#2a2a2a', style: 2 })
+  })
+  it('event markers wear the candle colors, and the averages are straight', () => {
+    const { settings } = templateFromPicture(answer())
+    const { upBorder, downBorder } = settings.candles
+    expect([settings.markers.earningsBeat, settings.markers.earningsMiss, settings.markers.dividendColor]).toEqual([upBorder, downBorder, upBorder])
+    expect(settings.straightAverages).toBe(true)
+  })
+  it('an anchored VWAP is named as something a template can\'t hold, never added as a line that would not draw', () => {
+    const avwap = { ...ZETA.read.indicators[0], id: 'avwap', numbers: [], average_type: 'none' }
+    const { settings, missing } = templateFromPicture(answer({ read: { indicators: [avwap] } }))
+    expect(settings.indicatorInstances.filter((i) => i.defId === 'avwap')).toEqual([])
+    expect(missing.join()).toMatch(/Anchored VWAP drawing tool/)
   })
 })
 

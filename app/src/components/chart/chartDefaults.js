@@ -328,6 +328,9 @@ function mergeChartSettingsRaw(userSettings) {
     // Price scale → Scale price chart only (StockChart): ON by default, kept only while OFF, so an untouched blob
     // merges byte-identically. Undeclared keys are dropped here — keep listed.
     ...(parsed.scalePriceChartOnly === false ? { scalePriceChartOnly: false } : {}),
+    // Moving average labels' neighbour (Create from picture): averages drawn point to point, as other platforms do. Kept
+    // only while ON; absent = the surface's own curve.
+    ...(parsed.straightAverages === true ? { straightAverages: true } : {}),
     showPriceLabels: parsed.showPriceLabels ?? CHART_DEFAULTS.showPriceLabels,
     showMaLabels: parsed.showMaLabels ?? CHART_DEFAULTS.showMaLabels,
     darkPool: { ...CHART_DEFAULTS.darkPool, ...(parsed.darkPool || {}) },

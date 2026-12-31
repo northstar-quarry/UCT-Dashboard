@@ -535,6 +535,10 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     assert row("T-04").startswith("| T-04 | Member display — D/W/M history") and "| **R** |" in row("T-04")
     assert row("T-09").startswith("| T-09 | Storage — `bars.db`") and "| **R** |" in row("T-09")
     rows = [ln for ln in register.splitlines() if re.match(r"\| [TN]-\d+ \|", ln)]
+    # (2026-12-31) T-113 to T-115 clear three data sets for an indicator on the member's own chart, and for no model
+    charts = [ln for ln in rows if "read by an indicator on the member's own chart" in ln]
+    assert [ln[:7] for ln in charts] == ["| T-113", "| T-114", "| T-115"] and all(ln.split("|")[2].startswith(" Member display") for ln in charts)
+    rows = [ln for ln in rows if ln not in charts]
     for words in ("congress", "stock act", "13107", "senate-trades", "house-trades"):
         assert not [ln for ln in rows if words in ln.lower()], words              # no row clears congressional data
     cites = {shr: ("T-28", "T-14"), opr: ("T-28", "T-14"), ffr: ("T-83",), cgr: ("T-39", "T-44"),

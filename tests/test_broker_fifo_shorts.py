@@ -260,6 +260,30 @@ def test_same_day_full_exit_with_readd_no_phantom_short():
     assert out["open_positions"] == []
 
 
+@pytest.mark.parametrize("order", ("bought first in the list", "sold first in the list"))
+def test_a_sale_with_the_day_alone_is_the_last_of_a_day_whose_purchase_has_its_time(order):
+    """The purchase was seen during the day and has its clock, the sale was not. Midnight counted as the sale's hour, and it was a short."""
+    fills = [_f(2, "Buy", 100, 10, "2026-04-01T14:00:00Z"), _f(3, "Sell", 100, 12, D1)]
+    out = _run(fills if "bought" in order else fills[::-1])
+    assert [(t["side"], t["entryPrice"], t["exitPrice"]) for t in out["trades"]] == [("Long", 10, 12)] and out["open_positions"] == []
+
+
+def test_a_purchase_with_the_day_alone_is_the_first_of_a_day_whose_sale_has_its_time():
+    out = _run([_f(2, "Sell", 100, 12, "2026-04-01T14:00:00Z"), _f(3, "Buy", 100, 10, D1)])
+    assert [(t["side"], t["entryPrice"], t["exitPrice"]) for t in out["trades"]] == [("Long", 10, 12)]
+
+
+def test_two_ways_to_write_the_time_are_put_in_order_by_the_moment():
+    """11:00 in New York, written so, is later than 14:40 UTC."""
+    out = _run([_f(2, "Sell", 100, 12, "2026-04-01T11:00:00-04:00"), _f(3, "Buy", 100, 10, "2026-04-01T14:40:00Z")])
+    assert [t["side"] for t in out["trades"]] == ["Long"]
+
+
+def test_shares_moved_out_with_the_day_alone_leave_after_the_days_purchase():
+    out = _run_adj([_f(2, "Buy", 100, 10, "2026-04-01T14:00:00Z")], [_adj(3, "transfer", -100, D1)])
+    assert out["errors"] == [] and out["trades"] == [] and out["open_positions"] == []
+
+
 def test_multi_day_short_still_short():
     # Genuine short held overnight is untouched by the tie-break.
     out = _run([_f(2, "Sell", 100, 50, D1), _f(3, "Buy", 100, 40, D2)])

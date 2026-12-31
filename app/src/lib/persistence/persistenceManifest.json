@@ -1799,6 +1799,17 @@
       ]
     },
     {
+      "key": "uct-discord-share-channel",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "state",
+      "label": "Last Discord channel a widget picture was sent to",
+      "files": [
+        "app/src/pages/charts/share/SendToDiscord.jsx"
+      ]
+    },
+    {
       "key": "uct_flagged",
       "store": "localStorage",
       "scope": "device-local",

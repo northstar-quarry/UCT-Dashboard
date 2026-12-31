@@ -39,6 +39,7 @@ on:
       - 'api/services/data_registry.py'
       - 'api/services/definition_uses.py'
       - 'api/services/member_own_data.py'
+      - 'api/services/tradingview_session.py'
       # the chart's half: the prelude's folder, and the engine modules and tables it imports
       - 'app/src/components/chart/engine/jsLane/**'
       - 'app/src/components/chart/engine/astColumns.js'

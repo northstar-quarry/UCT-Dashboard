@@ -19,6 +19,7 @@ export default function useAccountHeadline({ held, heldOptions, prices, optionMa
     if (!ofBroker) return { account, headline: null, live: null, optionMarketValue: 0 }
     const live = brokerLiveSummary(account, held, heldOptions, prices, todayIso, optionMarks, preferBrokerMarks)
     const optionMarketValue = heldOptions.reduce((sum, o) => {
+      if (o.source !== 'broker') return sum
       const mark = optionMarks?.[o.id]?.currentValue
       const v = Number.isFinite(mark) ? mark : o.brokerCurrentValue
       return sum + (Number.isFinite(v) ? v : 0)

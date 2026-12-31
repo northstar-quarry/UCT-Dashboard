@@ -140,7 +140,7 @@ def project_cohort_positions() -> dict[str, list[dict[str, Any]]]:
             "symbol": sym,
             "side": row.get("side"),
             "entry_price": row.get("entry_price"),
-            "stop_price": row.get("stop_price"),
+            "stop_price": row.get("stop_price") or None,
             "source": row.get("source"),
         })
     return by_user

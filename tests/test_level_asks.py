@@ -89,7 +89,8 @@ def test_only_a_current_level_has_a_group_never_its_recorded_history():
     from api.services import pine_data_catalog as cat
     fields = cat.catalog()["families"]["financial"]["fields"] if hasattr(cat, "catalog") else ast_data_supply._catalog_fields()
     got = {k: level_asks.group_of_field(v) for k, v in fields.items() if level_asks.group_of_field(v)}
-    current = {k for k, v in fields.items() if v.get("current") is True and v.get("store") == "current_levels"}
+    # (2026-12-31) and the fields of `chart_pictures`, worked out the same way (tests/test_chart_pictures.py)
+    current = {k for k, v in fields.items() if v.get("store") == "asked_pictures" or (v.get("current") is True and v.get("store") == "current_levels")}
     assert set(got) == current and got["UCT_GEX_CALL_WALL"] == got["UCT_OPTIONS_NOW"] == "gex" and got["UCT_MAX_PAIN"] == "posn"
     assert level_asks.group_of_field(fields["UCT_GEX_CALL_WALL_RECORDED"]) is None
 
@@ -167,15 +168,15 @@ def test_the_writer_is_told_strikes_are_served():
     from api.services import capability_registry as cr
     text = cr.prompt_text("js")
     not_served = text[text.index("NOT SERVED by any lane"):].split("\n")[0]
-    assert "EV-FOS-D0" in text and "one option contract's price or volume" in not_served
-    assert "past days" in not_served and "chain by strike" not in not_served
+    assert "EV-FOS-D0" in text and "one option contract's price, Greeks" in not_served
+    assert "PAST days" in not_served and "chain by strike" not in not_served
 
 
 def test_the_chart_is_told_to_wait_while_a_level_it_reads_is_worked_out(monkeypatch):
     from api.routers import pine_financial as route
     asked = []
     monkeypatch.setattr(route, "_admitted", lambda user: True)
-    monkeypatch.setattr(pine_financial, "read", lambda sym: {"state": "ready", "symbol": sym})
+    monkeypatch.setattr(pine_financial, "read", lambda sym, asked=(): {"state": "ready", "symbol": sym})
     monkeypatch.setattr(level_asks, "ask", lambda sym, groups: asked.append((sym, set(groups))) or True)
     assert route.get_pine_financial("SPY", user={}, levels="gex").status_code == 202 and asked == [("SPY", {"gex"})]
     assert route.get_pine_financial("SPY", user={}, levels="")["state"] == "ready" and len(asked) == 1

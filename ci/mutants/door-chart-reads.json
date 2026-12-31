@@ -33,8 +33,8 @@
    "id": "DE-4",
    "mutant": "daily figures are handed to an hourly chart",
    "file": "api/services/door_self_verify.py",
-   "from": "if (r := der.read_of(d))} if tf == \"D\" else {}",
-   "to": "if (r := der.read_of(d))}",
+   "from": "if (tf == \"D\" or d in door_selfcheck_samples.ids()) and",
+   "to": "if",
    "rail": "python -m pytest tests/test_door_chart_reads.py -q -p no:cacheprovider -k \"test_THE_CHECK\"",
    "expectRed": "test_THE_CHECK"
   },
@@ -69,8 +69,8 @@
    "id": "DE-8",
    "mutant": "a column the document answers with nothing is counted as a read the check failed to hold",
    "file": "api/services/door_self_verify.py",
-   "from": "if _all_empty(col) and not isinstance(col, der.HeldNone):",
-   "to": "if _all_empty(col):",
+   "from": "(_all_empty(col) and not isinstance(col, der.HeldNone))",
+   "to": "_all_empty(col)",
    "rail": "python -m pytest tests/test_door_chart_reads_held_none.py -q -p no:cacheprovider -k \"test_the_check_counts\"",
    "expectRed": "test_the_check_counts"
   },

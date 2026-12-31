@@ -49,7 +49,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from api.services.journal_two import (adherence_store, checklist_suggestions, playbook_stats, sample_marker,
+from api.services.journal_two import (adherence_store, checklist_suggestions, option_trades, playbook_stats, sample_marker,
                                       sample_size)
 from api.services.journal_two.calendar import et_today
 from api.services.journal_two.filters import _DAY, ANALYTICS_INCLUDED_SQL, FilterSpec, trades_where  # noqa: PLC2701 -- the ONE trading-day spine
@@ -98,7 +98,8 @@ def _in_year(stamp: str | None, year: int) -> bool:
 
 
 def _closed_trades(conn: sqlite3.Connection, user_id: str, year: int, account_id: str | None) -> list:
-    """The year's closed trades, scoped, on the analytics inclusion rule."""
+    """The year's closed SHARE trades, scoped, on the analytics inclusion rule: the discipline of the months rests on their
+    records. The year's count takes the option trades with them (`year_wrapped`)."""
     frag, params = trades_where(_year_spec(year))
     sql = (f"SELECT id, external_id, source, position_id, {_DAY} AS day FROM j2_trades"
            " WHERE user_id = ? " + ANALYTICS_INCLUDED_SQL)
@@ -231,6 +232,7 @@ def years_with_trades(conn: sqlite3.Connection, user_id: str, account_id: str | 
         args.append(account_id)
     years = {int(r["y"]) for r in conn.execute(sql, args).fetchall()
              if isinstance(r["y"], str) and r["y"].isdigit()}
+    years |= {int(s["day"][:4]) for s in option_trades.finished(conn, user_id, account_id=account_id)}
     return sorted((y for y in years if year_in_range(y)), reverse=True)
 
 
@@ -251,13 +253,14 @@ def year_wrapped(conn: sqlite3.Connection, user_id: str, year: int, account_id: 
     account_id = account_id or None
     today = et_today()
     trades = _closed_trades(conn, user_id, year, account_id)
+    count = len(trades) + len(option_trades.finished(conn, user_id, account_id=account_id, spec=_year_spec(year)))
     if year == int(today[:4]) and today[5:] < OPENS_ON:
-        return _empty(year, len(trades), NOT_READY)     # the calendar wins, trades or not
-    if not trades:
+        return _empty(year, count, NOT_READY)     # the calendar wins, trades or not
+    if not count:
         return _empty(year, 0, NO_TRADES)
     return {
         "year": year,
-        "tradeCount": len(trades),
+        "tradeCount": count,
         "bestSetups": _best_setups(conn, user_id, year, account_id),
         "tickers": _tickers(conn, user_id, year),
         "tickersScope": TICKERS_SCOPE,

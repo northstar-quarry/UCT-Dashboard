@@ -31,7 +31,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 from api.services.auth_db import get_connection
-from api.services.journal_two import excursions_store
+from api.services.journal_two import excursions_store, option_trades
 from api.services.journal_two.excursion_engine import (
     compute_for_option_strategy,
     compute_for_trade,
@@ -124,21 +124,21 @@ def run_backfill(*, user_id: str | None = None, force: bool = False,
     production it opens/closes its own `get_connection()` (auth.db).
     """
     # ── concurrency guard ─────────────────────────────────────────────────────
+    # Set in the same step as it is asked for. Until 2026-12-30 it was set only when the heal below failed, so nothing was ever refused.
     with _STATE_LOCK:
         if _state.get("running"):
             return {"skipped": "already running"}
-
-    # True-R heal (2026-08-21): rows computed before the true_r column existed
-    # derive it from stored mae_price via pure SQL — idempotent (WHERE true_r
-    # IS NULL), near-free after the first pass, keeps the fleet healed with no
-    # separate wiring. Best-effort: never blocks the bars backfill.
-    try:
-        from api.services.journal_two.excursions_store import backfill_true_r
-        backfill_true_r(conn)
-    except Exception:  # noqa: BLE001
-        pass
         _state["running"] = True
     try:
+        # True-R heal (2026-08-21): rows computed before the true_r column existed
+        # derive it from stored mae_price via pure SQL — idempotent (WHERE true_r
+        # IS NULL), near-free after the first pass, keeps the fleet healed with no
+        # separate wiring. Best-effort: never blocks the bars backfill.
+        try:
+            from api.services.journal_two.excursions_store import backfill_true_r
+            backfill_true_r(conn)
+        except Exception:  # noqa: BLE001
+            pass
         return _run_backfill_locked(
             user_id=user_id, force=force, bar_fetch=bar_fetch, conn=conn, limit=limit,
             since_days=since_days, retry_insufficient=retry_insufficient,
@@ -266,6 +266,10 @@ def _run_backfill_locked(*, user_id, force, bar_fetch, conn, limit, since_days=N
         for row in opt_rows:
             if limit is not None and processed >= limit:
                 break
+            # Only seen in the broker's list of holdings: measured from the day it was first seen there, the best and the worst of the days
+            # before are missing, and nobody can say so on the figure (2026-12-30).
+            if option_trades.opened(row) is None:
+                continue
             try:
                 uid = row["user_id"]
                 ref = f"id:{row['id']}"  # options are never in j2_trades

@@ -10,6 +10,7 @@ import pytest
 from api.services.journal_two import accounts, calendar, discipline, options, overview
 from api.services.journal_two.account_results import closed_results, day_net, newest_loss_at
 from api.services.journal_two.filters import FilterSpec
+from api.services.journal_two.timeutil import compute_trading_day_et
 
 ET = ZoneInfo("America/New_York")
 
@@ -94,7 +95,8 @@ def test_a_loss_limit_counts_a_loss_left_out_of_the_statistics(db_conn, acc):
 def test_the_pause_after_a_loss_passes_over_a_data_error_and_nothing_else(db_conn, acc):
     """A wrong row of the broker's took no money, so it starts no pause; a loss the member left out by hand did."""
     today = _today()
-    real, error = _share(db_conn, acc, today - timedelta(days=2), -10), _share(db_conn, acc, today, -5000, excluded=1)
+    before = today - timedelta(days=2)
+    real, error = _share(db_conn, acc, before, -10, at=f"{before}T15:00:00Z"), _share(db_conn, acc, today, -5000, excluded=1, at=f"{today}T15:00:00Z")
     db_conn.execute("UPDATE j2_trades SET analytics_excluded_reason = 'phantom_short' WHERE id = ?", (error,))
     db_conn.commit()
     when = {r["id"]: r["exit_date"] for r in db_conn.execute("SELECT id, exit_date FROM j2_trades")}
@@ -122,15 +124,15 @@ def test_compass_warns_of_the_loss_the_limit_counts(db_conn, acc, scope, rule):
 
 
 def test_compass_counts_losses_in_a_row_among_what_has_a_time(db_conn, acc):
-    """An option closed with its date only is stored at noon: it neither breaks a row of losses nor makes one."""
+    """An option closed with its date only is stored at noon: on a day that saw a win it neither breaks a row of losses nor makes one."""
     from api.services.journal_two import interventions
     noon = datetime.now(ET).replace(hour=12, minute=0, second=0, microsecond=0)
     rules = lambda: {i["rule"] for i in interventions.evaluate_interventions(user_id="u_res", account_id=acc, conn=db_conn)}
     for minutes in (-60, 60):
         _share(db_conn, acc, _today(), -10, at=(noon + timedelta(minutes=minutes)).astimezone(timezone.utc).isoformat())
     _option(db_conn, acc, _today(), 1.0)
-    assert "loss_streak" not in rules(), "two losses with a time, one without"
     _option(db_conn, acc, _today(), 3.0)
+    assert "loss_streak" not in rules(), "two losses with a time, one without, and a win nobody knows the place of"
     _share(db_conn, acc, _today(), -10, at=(noon + timedelta(minutes=90)).astimezone(timezone.utc).isoformat())
     assert "loss_streak" in rules(), "a win without a time does not end it"
 
@@ -138,7 +140,7 @@ def test_compass_counts_losses_in_a_row_among_what_has_a_time(db_conn, acc):
 def test_compass_knows_the_pause_after_an_options_loss(db_conn, acc):
     from api.services.journal_two import interventions
     _limits(db_conn, acc, coolingOffMinutesAfterLoss=30)
-    sid = _option(db_conn, acc, _today(), 1.0)
+    sid = _option(db_conn, acc, _today() - timedelta(days=1), 1.0)      # known by its day alone, it counts from midnight: not today, at ten past twelve
     rules = lambda: {i["rule"] for i in interventions.evaluate_interventions(user_id="u_res", account_id=acc, conn=db_conn)}
     assert "cooling_off_active" not in rules()
     db_conn.execute("UPDATE j2_option_strategies SET closed_at = ? WHERE id = ?", ((datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(), sid))
@@ -220,17 +222,45 @@ def test_the_daily_loss_limit_sees_every_kind_of_loss(db_conn, acc, lose):
     assert state["todaysPnlDollar"] == {"share_with_only_a_date": -120, "fees": -105, "option": -152}[lose]
 
 
+def test_the_newest_loss_is_the_newest_moment_and_not_the_newest_text(db_conn, acc):
+    """A broker's stamp keeps its own offset. By its text a loss at 2 PM ("...18:00:00Z") was newer than one at 3:30 PM in New York."""
+    at = date(2026, 11, 4)
+    late, early = _share(db_conn, acc, at, -10, at="2026-11-04T15:30:00-05:00"), _share(db_conn, acc, at, -10, at="2026-11-04T19:00:00Z")
+    assert late and early and newest_loss_at(db_conn, "u_res", acc) == "2026-11-04T15:30:00-05:00"
+    sid = _option(db_conn, acc, at, 1.0)
+    for closed, want in (("2026-11-04T20:00:00Z", "2026-11-04T15:30:00-05:00"), ("2026-11-04T15:45:00-05:00", "2026-11-04T15:45:00-05:00")):
+        db_conn.execute("UPDATE j2_option_strategies SET closed_at = ? WHERE id = ?", (closed, sid))
+        db_conn.commit()
+        assert newest_loss_at(db_conn, "u_res", acc) == want
+
+
 def test_the_pause_after_a_loss_sees_an_option_trade(db_conn, acc):
     assert newest_loss_at(db_conn, "u_res", acc) is None
-    _share(db_conn, acc, date(2026, 11, 4), -10)
+    _share(db_conn, acc, date(2026, 11, 4), -10, at="2026-11-04T19:00:00Z")
     sid = _option(db_conn, acc, date(2026, 11, 5), 1.0)
-    assert newest_loss_at(db_conn, "u_res", acc)[:10] == "2026-11-04", "closed by hand: stored at noon, which is not when it was"
+    assert newest_loss_at(db_conn, "u_res", acc) == "2026-11-05T00:00:00-05:00", "closed by hand: stored at noon, which is not when it was"
     moment = datetime.now(timezone.utc).isoformat()
-    db_conn.execute("UPDATE j2_option_strategies SET closed_at = ? WHERE id = ?", (moment, sid))
+    db_conn.execute("UPDATE j2_option_strategies SET closed_at = ?, trading_day_et = ? WHERE id = ?", (moment, compute_trading_day_et(moment), sid))
     db_conn.commit()
     assert newest_loss_at(db_conn, "u_res", acc) == moment
     st = accounts.get_account_settings("u_res", acc, conn=db_conn)
     accounts.upsert_account_settings("u_res", acc, {**st, "coolingOffMinutesAfterLoss": 15}, conn=db_conn)
+    assert [r["type"] for r in discipline.compute_discipline_state("u_res", acc, conn=db_conn)["reasons"]] == ["cooling_off"]
+
+
+def test_a_closing_day_that_has_not_come_starts_no_pause(db_conn, acc):
+    """A wrong year typed, or a calendar closed as expired while its far leg still ran: the account was shut until that day (2026-12-30)."""
+    st = accounts.get_account_settings("u_res", acc, conn=db_conn)
+    accounts.upsert_account_settings("u_res", acc, {**st, "coolingOffMinutesAfterLoss": 1440}, conn=db_conn)
+    _option(db_conn, acc, _today() + timedelta(days=16), 1.0)
+    _share(db_conn, acc, _today() + timedelta(days=365), -10)
+    assert newest_loss_at(db_conn, "u_res", acc) is None
+    assert discipline.compute_discipline_state("u_res", acc, conn=db_conn)["reasons"] == []
+    # it hides no real loss, and more of them do not either
+    for ahead in range(1, 8):
+        _option(db_conn, acc, _today() + timedelta(days=ahead), 1.0)
+    _option(db_conn, acc, _today(), 1.0)
+    assert newest_loss_at(db_conn, "u_res", acc) == datetime(*_today().timetuple()[:3], tzinfo=ET).isoformat()
     assert [r["type"] for r in discipline.compute_discipline_state("u_res", acc, conn=db_conn)["reasons"]] == ["cooling_off"]
 
 

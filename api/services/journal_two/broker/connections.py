@@ -12,14 +12,17 @@ secret) and j2_broker_accounts (each connected brokerage account mapped
 
 from __future__ import annotations
 
+import contextlib
+import json
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services import crypto_box
-from api.services.journal_two import accounts as accounts_service
+from api.services.journal_two import accounts as accounts_service, timeutil
+from api.services.journal_two.broker import fill_match
 
 
 def _now_iso() -> str:
@@ -119,7 +122,43 @@ def has_broker_user(user_id: str, conn: sqlite3.Connection | None = None) -> boo
             conn.close()
 
 
-def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None) -> None:
+def _own_clocks_wait(conn: sqlite3.Connection, user_id: str, link: sqlite3.Row) -> None:
+    """Under the account, for its next link: when each record that has the day alone was filled, with its price and by itself. By its words
+    alone (activities_store.prune_provisional) two sales of as many on one day had one clock between them, and the second stood before its
+    own purchase."""
+    clocks = {}
+    for r in conn.execute("SELECT f.record_id, f.filled_at, a.raw_json FROM j2_broker_fill_records f JOIN j2_broker_activities a "
+                          "ON a.user_id = f.user_id AND a.external_id = f.record_id WHERE f.user_id = ? AND f.broker_account_id = ? "
+                          "AND f.filled_at NOT LIKE '%T00:00:00%' AND a.occurred_at LIKE '%T00:00:00%'", (user_id, link["id"])).fetchall():
+        with contextlib.suppress(TypeError, ValueError):
+            name = f"{fill_match.clock_key(json.loads(r['raw_json']), priced=True)}|{r['record_id']}"
+            clocks[name] = min(clocks.get(name, r["filled_at"]), r["filled_at"], key=timeutil.instant)
+    conn.executemany("INSERT OR REPLACE INTO j2_broker_precise_times (user_id, broker_account_id, match_key, precise_ts) VALUES (?, ?, ?, ?)",
+                     [(user_id, link["j2_account_id"], name, clock) for name, clock in clocks.items()])
+
+
+def end_link(conn: sqlite3.Connection, broker_account_id: str, how: str) -> None:
+    """Remove one link. Which one it was, and `how` it ended ('account deleted' or 'disconnected'), stays in j2_broker_links_gone: in the
+    same transaction, which is the caller's."""
+    conn.execute("INSERT OR REPLACE INTO j2_broker_links_gone (user_id, broker_account_id, snaptrade_account_id, j2_account_id, how, gone_at) "
+                 "SELECT user_id, id, snaptrade_account_id, j2_account_id, ?, ? FROM j2_broker_accounts WHERE id = ?", (how, _now_iso(), broker_account_id))
+    conn.execute("DELETE FROM j2_broker_accounts WHERE id = ?", (broker_account_id,))
+
+
+def deleted_here(user_id: str, conn: sqlite3.Connection | None = None) -> set[str]:
+    """SnapTrade's ids of the accounts that the member has deleted in the journal while their broker stayed connected."""
+    owned = conn is None
+    conn = conn or get_connection()
+    try:
+        return {r[0] for r in conn.execute(
+            "SELECT g.snaptrade_account_id FROM j2_broker_links_gone g WHERE g.user_id = ? AND g.how = 'account deleted' AND NOT EXISTS "
+            "(SELECT 1 FROM j2_broker_accounts b WHERE b.user_id = g.user_id AND b.snaptrade_account_id = g.snaptrade_account_id)", (user_id,))}
+    finally:
+        if owned:
+            conn.close()
+
+
+def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None, *, fills_wait: bool = True) -> None:
     """Remove the SnapTrade identity + every broker-account mapping + the
     per-connection derived ledgers (raw activities, daily equity snapshots,
     cash flows) for this user. Does NOT delete imported trades — that's a
@@ -127,14 +166,35 @@ def delete_broker_user(user_id: str, conn: sqlite3.Connection | None = None) -> 
 
     The derived ledgers are keyed on `broker_account_id`, so once the mapping
     rows go they can never be read again (a reconnect mints fresh ids) — they
-    are dead weight that accumulates on every disconnect/reconnect cycle."""
+    are dead weight that accumulates on every disconnect/reconnect cycle.
+
+    `fills_wait`: all but the fills of this last week that the broker has not booked yet. They wait under the account for its next link
+    (`map_snaptrade_account`): that one's history has them tomorrow at the earliest, and nobody looks for fills after the close. Until
+    2026-12-30 they went too. Linked again on the evening of a sale, what was sold that day was open again; and the two parts of a
+    position, sold one by one, were one trade with the words of both. With them wait the clocks of a broker that sends the day alone:
+    its history does not have them, and every earlier trade was without its time of day."""
     owned = conn is None
     conn = conn or get_connection()
     try:
-        conn.execute("BEGIN")
-        conn.execute("DELETE FROM j2_broker_accounts WHERE user_id = ?", (user_id,))
-        conn.execute("DELETE FROM j2_broker_activities WHERE user_id = ?", (user_id,))
-        for table in ("j2_broker_equity_snapshots", "j2_broker_cash_flows"):
+        conn.execute("BEGIN IMMEDIATE")      # it reads first: see activities_store.store_activities
+        for link in conn.execute("SELECT * FROM j2_broker_accounts WHERE user_id = ?", (user_id,)).fetchall():
+            _keep_label(conn, link["j2_account_id"], link)
+            if fills_wait:
+                conn.execute("UPDATE j2_broker_activities SET broker_account_id = ? WHERE user_id = ? AND broker_account_id = ? "
+                             "AND external_id LIKE 'intraday:%'", (link["j2_account_id"], user_id, link["id"]))
+                conn.execute("UPDATE OR REPLACE j2_broker_precise_times SET broker_account_id = ? WHERE user_id = ? AND broker_account_id = ?",
+                             (link["j2_account_id"], user_id, link["id"]))
+                _own_clocks_wait(conn, user_id, link)
+            end_link(conn, link["id"], "disconnected")
+        # and an account that was deleted before comes with the broker when the member connects it again
+        conn.execute("UPDATE j2_broker_links_gone SET how = 'disconnected' WHERE user_id = ?", (user_id,))
+        conn.execute(
+            "DELETE FROM j2_broker_activities WHERE user_id = ? AND NOT (? AND external_id LIKE 'intraday:%' AND COALESCE(occurred_at, '') >= ? "
+            "AND broker_account_id IN (SELECT id FROM j2_accounts WHERE user_id = ?))",
+            (user_id, fills_wait, (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(), user_id))
+        if not fills_wait:
+            conn.execute("DELETE FROM j2_broker_precise_times WHERE user_id = ?", (user_id,))
+        for table in ("j2_broker_equity_snapshots", "j2_broker_cash_flows", "j2_broker_fill_records"):
             try:
                 conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
             except sqlite3.OperationalError:
@@ -387,6 +447,7 @@ def map_snaptrade_account(
                     "(snaptrade_account_ref IS NULL OR snaptrade_account_ref <> ?)",
                     (snap_id, existing["j2_account_id"], user_id, snap_id),
                 )
+                _keep_label(conn, existing["j2_account_id"], summary)
             except sqlite3.OperationalError:
                 pass  # pre-migration schema
             conn.commit()
@@ -400,7 +461,7 @@ def map_snaptrade_account(
         # mapping but leaves the account (reverted to manual) when it still
         # holds trades. Re-attaching keeps the member's history in ONE account
         # instead of splitting it across "Robinhood ••2364" and "… (2)".
-        j2_id = _reattachable_account_id(user_id, snap_id, conn)
+        j2_id = _reattachable_account_id(user_id, summary, conn)
         if j2_id is None:
             acct_name = _unique_account_name(user_id, summary, conn)
             j2_id = accounts_service.create_account(
@@ -420,6 +481,7 @@ def map_snaptrade_account(
             "snaptrade_account_ref = ?, updated_at = ? WHERE id = ? AND user_id = ?",
             (snap_id, _now_iso(), j2_id, user_id),
         )
+        _keep_label(conn, j2_id, summary)
 
         new_id = str(uuid.uuid4())
         now = _now_iso()
@@ -435,6 +497,8 @@ def map_snaptrade_account(
              summary["account_number_masked"], summary["account_type"],
              summary["currency"], j2_id, now, now),
         )
+        for table in ("j2_broker_activities", "j2_broker_precise_times"):      # the fills and clocks that waited for this link (`delete_broker_user`)
+            conn.execute(f"UPDATE OR REPLACE {table} SET broker_account_id = ? WHERE user_id = ? AND broker_account_id = ?", (new_id, user_id, j2_id))
         conn.commit()
         return _row_to_broker_account(
             conn.execute("SELECT * FROM j2_broker_accounts WHERE id = ?", (new_id,)).fetchone()
@@ -445,25 +509,36 @@ def map_snaptrade_account(
 
 
 def _reattachable_account_id(
-    user_id: str, snap_id: str, conn: sqlite3.Connection
+    user_id: str, summary: dict[str, Any], conn: sqlite3.Connection
 ) -> str | None:
-    """The j2_account this SnapTrade account previously owned, if it is still
-    around and not already claimed by a live mapping. Returns None on a schema
-    without the ref column (pre-migration), so mapping still works."""
+    """The j2_account this brokerage account previously owned, if it is still
+    around and not already claimed by a live mapping: the one with SnapTrade's
+    id for it, else the one of its broker and number. A member who
+    disconnects is deleted at SnapTrade, and the same account can have another
+    id there when they link it again: until 2026-12-30 it then became a second
+    one here, "… (2)", with the whole history once more. Returns None on a
+    schema without the ref column (pre-migration), so mapping still works."""
+    ways = [("a.snaptrade_account_ref = ?", summary["snaptrade_account_id"])]
+    if summary["account_number_masked"]:      # the broker's name alone would be any account there
+        # The name it bears here is only asked of one that was disconnected before we kept the other: its member may have changed it.
+        ways.append(("a.snaptrade_account_ref IS NOT NULL AND COALESCE(a.broker_label, a.name) = ?", _account_name(summary)))
     try:
-        row = conn.execute(
-            """
-            SELECT a.id FROM j2_accounts a
-             WHERE a.user_id = ? AND a.snaptrade_account_ref = ?
-               AND NOT EXISTS (SELECT 1 FROM j2_broker_accounts b
-                                WHERE b.j2_account_id = a.id)
-             ORDER BY a.created_at ASC LIMIT 1
-            """,
-            (user_id, snap_id),
-        ).fetchone()
+        for which, value in ways:
+            row = conn.execute(
+                f"""
+                SELECT a.id FROM j2_accounts a
+                 WHERE a.user_id = ? AND {which}
+                   AND NOT EXISTS (SELECT 1 FROM j2_broker_accounts b
+                                    WHERE b.j2_account_id = a.id)
+                 ORDER BY a.created_at ASC LIMIT 1
+                """,
+                (user_id, value),
+            ).fetchone()
+            if row:
+                return row["id"]
     except sqlite3.OperationalError:
-        return None
-    return row["id"] if row else None
+        pass
+    return None
 
 
 def integrity_report(conn: sqlite3.Connection | None = None) -> dict[str, int]:
@@ -494,11 +569,23 @@ def integrity_report(conn: sqlite3.Connection | None = None) -> dict[str, int]:
             conn.close()
 
 
-def _unique_account_name(user_id: str, summary: dict, conn: sqlite3.Connection) -> str:
+def _account_name(summary: dict) -> str:
+    """What a broker's account is called here until its member renames it."""
     base = summary["brokerage_name"] or "Brokerage"
     masked = summary["account_number_masked"]
-    name = f"{base} {masked}".strip() if masked else base
-    name = name[:60]
+    return (f"{base} {masked}".strip() if masked else base)[:60]
+
+
+def _keep_label(conn: sqlite3.Connection, j2_account_id: str, link: Any) -> None:
+    """Which of the broker's accounts this is, kept with the journal's own: its member may rename it, and the link does not outlive a
+    disconnect. `link`: its broker and masked number, as SnapTrade sends them or as the link has them. The caller commits."""
+    if link["account_number_masked"]:      # else it would only say which broker (`_reattachable_account_id`)
+        label = _account_name(link)
+        conn.execute("UPDATE j2_accounts SET broker_label = ? WHERE id = ? AND broker_label IS NOT ?", (label, j2_account_id, label))
+
+
+def _unique_account_name(user_id: str, summary: dict, conn: sqlite3.Connection) -> str:
+    name = _account_name(summary)
     # Disambiguate collisions (e.g. two IRAs at the same broker).
     existing = {
         r["name"]
@@ -779,12 +866,11 @@ def delete_broker_account(
     owned = conn is None
     conn = conn or get_connection()
     try:
-        cur = conn.execute(
-            "DELETE FROM j2_broker_accounts WHERE id = ? AND user_id = ?",
-            (broker_account_id, user_id),
-        )
+        theirs = conn.execute("SELECT 1 FROM j2_broker_accounts WHERE id = ? AND user_id = ?", (broker_account_id, user_id)).fetchone() is not None
+        if theirs:
+            end_link(conn, broker_account_id, "disconnected")
         conn.commit()
-        return cur.rowcount > 0
+        return theirs
     finally:
         if owned:
             conn.close()

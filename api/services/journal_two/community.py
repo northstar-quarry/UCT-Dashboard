@@ -35,10 +35,11 @@ def shared_only(t: str) -> tuple[str, str]:
     `accounts.upsert_account_settings` writes). Until 2026-12-28 these lists read only the switch from
     before there were accounts, `j2_settings.shareJournalData`. It is still asked, as the record that
     the member has turned sharing on where it is read (`accounts._begin_sharing`), so nobody appears
-    who never did. A row from before accounts (no account_id) has only that older one."""
+    who never did. A row from before accounts (no account_id) has only that older one. (`json_valid`: until
+    2026-12-31 one member's settings that could not be read took these lists down for everybody.)"""
     return (f"""JOIN j2_settings s ON s.user_id = {t}.user_id
               LEFT JOIN j2_accounts a ON a.id = {t}.account_id AND a.user_id = {t}.user_id""",
-            f"""json_extract(s.data, '$.shareJournalData') = 1
+            f"""CASE WHEN json_valid(s.data) THEN json_extract(s.data, '$.shareJournalData') END = 1
                AND ({t}.account_id IS NULL OR a.share_journal_data = 1)""")
 
 

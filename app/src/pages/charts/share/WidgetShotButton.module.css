@@ -15,5 +15,6 @@
 :global([data-shot-foot]) .head { display: none !important; }
 
 /* The little window: the workspace camera's own menu (WorkspaceShotButton.module.css), placed at the button. */
-.pop { position: fixed; z-index: 8300; margin: 0; }
+.pop { position: fixed; z-index: 8300; margin: 0; box-sizing: border-box; overflow-y: auto; }
+.pop > * { flex-shrink: 0; }
 .pop img { max-height: 260px; }

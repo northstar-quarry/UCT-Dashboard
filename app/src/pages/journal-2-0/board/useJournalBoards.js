@@ -5,7 +5,7 @@
 // The Screener scan board's hook (screener/focus/board/useScanBoard.js) is the pattern.
 import { lookOf } from './workspaceSettings'
 import { sessionNow } from './sessionNow'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import usePreferences from '../../../hooks/usePreferences'
 import * as model from './boardModel'
 // Imported by name so the server's preference-key rail can read which keys this file writes
@@ -20,6 +20,11 @@ const SAVE_MS = 500
 export const UNDO_DEPTH = 30
 const CTX = { presets: PRESETS, types: TYPES, retired: RETIRED }
 const seed = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
+
+// The boards on screen now. A trade's, a position's or a day's own page draws the bar anew (App.jsx), and so does the way back from it: the
+// bar that comes takes the boards over as they are. (Until 2026-12-30 it read what was stored, which is behind by SAVE_MS: "Today" pressed on
+// a trade's page opened the board that had been open before, and a board made there was lost.)
+let onScreen = null
 
 // The board a page's address asks for (sections.js), or the state as it was when no board stands for that page.
 function atAddress(state, at) {
@@ -43,7 +48,8 @@ export default function useJournalBoards(enabled, tier = null, at = null) {
   const tablet = tier === 'tablet'
   const stored = tablet ? prefs?.[BOARDS_PREF_TABLET] : prefs?.[BOARDS_PREF]
   const [ready] = useState(() => !!enabled && !loading && !readFailed)
-  const [state, setState] = useState(() => opened(model.sanitize(ready ? stored : null, CTX), at))
+  const [state, setState] = useState(() => (ready && onScreen?.read.current && onScreen.tablet === tablet ? atAddress(onScreen.boards.current, at)
+    : opened(model.sanitize(ready ? stored : null, CTX), at)))
   // Customize is where the member is right now, not part of a board: it is never stored.
   const [edit, setEdit] = useState(false)
   const [undoCount, setUndoCount] = useState(0)
@@ -55,6 +61,11 @@ export default function useJournalBoards(enabled, tier = null, at = null) {
   const writeRef = useRef(null)
   const atRef = useRef(at)
   useEffect(() => { atRef.current = at })
+  useLayoutEffect(() => {
+    const mine = { tablet, boards: stateRef, read: hydrated }      // stand-in boards are nobody's to take over
+    onScreen = mine
+    return () => { if (onScreen === mine) onScreen = null }
+  }, [tablet])
   useEffect(() => {
     writeRef.current = () => {
       // `hydrated` is never set when the read failed, so this one guard covers both.

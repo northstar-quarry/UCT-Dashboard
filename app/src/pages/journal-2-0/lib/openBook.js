@@ -32,7 +32,7 @@ export function optionToRow(s, optionMarks) {
     side: face.side,
     sideKind: face.long ? 'long' : 'short',
     underlying: s.underlying,
-    entryDate: s.entryDate,
+    entryDate: s.entryEstimated ? null : s.entryDate,
     shares: qty,                                   // contracts
     entryPrice: face.entryPrice,                   // premium per contract
     optCurrent: (bcv != null && qty) ? Math.abs(bcv) / (qty * 100) : null,  // mark/contract

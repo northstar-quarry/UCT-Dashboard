@@ -52,6 +52,22 @@ def test_every_row_with_the_bars_has_its_change_over_three_and_six_months():
     assert _row(closes, RATED)["rs_rank"] == 91
 
 
+def test_every_row_with_the_bars_has_its_rs_return():
+    """2026-12-31: tonight's table had the RS return of the 3,231 stocks the rating follows, a past day that of all 11,000 names."""
+    from api.services.screener import asof_columns
+    closes = _closes(200)
+    r3, r6, m1, w1 = (_change(closes, n) for n in (63, 126, 21, 5))
+    row = _row(closes)
+    assert row["rs_return"] == pytest.approx(.4 * r3 + .2 * r6 + .2 * m1 + .2 * w1, abs=0.02) and row["rs_rank"] is None
+    bars = [{"t": 20260101 + i, "o": c, "h": c, "l": c, "c": c, "v": 2_000_000} for i, c in enumerate(closes)]
+    assert row["rs_return"] == asof_columns.ticker_columns(bars, "T", None, None)["rs_return"], "as a past day has it"
+    assert _row(closes, RATED)["rs_return"] == 44.2, "the rating's own where it has one"
+    # what is missing is left out and the rest weighs more; without three months there is none
+    short = _closes(100); r3, m1, w1 = (_change(short, n) for n in (63, 21, 5))
+    assert _row(short)["rs_return"] == pytest.approx((.4 * r3 + .2 * m1 + .2 * w1) / .8, abs=0.02)
+    assert (_row(_closes(64))["rs_return"] is not None, _row(_closes(63))["rs_return"], _row(_closes(63), RATED)["rs_return"]) == (True, None, 44.2)
+
+
 def test_the_ratings_change_stands_in_where_the_bars_do_not_reach_back():
     assert (_row(_closes(64))["chg_pct_3m"], _row(_closes(63))["chg_pct_3m"]) == (_change(_closes(64), 63), None)
     assert (_row(_closes(127))["chg_pct_6m"], _row(_closes(126))["chg_pct_6m"]) == (_change(_closes(127), 126), None)
@@ -79,6 +95,6 @@ def test_a_series_that_contradicts_itself_gives_neither():
     broken = closes[:-30] + [c * 0.5 for c in closes[-30:-28]] + closes[-28:-26] + [c * 0.5 for c in closes[-26:-24]] + closes[-24:]
     row = _row(broken)
     assert (row["chg_pct_3m"], row["chg_pct_6m"], row["live_base_close_3m"], row["live_base_close_6m"]) == (None,) * 4
-    assert row["chg_pct_1w"] is not None, "a week does not reach the break"
+    assert row["chg_pct_1w"] is not None and row["rs_return"] is None, "a week does not reach the break, the RS return does"
     row = _row(broken, RATED)
-    assert (row["chg_pct_3m"], row["chg_pct_6m"], row["live_base_close_3m"]) == (30.5, 55.1, None)
+    assert (row["chg_pct_3m"], row["chg_pct_6m"], row["live_base_close_3m"], row["rs_return"]) == (30.5, 55.1, None, 44.2)

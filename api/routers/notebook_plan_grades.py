@@ -123,7 +123,8 @@ def relink_trade(trade_id: str, body: dict = Depends(member_body),
             plan_grading.relink(conn, user["id"], t, note_id=note_id, verdict_id=verdict_id, none=none)
         except plan_grading.RelinkError as e:
             raise HTTPException(status_code=400, detail=str(e))
-        return plan_grading.grade_payload(conn, user["id"], t)
+        # read again: the night's record may have given the trade another name meanwhile, and the plan is filed under that
+        return plan_grading.grade_payload(conn, user["id"], plan_grading.get_trade(conn, user["id"], trade_id) or t)
     finally:
         conn.close()
 

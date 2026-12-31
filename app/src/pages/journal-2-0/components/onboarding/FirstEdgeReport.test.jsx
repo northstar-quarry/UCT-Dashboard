@@ -154,7 +154,7 @@ describe('FirstEdgeReport — composition from analytics', () => {
     for (const id of ['stat-best-setup', 'stat-leak', 'stat-edge-score', 'stat-expectancy']) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
     expect(words('stat-winrate')).toBe('Win rate2 of 4Too few to judge')
     expect(document.body.textContent).not.toMatch(/50%|—/)
-    expect(screen.getByText('Your edge score shows once your trades have a stop: it needs your results in R.')).toBeInTheDocument()
+    expect(screen.getByText('Your edge score needs your results in R, and for that a share trade needs a stop.')).toBeInTheDocument()
   })
 
   it('while it loads and when it did not load it states no number at all', () => {
@@ -204,10 +204,10 @@ describe('FirstEdgeReport — composition from analytics', () => {
 })
 
 describe('useFirstReport — trigger gating', () => {
-  // the account's own count holds option trades too (2026-12-28), and the report is made of share trades
+  // the account's own count and the report's figures hold share trades and option trades together (2026-12-30)
   it.each([
-    ['ten option trades and no share trade: no report, it would stand there empty', { tradeCount: 10, shareTradeCount: 0 }, false],
-    ['ten share trades: the report', { tradeCount: 14, shareTradeCount: 10 }, true],
+    ['ten option trades and no share trade: the report', { tradeCount: 10, shareTradeCount: 0 }, true],
+    ['nine of both kinds: not yet', { tradeCount: 9, shareTradeCount: 4 }, false],
   ])('%s', (_, counts, shown) => {
     comparison = [{ id: 'a1', ...counts }]
     expect(renderHook(() => useFirstReport()).result.current.show).toBe(shown)

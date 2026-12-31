@@ -800,9 +800,9 @@ def _rs_weekly_methods(s: dict, note: str) -> list:
               f"divided by SPY's close for the same week. Only finished weeks count: the "
               f"current week joins once its last session has closed, so the answer changes "
               f"once a week.")
-    blank = (f"Blank until the stock has {w['need']} finished weeks of bars, for a stock under "
-             f"a price of {s['price']} or under {s['dollar_vol']} traded a day, for a fund, "
-             f"and for a stock whose price history contradicts itself.")
+    blank = (f"Blank until the stock or fund has {w['need']} finished weeks of bars, for one under "
+             f"a price of {s['price']} or under {s['dollar_vol']} traded a day, "
+             f"and for one whose price history contradicts itself.")
     return [
         {"column": "rs_nh_weekly",
          "one_line": (f"Yes when the weekly RS line against SPY closed the last finished week "

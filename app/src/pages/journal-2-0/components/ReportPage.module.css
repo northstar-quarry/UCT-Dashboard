@@ -33,7 +33,6 @@
 .section h2 { margin: 0 0 12px; color: var(--text-bright); font-size: 15px; font-weight: 700; }
 .section h2 small { margin-left: 10px; color: var(--text-muted); font-size: 12px; font-weight: 400; }
 .note { margin: 14px 0 0; color: var(--text-muted); font-size: 12px; text-wrap: pretty; }
-.left { margin: 0 0 20px; color: var(--text-muted); font-size: 12px; text-wrap: pretty; }
 .none { margin: 0; padding: 24px 0; border-top: 1px solid var(--set-edge); color: var(--text-muted); }
 
 .scroll { overflow-x: auto; }
