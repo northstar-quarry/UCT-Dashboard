@@ -347,7 +347,9 @@ TURN_S = 0.005
 #: TRADES IN RUNS (ingest_core.apply_frames): of the frames that wait, up to this much text is worked off together, the trades of one
 #: ticker in one go. INGEST_TRADE_RUNS=0 (and a restart of stream-ingest): frame by frame, trade by trade, as before.
 TRADE_RUNS = os.environ.get("INGEST_TRADE_RUNS", "1").strip() != "0"
-RUN_BYTES = 2_000_000
+#: (Half a megabyte is about 2,000 new trades and their copies. Four times as much in one go saves nothing measurable on a trade, and
+#: with few trades for each of many tickers the loop stood still for it, up to a second in the cloud: review by a76c.)
+RUN_BYTES = 500_000
 #: ⛔ A run takes as long as many turns of TURN_S, so READ FIRST needs more than one look between two of them (review by a76c: what
 #: waited, waited at the vendor again, and the vendor gave up both connections). A look that brought this much (it takes 256 KB at
 #: most) left more behind: both sockets are emptied before the next run, for READ_ON_S at most since the last one.

@@ -735,7 +735,7 @@ def test_r6_the_sockets_wait_for_a_run_and_a_run_waits_for_them_a_tenth_of_a_sec
         n += 1
         w.look(n % 2, [frame(*(trade(n * 1000 + i, pad=BIG) for i in range(110)))])           # (it never ends)
         w.go()
-    assert 0.09 < w.now - at < 0.115 and len(w.runs[1]) > 1500
+    assert 0.09 < w.now - at < 0.115 and 400 < len(w.runs[1]) < 500, "half a megabyte of what came meanwhile"
 
 
 def test_r6_after_a_run_that_left_something_the_sockets_come_first(monkeypatch):
@@ -776,7 +776,7 @@ def test_r6_in_an_overload_it_waits_in_the_line_and_not_at_the_vendor():
     assert w.outside < 0.35, f"{w.outside:.2f} s before a frame was taken in"
     assert max(w.heard) > 2.0, "who asks how long frames wait is told"
     assert w.line._q.maxlen is None and w.h.filter.kept == w.h.filter.dropped == 1500 * per_ms == sum(map(len, w.runs))
-    assert len(w.runs) < 200, "the more waits, the longer the runs"
+    assert len(w.runs) < 700, "the more waits, the longer the runs (one for each of four tickers in half a megabyte)"
     w.heard.clear()
     w.look(0, [frame(trade(10 ** 6))])
     w.go()
