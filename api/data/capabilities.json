@@ -864,7 +864,7 @@
  "data": {
   "symbols": {
    "chart": "US-listed stocks and ETFs (the chart's own bars)",
-   "other_symbols_max": 12,
+   "other_symbols_max": 40,
    "indexes": [
     "CBOE:RVX",
     "CBOE:SKEW",

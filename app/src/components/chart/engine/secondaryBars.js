@@ -488,6 +488,9 @@ export function clearSecondaryBars() {
   _cache.clear()
   _inflight.clear()
   _lastRefresh.clear()
+  _turns += 1
+  _running = 0
+  _queue.length = 0
   // ⛔ AND EVERY PENDING RETRY. A timer armed against a cache that no longer
   // exists notifies subscribers about a URL nobody holds — and inside a test
   // file it arrives during the NEXT case as a request nothing asked for.
@@ -642,6 +645,35 @@ export function anyCachedBars(symbol) {
   return null
 }
 
+/** (2026-12-30) HOW MANY OF THESE REQUESTS RUN AT ONCE. One indicator may read 40 other symbols, and a chart that opened with
+ *  one sent all 40 together, each a slot of the server every member shares. Past this many the rest wait their turn, first
+ *  come first served; at or under it a request starts exactly when it did before. */
+export const AT_ONCE = 12
+let _running = 0
+let _turns = 0                    // which life of the queue a request belongs to: `clearSecondaryBars` starts a new one
+const _queue = []
+function _next(turn) {
+  if (turn !== _turns) return
+  _running -= 1
+  if (_queue.length) _queue.shift()()
+}
+function _begin(ask) {
+  const turn = _turns
+  _running += 1
+  const ended = () => _next(turn)
+  let answer
+  try { answer = ask() } catch (e) { ended(); throw e }
+  Promise.resolve(answer).then(ended, ended)
+  return answer
+}
+/** `ask()` now, or as soon as one that is running has ended (answered, failed or aborted). */
+function _inTurn(ask) {
+  if (_running < AT_ONCE) return _begin(ask)
+  return new Promise((resolve, reject) => {
+    _queue.push(() => { try { resolve(_begin(ask)) } catch (e) { reject(e) } })
+  })
+}
+
 /**
  * The fetch. Deduped per URL, so every consumer of one symbol costs one request.
  *
@@ -666,7 +698,7 @@ export function fetchSecondaryBars(symbol, tf, bars, fetcher, opts = {}) {
   // window (`lib/bootSecondaryBars.js`); a failed boot request ("no answer") is asked again here, as before
   const boot = takeBootSecondaryBars(wire.fetchUrl)
   const p = Promise.resolve()
-    .then(() => (boot ? boot.then((payload) => payload || get(wire.fetchUrl)) : get(wire.fetchUrl)))
+    .then(() => (boot ? boot.then((payload) => payload || _inTurn(() => get(wire.fetchUrl))) : _inTurn(() => get(wire.fetchUrl))))
     .then((payload) => {
       // ⭐ (2026-11-26, #2801) `opts.idleRead`: a custom-timeframe page is judged and resampled OFF this landing task,
       // in ET-day slices across idle callbacks (`_readCustomIdle`), and lands (cache, notification) only then
@@ -881,7 +913,7 @@ export function refreshSecondaryTail(symbol, tf, bars, fetcher, opts = {}) {
   const get = typeof fetcher === 'function' ? fetcher : _defaultFetch
   let moved = false
   const p = Promise.resolve()
-    .then(() => get(tailUrl))
+    .then(() => _inTurn(() => get(tailUrl)))
     .then((payload) => {
       const tail = tailWire.spec ? _readCustomTail(payload, symbol, tf, tailWire) : _read(payload)
       const cur = _cache.get(url) || held
@@ -966,7 +998,7 @@ export function refreshSecondaryBars(symbol, tf, bars, fetcher, opts = {}) {
   const keep = _cache.get(url)
   const get = typeof fetcher === 'function' ? fetcher : _defaultFetch
   const p = Promise.resolve()
-    .then(() => get(wire.fetchUrl))
+    .then(() => _inTurn(() => get(wire.fetchUrl)))
     .then((payload) => {
       const entry = wire.spec ? _readCustom(payload, symbol, tf, wire) : _read(payload, bars)
       // ⛔ AN EMPTY ANSWER DOES NOT REPLACE BARS WE HAVE — same rule as

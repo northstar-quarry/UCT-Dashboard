@@ -201,7 +201,7 @@ describe('P1 core — 8/9/10/11: one gate, P0\'s refusals, the chart agrees with
     expect(sym.expect).toEqual({ status: 'supported', gate: null, codes: [] })
     const vix = ALERT_FIXTURE.cases.find((c) => c.name.startsWith('sym VIX ambiguous'))
     expect(vix.expect).toEqual({ status: 'refused', gate: 'withheld', codes: ['other-symbol:ambiguous'] })
-    const three = ALERT_FIXTURE.cases.find((c) => c.name.startsWith('sym thirteen tickers'))
+    const three = ALERT_FIXTURE.cases.find((c) => c.name.startsWith('sym one ticker past the budget'))
     expect(three.expect).toEqual({ status: 'refused', gate: 'withheld', codes: ['other-symbol:fan-out'] })
   })
 

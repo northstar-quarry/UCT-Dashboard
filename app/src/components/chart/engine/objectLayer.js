@@ -26,6 +26,7 @@ import { paintObjects, layoutTables, TABLE_ANCHORS, TABLE_MARGIN as TABLE_MARGIN
 import { splitOverlay } from './objectPriceMap.js'
 import { splitPorted, drawsUnder } from './portedUnderlay.js'
 import { AUTO_POSITION, BESIDE, cornerFor, nudgeClear } from './objectTableCorner.js'
+import { foldTall } from './objectTableFold.js'
 import { anchorStyle, nameTable, tightenTable, renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
 import { setPaneScaled } from './paneFitNotice'
 import { publishTableRead } from './tableReads.js'
@@ -182,6 +183,7 @@ export function createObjectLayer(host) {
   // ⭐⭐ (2026-12-12) A TABLE NOBODY PLACED TAKES THE CORNER THAT HIDES LEAST (`objectTableCorner.js`): chosen when it is first
   // drawn and again once a pan or zoom has settled, never on the frames in between.
   let lastFit = null
+  let lastFold = null
   let corner = null
   let besideX = null
   const placeStyle = (p) => (p === BESIDE ? { ...anchorStyle(TABLE_ANCHORS.top_left), left: `${Math.round(besideX || 0)}px` } : anchorStyle(TABLE_ANCHORS[p]))
@@ -310,6 +312,13 @@ export function createObjectLayer(host) {
       const tighten = (level) => mine.forEach((el) => tightenTable(el, level))
       mine.forEach((el) => nameTable(el, false))
       if (![0, 1, 2].some((level) => { tighten(level); return stays() })) { tighten(0); mine.forEach((el) => nameTable(el, true)) }
+    }
+    // (2026-12-30) a table taller than the chart itself stands in blocks side by side (`objectTableFold.js`): once per size and
+    // per rebuilt table. Room is the whole container, the last place a table may stand
+    const foldKey = `${w}x${h}|${wantRight}|${fitKey}`
+    if (foldKey !== lastFold && tables.some((t) => t.name)) {
+      lastFold = foldKey
+      foldTall(tableRoot, h - (Number(ins.top) || 0) - (Number(ins.bottom) || 0), w - wantRight - TABLE_MARGIN_TOTAL)
     }
     const need = ownStackHeight()
     const fits = (r) => okRect(r) && (need === 0 || need + 2 * TABLE_MARGIN_EDGE <= r.height)
@@ -442,6 +451,7 @@ export function createObjectLayer(host) {
       publishTableRead(host.defId, tables)      // (2026-12-17) what the results table reads here, for the reply
       if (corner === BESIDE && tableRoot.querySelectorAll) for (const t of tableRoot.querySelectorAll('[data-uct-table-auto]')) Object.assign(t.style, placeStyle(corner))
       lastFit = null
+      lastFold = null
       // the tables were rebuilt: a named one keeps the step it had, and is measured again at the next paint
       if (nudges.size) nudgeNamed(namedTables())
       nudgeKey = null
