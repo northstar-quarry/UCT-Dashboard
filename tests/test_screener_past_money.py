@@ -1250,6 +1250,10 @@ def test_m27_the_file_of_covers():
     ("BHP", 20070716, 2857.0, []), ("BHP", 20150527, 2661.5, []), ("BHP", 20190109, 2528.5, []),          # the buyback of December 2018 in one day
     ("HDB", 20230630, 1864.0, []), ("HDB", 20230808, 2513.5, []), ("AUR", 20211116, 1124.0, []), ("PGY", 20220804, 667.0, []),          # from the day of the merger on
     ("GSK", 20210415, 2522.5 * 0.8, [(20220722, 0.8)]),                                                 # without the shares it holds itself, as today's
+    ("SMMT", 20150318, 12.22, []), ("SMMT", 20191202, 32.1, []), ("SMMT", 20200109, 67.2, []),           # receipts of five ordinary shares each until it moved home
+    ("AIOT", 20060103, 7.86, []), ("AIOT", 20140314, 12.2, []), ("AIOT", 20191014, 29.6, []),             # before October 2019 its reports stand under its predecessor's number
+    ("BNED", 20240530, 53.156, []), ("BNED", 20240617, 26.2, []), ("NMM", 20211101, 30.197, []), ("AMRO", 20261120, 29.4, []), ("SPCE", 20190605, 86.25, []),
+    ("YAAS", 20250620, 24.6 * 0.0125 / 30, [(20250930, 0.0125), (20260730, 0.2), (20261127, 1 / 6)]),    # the new shares came in one day, in July
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
     assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)
