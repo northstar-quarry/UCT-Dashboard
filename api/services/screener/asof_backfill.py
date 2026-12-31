@@ -304,6 +304,11 @@ SAME_SHARE = 1.5
 CLASSES = "ABK"
 
 
+#: Qwest's two notes. They have been on a list of stocks since their tickers changed in June 2026, and the nights to December 28
+#: gave them the count of Lumen, whose Qwest is: $15 to 18 billion apiece.
+NOTES = ("CTGG", "CTHH")
+
+
 def beside_the_share(names: dict, filed_by: dict) -> dict:
     """{TICKER: its own count, None where no night has one} of what companies have listed beside their common share: notes,
     preferred shares, a bank's notes that trade as a fund. `names`: `todays_names`. `filed_by`: {TICKER: cik}.
@@ -320,7 +325,7 @@ def beside_the_share(names: dict, filed_by: dict) -> dict:
     for t, cik in filed_by.items():
         if t in names and not re.search(r"[-.]", t):
             families.setdefault(cik, []).append(t)
-    out = {}
+    out = {t: None for t in NOTES if t in names}
     for family in families.values():
         if len(family) < 2:
             continue

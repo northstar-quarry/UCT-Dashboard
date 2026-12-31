@@ -593,6 +593,14 @@ def test_a_banks_note_among_the_funds_is_not_the_bank():
     assert B.beside_the_share(names, _of("DHC DHCNI DHCNL")) == {"DHCNI": None, "DHCNL": None}  # a company typed as a fund, and its notes
 
 
+def test_a_note_the_nights_took_for_the_company_has_no_count():
+    """Qwest's, with Lumen's 1.02 billion shares in the nights of December 2026: alone under their own company, or beside Lumen."""
+    names = _night(LUMN=(8.2, 8.0), CTHH=(18.6, 18.2), CTGG=(17.9, 17.5), KO=(300.0, 70.0))
+    assert B.beside_the_share(names, _of("LUMN", "CTHH CTGG", "KO")) == {"CTHH": None, "CTGG": None} == B.beside_the_share(names, {})
+    assert B.beside_the_share(names, _of("LUMN CTHH CTGG", "KO")) == {"CTHH": None, "CTGG": None}
+    assert B.beside_the_share(_night(KO=(300.0, 70.0)), _of("KO")) == {}                        # not on the list: nothing to say
+
+
 def test_no_company_is_taken_for_a_note():
     names = _night(ONE=(None, 10.0), TWO=(5.0, 10.0), DHCNI=(None, 25.0), DHCNL=(None, 25.0), CO=(None, 9.0), COABZ=(None, 25.0),
                    ALONE=(None, 8.0), iauxx=(None, 40.0), RDI=(0.0401, 1.89), RDIB=(0.33, 14.3), LBRDA=(None, 48.2), LBRDK=(None, 48.0))
