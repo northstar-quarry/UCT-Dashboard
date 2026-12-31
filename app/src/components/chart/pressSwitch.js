@@ -39,7 +39,8 @@
 //     at once however few rows it holds, also when its rows are the server's (data/barStore/persist heldFromListing).
 //     ⭐ ON FOR EVERYONE since 2026-12-30, under the server's kill, as the early fit.
 //   AN INDEX'S COPY IS JUDGED BY WHEN THE SERVER READ IT   localStorage 'uct.press.indexClock'   build VITE_PRESS_INDEX_CLOCK
-//     Its day counts as final 45 minutes after the close, a stock's 5 (data/barStore/indexFeed.js `daySettleMs`). And:
+//     Its day counts as final 45 minutes after the close, a stock's 5, and is asked for twice more that evening (data/barStore/indexFeed.js `daySettleMs`,
+//     `dayAgainMs`). And:
 //     (2026-12-30) The server says nothing of the tail of SPX, NDX, RUT, DJX or VIX, so outside regular hours every press on one asked
 //     again, and VIX, 15 minutes late at its source, could show a candle still being made as finished. The answer's own `refreshed_at`
 //     settles both (data/barStore/indexFeed.js). ⭐ ON FOR EVERYONE, under the server's kill, as the early fit.

@@ -81,11 +81,15 @@ export function savedWmBehind(savedAtMs, nowMs, settleMs = DAILY_CLOSE_SETTLE_MS
  *     then, the switch itself asks; its one ask is the settled close.
  * `settleMs`: an index's day is corrected once more half an hour after the close, so its five minutes are 45 (barStore/indexFeed
  * daySettleMs). In a time that long a warm asks as the switch does, or every press in it on a name the page expected would wait.
+ * `againMs`: the later times after the close from which an index's day is asked for once more (barStore/indexFeed dayAgainMs): an answer from before
+ * the last of them that has passed is behind, for a press and for a warm. Between two of them an answer is good.
  */
-export function answeredDayBehind(answeredAtMs, nowMs, { ahead = false, settleMs = DAILY_CLOSE_SETTLE_MS } = {}) {
+export function answeredDayBehind(answeredAtMs, nowMs, { ahead = false, settleMs = DAILY_CLOSE_SETTLE_MS, againMs = [] } = {}) {
   if (!Number.isFinite(answeredAtMs) || !Number.isFinite(nowMs)) return false
   // (as of the minute before today's open: savedWmBehind names the session before it there)
-  if (inRegularSession(nowMs)) return savedWmBehind(answeredAtMs, nowMs - (etMinuteOfDay(Math.floor(nowMs / 1000)) - RTH_OPEN_MIN + 1) * 60_000, settleMs)
+  const at = inRegularSession(nowMs) ? nowMs - (etMinuteOfDay(Math.floor(nowMs / 1000)) - RTH_OPEN_MIN + 1) * 60_000 : nowMs
+  if (againMs.some((ms) => !savedWmBehind(at, at, ms) && savedWmBehind(answeredAtMs, at, ms))) return true
+  if (at < nowMs) return savedWmBehind(answeredAtMs, at, settleMs)
   if (!savedWmBehind(answeredAtMs, nowMs, settleMs)) return false
   if (!savedWmBehind(nowMs, nowMs, settleMs)) return true
   return (!ahead || settleMs > DAILY_CLOSE_SETTLE_MS) && nowMs - answeredAtMs > DAILY_TODAY_MAX_AGE_MS
