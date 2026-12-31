@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { unknownCallHint, nextStepHint, NO_OUTPUTS_HINT } from './jsErrorHint'
 import { checkJs } from '../authoring/jsScriptAnswer'
 import { readError } from '../authoring/handEdit'
+import crossContext from '../authoring/crossContext.json'
 import '../../engine/jsLane/install.js'
+
+const MAX_OTHER = crossContext.maxOtherSymbols
 
 const src = (line) => ['indicator({', '  compute(bar) {', `    ${line}`, '  } })'].join('\n')
 const err = (line = 3, message = 'TypeError: not a function, line 3') => ({ message, line })
@@ -68,9 +71,10 @@ describe('the next step for a refusal that has one', () => {
       .toBe("Add data: ['CBOE:VVIX'] to indicator({ ... }), beside its name and outputs.")
   })
   it('⛔ a refused read loses its internal code and keeps its sentence', async () => {
-    const many = ['QQQ', 'IWM', 'DIA', 'XLK', 'XLF', 'XLE', 'XLV', 'XLI', 'XLY', 'XLP', 'XLU', 'XLB', 'XLRE'].map((s) => `'${s}'`).join(', ')
-    const { read, hint } = await said(program(`\n  outputs: { v: { type: 'line' } },\n  symbols: [${many}],`, "return { v: bar.symbol('QQQ', 'close') }"))
-    expect(read.message.startsWith('This indicator reads 13 other symbols')).toBe(true)
+    // one more than an indicator may read (`crossContext.json`), as plain tickers
+    const many = Array.from({ length: MAX_OTHER + 1 }, (_, i) => `'A${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}'`).join(', ')
+    const { read, hint } = await said(program(`\n  outputs: { v: { type: 'line' } },\n  symbols: [${many}],`, "return { v: bar.symbol('AAA', 'close') }"))
+    expect(read.message.startsWith(`This indicator reads ${MAX_OTHER + 1} other symbols`)).toBe(true)
     expect(read.message).not.toMatch(/^[a-z-]+:[a-z-]+:/)
     expect(hint).toBe('')
   })

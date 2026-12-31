@@ -70,10 +70,12 @@ def test_no_intraday_refuses_only_on_an_intraday_chart_and_only_when_proven():
 
 
 def test_fan_out_is_the_budget_of_distinct_store_tickers():
-    assert dr.symbols_refusal_code(SECTORS + ["SPY"]) is None
-    assert dr.symbols_refusal_code(SECTORS + ["SPY", "XLRE"]) == dr.FAN_OUT
-    assert dr.symbols_refusal_code(["SPY;X"] + SECTORS + ["SPY", "XLRE"]) == dr.UNSERVABLE   # the old order holds
-    assert dr.symbols_refusal_code(["VIX"] + SECTORS + ["SPY", "XLRE"]) == dr.AMBIGUOUS
+    full = SECTORS + ["SPY"] + [f"AA{a}{b}" for a in "AB" for b in "ABCDEFGHIJKLMN"]                    # 40 since 2026-12-30
+    assert len(full) == 40
+    assert dr.symbols_refusal_code(full) is None
+    assert dr.symbols_refusal_code(full + ["ZZZZ"]) == dr.FAN_OUT
+    assert dr.symbols_refusal_code(["SPY;X"] + full + ["ZZZZ"]) == dr.UNSERVABLE   # the old order holds
+    assert dr.symbols_refusal_code(["VIX"] + full + ["ZZZZ"]) == dr.AMBIGUOUS
 
 
 def test_a_timeframe_outside_the_script_timeframes_is_refused():
