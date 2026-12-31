@@ -50754,6 +50754,63 @@
     "UBER",
     "NFLX"
    ]
+  },
+  {
+   "id": "cloud/53019957635-1/LIVE-m5h1-arrows",
+   "at": "2026-12-31T18:57:14+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NFLX",
+    "UBER",
+    "ORCL",
+    "CRM",
+    "AVGO",
+    "IWM",
+    "PLTR",
+    "GOOGL",
+    "MSFT",
+    "AMZN",
+    "META",
+    "AMD",
+    "AAPL",
+    "TSLA",
+    "NVDA",
+    "JPM",
+    "PFE",
+    "COST",
+    "LLY",
+    "MRVL",
+    "HOOD",
+    "COIN",
+    "SPY",
+    "QQQ"
+   ],
+   "reused": [
+    "NFLX",
+    "UBER",
+    "ORCL",
+    "CRM",
+    "AVGO",
+    "IWM",
+    "PLTR",
+    "GOOGL",
+    "MSFT",
+    "AMZN",
+    "META",
+    "AMD",
+    "AAPL",
+    "TSLA",
+    "NVDA",
+    "JPM",
+    "PFE",
+    "COST",
+    "LLY",
+    "MRVL",
+    "HOOD",
+    "COIN",
+    "SPY",
+    "QQQ"
+   ]
   }
  ]
 }
