@@ -614,12 +614,22 @@ def _title_words(text: str) -> "set[str]":
 
 def _named_a_gone_output(name: str, before: List[Dict[str, Any]], after_keys: "set[str]") -> bool:
     """Does the title name an output this edit took away: a word of it (no number, no filler) is a word of a gone
-    output's key or label ("10 EMA + 50 SMA" with its EMA line gone: yes; "Trend Pal" with its band lines gone: no)."""
+    output's key or label ("10 EMA + 50 SMA" with its EMA line gone: yes; "Trend Pal" with its band lines gone: no).
+    (2026-12-30) A word an output still there has too names neither: "Weekly 10/40 averages" without its slow average is
+    still about averages, and became "Fast average + Fast above slow + Weeks since flip". A title that holds the
+    gone output's whole label does name it ("10 EMA + 20 EMA" without its 10 EMA)."""
     gone: "set[str]" = set()
+    kept: "set[str]" = set()
     for o in before:
-        if o["key"] not in after_keys:
-            gone |= _title_words(str(o.get("key") or "")) | _title_words(str(o.get("label") or ""))
-    return bool(_title_words(name) & gone)
+        label = str(o.get("label") or "")
+        words = _title_words(str(o.get("key") or "")) | _title_words(label)
+        if o["key"] in after_keys:
+            kept |= words
+        elif len(label.split()) > 1 and label.strip().lower() in name.lower():
+            return True
+        else:
+            gone |= words
+    return bool(_title_words(name) & (gone - kept))
 
 
 def _member_named_it(name: str, earlier: Any) -> bool:
@@ -686,7 +696,9 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str, 
     if before and after and before_keys != after_keys and untouched:
         if not before_keys <= after_keys:
             # an output the title named is gone (the turn replaced the subject): the title becomes what is drawn
-            joined = " + ".join(o["label"] or o["key"] for o in after)
+            # (2026-12-30) a figure in the legend or a table is not drawn: it is no part of the name while a line is
+            drawn = [o for o in after if str(o.get("type") or "line").lower() not in _JS_UNDRAWN_TYPES] or after
+            joined = " + ".join(o["label"] or o["key"] for o in drawn)
         else:
             # every line it named is still drawn: a DERIVED new line keeps the title, a PEER line is appended to it
             kept = [o for o in after if o["key"] in before_keys]
