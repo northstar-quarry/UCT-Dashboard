@@ -153,6 +153,10 @@ def test_p2_the_known_ones_follow_one_another():
     assert all(x[2] < y[1] for v in former.values() for x, y in zip(v, v[1:])) and not any(old == t for t, v in former.items() for old, _a, _b in v)
     assert former["FURY"] == [["AUG", 20170717, 20201009]] and former["GPUS"][1] == ["NILE", 20211213, 20221230]
     assert former["ILLR"] == [["AGBA", 20190731, 20241015]] and former["OPHI"] == [["CLGN", 20180131, 20261112]]
+    # every ticker a company had, not the last one alone; a ticker given to another company in between; the days after a reverse split
+    assert former["JXG"] == [["AQU", 20130307, 20140918], ["KBSF", 20141105, 20211012], ["LLL", 20211013, 20221007], ["JXJT", 20221010, 20241219]]
+    assert former["PRMB"] == [["COT", 20060103, 20200302], ["PRMW", 20200303, 20241108]] and former["TFC"] == [["BBT", 20060103, 20191206]] and former["B"] == [["ABX", 20060103, 20181231], ["GOLD", 20190102, 20250508]]
+    assert former["DOMH"][:2] == [["SPEX", 20061017, 20110506], ["SPEXD", 20110509, 20110607]] and [x[0] for x in former["ZNB"]] == ["CADC", "CSCW", "ADD"]
     assert list(former) == sorted(former) and T.FORMER_TICKERS.stat().st_size < 100_000
 
 
