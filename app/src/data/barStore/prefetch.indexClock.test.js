@@ -4,7 +4,7 @@
 //   IC1 the day is over: ONE answer is enough for the switch, the swap and a timeframe press, in the evening, at night, over the weekend and (SPX, not VIX)
 //       before the next open; one read too early is asked again
 //   IC2 while the server would answer with the very copy that is held, no press waits for it
-//   IC3 VIX in the session, at its own time: shown while nothing newer is finished at its source, asked once a candle is
+//   IC3 VIX (and RUT) in the session, at its own time: shown while nothing newer is finished at its source, asked once a candle is
 //   IC4 SPX in the session: as before
 //   IC5 the swap to a hidden 1h chart of VIX, answered in this hour with a candle still being made: not shown as finished
 //   IC6 a late name the page does not know is late: asked, never shown half-made
@@ -30,7 +30,8 @@ vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 const THU = '2026-11-19', FRI = '2026-11-20', SAT = '2026-11-21', MON = '2026-11-23'
 const KILL = 'uct_chart_speed'
 const market = (from, to) => [THU, FRI, MON].flatMap((d) => steady(et(d, ...from), et(d, ...to)))
-const NAMES = { SPX: { trades: market([9, 30], [15, 59]), late: 0 }, VIX: { trades: market([3, 15], [16, 14]), late: 900 }, RUT: { trades: market([9, 30], [15, 59]), late: 900 } }
+const NAMES = { SPX: { trades: market([9, 30], [15, 59]), late: 0 }, VIX: { trades: market([3, 15], [16, 14]), late: 900 }, RUT: { trades: market([9, 30], [15, 59]), late: 900 },
+  DJX: { trades: market([9, 30], [15, 59]), late: 900 } }   // (DJX: late in this test alone, and the page does not know it)
 
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
@@ -128,7 +129,7 @@ describe('IC1 the day is over', () => {
     }
   })
   it.each([['5', true, [16, 31]], ['5', false, [16, 16]], ['60', true, [16, 31]]])('%s minutes (extended hours: %s) read at %s is asked again: a late source may not have had the last candle', async (tf, ext, at) => {
-    const w = page('RUT', tf, { ext })
+    const w = page('DJX', tf, { ext })
     await w.answered(et(THU, ...at))
     expect((await w.looks(et(THU, 18, 0)))[0]).toBe(false)
     expect(await w.pressed(et(THU, 18, 1)), 'one answer').toBe(1)
@@ -178,6 +179,21 @@ describe('IC3 VIX in the session, at its own time', () => {
     expect((await w.looks(et(THU, 11, 18)))[0], 'and shown again').toBe(true)
     w.end()
   })
+  it.each(['15', '30', '60'])('RUT, %s minutes: the same, its source is as late. CONTROL: DJX, late too and not known to be, is asked at both', async (tf) => {
+    for (const [sym, shown] of [['RUT', true], ['DJX', false]]) {
+      const w = page(sym, tf)
+      await w.answered(et(THU, 11, 0, 30))
+      expect([sym, (await w.looks(et(THU, 11, 14, 50)))[0], (await w.looks(et(THU, 11, 15, 10)))[0]]).toEqual([sym, shown, false])
+      w.end()
+    }
+  })
+  it.each(['1', '5', '15', '60'])('RUT, %s minutes, with extended hours: its source has nothing of today before 09:45, so yesterday\'s copy is shown at once until then', async (tf) => {
+    const w = page('RUT', tf)
+    await w.answered(et(THU, 16, 33))
+    for (const m of [31, 38, 44]) expect(await w.looks(et(FRI, 9, m, 50)), `09:${m}:50`).toEqual(YES)
+    expect([(await w.looks(et(FRI, 9, 46, 10)))[0], w.asked()]).toEqual([false, 1])
+    w.end()
+  })
   it.each([['11:00', THU, [11, 0], [11, 20], [11, 44, 50], [11, 45, 10]], ['04:00, the day\'s first', FRI, [4, 0], [4, 20], [4, 44, 50], [4, 45, 10]]])('the forming candle of %s is over on the clock and still being made at its source: shown until it is finished there', async (_, day, t, read, shown, later) => {
     const w = page('VIX', '30')
     await w.answered(et(day, ...read))
@@ -224,7 +240,7 @@ describe('IC5 the swap to a hidden 1h chart of VIX', () => {
 
 describe('IC6 a late name the page does not know is late', () => {
   it.each(['5', '30', '60'])('%s minutes: asked whenever the server would read again', async (tf) => {
-    const w = page('RUT', tf)
+    const w = page('DJX', tf)
     await w.answered(et(THU, 11, 3))
     expect((await w.looks(et(THU, 11, 7)))[0], 'the server\'s own copy').toBe(true)
     expect((await w.looks(et(THU, 11, 16)))[0]).toBe(false)
