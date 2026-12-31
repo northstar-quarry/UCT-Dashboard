@@ -203,19 +203,21 @@ def test_the_record_of_its_end_ends_what_only_the_list_knew(desk):
     assert trades(desk, "setup", "notes") == [(5.0, 2, "expired", "Flag", "the plan")]
 
 
-@pytest.mark.parametrize("sold", (at(7), None), ids=("some of them sold before", "all of them new"))
-def test_the_record_of_the_end_counts_nothing_twice(desk, sold):
-    """The list still named four that were sold, with two that nobody had seen. Their purchase is booked with the end: six had run out, beside the
-    four that were sold and the two."""
-    four = [record("a", "OPEN", 4, 3.0, at(9), contract=LAST_DAY), record("s", "CLOSE", 4, 3.5, at(7), contract=LAST_DAY)] if sold else []
+@pytest.mark.parametrize("booked", (7, 5, None), ids=("some of them sold before", "and that is booked later", "all of them new"))
+def test_the_record_of_the_end_counts_nothing_twice(desk, booked):
+    """The list is some days behind: it did not know of the four when they were bought, and still names them when they are sold, with two that
+    nobody had seen. Their purchase is booked with the end: six had run out, beside the four that were sold and the two."""
+    four = [record("a", "OPEN", 4, 3.0, at(9), contract=LAST_DAY), record("s", "CLOSE", 4, 3.5, at(7), contract=LAST_DAY)] if booked else []
+    six = [_holding(LAST_DAY, 6, 18.4 / 6) if booked else _holding(LAST_DAY, 2, 3.2)]
     night(desk, 9, *four[:1])
-    night(desk, 7, *four[1:])
-    night(desk, 6, holds=[_holding(LAST_DAY, 6, 18.4 / 6) if sold else _holding(LAST_DAY, 2, 3.2)])
+    night(desk, 7, *(four[1:] if booked == 7 else ()))
+    night(desk, 6, holds=six)
+    night(desk, 5, *(four[1:] if booked == 5 else ()), holds=six)
     end = {**record("e", "CLOSE", 2, 0.0, day(5), contract=LAST_DAY), "type": "OPTIONEXPIRATION", "option_type": None}
     now(4, "20:30")
     desk.syncs(record("b", "OPEN", 2, 3.2, at(6), contract=LAST_DAY), end)
     names(desk, (4, "20:05"))
-    assert trades(desk) == sorted([(3.2, 2, "expired"), *([(3.0, 4, "closed")] if sold else [])], key=str)
+    assert trades(desk) == sorted([(3.2, 2, "expired"), *([(3.0, 4, "closed")] if booked else [])], key=str)
 
 
 @pytest.mark.parametrize("seen", (True, False), ids=("the look sees it", "its record comes"))

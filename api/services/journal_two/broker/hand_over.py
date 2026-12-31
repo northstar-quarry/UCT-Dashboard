@@ -328,7 +328,7 @@ def _stood_for(o: dict, n: dict, seen: float | None = None) -> tuple | None:
 
     Until 2026-12-30 such a row was compared with open trades alone, and only by the list. Bought and sold in one night's records, the
     trade came without what the member had written; run out by then, the row stood open beside it, and its loss counted twice."""
-    if not _listed(o) or (o.get("list_memory") and stood_beside(o, n)):
+    if not _listed(o) or (o.get("list_memory") and not o.get("sorted_out") and stood_beside(o, n)):
         return None
     (bought, by_then), first = moment(n["entry_date"]), seen is None
     if first:
@@ -978,9 +978,10 @@ def _among(conn, o: dict, ids, size: Callable, apart: Callable, fits: Callable =
 
 def stood_for(conn, carried_id: str, told: list[str], before: list[str], explained: bool = False, give: float = 0.0):
     """What a row from the broker's list stood for, as far as number and price leave no doubt: one of the trades `told` of since, or several
-    that are as many together at its average price. A list that was behind named with them some that had ended `before` the row was there.
-    `give`: see `another_purchase`."""
-    o = {**_option_rows(conn, [carried_id])[0], "explained": explained, "give": give}
+    that are as many together at its average price. A list that was behind named with them some that had ended `before` the row was there,
+    also when the one before it had left them out: what stood beside the row is not among these (`sorted_out`). `give`: see
+    `another_purchase`."""
+    o = {**_option_rows(conn, [carried_id])[0], "explained": explained, "give": give, "sorted_out": True}
     found = _among(conn, o, told, _first_size, _as_it_was_first, _at_its_first_average) or _among(conn, o, told, _size, _surely_stood_for)
     if not found:
         found = _among(conn, o, [*told, *before], _size, _stood_for, _at_its_average)
