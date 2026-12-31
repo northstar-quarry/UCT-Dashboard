@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "LF01",
+   "mutant": "the first piece of a message is taken for a whole one",
+   "file": "api/services/bar_stream.py",
+   "from": "if buf[i] == 0x81 and sink is not None:",
+   "to": "if buf[i] & 15 == 1 and sink is not None:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF03",
+   "mutant": "plain ones overtake what the library just got",
+   "file": "api/services/bar_stream.py",
+   "from": "                    if self.held:\n                        sink = None\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF05",
+   "mutant": "a frame's first half is lost",
+   "file": "api/services/bar_stream.py",
+   "from": "            self._rest = buf[i:]\n",
+   "to": "            self._rest = b\"\"\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF07",
+   "mutant": "half a length is read",
+   "file": "api/services/bar_stream.py",
+   "from": "                        if end - j < 2:\n                            break\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF10",
+   "mutant": "a masked frame is a plain one",
+   "file": "api/services/bar_stream.py",
+   "from": "                    if n > self.light_max or buf[i + 1] > 127:\n",
+   "to": "                    if n > self.light_max:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF13",
+   "mutant": "the answer must come in one piece",
+   "file": "api/services/bar_stream.py",
+   "from": "                head = self._rest + data\n",
+   "to": "                head = data\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF15",
+   "mutant": "the socket is never read again",
+   "file": "api/services/bar_stream.py",
+   "from": "            line.when_room(ws.transport.resume_reading)\n",
+   "to": "            line.plan()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hangs_up and (light or memory)\""
+  },
+  {
+   "id": "LF17",
+   "mutant": "frames of the shortcut are not in the measure",
+   "file": "api/services/bar_stream.py",
+   "from": "        _feed_frames += len(got)\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF19",
+   "mutant": "an older library gets the shortcut too",
+   "file": "api/services/bar_stream.py",
+   "from": "        return None                                          # an older library's `connect` (or a test's)\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  }
+ ]
+}

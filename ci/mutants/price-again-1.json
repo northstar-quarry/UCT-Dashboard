@@ -1,0 +1,86 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "RF27",
+   "mutant": "the line stays after the end",
+   "file": "api/services/bar_stream.py",
+   "from": "                line.clear()\n                _line = None\n",
+   "to": "                line.clear()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF02",
+   "mutant": "a library's message overtakes",
+   "file": "api/services/bar_stream.py",
+   "from": "                    if got:\n                        sink(got)\n                        got = []\n                    library_takes(self, buf[i:k])\n",
+   "to": "                    library_takes(self, buf[i:k])\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF04",
+   "mutant": "plain ones overtake what the library still holds",
+   "file": "api/services/bar_stream.py",
+   "from": "None if self.held else self.sink, []",
+   "to": "self.sink, []",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF06",
+   "mutant": "a length of two bytes read as one",
+   "file": "api/services/bar_stream.py",
+   "from": "                        n = (buf[j] << 8) | buf[j + 1]\n",
+   "to": "                        n = buf[j + 1]\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF09",
+   "mutant": "any size is waited for",
+   "file": "api/services/bar_stream.py",
+   "from": "                    if n > self.light_max or buf[i + 1] > 127:\n",
+   "to": "                    if buf[i + 1] > 127:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF12",
+   "mutant": "any answer is a websocket",
+   "file": "api/services/bar_stream.py",
+   "from": "                self._in_frames = head.startswith(b\"HTTP/1.1 101 \")\n",
+   "to": "                self._in_frames = True\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF14",
+   "mutant": "a full line does not stop the socket",
+   "file": "api/services/bar_stream.py",
+   "from": "            ws.transport.pause_reading()\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hangs_up and (light or memory)\""
+  },
+  {
+   "id": "LF16",
+   "mutant": "frames of the shortcut look like silence",
+   "file": "api/services/bar_stream.py",
+   "from": "        frames[0] += len(got)\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF18",
+   "mutant": "the shortcut's switch does nothing",
+   "file": "api/services/bar_stream.py",
+   "from": "    if not LIGHT_FRAMES:\n        return None\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"not hangs_up\""
+  },
+  {
+   "id": "LF20",
+   "mutant": "the shortcut is never used",
+   "file": "api/services/bar_stream.py",
+   "from": "                    first[\"create_connection\"] = _light_connection()\n",
+   "to": "                    pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_read_first.py -k \"hangs_up and (light or memory)\""
+  }
+ ]
+}
