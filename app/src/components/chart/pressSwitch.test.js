@@ -27,6 +27,8 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
   pressLeftWorkOn, PRESS_LEFT_WORK_KEY, __setPressLeftWorkForTests,
   pressIndexClockOn, PRESS_INDEX_CLOCK_KEY, __setPressIndexClockForTests,
   pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests,
+  gridAxisKeepOn, GRID_AXIS_KEEP_KEY, __setGridAxisKeepForTests,
+  gridTypedLayerOn, GRID_TYPED_LAYER_KEY, __setGridTypedLayerForTests,
   pressOwnDrawOn, PRESS_OWN_DRAW_KEY, __setPressOwnDrawForTests } from './pressSwitch'
 
 // (the last: what it answers with no key and no build constant)
@@ -45,6 +47,8 @@ const SWITCHES = [
   ['leftWork', PRESS_LEFT_WORK_KEY, 'uct.press.leftWork', pressLeftWorkOn, __setPressLeftWorkForTests, true],
   ['samePictureWide', PRESS_SAME_PICTURE_WIDE_KEY, 'uct.press.samePictureWide', pressSamePictureWideOn, __setPressSamePictureWideForTests, false],
   ['ownDraw', PRESS_OWN_DRAW_KEY, 'uct.press.ownDraw', pressOwnDrawOn, __setPressOwnDrawForTests, false],
+  ['gridAxisKeep', GRID_AXIS_KEEP_KEY, 'uct.grid.axisKeep', gridAxisKeepOn, __setGridAxisKeepForTests, false],
+  ['gridTypedLayer', GRID_TYPED_LAYER_KEY, 'uct.grid.typedLayer', gridTypedLayerOn, __setGridTypedLayerForTests, false],
 ]
 const cookie = (name, value) => { document.cookie = value === null ? `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/` : `${name}=${value}; path=/` }
 /** a new page load: every latch read again */
@@ -196,6 +200,8 @@ describe('the press switches', () => {
     ['the extended view and D / W / M', PRESS_SAME_PICTURE_WIDE_KEY, pressSamePictureWideOn, __setPressSamePictureWideForTests],
     ['indexClock', PRESS_INDEX_CLOCK_KEY, pressIndexClockOn, __setPressIndexClockForTests],
     ['a hover\'s own drawing', PRESS_OWN_DRAW_KEY, pressOwnDrawOn, __setPressOwnDrawForTests],
+    ['the grid\'s lasting axis share', GRID_AXIS_KEEP_KEY, gridAxisKeepOn, __setGridAxisKeepForTests],
+    ['the grid\'s typed layer', GRID_TYPED_LAYER_KEY, gridTypedLayerOn, __setGridTypedLayerForTests],
     ['wholeName', PRESS_WHOLE_NAME_KEY, pressWholeNameOn, __setPressWholeNameForTests],
     ['work for tickers left', PRESS_LEFT_WORK_KEY, pressLeftWorkOn, __setPressLeftWorkForTests],
     ['dayReturn', PRESS_DAY_RETURN_KEY, pressDayReturnOn, __setPressDayReturnForTests],
