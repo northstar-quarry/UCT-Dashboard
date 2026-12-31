@@ -455,6 +455,7 @@
   "script:helper-value",
   "script:intrabars-chart",
   "script:memory",
+  "script:minutes-from-day",
   "script:months-from-day",
   "script:months-from-weeks",
   "script:newest-bars",

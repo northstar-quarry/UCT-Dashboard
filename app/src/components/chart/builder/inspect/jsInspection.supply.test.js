@@ -149,6 +149,16 @@ describe('a look fed by the chart', () => {
       expect(await readNotesOf(PROGRAM, chartWith([runOf({ ctx: () => ctxOf(waiting) })]))).toEqual({ pending: true, notes: [] })
       expect(await readNotesOf(PROGRAM, { bars: BARS, ctx: { sym: 'AAPL', tf: 'D' } })).toEqual({ pending: true, notes: [] })
     })
+    it('⭐ (2026-12-31) minutes read inside each bar: from which day they are held, or that none are', async () => {
+      const inner = "indicator({ timeframes: ['5'], outputs: { n: { type: 'line' } }, compute(bar) { return { n: bar.intrabars('5').length || null } } })"
+      const T = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '..', 'tests/fixtures/js_minute_intrabars.json'), 'utf8'))
+      const asked = (bars, rows) => readNotesOf(inner, chartWith([runOf({ bars, ctx: () => ({ ...ctxOf(SECONDARY()), lowerTf: new Map([['5', { status: 'available', bars: rows }]]) }) })]))
+      expect((await asked(T.charts.D, T.rows)).notes[0]).toContain('held from 2026-11-25')
+      expect((await asked(T.charts.D.slice(1), T.rows)).notes).toEqual([])
+      expect((await asked(T.charts.D, [])).notes[0]).toContain('UCT holds no 5-minute bars of AAPL')
+      const loading = await readNotesOf(inner, chartWith([runOf()]))
+      expect(loading, 'still loading: asked again, nothing said yet').toEqual({ pending: true, notes: [] })
+    })
     // ⭐ (2026-12-29) the chart's own last word on this very text (`run.said`, `binder.scriptRuns`)
     const STOP = { guard: 'interpret:timeframe', sentence: 'not drawn: it reads the 60-minute timeframe, and this chart\'s bars are a day or longer' }
     it('⭐ a program the chart ran and did not draw: its stop is the one note, and it is marked not drawn', async () => {

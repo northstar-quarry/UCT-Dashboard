@@ -35,6 +35,7 @@ const DEFS = {
   pineOther: { id: 'pineOther', meta: { ...PINE, otherSymbols: [{ ticker: 'SPY', spellings: ['AMEX'] }] } },
   ribbon: { id: 'ribbon', meta: { ...PINE, lowerTf: ['15', '60', '240'] } }, // ema-ribbon's three reads
   mixed: { id: 'mixed', meta: { ...PINE, lowerTf: ['5', '60'] } },
+  js: { id: 'js', compute: { kind: 'script', timeframes: ['5'], source: "indicator({ timeframes: ['5'], compute(bar) { return { n: bar.intrabars('5').length } } })" } },
 }
 const defOf = (id) => DEFS[id] || null
 const payload = { bars: [{ t: 1790343000, o: 1, h: 1, l: 1, c: 1, v: 1 }] }
@@ -49,6 +50,21 @@ function mount(instanceList, { sym = 'RDDT', tf = 'D', barCount = 5000 } = {}) {
 }
 
 beforeEach(() => { clearSecondaryBars() })
+
+describe('(2026-12-31) a JavaScript indicator that reads the minutes inside its bars', () => {
+  it('⭐ asks once for the 5 minute bars, as deep as the chart, and hands them over; hidden, or on a 5 minute chart, it asks for none', async () => {
+    const { fetcher, hook } = mount([{ instanceId: 'a', defId: 'js' }], { barCount: 100 })
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+    expect(String(fetcher.mock.calls[0][0])).toMatch(/RDDT.*tf=5&.*bars=19392|RDDT.*bars=19392.*tf=5/)
+    await waitFor(() => expect(hook.result.current.get('5').bars.length).toBe(1))
+    hook.unmount()
+    for (const [list, tf] of [[[{ instanceId: 'a', defId: 'js', hidden: true }], 'D'], [[{ instanceId: 'a', defId: 'js' }], '5']]) {
+      const none = mount(list, { tf })
+      expect(none.fetcher, tf).not.toHaveBeenCalled()
+      none.hook.unmount()
+    }
+  })
+})
 
 describe('C41 — a chart with no lower-timeframe read fetches NOTHING', () => {
   it('⛔ no instances, native instances, Pine scripts that read no lower timeframe: zero requests', () => {

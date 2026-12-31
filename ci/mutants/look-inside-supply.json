@@ -60,8 +60,8 @@
    "id": "LS-7",
    "mutant": "a read still loading is shown as empty with no word",
    "file": "app/src/components/chart/builder/inspect/jsInspection.js",
-   "from": "    if (got.pending) return { bars, inputs, data: {}, reads: null, notes: [WAITING] }",
-   "to": "    if (got.pending) return { bars, inputs, data: {}, reads: null, notes: [] }",
+   "from": "    if (got.pending || (minutes && minutes.pending)) return { bars, inputs, data: {}, reads: null, notes: [WAITING] }",
+   "to": "    if (got.pending || (minutes && minutes.pending)) return { bars, inputs, data: {}, reads: null, notes: [] }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/jsInspection.supply.test.js",
    "expectRed": "not loaded yet"
   }
