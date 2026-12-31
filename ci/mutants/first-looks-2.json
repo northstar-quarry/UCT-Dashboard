@@ -1,0 +1,134 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "FL02",
+   "mutant": "a minute outside the session says it",
+   "file": "api/services/ingest_runtime.py",
+   "from": "bbm._SEED_SETTLE_MS <= fetched_at and bbm._session_minute_ok(sym.upper(), m):\n",
+   "to": "bbm._SEED_SETTLE_MS <= fetched_at:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL06",
+   "mutant": "the error goes with its text",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            said = _packed((ident, False, type(e).__name__))\n",
+   "to": "            said = _packed((ident, False, f\"{type(e).__name__}: {e}\"))\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL10",
+   "mutant": "it outlives its parent",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            if len(head) < 4:\n                break\n",
+   "to": "            if len(head) < 4:\n                threading.Event().wait()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL14",
+   "mutant": "it gives up for good",
+   "file": "api/services/ingest_runtime.py",
+   "from": "len(self._lost_at) >= SEED_CHILD_LOSSES and time.monotonic() - self._lost_at[0] < 86_400\n",
+   "to": "len(self._lost_at) >= SEED_CHILD_LOSSES\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL18",
+   "mutant": "the others wait on after a loss",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                if not fut.done():\n                    fut.set_exception(SeedChildLost(self._why))\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL22",
+   "mutant": "the error is named by our own class",
+   "file": "api/services/ingest_runtime.py",
+   "from": "getattr(e, \"kind\", None) or type(e).__name__)",
+   "to": "type(e).__name__)",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL26",
+   "mutant": "one line for every ticker",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        if self._minute[0] not in (None, minute) and self._minute[1]:\n",
+   "to": "        if self._minute[1]:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL41",
+   "mutant": "the union forgets nothing",
+   "file": "api/services/feed_protocol.py",
+   "from": "            else:\n                self._held.pop(sym, None)\n            if has - had:\n",
+   "to": "            if has - had:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL45",
+   "mutant": "an ended lease leaves the kept union as it was",
+   "file": "api/services/feed_protocol.py",
+   "from": "            self._held = dict(ch1)\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL68",
+   "mutant": "an empty owner stays an owner",
+   "file": "api/services/feed_protocol.py",
+   "from": "        c.owners = {o: syms for o, syms in c.owners.items() if syms}\n        c.keys = set(desired.keys)\n",
+   "to": "        c.keys = set(desired.keys)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL50",
+   "mutant": "any key goes for a known ticker",
+   "file": "api/services/feed_protocol.py",
+   "from": "s in _SYMS_OK and k in BAR_KEYS:\n",
+   "to": "s in _SYMS_OK:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL54",
+   "mutant": "everything is worked out again",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        if fresh or not union.by_change:\n            self._reindex()\n",
+   "to": "        if True:\n            self._reindex()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL58",
+   "mutant": "the check runs with every batch",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        self._check_next = now + 45.0\n",
+   "to": "        self._check_next = now\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL62",
+   "mutant": "wrong counts stay",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        self._charted = charted\n        self.server._apply(",
+   "to": "        self.server._apply(",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL66",
+   "mutant": "the side lists of a client are not brought up to date",
+   "file": "api/services/ingest_side_feeds.py",
+   "from": "            if union.by_change and (vol, tas, nhnl) == (o_vol, o_tas, o_nhnl):\n",
+   "to": "            if union.by_change:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL82",
+   "mutant": "the last late beat, not the latest",
+   "file": "api/services/bar_stream.py",
+   "from": "            if late > worst[0]:\n",
+   "to": "            if True:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bar_stream_late_beat.py"
+  }
+ ]
+}

@@ -1,0 +1,134 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "FL03",
+   "mutant": "one minute too many is left out",
+   "file": "api/services/ingest_runtime.py",
+   "from": "// 60_000 * 60_000 >= m - bbm._RETAIN_MS]\n",
+   "to": "// 60_000 * 60_000 > m - bbm._RETAIN_MS]\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL07",
+   "mutant": "the vendor error ends the child",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        except Exception as e:  # noqa: BLE001 - this seed's error, never the child's\n            said = _packed((ident, False, type(e).__name__))\n",
+   "to": "        except ZeroDivisionError:\n            said = b''\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL11",
+   "mutant": "asked although it is not there",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            raise SeedChildLost(\"not there\")\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL15",
+   "mutant": "the first loss is the end",
+   "file": "api/services/ingest_runtime.py",
+   "from": "len(self._lost_at) >= SEED_CHILD_LOSSES and",
+   "to": "len(self._lost_at) >= 1 and",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL19",
+   "mutant": "an answer goes to whoever waits",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                fut = self._waiting.get(ident)\n",
+   "to": "                fut = next(iter(self._waiting.values()), None)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL23",
+   "mutant": "the reader does not start it",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            self._seeds_child.ready()                #",
+   "to": "            pass                #",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL27",
+   "mutant": "the switch does nothing",
+   "file": "api/services/ingest_runtime.py",
+   "from": "os.environ.get(\"INGEST_SEED_CHILD\", \"1\") or \"1\")",
+   "to": "os.environ.get(\"INGEST_SEED_CHILD_\", \"1\") or \"1\")",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL42",
+   "mutant": "a chart another client has counts as new",
+   "file": "api/services/feed_protocol.py",
+   "from": "            return frozenset(i for i in items if not any(i in of(x) for x in others))\n",
+   "to": "            return frozenset(items)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL46",
+   "mutant": "an ended lease moves unheard",
+   "file": "api/services/feed_protocol.py",
+   "from": "            for owner in {None}.union(self._moves, *(c.owners for c in self._clients.values())):\n                self._moves[owner] = self._moves.get(owner, 0) + 1\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL69",
+   "mutant": "the caller's own dict is kept",
+   "file": "api/services/feed_protocol.py",
+   "from": "        c.owners = {o: {s: frozenset(ch) for s, ch in syms.items() if ch}\n                    for o, syms in desired.owners.items()}\n        c.owners = {o: syms for o, syms in c.owners.items() if syms}\n        c.keys = set(desired.keys)\n",
+   "to": "        c.owners = {o: syms for o, syms in desired.owners.items() if syms}\n        c.keys = set(desired.keys)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL51",
+   "mutant": "the routes of closed charts stay",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            if to:\n                self._key_routes[k] = to\n            else:\n                self._key_routes.pop(k, None)\n",
+   "to": "            if to:\n                self._key_routes[k] = to\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL55",
+   "mutant": "a stamp stays after its chart",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            self._wm_drop((cid, sym, key) for cid in self._routes)\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL59",
+   "mutant": "the check runs at the start of a minute",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        if self.bc._clock_ms() % 60_000 < 30_000:\n            return\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL63",
+   "mutant": "it goes on by change after an error",
+   "file": "api/services/feed_protocol.py",
+   "from": "        kept, self.by_change, self._held = self._held, False, {}\n",
+   "to": "        kept, self._held = self._held, dict(self.channels())\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL67",
+   "mutant": "the switch does nothing",
+   "file": "api/services/ingest_feed_server.py",
+   "from": "os.environ.get(\"INGEST_WISHES_BY_CHANGE\", \"1\") or \"1\")",
+   "to": "os.environ.get(\"INGEST_WISHES_BY_CHANGE_\", \"1\") or \"1\")",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL83",
+   "mutant": "a line although nothing was late",
+   "file": "api/services/bar_stream.py",
+   "from": "            if n:\n                before, held",
+   "to": "            if True:\n                before, held",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bar_stream_late_beat.py"
+  }
+ ]
+}

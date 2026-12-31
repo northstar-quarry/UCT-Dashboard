@@ -1,0 +1,134 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "FL04",
+   "mutant": "the rows go as they came",
+   "file": "api/services/ingest_runtime.py",
+   "from": "    rows = sorted(bars, key=lambda b: int(b[\"t\"]), reverse=True)\n",
+   "to": "    rows = list(bars)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL08",
+   "mutant": "one at a time",
+   "file": "api/services/ingest_runtime.py",
+   "from": "    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix=\"seed\")\n",
+   "to": "    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=\"seed\")\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL12",
+   "mutant": "it is waited for before it is up",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            self._life = asyncio.get_running_loop().create_task(self._live())\n        return False\n",
+   "to": "            self._life = asyncio.get_running_loop().create_task(self._live())\n        return True\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL16",
+   "mutant": "a stuck child is waited for",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            ok, said = await asyncio.wait_for(fut, self.limit_s)\n",
+   "to": "            ok, said = await fut\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL20",
+   "mutant": "the errors are not raised",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        if not ok:\n            self.counters[\"errors\"] += 1\n            raise SeedAskFailed(said)\n",
+   "to": "        if not ok:\n            self.counters[\"errors\"] += 1\n            return [], None, fetched_at, None, True\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL24",
+   "mutant": "it lives on after the reader stopped",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        if self._seeds_child is not None:\n            self._seeds_child.end()\n",
+   "to": "        if False:\n            self._seeds_child.end()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL28",
+   "mutant": "the clock is the one of the answer",
+   "file": "api/services/ingest_runtime.py",
+   "from": "                return await child.ask(sym, gap, self.bc._clock_ms())\n",
+   "to": "                return await child.ask(sym, gap, self.bc._clock_ms() + 60_000)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_seeds_child.py"
+  },
+  {
+   "id": "FL43",
+   "mutant": "the seeds move unheard",
+   "file": "api/services/feed_protocol.py",
+   "from": "        if seeds0 != c.seeds:\n            self._moves[None] = self._moves.get(None, 0) + 1\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL47",
+   "mutant": "fewer channels are not noticed",
+   "file": "api/services/feed_protocol.py",
+   "from": "            if had - has:\n                unsub[sym] = had - has\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL70",
+   "mutant": "a number for the lists although it is not counted",
+   "file": "api/services/feed_protocol.py",
+   "from": "        return self._moves.get(owner, 0) if self.by_change else None\n",
+   "to": "        return self._moves.get(owner, 0)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL52",
+   "mutant": "only the client that changed gets the ticker",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            to = [client for client, _, ss in views if s in ss]\n",
+   "to": "            to = [client for client, _, ss in views if s in ss][-1:]\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL56",
+   "mutant": "the charts of a ticker are not counted down",
+   "file": "api/services/ingest_runtime.py",
+   "from": "            n = self._charted.pop(sym, 1) - 1\n            if n > 0:\n",
+   "to": "            n = self._charted.pop(sym, 1)\n            if n > 0:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL60",
+   "mutant": "a wrong union is said, not put right",
+   "file": "api/services/ingest_runtime.py",
+   "from": "        self.server._apply(dataclasses.replace(union.by_whole_lists(),",
+   "to": "        (lambda d: union.by_whole_lists())(dataclasses.replace(fp.ChannelDelta(),",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL64",
+   "mutant": "the seeds are followed again with every chart",
+   "file": "api/services/ingest_side_feeds.py",
+   "from": "        if now[1] is not None and self._synced is not None and now == self._synced:\n            return\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_stream_wishes_by_change.py"
+  },
+  {
+   "id": "FL80",
+   "mutant": "the wait for a processor is called work",
+   "file": "api/services/bar_stream.py",
+   "from": "    ran, waited = now[0] - was[0], now[1] - was[1]\n",
+   "to": "    ran, waited = now[0] - was[0] + now[1] - was[1], 0.0\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bar_stream_late_beat.py"
+  },
+  {
+   "id": "FL84",
+   "mutant": "a machine without the numbers ends the beat",
+   "file": "api/services/bar_stream.py",
+   "from": "    if was is None or now is None:\n        return \"no thread times on this machine\"\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bar_stream_late_beat.py"
+  }
+ ]
+}
