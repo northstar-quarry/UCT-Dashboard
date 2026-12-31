@@ -25,7 +25,8 @@ vi.mock('../../hooks/livePriceStore', async (orig) => ({ ...(await orig()), getS
 const { viewKeyFor, keepTails } = await import('../../data/barStore/prefetch')
 const { useBarSnapshotBars, __resetTfPressDiagForTests } = await import('./useBarSnapshotBars')
 
-const FRI = '2026-11-20', SYM = 'QQ', ANSWER_MS = 400
+const FRI = '2026-11-20', ANSWER_MS = 400
+let SYM = 'QQA', presses = 0   // (a ticker of its own for each press: the page remembers what it asked)
 /** The `n` weekdays before the press's day, oldest first. */
 const daysBack = (n) => { const out = []; for (let d = Date.parse(`${FRI}T12:00:00Z`) - 86400e3; out.length < n; d -= 86400e3) if (new Date(d).getUTCDay() % 6) out.unshift(new Date(d).toISOString().slice(0, 10)); return out }
 /** Traded every minute from the open to 10:21, and in every candle of the `days` weekdays before (hours that are in the session in
@@ -75,8 +76,9 @@ function params(over) {
 }
 
 /** `c.from` is on screen, the device's copy of `c.to` is in the page, and the member presses `c.to`. `answered`: the server has answered
- *  that key too, before the press. `prices`: the page's price rows at the press. `days`: how far back the ticker's candles go. */
-async function press(c, { on = true, answered = false, prices = {}, days } = {}) {
+ *  that key too, before the press. `price`: the page's price row at the press. `days`: how far back the ticker's candles go. */
+async function press(c, { on = true, answered = false, price = null, days } = {}) {
+  SYM = `QQ${String.fromCharCode(65 + presses++)}`
   __setPressQuietCopyForTests(on)
   S.prices = {}
   const w = world(c, market(c, days))
@@ -87,10 +89,10 @@ async function press(c, { on = true, answered = false, prices = {}, days } = {})
   await act(async () => { S.store.persist.hydrate(key, { urgent: true }).catch(() => {}); await vi.advanceTimersByTimeAsync(5) })
   expect(S.store.peek(key)?.deviceRows, 'NON-VACUITY: the page holds the device\'s copy').toBe(true)
   if (answered) {
-    await act(async () => { keepTails(SYM, [c.to], { showExtended: c.ext })(); await vi.advanceTimersByTimeAsync(5000) })   // (what a worked cell asks)
+    await act(async () => { const end = keepTails(SYM, [c.to], { showExtended: c.ext }); await vi.advanceTimersByTimeAsync(5000); end() })   // (what a worked cell asks)
     expect(S.store.peek(key)?.restSeen, 'NON-VACUITY: the server answered it').toBe(true)
   }
-  S.prices = prices
+  S.prices = price ? { [SYM]: price } : {}
   await w.go(et(FRI, ...c.press))
   h.rerender(p)
   const shown = h.result.current.bars
@@ -150,10 +152,10 @@ describe.each([['regular hours, 15m to 5m', REG], ['extended hours, 5m to 60m', 
 })
 
 describe('around that press', () => {
-  const traded = { QQ: { price: 11.5, last_trade_ms: et(FRI, 10, 46, 10) * 1000 } }
+  const traded = { price: 11.5, last_trade_ms: et(FRI, 10, 46, 10) * 1000 }
 
   it('QC3 the page\'s price row names a trade since: held, until the answer', async () => {
-    const a = await press(REG, { prices: traded })
+    const a = await press(REG, { price: traded })
     expect(a.at()).toEqual({ held: true, last: null })
     await a.later(3)
     expect(a.at()).toEqual({ held: false, last: REG.last })
@@ -163,7 +165,7 @@ describe('around that press', () => {
     const a = await press(REG)
     const shown = a.rows()
     expect(a.at().held).toBe(false)
-    S.prices = traded
+    S.prices = { [SYM]: traded }
     a.h.rerender(a.q)
     expect(a.rows()).toEqual(shown)
     expect(a.h.result.current._tfSwitchHold).toBe(false)
