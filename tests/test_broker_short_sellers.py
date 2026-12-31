@@ -12,7 +12,7 @@ import pytest
 
 from api.services.journal_two import positions as positions_service
 from api.services.journal_two import trading_days
-from api.services.journal_two.broker import untold
+from api.services.journal_two.broker import snaptrade_client, untold
 from tests.test_broker_hand_over import at, broker, day, empty_file, on, order, record, review, reviews, run, write_on  # noqa: F401
 from tests.test_broker_open_positions import desk, looks, now  # noqa: F401
 from tests.test_broker_shares_from_before import NVDA, SINCE, checked
@@ -250,6 +250,88 @@ def test_synced_once_more_before_the_next_list(desk):  # noqa: F811
     now(3, "14:00")
     desk.syncs(record("b", "BUY", 10, 200.0, day(3)))
     assert stands(desk) == [("Long", 10, 200.0)]
+
+
+# ── never short: shares from before the records, sold long ago ────────────────
+
+def _old_shares(dated, *more):
+    """Ten from before the records, sold; then trades of ten."""
+    return [*SINCE, record("s0", "SELL", 10, 200.0, dated(60)), *trip("a", 40, 210.0, 212.0, dated=dated, till=39),
+            *trip("b", 33, 221.0, 230.0, dated=dated, till=31), record("p", "BUY", 10, 241.0, dated(12)), *more]
+
+
+@CLOCKS
+@pytest.mark.parametrize("empty", (3, 2, 1), ids=("the second list", "the third", "the fourth"))
+def test_one_of_the_brokers_lists_comes_back_empty(desk, dated, empty):  # noqa: F811
+    """The first list says that ten are held, as many as the records do, so the ten that were sold too many were there before. The empty one says
+    nothing else: it is wrong. All trades stood there as short ones until the next night, and what was written on them was gone."""
+    ten = [(NVDA, 10, 241.0)]
+    night(desk, 6, *_old_shares(dated), holds=ten)
+    nobody_kept_the_lists()
+    night(desk, 4, holds=ten)
+    was = written_on(desk)
+    assert [t[:4] for t in was] == [("Long", 10, 210.0, 212.0), ("Long", 10, 221.0, 230.0)]
+    for ago in (3, 2, 1, 0):
+        night(desk, ago, holds=[] if ago == empty else ten)
+        assert told(desk) == was, ago
+
+
+@CLOCKS
+@pytest.mark.parametrize("then", ("a list comes back empty", "a day trade", "a sale whose record is late"))
+def test_a_month_later(desk, dated, then):  # noqa: F811
+    """Linked with ten shares from before the records. The lists of the first nights say so, and that was dropped once it made no difference any more.
+    It makes one again on the next night on which a list and the records do not agree."""
+    trades = [(27, record("s0", "SELL", 10, 200.0, dated(27)))]
+    for ident, first, last, bought, sold in (("a", 24, 22, 210.0, 220.0), ("b", 20, 18, 221.0, 230.0), *((("n", 3, 3, 241.0, 250.0),) if then == "a day trade" else ())):
+        trades += zip((first, last), trip(ident, first, bought, sold, till=last, dated=dated))
+    if then != "a day trade":
+        trades.append((6, record("p", "BUY", 10, 241.0, dated(6))))
+    late = then == "a sale whose record is late"
+    if late:
+        trades.append((3, record("q", "SELL", 10, 250.0, dated(3, "17:00"))))
+    was = None
+    for ago in range(29, -1, -1):
+        holds = 10 + sum(r["units"] if r["type"] == "BUY" else -r["units"] for day_of_it, r in trades if day_of_it > ago)
+        comes = [r for day_of_it, r in trades if day_of_it - (2 if late and day_of_it == 3 else 1) == ago]
+        night(desk, ago, *(SINCE if ago == 29 else ()), *comes, holds=[(NVDA, holds, 200.0)] if holds and not (then == "a list comes back empty" and ago == 4) else [],
+              made=(ago + 1, "22:16"))
+        if ago == 15:
+            was = written_on(desk)
+            assert [t[:4] for t in was] == [("Long", 10, 210.0, 220.0), ("Long", 10, 221.0, 230.0)]
+        elif was:
+            assert told(desk)[:2] == was, ago
+
+
+def test_a_night_on_which_the_broker_does_not_say_when_it_made_its_list(desk, monkeypatch):  # noqa: F811
+    """The question for the account fails, the list itself comes. It was taken for one as old as the last: ten bought since then could not be on it,
+    so there were ten more, from before the records, and twenty stood here."""
+    night(desk, 7, *trip("a", 40, 210.0, 212.0), *trip("b", 33, 221.0, 230.0))
+    was = written_on(desk)
+    nobody_kept_the_lists()
+    says = snaptrade_client.list_accounts
+
+    async def nothing(*_args, **_kwargs):
+        raise snaptrade_client.SnapError("not now")
+    monkeypatch.setattr(snaptrade_client, "list_accounts", nothing)
+    ten = [(NVDA, 10, 240.0)]
+    night(desk, 5, record("p", "BUY", 10, 240.0, at(6)), holds=ten)
+    assert (told(desk), stands(desk)) == (was, [("Long", 10, 240.0)])
+    monkeypatch.setattr(snaptrade_client, "list_accounts", says)
+    night(desk, 4, holds=ten)
+    assert (told(desk), stands(desk)) == (was, [("Long", 10, 240.0)])
+
+
+@pytest.mark.parametrize("ids", (("n1", "n2"), ("n2", "n1")), ids=("ids in order", "ids the other way round"))
+@pytest.mark.parametrize("held, bought, sold", ((0, 10, 10), (10, 5, 8)), ids=("bought and sold", "more bought, and some sold"))
+def test_a_purchase_comes_before_the_sale_of_its_day(desk, ids, held, bought, sold):  # noqa: F811
+    """The records have the day alone, and the list is from between the two. Read with the sale first, the list seemed to have as many from before the
+    records, and they stood open for a night beside the trade."""
+    night(desk, 9, *SINCE, *[record("b", "BUY", held, 200.0, day(10))] if held else [], holds=[(NVDA, held, 200.0)] if held else [])
+    night(desk, 5, record(ids[0], "BUY", bought, 200.0, day(6)), record(ids[1], "SELL", sold, 220.0, day(6)), holds=[(NVDA, held + bought, 200.0)], made=(6, "13:00"))
+    left = [("Long", held + bought - sold, 200.0)] if held else []
+    assert (stands(desk), sum(t[1] for t in told(desk))) == (left, sold)
+    night(desk, 4, holds=[(NVDA, held + bought - sold, 200.0)] if held else [])
+    assert (stands(desk), sum(t[1] for t in told(desk))) == (left, sold)
 
 
 # ── the lists alone ───────────────────────────────────────────────────────────

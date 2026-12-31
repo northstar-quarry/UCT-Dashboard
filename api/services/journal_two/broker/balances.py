@@ -379,7 +379,7 @@ def since_made(movements: list[tuple[str, str, float]], made: str | None) -> dic
     when, day = timeutil.instant(made), timeutil.compute_trading_day_et(made)
     if day is None:
         return out
-    for symbol, stamp, units in sorted((m for m in movements if str(m[1])[:10] >= day), key=lambda m: timeutil.place_in_day(m[1], 1)):
+    for symbol, stamp, units in sorted((m for m in movements if str(m[1])[:10] >= day), key=lambda m: (timeutil.place_in_day(m[1], 1), m[2] < 0)):
         if timeutil.instant(stamp) > when if timeutil.compute_hour_et(stamp) is not None else (timeutil.compute_trading_day_et(stamp) or "") >= day:
             out.setdefault(symbol, []).append(units)
     return out

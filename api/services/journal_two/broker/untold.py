@@ -53,7 +53,7 @@ class Moves:
     fee, if they say)]."""
 
     def __init__(self, moves: list[tuple]):
-        rows = sorted(((timeutil.place_in_day(when, 1), units, prices) for when, units, *prices in moves), key=lambda row: row[:2])
+        rows = sorted(((timeutil.place_in_day(when, 1), units, prices) for when, units, *prices in moves), key=lambda row: (row[0], row[1] < 0, row[1]))
         self.places = [(ordinal(day), no_moment, at) for (day, no_moment, at), *_ in rows]
         self.days = [day for day, _no_moment, _at in self.places]
         self.at = [None if no_moment else at for _day, no_moment, at in self.places]

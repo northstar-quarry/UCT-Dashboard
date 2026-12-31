@@ -495,6 +495,12 @@ def run_warming_sync_blocking() -> None:
         logging.getLogger("broker_sync").warning("warming sync failed: %s", e)
 
 
+def _list_made(account: dict | None) -> str | None:
+    """When the broker made the list of holdings that it gives now, if it says so."""
+    when = (((account or {}).get("sync_status") or {}).get("holdings") or {}).get("last_successful_sync")
+    return str(when) if when else None
+
+
 async def _as_the_broker_has_it(user_id: str, ba: dict, bu: dict) -> dict | None:
     """The account as the broker describes it, None when it does not. Freshness bookkeeping on the way: the broker-reported holdings snapshot
     time ("positions as of"), the authorization id (needed to request a manual refresh), and the transactions sync-status trio (deterministic
@@ -508,9 +514,7 @@ async def _as_the_broker_has_it(user_id: str, ba: dict, bu: dict) -> dict | None
     if not match:
         return None
     try:
-        ss = match.get("sync_status") or {}
-        hs = (ss.get("holdings") or {}).get("last_successful_sync")
-        tx = ss.get("transactions") or {}
+        tx = (match.get("sync_status") or {}).get("transactions") or {}
         auth_id = match.get("brokerage_authorization")
         tx_done = tx.get("initial_sync_completed")
         paper = match.get("is_paper")
@@ -519,7 +523,7 @@ async def _as_the_broker_has_it(user_id: str, ba: dict, bu: dict) -> dict | None
                 if isinstance(match.get("meta"), dict) else None
         connections.record_holdings_meta(
             user_id, ba["id"],
-            holdings_synced_at=str(hs) if hs else None,
+            holdings_synced_at=_list_made(match),
             authorization_id=str(auth_id) if auth_id else None,
             tx_initial_sync_completed=(bool(tx_done)
                                        if tx_done is not None else None),
@@ -592,7 +596,7 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
         # they are built all the same, and that it failed counts further down, where the open positions are brought up to date.
         raw_positions = listed = holdings_failed = None
         match = await _as_the_broker_has_it(user_id, ba, bu)
-        made = (connections.get_broker_account(user_id, broker_account_id) or ba).get("holdingsSyncedAt")
+        made = _list_made(match)      # when it does not say now, not the date we know: that is of the list before, and what was bought since counts twice
         try:
             raw_positions = await snap.get_positions(
                 bu["snaptradeUserId"], bu["userSecret"], ba["snaptradeAccountId"]
@@ -704,7 +708,7 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
                 # current mark so the UI can show Current + P&L like equities.
                 try:
                     from api.services.journal_two.broker import option_reconstruct as _optr
-                    _optr.reconcile_option_holdings(user_id, ba, raw_option_holdings)
+                    _optr.reconcile_option_holdings(user_id, ba, raw_option_holdings, dated=made is not None)
                 except sqlite3.OperationalError:      # busy: once more (sync_account), or an option sold by now stands open to the next night
                     raise
                 except Exception:  # best-effort; never break the core sync. Said, because the account's open options stand still until it is cured
