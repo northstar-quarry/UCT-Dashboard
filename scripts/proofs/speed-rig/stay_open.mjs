@@ -4,7 +4,7 @@
 // seconds: each chart's last candles with their volume (read from the chart itself), every live frame its connections brought meanwhile and
 // every change of the newest candle (ten looks a second). At the end: the charts' candles beside the server's own answer, then one press of the
 // arrow key: the next row's charts, prepared on a hidden layer all the while, as they come forward and beside the server's answer. The LIVE-stay
-// pass (plan.py, lane.py) opens both sides of an A/B at once, so they see the same trades. Read one with stay_read.mjs, two with stay_ab.mjs.
+// pass (plan.py, lane.py) opens both sides of an A/B at once, so they see the same trades. Read one or both with stay_read.mjs.
 // The account's board is never written (its reads get this board put in, its writes are answered here). Signs out at the end.
 // --dist: this browser alone runs that front end, against the site's own servers (as rig.mjs --dist).
 import { appendFileSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'

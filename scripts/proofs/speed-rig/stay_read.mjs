@@ -1,6 +1,9 @@
 // stay_read.mjs <a.jsonl> [<b.jsonl>] [--per=10]: what a page left open (stay_open.mjs) received and what its charts showed; with two files
 // (the two sides of a LIVE-stay pass, open at the same time) also whether every minute's volume was the same on both and in the server's answer.
-import { readFileSync } from 'node:fs'
+//   node stay_read.mjs --self-check
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 const files = process.argv.slice(2).filter((a) => !a.startsWith('--')), per = Number((process.argv.find((a) => a.startsWith('--per=')) || '--per=10').slice(6))
 const iso = (ms) => new Date(ms).toISOString().slice(11, 19), s1 = (ms) => (ms / 1000).toFixed(1)
 const DTF = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
@@ -18,7 +21,7 @@ function read(file) {
   for (const r of rows) if (r.opened || r.list !== undefined || r.err || r.pageError || r.fatal) console.log(iso(r.at), r.opened ? `open on ${r.opened}, page ${String(r.page).slice(0, 60)}` : JSON.stringify(r).slice(0, 220))
   const F = { 1: [], 5: [] }, C = { 1: [], 5: [] }, CON = new Map()  // every frame and every change of the chart's newest candle (wall ms); connection -> { asked, open, close, pairs }
   const V = { 1: new Map(), 5: new Map() }                      // candle -> its volume on the chart when it was first seen 3 s or more after its end
-  const newest = { 1: null, 5: null }, G = new Map(), firsts = [], seenPre = { 1: null, 5: null }
+  const newest = { 1: null, 5: null }, H = { 1: [], 5: [] }, G = new Map(), firsts = [], seenPre = { 1: null, 5: null }
   const on = rows.find((r) => r.opened)?.opened                 // the ticker on screen: the prepared one's frames say nothing about these charts
   let loads = 0, perfWas = 0                                    // a page left alone loads itself again after a release (lib/quietReload.js): its connections are numbered from 1 again
   for (const r of rows) {
@@ -40,15 +43,20 @@ function read(file) {
         const tf = e[4]
         F[tf].push(at); g.n[tf]++; if (g.last) g.gap = Math.max(g.gap, at - g.last); g.last = at
         if (on && e[3] !== on) continue
-        if (!newest[tf] || e[5] >= newest[tf].t) newest[tf] = { t: e[5], c: e[6], at }
+        if (!newest[tf] || e[5] >= newest[tf].t) {
+          if (!newest[tf] || e[5] !== newest[tf].t || e[6] !== newest[tf].c) H[tf].push({ t: e[5], c: e[6], at })   // each candle and price the stream moved to, in order
+          newest[tf] = { t: e[5], c: e[6], at }
+        }
         if (seenPre[tf] == null && shownHour(e[5]) && e[5] > rows[0].at) seenPre[tf] = { t: e[5], at }
       }
     }
     g.samples++; g.heap = r.heap
     for (const [c, tf] of [['c1', '1'], ['c5', '5']]) {
       const f = newest[tf]; if (!f || !shownHour(f.t)) continue
-      const same = r[c] && r[c][0] === etOf(f.t) && Math.abs(r[c][1] - f.c) < 1e-6
-      if (!same && r.wall - f.at > 1500) { g.behind[c]++; g.worst = Math.max(g.worst, r.wall - f.at) }
+      // behind: since when the stream has gone past what the chart shows (a chart that shows nothing the stream sent: since its last word)
+      const h = H[tf], is = (x) => r[c] && r[c][0] === etOf(x.t) && Math.abs(r[c][1] - x.c) < 1e-6, i = h.findLastIndex(is), same = i >= 0 && i === h.length - 1
+      const late = same ? 0 : r.wall - (i < 0 ? f.at : h[i + 1].at)
+      if (late > 1500) { g.behind[c]++; g.worst = Math.max(g.worst, late) }
       if (same && seenPre[tf] && !seenPre[tf].shown && f.t >= seenPre[tf].t) seenPre[tf].shown = r.wall
     }
   }
@@ -86,8 +94,9 @@ function read(file) {
   return { file, V, server, cuts: [...CON.values()].filter((c) => c.open && c.close && c.close - c.open >= 300000).map((c) => c.close) }
 }
 
-const R = files.map(read)
-if (R.length === 2) {
+function report(files) {
+  const R = files.map(read)
+  if (R.length !== 2) return
   const [a, b] = R
   for (const tf of [1, 5]) {
     const both = [...a.V[tf].keys()].filter((t) => b.V[tf].has(t)).sort((x, y) => x - y), sv = new Map([...a.server[tf], ...b.server[tf]])
@@ -97,3 +106,58 @@ if (R.length === 2) {
     for (const [i, r] of R.entries()) for (const c of r.cuts) { const m = etOf(Math.floor(c / 60000) * 60000); if (tf === 1) console.log(`   ${i ? 'second' : 'first'} page's connection ended ${iso(c)}: ${[m - 60, m, m + 60].map((t) => `${hm(t)} ${a.V[1].get(t)} / ${b.V[1].get(t)} / ${sv.get(t) ?? 'none'}`).join('   ')}   (first / second / server)`) }
   }
 }
+
+/** Two pages made up here, eight minutes long: the first one's connection is cut and the next stands 5.1 s later, the second one's is replaced while
+ *  it still delivers. Each fault below must show in its own number, and only there. */
+function selfCheck() {
+  const T0 = Date.UTC(2026, 11, 30, 16, 0, 0), dir = mkdtempSync(join(tmpdir(), 'stay-read-')), vol = (m) => 1000 + 10 * m
+  const page = (name, { cut, next, ends, twice, lost, frozen = 99 }) => {
+    const out = [{ at: T0, opened: 'NVDA', page: name, entry: '' }], bar = (tf, i, v) => [etOf(T0 + i * tf * 60000), 10, 11, 9, 10 + (i % 3), v]
+    const five = (i) => [0, 1, 2, 3, 4].reduce((v, m) => v + vol(i * 5 + m), 0)
+    let sent = -1
+    for (let t = 2000; t <= 480000; t += 2000) {
+      const log = [], m = Math.floor(t / 60000)
+      if (t === 2000) log.push([100, 1, 'new', 'NVDA:1,NVDA:5', '', 0], [200, 1, 'open'])
+      for (const [at, id, what] of [[next - 100, 2, 'new'], [next, 2, 'open'], [cut, 1, 'close']]) if (at > t - 2000 && at <= t) log.push(what === 'new' ? [at, id, what, 'NVDA:1,NVDA:5', '', 0] : [at, id, what])
+      for (let f = Math.max(sent + 1000, 1000); f <= t; f += 1000) {
+        sent = f
+        const id = f < cut ? 1 : f >= next ? 2 : 0
+        if (id) for (const tf of [1, 5]) { const i = Math.floor(f / tf / 60000); log.push([f, id, 'bar', 'NVDA', String(tf), T0 + i * tf * 60000, 10 + (i % 3), 0, f - 150]) }
+      }
+      const seen = (tf, n) => { const i = Math.floor(t / tf / 60000); return Array.from({ length: n }, (_, k) => i - n + 1 + k).filter((x) => x >= 0).map((x) => bar(tf, x, tf === 5 ? five(x) : vol(x) * (x === twice ? 2 : 1) - (x === lost ? 7 : 0))) }
+      const t1 = seen(1, 4), t5 = seen(5, 3)
+      out.push({ at: T0 + t, wall: T0 + t, perf: t, c1: frozen <= m ? [etOf(T0 + frozen * 60000), 10 + (frozen % 3)] : [t1.at(-1)[0], t1.at(-1)[4]], c5: [t5.at(-1)[0], t5.at(-1)[4]], t1, t5, heap: 1, log, clog: [] })
+    }
+    const all = (tf, n, v) => Array.from({ length: n }, (_, i) => bar(tf, i, v(i)))
+    const srv = (rows, tf) => rows.map((b, i) => [(T0 + i * tf * 60000) / 1000, ...b.slice(1)])
+    const own = all(1, 9, (i) => vol(i)), fives = all(5, 2, five)
+    out.push({ at: T0 + 481000, end: { 1: { chart: own.map((b, i) => (i === ends ? [...b.slice(0, 5), 1] : b)), server: srv(own, 1), st: 200 }, 5: { chart: fives, server: srv(fives, 5), st: 200 } } })
+    const f = join(dir, `${name}.jsonl`)
+    writeFileSync(f, out.map((r) => JSON.stringify(r)).join('\n'))
+    return f
+  }
+  const A = { cut: 400000, next: 405100 }, B = { cut: 401000, next: 395000 }
+  const says = (a, b) => {
+    const was = console.log, lines = []
+    console.log = (x) => lines.push(String(x))
+    try { report([page('first', { ...A, ...a }), page('second', { ...B, ...b })]) } finally { console.log = was }
+    const at = lines.findIndex((l) => l.includes('second.jsonl')), one = lines.slice(0, at), two = lines.slice(at), n = (ls, re) => (ls.map((l) => re.exec(l)).find(Boolean) || []).slice(1).join(' ')
+    const behind = (ls) => ls.filter((l) => /^\d\d:\d\d:\d\d {2,}\d+\/\d+ /.test(l)).reduce((s, l) => s + Number(/ (\d+)\/\d+ +[\d.]+ +[\d.]+ +\d+$/.exec(l.trimEnd())?.[1] ?? NaN), 0)
+    return { cut: n(one, /^ {2}#1 \S+ +([\d.]+ \| [^|]+?) \|/), renewed: n(two, /^ {2}#1 \S+ +([\d.]+ \| [^|]+?) \|/), volumes: n(two, /^\n1m, each .*?: (\d+) on both pages, (\d+) not the same on both, (\d+) not the server/),
+      end: n(two, /^1m at the end: (\d+) candles .*?, (\d+) differ/), behind: `${behind(one)} ${behind(two)}` }
+  }
+  const good = { cut: '399.8 | 5.1', renewed: '400.8 | one was open', volumes: '7 0 0', end: '8 0', behind: '0 0' }
+  const cases = [['as it should be', {}, {}, {}], ['a minute counted twice on the new page', {}, { twice: 6 }, { volumes: '7 1 1' }], ['a trade lost on both', { lost: 6 }, { lost: 6 }, { volumes: '7 0 1' }],
+    ['the new one opens after the old one closed', {}, { next: 401900 }, { renewed: '400.8 | 0.9' }], ['a candle that differs at the end', {}, { ends: 3 }, { end: '8 1' }], ['a chart that stands still while the prices come', {}, { frozen: 6 }, { behind: '0 30' }]]
+  let bad = 0
+  for (const [what, a, b, want] of cases) {
+    const got = says(a, b), w = { ...good, ...want }, off = Object.keys(w).filter((k) => got[k] !== w[k])
+    if (off.length) { bad++; console.error(`self-check FAILED, ${what}: ${off.map((k) => `${k} "${got[k]}", not "${w[k]}"`).join('; ')}`) }
+  }
+  rmSync(dir, { recursive: true, force: true })
+  if (bad) process.exit(1)
+  console.log('stay_read: ok')
+}
+
+if (process.argv.includes('--self-check')) selfCheck()
+else report(files)

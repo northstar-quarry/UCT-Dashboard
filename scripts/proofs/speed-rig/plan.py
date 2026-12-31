@@ -162,7 +162,7 @@ def live_passes() -> list[dict]:
         add("after", board, after, 3, 12, "typed")
         add("after-zo", board, [*after, "--zoom-out-max=1"], 3, 12, "typed")
     # (2026-12-31) A CHART NOBODY TOUCHES, longer than the servers' host lets a connection live (15 minutes): both sides open at once on one
-    # machine, on the first name given (stay_open.mjs; read by stay_ab.mjs): the live price and every minute's volume at the connection's end
+    # machine, on the first name given (stay_open.mjs; read by stay_read.mjs): the live price and every minute's volume at the connection's end
     out.append({"name": "LIVE-stay", "args": ["--minutes=20"], "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": []})
     return out
 
