@@ -191,9 +191,9 @@ import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { priceInput, quoteChange, quotePercent, quotePrice, quoteTone, textTone } from '../lib/presentation/quoteFormat'
-import { COINGECKO_CREDIT, lastTradedText, pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
+import { COINGECKO_CREDIT, isPairShaped, lastTradedText, pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
 import CoinGeckoCredit, { isCoinGeckoSource, listCreditSource } from '../components/attribution/CoinGeckoCredit'
-import { quoteDollarVolume } from '../lib/pairShape'
+import { quoteDollarVolume, quoteUnitVolume } from '../lib/pairShape'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
@@ -1394,8 +1394,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   //    trade (rth_close / rth_volume; before the open that is the previous day's session).
   // sessionQuote(q) is the quote the row AND the sort read (q itself when nothing changes).
   const extMode = sessionMode === 'ext'
-  const sessionQuote = (q) => {
-    if (!onSessionMode || !q) return q
+  // (owner 12-30) A coin trades around the clock: it has no session, so both modes read its plain day change.
+  const sessionQuote = (q, sym) => {
+    if (!onSessionMode || !q || q.asset_class === 'crypto' || isPairShaped(sym)) return q
     const ms = q.market_session
     const extended = ms === 'pre_market' || ms === 'post_market'
     const num = (v) => (Number.isFinite(v) ? v : null)
@@ -3392,7 +3393,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const selectedSym = selection.get()
     const sym = (selectedSym && visibleSymsFlat.includes(selectedSym)) ? selectedSym : visibleSymsFlat[0]
     if (!sym) return null
-    const q = sessionQuote(prices[sym])
+    const q = sessionQuote(prices[sym], sym)
     if (LIVE_COLUMNS[key] || FACT_COLUMNS[key]) {
       const live = LIVE_COLUMNS[key]
       const v = live ? live.value(q, metaData?.[sym]) : factValue(key, factsData?.[sym], q)
@@ -3402,7 +3403,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     }
     if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: quotePrice(q.price, { decimals: pxDigits(sym, q.price) }) }
     if (key === 'chg' && Number.isFinite(q?.change_pct)) return { sym, text: quotePercent(q.change_pct), sign: Math.sign(q.change_pct) }
-    if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(q.volume) }
+    if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(quoteUnitVolume(q, sym)) }
     if (colDerived[key]) { const v = colDerived[key](q); if (Number.isFinite(v)) return { sym, text: key === 'dolvol' ? fmtDolVol(v) : key === 'dcr' ? `${v.toFixed(0)}%` : key === 'dchg' ? `${v >= 0 ? '+' : ''}${v.toFixed(pxDigits(sym, q.price))}` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, sign: key === 'dcr' || key === 'dolvol' ? 0 : Math.sign(v) } }
     return null
   }
@@ -3424,9 +3425,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // until the next explicit re-sort.
     const basis = (key === 'sym') ? null : (sortBasis || prices)
     const num = (s) => {
-      const q = sessionQuote(basis?.[s])
+      const q = sessionQuote(basis?.[s], s)
       if (key === 'price') return q?.price ?? null
-      if (key === 'vol') return q?.volume ?? null
+      if (key === 'vol') return quoteUnitVolume(q, s)
       if (key === 'chg') return q?.change_pct ?? null
       // Intraday quote-derived columns sort off the same helper the cells render from.
       if (colDerived[key]) return colDerived[key](q)
@@ -3861,7 +3862,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         />
       )
     }
-    const q = sessionQuote(prices[sym])
+    const q = sessionQuote(prices[sym], sym)
     // N-day % change, computed LIVE from the current price vs the reference close N
     // trading days ago (backend `refs`), so these columns tick/flash/tint with every
     // quote update just like % Change. Falls back to the backend's static % when the
@@ -3896,7 +3897,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         lastTraded={q?.old ? lastTradedText(q.observed_at) : null}
         priceCredit={isCoinGeckoSource(q?.source) ? COINGECKO_CREDIT : undefined}
         libCells={libKeys.length ? libCellsFor(sym, q) : null}
-        volume={q?.volume ?? null}
+        volume={quoteUnitVolume(q, sym)}
         dchg={colDerived.dchg(q)}
         fromOpen={colDerived.fromopen(q)}
         fromHigh={colDerived.fromhigh(q)}
@@ -4099,7 +4100,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           <div className={styles.wlItems}>
             <ReorderList
               items={items.map(i => (i.name || !metaData[i.sym]?.name ? i : { ...i, name: metaData[i.sym].name }))}
-              quoteFor={(sym) => sessionQuote(prices[sym])}
+              quoteFor={(sym) => sessionQuote(prices[sym], sym)}
               onCommit={(ids) => commitReorder(wl.id, ids)}
               onRemove={(sym) => onRowSwipeRemove(sym, wl.id)}   // the same remove-with-Undo a swipe right does
               onDone={() => setReorderingId(null)}
@@ -4331,7 +4332,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               // Lane R1 #5: Edit order on Flagged (the rows in the list's own order, with handles).
               <ReorderList
                 items={flagged.map(sym => ({ id: sym, sym, name: metaData[sym]?.name || null }))}
-                quoteFor={(sym) => sessionQuote(prices[sym])}
+                quoteFor={(sym) => sessionQuote(prices[sym], sym)}
                 onCommit={commitFlaggedReorder}
                 onRemove={(sym) => onRowSwipeRemove(sym, 'flagged')}
                 onDone={() => setReorderingId(null)}

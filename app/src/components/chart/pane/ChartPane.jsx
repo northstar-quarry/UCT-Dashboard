@@ -1998,9 +1998,8 @@ function ChartPane({
           // its source. The source is the FIRST thing a narrow row sheds (the change's hover text still names it): held on
           // to, it cut BTCUSD to "BTCU" and clipped the buttons. CoinGecko's price keeps its credit, which their plan requires.
           // (2026-12-27) Nor does it shed the age of a price nobody has traded at for an hour or more.
-          sourceNote={isPair ? (rowLevel >= 1 && oneRowMode && !pairNoteText(pairView, true) ? null
-            // whose price it is, and that the newest candle follows it (`cryptoPairs.pairSourceTitle`)
-            : pairNote(pairView, pairNoteText(pairView, rowLevel >= 1 && oneRowMode) || `${pair.source || 'FMP'} bars`)) : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
+          // (owner 12-30) Nothing else follows the change: the price is on the axis, its source in the change's hover text.
+          sourceNote={isPair ? pairNote(pairView, pairNoteText(pairView, rowLevel >= 1 && oneRowMode)) : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
           dayGainColors={{
             up: _hdrInk.dayChangeUp,
             down: _hdrInk.dayChangeDown,
