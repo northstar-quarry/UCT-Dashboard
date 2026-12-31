@@ -5,7 +5,7 @@
 // DEVICE_FRESH_MS (120 s) where the chart allows 90: a daily copy 90-120 s old committed and was then refused, a
 // blank chart for the new symbol (review of #2407). The rail asks the chart's own function, never a number.
 import { describe, it, expect } from 'vitest'
-import { deviceCopyFresh, savedWmBehind, DEVICE_FRESH_MS } from './fresh'
+import { deviceCopyFresh, deviceCopyOfLastNight, savedWmBehind, DEVICE_FRESH_MS } from './fresh'
 import { isDailyTodayBarStaleForPaint, dailyCachePaintVerdict, DAILY_CLOSE_SETTLE_MS } from '../../utils/marketSession'
 
 const NOW = Date.UTC(2026, 10, 18, 16, 31)               // Wed 2026-11-18 11:31 ET: the session is open
@@ -111,5 +111,35 @@ describe('the evening of the session: a D / W / M copy holding the day row is fr
     const night = etMs(EVE_DAY, 22, 0)
     expect(deviceCopyFresh(etMs(EVE_DAY, 20, 0) / 1000, 'D', night)).toBe(true)
     expect(deviceCopyFresh(etMs(EVE_DAY, 18, 59) / 1000, 'D', night)).toBe(false)
+  })
+})
+
+// ⭐ (2026-12-30) IS THE COPY LAST NIGHT'S? What a copy SAYS of its series (where it starts: barStore/persist wholeStart) is taken from
+// the newest nightly pack there can be, and that pack ends with the last session BEFORE today, whatever the hour.
+describe('a copy of the last session before today (deviceCopyOfLastNight)', () => {
+  const stamp = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 1000 + 86400   // a pack's stamp
+  const et = (iso, hh, mm = 0) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10), hh + 5, mm)
+  it.each([
+    ['in the session', et('2026-12-30', 11, 14), '2026-12-29', '2026-12-28'],
+    ['before the open', et('2026-12-30', 8), '2026-12-29', '2026-12-28'],
+    ['in the evening, before the night\'s packs', et('2026-12-30', 21), '2026-12-29', '2026-12-28'],
+    ['after midnight: the day has turned', et('2026-12-31', 1), '2026-12-30', '2026-12-29'],
+    ['on Saturday after the holiday', et('2027-01-02', 12), '2026-12-31', '2026-12-30'],
+    ['on the Monday after it', et('2027-01-04', 10), '2026-12-31', '2026-12-30'],
+    ['the day after a half day', et('2026-12-28', 10), '2026-12-24', '2026-12-23'],
+  ])('%s', (_, now, lastNight, older) => {
+    expect(deviceCopyOfLastNight(stamp(lastNight), now)).toBe(true)
+    expect(deviceCopyOfLastNight(stamp(older), now)).toBe(false)
+  })
+  it('one the live minutes brought forward is newer still; no stamp or no clock: no', () => {
+    const now = et('2026-12-30', 11, 14)
+    expect(deviceCopyOfLastNight(now / 1000 - 60, now)).toBe(true)
+    for (const bad of [null, undefined, NaN, Infinity, '1798588800']) {
+      expect(deviceCopyOfLastNight(bad, now)).toBe(false)
+      expect(deviceCopyOfLastNight(stamp('2026-12-29'), bad)).toBe(false)
+    }
+  })
+  it('it is not the painting rule: in the session that one still refuses last night\'s copy', () => {
+    expect(deviceCopyFresh(stamp('2026-12-29'), 'D', et('2026-12-30', 11, 14))).toBe(false)
   })
 })

@@ -3184,6 +3184,17 @@
       ]
     },
     {
+      "key": "uct.copyStart",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Short daily, weekly and monthly charts open without waiting for older history, switch",
+      "files": [
+        "app/src/data/barStore/copyStartSwitch.js"
+      ]
+    },
+    {
       "key": "uct.createIndicator.lookDefaults:*",
       "store": "localStorage",
       "scope": "device-local",

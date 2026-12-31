@@ -125,6 +125,19 @@ export function deviceCopyFresh(through, tf, nowMs, { extended = false } = {}) {
 }
 
 /**
+ * ⭐ (2026-12-30) IS A D / W / M COPY LAST NIGHT'S: complete through the last session BEFORE today (ET)? That is the newest nightly
+ * pack there can be, all day long, the session included, where `deviceCopyFresh` refuses the same copy for lacking today's bar.
+ * ⛔ NOT A RULE FOR PAINTING. It says only that what the copy SAYS of its series (where it starts: persist.wholeStart) is last
+ * night's word and not an older night's. No number, no clock: no.
+ */
+export function deviceCopyOfLastNight(through, nowMs) {
+  if (typeof through !== 'number' || !Number.isFinite(through)) return false
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false
+  const last = prevSessionISO(etDateLabel(Math.floor(nowMs / 1000)))
+  return !!last && through >= fromChartTime(dayUnix(last) + closeMinuteOf(last) * 60)
+}
+
+/**
  * ⭐ (2026-12-23, boards brief B2: 28 normal-PC board misses a D/W/M member refused `not-fresh` at 18:39-19:04 ET) THE
  * EVENING OF TODAY'S SESSION: A D / W / M COPY HOLDING THE SERVER'S OWN DAY ROW, AS RECENT AS THE SESSION'S OWN BOUND.
  * After the close the device's D copy is the seed through the last session plus today's row from the minute frames (live.js:
