@@ -60,6 +60,10 @@ def test_MS3_the_averages_of_a_program_count_like_a_formula_s():
     ("show me when the trend turns", ["colors"]),
     ("colour the candles blue above the 50 day", []),
     ("shade it #2962ff", []),
+    ("colour it crimson above the 50 day", []),
+    # (rig, 2026-12-30) "by" was read as the name of a colour
+    ("mark the flips and colour the line by the trend", ["colors"]),
+    ("color it when it breaks out", ["colors"]),
     ("RSI with a 50 line", []),
     ("work out the position size for a stop under yesterday's low", ["risk"]),
     ("size the trade at 2% risk", []),

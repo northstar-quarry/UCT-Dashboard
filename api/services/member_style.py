@@ -123,7 +123,9 @@ def _off(memory: Any, part: str) -> bool:
     return bool(kept) and kept.get("value") == OFF
 
 
-_COLOR_WORD = re.compile(r"#[0-9a-f]{6}\b|\bcolou?r(?:s|ed)? (?:it|them|the \w+) \w+|\b(?:green|red|blue|orange|yellow|purple|"
+_COLOR_WORD = re.compile(r"#[0-9a-f]{6}\b|\bcolou?r(?:s|ed)? (?:it|them|the \w+) "
+                         r"(?!(?:by|with|when|while|if|on|for|to|as|based|according|depending|so|and|where|whenever|using|from|differently)\b)\w+|"
+                         r"\b(?:green|red|blue|orange|yellow|purple|"
                          r"violet|teal|pink|white|black|gr[ae]y|cyan|magenta|gold|lime|navy|maroon|brown|aqua)\b", re.I)
 #: an ask that sets one side against the other, or marks bars: the only kind an up and a down colour belong to
 _SIDES = re.compile(r"\b(?:up|down|bull\w*|bear\w*|buy\w*|sell\w*|long|short|trend\w*|signals?|mark\w*|colou?r\w*|shad(?:e|es|ed|ing)|"
