@@ -9,6 +9,7 @@
 //   QC4 what was shown is not taken back while the chart is being drawn
 //   QC5 the press's record names it
 //   QC6 a copy too short for the view, its older candles on the way, is held as before; one that fills it is not
+//   QC7 a copy the chart would draw without its last candle (its status is 'provisional') is held
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createBarStore } from '../../data/barStore/index'
@@ -77,12 +78,17 @@ function params(over) {
 
 /** `c.from` is on screen, the device's copy of `c.to` is in the page, and the member presses `c.to`. `answered`: the server has answered
  *  that key too, before the press. `price`: the page's price row at the press. `days`: how far back the ticker's
- *  candles go. `olderDue`: the history files have not answered yet. */
-async function press(c, { on = true, answered = false, price = null, days, olderDue = false } = {}) {
+ *  candles go. `olderDue`: the history files have not answered yet. `provisional`: the status the chart reads. */
+async function press(c, { on = true, answered = false, price = null, days, olderDue = false, provisional = false } = {}) {
   SYM = `QQ${String.fromCharCode(65 + presses++)}`
   __setPressQuietCopyForTests(on)
   S.prices = {}
   const w = world(c, market(c, days))
+  if (provisional) {   // (the chart reads the snapshot's status; the rule reads the entry)
+    const base = S.store, seen = new WeakMap()
+    const as = (s) => { if (!s?.bars?.length) return s; if (!seen.has(s)) seen.set(s, { ...s, status: 'provisional' }); return seen.get(s) }
+    S.store = Object.create(base, { getSnapshot: { value: (k) => (k.startsWith(`${SYM}_${c.to}`) ? as(base.getSnapshot(k)) : base.getSnapshot(k)) } })
+  }
   if (olderDue) S.store = Object.create(S.store, { lakePending: { value: () => true } })
   const key = viewKeyFor(SYM, c.to, { showExtended: c.ext })
   const p = params({ resolvedTf: c.from, _barsTf: c.from, showExtended: c.ext, activeTfRef: { current: c.from } })
@@ -192,5 +198,10 @@ describe('around that press', () => {
       expect([days, a.at().held]).toEqual([days, held])
       a.end()
     }
+  })
+
+  it('QC7 a copy the chart would draw without its last candle is held, never shown short and completed after', async () => {
+    const a = await press(REG, { provisional: true })
+    expect(a.at()).toEqual({ held: true, last: null })
   })
 })
