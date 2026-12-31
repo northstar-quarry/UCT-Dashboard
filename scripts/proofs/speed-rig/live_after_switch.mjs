@@ -109,13 +109,18 @@ function otherTimeframe(c, old, fromTf) {
   return (by !== 0 && by !== Number(fromTf) * 60) || (c.ni != null && old.ni != null && Math.abs(c.ni - old.ni) > 2)
 }
 
+/** A timeframe is chosen with the mouse: the chart answers the button going down, and the press is stamped with the click after it, about 85 ms
+ *  later; a frame's own stamp is its start. So the other timeframe can stand in a frame from before the press's stamp. */
+const PRESS_BEGAN_MS = 110
+
 /** One press, one chart. `log`: the run's stream log so far (every press's rows, in order); `tf`: the chart's minutes. */
 export function readPress(p, chart, tf, log) {
   const at = (f) => f.c && f.c[chart]
   const frames = p.frames.filter(at)
-  const pre = frames.filter((f) => f.t < p.key).pop()
+  const from = p.dir === 'tf' ? p.key - PRESS_BEGAN_MS : p.key
+  const pre = frames.filter((f) => f.t < from).pop()
   const old = pre && at(pre).nb
-  const shownF = p.dir === 'tf' ? frames.find((f) => f.t >= p.key && at(f).nb && otherTimeframe(at(f), old && at(pre), p.fromTf))
+  const shownF = p.dir === 'tf' ? frames.find((f) => f.t >= from && at(f).nb && otherTimeframe(at(f), old && at(pre), p.fromTf))
     : frames.find((f) => f.t >= p.key && at(f).hs === p.sym && at(f).nb && !(old && at(f).nb[0] === old[0] && same(at(f).nb[1], old[1])))
   if (!shownF) return { sym: p.sym, chart, tf, why: 'the new symbol was never shown' }
   const bars = log.filter((r) => r[2] === 'bar' && r[3] === p.sym && r[4] === tf && !r[7])
@@ -139,16 +144,16 @@ export function readPress(p, chart, tf, log) {
     if (!right && isCurrent(nb, f.t, pair, closed)) right = f
     if (current && right) break
   }
-  const rel = (x) => (x == null ? null : Math.round(x - p.key))
+  const rel = (x) => (x == null ? null : Math.round(x - p.key)), seen = (f) => (f ? Math.max(0, rel(f.t)) : null)
   const live = first ? first[6] : null
   // what the first picture was off by, in whole bars missing at its right edge (below zero: the picture was ahead of the stream)
   const barsMissing = first ? Math.round((wall(first[5]) - nbShown[0]) / 60 / Number(tf)) : null
   // nobody had traded yet (the header): also not when the server's own answer brought the newer candle before the stream did
   const none = barsMissing > 0 && first[8] > p.key && !frames.some((f) => f.t > shownF.t && f.t < first[0] && at(f).nb && at(f).nb[0] > nbShown[0])
     ? (log.some((r) => r[2] === 'bar' && r[3] === p.sym && r[0] < p.key) ? 'quiet' : 'unsure') : null
-  return { sym: p.sym, chart, tf, shown: rel(shownF.t), asked: c0 ? rel(c0.asked) : null, open: c0 ? rel(c0.open) : null, firstBar: first ? rel(first[0]) : null,
+  return { sym: p.sym, chart, tf, shown: seen(shownF), asked: c0 ? rel(c0.asked) : null, open: c0 ? rel(c0.open) : null, firstBar: first ? rel(first[0]) : null,
     traded: first ? rel(first[8]) : null, none,
-    current: current ? rel(current.t) : null, right: right ? rel(right.t) : null, behind: current ? Math.round(current.t - shownF.t) : null,
+    current: seen(current), right: seen(right), behind: current ? Math.round(current.t - shownF.t) : null,
     barsMissing,
     // its price against the first live one
     offPct: live ? Math.abs(nbShown[1] / live - 1) * 100 : null,
@@ -249,10 +254,15 @@ function selfCheck() {
   if (JSON.stringify(atRest([g])) !== '{"seconds":3,"opened":0}') throw new Error(`self-check: rest ${JSON.stringify(atRest([g]))}`)
   // a timeframe press: the ticker and the price stay, the newest candle's start goes back ten minutes; a new 5m candle is not the 15m chart
   const tfPress = { sym: 'QQQ', dir: 'tf', fromTf: '5', tf: '15', key: 1000,
-    frames: [fr(990, 'QQQ', [W + 600, 50]), fr(1010, 'QQQ', [W + 900, 50]), fr(1040, 'QQQ', [W, 50]), fr(1200, 'QQQ', [W, 51])],
+    frames: [fr(880, 'QQQ', [W + 600, 50]), fr(990, 'QQQ', [W + 600, 50]), fr(1010, 'QQQ', [W + 900, 50]), fr(1040, 'QQQ', [W, 50]), fr(1200, 'QQQ', [W, 51])],
     stream: [[900, 3, 'new', 'QQQ:15', ''], [980, 3, 'open'], [1190, 3, 'bar', 'QQQ', '15', T * 1000, 51, 0]] }
   const t = readRun([tfPress], ['5', '60'])
   if (t.length !== 1 || t[0].tf !== '15' || t[0].shown !== 40 || t[0].current !== 200) throw new Error(`self-check: a timeframe press ${JSON.stringify(t)}`)
+  // the same press answered while the button went down: the 15m chart stands in a frame stamped before the click; 1.2 s later older candles join
+  const early = { ...tfPress, frames: [[890, W + 600, 50, 700], [950, W, 50, 420], [1010, W, 50, 420], [1195, W, 51, 420], [2200, W, 51, 900]]
+    .map(([at, nb, price, ni]) => ({ t: at, c: { 'flip-chart': { hs: 'QQQ', nb: [nb, price], ni } } })) }
+  const e = readRun([early], ['5', '60'])[0]
+  if (e.shown !== 0 || e.current !== 195) throw new Error(`self-check: a timeframe answered at the button ${JSON.stringify(e)}`)
   // nobody had traded yet: the new candle's first trade is done 1.3 s after the press, and arrives 0.15 s later
   const later = (spoke, traded, answer, tf = '5') => ({ sym: 'QQQ', key: 1000,
     frames: [fr(990, 'OLD', [W, 50]), fr(1033, 'QQQ', [W, 400]), fr(1400, 'QQQ', answer ? [W + tf * 60, 401] : [W, 400]), fr(2460, 'QQQ', [W + tf * 60, 402]), fr(3000, 'QQQ', [W + tf * 60, 402])],
