@@ -2640,6 +2640,40 @@ var __parts = (function () {
       : (d === 3 && wd >= 1 && wd <= 4 && day !== "2002-07-03") || day === "2002-07-05";
     return half ? 780 : 960;
   }
+  // ── (2026-12-30) the days the exchange is closed on a weekday, by their rule, and the ten closures no rule gives since 2000.
+  // Held to the same calendar day for day by 'jsLaneSessionCalendar.test.js'. "Nobody knew the day before" of those ten, so
+  // 'beforeHoliday' reads the rule alone and never says one was coming
+  var ONCE = ["2001-09-11", "2001-09-12", "2001-09-13", "2001-09-14", "2004-06-11", "2007-01-02", "2012-10-29", "2012-10-30", "2018-12-05", "2025-01-09"];
+  function goodFriday(y) {
+    var a = y % 19, b = Math.floor(y / 100), c = y % 100, e = Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3);
+    var h = (19 * a + b - Math.floor(b / 4) - e + 15) % 30, l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - c % 4) % 7;
+    var n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
+    return Date.UTC(y, Math.floor(n / 31) - 1, n % 31 + 1) - 2 * DAY;
+  }
+  function holiday(ms) {
+    var t = new Date(ms), y = t.getUTCFullYear(), m = t.getUTCMonth() + 1, d = t.getUTCDate(), wd = t.getUTCDay();
+    if (wd === 0 || wd === 6) return false;
+    // a fixed date that falls on a Saturday is kept the Friday before, on a Sunday the Monday after (New Year's Day: the Monday only)
+    function kept(day) { return d === day || (d === day - 1 && wd === 5) || (d === day + 1 && wd === 1); }
+    if (m === 1) return d === 1 || (d === 2 && wd === 1) || (wd === 1 && d >= 15 && d <= 21);
+    if (m === 2) return wd === 1 && d >= 15 && d <= 21;
+    if (m === 3 || m === 4) return ms === goodFriday(y);
+    if (m === 5) return wd === 1 && d >= 25;
+    if (m === 6) return y >= 2022 && kept(19);
+    if (m === 7) return kept(4);
+    if (m === 9) return wd === 1 && d <= 7;
+    if (m === 11) return wd === 4 && d >= 22 && d <= 28;
+    return m === 12 && kept(25);
+  }
+  // what 'bar.session' says of its day: { halfDay, beforeHoliday, afterHoliday }, null before 2000 (the calendar held starts there)
+  function dayKind(day) {
+    var ms = Date.parse(day + "T00:00:00Z"), wd = new Date(ms).getUTCDay();
+    if (day < "2000-01-03") return { halfDay: null, beforeHoliday: null, afterHoliday: null };
+    if (wd === 0 || wd === 6) return { halfDay: false, beforeHoliday: false, afterHoliday: false };
+    var next = ms + (wd === 5 ? 3 : 1) * DAY, prev = ms - (wd === 1 ? 3 : 1) * DAY;
+    return { halfDay: closeMinute(day) < 960, beforeHoliday: holiday(next),
+             afterHoliday: holiday(prev) || ONCE.indexOf(new Date(prev).toISOString().slice(0, 10)) >= 0 };
+  }
   // ── the session the bar shows and the one before it, filled oldest to newest (a script may first ask on the last bar)
   function sessions(sessionAt, gap, kind) {
     var seen = [], cur = null, last = null, cut = null, gapMin = gap / 60000;
@@ -2900,7 +2934,7 @@ var __parts = (function () {
     name(bar.ta, "pivothigh", function (l, r, src) { return typeof l === "string" ? pivot(r, src, l, true) : pivot(l, r, src, true); });
     name(bar.ta, "pivotlow", function (l, r, src) { return typeof l === "string" ? pivot(r, src, l, false) : pivot(l, r, src, false); });
   }
-  return { add: add, closeMinute: closeMinute, flush: flush, forget: forget, reportedAt: reportedAt, gapBlank: function () { return gapAsked; } };
+  return { add: add, closeMinute: closeMinute, dayKind: dayKind, flush: flush, forget: forget, reportedAt: reportedAt, gapBlank: function () { return gapAsked; } };
 })();
 // ⭐⭐⭐ (2026-12-12, change B of the plan to beat Deepvue) THE LIBRARY: the helpers a member's program used to write by hand
 // (session and anchored VWAP with bands, supertrend, DMI / ADX, percent rank and percentiles, linear regression, running
@@ -5018,7 +5052,12 @@ function __run(IN) {
     if (i < 0) return null;
     for (var q = __sess.length; q <= i; q++) {
       var s0 = __sessionOf(t[q], __daily, __gap / 60000), prev = q > 0 ? __sess[q - 1] : null;
-      if (s0) s0.isNew = !prev || prev.day !== s0.day;
+      if (s0) {
+        s0.isNew = !prev || prev.day !== s0.day;
+        // (2026-12-30) the exchange's calendar, worked out once a day; a bar of a week or longer is no one day's
+        var kind = __gap > 345600000 ? null : s0.isNew ? __parts.dayKind(s0.day) : prev;
+        s0.halfDay = kind && kind.halfDay; s0.beforeHoliday = kind && kind.beforeHoliday; s0.afterHoliday = kind && kind.afterHoliday;
+      }
       __sess[q] = s0;
     }
     return __sess[i];
