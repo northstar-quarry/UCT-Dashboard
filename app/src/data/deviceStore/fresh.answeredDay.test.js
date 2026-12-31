@@ -77,6 +77,37 @@ describe('AD4 a day that may change for 45 minutes: an index (barStore/indexFeed
   })
 })
 
+describe('AD5 ...and is asked for once more after two of the server\'s later reads (barStore/indexFeed dayAgainMs: 3 h 10 and 6 h 10 after the close)', () => {
+  const o = { settleMs: 45 * 60_000, againMs: [190 * 60_000, 370 * 60_000] }
+  it.each([
+    // [read, looked at, behind]
+    ['read at 16:45, a second before the first of them', [FRI, 16, 45], [FRI, 19, 9, 59], false],
+    ['...and at it', [FRI, 16, 45], [FRI, 19, 10], true],
+    ['read a second before it', [FRI, 19, 9, 59], [FRI, 20], true],
+    ['read at it, until the second', [FRI, 19, 10], [FRI, 22, 9, 59], false],
+    ['...and at the second', [FRI, 19, 10], [FRI, 22, 10], true],
+    ['read between the two, on Saturday', [FRI, 20], [SAT, 10], true],
+    ['...and on Monday in its session: Friday\'s candle is on that chart too', [FRI, 20], [MON, 11], true],
+    ['read at the second, late in the evening', [FRI, 22, 10], [FRI, 23, 59], false],
+    ['...on Saturday', [FRI, 22, 10], [SAT, 10], false],
+    ['...on Monday before the open', [FRI, 22, 10], [MON, 9, 29, 59], false],
+    ['...on Monday in its session', [FRI, 22, 10], [MON, 11], false],
+    ['...on Monday after its close: the next day\'s own rule', [FRI, 22, 10], [MON, 16], true],
+    ['read on Monday in its session, a minute after it closed', [MON, 15, 59], [MON, 16, 1], true],
+    ['a half day, counted from its own close at 13:00', [HALF, 13, 45], [HALF, 16, 9, 59], false],
+    ['...the first of them', [HALF, 13, 45], [HALF, 16, 10], true],
+    ['...the second', [HALF, 16, 10], [HALF, 19, 10], true],
+  ])('%s', (_, read, at, want) => {
+    for (const ahead of [false, true]) expect(answeredDayBehind(et(...read), et(...at), { ...o, ahead }), `ahead ${ahead}`).toBe(want)
+    if (at[1] !== 16) expect(answeredDayBehind(et(...read), et(...at), { settleMs: o.settleMs }), 'CONTROL: without them').toBe(false)
+  })
+  it('two questions more in an evening, for a press every minute until Monday\'s open', () => {
+    const asked = []
+    for (let at = et(FRI, 15, 50), read = at; at < et(MON, 9, 30); at += 60_000) if (answeredDayBehind(read, at, o)) { asked.push(new Date(at - 5 * 3_600_000).toISOString().slice(0, 16)); read = at }
+    expect([asked.length, ...asked.slice(-4)]).toEqual([26, `${FRI}T16:44`, `${FRI}T16:45`, `${FRI}T19:10`, `${FRI}T22:10`])
+  })
+})
+
 describe('AD3 one answer is enough, and an unknown time is not questioned', () => {
   it('a press a minute from Friday 15:50 to Monday\'s open asks four times, the last at 16:05', () => {
     const asked = []

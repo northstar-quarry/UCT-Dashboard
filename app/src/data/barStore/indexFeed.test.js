@@ -8,7 +8,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createIndexFeed, daySettleMs, INDEX_KEPT_S, INDEX_LATE_S, INDEX_NAMES } from './indexFeed'
+import { createIndexFeed, daySettleMs, dayAgainMs, INDEX_KEPT_S, INDEX_LATE_S, INDEX_NAMES } from './indexFeed'
 import { parseKey, keyOf } from './types'
 import { bucketStartUnix, isRthBar } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -87,6 +87,19 @@ it('IF1b a day is final 45 minutes after the close for the names the server serv
   expect(daySettleMs('SPX') / 60_000 - again, 'minutes left for the server to have read its source').toBeGreaterThanOrEqual(10)
   __setPressIndexClockForTests(false)
   expect(daySettleMs('SPX'), 'the index clock off').toBe(5 * 60_000)
+})
+
+it('IF1c it is asked for twice more, ten minutes after two of the server\'s own later reads, the second its last; never for any other name', () => {
+  const py = readFileSync(path.resolve(process.cwd(), '../api/index_bars.py'), 'utf8')
+  const [, from, to] = /^SETTLED_AGAIN_S = \{"D": tuple\(h \* 3600 for h in range\((\d+), (\d+)\)\)/m.exec(py).map(Number)
+  const hours = Array.from({ length: to - from }, (_, k) => from + k), minutes = (dayAgainMs('SPX') ?? []).map((ms) => ms / 60_000)
+  expect(minutes).toEqual([190, 370])
+  for (const m of minutes) expect(hours, `${m} minutes after the close`).toContain((m - 10) / 60)
+  expect(minutes.at(-1), 'the server\'s last').toBe(hours.at(-1) * 60 + 10)
+  expect([...INDEX_NAMES].every((s) => dayAgainMs(s).length === 2)).toBe(true)
+  expect(['SPY', 'AAPL', 'VIXY'].flatMap(dayAgainMs)).toEqual([])
+  __setPressIndexClockForTests(false)
+  expect(dayAgainMs('SPX'), 'the index clock off').toEqual([])
 })
 
 describe.each(Object.keys(NAMES))('%s', (sym) => {
