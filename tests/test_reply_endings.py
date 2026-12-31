@@ -79,6 +79,21 @@ def test_re4_an_estimate_the_reply_already_calls_one_is_said_once_and_a_silent_r
         "Delta is drawn in its own pane.", {"estimates": ["the greeks come from a pricing model"]})
 
 
+PROFILE = ("The busiest price has a yellow row and a \"POC\" label. Rows are estimates: each bar's volume is spread over its range. "
+           "The profile moves as today's bar forms.")
+SPREAD = ("Each price row's volume is an estimate: each bar's volume spread over its high-low range, standing in for true "
+          "volume at each price")
+
+
+def test_re4_the_word_estimate_and_what_it_stands_in_for_are_no_part_of_what_is_estimated():
+    assert sc.with_estimates(PROFILE, {"estimates": [SPREAD]}) == PROFILE
+
+
+def test_re4_CONTROL_another_estimate_beside_the_one_said_is_still_told():
+    said = sc.with_estimates(PROFILE, {"estimates": [SPREAD, "buying pressure is an estimate from where each bar closes in its range"]})
+    assert "buying pressure" in said and "standing in" not in said
+
+
 PEERS = """const COLS = { me: '#facc15', p1: '#ef4444' }
 indicator({
   name: 'Stock vs peer', pane: 'own', inputs: {},
