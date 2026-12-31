@@ -153,6 +153,7 @@ import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
 import { NO_REPLAY, replayStartedAt, replayStepped } from '../../components/chart/replayStepper'
 import { addReloadCheck } from '../../lib/reloadHolds'
+import { useReloadHold } from '../../lib/useReloadHold'
 import { initEarningsPack } from '../../lib/earningsPack'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
@@ -1964,6 +1965,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // only stepReplayTo moves `cutoff` (and `load`) alone.
   const [replay, setReplay] = useState(NO_REPLAY)
   const replayCutoff = replay.cutoff
+  useReloadHold(!!replayCutoff, 'a bar replay')                          // lib/quietReload.js: where it stands is kept nowhere else
   // Playback: the chart widget id whose chart drives ▶ (one chart steps; every linked chart follows the cutoff), or null.
   const [replayPlayId, setReplayPlayId] = useState(null)
   const [replaySpeed, setReplaySpeed] = useState(1)

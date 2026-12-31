@@ -9,10 +9,55 @@ import { getClientBuildId, createBuildWatcher, fetchBuildSafe } from './buildVer
 import { announceNewBuild, clearNewBuild } from './reloadGuard'
 import { watchFieldInput } from './reloadHolds'
 
-// ⭐ A confirmed newer build is also applied by itself at a quiet moment (lib/quietReload.js, loaded only then; the toast
-// stays as the fallback), and the load right after such a reload puts the page back (its sessionStorage note).
-const quiet = (fn) => import('./quietReload').then(fn, () => {})
+// ⭐ A confirmed newer build is also applied by itself at a quiet moment (lib/quietReload.js; the toast stays as the
+// fallback), and the load right after such a reload puts the page back (its sessionStorage note).
+//
+// ⭐ (2026-12-31, seen on the live site) THAT MODULE IS FETCHED WHILE THIS PAGE'S BUILD IS STILL THE ONE BEING SERVED. It
+// was fetched only once a newer build was confirmed. By then the page server holds the NEW build's files alone and answers
+// this page's hashed name with 404; unless the edge had kept a copy the import failed, nothing asked again, and the page
+// stayed on its old build until the member clicked Reload (browsers and the desktop app alike). So it is fetched once the
+// page has been open WARM_AFTER_MS, at idle and never within a press (`warmIn`), asked again WARM_RETRY_MS after a failure,
+// WARM_TRIES times at most, and armed from memory when the release comes. The name is hashed: the copy is always this
+// page's own build's, on the entry already running here.
+export const WARM_AFTER_MS = 60_000
+export const WARM_RETRY_MS = 5 * 60_000
+export const WARM_TRIES = 12
+/** Looked at again after this long when the member has just pressed something. */
+export const WARM_PRESS_MS = 5000
 let restoreLooked = false
+const fromBuild = () => import('./quietReload')
+let load = fromBuild
+let quiet = null                                               // the module, once it is here
+let asking = false
+let failed = 0
+let warmTimer = null
+let wanted = null                                              // the confirmed newer build it is to be armed for
+
+const arm = () => { try { quiet.armForBuild(wanted) } catch { /* the toast stays */ } }
+/** Fetch the module `ms` from now, at idle. */
+function warmIn(ms) {
+  if (quiet || asking) return
+  clearTimeout(warmTimer)
+  warmTimer = setTimeout(() => {
+    const run = () => {
+      if (!watcher) return                                     // the page let go of the watch meanwhile
+      // (the browser's own word for "a key or a pointer went down within the last seconds": a switch may be being answered)
+      if (navigator.userActivation?.isActive) warmIn(WARM_PRESS_MS)
+      else fetchQuiet()
+    }
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 10_000 })
+    else run()
+  }, ms)
+}
+/** Fetch the module now (one request at a time). Resolves it, or null; never rejects. */
+async function fetchQuiet() {
+  if (quiet || asking) return quiet
+  asking = true
+  try { quiet = await load() } catch { failed += 1 }
+  asking = false
+  if (quiet) { if (wanted) arm() } else if (watcher && failed < WARM_TRIES) warmIn(WARM_RETRY_MS)
+  return quiet
+}
 
 /* global __UCT_BUILT_AT__ */
 /** This page's own build time (vite.config.js `uctBuiltAt`; '' in dev and tests). */
@@ -24,18 +69,26 @@ export function isNewerBuild(serverBuiltAt, clientBuiltAt = CLIENT_BUILT_AT) {
     && ISO.test(serverBuiltAt) && ISO.test(clientBuiltAt) && serverBuiltAt > clientBuiltAt
 }
 
+/** Arm the quiet reload for build `id` (null: disarm). Not here yet (its fetches failed): asked once more, now. */
+function want(id) {
+  wanted = id
+  if (quiet) arm()
+  else if (id) { failed = 0; warmIn(0) }
+}
+
 const STOP_GRACE_MS = 2000
 let refs = 0
 let watcher = null
 let stopTimer = null
 
 // The default source is the frontend's own identity (/build.json), with /api/health as its fallback.
-export function acquireBuildWatch({ fetchHealth = fetchBuildSafe, intervalMs, clientBuiltAt = CLIENT_BUILT_AT } = {}) {
+export function acquireBuildWatch({ fetchHealth = fetchBuildSafe, intervalMs, clientBuiltAt = CLIENT_BUILT_AT, loadQuiet } = {}) {
   refs += 1
+  if (loadQuiet) load = loadQuiet
   try { watchFieldInput(document) } catch { /* the generic unsaved-text hold (lib/reloadHolds.js), from the first input */ }
   if (!restoreLooked) {
     restoreLooked = true
-    try { if (sessionStorage.getItem('uct.quietReload.restore')) quiet((m) => m.restoreAfterQuietReload()) } catch { /* none */ }
+    try { if (sessionStorage.getItem('uct.quietReload.restore')) void fetchQuiet().then((m) => m?.restoreAfterQuietReload()).catch(() => {}) } catch { /* none */ }
   }
   if (stopTimer) { clearTimeout(stopTimer); stopTimer = null }
   if (!watcher) {
@@ -45,11 +98,12 @@ export function acquireBuildWatch({ fetchHealth = fetchBuildSafe, intervalMs, cl
       // the toast for any other build; the quiet reload only toward a LATER one (never back and forth between two pods)
       onNewBuild: (id, info) => {
         announceNewBuild(id)
-        quiet((m) => m.armForBuild(isNewerBuild(info?.builtAt, clientBuiltAt) ? id : null))
+        want(isNewerBuild(info?.builtAt, clientBuiltAt) ? id : null)
       },
-      onBuildCleared: () => { clearNewBuild(); quiet((m) => m.armForBuild(null)) },
+      onBuildCleared: () => { clearNewBuild(); want(null) },
       ...(intervalMs ? { intervalMs } : {}),
     })
+    warmIn(WARM_AFTER_MS)
   }
   let released = false
   return () => {
@@ -72,4 +126,10 @@ export function __resetBuildWatchForTests() {
   watcher = null
   refs = 0
   restoreLooked = false
+  clearTimeout(warmTimer)
+  load = fromBuild
+  quiet = null
+  asking = false
+  failed = 0
+  wanted = null
 }

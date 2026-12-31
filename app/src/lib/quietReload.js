@@ -10,7 +10,9 @@
 //
 //   1. a NEWER build is confirmed for this page (lib/buildWatch.js arms this only for a build stamped later than the
 //      page's own, seen on two polls of the same source: two pods on different builds cannot bounce a page), and this page has not already reloaded toward it (LOOP_GUARD_MS: a
-//      stale CDN that keeps serving the old entry must not reload a page in a loop);
+//      stale CDN that keeps serving the old entry must not reload a page in a loop); and the page has been open for
+//      MIN_OPEN_MS, at any hour, hidden or not (the site is released many times a day, and every reload costs the page
+//      what it holds in memory: at most one in that time, since every reload starts the count again);
 //   2. NO MEMBER WORK WOULD BE LOST: nothing holds (lib/reloadHolds: ANY text field, textarea or contenteditable typed
 //      into and not yet saved, whoever rendered it; plus the editors, recordings, the Desk video, voice and agent runs
 //      that register by hand), no dialog or modal is open, no text is being typed into a focused field, no <video> or
@@ -42,8 +44,8 @@
 // (both are not persisted by the charts page). Each chart's COMMITTED view date (its date box) comes back too, through this
 // reload's one-shot note only (lib/restoredView.js: never stored anywhere a member's own reload would read it).
 //
-// Loaded lazily (lib/buildWatch.js imports it only once a newer build is confirmed, or to restore after a quiet
-// reload), so first open pays nothing for it.
+// Loaded lazily (lib/buildWatch.js imports it at an idle moment once the page has been open a minute, while its build's
+// files are still served, or to restore after a quiet reload), so first open pays nothing for it.
 
 import { reloadHolds } from './reloadHolds'
 import { preferenceWritesOpen } from '../hooks/usePreferences'
@@ -54,6 +56,8 @@ import { serverNow } from './serverClock'
 import { captureViewDates, seedRestoredViewDates } from './restoredView'
 import { onPress, PRESS, PRESS_OR_TYPE } from './pressClock'
 
+/** A page moves by itself only once it has been open this long: at most one such reload in that time. */
+export const MIN_OPEN_MS = 2 * 3600_000
 /** No input for this long and the visible page is quiet (outside the regular session, or past the cap). */
 export const QUIET_IDLE_MS = 10 * 60_000
 /** Never within this long of the last input, even hidden: a switch is still being answered, and every debounced save an
@@ -98,17 +102,19 @@ const TEXT_INPUT = /^(text|search|email|url|tel|number|password|date|time|dateti
  * @param {string|null} s.target       the confirmed newer build id (null: none)
  * @param {number} s.announcedAt       when it was confirmed (ms)
  * @param {number} s.now               ms
- * @param {number} s.lastInputAt       ms of the newest member input (-Infinity: none this load)
+ * @param {number} s.lastInputAt       ms of the newest member input since the watch began (none: its start)
  * @param {boolean} s.hidden           the app is hidden
  * @param {boolean} s.rth              the regular session is open (the server's clock)
  * @param {string[]} s.holds           what would be lost (reloadHolds + the page's own: dialogs, typing)
  * @param {boolean} s.popouts          a reload would close a window in use (reloadGuard.shouldDeferReload)
  * @param {boolean} s.looped           this page already reloaded toward `target` within LOOP_GUARD_MS
+ * @param {number} s.openMs            how long this page has been open (`openFor`)
  * @param {boolean|null} s.allowed     the server's switch (true: on; anything else: off). Asked LAST, by the caller.
  */
 export function decide(s) {
   if (!s.target) return { go: false, why: 'no newer build' }
   if (s.looped) return { go: false, why: 'already reloaded toward this build' }
+  if (!(s.openMs >= MIN_OPEN_MS)) return { go: false, why: 'opened not long ago' }
   if (s.holds && s.holds.length) return { go: false, why: `would lose: ${s.holds.join(', ')}` }
   if (s.popouts) return { go: false, why: 'a pop-out window is open' }
   if (!(s.now - s.lastInputAt >= INPUT_SETTLE_MS)) return { go: false, why: 'input just now' }
@@ -152,6 +158,14 @@ function _shown(el) {
     if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false
     return el.getClientRects().length > 0
   } catch { return true }
+}
+
+/** How long this page has been open, in ms: since its own load, so a reload, or a tab the browser brought back by loading it
+ *  again, begins at zero. The longer of two clocks: the page's own (`performance.now`; a clock set back never holds it up)
+ *  and the wall (time the computer slept, which the first may leave out). */
+export function openFor(perf = performance, wall = Date.now()) {
+  const own = perf.now(), byWall = wall - perf.timeOrigin
+  return byWall > own ? byWall : own
 }
 
 function _session() {
@@ -311,11 +325,15 @@ export function armQuietReload(target, {
   capture = () => captureScroll(win, doc),
   held = () => captureHeld(),
   views = () => captureViewDates(),
+  open = () => openFor(),
   setTimer = (fn, ms) => setInterval(fn, ms),
   clearTimer = (h) => clearInterval(h),
   presses = (cb) => onPress(cb, PRESSES),
 } = {}) {
-  let lastInputAt = -Infinity
+  // ⛔ What the member did BEFORE this watch began is not known here (its listeners start now), so the start counts as input.
+  // From -Infinity a page in use went at the first look, CHECK_MS after the release was confirmed, when nothing was touched
+  // in just those seconds (reading a chart in the evening): rule 4 asks for QUIET_IDLE_MS.
+  let lastInputAt = now()
   let allowed = null
   let allowedAt = -Infinity
   let busy = false
@@ -339,7 +357,7 @@ export function armQuietReload(target, {
   function state() {
     return {
       target, announcedAt, now: now(), lastInputAt, hidden: !visible(), rth: rth(sessionNow()),
-      holds: [...holds(), ...page(doc)], popouts: deferred(), looped: looped(), allowed,
+      holds: [...holds(), ...page(doc)], popouts: deferred(), looped: looped(), openMs: open(), allowed,
     }
   }
 
