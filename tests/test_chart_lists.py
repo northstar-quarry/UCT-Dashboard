@@ -288,7 +288,7 @@ def test_a_symbol_with_none_reads_null_and_an_alert_reads_the_list(monkeypatch, 
 
 
 # ── the assistant ─────────────────────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("group, wants, kind", [("headlines", "Source A", "label"), ("blocks", "shares at", "line"), ("prints", "above ask", "label"),
+@pytest.mark.parametrize("group, wants, kind", [("headlines", "Source A", "label"), ("blocks", "shares at", "line"), ("prints", "below bid", "label"),
                                                 ("holders", "Fund A", "table"), ("chain", "Call delta", "line")])
 def test_the_taught_program_draws_on_the_check(group, wants, kind):
     src = next(p["source"] for p in json.loads(js_examples.EXEMPLARS.read_text(encoding="utf-8"))["programs"] if p["id"] == "capability-" + group)

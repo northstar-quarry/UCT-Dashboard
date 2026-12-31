@@ -154,6 +154,40 @@ def test_another_read_not_in_hand_keeps_its_own_line():
     assert samples.said(V) is None
 
 
+def _example(key):
+    lib = json.loads((Path(__file__).parents[1] / "api/data/js_capability_examples.json").read_text(encoding="utf-8"))
+    return next(e["source"] for e in lib["programs"] if e["id"] == key)
+
+
+def _with_items(did, rows, items):
+    given = der.made_up(did, rows)
+    key = ssl.now_key(did)
+    return {**given, key: {**given[key], "items": items, "of": len(items)}}
+
+
+@needs_engine
+def test_prints_every_day_do_not_put_a_label_on_every_bar():
+    """AMD had 4 to 17 sweeps of $1M or more in each of eight sessions (the tape, 2026-12-31); the example labelled them all."""
+    rows = _rows(120)
+    one = der.made_up("EV-FPR-D0", rows)[ssl.now_key("EV-FPR-D0")]["items"][0]
+    days = [dt.datetime.fromtimestamp(r["t"], tz=dt.timezone.utc).date().isoformat() for r in rows[-60:]]
+    items = [{**one, "day": d, "at": None, "premium": 1e6 + 1e5 * k + n} for k, d in enumerate(days) for n in range(6)]
+    drawn = ssl.run(_example("capability-prints"), rows, data_columns=_with_items("EV-FPR-D0", rows, items))["drawings"]
+    assert drawn["count"] == 11, drawn["count"]                 # ten labels and the table
+    assert drawn["texts"][0]["text"].startswith("$"), drawn["texts"]
+
+
+@needs_engine
+def test_blocks_at_nearly_one_price_are_one_level():
+    rows = _rows(120)
+    items = der.made_up("EV-FDB-D0", rows)[ssl.now_key("EV-FDB-D0")]["items"][:4]
+    assert len(items) == 4
+    items = [{**b, "price": p, "dollars": 5e6} for b, p in zip(items, (40.0, 40.1, 40.2, 45.0))]
+    drawn = ssl.run(_example("capability-blocks"), rows, data_columns=_with_items("EV-FDB-D0", rows, items))["drawings"]
+    assert drawn["count"] == 4, drawn["count"]                  # two levels: a line and its text each
+    assert drawn["texts"][0]["text"] == "$15.00M in 3", drawn["texts"]
+
+
 @needs_engine
 def test_every_example_passes_its_own_check():
     lib = json.loads((Path(__file__).parents[1] / "api/data/js_capability_examples.json").read_text(encoding="utf-8"))
