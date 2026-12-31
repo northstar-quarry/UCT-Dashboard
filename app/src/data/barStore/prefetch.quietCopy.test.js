@@ -85,7 +85,8 @@ describe('Q2 any doubt, and the press waits as before', () => {
     expect([price(at(10, 46, 5) * 1000), price(at(10, 21) * 1000), price(null)]).toEqual([null, 'quiet', 'quiet'])
   })
   it('a candle before the open says nothing in a chart of the regular hours, and does in one of the extended', () => {
-    const early = { held: { bars: [bar(at(8, 0) - 86400 * 0 - 3600 * 17)] }, more: { 1: { bars: [bar(at(8, 0))] } } }
+    const eve = [bar(et('2026-11-19', 15, 55))]
+    const early = { held: { bars: eve }, shown: { bars: eve }, more: { 1: { bars: [bar(at(8, 0))] } } }
     expect([ask(early), ask({ ...early, ext: true })]).toEqual(['quiet', null])
   })
   it('the 24-hour view', () => {

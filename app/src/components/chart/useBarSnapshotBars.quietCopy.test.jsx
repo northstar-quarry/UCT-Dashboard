@@ -22,31 +22,34 @@ import { __setPressQuietCopyForTests } from './pressSwitch'
 const S = vi.hoisted(() => ({ store: null, prices: {} }))
 vi.mock('../../data/barStore/index', async (orig) => ({ ...(await orig()), getBarStore: () => S.store }))
 vi.mock('../../hooks/livePriceStore', async (orig) => ({ ...(await orig()), getSnapshot: () => S.prices }))
-const { viewKeyFor } = await import('../../data/barStore/prefetch')
+const { viewKeyFor, keepTails } = await import('../../data/barStore/prefetch')
 const { useBarSnapshotBars, __resetTfPressDiagForTests } = await import('./useBarSnapshotBars')
 
 const FRI = '2026-11-20', SYM = 'QQ', ANSWER_MS = 400
-const DAYS = ['2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19']
-/** Traded every minute from `open` to 10:21, and through the sessions of the eight days before. */
-const market = (open) => [...DAYS.flatMap((d) => steady(et(d, 9, 30), et(d, 15, 59))), ...steady(et(FRI, ...open), et(FRI, 10, 21))]
-const REG = { ext: false, from: '15', to: '5', open: [9, 30], ready: [10, 46, 5], through: [10, 46], press: [10, 46, 20], last: et(FRI, 10, 20) }
-const HOUR = { ext: true, from: '5', to: '60', open: [4, 0], ready: [11, 1, 5], through: [11, 1], press: [11, 1, 20], last: et(FRI, 10, 0) }
+/** The `n` weekdays before the press's day, oldest first. */
+const daysBack = (n) => { const out = []; for (let d = Date.parse(`${FRI}T12:00:00Z`) - 86400e3; out.length < n; d -= 86400e3) if (new Date(d).getUTCDay() % 6) out.unshift(new Date(d).toISOString().slice(0, 10)); return out }
+/** Traded every minute from the open to 10:21, and in every candle of the `days` weekdays before (hours that are in the session in
+ *  summer time too: the copy of 1h goes back that far). */
+const market = (c, days = c.days) => [...daysBack(days).flatMap((d) => (c.ext ? steady(et(d, 5), et(d, 18), 60) : steady(et(d, 9, 30), et(d, 15, 55), 5))), ...steady(et(FRI, ...c.open), et(FRI, 10, 21))]
+const REG = { ext: false, from: '15', to: '5', days: 11, open: [9, 30], ready: [10, 46, 5], through: [10, 46], press: [10, 46, 20], last: et(FRI, 10, 20) }
+const HOUR = { ext: true, from: '5', to: '60', days: 45, open: [4, 0], ready: [11, 1, 5], through: [11, 1], press: [11, 1, 20], last: et(FRI, 10, 0) }
 
-function world(c, { trades, days = 9 }) {
+function world(c, trades) {
   _resetExtHours({ on: c.ext, account: c.ext })
   vi.setSystemTime(et(FRI, ...c.ready) * 1000 - 5000)
   const slotTf = (slot) => { const t = String(slot).replace(/^e/, ''); return t === '60' && c.ext ? '60e' : t }
   const hit = (sym, slot) => {
     if (sym !== SYM || slotTf(slot).replace('e', '') !== c.to) return null
     const tf = slotTf(slot), through = et(FRI, ...c.through)
-    const rows = rowsOf(trades, tf, { upto: through, rth: !c.ext }).filter((b) => b.t >= et(FRI, 0, 0) - (days - 1) * 86400)
+    const rows = rowsOf(trades, tf, { upto: through, rth: !c.ext })
     const last = rows[rows.length - 1]
     return { rows, n: rows.length, through, savedAt: through * 1000, formingT: endOf(last.t, tf) > through ? last.t : null, ...(c.ext ? { eth: true } : null) }
   }
   const request = vi.fn((url) => new Promise((resolve, reject) => setTimeout(() => {
     const tf = /[?&]tf=(\w+)/.exec(String(url))?.[1]
     if (!String(url).startsWith('/api/bars/')) { reject(new Error('not in this rail')); return }
-    resolve(answerOf(SYM, trades, tf === '60' && c.ext ? '60e' : tf, Math.floor(Date.now() / 1000)))
+    const all = answerOf(SYM, trades, tf === '60' && c.ext ? '60e' : tf, Math.floor(Date.now() / 1000)), since = Number(/[?&]since=(\d+)/.exec(String(url))?.[1] ?? 0)
+    resolve({ ...all, bars: all.bars.filter((b) => b.t >= since) })
   }, ANSWER_MS)))
   S.store = createBarStore({
     request, history: null, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => false, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
@@ -72,11 +75,11 @@ function params(over) {
 }
 
 /** `c.from` is on screen, the device's copy of `c.to` is in the page, and the member presses `c.to`. `answered`: the server has answered
- *  that key too, before the press. `prices`: the page's price rows at the press. `days`: how many days back the device's copy goes. */
+ *  that key too, before the press. `prices`: the page's price rows at the press. `days`: how far back the ticker's candles go. */
 async function press(c, { on = true, answered = false, prices = {}, days } = {}) {
   __setPressQuietCopyForTests(on)
   S.prices = {}
-  const w = world(c, { trades: market(c.open), days })
+  const w = world(c, market(c, days))
   const key = viewKeyFor(SYM, c.to, { showExtended: c.ext })
   const p = params({ resolvedTf: c.from, _barsTf: c.from, showExtended: c.ext, activeTfRef: { current: c.from } })
   const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
@@ -84,7 +87,7 @@ async function press(c, { on = true, answered = false, prices = {}, days } = {})
   await act(async () => { S.store.persist.hydrate(key, { urgent: true }).catch(() => {}); await vi.advanceTimersByTimeAsync(5) })
   expect(S.store.peek(key)?.deviceRows, 'NON-VACUITY: the page holds the device\'s copy').toBe(true)
   if (answered) {
-    await act(async () => { S.store.network.ensure(key, { priority: 'visible' }); await vi.advanceTimersByTimeAsync(ANSWER_MS + 50) })
+    await act(async () => { keepTails(SYM, [c.to], { showExtended: c.ext })(); await vi.advanceTimersByTimeAsync(5000) })   // (what a worked cell asks)
     expect(S.store.peek(key)?.restSeen, 'NON-VACUITY: the server answered it').toBe(true)
   }
   S.prices = prices
@@ -181,7 +184,7 @@ describe('around that press', () => {
 
   it('QC6 a copy that does not fill the view is held as before', async () => {
     for (const on of [false, true]) {
-      const a = await press(REG, { on, days: 1 })
+      const a = await press(REG, { on, days: 3 })
       expect([on, a.at().held]).toEqual([on, true])
       a.end()
     }
