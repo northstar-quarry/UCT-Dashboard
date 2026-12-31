@@ -167,7 +167,7 @@ def test_undoing_the_last_exit_brings_every_button_back(desk):                  
     desk.press(undo_button(desk))
     alerts = [c["json"] for c in desk.discord.of("PATCH", image=False) if "content" not in c["json"]]  # not a late "Undone."
     back = [list(buttons(m)) for m in alerts[-2:]]
-    assert back == [["Trim", "Exit", "Add", "Edit"], ["Trim", "Exit", "Add"]]
+    assert back == [["Trim", "Exit", "Add", "Edit", "Update"], ["Trim", "Exit", "Add"]]
 
 
 def test_undo_takes_the_add_off_again(desk):                                                       # noqa: F811

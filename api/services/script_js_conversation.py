@@ -723,9 +723,23 @@ def _probe_data_columns(ids: Any, n: int) -> Dict[str, List[Optional[float]]]:
         for k, i in enumerate(list(ids or [])):
             out[str(i)] = [None if j < PROBE_DATA_BLANK else round(100.0 + 10.0 * math.sin((j // 5) / 3.0 + k), 4)
                            for j in range(n)]
+        out.update(_probe_options(n) if OPTIONS_READ in out else {})
         return out
     except Exception:                              # noqa: BLE001
         return {}
+
+
+OPTIONS_READ = "EV-FOS-D0"                      # ``script_server_lane.OPTIONS_READ``: what ``bar.options()`` reads
+
+
+def _probe_options(n: int) -> Dict[str, List[Optional[float]]]:
+    """A made options picture around the probe's price, as ``bar.options()`` is handed it: 21 strikes, a wall either side."""
+    from api.services import script_server_lane as ssl
+    rows = [[float(PROBE_PRICE * (0.9 + 0.01 * k)), 1000.0 + 300 * (k % 5), 900.0 + 250 * (k % 4), 2e6 + 1e5 * k, -2e6 + 5e4 * k]
+            for k in range(21)]
+    return {ssl.OPTIONS_NOW_KEY: ssl.options_now_column({
+        "asOf": 1_700_000_000, "spot": PROBE_PRICE, "callWall": rows[15][0], "putWall": rows[5][0], "zeroGamma": rows[9][0],
+        "strikes": rows}, n)}
 
 
 #: ⭐⭐ (2026-12-10, picture round 5) the sandbox's refusals of an OUTPUT's value or declaration (`prelude.js`
@@ -2249,6 +2263,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     if not prior and code_paste.kind_of(message) not in (code_paste.PINE, code_paste.DEEPVUE) and not tools:
         out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += tools
+    if not prior:                          # (2026-12-30) their own usual colours, risk, average, where the ask leaves one open
+        out[0]["content"] += "".join(f" {line}" for line in door_saved_uses.style_lines(message))
     from api.services import long_spec      # ⭐⭐ (2026-12-22, X068 / X069) a long, exact spec is built whole
     out[0]["content"] += long_spec.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
                                                picture=bool(picture))   # (diag fc76b4b A, 262168a) else `output_budget`'s

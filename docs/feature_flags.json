@@ -4502,6 +4502,15 @@
       "where": [],
       "note": "The wall budget the night's JavaScript-indicator scans share (2026-11-30). A script costs ~25 us per bar per symbol (127 ms on 5,000 bars), so one document over the ~3,700-symbol universe is minutes. A symbol the budget did not reach is WITHHELD by name (script:sweep-budget), counted in the document's envelope and the sweep's receipt (script_budget_withheld), and its document files no receipt that night and leads the next. 0 withholds every script symbol; a negative value reads as 0."
     },
+    "PINE_LEVELS_ON_ASK": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/level_asks.py (on(), read per ask)",
+      "kind": "config",
+      "status": "armed",
+      "default": "unset (on)",
+      "where": [],
+      "note": "ON when unset. A current level an indicator or an alert reads (GEX walls, zero gamma, options by strike, dark-pool zones, max pain) is worked out because it reads it: the same computation, slot and cache as the matching overlay, at most 3 at once, 60 waiting, one ask per symbol and group, 120 s of quiet after one that ended. '0' = the behaviour before 2026-12-30: a read sees only what the server already held, i.e. nothing unless some member had the overlay open."
+    },
     "PINE_FINANCIAL_SWEEP_WARM_SPACING_S": {
       "repo": "uct-dashboard",
       "read_at": "api/services/pine_financial_warm.py (spacing_s(), read once per warm pass on the worker)",

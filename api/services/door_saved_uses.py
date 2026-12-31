@@ -31,9 +31,10 @@ _SHORT = 5
 _TURN: "contextvars.ContextVar[Optional[Dict[str, Any]]]" = contextvars.ContextVar("door_saved_uses_turn", default=None)
 
 
-def open_turn(saved: Any, user_id: Any) -> None:
-    """This turn's member: ``saved(user_id)`` gives their own saved indicators. Nothing is read yet."""
-    _TURN.set({"saved": saved, "user": user_id, "rows": None} if callable(saved) else None)
+def open_turn(saved: Any, user_id: Any, memory: Any = None) -> None:
+    """This turn's member: ``saved(user_id)`` gives their own saved indicators, ``memory`` what they were asked and answered
+    (`indicator_memory.Memory`). Nothing is read yet."""
+    _TURN.set({"saved": saved, "user": user_id, "rows": None, "memory": memory} if callable(saved) else None)
 
 
 def snapshot() -> Optional[Dict[str, Any]]:
@@ -57,6 +58,15 @@ def _rows() -> Optional[List[Mapping[str, Any]]]:
             logger.warning("[converse] the member's saved indicators could not be read; none is offered to a program")
             turn["rows"] = False
     return turn["rows"] if turn["rows"] is not False else None
+
+
+def style_lines(message: Any) -> List[str]:
+    """The member's own usual colours, risk, average and higher timeframe, where this request leaves one open (`member_style`)."""
+    from api.services import member_style
+    turn = _TURN.get()
+    if turn is None or not member_style.open_parts(message):
+        return []
+    return member_style.lines(message, _rows() or [], turn.get("memory"))
 
 
 def _name(row: Mapping[str, Any]) -> str:
