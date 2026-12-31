@@ -209,6 +209,7 @@
         "api/routers/delisted.py",
         "api/routers/desk.py",
         "api/routers/dilution_watch.py",
+        "api/routers/discord_share.py",
         "api/routers/earnings_intel.py",
         "api/routers/education.py",
         "api/routers/engine_data.py",

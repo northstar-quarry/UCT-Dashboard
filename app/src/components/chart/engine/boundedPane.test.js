@@ -71,7 +71,7 @@ describe('the JavaScript lane: a pane whose guides say 0 to 100', () => {
     expect(def.placement.scale).toBeUndefined()         // (nothing is stored: the range is read off the document)
     const p = placed(def)
     expect(p.autoscaleRange).toEqual(PINNED)
-    expect(p.scaleOptions).toEqual({ borderVisible: false, scaleMargins: RANGE_BAND, autoScale: true, minimum: 0, maximum: 100 })
+    expect(p.scaleOptions).toEqual({ borderVisible: false, mode: 0, scaleMargins: RANGE_BAND, autoScale: true, minimum: 0, maximum: 100 })
   })
   it('⭐ fixed guides at 30 and 70', () => {
     const def = js(OSC({ guides: `, a: { type: 'hline', price: 70 }, b: { type: 'hline', price: 30 }` }), 'u_bound00002')
@@ -81,7 +81,7 @@ describe('the JavaScript lane: a pane whose guides say 0 to 100', () => {
     const def = js(OSC({ guides: LEVELS }), 'u_bound00003')
     const p = placed(def, { hi: 120 })
     expect(p.autoscaleRange).toBeUndefined()
-    expect(p.scaleOptions).toEqual({ borderVisible: false, scaleMargins: { ...PANE_BAND }, autoScale: true })
+    expect(p.scaleOptions).toEqual({ borderVisible: false, mode: 0, scaleMargins: { ...PANE_BAND }, autoScale: true })
   })
   it('⛔ CONTROL: no guide, a lone 50, a zero line, a CCI\'s ±100: autoscale, the wide band, as before', () => {
     const cases = ['', `, m: { type: 'hline', price: 50 }`, `, z: { type: 'hline', price: 0 }`,
@@ -89,7 +89,7 @@ describe('the JavaScript lane: a pane whose guides say 0 to 100', () => {
     cases.forEach((guides, n) => {
       const p = placed(js(OSC({ guides }), `u_bound0001${n}`))
       expect(p.autoscaleRange, guides).toBeUndefined()
-      expect(p.scaleOptions, guides).toEqual({ borderVisible: false, scaleMargins: { ...PANE_BAND }, autoScale: true })
+      expect(p.scaleOptions, guides).toEqual({ borderVisible: false, mode: 0, scaleMargins: { ...PANE_BAND }, autoScale: true })
     })
   })
   it('⛔ CONTROL: a range the script declares is the script\'s: kept whole, never marked as inferred', () => {
@@ -138,7 +138,7 @@ describe('the Pine lane: guides, or the script\'s own maths', () => {
       'plot(ta.roc(close, 10))', 'plot(ta.cci(hlc3, 20))\nhline(100)\nhline(-100)']) {
       const p = placed(pine(body))
       expect(p.autoscaleRange, body).toBeUndefined()
-      expect(p.scaleOptions, body).toEqual({ borderVisible: false, scaleMargins: { ...PANE_BAND }, autoScale: true })
+      expect(p.scaleOptions, body).toEqual({ borderVisible: false, mode: 0, scaleMargins: { ...PANE_BAND }, autoScale: true })
     }
   })
   it('⛔ CONTROL: an RSI drawn beside a line that is not bounded, or with a guide above 100, keeps autoscale', () => {

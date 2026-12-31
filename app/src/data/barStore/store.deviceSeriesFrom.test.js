@@ -7,7 +7,7 @@
 //      the same copy unstated: false (as before)
 //   W2 a join onto a DEEPER saved copy whose shared rows prove one basis: the mark stands on the joined entry
 //   W3 ...onto one with an interior hole (`localHoleFrom`): the device's mark drops (the joined rows are not continuous)
-//   W4 a join the reducer refuses (another price basis): nothing changes, no mark
+//   W4 another price basis: no join and no mark (2026-12-30: neither of the two copies is left, reducer `_disputes`)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -120,14 +120,16 @@ describe('a device copy stated whole joining a deeper saved copy (5m)', () => {
     store.dispose()
   })
 
-  it('W4 another price basis (a split between the two): refused, no mark', async () => {
+  it('W4 another price basis (a split between the two): neither is left, no mark', async () => {
     const { store, pf, key } = boot(fakeDevice(DEV, '5', FROM), '5')
     const split = [...rth(WED, 5, 78, 2), ...rth(THU, 5, 78, 2)]
     store.registry.dispatch(key, { type: ACTION.IDB_HIT, key, payload: { sym: 'NEWB', bars: split } })
+    expect(store.peek(key).bars.length, 'NON-VACUITY: the saved copy is held').toBe(split.length)
     pf.deviceWarm('NEWB', '5')
     await vi.advanceTimersByTimeAsync(10)
-    expect(store.peek(key).source).toBe('idb')
+    expect([store.peek(key).priceDispute, store.peek(key).bars.length]).toEqual([true, 0])
     expect(store.peek(key).wholeFrom).toBeNull()
+    expect(pf.holdsWholeSeries('NEWB', '5', RTH)).toBe(false)
     store.dispose()
   })
 })

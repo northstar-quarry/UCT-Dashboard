@@ -10,7 +10,7 @@ quiet. The Finnhub path is kept (removing a source is the owner's call); it is s
 Two Massive doors, one per feed mode (api/main.py startup):
   * LOCAL (`STREAM_FEED_SOURCE` unset/local): the pod holds the Massive socket (api/services/bar_stream.py).
     `on_trade` is a bar_stream trade listener and sees EVERY T print of every symbol on the T channel, with
-    its SIP conditions (classified exactly as the chart's push feed does, trade_conditions.classify3).
+    its SIP conditions (classified exactly as the chart's push feed does, bar_broadcaster.print_counts).
   * REMOTE (`STREAM_FEED_SOURCE=remote`): stream-ingest holds the socket and web receives one conflated
     quote per symbol per batch ({price, trade_ts, volume}), not the prints. `on_quotes` folds those in:
     the price is the SIP-filtered last sale, the size is the rise of the cumulative day volume since the
@@ -48,7 +48,7 @@ import threading
 import time
 from typing import Optional
 
-from api.services import trade_conditions
+from api.services.bar_broadcaster import IGNORED, print_counts
 
 _logger = logging.getLogger(__name__)
 
@@ -159,7 +159,10 @@ def on_trade(sym: str, trade: dict) -> None:
         price = float(trade["p"])
         if not price > 0:
             return
-        hl_ok, last_ok, vol_ok = trade_conditions.classify3(trade.get("c"), ts_ms=t)
+        counts = print_counts(trade.get("c"), t)
+        if counts is IGNORED:
+            return
+        hl_ok, last_ok, vol_ok = counts
         if not admit(su, SOURCE_MASSIVE, t):
             return
         size = int(trade.get("s") or 0) if vol_ok else 0

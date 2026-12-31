@@ -38,29 +38,39 @@ export default function ChartFromPicture({ onClose, onSave, onUse, takenNames = 
   const [answer, setAnswer] = useState(null)
   const [typed, setTyped] = useState(null)       // the member's own name for it; null = the suggested one
   const [over, setOver] = useState(false)
+  const [own, setOwn] = useState(null)           // the indicators UCT has no built-in for: { busy, built: { [index]: … } }
+  const [saving, setSaving] = useState(false)
   const layer = useRef(null)
   const asking = useRef(null)
 
-  const made = useMemo(() => {
+  const build = useCallback((custom) => {
     if (!answer) return null
     const p = answer.measured?.price_pane, low = answer.measured?.lower_panes || []
     const tall = p ? (p[3] - p[1]) / ((p[3] - p[1]) + low.reduce((s, b) => s + b[3] - b[1], 0)) : 1
     const room = measurePane?.()
-    return templateFromPicture(answer, { pane: room ? { w: room.w, h: room.h * tall } : null })
+    return templateFromPicture(answer, { pane: room ? { w: room.w, h: room.h * tall } : null, custom })
   }, [answer, measurePane])
+  const made = useMemo(() => build(Object.fromEntries(Object.entries(own?.built || {}).map(([i, b]) => [i, { name: b.name }]))), [build, own])
 
   const read = useCallback(async (file) => {
     asking.current?.abort()
     const mine = new AbortController()
     asking.current = mine
     layer.current?.focus({ preventScroll: true })   // the button just pressed is about to go; the keyboard stays in here
-    setBusy(true); setError(''); setAnswer(null); setTyped(null)
+    setBusy(true); setError(''); setAnswer(null); setTyped(null); setOwn(null)
     let out
     try { out = await readPicture(file, mine.signal) } catch { out = { ok: false, reason: OFFLINE } }
     if (asking.current !== mine || mine.signal.aborted) return
     setBusy(false)
-    if (out.ok) setAnswer(out)
-    else setError(out.reason)
+    if (!out.ok) { setError(out.reason); return }
+    setAnswer(out)
+    // The template is on screen now. An indicator UCT has no built-in for is rebuilt after it, and joins the list when ready.
+    const { unmatched } = templateFromPicture(out)
+    if (!unmatched.length) return
+    setOwn({ busy: true, built: {} })
+    let built = {}
+    try { built = await (await import('./pictureIndicators')).buildIndicators(file, unmatched, mine.signal) } catch { /* they stay under "Not matched" */ }
+    if (asking.current === mine && !mine.signal.aborted) setOwn({ busy: false, built })
   }, [])
 
   const take = useCallback((file) => {
@@ -90,8 +100,17 @@ export default function ChartFromPicture({ onClose, onSave, onUse, takenNames = 
 
   const suggested = made ? freeName(made.name, takenNames) : ''
   const name = typed ?? suggested
-  const finish = (use) => {
-    const template = { name: name.trim() || suggested, settings: made.settings }
+  const finish = async (use) => {
+    let kept = made
+    if (Object.keys(own?.built || {}).length) {
+      setSaving(true); setError('')
+      const { custom, failed } = await (await import('./pictureIndicators')).keepIndicators(own.built)
+      setSaving(false)
+      // said once; pressed again, the template is kept without the ones that couldn't be saved
+      if (failed) { setError(failed); setOwn({ busy: false, built: Object.fromEntries(Object.entries(custom).map(([i, c]) => [i, { ...own.built[i], ...c }])) }); return }
+      kept = build(custom)
+    }
+    const template = { name: name.trim() || suggested, settings: kept.settings }
     onSave?.(template)
     if (use) onUse?.(template, made.tf)
     onClose?.()
@@ -137,9 +156,10 @@ export default function ChartFromPicture({ onClose, onSave, onUse, takenNames = 
               {error && (
                 <div className={styles.error} role="alert">
                   <p>{error}</p>
-                  <button type="button" className={styles.btn} onClick={() => read(picture.file)}>Read picture</button>
+                  {!made && <button type="button" className={styles.btn} onClick={() => read(picture.file)}>Read picture</button>}
                 </div>
               )}
+              {own?.busy && <div className={styles.reading} role="status"><span className={styles.bar} aria-hidden="true" />Building the custom indicators…</div>}
               {made && (<>
                 <h4 className={styles.sub}>Matched</h4>
                 <ul className={styles.list}>
@@ -155,7 +175,8 @@ export default function ChartFromPicture({ onClose, onSave, onUse, takenNames = 
                   <h4 className={styles.sub}>Not matched</h4>
                   <ul className={styles.missing}>{made.missing.map((m) => <li key={m}>{m}</li>)}</ul>
                 </>)}
-                {guesses > 0 && <p className={styles.dim}>A best guess was read from the line itself. You can change it in Chart settings after.</p>}
+                {guesses > 0 && <p className={styles.dim}>A best guess was worked out from what is drawn. You can change it in Chart settings after.</p>}
+                {Object.keys(own?.built || {}).length > 0 && <p className={styles.dim}>A rebuilt custom indicator is saved with your own indicators when you save the template.</p>}
               </>)}
             </div>
           </div>
@@ -167,8 +188,8 @@ export default function ChartFromPicture({ onClose, onSave, onUse, takenNames = 
             {made && (
               <div className={styles.save}>
                 <input className={styles.name} value={name} maxLength={CHART_TEMPLATE_NAME_MAX} aria-label="Template name" placeholder="Template name" onChange={(e) => setTyped(e.target.value)} />
-                <button type="button" className={styles.btn} onClick={() => finish(false)}>Save</button>
-                <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => finish(true)}>Save and use on this chart</button>
+                <button type="button" className={styles.btn} disabled={saving || own?.busy} onClick={() => finish(false)}>Save</button>
+                <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={saving || own?.busy} onClick={() => finish(true)}>Save and use on this chart</button>
               </div>
             )}
           </div>

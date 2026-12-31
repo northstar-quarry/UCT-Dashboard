@@ -17,3 +17,7 @@ export function badgeScale(paneW, paneH) {
 
 /** The height the badges' row takes at the bottom of the price pane. What stands over it (the range buttons) sits above. */
 export const badgeRowPx = (paneW, paneH) => Math.ceil((BADGE_ROW_BOTTOM + BADGE_FONT_PX + 2 * BADGE_PAD_Y) * badgeScale(paneW, paneH))
+
+/** The "S" and "D" pills until the member (or a chart made from a picture) picks `markers.splitColor` / `markers.dividendColor`. */
+export const SPLIT_BADGE_COLOR = '#f59e0b'
+export const DIVIDEND_BADGE_COLOR = '#3b82f6'

@@ -28,6 +28,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, use
 import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
+import { liveOnCopy } from './liveOnCopy'
 import { windowReadRows, windowDrawnRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { drawnWithLookback, NO_TRIM } from '../../data/barStore/windowLookback'
 import { windowHeldPastEnd } from '../../data/barStore/historyFeed'
@@ -37,7 +38,7 @@ import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { ERROR_RETRY_MS, ERROR_RETRY_MAX_MS } from '../../data/barStore/network'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf, newestBarUnconfirmedOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints, vouchedBy, dayAnswerBehind, askForDisplay } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, TURN_DRAWN_MS, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints, vouchedBy, dayAnswerBehind, askForDisplay } from '../../data/barStore/prefetch'
 import { QUIET_GAPS } from '../../data/barStore/quietDaily'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { pressLeftWorkOn, pressQuietDaily, pressDayReturnOn } from './pressSwitch'
@@ -191,7 +192,8 @@ export { viewWindowOfDate } from './viewWindow'
 
 /**
  * THE developing bar a view paints (P3-S2): snapshot.developing in the legacy shape `{t,o,h,l,c,v}`
- * plus its `devRev`, or null (no server answer yet / nothing forming / the view is frozen).
+ * plus its `devRev`, or null (no server answer yet, but for the stream's own candle: ./liveOnCopy /
+ * nothing forming / the view is frozen).
  * A CUSTOM timeframe gets its own forming bucket: the native developing bar folded with the
  * native rows of the same custom bucket (`resampleForSpec`, the base path's own resampler; its
  * bucket key is ≤ every member's `t`, so the members are the base's tail from that key on).
@@ -200,7 +202,7 @@ export { viewWindowOfDate } from './viewWindow'
  * @param {{frozen?: boolean, spec?: object|null}} [view]
  */
 export function viewDevelopingOf(s, base, view = {}) {
-  if (!s?.restSeen || view?.frozen) return null
+  if (!(s?.restSeen || liveOnCopy(s)) || view?.frozen) return null
   const d = legacyDevelopingOf(s)
   if (!d) return null
   if (!view?.spec) return { ...d, devRev: s.devRev }
@@ -242,7 +244,7 @@ export function drawsSameBase(base, nb) {
  *  or the store's current base, when `s` belongs to it and it draws the same (drawsSameBase). Anything else is left to
  *  the render that brings its base. */
 export function devFlushTakes(base, s, key, store) {
-  if (!base || !s || base.key !== key || s.key !== key || !s.restSeen) return false
+  if (!base || !s || base.key !== key || s.key !== key || !(s.restSeen || liveOnCopy(s))) return false
   if (s.baseRev === base.baseRev) return true
   const nb = store?.getBaseSnapshot?.(key)
   return !!nb && nb.baseRev === s.baseRev && drawsSameBase(base, nb)
@@ -574,8 +576,11 @@ export function useBarSnapshotBars({
   // ── W/M while its own key is empty: the same-frame resample of the held DAILY snapshot ──
   // (or holds the live feed's forming candle alone: no bar, no answer)
   const _loneCandle = !!all?.length && !snap.restSeen && !snap.bars.length && snap.deviceRows !== true
-  const _dSnap = (!_hasOverride && !_dayAgg && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _loneCandle || _wmShown === 'agg'))
+  const _dHeld = (!_hasOverride && !_dayAgg && (resolvedTf === 'W' || resolvedTf === 'M') && sym && (!all?.length || _loneCandle || _wmShown === 'agg'))
     ? store.peek(keyOf({ sym, tf: 'D' })) : null
+  // ⛔ (2026-12-30) ...but not while two copies of these weeks disagree on the prices (reducer `_disputed`): days copied from one of the
+  // two are that one again. Days the server answered are its own word.
+  const _dSnap = _dHeld && snap.priceDispute === true && !_dHeld.restSeen ? null : _dHeld
   const _aggBars = useMemo(() => {
     const d = _dSnap ? legacyBars(_dSnap) : null
     return d?.length ? deriveWmFromDaily(d, resolvedTf) : null   // filed (customTfRows): the double buffer proves it
@@ -594,7 +599,7 @@ export function useBarSnapshotBars({
   const _deviceRefused = snap?.deviceRows === true && _intradayLike && !_hasOverride && !replayCutoff
     && _devicePaintedRef.current !== _deviceView
     // eslint-disable-next-line react-hooks/purity
-    && !!deviceRefusalOf(snap, { extended: !!showExtended, overnight: !!showOvernight, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen() })
+    && !!deviceRefusalOf(snap, { extended: !!showExtended, overnight: !!showOvernight, through: store.persist?.deviceThroughOf?.(key) ?? null, nowMs: serverNow(), killed: deviceStoreKillSeen(), turnMs: TURN_DRAWN_MS })
   // ⛔⛔ (review of #3034, the owner's decision: a short chart must be impossible) A CUT SHORT IS NEVER PAINTED. A D/W/M key
   // whose tail was cut to EDGE_TAIL_BARS while its deep history (and the cover page that stands in for it) is still out
   // (network.cutShort) shows the chart's loading state, never 30 rows; it paints the moment the rows land. Still short

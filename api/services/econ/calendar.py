@@ -38,7 +38,7 @@ PERIOD LABELS (calendar_event.period_label) -- one grammar for every provider:
 COVERAGE: each calendar key may carry a coverage end (``calendar_coverage`` side
 table): the calendar claims to know EVERY release up to that date. Past it, with
 no future event, currentness reports NO_EXPECTATION -- a stale configured file
-can never keep a series CURRENT (bls_2026.json expires 2026-12-31).
+can never keep a series CURRENT (bls_2026.json expires 2027-12-31).
 """
 from __future__ import annotations
 
@@ -470,15 +470,17 @@ def configured_events(names: Iterable[str] = CONFIGURED_FILES, *, directory: Pat
         cites = doc.get("citations") or {}
         cov = doc.get("coverage") or {}
         for key, cal in (doc.get("calendars") or {}).items():
-            prec = P(cal["precision"]).value
             src = S(cal.get("source", "configured")).value
-            dc, tc = cites.get(cal.get("date_cite"), ""), cites.get(cal.get("time_cite"), "")
-            prov = f"[{doc['id']}] date: {dc}" + (f" | {tc}" if tc and tc != dc else "")
-            for row in cal["events"]:
-                d, label = row[0], row[1]
-                t = row[2] if len(row) > 2 else cal.get("time_et")
-                timeutil.as_date(d)
-                out.events.append(Event(key, label, d, t, prec, src, prov))
+            # "more": rows read from another source (the next year's), each block with its own precision and citation
+            for part in (cal, *cal.get("more", ())):
+                prec = P(part["precision"]).value
+                dc, tc = cites.get(part.get("date_cite"), ""), cites.get(part.get("time_cite"), "")
+                prov = f"[{doc['id']}] date: {dc}" + (f" | {tc}" if tc and tc != dc else "")
+                for row in part["events"]:
+                    d, label = row[0], row[1]
+                    t = row[2] if len(row) > 2 else part.get("time_et")
+                    timeutil.as_date(d)
+                    out.events.append(Event(key, label, d, t, prec, src, prov))
             out.coverage[key] = (cov.get("start"), cov.get("end"))
         out.detail += f"{doc['id']} "
     return out

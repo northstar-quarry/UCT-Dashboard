@@ -369,7 +369,7 @@ def test_c3_a_past_day_with_a_market_value_does_not_fail_on_a_stock_that_was_not
     go()
     lacking(pod, 20120615)
     sess = asof_archive.Session(asof_archive.encode_session(20120615, {"IHG": {"price": 24.0}, "AAPL": {"price": 560.0, "market_cap": 5e11}}, "backfill"))
-    monkeypatch.delitem(asof_money.REPORTED, "IHG")                      # by today's number, as a stock of no table
+    monkeypatch.delitem(asof_money.covers(), "IHG")                      # by today's number, as a stock of no table
     statics = {"IHG": asof_money.facts({"price": 174.12, "market_cap": 174.12 * 0.15e9}), "SLTE": asof_money.facts(since), "ANT": asof_money.facts(since)}
     got = past_day(monkeypatch, sess, statics, {"filters": [{"key": "market_cap", "op": "gte", "min": 1e9}]}, "2012-06-15")
     assert {r["ticker"]: r["market_cap"] for r in got["rows"]} == {"AAPL": 5e11, "IHG": pytest.approx(35.80 * 0.15e9)}

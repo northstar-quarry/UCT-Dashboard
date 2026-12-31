@@ -97,6 +97,11 @@ OWNER_AI_2026_11_29 = ('Owner-authorized 2026-11-29 (licensing Option 2), verbat
 AI_SCOPE = ("Scope: AI processing only, admin-only until the owner authorizes otherwise; member display, external "
             "publication and attribution are their own rows.")
 
+OWNER_CHARTS_2026_12_31 = ("Owner answer 2026-12-31 to \"May charts use earnings-call transcripts, revenue by segment and "
+                           "congress trades?\", verbatim: \"Everything yes\".")
+CHARTS_SCOPE = ("Scope: an indicator on the member's own chart and its alerts; AI use, external publication and attribution "
+                "are their own rows.")
+
 _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
     ("massive", "quotes"): LicensingClassEntry(
         "LA", "Live quotes/snapshots (Business/Enterprise tier, the Edge Users display grant, P3 §2.2 + §6.1(e)). "
@@ -404,6 +409,23 @@ _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
         "LA", "CoinGecko prices processed by AI (the UCT Agent's crypto.quote, one question at a time, no training). "
               "Ruled LA 2026-12-04 under the owner's standing Terminal delegation ('you do it all'): a paid commercial "
               "Basic plan whose terms carry no AI clause (register T-111). Attribution as T-110.", "T-111",
+    ),
+    # ⭐⭐⭐ OWNER ANSWER 2026-12-31 (register T-113 to T-115). Asked "May charts use earnings-call transcripts, revenue by
+    # segment and congress trades? This is a licensing question", the owner answered, verbatim: "Everything yes. DO it all and
+    # anything and everything that is possible". Three rows of their own, for ONE use: an indicator on the member's own chart
+    # and the alerts set on it (`api/services/chart_pictures.py`). ⛔ They move no other row: FMP `transcripts` (T-43 / ESC-11)
+    # stays held for summaries and AI, and nothing read here is handed to a model.
+    ("fmp", "chart_transcripts"): LicensingClassEntry(
+        "LA", OWNER_CHARTS_2026_12_31 + " Covers the words of a company's earnings calls, counted and quoted by an indicator. "
+              + CHARTS_SCOPE + " FMP `transcripts` (T-43, ESC-11) is not moved.", "T-113",
+    ),
+    ("fmp", "chart_segments"): LicensingClassEntry(
+        "LA", OWNER_CHARTS_2026_12_31 + " Covers a company's revenue by product and by region. " + CHARTS_SCOPE, "T-114",
+    ),
+    ("fmp", "chart_congress"): LicensingClassEntry(
+        "LA", OWNER_CHARTS_2026_12_31 + " Covers the trades members of Congress disclose under the STOCK Act, as FMP serves "
+              "them; the owner had been told on 2026-12-29 of the limit 5 U.S.C. 13107 puts on commercial use of the reports "
+              "and chose to serve them to members. " + CHARTS_SCOPE, "T-115",
     ),
     ("ice_bofa", "indices"): LicensingClassEntry(
         "LA", "The ICE BofA indices FRED publishes (the option-adjusted credit spreads, BAML* ids), read through FRED "

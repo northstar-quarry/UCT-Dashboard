@@ -90,7 +90,10 @@ def estimate_said(item: Any, said: Any) -> bool:
     try:
         if not on() or not isinstance(item, str) or not isinstance(said, str) or not re.search(r"\bestimat", said, re.I):
             return False
-        words = _said_words(item)
+        # (2026-12-30: "Rows are estimates: each bar's volume is spread over its range. Estimates, not read values: Each price
+        # row's volume is an estimate: each bar's volume spread over ...") the word itself is no part of WHAT is estimated,
+        # nor is the aside that says what it stands in for
+        words = {w for w in _said_words(re.split(r",?\s+(?:standing in|in place of|instead of)\b", item)[0]) if not w.startswith("estimat")}
         return len(words) >= 2 and len(words & _said_words(said)) >= SAID_SHARE * len(words)
     except Exception:                                   # noqa: BLE001
         return False

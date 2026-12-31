@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { brandLine, frameStyles, pictureStamp, sharerOf, sharerTag, topLine } from './pictureFrame'
+import { DRAWN, brandLine, frameSize, frameStyles, pictureStamp, placeFrame, sharerOf, sharerTag, topLine } from './pictureFrame'
 import { bareToTheEdge, columnWidths, pictureFilename, splitPanels } from './widgetPicture'
 import { popoverSpot, markFoot } from './widgetShotContext'
 import { tfWords } from './tfWords'
@@ -74,6 +74,25 @@ describe('the frame', () => {
     const bg = frameStyles({ bg: '#000', dark: true }, { up: 'rgb(0, 180, 255)', down: 'rgb(255, 140, 26)' })['background-image']
     expect(bg).toMatch(/at 0% 0%, color-mix\(in srgb, rgb\(0, 180, 255\)/)
     expect(bg).toMatch(/at 100% 100%, color-mix\(in srgb, rgb\(255, 140, 26\)/)
+  })
+})
+
+// (2026-12-31) Widget settings, Text size Small is `zoom: 0.9` on the widget's body, where the frame is laid out: it was measured
+// at 90% and drawn whole, so every picture lost its right and bottom tenth.
+describe('a widget whose text size is not Standard', () => {
+  it.each([[0.9, 517], [1.1, 517], [1, 517]])('at %s the frame is measured at its own size, and drawn without the zoom', (z, own) => {
+    const parent = document.createElement('div'), holder = document.createElement('div')
+    const undone = () => Number(holder.style.zoom || 1)
+    const real = Element.prototype.getBoundingClientRect
+    // what a browser answers: a box's width times every zoom over it, its own included
+    Element.prototype.getBoundingClientRect = function () { return this === holder ? { width: own * z * undone(), height: 250 * z * undone() } : { width: 1000 * z, height: 0 } }
+    try {
+      expect(placeFrame(holder, parent)).toBeCloseTo(z, 5)
+      expect(frameSize(holder)).toEqual({ width: own, height: 250 })
+    } finally { Element.prototype.getBoundingClientRect = real }
+    expect(holder.parentElement).toBe(parent)
+    expect(parent.children.length).toBe(1)      // the measuring box is gone
+    expect(DRAWN.zoom).toBe('1')
   })
 })
 

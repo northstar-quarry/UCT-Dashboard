@@ -58,6 +58,7 @@ REVOKE_AT_REQUEST = (
     ("sessions", "user_id"),
     ("web_push_subscriptions", "user_id"),
     ("app_push_devices", "user_id"),
+    ("discord_share_links", "user_id"),   # posts to Discord under the member's name
     ("app_live_activities", "user_id"),   # a running lock-screen watch is a push credential too (lane L)
 )
 

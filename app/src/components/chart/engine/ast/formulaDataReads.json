@@ -109,6 +109,74 @@
       ]
     },
     {
+      "ticker": "EV-FCB-D0",
+      "family": "financial",
+      "field": "UCT_CONGRESS_BUYS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily trades bought by members of Congress, disclosed that session (how many purchases of the stock by members of Congress were disclosed, each session counting the reports of the day before it (0 when none were), from the Senate and House disclosures UCT's source still lists; a trade may be disclosed up to 45 days after it was made, and it counts on the day it became public)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FCH-D0",
+      "family": "financial",
+      "field": "UCT_CHAIN_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current expected move into the front options expiration (percent) (what the at-the-money call and put of the front expiration cost together, percent of the price (the expected move); the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads the chain contract by contract (bid, ask, last, volume, open interest, implied volatility, Greeks) at up to four expirations with bar.chain())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FCL-D0",
+      "family": "financial",
+      "field": "UCT_CALLS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current words spoken on the newest earnings call (how many words were spoken on the company's newest earnings call; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program counts any word or phrase in each of the last 8 calls, and quotes it, with bar.calls())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
+      "ticker": "EV-FCS-D0",
+      "family": "financial",
+      "field": "UCT_CONGRESS_SELLS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily trades sold by members of Congress, disclosed that session (how many sales of the stock by members of Congress were disclosed, each session counting the reports of the day before it (0 when none were), from the Senate and House disclosures UCT's source still lists; a trade may be disclosed up to 45 days after it was made, and it counts on the day it became public)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FCX-D0",
+      "family": "financial",
+      "field": "UCT_CONGRESS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current trades by members of Congress disclosed in the last 90 days (how many trades in the stock members of Congress disclosed in the last 90 days, buys and sells together; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads the list behind it (who, which chamber, side, disclosed amount range, day traded, day disclosed) with bar.congress())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
       "ticker": "EV-FCY-D0",
       "family": "financial",
       "field": "UCT_CPI_YOY",
@@ -120,6 +188,20 @@
         "W",
         "M"
       ]
+    },
+    {
+      "ticker": "EV-FDB-D0",
+      "family": "financial",
+      "field": "UCT_BLOCKS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current price of the largest dark-pool block held (the price of the largest dark-pool block UCT holds in the stock (off-exchange prints of $4M or more, about 120 sessions); the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads the blocks one by one (day, time, price, shares, dollars) with bar.blocks())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
     },
     {
       "ticker": "EV-FDC-D0",
@@ -999,6 +1081,20 @@
       ]
     },
     {
+      "ticker": "EV-FHL-D0",
+      "family": "financial",
+      "field": "UCT_HEADLINES_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current company headlines in the last 30 days (how many news headlines about the company UCT holds from the last 30 days; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads each of the newest 300 headlines of the last three years (its words, source, day and time, and whether its wording is bullish or bearish) with bar.headlines())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
       "ticker": "EV-FHO-D0",
       "family": "financial",
       "field": "UCT_13F_HOLDERS",
@@ -1862,6 +1958,20 @@
       "current": true
     },
     {
+      "ticker": "EV-FPR-D0",
+      "family": "financial",
+      "field": "UCT_PRINTS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current premium of the largest options-flow print in 60 days (the premium of the largest options-flow print in the stock in the last 60 days; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads the prints one by one (contract, size, premium, which side of the quote, sweep, block or spread) and what traded in each contract with bar.prints())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
       "ticker": "EV-FPT-D0",
       "family": "financial",
       "field": "UCT_PRICE_TARGET",
@@ -2710,6 +2820,20 @@
       ]
     },
     {
+      "ticker": "EV-FSG-D0",
+      "family": "financial",
+      "field": "UCT_SEGMENTS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current largest segment's share of revenue (the largest product line's share of the company's revenue in its newest fiscal year (the largest region's where it reports no products), percent of the lines it reports; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads every product and region by year and quarter with bar.segments())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
+    },
+    {
       "ticker": "EV-FSI-D0",
       "family": "financial",
       "field": "UCT_SHORT_INTEREST",
@@ -2981,6 +3105,20 @@
         "W",
         "M"
       ]
+    },
+    {
+      "ticker": "EV-FTH-D0",
+      "family": "financial",
+      "field": "UCT_HOLDERS_NOW",
+      "period": "D",
+      "venue": "@event",
+      "words": "the current percent held by the ten largest institutional holders (the percent of the shares held by the ten largest institutional holders in the newest complete quarter of Form 13F filings; the CURRENT reading only, never drawn on an earlier bar, so a formula cannot read its past values; a program reads each holder by name with its shares and its change since its last filing with bar.holders())",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ],
+      "current": true
     },
     {
       "ticker": "EV-FTL-Q0",

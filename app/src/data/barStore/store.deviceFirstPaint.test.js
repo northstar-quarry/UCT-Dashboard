@@ -24,7 +24,8 @@
 //   F2 ...nor through the mem door, onto the lake's rows (the chart subscribing: persist.hydrateMem)
 //   T1 a held copy whose tail is NEWER than the device copy's last row is never joined, whichever lands first
 //      (the merged tail would be judged under the device's stamp)
-//   S1 a saved copy on ANOTHER price basis (a split between the two) is never joined, in either order
+//   S1 a saved copy on ANOTHER price basis (a split between the two) is never joined, in either order; (2026-12-30) nor drawn, nor
+//      is the device copy: which of the two is right only the server knows (reducer `_disputes`)
 //   S2 a saved SERVER answer (stamped: its own identity and paint rule) is never joined by the device copy
 //   S3 a saved copy holding its OWN forming bar is never joined (that bar is as old as the save)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -110,6 +111,8 @@ function boot({ device, saved = null, idbMs = 0, tf = 'D' }) {
 }
 const scales = (s) => [...new Set(s.bars.map((b) => Math.round((b.o / px(new Date(b.t * 1000).toISOString().slice(0, 10)).o) * 1000) / 1000))]
 const rowAt = (s, t) => s.bars.find((b) => b.t === t)
+/** Neither of two copies on two price bases is left, and the entry says why (reducer `_disputed`). */
+const neither = (s) => s.priceDispute === true && !s.bars.length && !s.developing && s.cacheKey == null
 const stampOf = (key) => ({ v: 1, key, cacheKey: 'b1:NEWB:D:day', grid: null, historyRev: 3, seriesRev: 9000, adjBasis: null,
   completeThrough: null, verifiedThrough: null, spans: [], gen: 0, sealed: { t: [], h: [] } })
 
@@ -410,20 +413,25 @@ describe('a held intraday copy that ends with after-hours rows (5m, the weekend)
 
 describe('the refusals that stay', () => {
   it('S1 a saved copy on another price basis is never joined, whichever lands first', async () => {
-    // saved first: the device copy is refused by the reducer's basis proof
+    // saved first: the device copy lands, and neither is left (2026-12-30; before that the saved one stayed)
     const a = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(25, { k: 0.5 }), savedAt: SAVED_AT } })
     a.pf.holdsBars('NEWB', 'D')
-    await vi.advanceTimersByTimeAsync(30)
-    expect(scales(a.store.peek(a.key))).toEqual([0.5])
-    expect(a.store.peek(a.key).source).toBe('idb')
+    await vi.advanceTimersByTimeAsync(3)
+    expect(scales(a.store.peek(a.key)), 'NON-VACUITY: the saved copy is held').toEqual([0.5])
+    await vi.advanceTimersByTimeAsync(27)
+    expect(neither(a.store.peek(a.key))).toBe(true)
     expect(a.pf.devicePaints('NEWB', 'D')).toBe(false)
     a.store.dispose()
-    // device first: the saved copy replaces it whole (reducer R3), and the device copy does not come back
+    // device first: the saved copy lands, neither is left, and the device copy does not come back
     const b = boot({ device: fakeDevice(DEVICE_D), saved: { bars: savedRows(25, { k: 0.5 }), savedAt: SAVED_AT }, idbMs: 20 })
     b.pf.holdsBars('NEWB', 'D')
-    await vi.advanceTimersByTimeAsync(60)
-    expect(scales(b.store.peek(b.key))).toEqual([0.5])
-    expect(b.store.peek(b.key).source).toBe('idb')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(b.store.peek(b.key).source, 'NON-VACUITY: the device copy is held').toBe('device')
+    await vi.advanceTimersByTimeAsync(50)
+    expect(neither(b.store.peek(b.key))).toBe(true)
+    b.pf.deviceWarm('NEWB', 'D')
+    await vi.advanceTimersByTimeAsync(20)
+    expect(neither(b.store.peek(b.key))).toBe(true)
     expect(b.pf.devicePaints('NEWB', 'D')).toBe(false)
     b.store.dispose()
   })
@@ -451,12 +459,11 @@ describe('the refusals that stay', () => {
     expect(s.bars.length).toBe(40)                              // the device copy's 40 sessions: the saved 25 are among them
     expect(pf.deviceVerdict('NEWB', 'D')).toMatchObject({ paints: true, reason: 'paints' })
     store.dispose()
-    // on ANOTHER basis: never joined
+    // on ANOTHER basis: never joined, and neither of the two is left (S1)
     const x = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(25, { k: 2 }), savedAt: SAVED_AT, meta: stampOf(key) } })
     x.pf.holdsBars('NEWB', 'D')
     await vi.advanceTimersByTimeAsync(30)
-    expect(x.store.peek(key).source).toBe('idb')
-    expect(x.store.peek(key).bars.length).toBe(25)
+    expect(neither(x.store.peek(key))).toBe(true)
     x.store.dispose()
   })
 
@@ -472,12 +479,11 @@ describe('the refusals that stay', () => {
     expect(s.bars.length).toBe(62)                              // its 60 sessions and the device's Thursday and Friday
     expect(pf.deviceVerdict('NEWB', 'D')).toMatchObject({ paints: true, reason: 'paints' })
     store.dispose()
-    // on ANOTHER basis (a split since the save): never joined, the saved answer stays as it was
+    // on ANOTHER basis (a split since the save): never joined, and neither of the two is left (S1)
     const x = boot({ device: fakeDevice(DEVICE_D, { delayMs: 5 }), saved: { bars: savedRows(60, { last: WED, k: 2 }), savedAt: SAVED_AT - 3 * 86400 * 1000, meta: stampOf(key) } })
     x.pf.holdsBars('NEWB', 'D')
     await vi.advanceTimersByTimeAsync(30)
-    expect(x.store.peek(key).source).toBe('idb')
-    expect(x.store.peek(key).bars.length).toBe(60)
+    expect(neither(x.store.peek(key))).toBe(true)
     x.store.dispose()
   })
 

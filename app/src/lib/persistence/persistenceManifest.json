@@ -1799,6 +1799,17 @@
       ]
     },
     {
+      "key": "uct-discord-share-channel",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "state",
+      "label": "Last Discord channel a widget picture was sent to",
+      "files": [
+        "app/src/pages/charts/share/SendToDiscord.jsx"
+      ]
+    },
+    {
       "key": "uct_flagged",
       "store": "localStorage",
       "scope": "device-local",
@@ -3740,6 +3751,28 @@
       ]
     },
     {
+      "key": "uct.grid.axisKeep",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.grid.typedLayer",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.gridspike.last",
       "store": "localStorage",
       "scope": "device-local",
@@ -4333,6 +4366,17 @@
       ]
     },
     {
+      "key": "uct.liveOnCopy",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Live candle on a chart drawn from a saved copy, switch",
+      "files": [
+        "app/src/components/chart/liveOnCopy.js"
+      ]
+    },
+    {
       "key": "uct.liveSoon",
       "store": "localStorage",
       "scope": "device-local",
@@ -4753,6 +4797,17 @@
       ]
     },
     {
+      "key": "uct.press.priceDispute",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.press.samePicture",
       "store": "localStorage",
       "scope": "device-local",
@@ -4860,6 +4915,17 @@
       "label": "Chart switching rollout switch",
       "files": [
         "app/src/components/chart/sideAfterDraw.js"
+      ]
+    },
+    {
+      "key": "uct.press.turn",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
       ]
     },
     {
@@ -5213,6 +5279,17 @@
       "files": [
         "app/src/components/StockChart.jsx",
         "app/src/lib/persistence/rolloutBucket.js"
+      ]
+    },
+    {
+      "key": "uct.shortProof",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Until the server has answered, a kept chart's proof is read as short as it is, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
       ]
     },
     {
@@ -5617,6 +5694,17 @@
       "label": "IPO scan column migration marker",
       "files": [
         "app/src/pages/charts/widgets/ScannerResults.jsx"
+      ]
+    },
+    {
+      "key": "uct.wholeFirst",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "A live candle that does not follow the chart's copy waits for the server's answer, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
       ]
     },
     {

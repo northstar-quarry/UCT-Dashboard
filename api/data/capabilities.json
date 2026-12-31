@@ -827,6 +827,23 @@
    }
   },
   {
+   "id": "scheduled_events",
+   "what": "the scheduled days the market waits for, past and to come: Fed rate decisions, the CPI, jobs and PPI reports, monthly options expiration, quad witching, exchange holidays and half days; the days or sessions until the next one and since the last",
+   "gates": [],
+   "formula": {
+    "status": "no",
+    "detail": "no list of days"
+   },
+   "js": {
+    "status": "yes",
+    "detail": "bar.calendar('fed')"
+   },
+   "pine": {
+    "status": "no",
+    "detail": "Pine reads no calendar of UCT's"
+   }
+  },
+  {
    "id": "restyle",
    "what": "the colour, size, width, shape, label or place of a mark or line, drawn already or added now",
    "gates": [],
@@ -918,7 +935,7 @@
    "earnings": 2,
    "econ": 30,
    "econ_fred": 68,
-   "financial": 238,
+   "financial": 248,
    "fred": 37,
    "index": 4,
    "mi_breadth": 56,
@@ -932,7 +949,7 @@
    "uct_universe_symbol": 12,
    "uct_volume_breadth": 4
   },
-  "reads_total": 918,
+  "reads_total": 928,
   "breadth": [
    {
     "id": "ADD",
@@ -1526,7 +1543,7 @@
   "fundamentals_events": {
    "dividends": 1,
    "earnings": 2,
-   "financial": 238,
+   "financial": 248,
    "splits": 2,
    "uct_screener_symbol": 94,
    "uct_universe_symbol": 12
@@ -1615,6 +1632,80 @@
     "source": "formula_data_reads"
    },
    {
+    "id": "congress",
+    "what": "trades by members of Congress: how many buys and sells were disclosed each session, and each trade as the list stands now (a program's `bar.congress()`)",
+    "words": "\\bcongress(?:ional|m[ae]n|wom[ae]n)?\\b|\\bsenat(?:e|ors?)\\b|\\bpoliticians?\\b|\\bstock\\s+act\\b",
+    "reads": [
+     "EV-FCB-D0",
+     "EV-FCS-D0",
+     "EV-FCX-D0"
+    ],
+    "source": "formula_data_reads"
+   },
+   {
+    "id": "revenue_segments",
+    "what": "revenue by product and by region, each year and quarter, as it stands now (a program's `bar.segments()`)",
+    "words": "\\b(?:revenues?|sales)\\s+(?:by|per)\\s+(?:product|business|region|geograph\\w*|segment|country|division)s?\\b|\\b(?:business|product|geographic|revenue|reporting)\\s+segments?\\b",
+    "reads": [
+     "EV-FSG-D0"
+    ],
+    "source": "formula_data_reads"
+   },
+   {
+    "id": "earnings_calls",
+    "what": "what was said on a company's last 8 earnings calls: how often a word or phrase was said, and the sentence (a program's `bar.calls(words)`)",
+    "words": "\\btranscripts?\\b|\\bearnings[\\s-]+calls?\\b|\\bconference\\s+calls?\\b",
+    "reads": [
+     "EV-FCL-D0"
+    ],
+    "source": "formula_data_reads"
+   },
+   {
+    "id": "headlines",
+    "what": "news headlines about the company, each with its source, day and time (a program's `bar.headlines(words)`)",
+    "words": "\\b(?:news\\s+)?headlines?\\b|\\bcompany\\s+news\\b",
+    "reads": [
+     "EV-FHL-D0"
+    ],
+    "source": "formula_data_reads"
+   },
+   {
+    "id": "dark_pool_blocks",
+    "what": "dark-pool blocks print by print, about 120 sessions (a program's `bar.blocks()`)",
+    "words": "\\bdark[\\s-]*pool\\s+(?:prints?|blocks?|trades?)\\b",
+    "reads": [
+     "EV-FDB-D0"
+    ],
+    "source": "formula_data_reads"
+   },
+   {
+    "id": "options_prints",
+    "what": "options-flow prints one by one and what traded in each contract, the last 60 days (a program's `bar.prints()`)",
+    "words": "\\b(?:options?\\s+)?flow\\s+prints?\\b|\\b(?:options?|call|put)\\s+sweeps?\\b|\\bunusual\\s+options\\s+activity\\b",
+    "reads": [
+     "EV-FPR-D0"
+    ],
+    "source": "formula_data_reads"
+   },
+   {
+    "id": "fund_holders",
+    "what": "the largest institutional holders by name, their shares and what each added or cut (a program's `bar.holders()`)",
+    "words": "\\b(?:institutional|largest|top|biggest)\\s+(?:share)?holders?\\b",
+    "reads": [
+     "EV-FTH-D0"
+    ],
+    "source": "formula_data_reads"
+   },
+   {
+    "id": "options_chain",
+    "what": "the options chain contract by contract as it stands now: price, volume, open interest, implied volatility, Greeks and the expected move, at up to four expirations (a program's `bar.chain()`)",
+    "words": "\\boptions?\\s+chains?\\b|\\bexpected\\s+moves?\\b|\\bstraddles?\\b|\\bgreeks?\\b",
+    "reads": [
+     "EV-FCH-D0"
+    ],
+    "source": "formula_data_reads"
+   },
+   {
     "id": "new_highs_lows",
     "what": "new highs and new lows counts (52-week and 20-day) and net new highs",
     "words": "\\bnew[\\s-]+(?:52[\\s-]*w(?:ee)?k[\\s-]+|20[\\s-]*day[\\s-]+)?(?:highs?|lows?)(?:[\\s-]+counts?)?\\b|\\bnh[\\s-]*[-/][\\s-]*nl\\b|\\bnhnl\\b|\\bnet\\s+new\\s+highs\\b",
@@ -1658,8 +1749,8 @@
    },
    {
     "id": "news_text",
-    "what": "news headlines and social posts (what the headlines or posts say)",
-    "words": "\\b(?:headlines|tweets|twitter|social\\ media|reddit|stocktwits)\\b",
+    "what": "social posts (tweets, Reddit or Stocktwits)",
+    "words": "\\b(?:tweets|twitter|social\\ media|reddit|stocktwits)\\b",
     "stand_in": null,
     "source": "definition_conversation.DATA_GAPS"
    },
@@ -1672,8 +1763,8 @@
    },
    {
     "id": "exchange_volume_breadth",
-    "what": "an exchange's own up and down volume, TICK or TRIN (NYSE's or Nasdaq's official figures; UCT reads its own over its breadth universe)",
-    "words": "\\b(?:nyse\\ up\\ volume|nyse\\ down\\ volume|nasdaq\\ up\\ volume|nasdaq\\ down\\ volume|nyse\\ tick|tick\\ index|nyse\\ trin|official\\ up\\ volume)\\b",
+    "what": "an exchange's own TICK or TRIN, or the official up and down volume it publishes (UCT counts the up and down volume of the NYSE's and Nasdaq's stocks itself, once a day)",
+    "words": "\\b(?:nyse\\ tick|tick\\ index|nyse\\ trin|official\\ up\\ volume)\\b",
     "stand_in": null,
     "source": "definition_conversation.DATA_GAPS"
    },
@@ -1692,32 +1783,25 @@
     "source": "data_catalogue._FUTURES"
    },
    {
-    "id": "dark_pool_by_trade",
-    "what": "individual dark-pool prints, trade by trade (UCT serves each session's block count and notional, and its dark-pool zone levels)",
-    "words": "\\b(?:individual|each|every|single|per)[\\s-]+(?:dark[\\s-]*pool[\\s-]+)?(?:prints?|trades?|blocks?)\\b|\\b(?:prints?|trades?)\\s+(?:by|per)\\s+(?:trade|print)\\b|\\btape\\b|\\btime\\s+and\\s+sales\\b",
+    "id": "dark_pool_small_prints",
+    "what": "dark-pool prints under $4M (UCT serves the blocks of $4M or more, print by print)",
+    "words": "\\b(?:every|each|all)\\s+(?:single\\s+)?dark[\\s-]*pool\\s+(?:prints?|trades?)\\b|\\btime\\s+and\\s+sales\\b",
     "stand_in": null,
-    "source": "narrower than the served read EV-FDV-D0"
+    "source": "narrower than the served read EV-FDB-D0"
    },
    {
     "id": "options_by_contract",
-    "what": "one option contract's price or volume, Greeks, a volatility surface, or open interest by strike on past days (UCT serves open interest and gamma by strike as it stands now, at-the-money implied volatility, IV rank, and open interest and put/call by symbol)",
-    "words": "\\boptions?\\s+chains?\\b|\\b(?:individual|single|each)\\s+(?:option\\s+)?contracts?\\b|\\bvolatility\\s+(?:surface|smile)\\b|\\bgreeks?\\b|\\b(?:delta|gamma|vega|theta)\\s+of\\s+(?:each|an?)\\s+option\\b",
+    "what": "one option contract's price, Greeks or implied volatility on PAST days, or bars of a contract (UCT serves the chain as it stands now, contract by contract)",
+    "words": "\\b(?:past|historical|history\\s+of(?:\\s+the)?)\\s+(?:options?\\s+(?:chains?|prices?|contracts?)|greeks?)\\b|\\b(?:chart|bars?|candles?)\\s+of\\s+(?:an?|one|the)\\s+option\\b",
     "stand_in": null,
-    "source": "narrower than the served read EV-FIV-D0"
-   },
-   {
-    "id": "options_flow_by_trade",
-    "what": "individual options flow prints, sweeps or orders (UCT serves each session's net premium and bullish percent)",
-    "words": "\\b(?:individual|each|single|every)\\s+(?:options?\\s+)?(?:flow\\s+)?(?:prints?|sweeps?|orders?)\\b|\\bsweeps?\\b|\\bunusual\\s+options\\s+activity\\b",
-    "stand_in": null,
-    "source": "narrower than the served read SCR:OPT_NET_PREMIUM_1D"
+    "source": "narrower than the served read EV-FCH-D0"
    },
    {
     "id": "holdings_per_fund",
-    "what": "one fund's or manager's 13F holdings (UCT serves the stock's aggregate institutional holdings, holders and fund adds)",
-    "words": "\\b(?:per|each|single|individual|one|specific|named)[\\s-]+(?:hedge[\\s-]+)?(?:fund|manager|filer|institution)s?\\b|\\bfund[\\s-]+level\\b|\\bhedge[\\s-]+funds?\\b|\\bmutual[\\s-]+funds?['’]?\\s+(?:holdings?|positions?)\\b",
+    "what": "everything one fund owns, or a fund outside the stock's largest 15 holders (UCT serves the stock's largest holders by name, and its institutional holdings in total)",
+    "words": "\\bfund[\\s-]+level\\b|\\b(?:funds?|managers?)['’]?s?\\s+(?:whole|entire|full|other)\\s+(?:portfolio|holdings?|positions?)\\b",
     "stand_in": null,
-    "source": "narrower than the served read EV-FHS-D0"
+    "source": "narrower than the served read EV-FTH-D0"
    },
    {
     "id": "real_time",

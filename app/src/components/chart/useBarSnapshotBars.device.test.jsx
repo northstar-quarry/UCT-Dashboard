@@ -13,10 +13,10 @@
 //   TF1 a same-symbol timeframe change on an EXTENDED view onto a fresh device copy: the previous timeframe holds until
 //       the new key is answered (the change held for a rolled or stale copy already; not for this one)
 // Review of #2558:
-//   FM4p FM4 with the stream ON. Before the answer nothing paints a forming bar (the developing channel waits for the
-//        server), so the member keeps the device's forming candle as of its stamp; when the bucket has ended and the stream
-//        closes it (its final frame) and opens the next, the chart draws the closed candle with the STREAM's values and the
-//        new bucket, never a blank frame
+//   FM4p FM4 with the stream ON. The stream's own forming candle is drawn before the answer (2026-12-30, ./liveOnCopy; until
+//        then the channel waited for the server, and the member kept the device's as of its stamp); when the bucket has ended
+//        and the stream closes it (its final frame) and opens the next, the chart draws the closed candle with the STREAM's
+//        values and the new bucket, never a blank frame
 //   L1R (P4-L1) a render React throws away (a transition that something else on the page suspends) never marks the view
 //       as SHOWN: when the chart really shows that key later, after its bucket has ended, the copy is refused
 // P6-L2 (review of #2565): A KILL SEEN ON THE OPEN PAGE (the device client's beat read the kill cookie fresh):
@@ -234,12 +234,13 @@ describe('P3-M2 the chart\'s first mount and timeframe change consult the device
     const h = await mount(p)
     expect(h.result.current.bars?.length).toBeGreaterThan(0)           // fresh at 10:04:30: painted
     const frame = (t, b, final, rev) => ({ sym: SYM, tf: '5', t_s: t, bar: { t: t * 1000, ...b, final }, rev })
-    // 10:04:50 the stream moves the forming 10:00 bar: before the answer nothing paints a forming bar
+    expect(p._storeDevRef.current ?? null, 'the copy\'s own forming bar is not the live one').toBeNull()
+    // 10:04:50 the stream moves the forming 10:00 bar: its candle is drawn before the answer
     vi.setSystemTime(et(10, 4, 50) * 1000)
     await act(async () => { stream.emit(SYM, '5', frame(et(10, 0), { o: d.o, h: d.h + 0.1, l: d.l, c: d.c + 0.05, v: d.v + 200 }, false, 1)) })
     h.rerender(p)
     expect(h.result.current.bars?.length).toBeGreaterThan(0)
-    expect(p._storeDevRef.current ?? null).toBeNull()
+    expect(p._storeDevRef.current).toMatchObject({ t: et(10, 0), h: d.h + 0.1, c: d.c + 0.05 })
     await act(async () => { await vi.advanceTimersByTimeAsync(ANSWER_FIRST_MS) })   // (a chart on screen waits no longer for its answer before a later candle)
     // 10:05:05 the bucket has ended, no answer yet: the stream closes it (its final frame) and opens the next one
     vi.setSystemTime(et(10, 5, 5) * 1000)

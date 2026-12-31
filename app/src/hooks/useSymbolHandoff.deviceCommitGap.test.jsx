@@ -26,6 +26,8 @@
 //   GK1 / GK3   B's copy joined the store BEFORE the kill (a warm, a prime): the store holds the device's rows and the
 //               SWITCH's own 'killed' refusal is what keeps A on screen
 //   GK1n / GK3n B's key is not held when the kill is seen: the copy never joins; A stays until B's answer
+// (2026-12-30: with `uct.press.turn` off. For the first seconds after a bar closes such a copy is shown now, useSymbolHandoff.deviceTurn.test.jsx;
+// from then on, and wherever another guard speaks, this is the rule.)
 import { render, act } from '@testing-library/react'
 import { useLayoutEffect, useRef } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -47,6 +49,7 @@ const { createBarStore } = await import('../data/barStore/index')
 const { _resetPrefetchForTests } = await import('../data/barStore/prefetch')
 const { fakeCandle, fakePrices } = await import('../data/barStore/testing/fakeFeeds')
 const { useBarSnapshotBars } = await import('../components/chart/useBarSnapshotBars')
+const { __setPressTurnForTests } = await import('../components/chart/pressSwitch')
 const useSymbolHandoff = (await import('./useSymbolHandoff')).default
 const { __resetHandoffGroupsForTests } = await import('./handoffGroups')
 const speed = await import('../lib/chartSpeed')
@@ -203,10 +206,11 @@ beforeEach(() => {
   _resetPrefetchForTests()
   __resetHandoffGroupsForTests()
   S.colsMs = 300
+  __setPressTurnForTests(false)
   document.cookie = 'uct_device_store=; max-age=0; path=/'
   speed.__resetChartSpeedForTests()
 })
-afterEach(() => { S.store?.dispose(); vi.useRealTimers() })
+afterEach(() => { S.store?.dispose(); __setPressTurnForTests(null); vi.useRealTimers() })
 
 describe('P4-M1 the switch asks the chart\'s own refusal when it shows the chart', () => {
   it('G1 the \'now\' route, a minute boundary inside the columns wait: A stays until B is whole; never a blank frame', async () => {

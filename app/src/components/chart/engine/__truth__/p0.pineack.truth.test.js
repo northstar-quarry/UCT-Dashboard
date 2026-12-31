@@ -60,6 +60,8 @@ describe('D — every frontend definition write goes through the server rule', (
     walk(path.join(REPO, 'app/src'))
     expect(Object.fromEntries(callers)).toEqual({
       'components/chart/builder/BuilderSheet.jsx': 2,
+      // (2026-12-31) an indicator rebuilt from a picture: `keepIndicators`, through the same writer and server rule
+      'components/chart/picture/pictureIndicators.js': 1,
       'hooks/useUserDefinitions.js': 1, // the declaration
     })
     const sheet = read('app/src/components/chart/builder/BuilderSheet.jsx')

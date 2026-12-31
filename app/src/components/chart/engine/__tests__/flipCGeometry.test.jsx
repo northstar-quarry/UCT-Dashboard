@@ -612,7 +612,7 @@ describe('PANE_MODE panes — the cutover, exercised', () => {
     expect(resolvePlacement(inst('rsi'), def, { paneLayout: layout })).toEqual({
       paneIndex: 1,
       scaleId: 'right',
-      scaleOptions: { borderVisible: false, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true, minimum: 0, maximum: 100 },
+      scaleOptions: { borderVisible: false, mode: 0, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true, minimum: 0, maximum: 100 },
       autoscale: 'default',
       lastValue: true,
       // ⭐ 2026-10-01 — the fourth key this case exists to notice: RSI's declared

@@ -5,6 +5,7 @@
 //             page-level shortcuts) find no dialog; the accessibility tree has none; and it is off screen
 //   a letter  typed on the chart in the gap (the pane's openWith) starts a FRESH search, even after the chart switch has
 //             re-rendered the search, and the dialog shows again, focused, and stays open past the frame
+//             ...and so does one typed after the teardown was asked for and before the page has rendered it (2026-12-30)
 //   the badge clicked in the gap OPENS the search (it does not close the hidden one)
 //   an effect the notebook embed's door calls openWith from a passive effect, where React will not flushSync; in the
 //             gap that must show the dialog too
@@ -55,6 +56,18 @@ test('a letter typed on the chart in the gap starts a FRESH search (after the sw
   await afterFrame()
   expect(dialog()).not.toBeNull()                                    // the pending teardown was cancelled
   expect(input().value).toBe('T')
+})
+
+test('a letter typed after the close was asked for, before the page has rendered it: the same fresh search, shown', async () => {
+  const { ref } = enterOn('amd')
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))   // (the close has asked; no act: its render is still to come)
+  expect(screen.getByText('Symbol search'), 'NON-VACUITY: not rendered yet').not.toBeVisible()
+  act(() => { ref.current.openWith('T') })
+  expect(dialog()).not.toBeNull()
+  expect(input().value).toBe('T')
+  expect(document.activeElement).toBe(input())
+  await afterFrame()
+  expect(dialog()).not.toBeNull()
 })
 
 test('the badge clicked in the gap opens the search (it does not close the hidden one), and it stays open', async () => {

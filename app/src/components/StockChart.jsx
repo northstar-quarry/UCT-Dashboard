@@ -149,7 +149,7 @@ import { attachSmoothNav, createRangeEase } from './chart/smoothNav'
 import EarningsMarkerPopover from './chart/EarningsMarkerPopover'
 import IpoFirstTradeTag from './chart/IpoFirstTradeTag'
 import { createEarningsBadgePrimitive } from './chart/earningsBadgePrimitive'
-import { badgeScale } from './chart/badgeScale'
+import { badgeScale, SPLIT_BADGE_COLOR, DIVIDEND_BADGE_COLOR } from './chart/badgeScale'
 import { ThinVolumeSeries } from './chart/thinVolumeSeries'
 import PatternOverlay from './chart/PatternOverlay'
 import ChartIqOverlay from './chart/chartIq/ChartIqOverlay'
@@ -6442,6 +6442,7 @@ function StockChartBody({
   // lands on the same x in every chart. Null everywhere else.
   const axisShare = useContext(AxisShareContext)
   const axisShareWRef = useRef(0)
+  const axisTickerRef = useRef(null)
   const volMaSeriesRef = useRef(null)  // 50-MA line on the volume pane
   const volMaDataRef = useRef([])      // latest volMaData (avg-volume series) for the crosshair legend
   const volLegendRef = useRef(null)    // the volume pane's own readout — positioned live
@@ -13355,24 +13356,24 @@ function StockChartBody({
 
     // ── Splits "S" + Dividends "D" badges (same bottom-row primitive as earnings) ──
     if (candleSeriesRef.current) {
-      if (!splitBadgeRef.current) splitBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'S', color: '#f59e0b' })
+      if (!splitBadgeRef.current) splitBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'S', color: SPLIT_BADGE_COLOR })
       if (!splitBadgeAttachedRef.current) {
         try {
           candleSeriesRef.current.attachPrimitive(splitBadgeRef.current.primitive)
           splitBadgeAttachedRef.current = true
         } catch { /* older series API — primitive optional */ }
       }
-      splitBadgeRef.current.setOptions({ enabled: splitEvents.length > 0, glyphColor: canvasSample.top })
+      splitBadgeRef.current.setOptions({ enabled: splitEvents.length > 0, glyphColor: canvasSample.top, color: cs.markers?.splitColor || SPLIT_BADGE_COLOR })
       splitBadgeRef.current.setPoints(splitEvents.map(s => ({ time: s.date, price: s.low })))
 
-      if (!divBadgeRef.current) divBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'D', color: '#3b82f6' })
+      if (!divBadgeRef.current) divBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'D', color: DIVIDEND_BADGE_COLOR })
       if (!divBadgeAttachedRef.current) {
         try {
           candleSeriesRef.current.attachPrimitive(divBadgeRef.current.primitive)
           divBadgeAttachedRef.current = true
         } catch { /* older series API — primitive optional */ }
       }
-      divBadgeRef.current.setOptions({ enabled: dividendEvents.length > 0, glyphColor: canvasSample.top })
+      divBadgeRef.current.setOptions({ enabled: dividendEvents.length > 0, glyphColor: canvasSample.top, color: cs.markers?.dividendColor || DIVIDEND_BADGE_COLOR })
       divBadgeRef.current.setPoints(dividendEvents.map(d => ({ time: d.date, price: d.low })))
     }
 
@@ -14892,6 +14893,7 @@ function StockChartBody({
             // average draws as it always did — and an added one draws the same.
             fitPriceToCandles: !!fitPriceToCandles,
             showMaLabels: !!cs.showMaLabels,
+            straightAverages: cs.straightAverages === true,
             lastBarOff: !!lastBarOffRef.current,
             ema9Color: ema9MatchCandle ? mbUpOpaque : null,
             targetOf: (inst) => resolveDisplayTarget(inst, _drawView),
@@ -15309,7 +15311,7 @@ function StockChartBody({
         // "1.02M") re-measuring on every ~1s live volume update could exceed the
         // main pane's pinned width and re-flow the shared column each tick — the
         // whole plot shakes left-right once a second. Pin it to the same floor.
-        volumeSeriesRef.current.priceScale().applyOptions({ borderVisible: false, autoScale: true, minimumWidth: _axisMinWidth, scaleMargins: { top: 0.12, bottom: 0 } })
+        volumeSeriesRef.current.priceScale().applyOptions({ borderVisible: false, mode: 0, autoScale: true, minimumWidth: _axisMinWidth, scaleMargins: { top: 0.12, bottom: 0 } })
         try {
           // Stretch factors are relative. Address panes by their series' own
           // pane object (getPane) rather than raw index, so an index-comparison
@@ -15520,7 +15522,7 @@ function StockChartBody({
       const _ovCfg = resolvedOverlays?.[i] || {}
       const _ovStyleMap = { solid: 0, dotted: 1, dashed: 2 }
       const _ovLineStyle = _ovStyleMap[_ovCfg.lineStyle] ?? 0
-      const _ovLineType = (boldCandles || modelBookLook) ? LineType.Curved : LineType.Simple
+      const _ovLineType = (boldCandles || modelBookLook) && cs.straightAverages !== true ? LineType.Curved : LineType.Simple
       // 0.5 floors to a true 1px hairline on retina (lineWidth*dpr), thinner than
       // the standard 1; non-retina stays ~1px. Model Book (boldCandles) + the
       // intraday popup (modelBookLook) use it.
@@ -19015,31 +19017,43 @@ function StockChartBody({
     const chart = chartRef.current
     if (!axisShare || !chartReady || !chart) return undefined
     const id = {}
-    const applyW = (w) => {
-      axisShareWRef.current = w
-      try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
-      try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
-    }
-    applyW(axisShare.get())
     let raf = 0
+    let iv = 0
     const measure = () => {
       raf = 0
       try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ }
     }
     const soon = () => { if (!raf) raf = requestAnimationFrame(measure) }
+    // (a frame asked for BEFORE the column was set reads the old width: asked again, behind the library's own)
+    const watch = () => {
+      if (raf) { cancelAnimationFrame(raf); raf = 0 }
+      soon()
+      let n = 0
+      clearInterval(iv)
+      iv = setInterval(() => { soon(); if (++n >= 8) clearInterval(iv) }, 750)
+    }
+    const applyW = (w, again) => {
+      axisShareWRef.current = w
+      try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
+      try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
+      if (again) watch()
+    }
+    applyW(axisShare.get())
     const off = axisShare.subscribe(applyW)
-    soon()
-    let n = 0
-    const iv = setInterval(() => { soon(); if (++n >= 8) clearInterval(iv) }, 750)
+    watch()
+    axisTickerRef.current = axisShare.changed ? () => axisShare.changed(id) : null
     const ts = chart.timeScale()
     try { ts.subscribeVisibleLogicalRangeChange(soon) } catch { /* older LWC */ }
     return () => {
       off(); clearInterval(iv); if (raf) cancelAnimationFrame(raf)
       try { ts.unsubscribeVisibleLogicalRangeChange(soon) } catch { /* chart gone */ }
+      axisTickerRef.current = null
       axisShare.drop(id)
       axisShareWRef.current = 0
     }
   }, [axisShare, chartReady])
+  // (a share that lasts, axisFitContext createKeptAxisShare: this chart's own ticker is what it is told, not a new share)
+  useEffect(() => { axisTickerRef.current?.() }, [sym])
 
   // -- Multi-chart sync: render an external crosshair on THIS chart ----------
   // Uses Lightweight Charts v5's setCrosshairPosition / clearCrosshairPosition.

@@ -35,9 +35,8 @@ import * as priceStream from '../../lib/priceStreamManager'
 import { realtimeBarsEnabled } from '../../lib/realtimeBarsGate'
 import { isRthBar, computeBarTime } from '../../components/chart/barTime'
 import { ACTION, parseKey, isDateTf, isIntradayTf, DEV_SRC, dateLabelToUnix } from './types'
-import { bucketOf, bucketEnd, liveGapStart, tickAdmission } from './reducer'
-import { liveSoonOn } from './liveSoonSwitch'
-import { TAIL_LAG_WINDOW_MS, TAIL_STATUS_UNPROVEN } from '../../utils/marketSession'
+import { bucketOf, bucketEnd, liveGapStart, provenTo, tickAdmission } from './reducer'
+import { liveSoonOn, shortProofOn, wholeFirstOn } from './liveSoonSwitch'
 
 /** Client↔exchange clock margin for the fold's volume anchor (one minute). */
 export const FOLD_SKEW_MARGIN_S = 60
@@ -49,6 +48,8 @@ export function foldAnchor(arrivedMs) {
 
 /** How long the later candles of a chart ON SCREEN may wait for its own answer (`_answerFirst`); past it they land as they come. */
 export const ANSWER_FIRST_MS = 1000
+/** ...and one that does NOT follow the chart's copy, in all (`_atMost`): sooner it is drawn over the candles the copy lacks. */
+export const LATER_FIRST_MS = 4000
 
 /** A live source is QUIET once its newest trade is this far behind (by trade time) — the
  *  staleness bound of the tick-source arbitration (arbitrateTick). */
@@ -246,7 +247,7 @@ export function createLiveFeed({
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
 } = {}) {
   // key → { refs, charts (those of a chart: the others are early asks'), off: Function[], fold?, take?, and what may wait
-  //   (`_answerFirst`): strict, due, free, joined, later, timer }
+  //   (`_answerFirst`): strict, due, free, joined, later, timer, day }
   const attached = new Map()
   // ⭐ A ROW AHEAD OF THE MEMBER (2026-11-25): its PUSH frames only, as an `ahead` pair (lib/barsStreamManager), so its copy
   // is as current as the chart on screen when the member reaches it (prefetch.createNeighborHold `live`). No tick fallback:
@@ -290,8 +291,8 @@ export function createLiveFeed({
    * Not for a key this feed kept current until now: a row ahead (`pushOnly`) whose stream delivers, the same chart changing its
    * session (`answerDue` is the store's word that a request is on its way). An error is an answer too; a delta REFUSED for a
    * new history is not (it landed no row: the full read it asks for at once is). And a chart on screen (`want`), or one a
-   * press waits for (`pressed`), waits ANSWER_FIRST_MS at most, whatever the network does: then everything lands as it comes,
-   * as it always did. A hidden one nobody asked for waits as long as it takes, so it is whole when it is shown.
+   * press waits for (`pressed`), waits so long and no longer, whatever the network does (`_atMost`): then everything lands as it
+   * comes, as it always did. A hidden one nobody asked for waits as long as it takes, so it is whole when it is shown.
    */
   function _answerFirst(key, session, a, early) {
     const kept = pushOnly.get(key)?.joined === true && isStreamLive(key, session)
@@ -306,15 +307,31 @@ export function createLiveFeed({
       _release(a)
     }), () => { a.later = null; if (a.timer != null) clearTimer(a.timer) })
   }
-  /** What waits lands now, in its order; what still does not follow goes on waiting. */
+  /** What waits lands now, in its order; what still does not follow goes on waiting. ⛔ Each is judged on its own (`more`): the copy's
+   *  own candle, told again, does not let in the one behind it, whose own closing nobody here has heard. */
   function _release(a) {
     const kept = a.later   // [{ t, final, land }], oldest first
     a.later = null
-    if (kept) for (const f of kept) a.take(f)
+    if (kept) kept.forEach((f, i) => a.take(f, i < kept.length - 1))
   }
-  /** Nothing of `a` waits longer than ANSWER_FIRST_MS from now. */
+  /**
+   * How long `a` waits from now, whatever the network does: ANSWER_FIRST_MS for a candle that follows its copy (and for a chart
+   * with no copy at all), LATER_FIRST_MS for one that does not.
+   * ⛔ (2026-12-30) THE SECOND IS LONGER BECAUSE A CHART MAY BE A MOMENT OLD, NOT WRONG. Landed after a second, such a candle was
+   * drawn right behind a copy that lacks the ones before it, or shut its half-formed one as it stood, until the answer came: 68 of
+   * 365 made-up presses whose answer took 1.1 to 2.6 s; waiting for it, none. (An answer over a second late: 1 to 4 in 100 presses
+   * of 2026-12-30.) `uct.wholeFirst` = '0' (liveSoonSwitch): one second for both, as before; and so for a D / W / M bar, whose
+   * minutes fold into the bar the copy has.
+   */
   function _atMost(a) {
-    a.timer ??= setTimer(() => { a.timer = null; a.strict = a.due = false; a.free = true; _release(a) }, ANSWER_FIRST_MS)
+    if (a.timer != null) return
+    const over = () => { a.timer = null; a.due = false; _release(a) }
+    a.timer = setTimer(() => {
+      a.strict = false; a.free = true
+      if (!a.due || a.day || !wholeFirstOn()) { over(); return }   // (not due: the answer is in)
+      a.timer = setTimer(over, LATER_FIRST_MS - ANSWER_FIRST_MS)
+      _release(a)
+    }, ANSWER_FIRST_MS)
   }
   /** Keep a frame for later. The next frame of a candle that is still forming holds all of the one before it. */
   function _keep(later, f) {
@@ -328,8 +345,7 @@ export function createLiveFeed({
    * Nothing is missing when the copy's newest candle is complete and no bucket lies in between but one the server vouched for
    * (reducer liveGapStart). Complete: a closed row; a forming one written at or after its bucket's end (prefetch
    * `_devHoldsFrontier`). ⛔ Not a row a later live candle closed as it stood. ⛔ And the server's proof is read as the paint reads
-   * it (prefetch `_bucketsBehind`): never of a tail marked `unverified`, only TAIL_LAG_WINDOW_MS short of its end, and the bucket
-   * it then ends inside may still be missing.
+   * it (reducer `provenTo`, the store's own mark of a gap too).
    */
   function _place(key, t) {
     const s = registry.peek(key)
@@ -342,9 +358,8 @@ export function createLiveFeed({
     const whole = dev ? finite(dev.rev) && dev.rev >= bucketEnd(dev.t, s) * 1000
       : last.fin === true || (!d && last.src !== 'push' && last.src !== 'tick')
     if (!whole) return 'later'
-    const vt = s.tailStatus !== TAIL_STATUS_UNPROVEN && finite(s.verifiedThrough) ? bucketOf(s.verifiedThrough - TAIL_LAG_WINDOW_MS / 1000, s) : null
     // (a copy of 1m - 30m has the rows, and the proof, of both sessions)
-    return liveGapStart({ ...s, verifiedThrough: vt }, held.t, t, Number(s.tf) < 60 ? 'eth' : undefined) == null ? 'next' : 'later'
+    return liveGapStart({ ...s, verifiedThrough: provenTo(s) }, held.t, t, Number(s.tf) < 60 ? 'eth' : undefined) == null ? 'next' : 'later'
   }
 
   /** The live-price feed's cumulative day volume for `sym` (or null). */
@@ -392,6 +407,7 @@ export function createLiveFeed({
     const off = []
     const a = { refs: 0, charts: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: stampNow(), opened: null,
       strict: false, due: false, free: true, joined: false, later: null, timer: null, take: null,   // (`_answerFirst`)
+      day: !!p && isDateTf(p.tf),
       again: null }   // (attach) the second ask of a chart whose stream was asked for before it
     off.push(() => clearTimer(a.again))
     if (!p || p.window) return a   // a replay slice has no live edge
@@ -421,11 +437,11 @@ export function createLiveFeed({
     const waits = (at) => (a.strict ? at !== 'older' && at !== 'same'
       : at === 'first' ? !a.charts                     // (nobody but an early ask holds it: a candle alone is not a chart)
         : at === 'later' && !a.joined && (a.due || !a.free))
-    const day = isDateTf(p.tf)
-    a.take = (f) => {
+    const { day } = a
+    a.take = (f, more = false) => {
       const at = day ? (a.strict ? 'later' : 'same') : a.strict || !a.joined || !a.charts ? _place(key, f.t) : 'same'
       if (waits(at)) { _keep(a.later ??= [], f); return }
-      if ((at === 'same' || at === 'next') && !a.later) a.joined = true   // (while others wait, something is still missing)
+      if ((at === 'same' || at === 'next') && !a.later && !more) a.joined = true   // (while others wait, something is still missing)
       f.land()
       if (a.later && !a.strict) _release(a)            // (a final can be what the others waited for)
     }
@@ -552,7 +568,7 @@ export function createLiveFeed({
           pushOnly.delete(key)
         }
       }
-      let a = attached.get(key), goesOn = false
+      let a = attached.get(key), goesOn = shortProofOn()
       if (!a) { a = _attach(key, session, answerDue, early); attached.set(key, a) } else if (!early && !a.charts) {
         // (an early ask alone held it. The chart's own answer is on its way now; and if its copy has left the store meanwhile
         // it starts as any other chart. No answer due: a chart that was here goes on in another session, as on screen: index
@@ -568,12 +584,17 @@ export function createLiveFeed({
       }
       a.refs++
       if (!early) a.charts++
+      // ⛔ (2026-12-30, COIN on 4 of 6 boards) What waits is looked at again, by the rules that hold now: a first frame that came
+      // before the browser's copy was read followed nothing then, and stayed with those that wait until the server's answer.
+      // (`uct.shortProof` = '0', liveSoonSwitch: only when no answer is due, as before)
       if (goesOn) _release(a)
       let done = false
       return () => {
         if (done) return
         done = true
-        if (!early && --a.charts === 0) a.free = false         // (an early ask may hold it on: not on screen any more)
+        // (an early ask may hold it on: not on screen any more. ⛔ And the wait of the chart that left is over: run out with nobody there,
+        // it counted for the next one, whose live candle stood alone until the browser's copy was read)
+        if (!early && --a.charts === 0) { a.free = false; clearTimer(a.timer); a.timer = null }
         if (--a.refs > 0) return
         for (const f of a.off) { try { f?.() } catch { /* ignore */ } }
         attached.delete(key)
@@ -592,8 +613,13 @@ export function createLiveFeed({
       try { stream.want?.(p.sym, streamTf(p), streamSession(p, session)) } catch { /* the regroup carries it */ }
     },
     /** (2026-12-29) A PRESS waits for `key` from now on, its chart still hidden (prefetch.prepareForDisplay): its later candles
-     *  wait ANSWER_FIRST_MS from here at most, as on screen (`_answerFirst`). Asks the stream nothing: its subscribe did. */
-    pressed(key) { const a = attached.get(key); if (a && (a.strict || a.due || a.later)) _atMost(a) },
+     *  wait from here as on screen (`_atMost`), and no longer. Asks the stream nothing: its subscribe did. */
+    pressed(key) {
+      const a = attached.get(key)
+      if (!a || !(a.strict || a.due || a.later)) return
+      if (!a.charts) a.due = true                                  // (its chart, and the chart's request, come with the press)
+      _atMost(a)
+    },
     /** Since when (ms) the push stream has delivered `key` without a break (lib/barsStreamManager `liveSince`), or null:
      *  not delivering, push off, or not an intraday key. prefetch._bucketsBehind: a copy the stream kept current through a
      *  bucket roll is as current as the chart on screen. */
