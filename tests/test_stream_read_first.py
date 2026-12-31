@@ -12,6 +12,9 @@ off, and what it had not taken grew too large at the vendor. What must hold now:
   F7  INGEST_READ_FIRST=0 is the reader as it was
   F8  how far behind it ran is in the status, and one line a minute in the log
   F9  a real connection to a vendor that hangs up on a slow reader: cut the old way, never the new way, and every trade counted once
+  F10 LIGHT FRAMES: the plain frames that never see the library are the ones it would have given, in the same order; all else is its own
+  C   ⛔ who concludes something from what has NOT come goes by what has been worked off, not by the clock: a minute's file, the
+      no-trade statement (tests/test_stream_no_trade_watermark.py), bars-api's watermark (tests/test_bars_live_ingest.py)
 Synthetic ZZ* symbols and prices, never market data."""
 from __future__ import annotations
 
@@ -514,19 +517,26 @@ VENDOR = textwrap.dedent('''
 ''')
 
 
-@pytest.mark.parametrize("read_first", [False, True])
-def test_a_vendor_that_hangs_up_on_a_slow_reader(monkeypatch, tmp_path, read_first):
+@pytest.mark.parametrize("way", ["as it was", "the line", "the line and light frames", "...with little memory"])
+def test_a_vendor_that_hangs_up_on_a_slow_reader(monkeypatch, tmp_path, way):
     """200,000 trades (26 MB) on each connection in 2.5 s, and 20 us of work for each trade beside the reading: twice what one loop can
     do in that time. The vendor lets 1 MB wait for a connection (and the computers' own buffers hold a few)."""
     from api.services import bars_live_ingest
+    read_first, light, little = way != "as it was", way.endswith("light frames") or way.startswith("..."), way.startswith("...")
     frames, trades = 20_000, 200_000
     vendor = tmp_path / "vendor.py"
     vendor.write_text(VENDOR, encoding="utf-8")
-    p = subprocess.Popen([sys.executable, str(vendor), str(frames), "2.5", "1000000"], stdout=subprocess.PIPE, text=True)
+    p = subprocess.Popen([sys.executable, str(vendor), str(frames), "2.5", str(10 ** 9 if little else 10 ** 6)], stdout=subprocess.PIPE, text=True)
     try:
         port = int(p.stdout.readline())
         monkeypatch.setenv("INGEST_HOT_STANDBY", "1")
         monkeypatch.setattr(bs, "READ_FIRST", read_first)
+        monkeypatch.setattr(bs, "LIGHT_FRAMES", light)
+        full, waited = [], []
+        if little:                                           # 300 KB of memory: the vendor (a patient one) has to wait for us
+            real_line, real_room = bs.FrameLine, bs.FrameLine.when_room
+            monkeypatch.setattr(bs, "FrameLine", lambda loop: real_line(loop, max_bytes=300_000))
+            monkeypatch.setattr(real_line, "when_room", lambda self, go_on: (full.append(self.bytes), real_room(self, go_on))[1])
         monkeypatch.setattr(bs, "_WS_URL", f"ws://127.0.0.1:{port}")
         monkeypatch.setattr(bs, "_API_KEY", "k-not-real")
         monkeypatch.setattr(bs, "STANDBY_START_DELAY_S", 0.05)
@@ -535,10 +545,13 @@ def test_a_vendor_that_hangs_up_on_a_slow_reader(monkeypatch, tmp_path, read_fir
         monkeypatch.setattr(bs, "_universe_stream_enabled", lambda: False)
         monkeypatch.setattr(bars_live_ingest, "mark_connected", lambda *a, **k: None)
         volume, n, down = collections.Counter(), [0], []
+        monkeypatch.setattr(bs, "_ing_cur", bs._new_ingest_window(None))
 
         def on_bar(sym, b, kind):
             n[0] += 1
             volume[sym] += b["s"]
+            if n[0] % 100 == 0 and bs._line is not None:
+                waited.append(bs._line.bytes)
             end = time.perf_counter() + 0.00002
             while time.perf_counter() < end:
                 pass
@@ -563,7 +576,13 @@ def test_a_vendor_that_hangs_up_on_a_slow_reader(monkeypatch, tmp_path, read_fir
         if read_first:
             assert not down and json.loads(p.stdout.readline())["cut"] == []
             assert n[0] == trades
-            assert volume == collections.Counter({s: v for s, v in _expected(frames).items()}), "every trade once"
+            assert volume == _expected(frames), "every trade once"
+            direct = sum(w["light"] for w in (bs._ing_prev, bs._ing_cur) if w)
+            assert direct > 1.9 * frames if light else direct == 0
+            if little:
+                assert len(full) > 3 and max(waited) < 300_000 + 2 * 262_144, (len(full), max(waited))
+            else:
+                assert not full and max(waited) > 300_000, "it did wait in memory"
         else:
             assert down, "the old way: this rail would prove nothing if the vendor let it pass"
     finally:
@@ -577,3 +596,280 @@ def _expected(frames):
         for k in range(10):
             c["ZZ" + chr(65 + (f + k) % 26)] += 1 + (f + k) % 7
     return c
+
+
+# ── F10: light frames, against the library ────────────────────────────────────────────────────────────
+
+def ws_frame(payload: bytes, first=0x81, mask=b"") -> bytes:
+    n, m = len(payload), 0x80 if mask else 0
+    head = bytes([first, m | n]) if n < 126 else bytes([first, m | 126]) + n.to_bytes(2, "big") if n < 65536 else bytes([first, m | 127]) + n.to_bytes(8, "big")
+    return head + mask + (bytes(b ^ mask[i % 4] for i, b in enumerate(payload)) if mask else payload)
+
+
+async def by_hand(stream, cuts, light, sink_from=0):
+    """A server that writes `stream` in the given pieces, whatever is in them, and the messages one client gets from it in order,
+    how the connection ended, what the client sent back, and how many messages never saw the library."""
+    import base64
+    import hashlib
+
+    import websockets
+    got, direct, sent_back = [], [0], bytearray()
+
+    async def server(reader, writer):
+        head = await reader.readuntil(b"\r\n\r\n")
+        key = next(ln.split(b":", 1)[1].strip() for ln in head.split(b"\r\n") if ln.lower().startswith(b"sec-websocket-key:"))
+        accept = base64.b64encode(hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+        whole = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + b"\r\n\r\n" + stream
+        at = 0
+        try:
+            for size in cuts:
+                writer.write(whole[at:at + size])
+                await writer.drain()
+                at += size
+                await asyncio.sleep(0.001 if size > 400 or at % 3 == 0 else 0)
+            writer.write(whole[at:])
+            await writer.drain()
+            while True:
+                b = await asyncio.wait_for(reader.read(65536), 0.5)
+                sent_back.extend(b)
+                if not b or 0x88 in [f[0] for f in unmasked(bytes(sent_back))]:
+                    break
+        except Exception:  # noqa: BLE001 - the client went first
+            pass
+        writer.close()
+    srv = await asyncio.start_server(server, "127.0.0.1", 0)
+    port = srv.sockets[0].getsockname()[1]
+    how = {"create_connection": bs._light_connection()} if light else {}
+    end = None
+    try:
+        async with websockets.connect(f"ws://127.0.0.1:{port}", compression=None, ping_interval=None, close_timeout=1, **how) as ws:
+            def sink(frames):
+                direct[0] += len(frames)
+                got.extend(f.decode() for f in frames)
+            if light:
+                assert isinstance(ws, bs._light_connection())
+                ws.held = ws.recv_messages.frames
+                if sink_from == 0:                           # (what came with the handshake's answer is the library's already)
+                    ws.sink = sink
+            async for m in ws:
+                got.append(m)
+                if light and len(got) >= sink_from and ws.sink is None and not ws.held:
+                    ws.sink = sink
+            end = "ended"
+    except websockets.exceptions.ConnectionClosed as e:
+        end = (type(e).__name__, e.rcvd.code if e.rcvd else None, e.sent.code if e.sent else None)
+    srv.close()
+    return got, end, unmasked(bytes(sent_back)), direct[0]
+
+
+def unmasked(b):
+    """What the client sent, frame by frame: (first byte, payload)."""
+    out, i = [], 0
+    while i + 6 <= len(b):
+        n, j = b[i + 1] & 0x7F, i + 2
+        if n == 126:
+            n, j = int.from_bytes(b[j:j + 2], "big"), j + 2
+        mask, j = b[j:j + 4], j + 4
+        out.append((b[i], bytes(c ^ mask[k % 4] for k, c in enumerate(b[j:j + n]))))
+        i = j + n
+    return out
+
+
+SIZES = (0, 1, 2, 124, 125, 126, 127, 128, 255, 256, 257, 300, 1000, 65534, 65535, 65536, 65537, 70000)
+
+
+def a_stream(rnd, n, mixed):
+    """n random messages: plain ones of every size, pings and pongs, and, `mixed`, those that are the library's."""
+    out, plain = [], 0
+    for k in range(n):
+        size = rnd.choice(SIZES) if rnd.random() < 0.25 else rnd.randrange(1, 400)
+        b = f"{k}:ü".encode()
+        b = b + b"x" * (size - len(b)) if size >= len(b) else b"x" * size
+        kind = rnd.random()
+        if kind < 0.8 or (kind < 0.92 and not mixed):
+            out.append(ws_frame(b))
+            plain += 1
+        elif kind < 0.86:                                    # a message in pieces, a ping between them
+            a, c = len(b) // 3, 2 * len(b) // 3
+            out += [ws_frame(b[:a], 0x01), ws_frame(b"in", 0x89), ws_frame(b[a:c], 0x00), ws_frame(b[c:], 0x80)]
+        elif kind < 0.92:
+            out.append(ws_frame(b, 0x82))                    # a binary one
+        elif kind < 0.97:
+            out.append(ws_frame(b"p%d" % k, 0x89))           # a ping: answered
+        else:
+            out.append(ws_frame(b"", 0x8A))                  # a pong nobody asked for
+    return out, plain
+
+
+def pieces(rnd, total, how):
+    if how == "one by one":
+        return [1] * min(total, 1500)
+    out, at = [], 0
+    while at < total:
+        n = rnd.choice((1, 2, 3, 5, 100, 129, 300, 1000, 5000, 65536)) if how == "small" else rnd.randrange(20_000, 262_144)
+        out.append(n)
+        at += n
+    return out
+
+
+@pytest.mark.parametrize("how,n", [("one by one", 12), ("small", 60), ("large", 400)])
+@pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.parametrize("sink_from,seed", [(0, 1), (0, 2), (3, 3), (3, 4)])
+def test_light_frames_give_what_the_library_alone_gives(how, n, mixed, sink_from, seed):
+    """The same bytes in the same pieces, once through the library alone and once with the shortcut: the same messages in the same
+    order (one in pieces and a binary one among them), the same answers to pings, the same end."""
+    import random
+    rnd = random.Random(f"{how}{mixed}{seed}")
+    frames, plain = a_stream(rnd, n, mixed)
+    stream = b"".join(frames) + ws_frame((1000).to_bytes(2, "big") + b"bye", 0x88)
+    cuts = pieces(rnd, len(stream) + 129, how)
+    alone = asyncio.run(by_hand(stream, cuts, False))
+    light = asyncio.run(by_hand(stream, cuts, True, sink_from))
+    texts = lambda ms: [m if isinstance(m, str) else m.hex() for m in ms]      # noqa: E731
+    assert texts(light[0]) == texts(alone[0]) and len(alone[0]) > n / 2
+    assert light[1] == alone[1] == "ended"
+    assert light[2] == alone[2] and light[2][-1][0] == 0x88, "the pongs and the close"
+    assert alone[3] == 0 and light[3] > (0 if mixed else plain / 2), (light[3], plain)
+
+
+@pytest.mark.parametrize("wrong,code", [("masked", 1002), ("too large", 1009), ("cut off", None)])
+def test_a_frame_that_cannot_be_right_is_the_librarys(wrong, code):
+    good = [ws_frame(b"m%d" % i) for i in range(5)]
+    if wrong == "masked":
+        bad = ws_frame(b"abc", mask=b"\x01\x02\x03\x04")
+    elif wrong == "too large":
+        bad = bytes([0x81, 127]) + (3 << 20).to_bytes(8, "big") + b"y" * 1000
+    else:
+        bad = ws_frame(b"z" * 900)[:500]                     # and nothing more: the connection ends inside a frame
+    stream = b"".join(good) + bad
+    alone = asyncio.run(by_hand(stream, [50, 200], False))
+    light = asyncio.run(by_hand(stream, [50, 200], True))
+    assert light[:3] == alone[:3]
+    assert light[0] == [f"m{i}" for i in range(5)] and light[3] == 5
+    assert light[1][0] == "ConnectionClosedError" and light[1][2] == code, light[1]
+
+
+def test_no_websocket_no_shortcut():
+    """An answer that is not 101 is the library's, body and all."""
+    import websockets
+
+    async def go():
+        async def server(reader, writer):
+            await reader.readuntil(b"\r\n\r\n")
+            for b in (b"HTTP/1.1 403 Forb", b"idden\r\nContent-Length: 9\r\n\r", b"\nnot ", b"today"):
+                writer.write(b)
+                await writer.drain()
+                await asyncio.sleep(0.01)
+            writer.close()
+        srv = await asyncio.start_server(server, "127.0.0.1", 0)
+        with pytest.raises(websockets.exceptions.InvalidStatus) as e:
+            async with websockets.connect(f"ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}", create_connection=bs._light_connection()):
+                pass
+        srv.close()
+        return e.value.response
+    r = asyncio.run(go())
+    assert r.status_code == 403 and bytes(r.body) == b"not today"
+
+
+def test_when_there_is_no_shortcut(monkeypatch):
+    import websockets
+    assert bs._light_connection() is not None and bs.LIGHT_FRAMES is (os.environ.get("INGEST_LIGHT_FRAMES") != "0")
+    monkeypatch.setattr(bs, "LIGHT_FRAMES", False)
+    assert bs._light_connection() is None
+    monkeypatch.setattr(bs, "LIGHT_FRAMES", True)
+    monkeypatch.setattr(websockets, "connect", lambda *a, **k: None)
+    assert bs._light_connection() is None, "an older library's connect does not know create_connection"
+
+
+# ── C: who concludes from silence asks the line, not the clock ────────────────────────────────────────
+
+class Reader:
+    """A line on a made-up clock ({"ms": ...}), in place as the running reader's. Nothing is worked off until `work`."""
+
+    def __init__(self, monkeypatch, clock):
+        def s():
+            return clock["ms"] / 1000
+        monkeypatch.setattr(time, "time", s)
+        self.line = bs.FrameLine(None, mono=s, wall=s, turn_s=0.0)                    # one frame a turn
+        monkeypatch.setattr(self.line, "plan", lambda: None)
+        monkeypatch.setattr(bs, "_line", self.line)
+
+    def work(self, n=10 ** 9):
+        while n and len(self.line):
+            self.line._turn()
+            n -= 1
+
+
+def test_the_readers_clock(monkeypatch):
+    clock, seen = {"ms": 1_000_000}, []
+    r = Reader(monkeypatch, clock)
+    monkeypatch.setattr(ingest_core, "apply_frame", lambda raw, ctx: seen.append((raw, bs.arrived_ms())))
+    assert bs.behind_s() == 0 and bs.worked_off_to_ms() == 1_000_000
+    r.line.put("a", None)
+    clock["ms"] += 4_000
+    r.line.put_all(["b", "c"], None)
+    clock["ms"] += 3_000
+    assert bs.behind_s() == 7 and bs.worked_off_to_ms() == 1_000_000
+    r.work(1)
+    assert bs.behind_s() == 3 and bs.worked_off_to_ms() == 1_004_000
+    r.work(1)
+    assert bs.worked_off_to_ms() == 1_004_000, "one that came with it still waits"
+    r.work(1)
+    assert bs.behind_s() == 0 and bs.worked_off_to_ms() == 1_007_000, "nothing waits: the wall clock"
+    assert seen == [("a", 1_000_000), ("b", 1_004_000), ("c", 1_004_000)], "arrived_ms is the arrival, not the work"
+    monkeypatch.setattr(bs, "_line", None)
+    assert bs.behind_s() == 0 and bs.worked_off_to_ms() == bs.arrived_ms() == 1_007_000, "no line: the wall clock"
+
+
+@pytest.mark.parametrize("asks_the_line", [True, False])
+@pytest.mark.parametrize("handled", [0, 5])
+def test_a_minute_whose_bars_wait_is_the_frame_it_would_have_been(monkeypatch, asks_the_line, handled):
+    """The bars of a busy minute arrive 1.2 s after it, as always, and wait 20 s in memory; `handled` of the ten are worked off
+    after 12.5 s. By the wall clock (the control) the frame goes out complete with half of them, or never."""
+    from api.services import minute_frame_publisher as mfp
+    from tests import minute_frames_fixture as fx
+    from tests.test_minute_frames import DAY, R2, TEN, _bpub, _busy, _unp
+    m0 = fx._unix(DAY, 10, 0) // 60
+    end = (m0 + 1) * 60000
+    clock = {"ms": m0 * 60000}
+    r = Reader(monkeypatch, clock)
+    monkeypatch.setattr(bs, "_line", None)
+    pub = _bpub(R2(), clock, **({"worked_off_ms": mfp._worked_off_to_ms, "arrived_ms": mfp._bar_arrived_ms} if asks_the_line else {}))
+    _busy(pub, clock, m0)                                                         # the minute before, whole and on time
+    monkeypatch.setattr(bs, "_line", r.line)
+    monkeypatch.setattr(mfp, "_publisher", pub)
+    ctx = ingest_core.FrameContext(on_bar=lambda *a: None, active=set(), trade_listeners=[], universe=True, on_universe_am=mfp.on_am)
+    clock["ms"] = end + 1200
+    for s in TEN:
+        r.line.put(json.dumps([{"ev": "AM", "sym": s, "s": m0 * 60000, "e": end, "o": 1, "h": 1, "l": 1, "c": 1, "v": 5, "av": 5}]), ctx)
+    built = []
+    for ms in range(1500, 23_000, 250):
+        clock["ms"] = end + ms
+        if ms == 12_500:
+            r.work(handled)
+        if ms == 21_000:
+            assert not (asks_the_line and built), "nothing is said while they wait"
+            r.work()
+        built.extend(pub.tick())
+        pub.encode_pending()
+    if asks_the_line:
+        assert [(f["minute"], f["complete"], len(f["blocks"][0][2]), len(f["blocks"])) for f in built] == [(m0, True, 10, 1)]
+        assert pub.stats["burst_missing"] == pub.stats["late"] == 0 and _unp(pub) == set()
+        assert pub.stats["frames_held"] == 0, "judged as if nothing had waited"
+        assert pub.next_wait_s() <= 1.0
+    elif handled:
+        assert [(f["complete"], len(f["blocks"][0][2])) for f in built] == [(True, 5)], "the control: whole, it says, with half of them"
+    else:
+        assert built == [] and pub.stats["burst_missing"] == 1, "the control: a hole, though no bar was lost"
+
+
+def test_the_running_publisher_has_the_readers_clock(monkeypatch):
+    from api.services import minute_frame_publisher as mfp
+    monkeypatch.setattr(mfp, "_publisher", None)
+    monkeypatch.setattr(mfp, "_with_daily", lambda: False)
+    p = mfp.publisher()
+    assert p._worked_off is mfp._worked_off_to_ms and p._arrived is mfp._bar_arrived_ms
+    monkeypatch.setattr(bs, "worked_off_to_ms", lambda: 111)
+    monkeypatch.setattr(bs, "arrived_ms", lambda: 222)
+    assert p._worked_off() == 111 and p._arrived() == 222
+    monkeypatch.setattr(mfp, "_publisher", None)

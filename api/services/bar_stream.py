@@ -149,7 +149,7 @@ def _new_ingest_window(minute) -> dict:
     return {"minute": minute, "frames": 0, "events": {"A": 0, "AM": 0, "T": 0},
             "trade": _new_hist(), "recv": _new_hist(),
             "idle_s": 0.0, "busy_s": 0.0, "busy_cpu_s": 0.0, "await_cpu_s": 0.0,
-            "q_max": None, "paused_frames": 0, "behind_s": 0.0, "bytes_max": 0}
+            "q_max": None, "paused_frames": 0, "behind_s": 0.0, "bytes_max": 0, "light": 0}
 
 
 _ing_cur = _new_ingest_window(None)
@@ -315,42 +315,54 @@ _live_sockets: set = set()
 _hot: dict = {"enabled": False, "dedup": None, "connects": [0, 0], "gaps": 0}
 
 
-# ── READ FIRST, WORK AFTER (2026-12-31) ──────────────────────────────────────────────────────────────
+# ── READ FIRST, WORK AFTER (2026-12-31) ────────────────────────────────────────────────
 # At 09:30:05 ET that day Massive closed BOTH sockets at once: "slow_consumer". It keeps what a connection has not taken yet and
 # gives the connection up when that grows too large, and this loop took frames only as fast as it worked them off: the library
 # stops reading at 16 waiting frames, and `async for` over frames that are already there never gives the loop a turn. Two seconds
 # without a price for everybody, and a hole in the minute files that the repair needed more than 20 minutes for.
 #
-# With the hot standby every frame now goes into memory as it arrives, into ONE line for both sockets, and the line is worked off
-# from its front in turns of TURN_S. Between two turns the loop empties both sockets again and sends its 50 ms batches. When more
-# comes in than one loop can work off, prices run late for as long as that lasts (`behind_ms` in the status, a log line a
-# minute), and nothing is lost.
+# With the hot standby every frame now goes into memory as it arrives, into ONE line for both sockets (`FrameLine`), and the line
+# is worked off from its front in turns of TURN_S. Between two turns the loop empties both sockets again and sends its 50 ms
+# batches. When more comes in than one loop can work off, prices run late for as long as that lasts (`behind_ms` in the status,
+# a log line a minute), and nothing is lost.
 #   * ONE line, in the order of arrival. The filter for the second copy (EventDedup) remembers an event for 5 to 10 s: with a line
 #     for each socket, one of them seconds longer than the other, a trade would be counted twice. Its clock is the ARRIVAL of the
 #     frame in hand (`FrameLine.at`), so waiting never makes it forget. And what an AM bar says ("this minute's trades came
 #     before me") stays true.
 #   * A socket counts as down only when the last frame it delivered has been worked off (`passed`). A connect while no socket is
-#     live starts a new epoch: a frame from before the break must never be taken for the first one after it.
-#   * LINE_MAX_BYTES is the end of it: with that much waiting nothing more is taken in, and the vendor decides as before.
-# INGEST_READ_FIRST=0 (and a restart of stream-ingest): each socket's frames one after the other, as before.
+#     live starts a new epoch: a frame from before the break must never be taken for the first one after it. And a
+#     max_connections status is known before the policy is asked how long to wait.
+#   * ⛔ WHO CONCLUDES FROM SILENCE ASKS THE LINE, NOT THE CLOCK (review by a76c). "No bar came, so there was no trade" is wrong
+#     while the bar waits here. `worked_off_to_ms()` is the moment up to which everything that arrived has been worked off: the
+#     minute frames (minute_frame_publisher `_run`) and the no-trade statement (ingest_runtime.watermark_ext) go by it, and
+#     bars_live_ingest names no watermark while frames wait longer than WATERMARK_BEHIND_S (bars-api judges by its own clock).
+#   * LINE_MAX_BYTES and LINE_MAX_S are the end of it: with that much waiting nothing more is taken in, and the vendor decides as
+#     before.
+# INGEST_READ_FIRST=0 (and a restart of stream-ingest): all of this off, each socket's frames one after the other as before.
 READ_FIRST = os.environ.get("INGEST_READ_FIRST", "1").strip() != "0"
 #: the longest stretch of work before the loop gets a turn
 TURN_S = 0.005
 #: text waiting in the line at most (at Wednesday's close, the busiest half minute measured, 11 MB a second came in)
 LINE_MAX_BYTES = 512_000_000
+#: ...and how long the oldest may wait: a minute's file comes 5 s after its minute, and the pages ask for one that is late for
+#: about 40 s (app consumer.js LATE_TRIES)
+LINE_MAX_S = 30.0
 #: frames the library itself may hold before it stops reading: more than one look at a socket (256 KB) can bring
 LIBRARY_QUEUE = 65_536
 #: a minute in which a frame waited longer than this gets a line in the log
 BEHIND_LOG_S = 0.25
+#: frames waiting longer than this: bars_live_ingest names no watermark (bars-api takes a minute that closed 30 s ago without a
+#: bar for one without a trade, and a minute's bars take up to 10 s to come)
+WATERMARK_BEHIND_S = 5.0
 
 
 class FrameLine:
     """Both sockets' frames in the order they arrived, worked off in turns (READ FIRST, above). Everything here runs on
     bar_stream's one loop, and nothing but `room` and `passed` waits."""
 
-    def __init__(self, loop, turn_s: float = TURN_S, max_bytes: int = LINE_MAX_BYTES,
+    def __init__(self, loop, turn_s: float = TURN_S, max_bytes: int = LINE_MAX_BYTES, max_s: float = LINE_MAX_S,
                  mono: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time):
-        self._loop, self._turn_s, self._max, self._mono, self._wall = loop, turn_s, max_bytes, mono, wall
+        self._loop, self._turn_s, self._max, self._max_s, self._mono, self._wall = loop, turn_s, max_bytes, max_s, mono, wall
         self._q: deque = deque()     # (arrived, frame, its socket's FrameContext), or (arrived, None, a future: `passed`)
         self._planned = False        # the loop's next turn is ours: what arrives meanwhile takes its place in the line
         self._waiting_for_room: list = []
@@ -365,11 +377,24 @@ class FrameLine:
 
     @property
     def full(self) -> bool:
-        return self.bytes >= self._max
+        q = self._q
+        return self.bytes >= self._max or (bool(q) and q[-1][0] - q[0][0] >= self._max_s)
+
+    def behind_s(self) -> float:
+        """How long the oldest waiting frame has waited (0: nothing waits)."""
+        q = self._q
+        return max(0.0, self._mono() - q[0][0]) if q else 0.0
 
     def put(self, raw, ctx) -> None:
         self._q.append((self._mono(), raw, ctx))
         self.bytes += len(raw)
+
+    def put_all(self, frames: list, ctx) -> int:
+        """One look's frames of one socket. Returns their size."""
+        now, size = self._mono(), sum(map(len, frames))
+        self._q.extend([(now, raw, ctx) for raw in frames])
+        self.bytes += size
+        return size
 
     def plan(self) -> None:
         """Work the line off from the loop's next turn on."""
@@ -426,11 +451,10 @@ class FrameLine:
                 if mono() >= end:
                     break
         finally:
-            if self._waiting_for_room and self.bytes <= self._max // 2:
+            if self._waiting_for_room and self.bytes <= self._max // 2 and self.behind_s() <= self._max_s / 2:
                 waiting, self._waiting_for_room = self._waiting_for_room, []
-                for f in waiting:                            # (their sockets come before our next turn)
-                    if not f.done():
-                        f.set_result(None)
+                for go_on in waiting:                        # (their sockets come before our next turn)
+                    go_on()
             if q:
                 self.plan()
             self._last_end, self._last_cpu = mono(), time.thread_time()
@@ -438,11 +462,14 @@ class FrameLine:
             w["busy_s"] += self._last_end - start
             w["busy_cpu_s"] += self._last_cpu - cpu
 
-    async def room(self) -> None:
-        """Until half of what may wait has been worked off (`full`)."""
+    def when_room(self, go_on: Callable[[], None]) -> None:
+        """`go_on()` once half of what may wait has been worked off (`full`)."""
+        self._waiting_for_room.append(go_on)
         self.plan()
+
+    async def room(self) -> None:
         f = self._loop.create_future()
-        self._waiting_for_room.append(f)
+        self.when_room(lambda: None if f.done() else f.set_result(None))
         await f
 
     async def passed(self) -> None:
@@ -459,6 +486,27 @@ class FrameLine:
         self.bytes = 0
 
 
+#: the running reader's line (READ FIRST); None: no line, a frame is worked off as it is taken
+_line: Optional[FrameLine] = None
+
+
+def behind_s() -> float:
+    """How long the oldest frame that waits here has waited (0: none waits)."""
+    line = _line
+    return line.behind_s() if line is not None else 0.0
+
+
+def worked_off_to_ms() -> int:
+    """⛔ The clock of everyone who concludes something from what has NOT come (READ FIRST, above): every frame that arrived
+    before this moment has been worked off. With nothing waiting, the wall clock."""
+    return int((time.time() - behind_s()) * 1000)
+
+
+def arrived_ms() -> int:
+    """When the frame that is being worked off arrived."""
+    return int(_ing_recv_ms) if _line is not None else int(time.time() * 1000)
+
+
 def _say_behind(w: dict) -> None:
     """One line for a finished minute in which frames waited (READ FIRST, above)."""
     if w["behind_s"] >= BEHIND_LOG_S:
@@ -466,11 +514,129 @@ def _say_behind(w: dict) -> None:
                         time.strftime("%H:%M", time.gmtime(w["minute"] * 60)), w["behind_s"], w["q_max"] or 0, w["bytes_max"] / 1e6)
 
 
+# ── LIGHT FRAMES (2026-12-31) ──────────────────────────────────────────────────────────
+# Of all the work for a trade the largest part was the library's own, for every frame and on both sockets: a generator that asks
+# for two bytes, the length, the payload, then an event, a queue, a future and a task's step. Measured with an encrypted
+# connection and 43,000 frames a second: 9.9 us of CPU a frame, and 3.1 us when the plain ones are cut out of the bytes directly.
+# So `data_received` goes through what came frame by frame. A plain text frame (final, no extension, not masked: 0x81, all that
+# Massive sends us while it streams) goes to `sink`; EVERYTHING ELSE goes to the library as it came, in whole frames: the
+# handshake, the sign-in, ping, pong, close, a message in pieces, a compressed one. While the library still holds a message, the
+# plain ones after it go there too: the order is the order of arrival, always. A frame that cannot be right (masked, or larger
+# than the library allows) ends the shortcut for this connection: the library sees it and closes, as before.
+# INGEST_LIGHT_FRAMES=0: the library alone.
+LIGHT_FRAMES = os.environ.get("INGEST_LIGHT_FRAMES", "1").strip() != "0"
+_light: dict = {"class": None, "tried": False}
+
+
+def _light_connection():
+    """The library's connection class with the shortcut above, or None (switched off, or a library without it)."""
+    if not LIGHT_FRAMES:
+        return None
+    import websockets
+    if getattr(websockets.connect, "__module__", "") != "websockets.asyncio.client":
+        return None                                          # an older library's `connect` (or a test's)
+    if _light["tried"]:
+        return _light["class"]
+    _light["tried"] = True
+    try:
+        from websockets.asyncio.client import ClientConnection
+        library_takes = ClientConnection.data_received
+        library_ends = ClientConnection.eof_received
+    except Exception as e:  # noqa: BLE001 - another library: as before
+        _logger.warning("[bar_stream] light frames off: %s: %s", type(e).__name__, e)
+        return None
+
+    class LightConnection(ClientConnection):
+        #: takes a list of frames (bytes), in order. None: the library gets them all
+        sink: Optional[Callable[[list], None]] = None
+        #: what the library holds and nobody has taken yet (`_recv_queue_of`)
+        held: Iterable = ()
+        #: a frame larger than this is the library's to refuse
+        light_max = 1 << 20
+        _rest = b""                  # the beginning of a frame whose end has not come
+        _in_frames: Optional[bool] = None      # None: the HTTP answer is not complete; False: the library takes all from here on
+
+        def data_received(self, data) -> None:
+            if self._in_frames is not True:
+                if self._in_frames is False:
+                    return library_takes(self, data)
+                head = self._rest + data
+                k = head.find(b"\r\n\r\n") + 4
+                if k < 4:
+                    self._rest = head
+                    return None
+                self._rest = b""
+                self._in_frames = head.startswith(b"HTTP/1.1 101 ")
+                if not self._in_frames:                      # no websocket: its answer, and all that follows
+                    return library_takes(self, head)
+                library_takes(self, head[:k])
+                data = head[k:]
+            buf = self._rest + data if self._rest else data
+            i, end, sink, got = 0, len(buf), None if self.held else self.sink, []
+            while end - i >= 2:
+                n, j = buf[i + 1], i + 2
+                if n > 125:
+                    if n == 126:
+                        if end - j < 2:
+                            break
+                        n = (buf[j] << 8) | buf[j + 1]
+                        j += 2
+                    elif n == 127:
+                        if end - j < 8:
+                            break
+                        n = int.from_bytes(buf[j:j + 8], "big")
+                        j += 8
+                    if n > self.light_max or buf[i + 1] > 127:
+                        self._in_frames = False
+                        break
+                k = j + n
+                if k > end:
+                    break
+                if buf[i] == 0x81 and sink is not None:
+                    got.append(buf[j:k])
+                else:
+                    if got:
+                        sink(got)
+                        got = []
+                    library_takes(self, buf[i:k])
+                    if self.held:
+                        sink = None
+                i = k
+            if got:
+                sink(got)
+            self._rest = buf[i:]
+            if self._in_frames is False:
+                rest, self._rest = self._rest, b""
+                library_takes(self, rest)
+
+        def eof_received(self):
+            rest, self._rest = self._rest, b""
+            if rest:
+                library_takes(self, rest)
+            return library_ends(self)
+
+    _light["class"] = LightConnection
+    return LightConnection
+
+
 async def _take_frames(ws, line: FrameLine, ctx, frames) -> None:
     """READ FIRST: every frame of `ws` into the line as it arrives. Ends as `async for` over the socket ends (an exception
     included), but not before the last frame it delivered has been worked off."""
     global _feed_bytes, _feed_frames, _ing_queue_source
     held, _asm, _ing_queue_source = _recv_queue_of(ws)       # what the library still holds of the same look at the socket
+    light = held is not None and _light["class"] is not None and isinstance(ws, _light["class"])
+
+    def take(got: list) -> None:                             # LIGHT FRAMES: one look's plain frames
+        global _feed_bytes, _feed_frames
+        _feed_bytes += line.put_all(got, ctx)
+        _feed_frames += len(got)
+        _ing_cur["light"] += len(got)
+        frames[0] += len(got)
+        if line.full:
+            ws.transport.pause_reading()
+            line.when_room(ws.transport.resume_reading)
+        else:
+            line.work()
     try:
         async for raw in ws:
             _feed_bytes += len(raw)
@@ -483,6 +649,10 @@ async def _take_frames(ws, line: FrameLine, ctx, frames) -> None:
                 line.plan()
             elif not held:                                   # all of it is in the line, and the next one needs a turn of the loop
                 line.work()
+                if light and not held:
+                    ws.held, ws.sink, light = held, take, False
+                    _logger.info("[bar_stream] plain frames are read directly (extensions: %s)",
+                                 ", ".join(e.name for e in ws.protocol.extensions) or "none")
     except Exception:
         await line.passed()
         raise
@@ -516,7 +686,8 @@ async def _run_websocket(on_bar: OnBarCallback, policy=None, standby_policy=None
         return
 
     if standby_policy is not None and _hot_standby_enabled():
-        line = FrameLine(asyncio.get_running_loop()) if READ_FIRST else None
+        global _line
+        line = _line = FrameLine(asyncio.get_running_loop()) if READ_FIRST else None
         dedup = ingest_core.EventDedup() if line is None else ingest_core.EventDedup(monotonic=lambda: line.at)
         _hot.update(enabled=True, dedup=dedup)
         _logger.info("[bar_stream] HOT STANDBY on: two connections, same subscriptions, each event applied once%s",
@@ -530,6 +701,7 @@ async def _run_websocket(on_bar: OnBarCallback, policy=None, standby_policy=None
             drain.cancel()
             if line is not None:
                 line.clear()
+                _line = None
         return
     await _connection_loop(on_bar, policy, slot=0, dedup=None)
 
@@ -562,8 +734,12 @@ async def _connection_loop(on_bar: OnBarCallback, policy, *, slot: int, dedup, l
         try:
             _logger.info("[bar_stream] Connecting to %s%s", _WS_URL, f" (socket {slot + 1})" if hot else "")
             # Library keepalive OFF: `_liveness_watch` decides (see LIVENESS_S).
-            async with websockets.connect(_WS_URL, ping_interval=None, ping_timeout=None,
-                                          **({} if line is None else {"max_queue": LIBRARY_QUEUE})) as ws:
+            first = {}                                       # READ FIRST, LIGHT FRAMES (above)
+            if line is not None:
+                first["max_queue"] = LIBRARY_QUEUE
+                if _light_connection() is not None:
+                    first["create_connection"] = _light_connection()
+            async with websockets.connect(_WS_URL, ping_interval=None, ping_timeout=None, **first) as ws:
                 cur = ws
                 if not hot:
                     _ws_connection = ws
@@ -843,6 +1019,7 @@ def _ingest_window_summary(w: Optional[dict]) -> dict:
         "frames_read_paused": w["paused_frames"],
         "behind_ms": round(w["behind_s"] * 1000),          # READ FIRST: the longest a frame waited in the line
         "waiting_mb_max": round(w["bytes_max"] / 1e6, 1),
+        "light_frames": w["light"],                        # LIGHT FRAMES: how many never saw the library
     }
 
 

@@ -905,7 +905,8 @@ class IngestRuntime:
         n = int(getattr(client, "desired_n", 0))
         if not force and last is not None and last[1] == n and now_mono - last[0] < WM_EVERY_S:
             return None
-        now_ms = int(self.bc._clock_ms())
+        # ⛔ (2026-12-31) not the wall clock: a bar that arrived may still wait to be worked off (bar_stream, READ FIRST)
+        now_ms = int(self.bc._clock_ms() - bar_stream.behind_s() * 1000)
         m = wm_through_ms(wm_ms, now_ms)
         if m is None:
             return None
