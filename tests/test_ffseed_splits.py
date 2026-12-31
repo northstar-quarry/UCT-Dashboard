@@ -414,7 +414,8 @@ def test_a_record_that_cannot_be_used_adds_nobody_and_says_so(monkeypatch, tmp_p
 
 
 def test_a_record_that_names_more_than_the_limit_takes_nobody_and_says_so(monkeypatch, tmp_path):
-    """A broken record must never take right copies away in bulk: over 25 tickers, packed or not, nobody is added at all."""
+    """A broken record must never take right copies away in bulk: over 25 failed or refused tickers, packed or not, none is
+    added."""
     vendors, limit = {"session": "2027-01-04", "symbols": {"AAA": 2.0}}, "FFSEED_SPLITS_UNMENDED_MAX"
     split = ("2026-12-29", {"D": 1})
     crowd = {**{f"F{i:02d}": split for i in range(24)}, "HCAI": split}
@@ -429,9 +430,36 @@ def test_a_record_that_names_more_than_the_limit_takes_nobody_and_says_so(monkey
         m, _, lines = _night(monkeypatch, THU, unmended=how)
         assert m["splits"] == vendors, (how, asked)
         assert lines == [f"[ffseed] split list for 2027-01-04, FFSEED_SPLITS_UNMENDED={how}: ALERT the split check's record "
-                         f"names 26 tickers, more than {most} ({limit}): nobody is added. The first: {first}"]
+                         f"names 26 failed or refused tickers, more than {most} ({limit}): none of them is added. The first: {first}"]
     monkeypatch.setenv(limit, "26")                                          # a person has read the names
     assert _night(monkeypatch, THU, unmended="1")[0]["splits"]["symbols"] == {"AAA": 2.0, "HCAI": None}
+
+
+def test_the_splits_the_vendor_is_late_with_are_all_named_however_many(monkeypatch, tmp_path):
+    """50 splits of one day (2026-10-26) and a vendor whose prices come a night late: each is waited for, none counts towards
+    the limit, and the limit on the others stands beside them. A split waited for longer than a week is no late vendor's."""
+    monkeypatch.delenv("FFSEED_SPLITS_UNMENDED_MAX", raising=False)
+    a, b, c = (tmp_path / x for x in "abc")                                  # (a record of its own for each evening)
+    for x in (a, b, c):
+        x.mkdir()
+    day = {**{f"W{i:02d}": ("2026-12-30", "waiting") for i in range(49)}, "OBAI": ("2026-12-30", "waiting")}
+    _checked(monkeypatch, a, THU, {**day, "HCAI": ("2026-12-29", {"D": 1})})
+    m, _, lines = _night(monkeypatch, THU, unmended="1")
+    assert m["splits"]["symbols"] == {"AAA": 2.0, "HCAI": None, "OBAI": None}
+    assert len(lines) == 1 and "=1: 51 wait for the server: HCAI (2026-12-29 refused), OBAI (2026-12-30 waiting), W00 (" in lines[0]
+    # ...beside 26 refused ones: those are left out, and said; the late ones are named all the same
+    crowd = {**{f"X{i:02d}": ("2026-12-29", {"D": 1}) for i in range(25)}, "HCAI": ("2026-12-29", {"D": 1})}
+    _checked(monkeypatch, b, THU, {**day, **crowd})
+    m, _, lines = _night(monkeypatch, THU, unmended="1")
+    assert m["splits"]["symbols"] == {"AAA": 2.0, "OBAI": None}
+    assert len(lines) == 2 and "ALERT the split check's record names 26 failed or refused tickers, more than 25" in lines[0]
+    assert "The first: HCAI (2026-12-29 refused), X00 (" in lines[0] and "waiting" not in lines[0]
+    assert "=1: 50 wait for the server: OBAI (2026-12-30 waiting), W00 (" in lines[1] and "refused" not in lines[1]
+    # 26 that wait since before the week are counted like the refused
+    old = {**{f"W{i:02d}": ("2026-12-24", "waiting") for i in range(25)}, "OBAI": ("2026-12-24", "waiting")}
+    _checked(monkeypatch, c, THU, old)
+    m, _, lines = _night(monkeypatch, THU, unmended="1")
+    assert m["splits"]["symbols"] == {"AAA": 2.0} and len(lines) == 1 and "ALERT" in lines[0] and "(2026-12-24 waiting" in lines[0]
 
 
 def test_the_unmended_splits_make_no_list_where_the_vendor_did_not_answer(monkeypatch, tmp_path):
