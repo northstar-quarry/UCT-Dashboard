@@ -439,6 +439,22 @@ def test_closed_by_hand_on_the_day_it_was_bought(desk, by_hand):
     assert held(desk) == [("AMD", 7, 100.0), ("NVDA", 6, 201.0)]
 
 
+def test_closed_by_hand_and_the_orders_do_not_name_the_sale_yet(desk):
+    """Bought at 10:00, sold at 11:02 and closed by hand a minute later. The broker's orders name the sale from 11:20 on: until then it stood open again after
+    every look. As many bought after that are another position, and shown."""
+    night(desk, 4)
+    b, a, s = order("b", "BUY", 10, 200.0, at(4, "10:00")), order("a", "BUY", 5, 100.0, at(4, "11:06"), stock="AMD"), order("s", "SELL", 10, 210.0, at(4, "11:02"))
+    looks(desk, 4, "10:05", b)
+    now(4, "11:03")
+    close_by_hand(desk, 4, 210.0, "11:02")
+    looks(desk, 4, "11:10", b, a)
+    assert held(desk) == [("AMD", 5, 100.0)]
+    looks(desk, 4, "11:20", b, a, s)
+    assert held(desk) == [("AMD", 5, 100.0)]
+    looks(desk, 4, "11:30", b, a, s, order("b2", "BUY", 10, 211.0, at(4, "11:25")))
+    assert held(desk) == [("AMD", 5, 100.0), ("NVDA", 10, 211.0)]
+
+
 # ── sold and bought again ─────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("asked", (True, False), ids=("between two looks", "at a broker that is asked at night only"))

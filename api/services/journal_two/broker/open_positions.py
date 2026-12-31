@@ -180,6 +180,16 @@ def _not_known_yet(conn: sqlite3.Connection, row: dict, bought: str | None, aver
     return (sure and bought == row["entry_date"]) or average is None or fill_match.same_price(average, row["entry_price"])
 
 
+def closed_today(conn: sqlite3.Connection, user_id: str, broker_account_id: str, symbol: str, side: str, bought: str, units: float) -> bool:
+    """Has the member closed just these by hand today, the same first purchase and as many? Then the broker's orders do not name the sale yet, and
+    the look does not make the position again, as the night does not (`_not_known_yet`)."""
+    today = timeutil.compute_trading_day_et(datetime.now(timezone.utc).isoformat())
+    return any(timeutil.compute_trading_day_et(closed) == today and abs((by_hand or 0.0) - units) <= 0.001 for closed, by_hand in conn.execute(
+        "SELECT p.closed_at, (SELECT SUM(t.shares) FROM j2_trades t WHERE t.user_id = p.user_id AND t.position_id = p.id AND t.source IS NULL) "
+        "FROM j2_positions p WHERE p.user_id = ? AND p.source = 'broker' AND p.closed_at IS NOT NULL AND p.entry_date = ? AND p.external_id IN (?, ?)",
+        (user_id, bought, *(name(broker_account_id, symbol, side, listed) for listed in (True, False)))))
+
+
 def goes(conn: sqlite3.Connection, row: dict, sold: str | None = None) -> None:
     """The broker holds nothing of it any more. With something of the member's on it the row is closed, as one closed by hand is. `sold`: when
     the last of it was (`sold_out`), if that is known."""

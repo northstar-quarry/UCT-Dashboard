@@ -753,7 +753,7 @@ def apply_intraday_growth(
                     there.remove(row)
             existing = there[0] if there else None
             if existing is None:
-                if not begins:
+                if not begins or open_positions.closed_today(conn, user_id, broker_account_id, sym, side, str(p.get("entryDate")), shares):
                     continue
                 called = open_positions.name(broker_account_id, sym, side, listed=False)
                 open_positions.free_name(conn, user_id, called)      # it begins now: one that the member closed by hand is another
