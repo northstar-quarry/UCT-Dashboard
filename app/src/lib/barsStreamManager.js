@@ -372,6 +372,9 @@ export function subscribe(sym, tf, { onBar, onPrice, onReconnect, onStatus, sess
     if (!sub.early || !_subscribers.has(id)) return
     sub.early = false
     _scheduleRebuild()
+    // ⛔ (2026-12-31, review: AMD typed after another ticker, 5m and 1h in the extended hours) An early ask that found no room (the two there are
+    // were AMZN's, the likeliest one a letter before) is asked again now, as any chart that opens: it waited for the page's next regroup
+    _askSoon(sub.key, false)
   }
   return off
 }

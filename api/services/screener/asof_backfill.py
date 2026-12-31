@@ -36,6 +36,7 @@ import pickle
 import queue
 import re
 import shutil
+import statistics
 import tempfile
 import threading
 import time
@@ -45,6 +46,7 @@ from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 import numpy as np
 
 from . import asof_archive, asof_columns, asof_mcap, asof_money, asof_scan, asof_traded
+from .listed_share import NOTES
 
 log = logging.getLogger(__name__)
 
@@ -304,9 +306,21 @@ SAME_SHARE = 1.5
 CLASSES = "ABK"
 
 
-#: Qwest's two notes. They have been on a list of stocks since their tickers changed in June 2026, and the nights to December 28
-#: gave them the count of Lumen, whose Qwest is: $15 to 18 billion apiece.
-NOTES = ("CTGG", "CTHH")
+#: Two tickers of one company this near to each other in the middle night are at one price. Of one share they are .0008 apart at most
+#: (a stored price is rounded), of two classes .0096 (Zillow's).
+ONE_PRICE = 0.0015
+
+
+def one_share(this: dict, other: dict) -> "bool | None":
+    """Whether two tickers of one company (each as `todays_names` has it) are one share: at one price in the nights that list both, None
+    where no night does. In the middle one of those nights: on the day of a split the two may be on either side of it.
+
+    ⚰️ 2026-12-31: a company with a new ticker is in the nights kept under both, and only the old one has a size there. The new one
+    was taken for a note beside it: Texas Capital (TXCP, before November 9 TCBI), Treeline and Slate had no size, no ratios and no
+    ratings on any past day back to 2006."""
+    ours, theirs = this.get("prices") or {}, other.get("prices") or {}
+    apart = [abs(ours[s] / theirs[s] - 1.0) for s in ours.keys() & theirs.keys()]
+    return statistics.median(apart) < ONE_PRICE if apart else None
 
 
 def beside_the_share(names: dict, filed_by: dict) -> dict:
@@ -320,7 +334,8 @@ def beside_the_share(names: dict, filed_by: dict) -> dict:
     has a size of any, or none knows the name any more (INDV, the symbol Supernus' company had until it merged), a fifth letter
     tells: Nasdaq's, for what is no common share, but for CLASSES. A fund that is not alone in its company is a bank's note
     (VXX at $120 billion, Barclays' own shares) or one of several under one trust's count, unless it is the only one of them
-    with a size (Diversified Healthcare, a company the nights take for a fund, and its two notes)."""
+    with a size (Diversified Healthcare, a company the nights take for a fund, and its two notes). The company's share under
+    its new ticker, beside the old one, is no note (`one_share`), nor is the only one that came after its last night."""
     families: dict = {}
     for t, cik in filed_by.items():
         if t in names and not re.search(r"[-.]", t):
@@ -332,10 +347,15 @@ def beside_the_share(names: dict, filed_by: dict) -> dict:
         sized = [t for t in family if names[t].get("size")]
         out.update({t: None for t in family if names[t].get("is_etf") and sized != [t]})
         shares = sorted(t for t in family if not names[t].get("is_etf"))
-        its = names[max(shares, key=lambda t: names[t].get("size") or 0.0)].get("count") if shares else None
+        share = max(shares, key=lambda t: names[t].get("size") or 0.0, default=None)
+        its = names[share].get("count") if shares else None
+        beside = {t: one_share(names[t], names[share]) for t in shares if t != share}
+        since = [t for t, one in beside.items() if one is None and min(names[t].get("prices") or (0,)) > max(names[share].get("prices") or (math.inf,))]
         for t in shares:
-            own = names[t].get("count")
-            if not 1 / SAME_SHARE < own / its < SAME_SHARE if own and its else its and names[t].get("security_type") or len(t) == 5 and t[-1] not in CLASSES:
+            own, fifth = names[t].get("count"), len(t) == 5 and t[-1] not in CLASSES
+            if beside.get(t) or since == [t] and not fifth:
+                continue
+            if not 1 / SAME_SHARE < own / its < SAME_SHARE if own and its else its and names[t].get("security_type") or fifth:
                 out[t] = own
     return out
 
@@ -502,6 +522,37 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
             _save(os.path.join(folder, str(s), str(part)), {"rows": by_t, "more": more.get(s) or {}, "paid": paid.get(s) or {}, "bare": bare.get(s) or {},
                                                             "slips": slips.get(s) or {}, "sized": sized.get(s) or {}, "first": first.get(s) or {}})
     return built
+
+
+def _w_others(tickers: list, coming: dict, held: dict, folder: str, part: int) -> int:
+    """What a run for some names gives the others, whose rows stay, on each session that holds them ({session: {TICKER: …}}): the
+    Acc/Dis ratio, and what the table of reports says today. `coming`: {TICKER: its next report, as each night had it}.
+    ⚰️ The first such run (2026-12-30, 459 names) left the grade on them alone: 145 of 3,500 stocks had one from 2025-11-05 on.
+    ⚰️ The reaction to the last report is a column younger than their rows. The 1,040 names added to a day of 2025 had one and none
+    of the 2,500 larger ones, so a filter on it left those out; and 47 (ACVA, CBZ, CUK) had no next report, 17 of them since 2008."""
+    from . import earnings_history, technicals
+    read, here = _charts(tickers, folder, f"{part}-others"), {s: {} for s in held}
+    reports = earnings_history.read(tickers)
+    for t in tickers:
+        try:
+            bars = read(t)
+        except Exception:                                              # noqa: BLE001
+            continue
+        at, said = {b["t"]: i for i, b in enumerate(bars)}, reports.get(t)
+        whole = technicals.usable_bars(bars) if said else []
+        days, torn = [b["t"] for b in whole], bool(whole) and technicals.series_contradicts_itself(whole)[0]
+        for s, them in held.items():
+            if t not in them or s not in at:
+                continue
+            got = asof_columns.ratio(bars[max(0, at[s] - 299):at[s] + 1])
+            if said:
+                got.update(asof_columns.reported(whole[:bisect.bisect_right(days, s)], said, s, coming.get(t), torn))
+            if got:
+                here[s][t] = got
+    for s, more in here.items():
+        if more:
+            _save(os.path.join(folder, str(s), f"{part}-others"), {"rows": {}, "more": more, "paid": {}, "bare": {}, "slips": {}, "sized": {}, "first": {}})
+    return 0
 
 
 #: The series `asof_money.misfiled` goes by.
@@ -725,7 +776,7 @@ def _came_later(stored: dict, new: dict) -> set:
     names added and no other."""
     if len(stored) < ENOUGH_ROWS:
         return set()
-    known = set().union(*stored.values()) | {*asof_scan.STATIC_COLUMNS, "ipo_age_days"}
+    known = set().union(*stored.values()) | {*asof_scan.STATIC_COLUMNS, "ipo_age_days", asof_columns.ACCDIS_RATIO}
     seen = Counter(c for r in new.values() for c in r if c not in known)
     return {c for c, n in seen.items() if n > OFTEN * len(new)}
 
@@ -920,9 +971,9 @@ BLOCKS = ((20210101, 20), (20130101, 40), (0, 80))
 
 
 def todays_names(strict: bool) -> dict:
-    """{TICKER: {security_type, is_etf, ipo_date, size, count, coming}}: whom a past day is rebuilt for, every name the Screener
+    """{TICKER: {security_type, is_etf, ipo_date, size, count, prices, coming}}: whom a past day is rebuilt for, every name the Screener
     lists. The nights kept say who that is, the newest last word on what each is, on its market value and how many shares
-    that is. `coming`: the next report as each night had it (`earnings_history._expected`).
+    that is. `prices`: {night: its price}. `coming`: the next report as each night had it (`earnings_history._expected`).
 
     ⚰️ Until 12-29 this was `screener_universe.symbols()` alone. The worker has no copy of the Screener's list, so that
     answered the 3,639 names of `cap_universe.json`, and every past day lacked two names in three.
@@ -944,8 +995,10 @@ def todays_names(strict: bool) -> dict:
             for c, vals in (("security_type", kind), ("ipo_date", listed)):
                 if isinstance(vals, list) and vals[i]:
                     facts[c] = vals[i]
-            if size is not None and price is not None and size[i] > 0 and price[i] > 0:
-                facts["size"], facts["count"], facts["counted"] = float(size[i]), float(size[i] / price[i]), s
+            if price is not None and price[i] > 0:
+                facts.setdefault("prices", {})[s] = float(price[i])
+                if size is not None and size[i] > 0:
+                    facts["size"], facts["count"], facts["counted"] = float(size[i]), float(size[i] / price[i]), s
             if isinstance(report, list) and report[i]:
                 facts.setdefault("coming", []).append((s, report[i], when[i] if isinstance(when, list) else None))
     if strict and not nights:
@@ -1118,7 +1171,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
 
     def before(s: int):
         """What the day has already: ({TICKER: price} of the rows of a build that knew what this one does, or None: build all of
-        it; what goes into the index of a day that is finished, else None).
+        it; what goes into the index of a day that is finished, else None). In a run for some names every other row stays.
         ⛔ A run that is stopped (a deploy) has written days it had no time to index. Built again they would be put right twice."""
         sess = None if force else _stored(s, upload)
         if sess is None or sess.source != "backfill":
@@ -1126,7 +1179,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         if sess.version >= asof_columns.ROW_VERSION and not only:
             return None, {"n": len(sess.tickers), "cols": len(sess.columns), "uploaded": upload}
         e = stored.get(s) or {}
-        if int(e.get("v") or 1) < asof_columns.KEEPS or not e.get("at") or e["at"] - _noon(s) < asof_columns.SETTLED_S:
+        if not only and (int(e.get("v") or 1) < asof_columns.KEEPS or not e.get("at") or e["at"] - _noon(s) < asof_columns.SETTLED_S):
             return None, None
         price = sess.col("price")
         return {t: None if price is None or price[i] != price[i] else float(price[i]) for i, t in enumerate(sess.tickers)
@@ -1158,6 +1211,10 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         rows = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: split_lists.get(t) for t in ch}, mcap_path,
                             {s: {t: h[t] for t in ch if t in h} for s, h in held.items()}, folder, n, traded,
                             {t: filings[t] for t in ch if t in filings}) for n, ch in asked if ch]
+        for n, ch in enumerate(parts) if only else ():         # the others stay as they are, and are ranked with them
+            if rest := [t for t in ch if t not in only]:
+                rows.append(pool.submit(_w_others, rest, {t: statics[t]["coming"] for t in rest if statics[t].get("coming")},
+                                        {s: {t: h[t] for t in rest if t in h} for s, h in held.items()}, folder, n))
         series = {}
         for f in reads:
             series.update(f.result())

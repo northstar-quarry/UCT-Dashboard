@@ -13,12 +13,15 @@ no level, as before); one ask per symbol and group at a time; one that came back
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Set, Tuple
+
+from api.services import chart_pictures
 
 log = logging.getLogger(__name__)
 
@@ -34,8 +37,10 @@ GROUPS: Dict[str, Tuple[str, ...]] = {
     "gex": ("call_wall", "put_wall", "zero_gamma", "busiest_strike"),
     "dpl": ("dark_pool_level", "dark_pool_zone_low", "dark_pool_zone_high"),
     "posn": ("max_pain",),
+    # (2026-12-31) the lists a program reads as they stand now, and the disclosed counts (`chart_pictures`)
+    **{g: tuple(s for s, of in chart_pictures.SERIES.items() if of == g) for g in chart_pictures.GROUPS},
 }
-HELD_AS = {"gex": "gxw", "dpl": "dpl", "posn": "posn"}
+HELD_AS = {"gex": "gxw", "dpl": "dpl", "posn": "posn", **{g: g for g in chart_pictures.GROUPS}}
 
 _lock = threading.Lock()
 _running: Dict[Tuple[str, str], float] = {}
@@ -52,8 +57,9 @@ def group_of(series: Any) -> Optional[str]:
 
 
 def group_of_field(spec: Any) -> Optional[str]:
-    """The group of a catalog field that is a CURRENT level (its recorded history is not), or None."""
-    if not isinstance(spec, Mapping) or spec.get("current") is not True:
+    """The group of a catalog field worked out because it is read: a CURRENT level (its recorded history is not), or a field
+    of `chart_pictures`. None for every other."""
+    if not isinstance(spec, Mapping) or (spec.get("current") is not True and spec.get("store") != chart_pictures.STORE):
         return None
     return group_of((spec.get("periods") or {}).get("D"))
 
@@ -79,7 +85,8 @@ def _posn(sym: str) -> None:
         asyncio.run(positioning.levels(sym))
 
 
-BUILDERS: Dict[str, Callable[[str], None]] = {"gex": _gex, "dpl": _dpl, "posn": _posn}
+BUILDERS: Dict[str, Callable[[str], None]] = {"gex": _gex, "dpl": _dpl, "posn": _posn, **{
+    g: functools.partial(chart_pictures.build, g) for g in chart_pictures.GROUPS}}
 
 
 def _held(sym: str) -> Mapping[str, Any]:

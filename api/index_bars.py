@@ -363,6 +363,44 @@ def _weekday_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [b for b in rows if (int(b["t"]) // 86400 + 3) % 7 < 5]
 
 
+# ── ⭐ VIX'S HOUR IS MADE FROM ITS HALF HOURS (2026-12-30) ──────────────────────────────────
+# Yahoo's 60m bars of every index start at 09:30, except ^VIX's: those are the clock's hours (its day starts at 03:15). A
+# regular-hours chart leaves out the 09:00 bar, which starts before the open, so VIX's 1h chart lacked the first half hour
+# of every day, and its 2h / 3h / 4h charts, made from the 1h bars, took each hour into the wrong candle. So the hour is made
+# from Yahoo's 30m bars, on the one 60-minute grid (`bars_fetch._session_resample_hourly`): 09:30, 10:30 ... 15:30. The bars
+# before the open and from the close (the 16:00 to 16:15 trades) are in the answer too, as in the 30m one, and drawn by
+# neither chart in regular hours.
+#   - Yahoo has 60 days of 30m bars and 730 of 60m. A day older than the half hours keeps the clock's hours it always had, and
+#     a day once made from half hours is kept from the stored copy. One kind a day, never both.
+#   - No half hours answered: no new series. The stored copy stays and says so (`refresh_state`).
+def _vix_hours(sym: str, tf: str, yahoo_sym: str, divisor: float) -> List[Dict[str, Any]]:
+    """^VIX's 60m series, its hours from the open (see above)."""
+    from api.services.bars_fetch import _session_resample_hourly
+
+    def by_day(rows) -> Dict[Any, list]:
+        days: Dict[Any, list] = {}
+        for b in rows or ():
+            days.setdefault(_et_date(b["t"]), []).append(b)
+        return days
+
+    def first(d, rows) -> Optional[int]:    # seconds from 09:30 to the day's first bar since then (None: it has none yet)
+        nine_thirty = _et_midnight(d) + 34200
+        return min((b["t"] - nine_thirty for b in rows if b["t"] >= nine_thirty), default=None)
+
+    held = by_day((_load_disk(sym, tf) or {}).get("series"))
+    # (a member's request waits for one read, not two: the stored copy has the older days)
+    clock = ({} if held and not _vendor_repair_allowed()
+             else by_day(_fetch_yf(yahoo_sym, "60m", PERIOD_MAP["60m"], divisor)))
+    half = by_day(_fetch_yf(yahoo_sym, "30m", PERIOD_MAP["30m"], divisor))
+    if not half and held:
+        return []
+    kept = {d: rows for d, rows in held.items() if first(d, rows) == 0}
+    # (not of a day the edge of Yahoo's 60 days cuts; of one before its open: the same hours as the clock's)
+    made = {d: _session_resample_hourly(rows) for d, rows in half.items() if first(d, rows) in (0, None)}
+    days = {**held, **clock, **kept, **made}
+    return [b for d in sorted(days) for b in days[d]]
+
+
 def _fetch_full_series(sym: str, tf: str, info: Optional[dict] = None) -> List[Dict[str, Any]]:
     """Fetch the full available index series for (sym, tf): daily from FMP first
     (owner ruling 2026-11-14), everything else and every FMP miss from yfinance, with
@@ -377,6 +415,8 @@ def _fetch_full_series(sym: str, tf: str, info: Optional[dict] = None) -> List[D
         return []
     if interval == "1d":
         return _weekday_rows(_fetch_fmp_daily(yahoo_sym, divisor) or _fetch_yf_daily(yahoo_sym, divisor))
+    if yahoo_sym == "^VIX" and interval == "60m":
+        return _vix_hours(sym, tf, yahoo_sym, divisor)
     period = PERIOD_MAP.get(interval, "60d")
     out = _fetch_yf(yahoo_sym, interval, period, divisor)
     is_proxy = False
@@ -1544,7 +1584,12 @@ def _disk_path(sym: str, tf: str) -> str:
 def _load_disk(sym: str, tf: str) -> Optional[dict]:
     try:
         with open(_disk_path(sym, tf), "r", encoding="utf-8") as fh:
-            return json.load(fh)   # {saved_at, series}
+            entry = json.load(fh)   # {saved_at, series}
+        # A VIX hour copy on the clock's hours (no bar at half past), from before `_vix_hours`: older than any, so the first
+        # request reads again instead of answering it.
+        if sym == "VIX" and tf in ("60", "1h") and not any(b["t"] % 3600 for b in (entry.get("series") or [])[-40:]):
+            entry["saved_at"] = 0
+        return entry
     except FileNotFoundError:
         return None
     except Exception as e:

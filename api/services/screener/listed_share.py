@@ -54,8 +54,19 @@ LATE, COLUMNS = "late", "columns"
 PARTS = {"BRK-B": 1 / 1500, "SMFG": 1.2}
 
 #: The paper another exchange trades in the place of a share, which the source of the market values counts as the shares:
-#: Amaero moved from Australia to a US company in June 2026, forty of its depositary interests there make one share.
-INTERESTS = {"AMRO": 40.0}
+#: Amaero moved from Australia to a US company in June 2026, forty of its depositary interests there make one share. Or the
+#: shares at home that make one receipt, where they are too few to tell (`HOME_SHARES`, `TWICE`): Santander Brasil's is a unit
+#: of a common and a preferred share, and stood at $35.9 billion instead of $18.0 billion.
+INTERESTS = {"AMRO": 40.0, "AACG": 2.0, "BSBR": 2.0}
+
+#: Counts the source has wrong by themselves, as (what it says, what there are); each only while it says about that number. CNH's
+#: holds its 370.4 million special voting shares, which vote and own next to nothing; Fox's is of early 2022, four years of
+#: buybacks ago: $42 billion for a company of $31 billion.
+MISSTATED = {"CNH": (1605.8e6, 1235.4e6), "FOX": (567.9e6, 421.0e6), "FOXA": (567.9e6, 421.0e6)}
+
+#: Qwest's two notes. They have been on a list of stocks since their tickers changed in June 2026, and on most nights the source
+#: gives them the count of Lumen, whose Qwest is: $15 to 18 billion apiece. They have no market value here, by day or by night.
+NOTES = ("CTGG", "CTHH")
 
 #: The currency a country's companies report in when it is not dollars: only asked for a row FMP calls a dollar row (or
 #: does not know) whose own price says otherwise.
@@ -79,6 +90,7 @@ SAME = (0.6, 1.7)           # a receipt trades away from the home share: SK Hyni
 CLASSES = HALF_TO_DOUBLE = (0.5, 2.0)       # another common class at its own price: Heico A 0.74, Liberty Global B 1.41
 SAME_COUNT = (0.8, 1.25)    # two counts of a company's shares that leave nothing to ask
 UNMOVED = (0.99, 1.01)      # one count on two nights: a filing since would have changed it (Remix 0.96)
+LEAST_WORTH = 100_000.0     # no listed company is worth less: the count is of before what it sold since (NewGenIvf's 2,630 shares, $2,800)
 TWICE = (1.94, 2.06)        # Columbia Banking 2.02, Amarin 1.99
 HOME_SHARES = 9.0           # a receipt's shares at home: Resolution Minerals 200; a class FMP leaves out makes six at most
 ONE_DAY = (1 / 1.05, 1.05)  # FMP's last price of a day and our close of it (Origin Bancorp's was the first trade)
@@ -221,7 +233,7 @@ def brought_up(late: dict, bars) -> Optional[float]:
     return since if _within(since, HALF_TO_DOUBLE) else None
 
 
-def counted(sym: str, market_cap: float, price: float, shares: Optional[float], raw: Optional[dict], splits, before) -> float:
+def counted(sym: str, market_cap: float, price: float, shares: Optional[float], raw: Optional[dict], splits, before, after=None) -> float:
     """The company's market value, put right where the source's count of its shares is not one.
 
     The source counts every share class, so it is usually the one to believe where it says more than the "Shares
@@ -233,29 +245,55 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
         then the one of the night before the split, to the share, and the source goes back to it on nights after it had the
         new one (Trident at $661 million, the night after one at $10 million). `splits()`: this stock's declared ones that
         took effect, [(day, new shares for one old)]; `before(day)`: its value on the last night before, moved by its price
-        since.
+        since; `after(day)`: the same of the first night since, which has to agree where no count is printed (small foreign
+        companies: 707 Cayman at $36 million, the night after one at $2.6 million).
         ⛔ Not by the printed count, which is the empty company's for months after a merger with one: Remix, counted right at
         $93 million, would be worth $16 million.
       * the listed class twice, as filed now and as filed before: Columbia Banking at $14.4 billion instead of $7.1 billion.
       * a receipt's shares at home, at the price of the receipt: Resolution Minerals at $8.6 billion instead of $37 million.
         A company that is no receipt has them only where it is known (`INTERESTS`): Amaero at $7.4 billion instead of $185 million.
+        So has a receipt of two shares.
+    And three counts are known to be no number of the company's shares (`MISSTATED`).
     """
     his = _over((raw or {}).get("listed_cap"), (raw or {}).get("price"))
     n = market_cap / price
-    if sym in INTERESTS and _within(_over(n / INTERESTS[sym], his), SAME_COUNT):
+    if sym in INTERESTS and any(_within(_over(n / INTERESTS[sym], count), SAME_COUNT) for count in (his, shares)):
         return market_cap / INTERESTS[sym]
-    if not shares or _within(n / shares, SAME_COUNT) or _within(_over(n, his), SAME_COUNT):
+    says, are = MISSTATED.get(sym, (0.0, 0.0))
+    if _within(_over(n, says), AGREE):
+        return market_cap * are / says
+    if _within(_over(n, shares), SAME_COUNT) or _within(_over(n, his), SAME_COUNT):
         return market_cap
     since, factor = sorted(splits(), reverse=True), 1.0
     was = before(since[0][0]) if since else None
     for _, ratio in since:
         factor *= ratio
-        # a count under the printed one has taken a reverse split in already, perhaps before its day
-        if was and _within(market_cap * factor / was, UNMOVED) and (n > shares) == (factor < 1.0):
+        if was and market_cap * factor >= LEAST_WORTH and _within(market_cap * factor / was, UNMOVED) \
+                and _nearer(market_cap, factor, shares * price if shares else after and after(since[0][0])):
             return market_cap * factor
+    if not shares:
+        return market_cap
     twice = _within(n / shares, TWICE) and _within(_over(his, shares), AGREE) and "-" not in sym    # AKO-A is one of two halves
     at_home = his and raw.get("receipt") and n > HOME_SHARES * max(shares, his)
     return shares * price if twice or at_home else market_cap
+
+
+def as_printed(sym: str, shares: Optional[float], price: float) -> Optional[float]:
+    """The company's market value by the "Shares Outstanding" we print beside it (`shares`), for one the source counts no shares of and
+    no earlier night had a size of: a ticker of these days. None without that count.
+
+    ⚰️ 2026-12-31: the source knows a company's new ticker weeks after the exchange does. Texas Capital ($3.5 billion, TXCP since
+    November 9) and Treeline ($1.5 billion) had no size in the list, and so were on no screen that asks for one. Of the 89 stocks
+    without a size that night 16 had a printed count, companies all of them: the notes and preferred shares have none."""
+    return shares * price if shares and shares > 0 and sym not in NOTES else None
+
+
+def _nearer(market_cap: float, factor: float, then: Optional[float]) -> bool:
+    """Whether a witness is nearer to tonight's value with a split taken in than to the value as it came. The printed count at
+    tonight's price: a count under it has taken a reverse split in already, perhaps before its day, and Ocean Power had sold so
+    many shares ten days after its 1 for 6.6 that the old count was the better one. Or the first night since, which still has
+    the size of the day before (`snapshot_builder._market_cap`) or the new count."""
+    return bool(then) and _off(market_cap * factor / then) < _off(market_cap / then)
 
 
 def early(market_cap: float, price: Optional[float], shares: Optional[float], close: Optional[float]) -> bool:

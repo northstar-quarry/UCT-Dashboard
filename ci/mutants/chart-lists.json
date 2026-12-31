@@ -1,0 +1,104 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "CL-1",
+   "mutant": "a fill at the ask is called a direction",
+   "file": "api/services/chart_lists.py",
+   "from": "if spread or side not in (\"AA\", \"BB\"):",
+   "to": "if spread or side not in (\"AA\", \"BB\", \"A\", \"B\"):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_lists.py",
+   "expectRed": "test_only_a_print_above_the_ask"
+  },
+  {
+   "id": "CL-2",
+   "mutant": "a leg of a spread is called a direction",
+   "file": "api/services/chart_lists.py",
+   "from": "if spread or side not in (\"AA\", \"BB\"):",
+   "to": "if side not in (\"AA\", \"BB\"):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_lists.py",
+   "expectRed": "test_only_a_print_above_the_ask"
+  },
+  {
+   "id": "CL-3",
+   "mutant": "a source that failed reads as a stock with none",
+   "file": "api/services/chart_lists.py",
+   "from": "        doc = {\"failed\": True}",
+   "to": "        doc = {\"items\": []}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_lists.py",
+   "expectRed": "test_a_source_that_failed"
+  },
+  {
+   "id": "CL-4",
+   "mutant": "a list goes to every reader of the symbol's figures",
+   "file": "api/services/chart_pictures.py",
+   "from": "ASKED_ONLY = frozenset({\"calls\", *chart_lists.GROUPS})",
+   "to": "ASKED_ONLY = frozenset({\"calls\"})",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_lists.py",
+   "expectRed": "test_a_list_goes_only_to_a_reader"
+  },
+  {
+   "id": "CL-5",
+   "mutant": "the unlicensed holders table is served",
+   "file": "api/services/chart_lists.py",
+   "from": "if own.get(\"_source\") != \"fmp\":",
+   "to": "if own.get(\"_source\") == \"none\":",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_lists.py",
+   "expectRed": "test_holders_are_the_13f_list"
+  },
+  {
+   "id": "CL-6",
+   "mutant": "a contract's totals count only the prints kept",
+   "file": "api/services/chart_lists.py",
+   "from": "        if len(top) > PRINTS_MAX:\n            heapq.heappop(top)",
+   "to": "        if len(top) > PRINTS_MAX:\n            tot[2] -= money\n            heapq.heappop(top)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_lists.py",
+   "expectRed": "test_a_contracts_totals"
+  },
+  {
+   "id": "CL-7",
+   "mutant": "headlines of a provider with no licence are served",
+   "file": "api/services/chart_lists.py",
+   "from": "f\"AND i.provider IN ({','.join('?' * len(ok))}) AND i.published_at",
+   "to": "f\"AND i.provider NOT IN ({','.join('?' * len(ok))}) AND i.published_at",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_lists.py",
+   "expectRed": "test_headlines_are_the_companys_own"
+  },
+  {
+   "id": "CL-8",
+   "mutant": "the chain page's switch leaves the charts open",
+   "file": "api/services/chart_lists.py",
+   "from": "    if not po.chain_enabled():",
+   "to": "    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_lists.py",
+   "expectRed": "test_the_chains_own_switch"
+  },
+  {
+   "id": "CL-9",
+   "mutant": "the bid and ask of an option are still refused",
+   "file": "api/services/data_catalogue.py",
+   "from": "    return _OPTION_QUOTE.sub(\" \", text)",
+   "to": "    return text",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_lists.py",
+   "expectRed": "test_an_options_bid_and_ask"
+  },
+  {
+   "id": "CL-10",
+   "mutant": "a five-minute mark lands on its day's first bar",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "return s && s.day === day ? lo - 1 : barOn(day);",
+   "to": "return barOn(day);",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLanePictures.test.js --maxWorkers=2",
+   "expectRed": "PI9"
+  },
+  {
+   "id": "CL-11",
+   "mutant": "a headline after the close is marked on the bar that could not have moved",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "knownBar: h.known ? barAt(h.at, h.known) : null",
+   "to": "knownBar: barAt(h.at, h.day)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_chart_lists.py",
+   "expectRed": "test_a_program_finds_words"
+  }
+ ]
+}

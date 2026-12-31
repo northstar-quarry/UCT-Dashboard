@@ -29,7 +29,8 @@ The facts each figure follows:
     Room left today and Prop-firm rules are money: they count a trade the member excluded from
     analytics by hand (`analytics_excluded_reason` 'manual', or no reason recorded) and say so;
     only a trade flagged as a data error (any other reason, e.g. 'phantom_short') stays out.
-  * A trade whose position carries an estimated entry date is never timed (its entry is a guess);
+  * A trade whose position carries an estimated entry date is never timed (its entry is a guess),
+    nor is an option that was only seen in the broker's list of holdings (option_trades.opened);
     neither is an option strategy whose close is the noon anchor of a date-only or expired close
     (`options.exit_is_date_only`).
   * Closed option strategies count (day net "incl. options", ruling W9-R22); an open one is not in
@@ -65,7 +66,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Callable
 
 from api.services import session_calendar
-from api.services.journal_two import accounts, options, revenge_detect, trading_days
+from api.services.journal_two import accounts, option_trades, options, revenge_detect, trading_days
 from api.services.journal_two import widget_definitions
 from api.services.journal_two.filters import DAY_SQL as _DAY
 from api.services.journal_two.measures import DEFAULT_MIN_N, MEASURES, SMALL_SAMPLE_N
@@ -348,7 +349,7 @@ def _strategy_rows(c: sqlite3.Connection, user_id: str, lo: str, hi: str) -> tup
     wide_lo = (date.fromisoformat(lo) - timedelta(days=1)).isoformat()
     wide_hi = (date.fromisoformat(hi) + timedelta(days=1)).isoformat()
     rows = c.execute(
-        "SELECT id, underlying, entry_date, closed_at, status, pnl_dollar, result, source,"
+        "SELECT id, underlying, entry_date, closed_at, status, pnl_dollar, result, source, external_id,"
         " account_id, trading_day_et, COALESCE(trading_day_et, substr(closed_at, 1, 10)) AS day"
         " FROM j2_option_strategies WHERE user_id = ? AND status != 'open'"
         " AND COALESCE(trading_day_et, substr(closed_at, 1, 10)) BETWEEN ? AND ?"
@@ -374,7 +375,7 @@ def _event(r: dict, *, option: bool) -> dict:
         exit_iso = None if options.exit_is_date_only(r) else r.get("closed_at")
         return {"ref": f"opt:{r['id']}", "symbol": r.get("underlying"),
                 "entry_date": r.get("entry_date"), "exit_date": exit_iso,
-                "net": net, "result": result, "day": r["day"], "estimated": False,
+                "net": net, "result": result, "day": r["day"], "estimated": option_trades.opened(r) is None,
                 "source": r.get("source"), "account_id": r.get("account_id")}
     gross = _num(r.get("pnl_dollar")) or 0.0
     net, result = _net_result(gross - (_num(r.get("fees")) or 0.0), r.get("result"))
@@ -575,7 +576,7 @@ def _older_exits(c: sqlite3.Connection, user_id: str,
         f" ORDER BY {_DAY_T} ASC, t.id ASC LIMIT {limit}",
         (user_id, *syms, lo, hi)).fetchall()
     st = c.execute(
-        "SELECT id, underlying, entry_date, closed_at, status, pnl_dollar, result, source,"
+        "SELECT id, underlying, entry_date, closed_at, status, pnl_dollar, result, source, external_id,"
         " account_id, trading_day_et, COALESCE(trading_day_et, substr(closed_at, 1, 10)) AS day"
         " FROM j2_option_strategies WHERE user_id = ? AND status != 'open'"
         f" AND underlying IN ({_marks(syms)})"

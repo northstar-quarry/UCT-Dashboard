@@ -4,7 +4,8 @@ One truth, many cards: every compute here reads rows fetched with the SAME
 predicate builders the audited analytics pipeline uses (`filters.trades_where`
 + `ANALYTICS_INCLUDED_SQL` + the `COALESCE(trading_day_et, exit_date)` spine)
 and the SAME effective-R resolution (`analytics._effective_r_map`: stop-R wins,
-True R fills stop-less broker trades). The books_audit cross-foot therefore
+True R fills stop-less broker trades). Finished option trades are in the rows as
+they are in Insights (`option_trades`, 2026-12-30). The books_audit cross-foot therefore
 covers everything served from here by construction — customization can never
 fork the truth.
 
@@ -30,12 +31,12 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from api.services.auth_db import get_connection
-from api.services.journal_two import excursions_store
+from api.services.journal_two import excursions_store, option_trades
 from api.services.journal_two.analytics import (
     _effective_r_map, _starting_balance,
 )
 from api.services.journal_two.filters import (
-    ANALYTICS_INCLUDED_SQL, FilterSpec, trades_where,
+    ANALYTICS_INCLUDED_SQL, FilterSpec, close_order, trades_where,
 )
 from api.services.placeholder_stop import is_placeholder_stop
 
@@ -58,8 +59,8 @@ _HOLD_BUCKETS = [
 
 def _fetch_rows(
     conn: sqlite3.Connection, user_id: str, *,
-    account_id: str | None, spec: FilterSpec,
-) -> list[sqlite3.Row]:
+    account_id: str | None, spec: FilterSpec, options: bool = True,
+) -> list[Any]:
     sql = (
         "SELECT id, symbol, side, shares, entry_price, entry_date, exit_price, "
         "       exit_date, original_stop, pnl_dollar, fees, r_multiple, "
@@ -75,8 +76,12 @@ def _fetch_rows(
     if frag:
         sql += " " + frag
         params.extend(fparams)
-    sql += " ORDER BY COALESCE(trading_day_et, substr(exit_date,1,10)) ASC"
-    return conn.execute(sql, params).fetchall()
+    sql += f" ORDER BY {close_order()}"
+    shares = conn.execute(sql, params).fetchall()
+    if not options:
+        return shares
+    return option_trades.with_options(
+        shares, option_trades.closed(conn, user_id, account_id=account_id, spec=spec), last_n=spec.last_n)
 
 
 def _day(r) -> str | None:
@@ -108,18 +113,19 @@ class Ctx:
     user_id: str
     account_id: str | None
     spec: FilterSpec
-    rows: list[sqlite3.Row]
+    rows: list[Any]
     r_map: dict[Any, float]
     r_sources: dict[str, int]
     starting_balance: float
+    options: bool = True
 
 
-def _build_ctx(conn, user_id, account_id, spec) -> Ctx:
-    rows = _fetch_rows(conn, user_id, account_id=account_id, spec=spec)
+def _build_ctx(conn, user_id, account_id, spec, options=True) -> Ctx:
+    rows = _fetch_rows(conn, user_id, account_id=account_id, spec=spec, options=options)
     exc_map = excursions_store.list_excursions_for_user(user_id, conn=conn)
     r_map, r_sources = _effective_r_map(rows, exc_map)
     start = _starting_balance(conn, user_id, account_id)
-    return Ctx(conn, user_id, account_id, spec, rows, r_map, r_sources, start)
+    return Ctx(conn, user_id, account_id, spec, rows, r_map, r_sources, start, options)
 
 
 # ── Per-card periods (2026-08-22) ───────────────────────────────────────────
@@ -322,7 +328,7 @@ def _time_intel(ctx: Ctx) -> dict[str, Any]:
 
 def _risk_per_trade(ctx: Ctx) -> dict[str, Any]:
     risks: list[float] = []
-    sources = {"stop": 0, "trueR": 0, "unknown": 0}
+    sources = {"stop": 0, "trueR": 0, "maxRisk": 0, "unknown": 0}
     for r in ctx.rows:
         stop, entry = r["original_stop"], r["entry_price"]
         shares = float(r["shares"] or 0)
@@ -348,7 +354,8 @@ def _risk_per_trade(ctx: Ctx) -> dict[str, Any]:
         net = _net(r)
         if rv is not None and abs(rv) > 1e-9:
             risks.append(abs(net / rv))
-            sources["trueR"] += 1
+            # an option trade's R is its result against the most it could lose, so this IS that amount
+            sources["maxRisk" if option_trades.is_option(r) else "trueR"] += 1
         else:
             sources["unknown"] += 1
     if not risks:
@@ -407,7 +414,7 @@ def _period_compare(ctx: Ctx) -> dict[str, Any]:
     # date facets (symbol/setup/side/tag) still apply.
     spec = ctx.spec.model_copy(update={"date_from": None, "date_to": None})
     rows = _fetch_rows(ctx.conn, ctx.user_id,
-                       account_id=ctx.account_id, spec=spec)
+                       account_id=ctx.account_id, spec=spec, options=ctx.options)
     exc_map = excursions_store.list_excursions_for_user(ctx.user_id, conn=ctx.conn)
     r_map, _src = _effective_r_map(rows, exc_map)
     bounds = _period_bounds(datetime.now(_ET))
@@ -453,8 +460,9 @@ def _size_buckets(ctx: Ctx) -> dict[str, Any]:
              for r in ctx.rows
              if r["entry_price"] is not None and r["shares"] is not None
              and float(r["shares"] or 0) > 0]
+    options = sum(1 for r in ctx.rows if option_trades.is_option(r))        # they have no share size: the card says how many it leaves out
     if len(sized) < 4:
-        return {"trades": len(sized), "buckets": []}
+        return {"trades": len(sized), "buckets": [], "optionTrades": options}
     notionals = sorted(v for v, _r in sized)
     n = len(notionals)
     qs = [notionals[n // 4], notionals[n // 2], notionals[(3 * n) // 4]]
@@ -476,7 +484,7 @@ def _size_buckets(ctx: Ctx) -> dict[str, Any]:
         out.append({"label": b["label"], "trades": b["n"],
                     "pnl": round(b["pnl"], 2),
                     "winRate": round(b["w"] / wl, 4) if wl else None})
-    return {"trades": len(sized), "buckets": out}
+    return {"trades": len(sized), "buckets": out, "optionTrades": options}
 
 
 _MC_PATHS = 1000
@@ -805,11 +813,12 @@ def compute_metrics(
     kpis: list[tuple[str, str]] | None = None,
     account_id: str | None = None,
     spec: FilterSpec | None = None,
+    options: bool = True,
     conn: sqlite3.Connection | None = None,
 ) -> dict[str, Any]:
     """Batched card compute: {metrics: {key: payload}, custom: [{name, value,
     error}], unknownKeys: [...]} — unknown keys are REPORTED, never silently
-    dropped."""
+    dropped. `options=False`: share trades alone (`analytics.get_analytics`)."""
     spec = spec or FilterSpec()
     own = conn is None
     conn = conn or get_connection()
@@ -820,7 +829,7 @@ def compute_metrics(
         def _ctx_for(period: str | None) -> Ctx:
             if period not in ctx_cache:
                 ctx_cache[period] = _build_ctx(
-                    conn, user_id, account_id, _period_spec(spec, period))
+                    conn, user_id, account_id, _period_spec(spec, period), options)
             return ctx_cache[period]
 
         out: dict[str, Any] = {}

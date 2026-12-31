@@ -100,7 +100,7 @@ describe('resolvePlacement — a hidden-axis definition in its own pane', () => 
     const hidden = resolvePlacement(RS1, RS_HIDDEN, CTX)
     const visible = resolvePlacement(RS1, RS, CTX)
     expect(hidden.scaleOptions).toEqual(visible.scaleOptions)
-    expect(hidden.scaleOptions).toEqual({ borderVisible: false, scaleMargins: { ...PANE_BAND }, autoScale: true })
+    expect(hidden.scaleOptions).toEqual({ borderVisible: false, mode: 0, scaleMargins: { ...PANE_BAND }, autoScale: true })
     expect(hidden.autoscale).toBe('default')
     expect(hidden.autoscaleRange).toEqual(visible.autoscaleRange)
   })
@@ -155,12 +155,12 @@ describe('CONTROL — RSI and MACD answer byte-identically', () => {
   // comparison of the code with itself.
   const EXPECT_RSI = {
     paneIndex: 1, scaleId: 'right',
-    scaleOptions: { borderVisible: false, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true, minimum: 0, maximum: 100 },
+    scaleOptions: { borderVisible: false, mode: 0, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true, minimum: 0, maximum: 100 },
     autoscale: 'default', autoscaleRange: { min: 0, max: 100 }, lastValue: true,
   }
   const EXPECT_MACD = {
     paneIndex: 2, scaleId: 'right',
-    scaleOptions: { borderVisible: false, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true },
+    scaleOptions: { borderVisible: false, mode: 0, scaleMargins: { top: 0.16, bottom: 0.1 }, autoScale: true },
     autoscale: 'default', lastValue: true,
   }
 

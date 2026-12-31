@@ -75,6 +75,12 @@ export function gridLinesOf(cs) {
   return g.lines === 'horizontal' || g.lines === 'vertical' ? g.lines : 'both'
 }
 
+/** How the grid lines are drawn: `grid.style`, absent = solid (Create from picture reads it off the picture). */
+export function gridStyleOf(cs) {
+  const s = cs?.grid?.style
+  return Object.prototype.hasOwnProperty.call(LINE_STYLE_NUM, s) ? s : 'solid'
+}
+
 /** The grid patch the "Lines" control writes — `visible` stays the master, so old readers keep working. */
 export function gridPatchFor(grid, value) {
   const g = { ...(grid || {}) }
@@ -88,9 +94,10 @@ export function gridPatchFor(grid, value) {
 /** lightweight-charts `grid` options: the member's colour on the lines that show, transparent on the rest. */
 export function gridOptionsFor(cs, color) {
   const which = gridLinesOf(cs)
+  const style = LINE_STYLE_NUM[gridStyleOf(cs)]
   return {
-    vertLines: { color: (which === 'both' || which === 'vertical') ? color : 'transparent' },
-    horzLines: { color: (which === 'both' || which === 'horizontal') ? color : 'transparent' },
+    vertLines: { color: (which === 'both' || which === 'vertical') ? color : 'transparent', style },
+    horzLines: { color: (which === 'both' || which === 'horizontal') ? color : 'transparent', style },
   }
 }
 

@@ -34,6 +34,7 @@ export default function TableAlt({ params, onDrill, look = null, board = false, 
                   <td key={model.columns[i]?.key || i} title={c.full} className={!board ? undefined : `${c.hidden ? styles.valueDimText : toneOf(i > 0 ? signedValue(c) : null)} ${faintOf(c, signedValue(c))}`.trim() || undefined}>
                     {c.text}
                     {i === 0 && r.flagged ? ' (Flagged)' : ''}
+                    {i === 0 && r.option ? ' (Option)' : ''}
                     {c.small ? (board ? <Small board /> : ` (${SMALL_SAMPLE})`) : ''}
                   </td>
                 ))}

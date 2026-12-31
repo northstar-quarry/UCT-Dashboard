@@ -1019,6 +1019,30 @@ def test_m23_from_the_day_a_merger_closed_a_company_has_the_shares_it_issued():
     assert told("COF", 20250616, 190.0 * 383.1, None, 383.1, {}) is None is told("COF", 20250616, None, 190.0, 383.1, {})
 
 
+def test_m28_a_number_of_that_day_goes_with_the_price_of_that_day_where_the_splits_are_not_known(monkeypatch):
+    """🔴 OptiPhi, CollPlant until November 2026, one share of ten since September: the list of splits of the new ticker was never asked
+    for, and the 9.2 million shares of August 2021 went with the chart's $168.40 instead of the $16.84 paid. $1.55 billion."""
+    shares, today = asof_money.by_covers("OPHI", 20210823) and 9.222, stock(3.44, 3.25)
+    on = lambda splits, close, **more: told("OPHI", 20210823, 17.275, 16.84, None, today, splits, close=close, **more)
+    right = pytest.approx(shares * 16.84 / 17.275, rel=1e-3)
+    assert on(None, 168.4)["market_cap"] == right and on(None, 16.84)["market_cap"] == right
+    assert on([(20260904, 0.1)], 168.4)["market_cap"] == right == on([], 168.4)["market_cap"]                 # as with the list
+    # and where the day has no size at all
+    rows = {"OPHI": {"price": 16.84, "market_cap": None, "shares_outstanding": None, "ps": 0.9}, "AAPL": REBUILT["AAPL"]}
+    monkeypatch.setitem(asof_money.covers()["shares"] if "shares" in asof_money.covers() else asof_money.covers(), "OPHI", [[[DAY - 1, 9_222_000], [DAY + 1, 9_222_000]]])
+    chart = lambda tickers, sessions: {(t, s): 168.4 for t in tickers for s in sessions}
+    for lists in ({}, {"OPHI": []}, {"OPHI": [(DAY + 10, 0.1)]}):
+        monkeypatch.setattr(asof_money, "_declared", lambda tickers, lists=lists: lists)
+        assert read(rows, statics={}, need={"market_cap"}, with_closes=chart)["OPHI"]["market_cap"] == pytest.approx(9.222e6 * 16.84, rel=1e-3)
+    # a merger's number is of the closing day, before the splits since as well
+    monkeypatch.setitem(asof_money.mergers(), "X", [[20200601, 20201001, 100e6]])
+    twice = {"market_cap": pytest.approx(2.0), "shares_outstanding": pytest.approx(2.0)}
+    assert told("X", 20200701, 400.0 * 50, 400.0, 50, {}, None, close=100.0) == twice
+    # ⛔ today's shares of a shell company go with the chart's price, which is of today's shares: one for two since
+    shell = {**stock(9.0, 40.0), asof_money.SHELL: 1}
+    assert told("ZZZZ", 20210702, 10.0 * 64, 10.0, 64, shell, None, close=20.0)["market_cap"] == pytest.approx(1.25)
+
+
 def test_m23_the_splits_since_a_merger(monkeypatch):
     monkeypatch.setitem(asof_money.mergers(), "X", [[20200601, 20201001, 100e6]])
     split = [("2020-08-31", 4.0), ("2020-05-29", 7.0)]                   # the one before it is in the number
@@ -1254,6 +1278,77 @@ def test_m27_the_file_of_covers():
     ("AIOT", 20060103, 7.86, []), ("AIOT", 20140314, 12.2, []), ("AIOT", 20191014, 29.6, []),             # before October 2019 its reports stand under its predecessor's number
     ("BNED", 20240530, 53.156, []), ("BNED", 20240617, 26.2, []), ("NMM", 20211101, 30.197, []), ("AMRO", 20261120, 29.4, []), ("SPCE", 20190605, 86.25, []),
     ("YAAS", 20250620, 24.6 * 0.0125 / 30, [(20250930, 0.0125), (20260730, 0.2), (20261127, 1 / 6)]),    # the new shares came in one day, in July
+    ("PLUG", 20210119, 468.3, []), ("PLUG", 20210210, 500.7, []), ("CORZ", 20240705, 187.9, []), ("CORZ", 20240723, 256.8, []),          # a placement, or a conversion, on the day it closed
+    ("NAKA", 20250812, 7.606, []), ("NAKA", 20250828, 427.1, []), ("ORBS", 20250828, 3.045, []), ("ORBS", 20250916, 187.1, []), ("BNC", 20250812, 43.0, []),
+    ("HPP", 20250620, 379.0, []), ("USAS", 20250114, 597.0, []), ("EU", 20230306, 143.3, []), ("NKTR", 20260220, 28.69, []), ("CUZ", 20130820, 189.7, []),
+    ("SENS", 20210127, 377.9, []), ("DNTH", 20240215, 29.35, []), ("VERA", 20230110, 44.26, []), ("ZOOZ", 20250910, 14.6, []), ("BWMX", 20200615, 34.45, []),
+    ("DOYU", 20200109, 327.52, []), ("RTO", 20221221, 503.96, []), ("LPL", 20241224, 1000.0, []), ("HCM", 20220107, 172.91, [["2019-05-30", 10.0]]), ("RELX", 20190109, 1961.0, []), ("SF", 20110609, 53.72, []), ("GILT", 20251121, 64.5, []), ("QTTB", 20260604, 23.74, []), ("SGMT", 20240130, 30.39, []), ("RZLT", 20211029, 15.44, []), ("RZLT", 20250429, 85.0, []), ("QMCO", 20220422, 91.0, []), ("ACR", 20260813, 13.45, []), ("PCVX", 20221031, 77.9, []), ("NRIX", 20251121, 101.7, []), ("DKNG", 20191120, 50.0, []), ("RNW", 20210520, 43.1, []), ("OSW", 20180615, 41.25, []), ("RDAG", 20250812, 37.5, []),       # a blank-check company is not yet the business it buys, and has two classes
+    # without a size, or with one of $900 million to $3.5 billion where it was worth less than thirty
+    ("UGP", 20121026, 535.3, []), ("YDKG", 20081216, 65.94, []), ("GPUS", 20200615, 5.97, []), ("IMNN", 20120416, 33.46, []), ("SVRE", 20250411, 0.62, []), ("FRGT", 20211201, 7.32, []),
+    # receipts whose reports give no total: a tenth to a fiftieth of them, the ratio of the programme taken off twice, or a unit of two shares counted as two
+    ("CMCM", 20150814, 137.5, []), ("CMCM", 20220901, 144.4, []), ("CMCM", 20220902, 28.88, []), ("BNR", 20210108, 103.8, []), ("BNR", 20240515, 10.24, []), ("XYF", 20190910, 157.6, []), ("XYF", 20201119, 53.83, []),
+    ("IH", 20210604, 53.3, []), ("COE", 20190726, 20.62, []), ("COE", 20240705, 5.79, []), ("ANL", 20240321, 37.08, []), ("ANL", 20260417, 64.4, []), ("SY", 20200406, 105.9, []), ("FEDU", 20180925, 48.13, []), ("TC", 20191030, 74.5, []),
+    ("MSC", 20210927, 92.59, []), ("TOUR", 20150422, 62.88, []), ("TOUR", 20250725, 113.0, []), ("VNET", 20110609, 56.0, []), ("TAL", 20210909, 644.3, []), ("BLTE", 20260115, 39.34, []), ("BSBR", 20130906, 3787.0, []), ("BSBR", 20250603, 3732.0, []),
+    ("HZN", 20261124, 136.72, []), ("AVZO", 20261123, 104.2, []), ("MTRI", 20261124, 58.3, []),                                                                 # from the first day of the merged company
+    # reports once a year: a buyback, a takeover paid in shares or an offering of the year was not in them; or a class that owns a part was left out
+    ("WIX", 20260310, 59.0, []), ("WIX", 20260407, 41.6, []), ("MNDY", 20260630, 42.2, []), ("HBM", 20260624, 442.3, []), ("BAP", 20191231, 79.5, []), ("ONON", 20241231, 323.8, []), ("GFL", 20260917, 436.5, []),
+    ("NBIS", 20260930, 292.9, []), ("AIIR", 20260518, 160.4, []), ("ERIE", 20250410, 52.29, []), ("BTE", 20260930, 684.8, []), ("MLCO", 20261103, 360.0, []), ("SA", 20251231, 105.0, []), ("EXK", 20250502, 289.0, []),
+    ("DCBO", 20260630, 25.05, []), ("ALVO", 20260625, 356.0, []), ("AAUC", 20260917, 140.4, []),
+    ("ZJYL", 20260813, 78.43, []), ("ZJYL", 20260924, 154.4, []), ("NMG", 20260518, 329.1, []), ("PSNY", 20260130, 86.0, []), ("PSNY", 20260720, 156.7, []), ("RZLV", 20260203, 399.6, []), ("SOPH", 20260623, 81.5, []),
+    ("SWBI", 20261105, 53.98, []), ("NGEN", 20260604, 105.1, []), ("DRUG", 20260115, 9.75, []), ("NYXH", 20260623, 100.1, []), ("ODD", 20260831, 46.1, []), ("EGG", 20260301, 28.0, []), ("VRSA", 20261005, 32.24, []),
+    ("TRLV", 20261103, 170.6, []), ("TRLV", 20210108, 119.8, []), ("SLGL", 20260601, 3.33, []), ("OGG", 20260817, 308.2, []),
+    # weeks to years without a number or with a wrong one: a year between two reports, first weeks, a former ticker's days (whose price is now the one paid), and the rebuilt days of December
+    ("CMCT", 20170201, 84.05, []), ("CMCT", 20190301, 43.79, []), ("UP", 20210817, 245.6, []), ("SPCX", 20260623, 13140.0, []), ("SPCX", 20261124, 13581.0, []), ("GOOG", 20140331, 336.7, []), ("LYFT", 20190405, 284.9, []), ("ROOT", 20201116, 250.4, []),
+    ("ATRO", 20240603, 34.9, []), ("ATRO", 20260728, 43.07, []), ("HSAI", 20251010, 154.9, []), ("LANV", 20240111, 145.0, []), ("AUTL", 20211221, 90.9, []), ("SEG", 20240808, 5.522, []), ("DFDV", 20250916, 26.8, []), ("EVTL", 20230110, 214.4, []),
+    ("AGIG", 20130820, 52.18, []), ("AGIG", 20200720, 87.01, []), ("AUC", 20210407, 49.8, []), ("SUPN", 20190424, 729.2, []), ("HIND", 20211029, 17.65, []), ("RYM", 20240501, 13.8, []), ("PCG", 20210727, 1985.4, []),
+    ("GFL", 20261209, 436.5, []), ("NBIS", 20261221, 292.9, []), ("BSBR", 20261207, 3744.0, []), ("CAN", 20261209, 29.82, []),
+    ("GOSS", 20190220, 65.6, []), ("RLYB", 20210805, 32.13, []), ("CLVT", 20181029, 86.25, []), ("KPLT", 20200615, 31.43, []),                                # first weeks, and the days before a merger
+    # a twentieth or so of the right number on all days before a reverse split of September 2026, which the source counts twice
+    ("VWAV", 20260115, 17.5, []), ("VWAV", 20261020, 14.2, []), ("GAUZ", 20240826, 18.59, []), ("GAUZ", 20260911, 1.143, []), ("NCT", 20250509, 26.57, []), ("AGRZ", 20251114, 21.76, []), ("DLXY", 20250814, 16.35, []),
+    ("NRSN", 20250306, 23.6, []), ("NRSN", 20260917, 1.903, []), ("MGN", 20251103, 16.25, []), ("FBGL", 20250306, 13.5, []), ("FBGL", 20261021, 1.35, []), ("EPOW", 20210310, 22.55, []), ("OMSW", 20230427, 18.15, []), ("OMH", 20250502, 2.359, []),
+    # the shares of a merger, a conversion or a large offering, from the day it closed on
+    ("SVC", 20260414, 647.2, []), ("SUIG", 20250806, 82.05, []), ("RDNW", 20211117, 14.77, []), ("RDNW", 20220322, 16.02, []), ("CTOR", 20240924, 71.55, []), ("PNBK", 20250410, 73.72, []), ("XBP", 20250808, 117.5, []),
+    ("NXTT", 20260330, 76.26, []), ("RDGT", 20260330, 133.1, []), ("GAME", 20240315, 30.31, []), ("ELDN", 20210115, 14.28, []), ("TOON", 20200603, 90.7, []), ("XTNT", 20201015, 71.6, []), ("LSTA", 20210301, 59.5, []),
+    ("IKT", 20210701, 25.13, []), ("SCWO", 20210601, 97.4, []), ("AIFA", 20191014, 23.18, []), ("BIOX", 20190405, 36.12, []), ("ALTG", 20200303, 29.51, []), ("XFOR", 20190320, 6.7, []), ("RNAC", 20190405, 44.8, []),
+    ("ABEO", 20141120, 16.46, []), ("VRDN", 20161014, 10.79, []), ("VRDN", 20161115, 0.7193, []), ("CRDF", 20120104, 64.5, []), ("SMBK", 20120615, 6.5, []), ("SMBK", 20150910, 22.93, []), ("AEMD", 20080808, 45.5, []),
+    ("EJH", 20231222, 15.52, []), ("EJH", 20240718, 85.44, []),                                                                                                  # its covers give the shares at the end of its year, not at the filing
+    # the number that goes with the price under the company's own former ticker (AMB Property until the merger of June 2011)
+    ("PLD", 20110418, 169.5, []), ("PLD", 20110615, 423.7, []), ("RILY", 20080930, 51.75, []),
+    # an offering or a conversion that reached the source a quarter late, 2009 to 2011
+    ("STWD", 20110104, 70.94, []), ("SBCF", 20091201, 52.69, []), ("SBCF", 20100802, 93.39, []), ("NOVT", 20100914, 99.93, []), ("NOVT", 20110308, 33.35, []), ("DX", 20110201, 30.36, []), ("HAFC", 20100802, 151.2, []),
+    ("FBP", 20101018, 319.6, []), ("FBP", 20110315, 21.3, []), ("HRTX", 20110714, 199.7, []), ("GRBK", 20110315, 103.2, []), ("SRXH", 20210617, 66.03, []), ("SRXH", 20210714, 29.39, []), ("DMRA", 20201116, 25.26, []), ("RNAZ", 20260817, 16.97, []),
+    # years at today's shares, at a tenth, or at eight or twenty-five times the number
+    ("BANC", 20080115, 4.357, []), ("BANC", 20110201, 9.87, []), ("BANC", 20110705, 11.6, []), ("CMCT", 20070601, 10.75, []), ("SLNH", 20071015, 38.23, []), ("SLNH", 20091015, 4.786, []), ("HROW", 20100315, 15.8, []),
+    ("DOMH", 20080815, 14.29, []), ("DOMH", 20110601, 2.5625, []), ("DOMH", 20121008, 0.208, []), ("CZFS", 20080815, 2.833, []), ("CZFS", 20150601, 3.029, []),
+    # a stock dividend of a twenty-fifth or a twentieth every year, which only one of the two lists of splits has
+    ("LARK", 20120601, 2.783, []), ("LARK", 20180601, 4.126, []), ("HWBK", 20070601, 4.17, []), ("HWBK", 20160801, 5.631, []), ("FNRN", 20080815, 8.611, []),
+    ("SFST", 20080115, 2.948, []), ("SFST", 20110601, 3.474, []), ("MBBC", 20230801, 2.156, []),
+    # outside both of the company's own covers before and after that day, though these two agree
+    ("MT", 20220110, 910.9, []), ("LAR", 20210615, 119.9, []), ("CVBF", 20260420, 176.5, []), ("CVBF", 20091201, 106.2, []), ("RGA", 20200515, 61.65, []), ("RGA", 20200615, 67.85, []), ("IMTX", 20230201, 76.67, []),
+    ("ARIS", 20250110, 171.0, []), ("FJET", 20260226, 44.04, []), ("PDYN", 20250310, 35.4, []), ("ADMA", 20180131, 45.31, []), ("ADMA", 20180618, 45.99, []), ("VZLA", 20230301, 207.6, []), ("CITR", 20260210, 18.93, []),
+    ("PRE", 20251215, 16.7, []), ("BHB", 20140615, 5.918, []), ("GTBP", 20210303, 20.44, []), ("GTBP", 20210714, 28.8, []), ("HIND", 20211215, 18.0, []), ("HIND", 20220901, 23.0, []), ("ASMB", 20160601, 17.23, []),
+    ("RNAC", 20180415, 22.37, []), ("BON", 20220315, 8.363, []), ("WORX", 20190603, 6.61, []), ("RKTO", 20210415, 23.02, []), ("TOON", 20160115, 11.09, []), ("MTVA", 20170110, 9.272, []), ("LSTA", 20110915, 101.7, []),
+    # over all years of the finished rebuild once more: the companies' own covers and balance sheets, day by day around splits, mergers and offerings
+    ("AGPU", 20260119, 4.368, []), ("AGPU", 20261202, 13.65, []), ("ASMB", 20120804, 12.93, []), ("ASMB", 20131010, 20.67, []), ("ASMB", 20150920, 17.21, []), ("ASMB", 20170501, 17.34, []), ("ASMB", 20180331, 20.33, []),
+    ("ASMB", 20190322, 25.58, []), ("ASMB", 20200130, 32.58, []), ("AZIO", 20190306, 72.82, []), ("AZIO", 20211110, 294.3, []), ("AZIO", 20231014, 15.16, []), ("AZTR", 20250815, 23.93, []), ("AZTR", 20251001, 5.685, []),
+    ("BGMS", 20210518, 9.234, []), ("BGMS", 20251003, 3.583, []), ("BLIV", 20250509, 10.87, []), ("BLNE", 20180329, 5.038, []), ("BON", 20230401, 9.928, []), ("BSIN", 20110112, 27.1, []), ("BSIN", 20220416, 24.88, []),
+    ("BTCS", 20161108, 965.8, []), ("BTCS", 20170913, 136.5, []), ("BTCT", 20231028, 1.855, []), ("BTCT", 20250228, 6.853, []), ("CAPR", 20140126, 11.69, []), ("CHGA", 20260602, 12.74, []), ("CHRN", 20260329, 3.563, []),
+    ("CHRN", 20260626, 145.4, []), ("CRDL", 20240520, 68.96, []), ("CRDL", 20250108, 82.62, []), ("CYPH", 20260527, 106.7, []), ("CYPH", 20261216, 14.9, []), ("DRUG", 20221119, 17.79, []), ("DSS", 20110721, 19.42, []),
+    ("DSS", 20210804, 67.59, []), ("EDSA", 20190407, 5.331, []), ("ESEA", 20200319, 5.6, []), ("FTFT", 20260821, 32.37, []), ("FTFT", 20261007, 8.675, []), ("FURY", 20171224, 78.66, []), ("FURY", 20200705, 108.6, []),
+    ("FURY", 20210520, 119.3, []), ("GFAI", 20240306, 9.865, []), ("GIFT", 20240306, 25.53, []), ("GRDX", 20250815, 4.766, []), ("GRDX", 20251224, 4.07, []), ("HELP", 20240625, 760, []), ("HELP", 20241003, 20, []),
+    ("IMCC", 20250218, 3.086, []), ("IXHL", 20230315, 59.79, []), ("IXHL", 20240221, 15.87, []), ("KWY", 20111129, 52.45, []), ("LITS", 20130225, 15.02, []), ("MDWD", 20230829, 9.216, []), ("NXTS", 20250901, 39.02, []),
+    ("NXTS", 20251229, 2.77, []), ("NXTS", 20260723, 1.462, []), ("NXTS", 20261130, 0.6667, []), ("OGG", 20241028, 104.7, []), ("OGG", 20250125, 136.6, []), ("PAVS", 20201022, 26.42, []), ("PLUG", 20110525, 13.45, []),
+    ("PLUG", 20110603, 21.8, []), ("PLUG", 20110712, 22.66, []), ("PRQR", 20180124, 31.92, []), ("PSHG", 20180208, 4.888, []), ("PSHG", 20180821, 10.84, []), ("PSHG", 20200217, 49.25, []), ("PYPD", 20231128, 1.654, []),
+    ("RIME", 20260421, 14.65, []), ("SDEV", 20101222, 23.38, []), ("SDEV", 20110719, 28.12, []), ("SDEV", 20251220, 126.1, []), ("SEED", 20181130, 3.196, []), ("SGLY", 20200428, 18.41, []), ("SGLY", 20201024, 4.439, []),
+    ("TAOX", 20221207, 6.97, []), ("TOPS", 20140810, 18.97, []), ("TOPS", 20151104, 20.14, []), ("TOPS", 20160426, 2.711, []), ("USAS", 20200921, 108.5, []), ("USAS", 20210901, 150.8, []), ("WHLR", 20240609, 2.834, []),
+    ("WHLR", 20240715, 0.5668, []), ("WNW", 20220313, 32.97, []), ("WORX", 20171204, 12.66, []), ("WORX", 20200304, 8.164, []), ("WORX", 20240517, 1.426, []), ("WORX", 20250927, 11.08, []), ("WORX", 20260617, 1.073, []),
+    ("WORX", 20260809, 0.08975, []), ("XTIA", 20140203, 28.47, []), ("XTIA", 20140503, 19.47, []), ("ZNB", 20191207, 7.759, []), ("SLTE", 20211023, 40.56, []), ("SLTE", 20221023, 52.06, []), ("SLTE", 20260203, 66.59, []),
+    ("TRLN", 20110421, 19.84, []), ("TRLN", 20121021, 25, []), ("TRLN", 20171022, 38.65, []), ("TRLN", 20240419, 375.3, []), ("AMBX", 20211013, 27.58, []), ("AMBX", 20240224, 42.91, []), ("BBBY", 20260722, 95.65, []),
+    ("VBNK", 20260413, 32.33, []), ("VBNK", 20261026, 32.27, []), ("FDGX", 20260413, 27, []), ("OBMT", 20171004, 3.811, []), ("OBMT", 20171026, 5, []), ("OBMT", 20190208, 6.449, []), ("OBMT", 20220617, 8.059, []),
+    ("TSGB", 20220722, 10.54, []), ("TSGB", 20221007, 17.29, []), ("TSGB", 20240508, 1.641, []), ("ENGY", 20230809, 6.955, []),
+    # each side of the day on which a ticker went over to another company, and a company under its former ticker
+    ("IR", 20181005, 199, []), ("CZR", 20160110, 46.79, []), ("CZR", 20181124, 77.39, []), ("CZR", 20200704, 98.53, []), ("WES", 20160117, 218.9, []), ("ACH", 20080216, 42.23, []),
+    ("ACH", 20180807, 62.11, []), ("ACH", 20261218, 2.564, []),
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
     assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)
@@ -1450,8 +1545,9 @@ def test_m10_a_nights_own_row_is_left_as_it_is():
     assert out == {"V": {"market_cap": None}}
 
 
-def test_m11_a_receipt_counted_in_part():
-    # NatWest in November 2026: its home shares halved for receipts, and halved again
+def test_m11_a_receipt_counted_in_part(monkeypatch):
+    # NatWest in November 2026: its home shares halved for receipts, and halved again (by this rule alone: the table has it by now)
+    monkeypatch.setattr(asof_money, "covers", dict)
     known = stock(15.28, 3945, **{asof_money.RECEIPT: 1})
     got = told("NWG", 20261116, 30_800, 15.5, 1987, known)
     assert got["market_cap"] == pytest.approx(15.5 * 3945 / 30_800) and {c for c, by in got.items() if by is None} == PRICED | {"shares_outstanding"}
@@ -1527,6 +1623,7 @@ def test_m11_a_count_filed_in_thousands():
 def test_m11_the_day_finds_each_of_them(monkeypatch):
     """What a whole day looks at is chosen before the rule is asked: receipts counted in part and counts in thousands are both
     far under today's, where most companies that grew are."""
+    monkeypatch.setattr(asof_money, "covers", dict)                                         # NatWest's own counts are on record by now
     rows = {"NWG": filed(15.5, 1.987 * B, 1.0, 20 * B), "THOU": filed(52.39, 1.022e6, 1.7, 19.7 * B), "DHR": filed(241.3, 0.7273 * B, 9.0, 30 * B, value=25.9 * B)}
     today = {"NWG": stock(15.28, 3945, **{asof_money.RECEIPT: 1}), "THOU": stock(32, 1147), "DHR": stock(230, 707)}
     prices = lambda tickers, sessions: {(t, s): rows[t]["price"] for t in tickers for s in sessions}

@@ -87,7 +87,7 @@
       "id": "WN-1",
       "mutant": "an output of no decimals takes the library's floor again",
       "file": "app/src/components/chart/engine/pool.js",
-      "from": "if (vf !== 'volume' && precision === 0) return WHOLE_NUMBER_FORMAT",
+      "from": "if (type === 'price' && precision === 0) return WHOLE_NUMBER_FORMAT",
       "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/wholeNumberFormat.test.js",
       "expectRed": "is what an output of no decimals"

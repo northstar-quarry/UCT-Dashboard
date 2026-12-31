@@ -227,7 +227,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const agentWritingRef = useRef(false)
   const admitNowRef = useRef(null)   // the mount queue's (below)
   const onChangeFns = useMemo(
-    () => cells.map((_, i) => (next) => {
+    () => cells.map((_, i) => (next, { show } = {}) => {
       if (spikeActive) return
       const cur = cellsRef.current[i]
       // A settings write can come from the chart itself, so it counts only on the cell the member is working in
@@ -250,7 +250,10 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
         // ⭐ (2026-12-10) admitted in the press where the queue would admit it in the render after it: the cell shows its new
         // ticker in ONE render. A copy on this computer that paints whole holds no slot (useDeviceAdmission); with no
         // slot free the queue decides, as before.
-        if (cur?.id) admitNowRef.current?.(`${cur.id}::${next.sym}`, { free: devicePaintsWhole(next.sym, next.tf), replaces: cur.sym ? `${cur.id}::${cur.sym}` : null })
+        // ⚡ (2026-12-31) the cell's hidden chart may hold it drawn: shown HERE, in the press's own frame, and never in Groups mode,
+        // where the list decides what the cell gets. On screen already, it waits for no slot.
+        const shown = show?.() === true
+        if (cur?.id) admitNowRef.current?.(`${cur.id}::${next.sym}`, { free: shown || devicePaintsWhole(next.sym, next.tf), replaces: cur.sym ? `${cur.id}::${cur.sym}` : null })
         mc.updateCellAt(i, next)                    // non-group manual ticker change
       } else {
         // TF / chart-Style / own-settings change: merge the changed fields onto

@@ -282,7 +282,8 @@ describe('⛔⛔ AND THE GUEST ACTUALLY BINDS — `placement.js:476`', () => {
     const targetOf = (i) => resolveDisplayTarget(i, gone)
 
     const withBars = resolvePlacement(inst, def, { ...ctxFor(gone), targetOf, nativeVolumeInPane: true })
-    expect(withBars.scaleId, 'the bars still hold the right axis').toBe('left')
+    // (2026-12-31) an average of volume is in the bars' units: beside them it reads on their own axis
+    expect(withBars, 'on the scale of the bars').toMatchObject({ scaleId: 'right', scaleOptions: null })
 
     const soloGuest = resolvePlacement(inst, def, { ...ctxFor(gone), targetOf, nativeVolumeInPane: false })
     expect(soloGuest.scaleId, 'the pane has nothing on its right axis — the renderer freezes').toBe('right')

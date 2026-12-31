@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
+from api.services.journal_two import trade_refs
 
 
 def _now_iso() -> str:
@@ -65,7 +66,8 @@ def upsert_adherence(
     `adherence_pct` = min(len(checked_rule_ids) / total_rules, 1.0) when
     total_rules > 0, else 0.0 (no divide error; clamped so an over-long checked
     list can't store > 1.0). `checked_rule_ids` is stored as a JSON array.
-    Stamps updated_at."""
+    Stamps updated_at. Stored under the name the trade has by then
+    (trade_refs.filed_under)."""
     checked = list(checked_rule_ids or [])
     total = int(total_rules or 0)
     # Clamp to <= 1.0: a client posting more checkedRuleIds than totalRules must
@@ -77,6 +79,9 @@ def upsert_adherence(
     if own:
         conn = get_connection()
     try:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")      # the lock first, then the name
+        trade_ref = trade_refs.filed_under(user_id, trade_ref, conn)
         conn.execute(
             "INSERT OR REPLACE INTO j2_trade_adherence "
             "(user_id, trade_ref, setup, checked_rule_ids, total_rules, "
@@ -93,6 +98,9 @@ def upsert_adherence(
             ),
         )
         conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
     finally:
         if own:
             conn.close()

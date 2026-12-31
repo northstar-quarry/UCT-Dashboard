@@ -33,6 +33,8 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Literal
 
+from api.services.journal_two.timeutil import place_in_day
+
 
 @dataclass
 class Fill:
@@ -86,12 +88,20 @@ def reconstruct_trades(fills: list[Fill], *, allow_shorts: bool = False,
 
     `adjustments` (signed-lot mode only) are share movements that are NOT
     trades — splits and share transfers/journals between accounts, as dicts
-    {row, symbol, kind: 'split'|'transfer', delta (signed shares), price
-    (per-share basis for a transfer-in, may be None), date}. A split scales
-    the open lots in place (share count × ratio, basis ÷ ratio — zero P&L).
-    A transfer-out removes shares at basis WITHOUT emitting a trade; a
-    transfer-in opens a lot at the given basis. Ignoring these desyncs the
-    share count and fabricates phantom shorts / bogus P&L for the symbol."""
+    {row, symbol, kind: 'split'|'dividend'|'transfer'|'untold', delta (signed
+    shares), price (per-share basis for a transfer-in, may be None), date}. A
+    split scales the open lots in place (share count × ratio, basis ÷ ratio —
+    zero P&L), and a dividend in shares does the same. A transfer-out removes
+    shares at basis WITHOUT emitting a trade; a transfer-in opens a lot at the
+    given basis. Ignoring these desyncs the share count and fabricates phantom
+    shorts / bogus P&L for the symbol.
+
+    'untold' (broker/untold.py): shares that came, or went, without a record;
+    date None: before all records; certain None: nobody can say since when.
+    What they cost is not known, so they are no lot, and their sale is no
+    trade. They are what a sale takes from when no known lot is left, before
+    it opens a short. {spare: {symbol: how many of
+    them are left}} is returned beside the open positions."""
     if allow_shorts:
         return _reconstruct_with_shorts(fills, adjustments or [])
     return _reconstruct_long_only(fills)
@@ -169,29 +179,59 @@ def _adjustment_rank(a: dict) -> int:
     return 1
 
 
+def _drop(q: deque[Lot], n: float) -> float:
+    """Take `n` shares out of the lots, the oldest first, without a trade. Returns how many were left to take."""
+    while n > _EPS and q:
+        take = min(q[0].shares, n)
+        q[0].shares -= take
+        n -= take
+        if q[0].shares <= _EPS:
+            q.popleft()
+    return n
+
+
+def _untold(a: dict, q: deque[Lot], side: dict[str, str | None], spare: dict[str, float]) -> None:
+    """Shares that came or went without a record."""
+    sym, delta, left = a["symbol"], a["delta"], spare.get(a["symbol"], 0.0)
+    if a["certain"] and delta > 0 and side[sym] == "short":      # what was sold short was bought back, and nobody says at what price
+        delta = _drop(q, delta)
+        if not q:
+            side[sym] = None
+    new = left + delta
+    spare[sym] = 0.0 if left * new < 0 else new
+
+
 def _apply_adjustment(a: dict, lots: dict[str, deque[Lot]],
                       side: dict[str, str | None], errors: list[dict],
+                      spare: dict[str, float],
                       seen_shares_in: set[str] | None = None) -> None:
     sym = a["symbol"]
     q = lots.setdefault(sym, deque())
     cur = side.setdefault(sym, None)
     delta = a["delta"]
 
-    if a["kind"] == "split":
-        pos = sum(l.shares for l in q)
-        if cur is None or pos <= _EPS:
+    if a["kind"] == "untold":
+        _untold(a, q, side, spare)
+        return
+
+    if a["kind"] in ("split", "dividend"):
+        pos = sum(l.shares for l in q) * (-1 if cur == "short" else 1) + spare.get(sym, 0.0)
+        if abs(pos) <= _EPS:
+            if a["kind"] == "dividend":      # shares of another company, given to those who hold the first: what they cost nobody says
+                spare[sym] = delta
+                return
             errors.append({"row": a["row"], "symbol": sym, "message": f"{sym} split with no open position — skipped"})
             return
-        rel = delta if cur == "long" else -delta
-        new_pos = pos + rel
-        if new_pos <= _EPS:
+        ratio = (pos + delta) / pos
+        if ratio <= _EPS:
             errors.append({"row": a["row"], "symbol": sym, "message": f"{sym} split would zero or flip the position — skipped"})
             return
-        ratio = new_pos / pos
         for l in q:  # total lot cost is preserved: (shares×ratio) × (price÷ratio)
             l.shares *= ratio
             l.price /= ratio
             l.fee_per_share /= ratio
+        if sym in spare:
+            spare[sym] *= ratio
         return
 
     # transfer / journal
@@ -201,7 +241,8 @@ def _apply_adjustment(a: dict, lots: dict[str, deque[Lot]],
             return
         price = a.get("price")
         if price is None or price <= 0:
-            errors.append({"row": a["row"], "symbol": sym, "message": f"{sym} share transfer-in with no basis price — skipped"})
+            errors.append({"row": a["row"], "symbol": sym, "message": f"{sym} share transfer-in with no basis price — no lot"})
+            spare[sym] = spare.get(sym, 0.0) + delta      # they are there all the same: until 2026-12-30 their sale was a short one
             return
         q.append(Lot(shares=delta, price=price, date=a["date"], fee_per_share=0.0))
         side[sym] = "long"
@@ -209,18 +250,17 @@ def _apply_adjustment(a: dict, lots: dict[str, deque[Lot]],
             seen_shares_in.add(sym)  # FIX-C: shares arrived in-window via transfer
         return
 
-    # delta < 0 — shares leave the account at basis; no P&L is realized.
+    # delta < 0 — shares leave the account at basis; no P&L is realized. First those that make no trade when they are sold.
+    unpriced = min(max(spare.get(sym, 0.0), 0.0), -delta)
+    if unpriced:
+        spare[sym] -= unpriced
+        delta += unpriced
+        if delta >= -_EPS:
+            return
     if cur != "long" or not q:
         errors.append({"row": a["row"], "symbol": sym, "message": f"{sym} share transfer-out with no held long shares — skipped"})
         return
-    remaining = -delta
-    while remaining > _EPS and q:
-        lot = q[0]
-        take = min(lot.shares, remaining)
-        lot.shares -= take
-        remaining -= take
-        if lot.shares <= _EPS:
-            q.popleft()
+    remaining = _drop(q, -delta)
     if not q:
         side[sym] = None
     if remaining > _EPS:
@@ -236,16 +276,21 @@ def _reconstruct_with_shorts(fills: list[Fill], adjustments: list[dict] | None =
     # P&L (entry/exit swap cancels). Full-timestamp brokers are unaffected
     # (distinct timestamps never tie). Multi-day shorts are unaffected too —
     # their open and cover are on different dates.
+    # The same rule holds for a fill with the day alone beside others of that day whose clock is known (the look for new fills saw them): a
+    # buy is the first of the day, a sell the last. Until 2026-12-30 midnight counted as its hour: a sale nobody had seen during the day
+    # stood before the purchase of that morning, and the round trip became a short.
     stream: list[tuple] = [
-        ((f.date, 0, 0 if f.action == "Buy" else 1, f.row), "fill", f) for f in fills
+        ((*place_in_day(f.date, -1 if f.action == "Buy" else 1), 0, 0 if f.action == "Buy" else 1, f.row), "fill", f) for f in fills
     ]
-    stream += [((a["date"], _adjustment_rank(a), 0, a["row"]), "adj", a)
+    stream += [((*(place_in_day(a["date"], 2 * _adjustment_rank(a)) if a["date"] else ("", 0, 0.0)), _adjustment_rank(a), 0, a["row"]), "adj", a)
                for a in (adjustments or [])]
     stream.sort(key=lambda t: t[0])
 
     # Per-symbol state: a deque of open lots all on the same side.
     lots: dict[str, deque[Lot]] = {}
     side: dict[str, str | None] = {}  # 'long' | 'short' | None
+    # Shares nobody told of (above 0), or sold short before all records (below 0): no lots, what they cost is not known.
+    spare: dict[str, float] = {}
     # FIX-C: symbols for which we have SEEN shares arrive in-window (a Buy fill
     # or a transfer-in). A sell that opens a short on a symbol NOT in this set is
     # the phantom-short suspect signature — the "short" is more likely the sale
@@ -257,7 +302,7 @@ def _reconstruct_with_shorts(fills: list[Fill], adjustments: list[dict] | None =
 
     for _, item_kind, item in stream:
         if item_kind == "adj":
-            _apply_adjustment(item, lots, side, errors, seen_shares_in)
+            _apply_adjustment(item, lots, side, errors, spare, seen_shares_in)
             continue
         f = item
         if f.shares <= 0:
@@ -281,6 +326,12 @@ def _reconstruct_with_shorts(fills: list[Fill], adjustments: list[dict] | None =
 
         while remaining > _EPS:
             cur = side[sym]
+            if cur is None and spare.get(sym) and (spare[sym] > 0) != is_buy:
+                # No known lot is left, and there are others: those are sold. (A short sale from before all records is bought back likewise.)
+                take = min(abs(spare[sym]), remaining)
+                spare[sym] += take if is_buy else -take
+                remaining -= take
+                continue
             if cur is None:
                 # Flat → open in the fill's direction with all remaining.
                 # FIX-C: a SELL opening from flat with NO in-window buy/transfer-in
@@ -334,6 +385,7 @@ def _reconstruct_with_shorts(fills: list[Fill], adjustments: list[dict] | None =
         "trades": trades,
         "errors": errors,
         "open_positions": _open_from_signed(lots, side),
+        "spare": {sym: _round_shares(n) for sym, n in spare.items() if abs(n) > 1e-6},
     }
 
 
@@ -374,7 +426,8 @@ def _make_trade(symbol: str, side_label: str,
 def _open_position_entry(symbol: str, side_label: str, lots_list: list[Lot]) -> dict:
     total = sum(l.shares for l in lots_list)
     vwap = sum(l.shares * l.price for l in lots_list) / total if total > 0 else 0.0
-    earliest = min(l.date for l in lots_list)
+    # Brokers round parts of a share, so a sale of all may leave a crumb here. What is bought after that did not begin with it.
+    earliest = min(l.date for l in [l for l in lots_list if l.shares >= 0.001] or lots_list)
     return {
         "symbol": symbol,
         "side": side_label,

@@ -176,4 +176,9 @@ test.each([[true], [false]])('T11 (red first) the other tickers the text may be 
   expect(tailAhead.mock.calls).toEqual([['BAC', '5', guess], ['BABA', '5', guess]])
   const at = (f) => f.mock.invocationCallOrder
   expect([at(typedBeside)[0] < at(tailAhead)[0], at(tailAhead)[0] < at(typedBeside)[1], at(typedBeside)[1] < at(tailAhead)[1], at(typedBeside)[0] < at(host)[0]]).toEqual([true, true, true, true])
+  // (2026-12-31) ...and the text's further completions, told for the live stream alone (`live`): nothing is read or asked of them
+  device.warm.mockClear()
+  typing().onTypedLocal(['CRM', 'CRWD', 'CRBG'], { live: ['CRM', 'CRWD', 'CRBG', 'CRS', 'CRBN'] })
+  expect(typedBeside.mock.calls.at(-1)).toEqual(['CRM', ['CRWD', 'CRBG', 'CRS', 'CRBN']])
+  expect([tailAhead, device.warm].flatMap((f) => f.mock.calls.map((c) => c[0])).filter((s) => ['CRS', 'CRBN'].includes(s))).toEqual([])
 })

@@ -37,7 +37,8 @@ def _copy(tmp_path: Path) -> Path:
 def test_the_repo_has_one_cap():
     # The rail that matters day to day: Railway's builds and CI's measured build agree,
     # and none of them is back at the 4096 that failed on 2026-11-28.
-    assert bh.one_value() >= 6144
+    # Nor, since 2026-12-31, at the 6144 the build had come within one point of the alarm of.
+    assert bh.one_value() >= 8192
 
 
 def test_files_that_disagree_are_refused(tmp_path):

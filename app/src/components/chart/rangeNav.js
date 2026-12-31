@@ -77,9 +77,20 @@ export function originDrawn({ drawnFirstMs = NaN, firstMs = NaN } = {}) {
  * `wholeFrom`, reached by the rows held). `deviceWhole`: persist.deviceWhole (the device copy IS the whole served series: the
  * network skips the deep join for it, so `complete` never comes). Each is read against the entry as it is now; any one is
  * proof. None (unknown) is not.
+ * `settled` (2026-12-31, D/W/M: 6M on TSEE monthly, 4 bars, and Origin on VPFF monthly, 6 bars, waited 6 s): network
+ * historySettled, the server's own word that the series starts at the first row held. ⛔ Never a row count.
  */
-export const wholeProof = ({ complete = false, wholeSeries = false, deviceWhole = false } = {}) =>
-  complete === true || wholeSeries === true || deviceWhole === true
+export const wholeProof = ({ complete = false, wholeSeries = false, deviceWhole = false, settled = false } = {}) =>
+  complete === true || wholeSeries === true || deviceWhole === true || settled === true
+
+/**
+ * (2026-12-31, review of #7029: Origin on an old name framed the first of its 600 newest days and stayed there) MAY A WAITING PRESS BE
+ * FRAMED ON THE ROWS DRAWN WITH NO PROOF THAT THEY ARE ALL THERE IS? As ever: they grew since the press (`grew`), or a read was seen in
+ * flight and ended with no more (`sawRead`). ⛔ But while the store says older rows are still to come (`coming`: network historyComing), a
+ * read that ended was not the history's: only rows that grew serve then, and never Origin (`origin`), whose first bar is not in yet.
+ */
+export const landsUnproven = ({ grew = false, sawRead = false, coming = false, origin = false } = {}) =>
+  (coming === true ? grew && !origin : grew || sawRead)
 
 /** (2026-12-10) The older windows one Origin press on an intraday chart asks for (a lake window is 6,000 rows, a view's left
  *  half and its lookback seldom over 4,000). */

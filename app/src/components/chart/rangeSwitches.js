@@ -17,6 +17,9 @@ const READ = Object.freeze({
   // Origin moves the render window to the first bar (and the way back moves it back); '0': widens it. (Off for a day, 2026-12-29: a
   // join of older rows dropped the moved window's cut, windowedChart.js scrollToPosition. StockChart.originWindow.test.jsx O8.)
   place: () => globalThis.localStorage?.getItem('uct.chart.originPlace'),
+  // (2026-12-31) D/W/M: a history the store has settled with nothing older to join is whole (rangeNav.wholeProof `settled`), and a
+  // press that waits for older rows looks again when their read ends; '0': the 6 s timer, as before
+  young: () => globalThis.localStorage?.getItem('uct.chart.youngRange'),
 })
 /** Is the switch `name` on in this browser? (No storage, or a name that is none: on.) */
 export const rangeOn = (name) => { try { return READ[name]() !== '0' } catch { return true } }

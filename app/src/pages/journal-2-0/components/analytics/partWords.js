@@ -29,6 +29,13 @@ export function rText(r) {
 /** A profit factor; the server stops counting at 5. */
 export const factorText = (v) => (v == null || !Number.isFinite(v) ? '—' : v >= 5 ? '5.0+' : v.toFixed(2))
 
+/** "a", "a and b", "a, b and c". */
+export const listed = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`)
+/** Of trades whose close is known only by its day: "6 trades have no time of exit and are not in the hours." `any`: others have one, so there are hours to speak of. */
+export const noTimeText = (n, any = true) => (any ? `${plural(n, 'trade has', 'trades have')} no time of exit and ${n === 1 ? 'is' : 'are'} not in the hours.` : 'No time of exit was logged, so there is nothing by hour of the day.')
+/** Words that stay on one line. */
+export const whole = (words) => words.replace(/ /g, '\u00a0')
+
 const WEEKDAYS = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' }
 export const weekdayWord = (day) => WEEKDAYS[day] || day
 /** An hour of the day, 0 to 23: "9 AM". */

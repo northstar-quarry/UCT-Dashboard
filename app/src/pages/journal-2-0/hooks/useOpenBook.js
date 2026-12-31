@@ -21,7 +21,7 @@ export default function useOpenBook(settings) {
   // On a board: its side, setup and symbol. Positions carry no mistake or feeling, and "now" has no date range.
   const scope = useBoardScope()?.scope || null
   // And of what the member trades (Account settings): with options alone chosen, the figures counted shares that no row showed.
-  const { showsShare, showsOption } = useTradingMode(settings)
+  const { mode, showsShare, showsOption } = useTradingMode(settings)
   const ofShares = useMemo(() => keepShown(held, showsShare), [held, showsShare])
   const ofOptions = useMemo(() => keepShown(written, showsOption), [written, showsOption])
   const { positions, strategies: optionStrategies } = useMemo(() => narrowBook(ofShares, ofOptions, scope), [ofShares, ofOptions, scope])
@@ -77,7 +77,7 @@ export default function useOpenBook(settings) {
   // `leftOut`: what to say of a book that is empty only because its account shows one kind, or null.
   // `waiting`: shares and options are two answers, and a count of the first one alone ("2 positions", then "4") is wrong.
   return {
-    held, heldOptions: written, inBook: ofShares.length + ofOptions.length, leftOut: ofShares.length + ofOptions.length ? null : leftOutWords({ shares: held.length, options: written.length }, 'position'),
+    held, heldOptions: written, inBook: ofShares.length + ofOptions.length, leftOut: ofShares.length + ofOptions.length ? null : leftOutWords({ shares: held.length, options: written.length }, 'position', mode),
     positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, priceMap, noPrices, aggregates, accountSize, defaultSize,
     waiting: isLoading || optionsLoading, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
   }

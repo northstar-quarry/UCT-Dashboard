@@ -14,10 +14,13 @@
 //                two names at most, each aborted by the next text), so Enter finds the copy in
 //   * `primeSym` the device's read of a name about to be picked; a coin's is asked of the server too (no pack holds coins)
 //   * `primeTf`  the device's background read (no network) of the symbol shown on a timeframe about to be pressed
+//   * `showNow`  the press: the hidden chart that holds `sym` drawn is shown in this very task (true), and the host writes the symbol then
 //   * `nearTfs`  the mouse is on the timeframe buttons: the symbol shown goes on the live stream at each of them (prefetch tfsAhead)
 // No group: nothing here takes part in a linked group's decision or round (hooks/handoffGroups).
-import { useMemo, useRef, useState } from 'react'
-import useSymbolHandoff from '../../hooks/useSymbolHandoff'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import useSymbolHandoff, { swapInPress } from '../../hooks/useSymbolHandoff'
+import { gridOwnFrameOn } from './pressSwitch'
+import { flipSwapCan } from './flipReady'
 import { latestOnly } from '../../hooks/handoffGroups'
 import { BARSTORE } from './barStoreSwitch'
 import { viewNeed } from './paintLog'
@@ -45,14 +48,16 @@ const _extFor = (s, ref) => (isPairShaped(_up(s)) ? true : _extOf(ref))
  * @param {{current: boolean}} extRef  the chart's extended-hours setting, read when a switch or a warm starts (the 1h
  *                                  key depends on it); a ref, as ChartWidget passes it: hosts resolve it after this hook
  *                                  (no boolean in it: the store's view-wide setting, as a handoff with none reads)
- * @returns {{ sym: string|null, member: object, search: object, primeTf: (code: string) => void, nearTfs: (codes: string[]) => void, primeSym: (sym: string) => void }}
+ * @returns {{ sym: string|null, member: object, search: object, primeTf: (code: string) => void, nearTfs: (codes: string[]) => void, primeSym: (sym: string) => void, showNow: (sym: string) => boolean }}
  */
 export default function useSoloSwitch(requested, tf, extRef) {
   const [member] = useState(() => ({}))
   const askedRef = useRef(requested)
   askedRef.current = requested
   const [sess] = useState(() => ({ get current() { return _extFor(askedRef.current, extRef) } }))   // read when the switch starts
-  const handed = useSymbolHandoff(requested, tf, { showExtended: sess, member })
+  const swapped = useRef(null)   // the symbol `showNow` put on screen, until the host's write of it has been rendered
+  const handed = useSymbolHandoff(requested, tf, { showExtended: sess, member, swapped })
+  useLayoutEffect(() => { swapped.current = null }, [requested])
   // A chart with nothing on it has nothing to keep: the first symbol is drawn at once, a cleared one is cleared at once.
   const sym = requested ? (handed || requested) : null
 
@@ -87,7 +92,7 @@ export default function useSoloSwitch(requested, tf, extRef) {
       if (top && deviceStoreEnabled()) _quiet(() => deviceWarm(top, t, { showExtended: _extFor(top, extRef) }))
       // (2026-12-29) ...and the likeliest name's newest candles and live stream, before Enter (prefetch tailAhead), in every browser
       const likely = typedLikely(list, opts, cur)
-      if (likely) _quiet(() => { typedBeside(likely, typedOthers(list, likely, cur)); return tailAhead(likely, t, { showExtended: _extFor(likely, extRef), lane: 'guess' }) })
+      if (likely) _quiet(() => { typedBeside(likely, typedOthers(opts?.live || list, likely, cur)); return tailAhead(likely, t, { showExtended: _extFor(likely, extRef), lane: 'guess' }) })
     }
     return { onTypedIntent, onTypedCandidates, onTypedLocal }
   }, [onTypedIntent, extRef])
@@ -127,5 +132,12 @@ export default function useSoloSwitch(requested, tf, extRef) {
     }
   }, [onTypedIntent, extRef])
 
-  return { sym, member, search, primeTf, nearTfs, primeSym }
+  // ⛔ only from the event that writes `s` right after it: a symbol the host then refuses would stay on screen
+  const showNow = useCallback((s) => {
+    if (!s || !gridOwnFrameOn() || !flipSwapCan(member, s) || !swapInPress(member, s, live.current.tf, _extFor(s, extRef))) return false
+    swapped.current = s
+    return true
+  }, [member, extRef])
+
+  return { sym, member, search, primeTf, nearTfs, primeSym, showNow }
 }

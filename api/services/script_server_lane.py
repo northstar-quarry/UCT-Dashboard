@@ -835,6 +835,11 @@ OPTIONS_READ = "EV-FOS-D0"
 OPTIONS_NOW_KEY = OPTIONS_READ + "|now"
 
 
+def now_key(read_id: str) -> str:
+    """The key a run is handed a list as it stands now under (``jsLane/pictures.js``): an object, or None where UCT has none."""
+    return read_id + "|now"
+
+
 def options_now_column(now: Optional[Mapping[str, Any]], n: int) -> List[Optional[float]]:
     """The options picture as it stands now, at the end of a column of ``n`` values, newest bar first
     (``optionsNow.js::optionsNowColumn``): asOf in ms, spot, the two walls, zero gamma, how many strikes, then five numbers a
@@ -972,7 +977,9 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
 
     payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
                "inputs": dict(inputs or {}), "caps": drawing_caps(),
-               "data": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},
+               # (2026-12-31) a list as it stands now (`now_key`) is one object, not a value per bar
+               "data": {str(k): v if v is None or isinstance(v, Mapping) else list(v)[-len(rows):] if rows else []
+                        for k, v in (data_columns or {}).items()},
                **({"reads": supplied} if supplied is not None else {}),
                **({"ticker": chart_ticker(ticker)} if chart_ticker(ticker) else {}),
                **({"settled": True} if settled else {})}

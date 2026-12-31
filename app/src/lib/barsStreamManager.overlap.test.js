@@ -32,6 +32,7 @@
 //   E16 one of them opened, the others let go: it misses no frame, and one connection is left; E17 ...in the other order too
 //   E18 (red first) the other timeframes of the ticker an open chart is on (prefetch `tfsAhead`): the page's regroup takes them in, and the
 //       ones opened next open nothing; another ticker's on the same connection stays apart
+//   E19 (red first) (2026-12-31) an early ask that found no room is asked again when its chart opens
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_EARLY, QUICK_MAX_SHOWN, QUICK_WINDOW_MS } from './streamRebuildDelay'
 import * as bars from './barsStreamManager'
@@ -497,6 +498,24 @@ describe('the chart about to open is asked for before the press', () => {
     expect(live()).toEqual([next])
     expect(MockES.all.at(-1), 'the page\'s own stays as it is').toBe(next)
     ba.off()
+  })
+
+  it('E19 (red first) no room for one, and its chart opens: asked for again, as any chart that opens', () => {
+    settled(); chart('SPY', '60', { shown: true, session: 'eth' }); tick(QUIET + 1)
+    expect(live().map(pairs), 'the page\'s own').toEqual([['SPY:5'], ['SPY:60']])
+    const was = [chart('AMZN', '5'), chart('AMZN', '60', { session: 'eth' })]   // "AM": the hidden charts of the likeliest ticker
+    tick(REBUILD_GATHER_MS)
+    expect(live().length, 'the two there is room for').toBe(4)
+    tick(60)
+    const typed = early('AMD', '5'); tick(60)                                   // "AMD"
+    expect(carrying('AMD:5'), 'NON-VACUITY: it found none').toEqual([])
+    const t0 = Date.now()
+    typed.off.opened(); for (const c of was) c.off()                            // the hidden charts go to it
+    tick(REBUILD_GATHER_MS)
+    expect(carrying('AMD:5').map((e) => e.at - t0), 'not at the next regroup').toEqual([REBUILD_GATHER_MS])
+    const own = carrying('AMD:5')[0]
+    own._open(); own._bar('AMD', '5', T, 70); tick(20)
+    expect(typed.got).toEqual([70])
   })
 
   it('E7 a browser on HTTP/1: no connection of its own; its pair rides the next regroup', () => {

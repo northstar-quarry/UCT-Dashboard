@@ -436,7 +436,7 @@ export function applyThemeToSettings(settings, theme) {
       ...(s.header || {}),
       colors: { ...((s.header || {}).colors || {}), dayChangeUp: up, dayChangeDown: down, legend, title },
     },
-    markers: { ...(s.markers || {}), earningsBeat: up, earningsMiss: down },
+    markers: { ...without(s.markers || {}, 'splitColor', 'dividendColor'), earningsBeat: up, earningsMiss: down },
     prevDayLevels: {
       ...(s.prevDayLevels || {}),
       high:  { ...((s.prevDayLevels || {}).high  || {}), color: up },

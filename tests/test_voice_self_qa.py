@@ -22,8 +22,8 @@ def test_get_my_pnl_empty():
 
 def test_get_my_setup_performance_aggregate():
     fake_setups = [
-        {"setup": "VCP", "trade_count": 15, "win_rate": 0.73, "avg_pnl_pct": 4.2, "expectancy": 1.5},
-        {"setup": "HTF", "trade_count": 8, "win_rate": 0.5, "avg_pnl_pct": 2.1, "expectancy": 0.4},
+        {"setup": "VCP", "trade_count": 15, "win_rate": 0.73, "avg_pnl_dollar": 4.2, "expectancy": 1.5},
+        {"setup": "HTF", "trade_count": 8, "win_rate": 0.5, "avg_pnl_dollar": 2.1, "expectancy": 0.4},
     ]
     with patch("api.services.voice_self_qa._setup_breakdown", return_value=fake_setups):
         out = voice_self_qa.get_my_setup_performance(user_id="u-1")

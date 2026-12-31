@@ -30,6 +30,7 @@ import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scrip
 import { formulaDataReadOf } from './ast/parse.js'
 import { financialChartsOf, financialReadOf, financialTimeframeCode, FINANCIAL_KEY } from './pineFinancial.js'
 import { OPTIONS_READ, OPTIONS_NOW_KEY, OPTIONS_FIELD, optionsNowColumn } from './jsLane/optionsNow.js'
+import { PICTURE_READS, nowKey, pictureStamp } from './jsLane/pictures.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
 import { emptyWhyOf } from './emptyWhy.js'
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
@@ -92,6 +93,7 @@ function barsKey(bars) {
 function columnKey(cols) {
   let s = ''
   for (const [k, col] of Object.entries(cols)) {
+    if (!Array.isArray(col)) { s += `${k}:p${pictureStamp(col)};`; continue }   // (2026-12-31) a list as it stands now
     let h = 0
     for (let i = 0; i < col.length; i++) { const v = col[i]; h = (Math.imul(h, 31) + (Number.isFinite(v) ? Math.round(v * 1e6) : -1)) | 0 }
     s += `${k}:${h};`
@@ -179,17 +181,20 @@ export function timeframeReadSentence(ticker, tf) {
     + 'is left blank; the rest of this indicator still draws'
 }
 
-/** The options picture held for this chart's symbol: `{now, busiest}`, or null while it is on its way. `now` null: UCT has none. */
-function optionsHeld(ctx) {
+/** Is this a reading of now (the options picture, or a list of `jsLane/pictures.js`)? Never placed on past bars, on any timeframe. */
+const readsNow = (id) => id === OPTIONS_READ || Object.hasOwn(PICTURE_READS, id)
+
+/** The reading of now held for this chart's symbol: `{now, value}`, or null while it is on its way. `now` null: UCT has none. */
+function nowHeld(ctx, fieldKey) {
   const secondary = ctx && ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary : null
   const entry = secondary ? secondary.get(FINANCIAL_KEY) : null
   if (secondary && (!entry || entry.status === 'loading' || entry.status === 'pending')) return null
   const doc = entry && entry.status === 'available' ? entry.financial : null
   const ours = doc && ctx.symbol && typeof ctx.symbol.ticker === 'string' ? storeTickerOf(doc.symbol) === storeTickerOf(ctx.symbol.ticker) : !!doc
   if (doc && !ours) return null                              // another symbol's answer: this chart just switched
-  const field = doc && doc.fields ? doc.fields[OPTIONS_FIELD] : null
+  const field = doc && doc.fields ? doc.fields[fieldKey] : null
   const now = field && field.state === 'ok' && field.now ? field.now : null
-  return { now, busiest: now && field.points && field.points[0] && Number.isFinite(field.points[0].v) ? field.points[0].v : null }
+  return { now, value: now && field.points && field.points[0] && Number.isFinite(field.points[0].v) ? field.points[0].v : null }
 }
 
 /**
@@ -207,7 +212,7 @@ function dataColumns(def, bars, ctx, computeFor) {
   const daily = isBelowADay(ctx && ctx.tf)
   // no daily bars handed below a day: refused by name, as a script's own 'D' read is (`readsDecision`); the formula lane
   // is never computed without them (the binder waits), and computed so it would answer a column of blanks
-  if (daily && !(ctx && ctx.dailyFrame) && ids.some((id) => id !== OPTIONS_READ)) {
+  if (daily && !(ctx && ctx.dailyFrame) && ids.some((id) => !readsNow(id))) {
     return { refused: { guard: DAILY_READ_NO_DAILY_BARS, message: `This indicator reads \`${ids[0]}\`, a daily series read as the last finished day on each bar of a chart below a day, and this view holds no daily bars beside the chart's, so it is not computed` } }
   }
   const out = {}
@@ -217,11 +222,12 @@ function dataColumns(def, bars, ctx, computeFor) {
   const reads = ids.flatMap((id) => (breadth.includes(id) ? DEEPVUE_READ_FIELDS : ['close']).map((field) => [id, field]))
   for (const [id, field] of reads) {
     if (missing.includes(id)) continue                       // settled as absent: blank, once
-    if (id === OPTIONS_READ) {                               // (2026-12-30) a reading of now, on any timeframe: never placed on past bars
-      const got = optionsHeld(ctx)
+    if (readsNow(id)) {
+      const got = nowHeld(ctx, id === OPTIONS_READ ? OPTIONS_FIELD : PICTURE_READS[id])
       if (got === null) return { pending: true }
-      out[id] = bars.map((_, i) => (got.busiest !== null && i === bars.length - 1 ? got.busiest : null))
-      out[OPTIONS_NOW_KEY] = optionsNowColumn(got.now, bars.length)
+      out[id] = bars.map((_, i) => (got.value !== null && i === bars.length - 1 ? got.value : null))
+      if (id === OPTIONS_READ) out[OPTIONS_NOW_KEY] = optionsNowColumn(got.now, bars.length)
+      else out[nowKey(id)] = got.now
       if (!got.now) missing.push(id)
       continue
     }

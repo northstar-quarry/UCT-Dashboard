@@ -181,10 +181,12 @@ def _collect_findings() -> list[dict[str, Any]]:
     conn = get_connection()
     try:
         # stranded_connect: identity, zero accounts, past the grace window.
+        # Not a member who deleted them here (service.refresh_accounts).
         rows = conn.execute(
             "SELECT bu.user_id, bu.consent_at FROM j2_broker_users bu "
             "LEFT JOIN j2_broker_accounts ba ON ba.user_id = bu.user_id "
-            "WHERE ba.id IS NULL"
+            "WHERE ba.id IS NULL AND NOT EXISTS (SELECT 1 FROM j2_broker_links_gone g "
+            "WHERE g.user_id = bu.user_id AND g.how = 'account deleted')"
         ).fetchall()
         for r in rows:
             ts = _parse_ts(r["consent_at"])

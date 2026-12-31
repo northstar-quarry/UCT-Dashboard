@@ -63,6 +63,15 @@ describe('RegimeSection', () => {
     expect(screen.queryByRole('table')).toBeNull()
   })
 
+  it('option trades have none: they are counted out loud, and a list of them alone is not "none yet"', () => {
+    const { rerender } = render(<RegimeSection analytics={{ regime: { ...analytics.regime, unknownCount: 0 }, strategyCount: 4 }} />)
+    expect(screen.getByText('4 option trades are not in any row: a backdrop is kept with share trades only.')).toBeInTheDocument()
+    rerender(<RegimeSection analytics={{ regime: { byRegime: [], unknownCount: 0 }, strategyCount: 1 }} />)
+    expect(screen.getByText('None of these trades has a market backdrop. Every share trade you log on a day with a market reading is counted here.')).toBeInTheDocument()
+    expect(screen.getByText('1 option trade is not in it: a backdrop is kept with share trades only.')).toBeInTheDocument()
+    expect(screen.queryByText(/backdrop yet/)).toBeNull()
+  })
+
   it('what a backdrop is stands behind the "?"', () => {
     open()
     expect(screen.queryByText(/How friendly the market was/)).toBeNull()

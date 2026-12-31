@@ -35,6 +35,7 @@ const ON_PURPOSE = {
   'pages/study/ui/StudyChart.jsx': 'the main chart through ChartPane\'s own default, plus the lesson\'s session-only gates',
   // a deliberately different picture
   'components/chart/builder/editor/PreviewPane.jsx': 'a draft indicator alone on the member\'s canvas and candles: their other indicators would hide it',
+  'components/chart/picture/PicturePreview.jsx': 'the template read from the member\'s picture, shown before they save it: their own settings would be the wrong chart',
   'components/chart/builder/memberPane/MemberPane.jsx': 'a draft script alone on the member\'s canvas and candles, as PreviewPane',
   'components/tiles/UCT20Performance.jsx': 'a performance line, not a price chart',
   'pages/ChartRender.jsx': 'the headless renderer behind Discord images: the caller\'s settings, no signed-in member',

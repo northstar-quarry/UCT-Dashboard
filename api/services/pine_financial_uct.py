@@ -72,6 +72,14 @@ NEWS_SOURCE_CLASSES = ("primary", "wire", "journalism", "social")
 SENTIMENT_WEIGHT = {"bullish": 1, "bearish": -1}
 
 
+def news_providers_served() -> List[str]:
+    """The news providers whose licence row lets a member's chart show their items: the one place that is decided, for the counts
+    here and for the headlines a program reads (`chart_lists`)."""
+    from api.services import pine_data_catalog as cat
+    from api.services.provider_licensing_class import licensing_class_for
+    return [p for p, pair in NEWS_PROVIDERS.items() if licensing_class_for(*pair) in cat.servable_classes()]
+
+
 # ── shared placement helpers (pine_financial's own calendar) ─────────────────────────────────────────────────────
 def _pf():
     from api.services import pine_financial
@@ -427,14 +435,12 @@ def _instant(iso: str) -> Optional[float]:
 def read_news(sym: str, now: Optional[float] = None) -> Optional[dict]:
     """``{published: [instants], storeDays: {ISO}}`` from the company news store, read-only; None without a store."""
     import time as _time
-    from api.services import pine_data_catalog as cat
     from api.services.news import store
-    from api.services.provider_licensing_class import licensing_class_for
     now = _time.time() if now is None else now
     path = store.db_path()
     if not os.path.exists(path):
         return None
-    ok = [p for p, pair in NEWS_PROVIDERS.items() if licensing_class_for(*pair) in cat.servable_classes()]
+    ok = news_providers_served()
     if not ok:
         return None
     floor = datetime.fromtimestamp(now - NEWS_MAX_DAYS * 86400, tz=timezone.utc).isoformat()
@@ -771,6 +777,8 @@ def held_levels(sym: str) -> dict:
         out["hours"] = _more().held_hours(s)               # the calendar's session per report date (E108's read)
     except Exception:  # noqa: BLE001 -- the field says so by name
         out["hours"] = None
+    from api.services import chart_pictures
+    out.update(chart_pictures.held_all(s))                 # (2026-12-31) congress trades, revenue by segment, calls
     return out
 
 
@@ -811,12 +819,32 @@ CURRENT_WHY = {
 
 
 #: The stores laid over at request time, never stored with the figures (`pine_financial.build_fields` skips them).
-CURRENT_STORES = ("current_levels", "earnings_schedule")
+CURRENT_STORES = ("current_levels", "earnings_schedule", "asked_pictures")
+
+
+def _asked_field(block: dict, spec: dict, held: dict, asked) -> dict:
+    """(2026-12-31) One field of `chart_pictures`: a dated count's points, or the one number and the list a program reads. The
+    list of a group served only where it is asked for by name goes to no other reader of the symbol's figures."""
+    from api.services import chart_pictures as cp
+    series = spec["series"]
+    group = cp.SERIES[series]
+    doc = held.get(group)
+    if series in cp.DATED:
+        return finish({k: v for k, v in block.items() if k != "current"}, cp.points(series, doc), cp.why(group, doc))
+    v = cp.value(series, doc)
+    pts = current_point(v, cp.as_of(group, doc)) if v is not None else []
+    if not pts:
+        return {**block, "state": "none", "points": [], "knownFrom": None, "why": cp.why(group, doc)}
+    out = {**block, "state": "ok", "points": pts, "knownFrom": pts[0]["knownFrom"]}
+    if group in asked or group not in cp.ASKED_ONLY:
+        out["now"] = cp.now(group, doc)
+    return out
 
 
 def current_fields(sym: str, catalog: Optional[dict] = None, held: Optional[dict] = None,
-                   now: Optional[float] = None) -> dict:
-    """Every ``current`` field's block for ``sym`` as it stands now (`pine_financial.read`, never stored)."""
+                   now: Optional[float] = None, asked=()) -> dict:
+    """Every ``current`` field's block for ``sym`` as it stands now (`pine_financial.read`, never stored). ``asked``: the groups
+    the request named (`level_asks.groups_said`)."""
     import time as _time
     pf = _pf()
     held = held_levels(sym) if held is None else held
@@ -830,6 +858,9 @@ def current_fields(sym: str, catalog: Optional[dict] = None, held: Optional[dict
         refused = field_licence_refusal(spec)
         if refused:
             out[key] = {**block, "state": "refused", "points": [], "knownFrom": None, "why": refused}
+            continue
+        if spec.get("store") == "asked_pictures":
+            out[key] = _asked_field(block, spec, held, asked)
             continue
         if spec.get("store") == "earnings_schedule":
             # ⭐⭐ E107 -- the next scheduled report, as scheduled now (``schedule_point``)

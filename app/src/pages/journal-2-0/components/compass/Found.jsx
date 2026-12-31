@@ -41,17 +41,27 @@ const FOR_READING = {
   ask_the_brain: ({ passages }) => ({ passages }),
 }
 
+/** An average over some of the trades alone says so: an option trade that a broker imported has no R. */
+const averageR = ({ avg_r: r, r_count: n, trade_count: all }) => (typeof r === 'number' && n > 0 && n < all ? `${fieldText('avg_r', r)} (${n} of ${all})` : r)
+
 /** The answer without what only the program needs; null where nothing is left of it. */
 function tidy(value) {
   if (Array.isArray(value)) { const all = value.map(tidy).filter((v) => v !== null); return all.length ? all : null }
   if (!isObject(value)) return value === undefined || value === '' ? null : value
-  const all = Object.entries(value).map(([k, v]) => [plainKey(k), tidy(v)]).filter(([k, v]) => v !== null && !isLeftOut(k) && !(k === 'confidence' && typeof v === 'string'))
+  const all = Object.entries(value).map(([k, v]) => [plainKey(k), tidy(k === 'avg_r' ? averageR(value) : v)]).filter(([k, v]) => v !== null && !isLeftOut(k) && !(k === 'confidence' && typeof v === 'string'))
   return all.length ? Object.fromEntries(all) : null
 }
 
 const place = (k) => { const at = ORDER.indexOf(k); return at < 0 ? ORDER.length : at }
 /** A row with what stands one level below it ("levels": { "entry": … }). */
 const flat = (row) => Object.assign({}, ...Object.entries(row).filter(([, v]) => isObject(v)).map(([, v]) => v), row)
+/** An option trade in a list of trades. Its kind stands where a share trade has its side: a put that was bought is "Long" and earns when the
+ *  stock falls. Beside share trades its size stands in their column. */
+function asListed({ option, expired, contracts, ...row }, besideShares) {
+  if (!option) return row
+  const size = contracts == null ? null : besideShares ? { shares: plural(contracts, 'contract', 'contracts') } : { contracts }
+  return { ...row, side: expired ? `${option}, expired` : option, ...size }
+}
 /** Weekdays and hours as they follow one another, trades with the last one first. */
 function inOrder(rows) {
   const keys = rows.map((r) => r.key)
@@ -64,7 +74,8 @@ function inOrder(rows) {
 const heading = (naming, rows) => (naming !== 'key' ? fieldName(naming) : rows.every((r) => DAYS.includes(r.key)) ? 'Day' : rows.every((r) => HOUR.test(r.key)) ? 'Hour' : null)
 
 function Rows({ name, rows: given }) {
-  const rows = inOrder(given.map(flat))
+  const all = given.map(flat), besideShares = all.some((r) => r.shares != null)
+  const rows = inOrder(all.map((r) => asListed(r, besideShares)))
   const has = (k) => rows.some((r) => fieldText(k, r[k]) !== null)
   const keys = [...new Set(rows.flatMap(Object.keys))].filter(has)
   const naming = NAMING.find((k) => keys.includes(k)) || keys[0]

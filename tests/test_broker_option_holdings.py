@@ -41,7 +41,7 @@ def env(tmp_path, monkeypatch):
 
 
 def _holding(*, units, avg_purchase_price, price, mini=False,
-             underlying="AAPL", strike=200.0, expiration="2026-06-19",
+             underlying="AAPL", strike=200.0, expiration="2099-06-19",
              option_type="CALL"):
     """A SnapTrade option holding.
 
@@ -51,7 +51,7 @@ def _holding(*, units, avg_purchase_price, price, mini=False,
     """
     return {
         "symbol": {"option_symbol": {
-            "ticker": f"{underlying} 260619C00200000",
+            "ticker": f"{underlying} 990619C00200000",
             "strike_price": strike,
             "expiration_date": expiration,
             "option_type": option_type,
@@ -241,7 +241,7 @@ from api.services import auth_db as _adb
 
 def _insert_activity_lot(env, *, ext, qty, entry_price, entry_date,
                          underlying="AAPL", strike=200.0,
-                         expiration="2026-06-19", contract_type="call",
+                         expiration="2099-06-19", contract_type="call",
                          side="buy", user="u1"):
     conn = _adb.get_connection()
     try:
@@ -377,10 +377,10 @@ def test_held_exceeding_ledger_tops_up_with_a_carried_lot_for_remainder(env):
 
 
 def test_prune_never_touches_carried_in_strategies(env):
-    """`_prune_broker_option_strategies` desired-set covers only activity ids
+    """`hand_over.options`' desired-set covers only activity ids
     ('bkopt:...'); carried-in rows belong to reconcile_option_holdings. Pruning
     them re-minted every carried lot each sync (new id, enrichments lost)."""
-    from api.services.journal_two.broker import reconstruct as recon
+    from api.services.journal_two.broker import hand_over
 
     h = _holding(units=2, avg_purchase_price=550.0, price=7.25)
     oro.reconcile_option_holdings("u1", env["ba"], [h])
@@ -388,7 +388,7 @@ def test_prune_never_touches_carried_in_strategies(env):
                          entry_date="2026-08-01T14:00:00Z",
                          underlying="MSFT", strike=410.0)
 
-    pruned = recon._prune_broker_option_strategies("u1", env["j2"], set())
+    pruned = hand_over.options("u1", env["j2"], set(), {})
 
     exts = [r["external_id"] for r in _open_rows()]
     assert pruned == 1                       # the stale activity strategy only
@@ -500,7 +500,7 @@ def test_the_pin_clears_when_holdings_match_the_ledger(env):
 # DAILY sync cadence the resurrected rows stood until the next morning.
 
 def _oev(kind, side, oc, contracts, price, date, *, cp="call", strike=200.0,
-         underlying="AAPL", exp="2026-06-19", fee=0.0, aid="x", row=1):
+         underlying="AAPL", exp="2099-06-19", fee=0.0, aid="x", row=1):
     return {
         "externalId": aid, "row": row, "eventKind": kind, "side": side,
         "openClose": oc, "underlying": underlying, "strike": strike,

@@ -99,6 +99,10 @@ describe('options', () => {
     fireEvent.click(screen.getByRole('link', { name: /CRWV.*position detail/ }))
     expect(at()).toBe('/journal-2-0/position/CRWV')
   })
+  it('one that was moved out of its broker’s account waits for no sync', () => {
+    list({ positions: [], optionStrategies: [{ ...LATE, source: 'moved', brokerCurrentValue: null }] })
+    expect(within(row('CRWV')).getByText('—')).toHaveAttribute('title', 'No price for it yet.')
+  })
   it('alone, need no heading over them', () => {
     list({ positions: [], optionStrategies: [LATE] })
     expect(screen.queryByRole('heading')).toBeNull()

@@ -172,6 +172,11 @@ describe('Close a strategy', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith({ exitPrices: { 0: 12, 1: 4 }, exitDate: todayET(), exitFees: 1, status: 'closed' }))
   })
 
+  it('names no opening day for a trade the broker had before it was connected', () => {
+    open({ strategy: { ...spread, entryEstimated: true } })
+    expect(screen.getByTestId('strategy-facts')).toHaveTextContent(/^Opened for \$500\.00 debit$/)
+  })
+
   it('expired: a price that was not typed is 0, one that was stays; and back again it is empty', async () => {
     const user = userEvent.setup(); const onSave = open()
     type('Leg 1 exit price', '1.5')

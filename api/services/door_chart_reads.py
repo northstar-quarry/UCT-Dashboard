@@ -45,6 +45,29 @@ class HeldNone(list):
     a read this check failed to hold)."""
 
 
+class MadeUp(list):
+    """⭐⭐ (2026-12-31, twelve plain asks on the local door: every build that read a list closed with "I couldn't test this one")
+    The one number of a list as it stands now (headlines, prints, trades ...), read off a MADE list (`made_up`): the run is
+    real, on the member's own bars, and the entries are not. `door_self_verify.watched` counts the read as not held, and
+    `door_selfcheck_samples` throws away every number of the run, so none is said as the member's."""
+
+
+def made_up(did: str, bars: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """What ``bar.headlines()`` and the rest read, for the check of a build: made entries around the newest of these bars'
+    day and price. ⛔ Never the real list: a source's words (a headline, a call) do not reach a model."""
+    from api.services import ast_data_supply as ads
+    from api.services import chart_lists, chart_pictures
+    from api.services import script_server_lane as ssl
+    group, _field = chart_pictures.READS[did]
+    days, close = ads.bar_days(bars[-1:]), bars[-1].get("c")
+    if not days:
+        raise NotSupplied("a bar's date cannot be read")
+    picture = chart_pictures.probe(group, date.fromisoformat(days[0]))
+    if _number(close) and close > 0:
+        picture = chart_lists.at_price(group, picture, float(close))
+    return {did: MadeUp([None] * (len(bars) - 1) + [1.0]), ssl.now_key(did): picture}
+
+
 def symbols_own_none(field: Any) -> bool:
     """Is this field's empty state one that can only be THIS symbol's answer on this server? The two filings states
     (`FILINGS_READ_STATES`), and a CURRENT level (`pine_financial_uct.current_fields`: laid over at request time from
@@ -169,5 +192,12 @@ def supply(reads: Mapping[str, Mapping[str, Any]], bars: Sequence[Mapping[str, A
     if not bars:
         return {did: [] for did in reads}
     from api.services import ast_data_supply as ads
-    doc = ads.financial_document(symbol)
-    return {did: column(read, bars, doc, symbol) for did, read in reads.items()}
+    from api.services import chart_pictures
+    out: Dict[str, Any] = {}
+    for did in [d for d in reads if d in chart_pictures.READS]:
+        out.update(made_up(did, bars))
+    held = {did: read for did, read in reads.items() if did not in chart_pictures.READS}
+    if held:
+        doc = ads.financial_document(symbol)
+        out.update({did: column(read, bars, doc, symbol) for did, read in held.items()})
+    return out

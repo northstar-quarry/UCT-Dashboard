@@ -10,7 +10,7 @@
  * in the bar.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { scopeToSearchParams } from '../../../lib/journal-2-0/scope'
@@ -18,6 +18,7 @@ import useAccountNames from '../hooks/useAccountNames'
 import useBrokerWarming from '../hooks/useBrokerWarming'
 import useJ2ColumnPrefs from '../hooks/useJ2ColumnPrefs'
 import useJ2OptionStrategies from '../hooks/useJ2OptionStrategies'
+import useJ2OptionStrategy from '../hooks/useJ2OptionStrategy'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2Trades from '../hooks/useJ2Trades'
 import useReviewedTradeIds from '../hooks/useReviewedTradeIds'
@@ -29,8 +30,10 @@ import { triggerExport } from '../lib/exportTrades'
 import useFitColumns from '../lib/fitColumns'
 import { invalidateJournal } from '../lib/invalidateJournal'
 import { optionClosedToRow } from '../lib/optionCalcs'
+import { positionPage } from '../lib/positionChoices'
 import { sendJson } from '../lib/sendJson'
 import { FORMER_TRADE_DEFAULTS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, closedLast, everyMatch, optionInScope } from '../lib/tradeLog'
+import { saveSetup } from '../lib/tradeSetup'
 import { leftOutWords } from '../lib/tradingMode'
 import BrokerImportingBanner from '../components/BrokerImportingBanner'
 import ColumnsPicker from '../components/ColumnsPicker'
@@ -62,7 +65,7 @@ export default function TradeJournalTab({ settings }) {
   // ── The trades ──
   const { scope: ownScope, apiParams, clearScope, isActive, onBoard = false } = useScope()
   const params = useMemo(() => everyMatch(apiParams), [apiParams])
-  const { trades, window: days, isLoading, error, failed, refresh, mutate: mutateTrades } = useJ2Trades(params)
+  const { trades, window: days, isLoading, error, failed, refresh } = useJ2Trades(params)
   const { strategies, isLoading: optionsLoading, error: optionsError, failed: optionsFailed, refresh: refreshOptions } = useJ2OptionStrategies({ status: 'ended' })
   const { mode, showsShare, showsOption } = useTradingMode(settings)
   const withShares = mode !== 'options'
@@ -78,14 +81,15 @@ export default function TradeJournalTab({ settings }) {
   const lastN = onBoard ? days?.lastN : null
   const { all, leftOut } = useMemo(() => {
     const ended = options.filter((r) => optionInScope(r, scope))
-    const [ofShares, ofOptions] = [trades.filter(showsShare), ended.filter(showsOption)]
-    const both = [...ofShares, ...ofOptions]
-    return {
-      all: lastN ? both.sort(closedLast).slice(0, lastN) : both,
-      // what an empty log says when its account shows one kind only
-      leftOut: both.length ? null : leftOutWords({ shares: trades.length, options: ended.length }, 'trade'),
-    }
-  }, [showsShare, showsOption, trades, options, scope, lastN])
+    const both = [...trades.filter(showsShare), ...ended.filter(showsOption)]
+    const shown = lastN ? both.sort(closedLast).slice(0, lastN) : both
+    // What an account that shows one kind only leaves out here. The figures of the Journal count both kinds: "12 trades" there are
+    // fewer here, and the log says why. "The last 20" there are the newest 20 of both kinds, whatever is hidden here.
+    const counted = lastN ? [...trades, ...ended].sort(closedLast).slice(0, lastN) : [...trades, ...ended]
+    const hidden = counted.filter((r) => !(r.isOption ? showsOption : showsShare)(r))
+    const ofOptions = hidden.filter((r) => r.isOption).length
+    return { all: shown, leftOut: leftOutWords({ shares: hidden.length - ofOptions, options: ofOptions }, 'trade', mode) }
+  }, [mode, showsShare, showsOption, trades, options, scope, lastN])
   // Shares and options are two answers: the figures over the list wait for both.
   const waiting = (withShares && isLoading) || (withOptions && optionsLoading)
   const none = !waiting && !isLoading && !optionsLoading && !failed && !all.length
@@ -98,19 +102,26 @@ export default function TradeJournalTab({ settings }) {
   const [search, setSearch] = useSearchParams()
   const inAddress = search.get('openTrade')
   if (inAddress && inAddress !== asked) setAsked(inAddress)
-  const named = asked ? options.find((r) => String(r.id) === asked) : null
-  // Out of the address as soon as it is found, before the window puts its own step into the history: closing it goes one step back,
-  // and that step must not ask for it again.
-  const found = Boolean(named && inAddress)
+  const listed = asked ? options.find((r) => String(r.id) === asked) : null
+  // The list is of the selected account. A note, a review or a card can name an option trade of another one: that is read by itself.
+  // ⚰️ Until 2026-12-29 the log opened and nothing else happened, and the address went on asking.
+  const { strategy: other, gone, error: otherError, retry: readOther } = useJ2OptionStrategy(asked && !listed && !optionsLoading ? asked : null)
+  const unlisted = useMemo(() => (other && other.status !== 'open' ? optionClosedToRow(other) : null), [other])
+  const named = listed || unlisted
+  // Out of the address as soon as it is found, and only then the window opens: it puts a step of its own into the history, closing it goes
+  // one step back, and that step must not ask for it again. One that is gone is not asked for again either.
+  // ⚰️ Until 2026-12-30 the window opened first, and tidying the address wrote over its step: "Cancel" in a question over it ("Delete this
+  // trade?") closed the trade as well, and Back opened it once more.
+  const answered = Boolean(inAddress && (named || gone))
   useEffect(() => {
-    if (!found) return
+    if (!answered) return
     setSearch((was) => {
       const next = new URLSearchParams(was)
       next.delete('openTrade')
       if (!onBoard) next.set('seg', 'closed')      // the Trades page shows the log because the address named a trade: it stays there
       return next
     }, { replace: true })
-  }, [found, onBoard, setSearch])
+  }, [answered, onBoard, setSearch])
 
   // A trade's own page walks to the one before and after it, among the same trades: it reads the filter from its address.
   const query = useMemo(() => {
@@ -137,20 +148,10 @@ export default function TradeJournalTab({ settings }) {
     withShares && { label: 'Delete all trades', icon: 'trash', danger: true, line: true, off: empty, run: () => setDeleting(true) },
   ].filter(Boolean), [isPhone, onBoard, withShares, empty, params, mode]))
 
-  // Written on the row at once; a save that fails puts the row back.
   const pickSetup = useCallback(async (trade, setup) => {
-    const write = (to) => mutateTrades((cur) => (cur ? { ...cur, trades: cur.trades.map((t) => (t.id === trade.id ? to(t) : t)) } : cur), { revalidate: false })
-    write((t) => ({ ...t, setup }))
-    try {
-      const saved = await sendJson(`/api/j2/trades/${trade.id}`, 'PATCH', { setup })
-      write(() => saved)
-      invalidateJournal(mutate)      // every number by setup
-    } catch (e) {
-      console.error('[journal] update setup failed', e)
-      write((t) => ({ ...t, setup: trade.setup }))
-      say(`The setup of ${trade.symbol} could not be saved. It is as it was.`, 'error')
-    }
-  }, [mutateTrades, mutate, say])
+    const { saved } = await saveSetup(mutate, trade, setup)
+    if (!saved) say(`The setup of ${trade.symbol} could not be saved. It is as it was.`, 'error')
+  }, [mutate, say])
 
   const deleteAll = async () => {
     const { deleted } = await sendJson('/api/j2/trades', 'DELETE', { confirm: 'DELETE' })
@@ -158,6 +159,9 @@ export default function TradeJournalTab({ settings }) {
     invalidateJournal(mutate)
     say(`Deleted ${deleted} ${deleted === 1 ? 'trade' : 'trades'}`, 'success')
   }
+
+  // Still open: it is in its stock's page, and in no log.
+  if (other?.status === 'open') return <Navigate to={positionPage({ isOption: true, underlying: other.underlying })} replace />
 
   // Only a log that was never read is replaced by the notice (the filters stay: one of them may be what failed). A refresh that
   // failed leaves the trades already read where they are.
@@ -167,6 +171,7 @@ export default function TradeJournalTab({ settings }) {
       <LoadFailed failures={[
         { what: 'your trades', error, retry: refresh, stale: !failed },
         { what: 'your closed options', error: optionsError, retry: refreshOptions, stale: !optionsFailed },
+        { what: 'that option trade', error: otherError, retry: readOther },
       ]} />
       {warming && <BrokerImportingBanner broker={broker} />}
       {waiting && <HoldingsListSkeleton rows={6} list={isPhone} what="trades" />}
@@ -176,6 +181,7 @@ export default function TradeJournalTab({ settings }) {
         <>
           <TradeLogStats trades={all} />
           <TradesTable trades={all} accountNames={accountNames} columns={fit.shown} reviewedIds={reviewedIds} setups={settings?.setups} onSetup={pickSetup} hrefOf={hrefOf} onOption={setOpened} boxRef={tableBox} />
+          {leftOut && !none && <p className={s.none}>{leftOut}</p>}
         </>
       )}
 
@@ -184,8 +190,8 @@ export default function TradeJournalTab({ settings }) {
       )}
       <OutOfCard>
         {deleting && <DeleteEverything optionsStay={options.length > 0} onConfirm={deleteAll} onClose={() => setDeleting(false)} />}
-        <TradeDrawer trade={opened || named} accountId={accountId} onClose={() => { setOpened(null); setAsked(null) }} />
-        <Toast message={toast?.message} tone={toast?.tone} onDismiss={() => setToast(null)} />
+        <TradeDrawer trade={opened || (inAddress ? null : named)} accountId={accountId} onClose={() => { setOpened(null); setAsked(null) }} />
+        <Toast message={toast?.message ?? (gone ? 'That option trade is no longer in your Journal.' : null)} tone={toast?.tone} onDismiss={() => { setToast(null); if (gone) setAsked(null) }} />
       </OutOfCard>
     </div>
   )

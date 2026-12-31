@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { rangeOn } from './rangeSwitches'
 
 const KEY = { asked: 'uct.chart.rangeAsked', ahead: 'uct.chart.rangeReadAhead', reads: 'uct.chart.rangeReads',
-  wait: 'uct.chart.rangeWait', origin: 'uct.chart.originWait', place: 'uct.chart.originPlace' }
+  wait: 'uct.chart.rangeWait', origin: 'uct.chart.originWait', place: 'uct.chart.originPlace', young: 'uct.chart.youngRange' }
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
 

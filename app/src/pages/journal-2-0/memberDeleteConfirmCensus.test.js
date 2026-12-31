@@ -41,6 +41,8 @@ const LEDGER = {
   // a position or an option strategy, from the open book or its own page: one request, asked about in one of two dialogs
   'hooks/usePositionActions.jsx': { sites: 1, confirm: [/<ConfirmModal\b[\s\S]*<ConfirmModal\b/, /onConfirm=\{\(\) => drop\(`\/api\/j2\/positions/, /onConfirm=\{\(\) => drop\(`\/api\/j2\/options/] },
   'tabs/TradeJournalTab.jsx': { sites: 1, confirm: [/<DeleteAllModal\b/] },
+  // one closed trade, from its own page or from the window of an option trade
+  'components/DeleteTrade.jsx': { sites: 1, confirm: [/<ConfirmModal\b/, /onConfirm=\{remove\}/] },
   'components/trade/TradeScreenshots.jsx': { sites: 1, confirm: [/pendingDelete/] },
   'components/PersonalApiCard.jsx': { sites: 1, confirm: [/<ConfirmModal\b/, /onConfirm=\{revoke\}/] },
   // Disconnect (and its opt-in "also delete imported trades") asks in ConfirmModal; it used window.confirm until

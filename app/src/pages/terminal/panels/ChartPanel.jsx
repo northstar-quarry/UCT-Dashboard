@@ -29,6 +29,7 @@ import { registerSoloPrime, registerSoloRows, soloRowTfs } from '../../../compon
 import { registerTypedChart } from '../../../components/chart/soloTyped'
 import useSoloSwitch from '../../../components/chart/useSoloSwitch'
 import { SoloLayers, useSoloLayers } from '../../../components/chart/useSoloLayers'
+import useOwnFrame from '../../../components/chart/useOwnFrame'
 import { useRowPress } from '../../../components/chart/useRowPress'
 import { listPressOn } from '../../../components/chart/listPressSwitch'
 import { fetchTf } from '../../../components/chart/timeframes'
@@ -86,6 +87,7 @@ const ChartBody = memo(function ChartBody({ sym, tf: askedTf, liveUpdates }) {
   // (built ahead of the first row named, layerAhead.js. What the hidden layer holds after that is what the command line names, or the row of a linked list
   // a mouse rests on or presses: no list publishes the rows around it)
   const layers = useSoloLayers({ sym: shown, member, scope: TERMINAL_SHADOW_SCOPE, build: listPressOn('terminal') })
+  useOwnFrame(own, sym, tf)
 
   // the command line's typed security: this chart's typed lane reads what it shows now (chart/soloTyped.js)
   const nowRef = useRef(null)

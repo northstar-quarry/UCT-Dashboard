@@ -17,7 +17,7 @@ finding or ``None``. Nothing here recomputes a statistic another module already 
 
 **The contract** — every item of `trades` carries (built once by `review_drafts.py`):
 
-    id, tradeRef, symbol, side, shares, entryPrice, exitPrice, entryDate, exitDate,
+    id, strategyId, tradeRef, symbol, side, shares, entryPrice, exitPrice, entryDate, exitDate,
     originalStop, setup, source, pnlDollarGross, fees, pnlDollarNet, rMultiple, result,
     hourEt, tradingDayEt, contextAtEntry (the raw stored TEXT), status (plan_grading's
     match status), checks (plan_grading.grade_checks' output, or None), entryContext (13E's
@@ -47,6 +47,7 @@ from typing import Any
 
 from api.services.journal_two import revenge_detect, sample_size
 from api.services.journal_two.plan_grading import STATUS_MEMBER_NONE, STATUS_UNPLANNED
+from api.services.journal_two.timeutil import compute_trading_day_et, instant
 from api.services.journal_two.verdict_scorecard import verdict_label_from_context
 from api.services.placeholder_stop import is_placeholder_stop
 
@@ -96,7 +97,7 @@ def coverage(trades: list[dict[str, Any]]) -> dict[str, int]:
 
 def _trade_citation(t: dict[str, Any]) -> dict[str, Any]:
     return {
-        "id": t["id"], "tradeRef": t["tradeRef"], "symbol": t["symbol"],
+        "id": t["id"], "strategyId": t.get("strategyId"), "strategy": t.get("strategy"), "tradeRef": t["tradeRef"], "symbol": t["symbol"],
         "exitDate": t.get("exitDate"), "pnlDollar": t["pnlDollarNet"], "rMultiple": t.get("rMultiple"),
     }
 
@@ -145,11 +146,11 @@ def _detect_revenge(trades: list[dict[str, Any]], baseline: dict[str, Any],
             "entry_date": t["entryDate"], "exit_date": t["exitDate"],
             "pnlDollar": t["pnlDollarGross"], "pnlDollarNet": t["pnlDollarNet"],
         }
-        for t in trades
+        for t in trades if not t.get("strategyId")      # the calendar and Insights look for these among share trades: one rule
     ]
     result = revenge_detect.detect(rows, suppressed_pairs=suppressed_pairs)
     flagged = {f["tradeRef"] for f in result["flags"]}
-    cited = [t for t in trades if t["tradeRef"] in flagged]
+    cited = [t for t in trades if t["tradeRef"] in flagged and not t.get("strategyId")]
     return _finding(
         "revenge_reentry", "Revenge re-entries", cited, baseline=baseline,
         detail={"flags": result["flags"], "timeComponentCoverage": result["timeComponentCoverage"]},
@@ -169,8 +170,24 @@ def _dollar_risk(t: dict[str, Any]) -> float | None:
     return abs(float(entry) - float(stop)) * float(shares)
 
 
+def _day(t: dict[str, Any]) -> str | None:
+    return t.get("tradingDayEt") or compute_trading_day_et(t.get("exitDate"))
+
+
+def _trade_before(ordered: list[dict[str, Any]], i: int) -> dict[str, Any] | None:
+    """The trade closed before `ordered[i]`. One with its date alone (an option trade closed by hand stands at noon, an import without
+    a time at midnight) has no place among the others of its day, so within one day neither is before the other."""
+    cur = ordered[i]
+    for prev in reversed(ordered[:i]):
+        if (prev.get("hourEt") is None or cur.get("hourEt") is None) and _day(prev) == _day(cur):
+            continue
+        return prev
+    return None
+
+
 def _detect_size_up_after_loss(trades: list[dict[str, Any]], baseline: dict[str, Any]) -> dict[str, Any] | None:
-    ordered = sorted(trades, key=lambda t: (t.get("exitDate") or "", t["tradeRef"]))
+    # The day, then the moment (one broker writes 7 PM UTC, another 2 PM in New York); of two at one moment the order they came in.
+    ordered = sorted(trades, key=lambda t: (_day(t) or "", instant(t.get("exitDate"))))
     risks = [r for r in (_dollar_risk(t) for t in ordered) if r is not None and r > 0]
     if len(risks) < 2:
         return None
@@ -179,8 +196,8 @@ def _detect_size_up_after_loss(trades: list[dict[str, Any]], baseline: dict[str,
         return None
     cited = []
     for i in range(1, len(ordered)):
-        prev, cur = ordered[i - 1], ordered[i]
-        if prev.get("result") != "Loss":
+        cur, prev = ordered[i], _trade_before(ordered, i)
+        if prev is None or prev.get("result") != "Loss":
             continue
         risk = _dollar_risk(cur)
         if risk is None or risk <= median_risk * SIZE_UP_MULTIPLE:

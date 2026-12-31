@@ -59,6 +59,7 @@ import gzip
 import hashlib
 import collections
 import heapq
+import importlib
 import io
 import json
 import logging
@@ -308,13 +309,28 @@ def eth_held_served(asof: date, tf: str, m: dict) -> bool:
     return not follows
 
 
+SERVER_CANDLES = "api.services.ffseed_server_candles"
+
+
+def server_names(entry: dict, where: str, tf: str) -> set:
+    """The names whose records in the pack of `entry` (`tfs` or `ext`, `tf`) hold rows BARS-API serves: the ones it lists
+    under `left_out` (`ffseed_left_out`, `ffseed_short_copies`: the build refused this worker's rows of them, or they
+    were short) and, where the build gave listed copies the server's candles (`ffseed_server_candles`), every ticker of that
+    list. (Loaded by its name: only the worker publishes, so neither the module nor its list is bars-api's to watch.)"""
+    box = entry.get("left_out") or {}
+    names = {str(s).upper() for s in box.get("names") or ()}
+    if box.get("server_candles") and where == "ext":
+        names |= importlib.import_module(SERVER_CANDLES).names(f"ext/{tf}")
+    return names
+
+
 def packed_symbols(m: dict, tf: str, pack_bytes: Callable[[dict, str, str], Optional[bytes]],
                    stood: Optional[set] = None) -> Optional[List[str]]:
     """The symbols the build's main and ext packs of `tf` hold (each pack's trailer), sorted; None when the manifest
     names no pack of `tf` or a named pack cannot be read whole (sha256). `stood` (a set, when given): the symbols of a
     pack that stands down (`stood_down`) are added to it and LEFT OUT of the answer.
-    ⛔ (2026-12-29) Never one the entry lists under `left_out` (`ffseed_left_out`): the build refused this worker's rows of
-    it and the pack holds the rows bars-api serves, so bars-api must not be given the refused ones. Added to `stood` too."""
+    ⛔ (2026-12-29) Never one whose record holds the rows bars-api serves (`server_names`): bars-api must not be given this
+    worker's rows of it. Added to `stood` too."""
     from api.services import ffseed_format as fmt
     entries = [(e, where) for where in ("tfs", "ext") for e in ((m.get(where) or {}).get(tf),) if isinstance(e, dict)]
     if not entries:
@@ -326,7 +342,7 @@ def packed_symbols(m: dict, tf: str, pack_bytes: Callable[[dict, str, str], Opti
         if data is None:
             return None
         names = {str(s).upper() for s in fmt.iter_symbols(fmt.read_trailer(data))}
-        out |= names & {str(s).upper() for s in (entry.get("left_out") or {}).get("names") or ()}
+        out |= names & server_names(entry, where, tf)
         if stood is not None and stood_down(entry):
             out |= names
         else:
@@ -418,7 +434,9 @@ def older_days(m: dict, tf: str, windows: List[List[int]], pack_bytes, symbols: 
                carry: Optional[dict] = None) -> Dict[str, List[List[int]]]:
     """(slice 4) {SYM: [[lo, hi), ...]}: the regular-session windows of the older days this build's line must carry for
     (SYM, tf), beyond `windows`: (a) the days the build CHANGED against the build last published here
-    (`changed_days`, main and ext packs; the previous build's entries are this worker's own record, sha-checked), and
+    (`changed_days`, main and ext packs; the previous build's entries are this worker's own record, sha-checked; not
+    of a name whose record in it held bars-api's rows, `server_names`: there the two stores differ, the worker changed
+    nothing, and carried its older rows would undo bars-api's), and
     (b) the days the proposals re-read wrote (`_CARRY_FILE`). The newest `carry_days()` days per symbol. Never raises:
     an unreadable previous pack carries (b) only."""
     days: Dict[str, set] = {}
@@ -442,7 +460,7 @@ def older_days(m: dict, tf: str, windows: List[List[int]], pack_bytes, symbols: 
                     log.warning("[one-writer] tf %s %s: the previous build's pack cannot be read: no changed days",
                                 tf, where)
                     continue
-                for sym, ys in changed_days(old, new, lo0, symbols).items():
+                for sym, ys in changed_days(old, new, lo0, symbols - set(e_old.get("server") or ())).items():
                     days.setdefault(sym, set()).update(ys)
     except Exception:  # noqa: BLE001
         log.exception("[one-writer] changed days of tf %s could not be read", tf)
@@ -566,11 +584,13 @@ def publish_due(*, get=None, put=None, pack_bytes=None, conn=None, now: Optional
         idx = publish(m, put=put, pack_bytes=pack_bytes, conn=conn, now=now, carry=carry, stood_out=stood)
         if idx is None:
             return None
-        def rec(e: dict) -> dict:
-            return dict({k: e.get(k) for k in ("key", "sha256")}, **({"served": True} if stood_down(e) else {}))
-        _write_json(_PUBLISHED_FILE, {"build": m["build"], "at": idx["at"], "asof": m["asof"],
-                                      "tfs": {tf: rec(e) for tf, e in (m.get("tfs") or {}).items() if isinstance(e, dict)},
-                                      "ext": {tf: rec(e) for tf, e in (m.get("ext") or {}).items() if isinstance(e, dict)}})
+        def rec(e: dict, where: str, tf: str) -> dict:
+            own = sorted(server_names(e, where, tf))      # (`older_days` of the next build)
+            return dict({k: e.get(k) for k in ("key", "sha256")}, **({"served": True} if stood_down(e) else {}),
+                        **({"server": own} if own else {}))
+        _write_json(_PUBLISHED_FILE, {"build": m["build"], "at": idx["at"], "asof": m["asof"], **{
+            where: {tf: rec(e, where, tf) for tf, e in (m.get(where) or {}).items() if isinstance(e, dict)}
+            for where in ("tfs", "ext")}})
         # (ONE SOURCE) a day owed for a symbol whose pack stood down was carried by no object: it stays owed
         _clear_carry({sym: {tf: ys for tf, ys in by_tf.items() if sym not in stood.get(tf, ())}
                       for sym, by_tf in carry.items() if isinstance(by_tf, dict)} if stood else carry)

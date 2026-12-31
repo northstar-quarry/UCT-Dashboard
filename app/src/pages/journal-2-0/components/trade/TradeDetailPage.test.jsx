@@ -1,8 +1,9 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Outlet, Routes, Route, Link } from 'react-router-dom'
+import { MemoryRouter, Outlet, Routes, Route, Link, useLocation } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import TradeDetailPage from './TradeDetailPage'
 import { MQ } from '../../../../styles/breakpoints'
+import { optionHref } from '../../lib/tradeLinks'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { preloadLazyChunks } from '../../../../testing/lazyChunks'
 
@@ -235,6 +236,20 @@ describe('TradeDetailPage', () => {
     expect(await screen.findByTestId('chart', {}, { timeout: 8000 })).toHaveTextContent('NVDA:D')
   })
 
+  // A row of closed trades names an option trade "opt:<id>", and Compass can write that down as the address of a trade.
+  it('the address of an option trade opens its window, never "not found"', () => {
+    const Where = () => { const at = useLocation(); return <output>{at.pathname + at.search}</output> }
+    render(
+      <MemoryRouter initialEntries={['/journal-2-0/trade/opt%3Ao-7']}>
+        <Routes>
+          <Route path="/journal-2-0/trade/:id" element={<TradeDetailPage />} />
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('status').textContent).toBe(optionHref('o-7'))
+  })
+
   it('no stop logged: a dash that says why, and the way to add one', () => {
     renderPage()
     expect(figure('R-multiple')).toHaveTextContent('No stop was logged, so there is no risk to measure by.')
@@ -428,6 +443,17 @@ describe('TradeDetailPage — Research (Full research / Ask the UCT Agent / Comp
     const search = await waitFor(() => { const el = document.querySelector('[data-sym="NVDA"]'); expect(el).not.toBeNull(); return el })
     fireEvent.click(search)
     expect(navigateSpy).toHaveBeenCalledWith('/research/NVDA/compare/AMD?from=trade%3At1')
+  })
+})
+
+describe('TradeDetailPage — deleting the trade', () => {
+  it('leaves the page the way it was opened, and the page of a trade that is gone is not kept for the Back button', async () => {
+    renderPage()
+    more()
+    fireEvent.click(row('Delete trade'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete trade' }))
+    await waitFor(() => expect(navigateSpy).toHaveBeenCalledWith('/journal?j2tab=journal', { replace: true }))
+    expect(globalThis.fetch.mock.calls.filter(([, o]) => o?.method === 'DELETE').map(([u]) => u)).toEqual(['/api/j2/trades/t1'])
   })
 })
 

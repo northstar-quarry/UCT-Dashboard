@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
 from typing import Any
 
 _log = logging.getLogger(__name__)
@@ -23,9 +22,12 @@ _UNIFIED_ACCOUNT_ID = "_all_"
 
 
 def _fmt_positions(rows: list[dict[str, Any]]) -> str:
-    """One bullet per open position. Truncated to 8."""
+    """One bullet per open position. Truncated to 8. An option trade whose last day is over is held no more: those are named apart."""
     if not rows:
         return ""
+    from api.services.journal_two.coach_prompts import option_words
+    over = [r for r in rows if r.get("expired")]
+    rows = [r for r in rows if not r.get("expired")]
     lines = []
     for r in rows[:8]:
         sym = (r.get("symbol") or "?").upper()
@@ -34,6 +36,12 @@ def _fmt_positions(rows: list[dict[str, Any]]) -> str:
         entry = r.get("entry_price")
         stop = r.get("stop_price")
         held = r.get("days_held")
+        if r.get("option"):       # an option trade: it has contracts and an expiry, no shares and no entry price
+            held_str = f" (held {held}d)" if held is not None else ""
+            acct = r.get("account_name")
+            acct_str = f" [{acct}]" if acct and acct.lower() != "default" else ""
+            lines.append(f"  - {sym} option trade: {option_words(r)}{held_str}{acct_str}")
+            continue
         entry_str = f"${entry:.2f}" if isinstance(entry, (int, float)) else "?"
         stop_str = f", stop ${stop:.2f}" if isinstance(stop, (int, float)) else ""
         held_str = f" (held {held}d)" if held is not None else ""
@@ -42,7 +50,12 @@ def _fmt_positions(rows: list[dict[str, Any]]) -> str:
         lines.append(f"  - {sym} {side} {shares} @ {entry_str}{stop_str}{held_str}{acct_str}")
     if len(rows) > 8:
         lines.append(f"  ...and {len(rows) - 8} more")
-    return "Open positions ({}):\n{}".format(len(rows), "\n".join(lines))
+    said = ["Open positions ({}):\n{}".format(len(rows), "\n".join(lines))] if rows else []
+    if over:
+        said.append("Option trades that have expired and are not closed in the journal yet (held no more): "
+                    + "; ".join(f"{(r.get('symbol') or '?').upper()} {option_words(r)}" for r in over[:8])
+                    + (f"; and {len(over) - 8} more" if len(over) > 8 else ""))
+    return "\n".join(said)
 
 
 def _fmt_interventions(rows: list[dict[str, Any]]) -> str:
@@ -91,18 +104,7 @@ def _resolve_account_id(conn, user_id: str) -> str | None:
 def _load_positions(conn, user_id: str, account_id: str) -> list[dict[str, Any]]:
     try:
         from api.services.journal_two import coach_data_assembler
-        rows = coach_data_assembler._open_positions(conn, user_id, account_id)
-        # Compute days_held if entry_date present
-        today = datetime.now(timezone.utc).date()
-        for r in rows:
-            ed = r.get("entry_date")
-            if isinstance(ed, str):
-                try:
-                    edt = datetime.fromisoformat(ed.replace("Z", "+00:00")).date()
-                    r["days_held"] = max(0, (today - edt).days)
-                except Exception:
-                    r["days_held"] = None
-        return rows
+        return coach_data_assembler._open_positions(conn, user_id, account_id)
     except Exception as e:
         _log.warning("[session_context] open_positions failed: %s", e)
         return []
@@ -121,7 +123,7 @@ def _load_weekly_focus(conn, user_id: str, account_id: str) -> str:
     try:
         row = conn.execute(
             """SELECT metadata FROM j2_coach_outputs
-               WHERE user_id = ? AND account_id = ? AND output_type = 'weekly_review'
+               WHERE user_id = ? AND account_id = ? AND output_type = 'weekly_review' AND forgotten = 0
                ORDER BY created_at DESC LIMIT 1""",
             (user_id, account_id),
         ).fetchone()
