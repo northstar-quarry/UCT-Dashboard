@@ -1002,23 +1002,23 @@ def _open_shares_join(conn: sqlite3.Connection, user_id: str, source_id: str, ta
     named = open_positions._named(conn, user_id)
     for p in opens:
         called = open_positions.name(link_id, p["symbol"], p["side"])
-        conn.execute("UPDATE j2_positions SET external_id = ? WHERE id = ?", (f"{called}:{p['id']}", p["id"]))      # no two have one name
+        conn.execute("UPDATE j2_positions SET external_id = ? WHERE id = ? AND closed_at IS NULL", (f"{called}:{p['id']}", p["id"]))      # no two have one name
         rows = open_positions._rows(conn, user_id, target_id, "symbol = ? AND side = ? AND closed_at IS NULL", p["symbol"], p["side"])
         if len(rows) > 1 and all(open_positions._has_words(r) or r["id"] in named for r in rows):
-            _write_on_one(conn, user_id, target_id, rows, p["id"], named)
+            _write_on_one(conn, user_id, target_id, rows, {o["id"] for o in opens}, named)
         open_positions.row_of(conn, user_id, {"id": link_id, "j2AccountId": target_id}, p["symbol"], p["side"], called=called, bought=None, average=None)
 
 
-def _write_on_one(conn: sqlite3.Connection, user_id: str, target_id: str, rows: list[dict], came: str, named: set[str]) -> None:
+def _write_on_one(conn: sqlite3.Connection, user_id: str, target_id: str, rows: list[dict], came: set[str], named: set[str]) -> None:
     """Something of the member's is on both of these open positions, which are one: the row that goes on has all of it, as a trade would
     (hand_over._given). A trade that is sold out of it asks the older row alone (open_positions.hand_on), and what the member had read on the
     position until then was gone. Not when `target` knows that the one which `came` was sold since: what it holds now is another purchase."""
     from api.services.journal_two.broker import hand_over, open_positions
-    it, own = next(r for r in rows if r["id"] == came), next(r for r in rows if r["id"] != came)
+    it, own = next((r for r in rows if r["id"] in came), rows[0]), next((r for r in rows if r["id"] not in came), rows[-1])
     sold = open_positions._sold_out_of(it, [dict(t) for t in conn.execute(
         "SELECT * FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' AND symbol = ? AND side = ?",
         (user_id, target_id, it["symbol"], it["side"]))], None, False)
-    if sum(t["shares"] for t in sold) > it["shares"] - 1e-6:
+    if sold and sum(t["shares"] for t in sold) > it["shares"] - 1e-6:
         lately = (datetime.now(timezone.utc) - timedelta(days=open_positions._WAITS_DAYS - 5)).isoformat()      # nobody asks one that is gone for longer
         open_positions.goes(conn, it, max(sold[-1]["exit_date"], lately))
         return
