@@ -311,6 +311,8 @@ def update_position(
 ) -> dict[str, Any] | None:
     """Partial update. Only fields in _UPDATABLE_FIELDS are accepted; others
     are silently ignored. Returns the updated position, or None if not found.
+    One that is closed counts as not found: it stands on no page any more, and
+    what was written on it went to its trades when it was closed.
 
     Invariant (spec §9 / §18): when `raiseToBreakeven` or `breakevenStop`
     appear in the patch without `stopPrice`, the caller gets the
@@ -325,7 +327,7 @@ def update_position(
     conn = conn or get_connection()
     try:
         existing = get_position(user_id, position_id, conn=conn)
-        if existing is None:
+        if existing is None or existing["closedAt"] is not None:
             return None
 
         # Normalize + validate the patch subset.

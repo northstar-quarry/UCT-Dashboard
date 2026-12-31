@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import pytest
 
-from api.services import auth_db
+from api.services import auth_db, voice_write_tools
 from api.services.journal_two import accounts as accounts_service
-from api.services.journal_two import note_trade_links, timeutil, trader_blocks
+from api.services.journal_two import calendar, note_trade_links, timeutil, trader_blocks
 from api.services.journal_two import positions as positions_service
 from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct, recent_orders,
@@ -123,6 +123,22 @@ def test_what_the_member_takes_off_the_trade_stays_off(desk):
     looks(desk, 4, "10:35", order("s2", "SELL", 1, 225.0, at(4)))
     night(desk, 3, record("r-s2", "SELL", 1, 225.0, at(4)), holds=[("NVDA", 5, 200.0)])
     assert [s[:4] for s in sold(desk)] == [(4, 220.0, None, "sold too early"), (1, 225.0, *WRITTEN[:2])]
+
+
+def test_a_note_on_a_position_that_was_closed_a_minute_ago(desk, monkeypatch):
+    """The edit window is open while all of it is sold at the broker. "Saved NVDA", the page said, and the note stood on a closed row that no page shows. Now
+    nothing is saved, and the page says so. The voice does too, and puts a mistake into the notes of the day."""
+    night(desk, 5, record("b", "BUY", 10, 200.0, at(6)), holds=[("NVDA", 10, 200.0)])
+    ident, found = write(desk), position(desk)
+    looks(desk, 4, "10:35", order("s", "SELL", 10, 220.0, at(4, "10:31")))
+    assert positions_service.update_position("u1", ident, {"notes": "sold into the spike"}) is None
+    monkeypatch.setattr(voice_write_tools, "_find_open_j2_position_by_symbol", lambda *_a: found)      # the look came just after that
+    monkeypatch.setattr(voice_write_tools, "_today_iso", lambda: "2026-01-05")
+    note = {"user_id": "u1", "symbol": "NVDA", "field": "notes", "value": "sold into the spike"}
+    assert not voice_write_tools.confirm_update_position(note)["ok"]
+    assert "position_id" not in voice_write_tools.confirm_log_mistake({"user_id": "u1", "symbol": "NVDA", "mistake_type": "sold too early"})
+    assert "sold too early" in calendar.get_day_notes("u1", "2026-01-05")["midDayNotes"]
+    assert sold(desk) == [(10, 220.0, *WRITTEN)] and positions_service.get_position("u1", ident)["notes"] == WRITTEN[1]
 
 
 def test_what_was_moved_to_another_account_is_not_made_again(desk):
