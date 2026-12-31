@@ -2886,14 +2886,25 @@ export function createPrefetch(o = {}) {
    * which a likelier longer one extends (BA, the guess BAC), and the next likeliest. The guess alone took the room there is for a
    * name not opened yet (two connections, barsStreamManager `_quick`), so BA found none and was asked for once its chart stood. The
    * connections are as many as before. A name the next letter still allows stays on; one it rules out leaves.
+   * ⛔ (2026-12-31, production, extended hours: QQQ and SPY asked for at their LAST letter, 40 to 90 ms before Enter, AAPL and MSFT 500) SO
+   * DOES THE TICKER AN EARLIER TEXT WAS. Q is a ticker and QQ is none: nobody told 'typed' again, and Q's two connections (5m, and 1h in
+   * extended hours) were all the room there is until QQQ stood there whole. The text's own ticker is always among the names told with it.
+   * ⛔ (the same board) AND SO DOES THE LIST ROW THE POINTER RESTED ON: a member who types has left it, and with a row held, for
+   * EARLY_LIVE_MS no typed ticker was asked for before Enter.
    */
   function liveAhead(sym, tf, { showExtended, lane = 'typed' } = {}) {
     const T = String(sym || '').trim().toUpperCase()
     if (!T || !tf) return
     const guess = lane === 'guess'
     if (lane !== TFS_LANE) _endEarly(TFS_LANE)                  // (`tfsAhead`: the member is on another ticker now, the room is its)
-    const others = guess && beside?.of === T ? beside.names : []
-    const passed = () => { for (const e of _textNames()) if (e.sym !== T && !others.includes(e.sym)) _endEarly(TEXT_LANE + e.sym) }
+    if ((guess || lane === 'typed') && earlyLive.has('hover') && earlyLive.get('hover').sym !== T) _endEarly('hover')
+    const told = guess && beside?.of === T
+    const others = told ? beside.names : []
+    const passed = () => {
+      for (const e of _textNames()) if (e.sym !== T && !others.includes(e.sym)) _endEarly(TEXT_LANE + e.sym)
+      const was = told ? earlyLive.get('typed')?.sym : null
+      if (was && was !== T && !others.includes(was)) _endEarly('typed')
+    }
     if (guess) _endPassing()                                    // (told with every text: the older one's ticker is passed)
     else if (earlyLive.has(lane) && earlyLive.get(lane).sym !== T) _endEarly(lane)
     const key = keyFor(T, tf, { showExtended })

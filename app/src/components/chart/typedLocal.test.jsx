@@ -481,6 +481,8 @@ describe('TL5d the search tells an emptied text', () => {
 //       reads none of its other names; CONTROL: the same report undecided waits for the hold
 //   TD3 SymbolSearch on a busy page: a decided text is told to the device lane (`{ decided: true }`), the exact lane and the
 //       intent lane (`decided: true`) at once; CONTROL: a ticker with longer ones (F) still waits out the typist's gap
+//   TD4 (2026-12-31, red first) the exact lane is told a ticker once, and again after a text that was another one (F, FX, back to F: the
+//       text between let F's live price go, prefetch `liveAhead`)
 // Mutation proof (remote runs): the decided branch of createTypedLocal.report removed -> TD2 red; the exact lane's `decided ? 0`
 // removed -> TD3 red; the intent lane's `decided ? 0` removed -> TD3 red.
 describe('TD a decided text is named at once', () => {
@@ -549,6 +551,15 @@ describe('TD a decided text is named at once', () => {
       await wait(250)
       expect(onTypedExact.mock.calls, 'NON-VACUITY: then told').toEqual([['F']])
     } finally { setTypedPaceBusyProbe(null); __resetTypedPaceForTests() }
+  })
+
+  it('TD4 (red first) a ticker is told once while the text is it, and again after another text', async () => {
+    const onTypedExact = vi.fn()
+    const { input } = await openSearch({ onTypedExact })
+    for (const v of ['f', 'f ', 'f']) { fireEvent.change(input, { target: { value: v } }); await wait(90) }
+    expect(onTypedExact.mock.calls, 'the same ticker all along').toEqual([['F']])
+    for (const v of ['fx', 'f']) { fireEvent.change(input, { target: { value: v } }); await wait(90) }
+    expect(onTypedExact.mock.calls).toEqual([['F'], ['F']])
   })
 })
 

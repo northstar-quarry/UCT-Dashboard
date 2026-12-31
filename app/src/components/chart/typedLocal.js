@@ -244,6 +244,7 @@ export function useTypedExactReport({ open, query, chip, sym, breadthAll, onType
     if (!open || !onTypedExact || chip === 'economic' || chip === 'breadth') return undefined
     const q = query.trim()
     const s = q ? String(canonicalTicker(q, breadthAll) || '').toUpperCase() : ''
+    if (s !== toldRef.current) toldRef.current = ''   // (Q, QQ, and back to Q: told again, the text between them let its reads and live price go)
     if (!s || s === toldRef.current || s === String(sym || '').toUpperCase() || isKnownTicker(s) !== true) return undefined
     // ⭐ (2026-12-17, typedDecided) a ticker no longer ticker starts with is all the member can still open from here: its
     // linked charts' reads start NOW, with no hold and no typist's gap (they are what the flip at Enter needs drawn)

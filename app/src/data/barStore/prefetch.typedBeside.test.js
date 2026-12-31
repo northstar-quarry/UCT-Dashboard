@@ -8,6 +8,8 @@
 //   B6  the switch off (liveSoonSwitch): nothing is asked before the press
 //   B7  (red first) four letters that each ask for something new, typed slowly: PAYC through P, PAYX and PAY
 //   B8  the names not chosen: nothing the stream still says of them after the press reaches a chart, the store or a price
+//   B9  (red first in extended hours) a letter that is a ticker, then a text that is none: QQQ through Q and QQ, SPY through S and SP
+//   B10 (red first in extended hours) the pointer rested on a list row a second before the first letter: another ticker, or one of those names
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { installFakeBarsServer, OPEN } from './testing/fakeBarsServer'
@@ -91,6 +93,8 @@ async function board(ext) {
       return tfs.map((tf) => stream.getStatus(name(s), tf, session).delivering)
     },
     run,
+    /** the pointer rests on a list row of `s` */
+    hover(s) { for (const tf of tfs) pf.liveAhead(name(s), tf, { ...o, lane: 'hover' }) },
     /** their copies are in the store, as after a click on each earlier */
     async opened(...syms) {
       for (const tf of tfs) pf.prefetchBarsToIDB(syms.map(name), tf, { immediate: true, showExtended: ext, warmers: false })
@@ -156,6 +160,23 @@ describe.each([['extended hours', true], ['regular hours', false]])('typed lette
     await b.type('PAY', 'PAYX', ['PAY', 'PAYC'], 0, 250); await b.type('PAYC', 'PAYC', [], 0, 250)
     expect(b.press('PAYC')).toEqual([true, true])
     expect(b.connections().reopened).toBe(0)
+    b.end()
+  })
+
+  it('B9 (red first in extended hours) a letter that is a ticker, then a text that is none: QQQ and SPY\'s kind, typed fast', async () => {
+    const b = await board(ext)
+    await b.type('Q', null, [], 0, 100); await b.type('QQ', 'QQQ', ['QQQM', 'QQQX'], null, 100); await b.type('QQQ', 'QQQ', ['QQQM', 'QQQX'], 0, 100)
+    expect(b.press('QQQ')).toEqual([true, true])
+    expect(b.connections()).toEqual({ most: ext ? 2 : 1, reopened: 0 })
+    b.end()
+  })
+
+  it.each(['ROW', 'NVO'])('B10 (red first in extended hours) the pointer rested on a list row a second before: %s', async (row) => {
+    const b = await board(ext)
+    b.hover(row); await b.run(1000)                             // (NVO: one of the names the text may be, and it must not keep the room for itself)
+    await b.type('N', null, [], null); await b.type('NV', 'NVDA', ['NVO', 'NVT'], null); await b.type('NVD', 'NVDA', ['NVD', 'NVDD'], 0); await b.type('NVDA', 'NVDA', [], 0)
+    expect(b.press('NVDA')).toEqual([true, true])
+    expect(b.connections()).toEqual({ most: ext ? 2 : 1, reopened: 0 })
     b.end()
   })
 

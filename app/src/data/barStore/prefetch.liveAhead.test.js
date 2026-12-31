@@ -2,7 +2,7 @@
 // price") THE CHART A MEMBER IS ABOUT TO OPEN IS ON THE LIVE STREAM BEFORE THE PRESS (prefetch.liveAhead; the store's
 // watchEarly; liveFeed `early`). Real store and facade, a fake stream and a held fake server:
 //   L1  (red first) a name goes on the stream on the key its switch reads, asked `early`, with no request and no store entry of its own
-//   L2  (red first) a newer name lets the older one go; two lanes are two names
+//   L2  (red first) a newer name lets the older one go; the row under the pointer is a second one, until the next text is told (L30)
 //   L3  a name nobody opens goes EARLY_LIVE_MS after it was last told; told again, it stays
 //   L4  CONTROL off hours, a D/W/M chart, no name: nothing; at most EARLY_LIVE_MAX_KEYS charts of a name
 //   L5  (red first) whatever a lane asks the tail of is on the stream too, a copy that paints and a ticker never seen included
@@ -31,6 +31,8 @@
 //   L27 (red first) the press: the name chosen stays, the others leave at once; another symbol prepared meanwhile changes nothing
 //   L28 (red first) chosen before the text held: its chart waits for rows, so it goes on the stream at the press; one that paints asks itself
 //   L29 (red first) a name told beside an older one becomes the likeliest: it is on already, and is there before the older one goes
+//   L30 (red first) a text is typed: the row the pointer rested on gives its room to it
+//   L31 (red first) a text that is no ticker (QQ) lets go the ticker the letter before was (Q); one the text still is stays, told or not
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -93,14 +95,26 @@ describe('the chart about to open is on the live stream', () => {
     expect([w.candle.count(), w.prices.count()], 'the page\'s price sources are a chart\'s').toEqual([0, 0])
   })
 
-  it('L2 (red first) a newer name lets the older one go; two lanes are two names', () => {
+  it('L2 (red first) a newer name lets the older one go; the row under the pointer is a second one', () => {
     const w = boot(), [A, B, C] = [w.nm(), w.nm(), w.nm()]
     w.pf.liveAhead(A, '5', typed); w.pf.liveAhead(A, '60', typed)
+    w.pf.liveAhead(B, '5', typed); w.pf.liveAhead(B, '60', typed)
+    expect(w.on()).toEqual([`${B}:5`, `${B}:60`])
     w.pf.liveAhead(C, '5', { showExtended: false, lane: 'hover' })
-    w.pf.liveAhead(B, '5', typed)
-    expect(w.on()).toEqual([`${B}:5`, `${C}:5`].sort())
-    w.pf.liveAhead(B, '60', typed)
     expect(w.on()).toEqual([`${B}:5`, `${B}:60`, `${C}:5`].sort())
+  })
+
+  it('L30 (red first) a text is typed: the row the pointer rested on leaves; its own ticker is not asked again', () => {
+    for (const lane of ['typed', 'guess']) {
+      const w = boot(), [ROW, T] = [w.nm(), w.nm()], asked = [], plain = w.stream.subscribe
+      w.stream.subscribe = (sym, tf, cbs) => { asked.push(sym); return plain(sym, tf, cbs) }
+      w.pf.liveAhead(ROW, '5', { showExtended: false, lane: 'hover' })
+      w.pf.liveAhead(T, '5', { showExtended: false, lane })
+      expect(w.on(), lane).toEqual([`${T}:5`])
+      w.pf.liveAhead(ROW, '5', { showExtended: false, lane: 'hover' }); asked.length = 0
+      w.pf.liveAhead(ROW, '5', { showExtended: false, lane })
+      expect([w.on(), asked], `${lane}: the very ticker of that row`).toEqual([[`${ROW}:5`], []])
+    }
   })
 
   it('L3 a name nobody opens goes EARLY_LIVE_MS after it was last told; told again, it stays', async () => {
@@ -400,6 +414,26 @@ describe('the tickers a typed text may be', () => {
     expect(w.on().filter((k) => k.startsWith(AAPL))).toEqual([])
     await w.run(EARLY_PASSING_MS)
     expect(w.on().filter((k) => k.startsWith(AAP) && !k.startsWith(AAPL)), 'its text held').toEqual(both(AAP))
+  })
+
+  it('L31 (red first) the ticker an earlier text was leaves with the next text; the one the text still is stays', async () => {
+    const w = boot(), [Q, QQQ, QQQM, DI, DIS, DIA, ONE] = [w.nm(), w.nm(), w.nm(), w.nm(), w.nm(), w.nm(), w.nm()]
+    is(w, Q)                                                    // "Q", a ticker
+    expect(w.on()).toEqual(both(Q))
+    tell(w, QQQ, [QQQM])                                        // "QQ", none
+    expect(w.on(), 'in the very task the next text is told').toEqual(both(QQQ, QQQM))
+    const v = boot()
+    const on = () => [DI, DIS, DIA, ONE].flatMap((s) => ['5', '60'].filter((tf) => v.stream.subsOf(`${s}:${tf}`).length).map((tf) => `${s}:${tf}`)).sort()
+    is(v, DI); tell(v, DIS, [DI, DIA])                          // "DI", a ticker, told before its likelier one (another task of the same letter)
+    expect(on()).toEqual(both(DI, DIS, DIA))
+    v.pf.typedBeside?.(null); v.pf.liveAhead(ONE, '5', guess)   // a likeliest name told alone: nobody says what the text is
+    expect(on(), 'the text\'s own ticker stays').toEqual([...both(DI), `${ONE}:5`].sort())
+    vi.setSystemTime(NIGHT); tell(v, DIS, [DIA])
+    expect(on(), 'no session runs: it leaves all the same').toEqual([])
+    vi.setSystemTime(NOW)
+    const u = boot(), pairs = () => ['5', '15', '60'].filter((tf) => u.stream.subsOf(`${DIA}:${tf}`).length)
+    is(u, DIA, ['15']); tell(u, DIA, [DIS])                     // the likeliest one is the text itself: every chart it was told for keeps it
+    expect(pairs()).toEqual(['5', '15', '60'])
   })
 
   it('L29 (red first) a name told beside an older one becomes the likeliest: it stays on, and nothing is let go before what stays is told', async () => {
