@@ -50,6 +50,13 @@ describe('from a page', () => {
     expect(askedFilter(e.search()).setups).toBeUndefined()
   })
 
+  // Until 2026-12-31 a board had no two dates of its own: the row of a March page said 12 trades and its door opened all of them.
+  it('two dates of the page\'s own are the board\'s too', () => {
+    const d = door(null, '/journal/insights?ins=playbook&sc_from=2026-03-01&sc_to=2026-03-31&sc_v=1')
+    d.open({ setups: ['VCP'] })
+    expect(askedFilter(d.search())).toMatchObject({ range: '2026-03-01..2026-03-31', setups: ['VCP'] })
+  })
+
   it('is one move: Back leads to the page as it was, its filter too', () => {
     const d = door()
     d.open({ setups: ['Flag'] })

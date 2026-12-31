@@ -1,7 +1,6 @@
 // One filter, written in two ways. A page of the Journal keeps its filter in its address (`sc_*`, lib/journal-2-0/scope.js), a board keeps its
 // own in its settings (board/filters.js). A door from one to the other is translated here, both ways. Pure.
-// What they cannot say to each other: a board has no two dates of the member's choice (they become all time), and a page has no "Last 20
-// trades" (left out: the page then shows all time, and says so).
+// What they cannot say to each other: a page has no "Last 20 trades" (left out: the page then shows all time, and says so).
 import { cleanSymbol } from '../board/filters'
 import { scopeFilterCount, scopeFromSearchParams, scopeToSearchParams } from '../../../lib/journal-2-0/scope'
 import { rangeDays, rangeOf } from './rangeDays'

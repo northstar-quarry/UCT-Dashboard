@@ -18,6 +18,12 @@ describe('a board\'s filters as the Journal\'s scope', () => {
       setups: 'VCP%2C%20tight,EP', mistakes: 'Chased', emotions: 'FOMO', limit: 50, offset: 0,
     })
   })
+  it('two days of the member\'s own are asked for as a page asks for them, and an open end not at all', () => {
+    const asks = (range) => boardScope({ range, accountId: null, scope: null }).apiParams
+    expect(asks('2026-03-01..2026-03-31')).toEqual({ date_from: '2026-03-01', date_to: '2026-03-31', limit: 50, offset: 0 })
+    expect(asks('2026-03-01..')).toEqual({ date_from: '2026-03-01', limit: 50, offset: 0 })
+    expect(asks('..2026-03-31')).toEqual({ date_to: '2026-03-31', limit: 50, offset: 0 })
+  })
   it('says nothing about a filter that is not set', () => {
     expect(boardScope({ range: 'all', accountId: null, scope: null }).apiParams).toEqual({ range: 'all', limit: 50, offset: 0 })
   })

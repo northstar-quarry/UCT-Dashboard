@@ -1,6 +1,6 @@
 // A board's filter bar: what the member chose (kept in the workspace settings, so it survives a
 // reload) and what that asks of the engine. Pure.
-import { DEFAULT_RANGE, RANGE_KEYS } from './widgetRegistry'
+import { DEFAULT_RANGE, isRange } from './widgetRegistry'
 import tagWords from '../lib/tagWords'
 
 export const SIDES = Object.freeze([['all', 'All sides'], ['Long', 'Long'], ['Short', 'Short']])
@@ -24,7 +24,7 @@ export function viewOf(settings, accountId = null) {
   const sym = cleanSymbol(st.symbol)
   if (sym) scope.symbol = sym
   return {
-    range: RANGE_KEYS.includes(st.range) ? st.range : DEFAULT_RANGE,
+    range: isRange(st.range) ? st.range : DEFAULT_RANGE,
     accountId: typeof accountId === 'string' && accountId ? accountId : null,
     scope: Object.keys(scope).length ? scope : null,
   }

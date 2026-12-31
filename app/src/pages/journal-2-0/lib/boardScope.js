@@ -4,6 +4,7 @@
 // side, setup, mistake, feeling and symbol, in the words the server resolves (filters.parse_filter_query).
 import { createContext, useContext, useMemo } from 'react'
 import { DEFAULT_PAGE_SIZE, EMPTY_SCOPE, joinMulti } from '../../../lib/journal-2-0/scope'
+import { ownDays } from './rangeDays'
 
 /** `{ view: {range, accountId, scope}, set(key, value), clear() }` from the board, or null off a board. */
 export const BoardFiltersContext = createContext(null)
@@ -19,7 +20,11 @@ export function boardScope(view) {
   }
   const apiParams = {}
   if (scope.acct) apiParams.account_id = String(scope.acct)
-  if (scope.range) apiParams.range = scope.range
+  // The server knows a range by its name; two days of the member's own are asked for as a page asks for them.
+  const own = ownDays(scope.range)
+  if (own?.[0]) apiParams.date_from = own[0]
+  if (own?.[1]) apiParams.date_to = own[1]
+  if (scope.range && !own) apiParams.range = scope.range
   if (scope.symbol) { apiParams.symbol = scope.symbol; apiParams.symbol_exact = 'true' }
   for (const [key, values] of [['sides', scope.sides], ['setups', scope.setups], ['mistakes', list(s.mistakes)], ['emotions', list(s.emotions)]]) {
     if (values.length) apiParams[key] = joinMulti(values)

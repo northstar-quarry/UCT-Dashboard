@@ -282,7 +282,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
         <WindowGuard open={open} onClose={close}>{open && (open.kind !== 'widget' || (openWidget && widgetDef(openWidget.type))) && (
           <DoorBoundary key={customizing ? 'customize' : open.kind} door={windows} fallback={retry => <WindowFailed onRetry={retry} onClose={close} opener={open.opener} />}>
             <Suspense fallback={null}>
-              <DoorBody door={windows} open={open} onClose={close} onTab={kind => setOpen(o => (o ? { kind, opener: o.opener } : o))} boards={boards} board={board} api={api}
+              <DoorBody door={windows} open={open} onClose={close} onTab={kind => setOpen(o => (o ? { kind, opener: o.opener } : o))} boards={boards} board={board} api={api} dated={dated}
                 card={openWidget ? explained(cardOf(data.cards, openWidget), openWidget) : null} widget={openWidget}
                 look={jl.look} pair={jl.pair} onPair={(v) => { jl.setPair(v); api.setSetting('palette', undefined) }}
                 onMove={tablet && drawn ? () => { api.setEdit(true); close() } : null} here={!showsPage} phone={phone} touch={phone || tablet} onBuild={build} onGhost={setGhost} onShow={showOnBoard} onPop={pop} popped={openWindows}

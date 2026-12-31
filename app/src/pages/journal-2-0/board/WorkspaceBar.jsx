@@ -14,10 +14,21 @@ import { MAX_BOARDS, MAX_NAME, stripMore, stripScroll } from './boardModel'
 import { RANGES } from './widgetRegistry'
 import { CLEARED, chosenFilters } from './filters'
 import MenuButton from './MenuButton'
+import { ownDays, ownWords } from '../lib/rangeDays'
 import { watchSize } from '../lib/watchers'
 import s from './Board.module.css'
 
 const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
+const AFTER_ALL = RANGES.findIndex(([value]) => value === 'all') + 1
+const CUSTOM = 'custom'
+/** The date menu: the ranges with a name and, after "All time", the way to two days of the member's own; the days themselves stand before
+ *  it while the board is on them. */
+const rangeOptions = range => [
+  ...RANGE_OPTIONS.slice(0, AFTER_ALL),
+  ...(ownDays(range) ? [{ value: range, label: ownWords(range) }] : []),
+  { value: CUSTOM, label: 'Custom dates' },
+  ...RANGE_OPTIONS.slice(AFTER_ALL),
+]
 
 // A board tab's right-click menu (the Charts layout dock's): rename, duplicate, move, delete. Undo brings back a delete.
 // `onClose(id)`: it closes with the keyboard in it, which goes to that board's tab, or with '' to the open one's.
@@ -155,6 +166,11 @@ export default function WorkspaceBar({ boards, openId, api, onPick, open, show, 
   const asks = phone && agent?.allowed && agent.page && !agent.page.owned
   const ruled = menu.items.findIndex(it => it.line), apart = ruled < 0 ? menu.items.length : ruled   // where the ruled group starts
   const icon = (name, size = 14) => <UIcon name={name} size={size} gold={false} />
+  // The two fields stand in the filter window, which opens at them. The menu has given the keyboard back to its button by now.
+  const pickRange = (range) => {
+    if (range !== CUSTOM) api.setSetting('range', range)
+    else if (open?.kind !== 'filters' || open.id !== 'dates') show('filters', { currentTarget: document.activeElement }, 'dates')
+  }
   return (
     <div className={s.head} data-journal-bar="" data-menus="theme" data-quiet={!filterable && !dated && !boards.canUndo && !moving ? '' : undefined}>
       <div className={s.top}>
@@ -162,8 +178,8 @@ export default function WorkspaceBar({ boards, openId, api, onPick, open, show, 
         {!phone && <button type="button" className={s.addTab} aria-label="Add a board" title="Add a board" aria-expanded={open?.kind === 'boards' && open.id === 'add'} onClick={e => show('boards', e, 'add')}>{icon('plus', 15)}</button>}
         <div className={s.actions}>
           {boards.canUndo && <button type="button" className={s.btn} onClick={() => api.undo()}>{icon('refresh')}Undo</button>}
-          {dated && <ChoiceMenu ariaLabel="Date range for this board" value={view.range} options={RANGE_OPTIONS} onChange={v => api.setSetting('range', v)} />}
-          {filterable && <button type="button" className={s.btn} aria-expanded={open?.kind === 'filters'} aria-pressed={chips.length > 0} onClick={e => show('filters', e)}>{icon('screener')}{chips.length ? `Filter · ${chips.length}` : 'Filter'}</button>}
+          {dated && <ChoiceMenu ariaLabel="Date range for this board" value={view.range} options={rangeOptions(view.range)} onChange={pickRange} tall />}
+          {filterable && <button type="button" className={s.btn} aria-expanded={open?.kind === 'filters'} aria-pressed={chips.length > 0} onClick={e => (open?.kind === 'filters' ? onClose() : show('filters', e))}>{icon('screener')}{chips.length ? `Filter · ${chips.length}` : 'Filter'}</button>}
         </div>
         <div className={s.right}>
           {!phone && <AgentDockButton />}

@@ -13,9 +13,11 @@ describe('the filter in an address, for a board', () => {
     expect(askedFilter('?sc_side=Short&sc_sym=nvda')).toEqual({ ...NOTHING, range: 'all', side: 'Short', symbol: 'NVDA' })
     expect(askedFilter('?sc_side=Long,Short&sc_setup=VCP').side, 'both sides are every side').toBeUndefined()
   })
-  it('two days are the range that says the same, in New York days, or all time', () => {
+  it('two days are the range that says the same, in New York days, or the two days', () => {
     expect(askedFilter('?sc_from=2026-10-03&sc_to=2026-12-31')).toEqual({ ...NOTHING, range: 'last_90d' })
-    expect(askedFilter('?sc_from=2026-05-05&sc_to=2026-06-06', { range: 'ytd' }).range).toBe('all')
+    expect(askedFilter('?sc_from=2026-05-05&sc_to=2026-06-06', { range: 'ytd' }).range).toBe('2026-05-05..2026-06-06')
+    expect(askedFilter('?sc_to=2026-06-06').range).toBe('..2026-06-06')
+    expect(askedFilter('?sc_from=2026-06-06&sc_to=2026-05-05').range, 'days in the wrong order are none').toBe('all')
   })
   it('a tag among the account\'s feelings is a feeling, and so is one the board is filtered to already; any other is a mistake', () => {
     const asked = askedFilter('?sc_tag=fomo,chased,calm', { emotions: ['calm'] }, ['fomo', 'anxious'])
@@ -54,7 +56,8 @@ describe('a board\'s filter, for the address of a page', () => {
   })
   it('comes back as it was', () => {
     for (const settings of [{ range: 'last_90d' }, { range: 'ytd', side: 'Short', symbol: 'BRK.B' }, { range: 'all', setups: ['Flag, tight', '50% off'] },
-      { range: 'this_week', mistakes: ['chased'], emotions: ['calm', 'not in the account any more'] }]) {
+      { range: 'this_week', mistakes: ['chased'], emotions: ['calm', 'not in the account any more'] },
+      { range: '2026-03-01..2026-03-31', side: 'Long' }, { range: '2026-03-01..' }, { range: '..2026-03-31' }]) {
       const back = askedFilter(filterSearch(viewOf(settings)), settings, ['calm'])
       expect(JSON.parse(JSON.stringify(back))).toEqual(settings)
     }

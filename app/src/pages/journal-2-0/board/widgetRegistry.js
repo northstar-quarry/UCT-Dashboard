@@ -68,6 +68,15 @@ export const RANGES = Object.freeze([
   ['last_20_trades', 'Last 20 trades'], ['last_50_trades', 'Last 50 trades'], ['last_100_trades', 'Last 100 trades'],
 ])
 export const RANGE_KEYS = Object.freeze(RANGES.map(r => r[0]))
+/** Whether a board can be on it: one of these, or two days of the member's own. (A widget with a range of its own has one of these.) */
+export const isRange = range => RANGE_KEYS.includes(range) || ownDays(range) !== null
+// As the engine reads it. Two days of the member's own without the last end today; one that begins later than today ends where it begins.
+const asPlanned = (range) => {
+  const own = ownDays(range)
+  if (!own) return { token: range }
+  const [from, to] = own, today = todayET()
+  return { from, to: to || (from > today ? from : today) }
+}
 export const rangeLabel = key => (RANGES.find(r => r[0] === key) || [null, ''])[1]
 export const DEFAULT_RANGE = 'last_90d'
 
@@ -93,7 +102,7 @@ function settingsFor(widget, def, board) {
   const own = ownRangeOf(widget)
   const settings = {}
   if (own) settings.range = { token: own }
-  else if (!def.ownRange && RANGE_KEYS.includes(board?.range)) settings.range = { token: board.range }
+  else if (!def.ownRange && isRange(board?.range)) settings.range = asPlanned(board.range)
   if (typeof board?.accountId === 'string' && board.accountId) settings.accountId = board.accountId
   if (board?.scope && Object.keys(board.scope).length) settings.scope = board.scope
   return settings

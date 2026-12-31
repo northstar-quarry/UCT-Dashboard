@@ -278,6 +278,89 @@ describe('the Journal workspace', () => {
     for (const name of ['setup', 'mistake', 'feeling']) expect(await within(win).findByText(`You have not used a ${name} on a trade yet.`)).toBeTruthy()
   })
 
+  describe('two dates of the member\'s own', () => {
+    const DATES = { name: /^Date range for this board/ }
+    const pick = (label) => {
+      fireEvent.click(screen.getByRole('button', DATES))
+      fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: label }))
+    }
+    const choices = () => {
+      fireEvent.click(screen.getByRole('button', DATES))
+      const said = within(screen.getByRole('listbox')).getAllByRole('option').map(o => o.textContent)
+      fireEvent.click(screen.getByRole('button', DATES))
+      return said
+    }
+    const fields = async () => {
+      const group = within(await screen.findByRole('group', { name: 'Dates' }))
+      return [group.getByLabelText('From'), group.getByLabelText('To')]
+    }
+    const type = (el, value) => fireEvent.change(el, { target: { value } })
+    const rest = () => act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    const saved = () => JSON.parse(prefs.setPref.mock.calls.filter(c => c[0] === BOARDS_PREF).at(-1)[1])
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: new Date('2026-12-31T15:00:00Z'), shouldAdvanceTime: true }) })
+    afterEach(() => vi.useRealTimers())
+
+    it('are in the date menu after "All time"; it opens the filter window at them, with the days the board is on', async () => {
+      draw()
+      expect(choices().slice(8, 12)).toEqual(['12 months', 'All time', 'Custom dates', 'Last 20 trades'])
+      pick('Custom dates')
+      const [from, to] = await fields()
+      expect([from.value, to.value], 'one with a name goes on with today, so it has no last day').toEqual(['2026-10-03', ''])
+      expect(document.activeElement).toBe(from)
+      expect(from.max).toBe('2026-12-31')
+    })
+
+    it('go to every widget once the typing rests, stand in the menu in words, and are there again after a reload', async () => {
+      draw()
+      await waitFor(() => expect(posts.length).toBe(1))
+      pick('Custom dates')
+      const [from, to] = await fields()
+      type(from, '2026-03-01')
+      type(to, '2026-03-03')
+      type(to, '2026-03-31')
+      expect(posts, 'not one request for each digit').toHaveLength(1)
+      await rest()
+      await waitFor(() => expect(lastCards().some(c => c.settings.range?.from)).toBe(true))
+      for (const c of lastCards()) if (c.settings.range) expect(c.settings.range).toEqual({ from: '2026-03-01', to: '2026-03-31' })
+      expect(posts).toHaveLength(2)
+      expect(screen.getByRole('button', DATES).textContent).toContain('Mar 1 to Mar 31')
+      expect(choices().slice(8, 13)).toEqual(['12 months', 'All time', 'Mar 1 to Mar 31✓', 'Custom dates', 'Last 20 trades'])
+      expect(saved().settings.range).toBe('2026-03-01..2026-03-31')
+      pick('This year')
+      expect([from.value, to.value], 'chosen in the bar: the fields follow').toEqual(['2026-01-01', ''])
+      expect(choices().slice(8, 12)).toEqual(['12 months', 'All time', 'Custom dates', 'Last 20 trades'])
+    })
+
+    it('the first after the last is said and changes nothing; both empty are all time; "Done" does not wait', async () => {
+      draw()
+      await waitFor(() => expect(posts.length).toBe(1))
+      pick('Custom dates')
+      const [from, to] = await fields()
+      type(to, '2026-09-01')
+      expect(screen.getByText('The start date is after the end date.')).toBeTruthy()
+      expect(from.getAttribute('aria-invalid')).toBe('true')
+      await rest()
+      expect(posts).toHaveLength(1)
+      expect(to.value, 'and stays to be put right').toBe('2026-09-01')
+      type(from, '')
+      expect(screen.queryByText('The start date is after the end date.')).toBeNull()
+      type(to, '')
+      fireEvent.click(within(screen.getByTestId('board-filters')).getByRole('button', { name: 'Done' }))
+      expect(screen.getByRole('button', DATES).textContent).toContain('All time')
+    })
+
+    it('a board that follows no dates is not asked for any', async () => {
+      prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'month-calendar', x: 0, y: 0, w: 4, h: 4 }] }] }) }
+      draw()
+      expect(screen.queryByRole('button', DATES)).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+      expect(await screen.findByRole('group', { name: 'Setup' })).toBeTruthy()
+      expect(screen.queryByRole('group', { name: 'Dates' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+      expect(screen.queryByTestId('board-filters'), 'pressed again it closes').toBeNull()
+    })
+  })
+
   it('sends a filter to every widget that follows the board', async () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import cases from './rangeDays.cases.json'
-import { rangeDays, rangeOf } from './rangeDays'
+import { ownDays, ownRange, ownWords, rangeDays, rangeOf } from './rangeDays'
 import { RANGE_KEYS } from '../board/widgetRegistry'
 
 const DAYS = Object.keys(cases)
@@ -35,10 +35,46 @@ describe('the range two days say', () => {
     expect(rangeOf('2026-10-03', null, null, today)).toBe('last_90d')
     expect(rangeOf('2026-10-03', '2027-06-01', null, today)).toBe('last_90d')
   })
-  it('is all time for no days, and for days no range can say', () => {
+  it('is all time for no days', () => {
     expect(rangeOf(null, null, 'last_90d', today)).toBe('all')
     expect(rangeOf(null, today, null, today)).toBe('all')
-    expect(rangeOf('2026-10-03', '2026-12-30', null, today)).toBe('all')
-    expect(rangeOf('2026-05-05', '2026-06-06', null, today)).toBe('all')
+  })
+  // Until 2026-12-31 they were all time: "View 12 trades" of a March page opened every trade there is.
+  it('is the two days themselves where none with a name says them', () => {
+    expect(rangeOf('2026-10-03', '2026-12-30', null, today)).toBe('2026-10-03..2026-12-30')
+    expect(rangeOf('2026-05-05', '2026-06-06', 'ytd', today)).toBe('2026-05-05..2026-06-06')
+    expect(rangeOf('2026-05-05', null, null, today)).toBe('2026-05-05..')
+    expect(rangeOf(null, '2026-06-06', null, today)).toBe('..2026-06-06')
+  })
+  it('own days that are chosen stay chosen, also on a day when one with a name says the same', () => {
+    expect(rangeOf('2026-10-03', '2026-12-31', '2026-10-03..2026-12-31', today)).toBe('2026-10-03..2026-12-31')
+    expect(rangeOf('2026-10-03', '2026-12-31', '2026-05-05..2026-06-06', today)).toBe('last_90d')
+  })
+})
+
+describe('two days of the member\'s own', () => {
+  it('are a range, with either end open', () => {
+    expect(ownDays('2026-03-01..2026-03-31')).toEqual(['2026-03-01', '2026-03-31'])
+    expect(ownDays('2026-03-01..')).toEqual(['2026-03-01', null])
+    expect(ownDays('..2026-03-31')).toEqual([null, '2026-03-31'])
+    expect(ownDays('2026-03-31..2026-03-31')).toEqual(['2026-03-31', '2026-03-31'])
+    expect(rangeDays('2026-03-01..2026-03-31', '2026-12-31'), 'whatever day it is').toEqual(['2026-03-01', '2026-03-31'])
+  })
+  it('nothing else is one: half a day, a day there is not, the first after the last, a name', () => {
+    for (const no of ['..', '', undefined, null, 7, 'ytd', '2026-03-01', '2026-03-01..2026-03', '0202-03-01..', '2026-02-30..', '2026-13-01..', '2026-03-31..2026-03-01', ' 2026-03-01..', '2026-03-01..2026-03-31..']) expect(ownDays(no), String(no)).toBeNull()
+    expect(ownDays('2028-02-29..'), 'a leap day is one').toEqual(['2028-02-29', null])
+  })
+  it('come from two fields, or do not', () => {
+    expect([ownRange('2026-03-01', '2026-03-31'), ownRange('2026-03-01', ''), ownRange(null, '2026-03-31')]).toEqual(['2026-03-01..2026-03-31', '2026-03-01..', '..2026-03-31'])
+    expect([ownRange('', ''), ownRange('0002-03-01', ''), ownRange('2026-03-31', '2026-03-01')]).toEqual([null, null, null])
+  })
+  it('are said in words, with the year where it is not this one, and once', () => {
+    const say = range => ownWords(range, '2026-12-31')
+    expect(say('2026-03-01..2026-03-31')).toBe('Mar 1 to Mar 31')
+    expect(say('2025-03-01..2025-03-31')).toBe('Mar 1 to Mar 31, 2025')
+    expect(say('2025-12-15..2026-01-15')).toBe('Dec 15, 2025 to Jan 15')
+    expect(say('2024-12-15..2025-01-15')).toBe('Dec 15, 2024 to Jan 15, 2025')
+    expect(say('2026-03-02..2026-03-02')).toBe('Mar 2')
+    expect([say('2026-03-01..'), say('..2025-03-31')]).toEqual(['From Mar 1', 'Until Mar 31, 2025'])
   })
 })

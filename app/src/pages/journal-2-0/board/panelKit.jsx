@@ -5,13 +5,13 @@ import UIcon from '../../../components/ui/UIcon'
 import s from './Board.module.css'
 
 // A floating panel: Escape closes it and focus goes back to whatever opened it. `tabs`: a <PanelTabs> under its name; a
-// window with tabs keeps one height, so going from one to another never moves its edge.
-export function Panel({ title, onClose, children, foot, testId, opener, tabs = null }) {
+// window with tabs keeps one height, so going from one to another never moves its edge. `start`: what has the keyboard when it opens.
+export function Panel({ title, onClose, children, foot, testId, opener, tabs = null, start = 'input, button' }) {
   const ref = useRef(null)
   useEffect(() => {
-    ref.current?.querySelector('input, button')?.focus({ preventScroll: true })
+    ref.current?.querySelector(start)?.focus({ preventScroll: true })
     return () => { if (opener?.isConnected) opener.focus() }
-  }, [opener])
+  }, [opener, start])
   // The page's floating button (the Compass dot at the right edge) stands aside while a panel is there (FloatingOrb.module.css).
   useEffect(() => {
     const root = document.documentElement

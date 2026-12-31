@@ -623,9 +623,9 @@ function Customize({ open, onTab, onClose, opener, children, here }) {
 
 /** The one window that is open (JournalWorkspace.jsx says which). `touch`: a phone or a tablet, where a
  *  widget never opens in a window of its own. */
-export default function Windows({ open, onClose, onTab, boards, board, api, card, widget, look, pair, onPair, here, phone, touch, onBuild, onGhost, onShow, onPop, popped, onMove, onAddTab, onFloat, onArrows }) {
+export default function Windows({ open, onClose, onTab, boards, board, api, dated, card, widget, look, pair, onPair, here, phone, touch, onBuild, onGhost, onShow, onPop, popped, onMove, onAddTab, onFloat, onArrows }) {
   const at = { onClose, opener: open.opener }
-  if (open.kind === 'filters') return <FilterWindow settings={boards.settings} api={api} {...at} />
+  if (open.kind === 'filters') return <FilterWindow settings={boards.settings} api={api} dated={dated} atDates={open.id === 'dates'} {...at} />
   if (open.kind === 'picker' && open.into) {
     const into = board.widgets.find(w => w.id === open.into) || null
     return (
