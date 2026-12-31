@@ -12,7 +12,7 @@
 //   S9 the quiet daily has two rules: '1' (or the build) the word and a witness, 'word' this browser only
 //   S11 a typed text's first completions: on by itself; each of the two kills turns it off over a '1'
 //   S10 the day mark: on by itself; the server's kill turns it off over a '1', at the page's load or when it is seen on the open page
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { __resetChartSpeedForTests, CHART_SPEED_COOKIE, DEVICE_STORE_COOKIE, deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'
 import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests,
   pressEarlyFitOn, PRESS_EARLY_FIT_KEY, __setPressEarlyFitForTests,
@@ -20,13 +20,17 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
   pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
   pressWholeNameOn, PRESS_WHOLE_NAME_KEY, __setPressWholeNameForTests,
   pressDayReturnOn, PRESS_DAY_RETURN_KEY, __setPressDayReturnForTests,
+  pressPriceDisputeOn, PRESS_PRICE_DISPUTE_KEY, __setPressPriceDisputeForTests,
   pressSamePictureOn, PRESS_SAME_PICTURE_KEY, __setPressSamePictureForTests,
   pressQuietDaily, PRESS_QUIET_DAILY_KEY, __setPressQuietDailyForTests,
   pressDayMarkOn, PRESS_DAY_MARK_KEY, __setPressDayMarkForTests,
   pressNameAheadOn, PRESS_NAME_AHEAD_KEY, __setPressNameAheadForTests,
   pressLeftWorkOn, PRESS_LEFT_WORK_KEY, __setPressLeftWorkForTests,
   pressIndexClockOn, PRESS_INDEX_CLOCK_KEY, __setPressIndexClockForTests,
+  pressTurnOn, PRESS_TURN_KEY, __setPressTurnForTests,
   pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests,
+  gridAxisKeepOn, GRID_AXIS_KEEP_KEY, __setGridAxisKeepForTests,
+  gridTypedLayerOn, GRID_TYPED_LAYER_KEY, __setGridTypedLayerForTests,
   pressOwnDrawOn, PRESS_OWN_DRAW_KEY, __setPressOwnDrawForTests } from './pressSwitch'
 
 // (the last: what it answers with no key and no build constant)
@@ -35,9 +39,11 @@ const SWITCHES = [
   ['earlyFit', PRESS_EARLY_FIT_KEY, 'uct.press.earlyFit', pressEarlyFitOn, __setPressEarlyFitForTests, true],
   ['extHour', PRESS_EXT_HOUR_KEY, 'uct.press.extHour', pressExtHourOn, __setPressExtHourForTests, true],
   ['dayReturn', PRESS_DAY_RETURN_KEY, 'uct.press.dayReturn', pressDayReturnOn, __setPressDayReturnForTests, true],
+  ['priceDispute', PRESS_PRICE_DISPUTE_KEY, 'uct.press.priceDispute', pressPriceDisputeOn, __setPressPriceDisputeForTests, true],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests, false],
   ['wholeName', PRESS_WHOLE_NAME_KEY, 'uct.press.wholeName', pressWholeNameOn, __setPressWholeNameForTests, true],
   ['indexClock', PRESS_INDEX_CLOCK_KEY, 'uct.press.indexClock', pressIndexClockOn, __setPressIndexClockForTests, true],
+  ['turn', PRESS_TURN_KEY, 'uct.press.turn', pressTurnOn, __setPressTurnForTests, true],
   ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, true],
   ['quietDaily', PRESS_QUIET_DAILY_KEY, 'uct.press.quietDaily', () => pressQuietDaily() !== 'off', __setPressQuietDailyForTests, false],
   ['nameAhead', PRESS_NAME_AHEAD_KEY, 'uct.press.nameAhead', pressNameAheadOn, __setPressNameAheadForTests, false],
@@ -45,6 +51,8 @@ const SWITCHES = [
   ['leftWork', PRESS_LEFT_WORK_KEY, 'uct.press.leftWork', pressLeftWorkOn, __setPressLeftWorkForTests, true],
   ['samePictureWide', PRESS_SAME_PICTURE_WIDE_KEY, 'uct.press.samePictureWide', pressSamePictureWideOn, __setPressSamePictureWideForTests, false],
   ['ownDraw', PRESS_OWN_DRAW_KEY, 'uct.press.ownDraw', pressOwnDrawOn, __setPressOwnDrawForTests, false],
+  ['gridAxisKeep', GRID_AXIS_KEEP_KEY, 'uct.grid.axisKeep', gridAxisKeepOn, __setGridAxisKeepForTests, true],
+  ['gridTypedLayer', GRID_TYPED_LAYER_KEY, 'uct.grid.typedLayer', gridTypedLayerOn, __setGridTypedLayerForTests, true],
 ]
 const cookie = (name, value) => { document.cookie = value === null ? `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/` : `${name}=${value}; path=/` }
 /** a new page load: every latch read again */
@@ -195,10 +203,14 @@ describe('the press switches', () => {
     ['the regular-hours view', PRESS_SAME_PICTURE_KEY, pressSamePictureOn, __setPressSamePictureForTests],
     ['the extended view and D / W / M', PRESS_SAME_PICTURE_WIDE_KEY, pressSamePictureWideOn, __setPressSamePictureWideForTests],
     ['indexClock', PRESS_INDEX_CLOCK_KEY, pressIndexClockOn, __setPressIndexClockForTests],
+    ['turn', PRESS_TURN_KEY, pressTurnOn, __setPressTurnForTests],
     ['a hover\'s own drawing', PRESS_OWN_DRAW_KEY, pressOwnDrawOn, __setPressOwnDrawForTests],
+    ['the grid\'s lasting axis share', GRID_AXIS_KEEP_KEY, gridAxisKeepOn, __setGridAxisKeepForTests],
+    ['the grid\'s typed layer', GRID_TYPED_LAYER_KEY, gridTypedLayerOn, __setGridTypedLayerForTests],
     ['wholeName', PRESS_WHOLE_NAME_KEY, pressWholeNameOn, __setPressWholeNameForTests],
     ['work for tickers left', PRESS_LEFT_WORK_KEY, pressLeftWorkOn, __setPressLeftWorkForTests],
     ['dayReturn', PRESS_DAY_RETURN_KEY, pressDayReturnOn, __setPressDayReturnForTests],
+    ['priceDispute', PRESS_PRICE_DISPUTE_KEY, pressPriceDisputeOn, __setPressPriceDisputeForTests],
   ])('S8 the server\'s kill turns a switch off over the browser\'s own 1: %s', (_, key, on, reset) => {
     const page = () => { __resetChartSpeedForTests(); reset(null) }
     localStorage.setItem(key, '1')
@@ -215,6 +227,30 @@ describe('the press switches', () => {
   it('S9 the quiet daily: off, the word and a witness, the word alone', () => {
     const read = (v) => { localStorage.removeItem(PRESS_QUIET_DAILY_KEY); if (v != null) localStorage.setItem(PRESS_QUIET_DAILY_KEY, v); __setPressQuietDailyForTests(null); return pressQuietDaily() }
     expect([null, '0', '1', 'word', 'yes'].map(read)).toEqual(['off', 'off', 'two', 'word', 'off'])
+  })
+
+  it("S13 the grid's lasting axis share: the build's 0 turns it off for a browser that has stored nothing; a stored 1 wins; the build's empty value is on", async () => {
+    const read = async (build, stored) => {
+      if (stored === null) localStorage.removeItem(GRID_AXIS_KEEP_KEY); else localStorage.setItem(GRID_AXIS_KEEP_KEY, stored)
+      vi.stubEnv('VITE_GRID_AXIS_KEEP', build); vi.resetModules()
+      try { return (await import('./pressSwitch')).gridAxisKeepOn() } finally { vi.unstubAllEnvs(); localStorage.removeItem(GRID_AXIS_KEEP_KEY) }
+    }
+    expect(await read('', null), 'the empty value the Dockerfile bakes').toBe(true)
+    expect(await read('0', null), 'VITE_... = 0').toBe(false)
+    expect(await read('0', '1')).toBe(true)
+    vi.resetModules()
+  })
+
+  it("S14 the grid's typed layer: the build's 0 turns it off for a browser that has stored nothing; a stored 1 wins; the build's empty value is on", async () => {
+    const read = async (build, stored) => {
+      if (stored === null) localStorage.removeItem(GRID_TYPED_LAYER_KEY); else localStorage.setItem(GRID_TYPED_LAYER_KEY, stored)
+      vi.stubEnv('VITE_GRID_TYPED_LAYER', build); vi.resetModules()
+      try { return (await import('./pressSwitch')).gridTypedLayerOn() } finally { vi.unstubAllEnvs(); localStorage.removeItem(GRID_TYPED_LAYER_KEY) }
+    }
+    expect(await read('', null), 'the empty value the Dockerfile bakes').toBe(true)
+    expect(await read('0', null), 'VITE_... = 0').toBe(false)
+    expect(await read('0', '1')).toBe(true)
+    vi.resetModules()
   })
 
   it("S11 a typed text's first completions: off under the speed kill at the load, and under the device store's once it is seen", () => {

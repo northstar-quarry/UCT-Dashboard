@@ -47,6 +47,10 @@ import { PaintMemberContext } from '../../../components/chart/paintLog'
 import OlderBarsNote from '../../../components/chart/pane/OlderBarsNote'
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 import { followRange } from './rangeSyncBus'
+import CellChartLayers from './CellChartLayers'
+import { createCellTyping } from './gridTypedLayer'
+import { gridAxisKeepOn } from '../../../components/chart/pressSwitch'
+import { refocusAfterPaint } from './refocusAfterPaint'
 
 // ⛔ Resolved ONCE at module scope: a lookup inside the handler would re-scan the
 // table on every keystroke, and a miss would silently disable the binding.
@@ -86,6 +90,7 @@ function GridChartCell({
   onToggleMaximize,   // () => void — expand/restore this cell
   chartApiById,       // the workspace's chart registry (ref) — this cell's UCT Agent adapter lives in it (gridAgentAdapter.js)
   onAgentChange,      // (write) => void — runs the Agent's write to this cell, so it counts as the Agent's ("the one you just changed")
+  typedLayer = null,  // the grid's one hidden chart (gridTypedLayer): the cell typed into draws the ticker there before Enter | null = none
   viewExtRef,         // ref — the extended-hours setting this cell draws with, told to the grid (useWorkedCellWarm)
   groupsActive,       // () => boolean — Groups mode: a new ticker here refills the whole grid
   pageTag = null,     // Scan (owner 2026-12-23): {rank, total, metric, isNew} — this chart's place in the list | {pinned} | null
@@ -99,6 +104,11 @@ function GridChartCell({
   const extRef = useRef(true)   // this cell's extended-hours setting (resolved below), read when a switch starts
   const { sym, member, search, primeTf, nearTfs } = useSoloSwitch(cell.sym || null, cell.tf, extRef)
   const pendingCueSym = usePendingCue(cell.sym || null, sym)
+  // ⚡ (2026-12-30) ...and named for this chart's hidden layer while it has the grid's (gridTypedLayer), as a /charts chart's search does
+  const typingRef = useRef(null)
+  const [typing] = useState(() => (typedLayer ? createCellTyping(() => (typedLayer.holds(cell.id) ? typingRef.current : null)) : null))
+  typingRef.current = { sym, tf: cell.tf, ext: extRef.current, member }
+  const typed = useMemo(() => (typing ? typing.search(search) : search), [typing, search])
 
   // ── Header data (mirrors ChartWidget so grid cells match the primary chart) ──
   const { prefs } = usePreferences(true, { keys: PREF_KEYS })
@@ -167,12 +177,14 @@ function GridChartCell({
   // The member's hand on this chart makes it the one that drives the others (a follower's echo can't pull it back).
   const claimRange = useCallback(() => { rangeBus?.claim?.(cellIdRef.current) }, [rangeBus])
 
+  const cellKeyRef = useRef(null)   // the region's own key handler, for a key pressed before the refocus (refocusAfterPaint)
   const handleSymbolChange = useCallback((s) => {
     if (!s) return
     onChange({ ...cell, sym: String(s).toUpperCase() })
     // Refocus the chart region so pick-ticker → type-next-ticker flows without
     // re-clicking (ChartWidget parity).
-    requestAnimationFrame(() => focusableRef.current?.focus({ preventScroll: true }))
+    if (gridAxisKeepOn()) refocusAfterPaint(() => focusableRef.current, (e) => cellKeyRef.current?.(e))
+    else requestAnimationFrame(() => focusableRef.current?.focus({ preventScroll: true }))
   }, [cell, onChange])
 
   const handleTfChange = useCallback((tf) => {
@@ -315,6 +327,7 @@ function GridChartCell({
     e.stopPropagation()   // typed ticker chars must never reach tool/TF hotkeys
     searchRef.current?.openWith(e.key)
   }, [sym, isFlagged, toggleFlag])
+  cellKeyRef.current = handleCellKeyDown
 
   // ── Right-click menu (clean grid menu — Option B from the design review) ──
   // The default app-root menu's "Chart settings" is unreachable in lite cells
@@ -355,8 +368,18 @@ function GridChartCell({
       .catch(() => setCtxToast('Could not set alert'))
   }, [ctxMenu, sym, createAlert, closeCtx])
 
+  // the hidden chart goes to the cell the keyboard is in, never to one the mouse only crosses (a hover sweep renders no chart)
+  const takeLayer = typedLayer ? () => typedLayer.take(cell.id) : undefined
+  const chartError = <div className={styles.cellError} role="alert">This chart hit an error. Change its ticker or timeframe to try again.</div>
+  const asLayers = (chart) => (typedLayer ? (
+    <CellChartLayers layer={typedLayer} typing={typing} cellId={cell.id} member={member} headerCs={headerCs} effectiveCs={effectiveCs}
+      crosshairBus={crosshairBus} rangeBus={rangeBus} sourceId={cellIdRef.current} hiddenRef={hiddenRef} rangeFlushRef={rangeFlushRef} fallback={chartError}>
+      {chart}
+    </CellChartLayers>
+  ) : chart)
+
   return (
-    <div className={styles.cell} data-grid-cell-id={cell.id} data-widget-id={cell.id} onPointerDownCapture={claimRange} onWheelCapture={claimRange}>
+    <div className={styles.cell} data-grid-cell-id={cell.id} data-widget-id={cell.id} onPointerDownCapture={claimRange} onWheelCapture={claimRange} onFocusCapture={takeLayer}>
       {/* ⭐⭐ The main chart's header (owner 2026-12-19): ONE row, the one component every sheet of charts wears */}
       <CellChartHeader
         className={styles.cellHead}
@@ -401,9 +424,9 @@ function GridChartCell({
           searchRef,
           boundsRef: focusableRef,
           onSymbolChange: handleSymbolChange,
-          onTypedIntent: search.onTypedIntent,
-          onTypedCandidates: search.onTypedCandidates,
-          onTypedLocal: search.onTypedLocal,
+          onTypedIntent: typed.onTypedIntent,
+          onTypedCandidates: typed.onTypedCandidates,
+          onTypedLocal: typed.onTypedLocal,
         }}
         rightSlot={(
           <>
@@ -453,9 +476,9 @@ function GridChartCell({
         onKeyDown={handleCellKeyDown}
       >
         {sym ? (
-          <ErrorBoundary key={cell.id} resetKey={`${sym}|${cell.tf}`} onError={() => noteChartFault(cell.id)} fallback={<div className={styles.cellError} role="alert">This chart hit an error. Change its ticker or timeframe to try again.</div>}>
+          <ErrorBoundary key={cell.id} resetKey={`${sym}|${cell.tf}`} onError={() => noteChartFault(cell.id)} fallback={chartError}>
           <PaintMemberContext.Provider value={member}>
-          <StockChart
+          {asLayers(<StockChart
             sym={sym}
             tf={cell.tf}
             viewLockKey={null}
@@ -522,9 +545,9 @@ function GridChartCell({
             sessionView={sessionView}
             hideExtHoursToolbarToggle
             axisTextMax={axisTextMax}
-          />
+          />)}
           </PaintMemberContext.Provider>
-          <OlderBarsNote settings={effectiveCs} noticeScope={noticeScope} />
+          {typedLayer ? null : <OlderBarsNote settings={effectiveCs} noticeScope={noticeScope} />}
           {pendingCueSym ? <PendingSwitchCue sym={pendingCueSym} /> : null}
           </ErrorBoundary>
         ) : (

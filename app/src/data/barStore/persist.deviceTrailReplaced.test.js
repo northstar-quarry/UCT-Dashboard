@@ -1,8 +1,9 @@
 // (2026-12-13, diagnostics) A SAVED COPY THAT TAKES A KEY FROM THE DEVICE COPY IS NAMED ON THE TESTER'S TRAIL
 // (persist.deviceTrailOf): `replaced:<source>/<invalidatedFor>`, with what the key holds then (`saved`). The 12-12
 // extended-hours sweeps saw 54 typed switches whose device copy joined and then lost the key ('stamped'), and no rail built
-// from the trail as it was reproduced it. Through the real store; here a saved copy on another price basis replaces the device
-// rows (reducer: a local copy over `lakeOnly` rows whose shared bars do not prove one basis).
+// from the trail as it was reproduced it. Through the real store; here a saved copy on another price basis took the device rows
+// away (reducer: a local copy over `lakeOnly` rows whose shared bars do not prove one basis). (2026-12-30) Since that day neither of
+// two such copies is left (`replaced:idb/price_dispute`, reducer `_disputes`); with its switch off the saved one replaces, as before.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -13,6 +14,7 @@ import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { memClear } from '../../utils/barsMemCache'
 import { _resetExtHours } from '../deviceStore/extHours'
 import { setViewShowExtended } from '../../utils/viewSession'
+import { __setPressPriceDisputeForTests } from '../../components/chart/pressSwitch'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -34,7 +36,7 @@ const KEY = keyOf({ sym: 'AAA', tf: '5', session: 'eth' })
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NIGHT); _resetExtHours({ on: true, account: true }); setViewShowExtended(true) })
-afterEach(() => { vi.useRealTimers(); _resetExtHours(); setViewShowExtended(false); localStorage.removeItem('uct.deviceStore.diag') })
+afterEach(() => { vi.useRealTimers(); _resetExtHours(); setViewShowExtended(false); localStorage.removeItem('uct.deviceStore.diag'); __setPressPriceDisputeForTests(null) })
 
 async function run(tester, px) {
   localStorage.setItem('uct.deviceStore.diag', tester ? '1' : '0')
@@ -56,7 +58,16 @@ async function run(tester, px) {
 }
 
 describe('the device trail names a saved copy that took the key from the device copy', () => {
-  it('replaced:<source>/<invalidatedFor>, with the saved copy as the key holds it (its rows replaced the device rows)', async () => {
+  it('replaced:idb/price_dispute, with the saved copy as it landed: on another price basis neither of the two is left', async () => {
+    const { trail, source } = await run(true, 10)
+    expect(source, 'the key holds neither').toBe(null)
+    expect(trail[0].why, 'NON-VACUITY: the device copy held it first').toBe('joined')
+    const r = trail.find((x) => x.why.startsWith('replaced:'))
+    expect(r).toMatchObject({ why: 'replaced:idb/price_dispute', saved: { source: 'idb', deviceRows: false, n: 700, last: DEV.at(-1).t, cacheKey: 'b1:AAA:5:eth', historyRev: 3 } })
+  })
+
+  it('...its switch off: replaced:<source>/<invalidatedFor>, with the saved copy as the key holds it (its rows replaced the device rows)', async () => {
+    __setPressPriceDisputeForTests(false)
     const { trail, source } = await run(true, 10)
     expect(source, 'NON-VACUITY: the saved copy took the key').toBe('idb')
     expect(trail[0].why, 'NON-VACUITY: the device copy held it first').toBe('joined')

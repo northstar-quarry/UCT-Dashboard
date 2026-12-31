@@ -2,7 +2,7 @@
 // server's chart-speed kill over any key, and a page left open hears that kill too.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { CHART_SPEED_COOKIE, __resetChartSpeedForTests } from '../../lib/chartSpeed'
-import { liveSoonOn, LIVE_SOON_KEY, KILL_REREAD_MS, __resetLiveSoonForTests } from './liveSoonSwitch'
+import { liveSoonOn, shortProofOn, wholeFirstOn, LIVE_SOON_KEY, SHORT_PROOF_KEY, WHOLE_FIRST_KEY, KILL_REREAD_MS, __resetLiveSoonForTests } from './liveSoonSwitch'
 
 const kill = () => { document.cookie = `${CHART_SPEED_COOKIE}=0; path=/` }
 const clear = () => { document.cookie = `${CHART_SPEED_COOKIE}=; max-age=0; path=/` }
@@ -44,5 +44,29 @@ describe('liveSoonOn', () => {
     const jar = vi.spyOn(document, 'cookie', 'get')
     for (let i = 0; i < 600; i++) { vi.setSystemTime(Date.now() + 200); liveSoonOn() }      // two minutes at five rows a second
     expect(jar).toHaveBeenCalledTimes(120_000 / KILL_REREAD_MS)
+  })
+})
+
+describe('the two rules with a switch of their own (2026-12-30)', () => {
+  it.each([[null, true], ['1', true], ['0', false]])('the key %j -> %s, each alone', (v, on) => {
+    for (const [key, mine, other] of [[SHORT_PROOF_KEY, shortProofOn, wholeFirstOn], [WHOLE_FIRST_KEY, wholeFirstOn, shortProofOn]]) {
+      localStorage.clear(); newPageLoad()
+      if (v !== null) localStorage.setItem(key, v)
+      expect([mine(), other(), liveSoonOn()], key).toEqual([on, true, true])
+    }
+  })
+
+  it('storage refused: both on', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('refused') })
+    expect([shortProofOn(), wholeFirstOn()]).toEqual([true, true])
+  })
+
+  it('the proof of a kept copy is read as before with the early joining off, and under the server\'s kill, on a page left open too', () => {
+    localStorage.setItem(LIVE_SOON_KEY, '0')
+    expect(shortProofOn()).toBe(false)
+    localStorage.clear(); newPageLoad()
+    expect(shortProofOn()).toBe(true)
+    kill(); vi.setSystemTime(Date.now() + KILL_REREAD_MS)
+    expect(shortProofOn()).toBe(false)
   })
 })
