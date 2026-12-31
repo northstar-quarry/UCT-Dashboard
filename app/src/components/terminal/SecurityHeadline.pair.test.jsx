@@ -134,3 +134,28 @@ describe('BTCUSD the server admits', () => {
   })
 })
 
+
+// (2026-12-30) CoinGecko's plan wants its credit visible beside its price: the pair line names a CoinGecko price's
+// source in CoinGecko's own words. An FMP price keeps the plain name (the tests above).
+describe('a coin CoinGecko prices', () => {
+  const GECKO_PAIRS = { source: 'CoinGecko', pairs: [{ symbol: 'ZZZUSD', name: 'Zed', base: 'ZZZ', quote: 'USD', source: 'CoinGecko' }] }
+  const GECKO_QUOTE = { symbol: 'ZZZUSD', source: 'CoinGecko', state: 'fresh', price: 2.5, change_pct: 1.2, as_of: 1794657600 }
+
+  it('says "Data provided by CoinGecko" in the line, with the time of the price', async () => {
+    routes['/api/crypto/pairs?symbol=ZZZUSD'] = GECKO_PAIRS
+    routes['/api/crypto/quote/ZZZUSD'] = GECKO_QUOTE
+    fresh(<SecurityHeadline sym="ZZZUSD" />)
+    await waitFor(() => expect(line().getAttribute('data-state')).toBe('priced'))
+    expect(screen.getByTestId('security-headline-source').textContent).toBe('· Data provided by CoinGecko, as of Nov 14, 7:00 AM ET')
+    expect(line().textContent).not.toMatch(NOT_LIVE)
+  })
+
+  it('CONTROL: the same coin priced by FMP names FMP and carries no CoinGecko credit', async () => {
+    routes['/api/crypto/pairs?symbol=ZZZUSD'] = GECKO_PAIRS
+    routes['/api/crypto/quote/ZZZUSD'] = { ...GECKO_QUOTE, source: 'FMP' }
+    fresh(<SecurityHeadline sym="ZZZUSD" />)
+    await waitFor(() => expect(line().getAttribute('data-state')).toBe('priced'))
+    expect(screen.getByTestId('security-headline-source').textContent).toBe('· FMP, as of Nov 14, 7:00 AM ET')
+    expect(line().textContent).not.toMatch(/CoinGecko/)
+  })
+})

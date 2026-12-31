@@ -443,6 +443,7 @@ def _wait_rig(monkeypatch, start=NIGHT, due=ASOF, sweep_takes=None, boom=False):
         if boom:
             raise RuntimeError("vendor")
         return {"asked": 1}
+    monkeypatch.setattr(ffseed, "_go_on", False)          # a night's build of another test file asks for the next turn at once
     monkeypatch.setattr(ffseed, "_wall", lambda: c.t)
     monkeypatch.setattr(depth, "due", lambda now=None: due)
     monkeypatch.setattr(depth, "sweep", sweep)

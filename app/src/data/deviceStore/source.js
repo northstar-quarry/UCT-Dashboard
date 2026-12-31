@@ -119,13 +119,21 @@ const _hit = (cols, eth = false) => {
     // `rthWholeFrom` (2026-12-07): the copy is every regular-session bar the server can serve of the symbol (engine.js
     // `rthWhole`), and this is its first bar's time: a regular-hours view paints it at once however short. null: not known.
     rthWholeFrom: cols.rthWhole === true ? cols.t[0] : null,
+    // `rthListed` (2026-12-30): ...and the symbol was listed on that very day (engine.js): nothing older exists, so the bar speaks
+    // for ANY copy held that starts there, not only for the device's own (persist.heldFromListing).
+    rthListed: cols.rthWhole === true && cols.rthListed === true,
     // `seriesFrom` (2026-12-09): the server's stated oldest row of the series (the pack trailer's `series_from`, the same
     // statement as an /api/bars full answer's): the bar store holds the whole series while its rows reach back to it
     // (reducer `wholeFrom`, persist._deviceHit). null: no claim.
     seriesFrom: Number.isSafeInteger(cols.seriesFrom) ? cols.seriesFrom : null,
+    // `dayOk` (2026-12-29, D only): the as-of session of a copy the build's list names (engine.js `_dayOkOf`): its rows are the
+    // server's whole daily through that day, which the ticker did not trade (fresh.deviceDayProven). null: not named.
+    dayOk: typeof cols.dayOk === 'string' ? cols.dayOk : null,
     // `historyRev` (2026-12-10): the server's history_rev a W / M copy's bars were proven at (resample.composeServed), or null:
     // the bar store's entry then holds it, and an answer of another history replaces the copy (reducer histRose).
     historyRev: Number.isSafeInteger(cols.historyRev) ? cols.historyRev : null,
+    // `noDayRow` (2026-12-29): the day the server's daily set holds no row of for this ticker (live.js), or null (barStore/quietDaily)
+    noDayRow: typeof cols.noDayRow === 'string' ? cols.noDayRow : null,
     n, through, savedAt: through != null ? through * 1000 : buildTimeMs(cols.build), formingT, lastT: cols.t[n - 1],
     // `builtAt` (2026-12-13): when the copy's pack was built (epoch ms), or null: a saved copy of an older history than this
     // gives the device copy the bars the two share (barStore reducer `deviceBuiltSince`)
@@ -241,6 +249,24 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
         })
         .catch(_readFailed)
     },
+    /** (2026-12-30, ./aheadMemory) The typed text's first completions into the page's memory: `list` = [{syms, tf}]. A client not loaded
+     *  yet reads none. W / M are read as `peek` joins them: their own pack's copy and the daily one. */
+    readAhead(list) {
+      const c = current()
+      if (typeof c?.readAhead !== 'function') return
+      const by = new Map()
+      const put = (T, syms) => { if (syms.length) by.set(T, [...new Set([...(by.get(T) || []), ...syms])]) }
+      for (const { syms, tf } of list) {
+        const T = String(tf)
+        if (wmNamedTf(T) && !tfs.has(T)) { put('D', syms.filter((s) => _named(c, s))); continue }
+        if (!(isEthSlot(T) || tfs.has(T))) continue
+        put(T, syms)
+        if (packTfs.has(T)) put('D', syms)
+      }
+      c.readAhead([...by].map(([tf, syms]) => ({ tf, syms })))
+    },
+    /** The typing is over (client.endAhead). */
+    endAhead(o) { current()?.endAhead?.(o) },
     /** (2026-12-06) SYNCHRONOUS: did the nightly build prove `sym` has no bars at `tf` (client.isAbsent)? False on any
      *  doubt: a timeframe the device does not serve, no client yet (it is started, as for a peek), a client without the
      *  list, a throw. The bar store's provisional no-data state asks this (barStore/persist.js `_deviceAbsent`). */

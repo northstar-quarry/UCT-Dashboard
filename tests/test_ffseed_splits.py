@@ -7,7 +7,9 @@ and "could not ask": the field appears only when Massive answered completely for
 names every seed symbol with a split executing that session (forward or reverse, either vendor
 spelling), and `symbols` is the OBJECT the device reads.
 """
-from datetime import date
+import json
+import logging
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -181,3 +183,128 @@ def test_the_manifest_carries_the_list_or_omits_it(monkeypatch):
     built = ffseed.build(tfs=["D"], symbols=["AAA"], asof=asof, read=read, min_symbols=1)
     assert "splits" not in built["manifest"]                  # the guard stays closed ...
     assert built["packs"]["D"]                                 # ... and the build still publishes
+
+
+def test_the_list_names_the_wider_packs_tickers_too(monkeypatch):
+    """(2026-12-30) A device judges EVERY pack by this one list (engine.js `_serve`). It was asked for the main packs'
+    tickers alone: on a day five of the wider packs' split it was empty, and ONCY's daily copy (1 for 40) stood 40 times
+    below the server's answer with nothing to refuse it."""
+    asof = date(2026, 11, 18)
+    day = {"t": asof.isoformat(), "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}
+    held = {"AAA", "WIDE", "WIDE-B", "WIDEF", "CALM"}
+
+    def read(sym, tf, count):
+        return ([day], 1) if sym in held else ([], 0)
+
+    monkeypatch.setattr(ffseed, "_massive_split_rows",
+                        lambda s: _rows(("WIDE", s, 40, 1), ("WIDE.B", s, 1, 2), ("NOBODY", s, 1, 3)))
+    monkeypatch.setattr(ffseed, "_fmp_cached_splits", lambda sym: [("2026-11-19", 3.0)] if sym == "WIDEF" else [])
+    kw = dict(tfs=["D"], symbols=["AAA"], asof=asof, read=read, min_symbols=1)
+    m = ffseed.build(ext_symbols=["WIDE", "WIDE-B", "WIDEF", "CALM"], **kw)["manifest"]
+    assert (m["tfs"]["D"]["symbols"], m["ext"]["D"]["symbols"]) == (1, 4), "NON-VACUITY: the wider pack holds them"
+    assert m["splits"] == {"session": "2026-11-19", "symbols": {"WIDE": 0.025, "WIDE-B": 2.0, "WIDEF": 3.0}}
+    m = ffseed.build(ext_symbols=[], **kw)["manifest"]
+    assert m["splits"] == {"session": "2026-11-19", "symbols": {}}, "a build of the main packs alone names its own"
+
+
+# (2026-12-30) THE OPERATOR'S OWN NAMES (FFSEED_SPLITS_EXTRA): HCAI's 1 for 250 of Monday 2027-01-04 was not on the vendor's
+# list three sessions ahead. Friday 2027-01-01 is a holiday: the session after Thursday 12-31 is that Monday.
+THU, MON = date(2026, 12, 31), date(2027, 1, 4)
+CLOSED = ("2026-11-26", "2026-12-25", "2027-01-01")
+MAIN, WIDE = ["AAA", "BRK-B", "HCAI"], ["OBAI", "SXTC"]
+
+
+def _night(monkeypatch, asof, extra=None, *, vendor=(("AAA", "2027-01-04", 1, 2),)):
+    """One nightly build of MAIN and WIDE, the vendor listing `vendor`, FFSEED_SPLITS_EXTRA = `extra` (None: not set):
+    (manifest, {(main | ext): pack bytes}, the variable's log lines)."""
+    if extra is None:
+        monkeypatch.delenv("FFSEED_SPLITS_EXTRA", raising=False)
+    else:
+        monkeypatch.setenv("FFSEED_SPLITS_EXTRA", extra)
+    monkeypatch.setattr(ffseed, "_fmp_cached_splits", _no_fmp)
+    if vendor is None:
+        def down(session):
+            raise rca.CorpActionsUnavailable("down")
+        monkeypatch.setattr(ffseed, "_massive_split_rows", down)
+    else:
+        monkeypatch.setattr(ffseed, "_massive_split_rows", lambda s: _rows(*vendor))
+    days = [d for d in (THU - timedelta(days=n) for n in range(420, -5, -1)) if d <= asof and d.weekday() < 5
+            and d.isoformat() not in CLOSED]
+
+    def read(sym, tf, count):
+        k = 1 + (MAIN + WIDE).index(sym)
+        rows = [{"t": d.isoformat(), "o": 10.0 * k + i % 7, "h": 10.0 * k + 8 + i % 5, "l": 10.0 * k - i % 3,
+                 "c": 10.0 * k + i % 11 % 7, "v": 1000 * k + 37 * i % 991} for i, d in enumerate(days)]
+        return rows[-count:], len(rows)
+
+    packs, lines = {}, []
+    h = logging.Handler()
+    h.emit = lambda r: lines.append(r.getMessage())
+    ffseed.log.addHandler(h)
+    try:
+        m = ffseed.build(tfs=["D"], symbols=MAIN, ext_symbols=WIDE, asof=asof, read=read, min_symbols=1,
+                         now=datetime(asof.year, asof.month, asof.day, 23, 41, tzinfo=timezone.utc),
+                         on_pack=lambda tf, data, entry: packs.update(main=data),
+                         on_ext=lambda tf, data, entry: packs.update(ext=data))["manifest"]
+    finally:
+        ffseed.log.removeHandler(h)
+    assert set(packs) == {"main", "ext"}, "NON-VACUITY: both packs were built"
+    return m, packs, [x for x in lines if "FFSEED_SPLITS_EXTRA" in x]
+
+
+def test_the_operators_names_are_listed_on_their_own_day_alone(monkeypatch):
+    extra = "HCAI:2027-01-04,SXTC:2027-01-04,OBAI:2027-01-05"
+    m, _, _ = _night(monkeypatch, THU, extra)
+    # a main and a wider name beside the vendor's, null for a ratio nobody gave (the device reads the names)
+    assert m["splits"] == {"session": "2027-01-04", "symbols": {"AAA": 2.0, "HCAI": None, "SXTC": None}}
+    assert json.loads(json.dumps(m))["splits"]["symbols"]["HCAI"] is None
+    m, _, _ = _night(monkeypatch, MON, extra)               # the next night: both are done, the later day's has come
+    assert m["splits"] == {"session": "2027-01-05", "symbols": {"OBAI": None}}
+    m, _, _ = _night(monkeypatch, date(2026, 12, 30), extra)
+    assert m["splits"] == {"session": "2026-12-31", "symbols": {}}, "not a day early"
+
+
+def test_the_operators_list_says_in_one_line_what_became_of_each_entry(monkeypatch):
+    m, _, lines = _night(monkeypatch, THU, " HCAI:2027-01-04, brk.b:2027-01-02,AAA:2027-01-04,OBAI:2027-01-05,,"
+                                           "GONE:2027-01-04,SXTC:2026-12-31,SXTC,SXTC:4 Jan,SXTC:20270104,:2027-01-04,")
+    # (a holiday or weekend date counts for the session after it, as the vendor's rows do; a listed ratio is kept)
+    assert m["splits"]["symbols"] == {"AAA": 2.0, "BRK-B": None, "HCAI": None}
+    assert lines == [
+        "[ffseed] split list for 2027-01-04, FFSEED_SPLITS_EXTRA: named HCAI, BRK-B; listed already AAA; "
+        "for a later day OBAI:2027-01-05; ignored GONE:2027-01-04 (no such ticker in this build), "
+        "SXTC:2026-12-31 (past), SXTC (not NAME:YYYY-MM-DD), SXTC:4 Jan (not NAME:YYYY-MM-DD), "
+        "SXTC:20270104 (not NAME:YYYY-MM-DD), :2027-01-04 (not NAME:YYYY-MM-DD)"]
+
+
+def test_without_the_operators_list_a_build_is_byte_for_byte_what_it_was(monkeypatch):
+    def same(a, b):
+        return json.dumps(a[0], sort_keys=True) == json.dumps(b[0], sort_keys=True) and a[1] == b[1]
+
+    unset, empty = _night(monkeypatch, THU), _night(monkeypatch, THU, " ")
+    named = _night(monkeypatch, THU, "HCAI:2027-01-04")
+    assert unset[0]["splits"] == {"session": "2027-01-04", "symbols": {"AAA": 2.0}} and unset[2] == empty[2] == []
+    with monkeypatch.context() as mp:
+        mp.setattr(ffseed, "with_extra_splits", lambda sp, symbols: sp)       # the build without this rule at all
+        before = _night(mp, THU)
+    assert same(unset, before) and same(empty, before)
+    # ...and with it the list alone differs: every pack, and everything else the manifest says, is the same
+    assert not same(named, before) and named[1] == before[1]
+    assert {**named[0], "splits": 0} == {**before[0], "splits": 0}
+
+
+def test_the_operators_names_make_no_list_where_the_vendor_did_not_answer(monkeypatch):
+    m, _, _ = _night(monkeypatch, THU, "HCAI:2027-01-04", vendor=None)
+    assert "splits" not in m                                # a list of one name would clear every other one
+
+
+def test_the_next_nights_small_update_replaces_the_operators_names_whole(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    ops = {}
+    for extra in (None, "HCAI:2027-01-04"):
+        base, held, _ = _night(monkeypatch, THU, extra)
+        ffseed._cache_pack(base["build"], "D", held["main"])
+        new, packs, _ = _night(monkeypatch, MON, extra)
+        d = ffseed.attach_delta("D", packs["main"], dict(new["tfs"]["D"]), base, MON.isoformat(), lambda k, b: True)
+        ops[extra] = (d["ops"]["replace"], d["ops"]["merge"])
+    # AAA is the vendor's; HCAI's rows of before the split are not carried across: its whole record goes with the update
+    assert ops == {None: (1, 2), "HCAI:2027-01-04": (2, 1)}

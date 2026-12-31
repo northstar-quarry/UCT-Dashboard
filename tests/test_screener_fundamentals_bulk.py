@@ -1045,3 +1045,13 @@ def test_a_peg_divided_by_a_rounded_zero_growth_is_refused():
                                "priceToEarningsDilutedRatioTTM": "36.2"}) == pytest.approx(842.6)
     assert fb.value_for(spec, {"priceToEarningsDilutedGrowthRatioTTM": "-6.007",
                                "priceToEarningsDilutedRatioTTM": "11.4"}) == pytest.approx(-6.007)
+
+
+def test_a_price_over_a_rounded_zero_of_earnings_is_refused():
+    """The FMP row of Kopin on 2026-12-30, and of Lindblad before the diluted field was read: four quarters that add up to nothing leave 1e-17,
+    and the price over that is no multiple. The largest true ones stay (Mission Produce, on a hundredth of a cent)."""
+    spec = fb.RATIO_SPECS["pe_ttm"]
+    for residue in ("381905248401018050", "-727961843768166900", "1e9"):
+        assert fb.value_for(spec, {"priceToEarningsDilutedRatioTTM": residue}) is None
+    for true in (-92833.3333333304, 34.21, 9e8):
+        assert fb.value_for(spec, {"priceToEarningsDilutedRatioTTM": str(true)}) == pytest.approx(true)

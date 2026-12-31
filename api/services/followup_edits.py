@@ -296,6 +296,31 @@ def _held(word: str, holds: frozenset) -> bool:
     return len(w) > 2 and w in holds and w not in GENERIC and word.lower() not in GENERIC
 
 
+#: ⭐⭐ (2026-12-30, the standard set: "Nasdaq" after a build of NYSE new highs was met with "a change, or a new
+#: indicator?", in both runs) ONE BARE VALUE: a market, a timeframe, a ticker. Alone it asks for nothing to be built; said
+#: after a build it is the same thing on that value.
+_MARKET = (r"nasdaq(?:\s*100)?|nyse|amex|arca|russell(?:\s*(?:1000|2000|3000))?|dow(?:\s+jones)?|small\s*caps?|mid\s*caps?|"
+           r"large\s*caps?|mega\s*caps?|semis?|semiconductors?|tech(?:nology)?|financials?|energy|health\s*care|"
+           r"industrials?|utilities|staples|discretionary|materials|real\s+estate|biotechs?|(?:the\s+)?(?:whole|full|total)\s+market")
+_SPAN = r"daily|weekly|monthly|quarterly|yearly|annual(?:ly)?|hourly|intraday|pre-?market|after\s*hours"
+_ONE_VALUE = re.compile(r"^\W*(?:(?:on|in|for|to|the|try|now|and)\s+)*(?:" + _MARKET + "|" + _SPAN + r")(?:\s+(?:please|stocks?|names))?\W*$", re.I)
+_A_TICKER = re.compile(r"^\W*([A-Z]{2,5}(?:[.-][A-Z])?)\W*$")
+_NOT_A_TICKER = frozenset("OK OKAY YES NO NAH YEP YEAH HMM HM UM WOW LOL OMG WTF THX TY PLS HELP STOP WAIT NICE COOL GOOD GREAT WHAT "
+                          "WHY HOW WHO AND BUT THE".split())
+
+
+def one_value(words: Any) -> bool:
+    """Is the whole message one bare value (a market, a timeframe, a ticker in capitals)? The caller has already read
+    a built-in's name ("RSI", "MACD") as that indicator. Never raises (False)."""
+    try:
+        if not isinstance(words, str) or not on():
+            return False
+        m = _A_TICKER.match(words)
+        return bool(_ONE_VALUE.match(words)) or bool(m and m.group(1) not in _NOT_A_TICKER)
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def refers_to_what_is_there(words: Any, program: Iterable[str] = (), earlier: Iterable[str] = ()) -> Optional[str]:
     """The name of the rule by which these words refer to what the conversation already holds, or None. ``program`` is
     the working program's own words (its vocabulary and `written_words`), ``earlier`` the member's earlier words

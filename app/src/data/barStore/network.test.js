@@ -4,7 +4,7 @@
 // Fake timers + a mocked request; the server answers from the simulated clock.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork, barsUrl, DAILY_POLL_MS, deltaWithinBudget, barsCountFor, SHOWN_HEDGE_MS } from './network'
+import { createNetwork, barsUrl, DAILY_POLL_MS, deltaWithinBudget, barsCountFor, OLDER_FILL_SOON_MS, SHOWN_HEDGE_MS } from './network'
 import { keyOf } from './types'
 import { bucketStartUnix } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -456,7 +456,9 @@ describe('what is asked', () => {
     w.net.start(key)
     await vi.advanceTimersByTimeAsync(0)
     const before = w.registry.getSnapshot(key)
-    const res = await w.net.scrollBack(key)
+    const asked = w.net.scrollBack(key)
+    await vi.advanceTimersByTimeAsync(OLDER_FILL_SOON_MS)   // (still filling when asked again: that answer is the read's)
+    const res = await asked
     expect(res.filling).toBe(true)
     expect(res.refused).toBeUndefined()
     expect(res.added).toBe(0)

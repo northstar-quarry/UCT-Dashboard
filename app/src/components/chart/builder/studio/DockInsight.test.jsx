@@ -27,9 +27,14 @@ describe('insightLane — which reader the dock offers', () => {
   it('a Pine script the conversation is about: "Inspect a bar"', () => {
     expect(insightLane({ working: null, workingScript: { lane: 'pine', source: PINE } })).toBe('pine')
   })
-  it('CONTROL: a JavaScript script, a script indicator, or nothing built offers no reader', () => {
-    expect(insightLane({ working: null, workingScript: { lane: 'js', source: 'return 1' } })).toBeNull()
-    expect(insightLane({ working: { compute: { kind: 'script', source: 'x' } } })).toBeNull()
+  it('a JavaScript program: the same question as a formula', () => {
+    expect(insightLane({ working: null, workingScript: { lane: 'js', source: 'x' } })).toBe('script')
+    expect(INSIGHT_LABEL.script).toBe(INSIGHT_LABEL.formula)
+  })
+  it('CONTROL: a script beside the indicator being worked on, one with no text, or nothing built offers no reader', () => {
+    expect(insightLane({ working: null, workingScript: { lane: 'js', source: 'return 1', companion: true } })).toBeNull()
+    expect(insightLane({ working: null, workingScript: { lane: 'js', source: ' ' } })).toBeNull()
+    expect(insightLane({ working: null, workingScript: { lane: 'other', source: 'x' } })).toBeNull()
     expect(insightLane({ working: { compute: { kind: 'native' } } })).toBeNull()
     expect(insightLane({})).toBeNull()
     expect(insightLane({ working: null, workingScript: { lane: 'pine', source: '   ' } })).toBeNull()

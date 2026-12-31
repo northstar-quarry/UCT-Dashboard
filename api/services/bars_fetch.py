@@ -48,7 +48,7 @@ from api.services.bars_payload import PayloadResponse as JSONResponse
 from api.services.nyse_calendar import (
     NYSE_HOLIDAYS_YYYYMMDD as _NYSE_HOLIDAYS_YYYYMMDD_LEAF,
 )
-from api.services.cache import cache
+from api.services.cache import TTLCache as _TTLCache, cache
 from api.services import bars_disk_cache as disk_cache
 from api.services import bars_sqlite as _sqlite
 # ⛔⛔ SEVERAL bars-api PROCESSES (BARS_API_WORKERS > 1, review of #2962 H1 + M1): every cap and single-flight map
@@ -3774,14 +3774,20 @@ def _wm_completed_only(ticker_up: str, tf: str, stored_rows: list, d_last, *, wr
     read of a name the live store did not cover (in session outside the snapshot, after the close until the poll
     settled, a name whose daily is a session behind) served the frozen first-day row and redrew it on revalidation.
     In its place: only a period that ENDED before the daily's own tail's period (the daily ran past it), so a daily that
-    stopped mid-period never stands in for a period it only partly holds."""
+    stopped mid-period never stands in for a period it only partly holds.
+    ⛔ (2026-12-29, the month turn) AND THE STORED TAIL'S OWN PERIOD ONCE THE DAILY HAS RUN PAST IT: a December nobody asked
+    for since 12-24 is behind the daily's January like any other completed month. It was left to
+    `_reconcile_developing_period`, whose 26 newest daily rows no longer hold a whole December from January's 5th session on."""
     try:
         if not d_last:
             return None
         before = _wm_key_of(tf, int(d_last))
         by = {int(r[0]): tuple(r) for r in stored_rows}
         todo, pre = [], []
-        for k, (row, p) in _wm_back_periods(ticker_up, tf, int(d_last), int(stored_rows[-1][0]), by).items():
+        upto = int(stored_rows[-1][0])
+        if upto < before and _wm_turn_enabled():
+            upto = _wm_next_key(tf, upto)      # `_wm_back_periods` stops before this key's period
+        for k, (row, p) in _wm_back_periods(ticker_up, tf, int(d_last), upto, by).items():
             if k < before and _wm_differs(by.get(k), p):
                 pre.append(by[k])
                 todo.append(p)
@@ -3936,6 +3942,89 @@ def _kick_daily_hole_repair(ticker_up: str, missing: list) -> bool:
     return True
 
 
+def _wm_turn_enabled() -> bool:
+    """The OFF switch (read per call) of the rule for W/M periods that have ENDED (`_wm_short_since`, and the stored
+    tail's own period in `_wm_completed_only`): BARS_WM_TURN=0 answers as before 2026-12-29."""
+    return _os.environ.get("BARS_WM_TURN", "1") != "0"
+
+
+#: how long the provider's answer for a W/M period that had ended keeps a first answer from waiting for it again, and
+#: how long a request that brought nothing does (an outage, a name it does not know: answered as before meanwhile)
+_WM_ENDED_ASKED_TTL = 6 * 3600
+_WM_ENDED_SILENT_TTL = 600
+#: "TICKER_tf_period" -> 1 (it answered) or 0. ⛔ Never in the shared `cache` (1,000 entries: the app's hot answers).
+_wm_asked = _TTLCache(max_size=20000)
+
+
+def _wm_has_ended(tf: str, key: int) -> bool:
+    """The last NYSE session of the W/M period `key` has closed (16:00 ET)."""
+    days = _wm_period_sessions(tf, int(key), _wm_period_end_ymd(tf, int(key)))
+    return bool(days) and days[-1] <= _last_closed_session_yyyymmdd()
+
+
+def _wm_note_asked(ticker_up: str, tf: str, key, answered: bool) -> None:
+    """The provider was asked for the W/M series from the period `key` on (`_bounded_date_delta`) and `answered` with it
+    or not. Remembered (1 or 0) for the periods that had ended by then: an answer from before a period's last close
+    proves nothing about that session."""
+    if tf not in ("W", "M"):
+        return
+    try:
+        k = int(key)
+        for _ in range(_WM_BACK_PERIODS[tf] + 2):      # (more periods than `_wm_short_since` looks at)
+            if not _wm_has_ended(tf, k):
+                break
+            _wm_asked.set(f"{ticker_up}_{tf}_{k}", int(answered),
+                          ttl=_WM_ENDED_ASKED_TTL if answered else _WM_ENDED_SILENT_TTL)
+            k = _wm_next_key(tf, k)
+    except Exception:                      # noqa: BLE001 - not remembered: a later read asks again
+        pass
+
+
+def _wm_short_since(ticker_up: str, tf: str, rows: list, d_last):
+    """The oldest W/M period of the answer `rows` that has ENDED and whose candle lacks trading the stored daily holds of
+    it, where the daily may not stand in for the candle (a session missing from it, or another price basis): the first
+    answer waits for the provider's series from that period on. None: nothing is short. Looked at: the overlay's own span
+    (`_WM_BACK_PERIODS` before the daily's newest period).
+    ⛔⛔ (2026-12-29, the month turn) A HALF MONTH WAS SERVED AS A COMPLETED ONE. A name with a day without a trade has a
+    "hole" in its daily, so neither the overlay nor the reconcile may rebuild that week or month: 14 of 22 thin names held
+    December as it stood on the day somebody last asked for it. While December ran, the first answer waited for the
+    provider (`_wm_cold_behind`: the closes differ). From the first trade of January on, the daily's newest period was
+    January, whole, and the answer was served at once: half a December with January appended. A period BEHIND the stored
+    newest one was never asked for again (2 of 16 thin names: the week before the running one).
+    Lacks = another close than the daily's last one of the period, less volume, a lower high or a higher low. A daily that
+    holds every session of the period, on one price basis, needs no wait: where it is further along it has replaced the
+    candle on this very answer (`_wm_overlay`, `_wm_completed_only`, `_reconcile_developing_period`), and where it is not
+    the candle is the fresher one. ONE WAIT per name and period: once the provider was asked (`_wm_note_asked`) what is
+    stored is its word, or it has none. A key an undo restored is never asked for."""
+    if not d_last or not rows or not _wm_turn_enabled():
+        return None
+    try:
+        held = {int(r[0]): r for r in rows}
+        days: dict = {}
+        for r in _sqlite.get_bars_since(ticker_up, "D", _wm_period_start(tf, _wm_back_start(tf, int(d_last))) - 1) or []:
+            days.setdefault(_wm_key_of(tf, int(r[0])), []).append(r)
+        for k in sorted(held.keys() & days.keys()):
+            h, own = held[k], days[k]
+            if (h[4] == own[-1][4] and h[5] >= sum(r[5] for r in own) and h[2] >= max(r[2] for r in own)
+                    and h[3] <= min(r[3] for r in own)):
+                continue                   # the usual case: nothing to resample (the answer below, sooner)
+            if not _wm_has_ended(tf, k) or _wm_asked.get(f"{ticker_up}_{tf}_{k}") is not None:
+                continue
+            daily = _fmt_sqlite_bars(own, "D", ticker_up)
+            p = (_resample_weekly_iso(daily, ticker_up) if tf == "W" else _resample_monthly_iso(daily, ticker_up))[-1]
+            if (_wm_period_rows_complete(tf, k, own, int(d_last))
+                    and _wm_same_basis(p["o"], h[1], ticker_up, _wm_period_start(tf, k))):
+                continue                   # the daily stands in for it
+            a, b = _wm_held_image(h), _wm_image(p)
+            if a[3] == b[3] and a[4] >= b[4] and a[1] >= b[1] and a[2] <= b[2]:
+                continue
+            if k not in _wm_reverted_keys(ticker_up, tf):
+                return k
+    except Exception:                      # noqa: BLE001 - unknown: answered as before
+        pass
+    return None
+
+
 def _wm_cold_behind(ticker_up: str, tf: str, tail, d_last) -> bool:
     """The stored W/M tail is behind the stored daily AND the serve-time reconcile cannot make it current, because
     the daily lacks a session of the period: the answer must come from the provider first (Layer 4's bounded,
@@ -3985,20 +4074,92 @@ def _wm_live_fresh(ticker_up: str, tf: str, last_ts) -> bool:
         return False
 
 
-def _live_derive_on_read(ticker_up: str, tf: str) -> None:
+#: Derived tails written behind their answers at once (`_write_tail_behind`). One that finds no slot is SKIPPED, never
+#: queued: the answer carried those rows anyway, and the next read of the series asks again (as `WM_WRITE_SLOTS`).
+TAIL_WRITE_SLOTS = 4
+_TAIL_WRITE_SEM = _roles.LeaderOnlyBoundedSemaphore(TAIL_WRITE_SLOTS, what="derived tail write")
+
+
+def _own_derived_tail(ticker_up: str, tf: str, last: int):
+    """What `_local_tail_repair(ticker_up, tf, last)` would write, laid over this thread's reads (`bars_sqlite.lay_tail`)
+    in the same order: the 15m from the live 5m, then the 30m / 60m from that 15m. Reads only. True = laid; False = the
+    stored tail already is the derivation; None = what a reader sees after that write only the write can say (below)."""
+    last15 = last if tf == _DERIVED_BASE_TF else _sqlite.get_last_ts(ticker_up, _DERIVED_BASE_TF)
+    if not last15:
+        return None
+    as_of = _sqlite.newest_rev(ticker_up, (_LIVE_BASE_TF, _DERIVED_BASE_TF, tf))      # before a row of them is read
+    laid = {}
+    for step, step_last in {_DERIVED_BASE_TF: int(last15), tf: int(last)}.items():
+        d = _local_derived_tail(ticker_up, step, step_last)
+        rows = _sqlite.tail_as_stored(ticker_up, step, d["rows"]) if d else []
+        if rows is None:
+            return None                   # a bar the store refuses or moves, or held history: not a tail's write
+        if rows:
+            _sqlite.lay_tail(ticker_up, step, rows)
+            laid[step] = {r[0] for r in rows}
+    if tf != _DERIVED_BASE_TF and _DERIVED_BASE_TF in laid:
+        # The write of the 15m has the derived-bar rule judge every CLOSED bucket above it that the store holds
+        # (`bars_sqlite._rederive_above`). Here only the asked tail and what follows it was rebuilt, and a tail counting
+        # more shares than its 15m rows was left as it is. Either one differs from what the write leaves: ask the write.
+        b0 = _derived_bucket_start(tf, last)
+        if _derived_bucket_start(tf, min(laid[_DERIVED_BASE_TF])) < b0:
+            return None
+        if b0 not in laid.get(tf, ()) and _bucket_end(tf, b0, int(tf) * 60) <= _time.time():
+            built = _derive_from_stored_base(ticker_up, tf, b0)
+            held = _sqlite.get_bars_since(ticker_up, tf, b0 - 1)
+            if not (built and held and _same_row(built[0], held[0])):
+                return None
+    if laid:
+        _sqlite.rows_as_of(ticker_up, tf, as_of)
+    return bool(laid)
+
+
+def _write_tail_behind(ticker_up: str, tf: str, last: int) -> None:
+    """The write of a tail an answer already carries: a background job of the leader's that nobody waits for."""
+    if _roles.is_follower():
+        _roles.send_kick("derive", ticker_up, tf)
+        return
+    _bounded_job(f"lderive_live_{ticker_up}_{tf}", lambda: _local_tail_repair(ticker_up, tf, last), 0.0,
+                 sem=_TAIL_WRITE_SEM)
+
+
+def write_live_tail(ticker: str, tf: str) -> None:
+    """A follower's `derive` kick, in the leader (`bars_api_roles._KICKS`)."""
+    t, tf = str(ticker).upper(), str(tf)
+    if tf in _LIVE_DERIVED_TFS and _live_base_proof(t) is not None:
+        last = _sqlite.get_last_ts(t, tf)
+        if last:
+            _write_tail_behind(t, tf, int(last))
+
+
+def _live_derive_on_read(ticker_up: str, tf: str) -> bool:
     """READ PATH, before the store is read: bring a live-derivable 15m/30m/60m tail up to
     the live 5m (`_local_tail_repair`, which for 30m/60m refreshes 15m first). Its own
     small deduped thread, waited on at most `_LOCAL_DERIVE_DEADLINE_SECONDS` (the write
     never runs on the request thread; a held write lock costs the read that ceiling, and
-    the read then serves what the store holds). A no-op without the stream's proof."""
+    the read then serves what the store holds). A no-op without the stream's proof.
+
+    ⭐ (2026-12-30) A request on bars-api (`bars_sqlite.own_tails`, where the why is) waits for no write: it derives the
+    tail on its own thread and reads as if it were stored, in a follower too, and the write follows behind the answer.
+    True = this read holds such a tail: rows the store does not hold yet."""
     if tf not in _LIVE_DERIVED_TFS or _live_base_proof(ticker_up) is None:
-        return
+        return False
     try:
         last = _sqlite.get_last_ts(ticker_up, tf)
     except Exception:                      # noqa: BLE001
-        return
+        return False
     if not last:
-        return                            # nothing stored: the cold path fetches depth
+        return False                      # nothing stored: the cold path fetches depth
+    if _sqlite.own_tails_open():
+        try:
+            own = _own_derived_tail(ticker_up, tf, int(last))
+        except Exception:                  # noqa: BLE001 - unreadable: the write's way, below, decides
+            own = None
+        if own:
+            _write_tail_behind(ticker_up, tf, int(last))
+        if own is not None:
+            return own
+        _sqlite.no_own_tails()
     # Steady state (between stream pushes, or a tail already rebuilt by another read):
     # the stored tail IS the derivation, which two read-only checks show on this thread
     # — no writer thread is started for a read that has nothing to write.
@@ -4006,12 +4167,14 @@ def _live_derive_on_read(ticker_up: str, tf: str) -> None:
         l15 = last if tf == _DERIVED_BASE_TF else _sqlite.get_last_ts(ticker_up, _DERIVED_BASE_TF)
         if (l15 and _local_derived_tail(ticker_up, _DERIVED_BASE_TF, int(l15)) is None
                 and (tf == _DERIVED_BASE_TF or _local_derived_tail(ticker_up, tf, int(last)) is None)):
-            return
+            return False
     except Exception:                      # noqa: BLE001 — unknown: let the job decide
         pass
     _bounded_job(f"lderive_live_{ticker_up}_{tf}",
                  lambda: _local_tail_repair(ticker_up, tf, int(last)),
                  _LOCAL_DERIVE_DEADLINE_SECONDS)
+    _sqlite.rows_as_of(ticker_up, tf)      # bars-api: labelled as the store is after that write, whatever came of it
+    return False
 
 
 def _live_derived_reached(ticker_up: str, tf: str, last_ts) -> bool:
@@ -6563,7 +6726,9 @@ def _joined(ticker: str, tf: str, got: list[dict], new: list[dict], last_ts: int
         return new
     theirs = {int(b["t"].replace("-", "")): float(b["c"]) for b in got}
     try:
-        held = [r for r in _sqlite.get_bars(ticker.upper(), tf, 6) if int(r[0]) < int(last_ts)]
+        # (a W / M ask may begin behind the newest rows held: `_wm_short_since`)
+        n = 6 + (_WM_BACK_PERIODS[tf] + 2 if tf in _WM_BACK_PERIODS else 0)
+        held = [r for r in _sqlite.get_bars(ticker.upper(), tf, n) if int(r[0]) < int(last_ts)]
     except Exception:  # noqa: BLE001 - nothing to join to
         held = []
     for r in reversed(held):
@@ -7792,7 +7957,6 @@ _INTRADAY_TFS_SET = frozenset(("1", "5", "15", "30", "60"))
 # ⭐ ITS OWN STORE, NOT THE SHARED LRU. The app cache holds 1,000 keys and bars payloads churn
 # it; a proof evicted there would cost a thin name a re-fetch on every read. One small list of
 # (lo, hi) pairs per (ticker, tf) that was ever fetched.
-from api.services.cache import TTLCache as _TTLCache   # noqa: E402
 _proven_cache = _TTLCache(max_size=int(_os.environ.get("BARS_PROVEN_SPAN_KEYS", "50000")))
 
 
@@ -9084,7 +9248,7 @@ def _get_bars_since_response(ticker: str, tf: str, bars: int, since_str: str) ->
     since_val = _normalize_since_param(since_str, date_tf)
 
     # Refresh SQLite if stale (same logic as _get_bars_inner)
-    _live_derive_on_read(ticker_up, tf)   # 15m/30m/60m from the live 5m (no-op without it)
+    _own_tail = _live_derive_on_read(ticker_up, tf)   # 15m/30m/60m from the live 5m (no-op without it)
     last_ts = _sqlite.get_last_ts(ticker_up, tf)
     # ⭐ THE STORE WAS STALE AND ITS REPAIR HAS NOT LANDED (live session 2026-11-24: the switch's own since= answer came
     # back without the bucket(s) that had just closed, RDDT three minutes short). The router's one-bucket tolerance could
@@ -9092,6 +9256,9 @@ def _get_bars_since_response(ticker: str, tf: str, bars: int, since_str: str) ->
     # as the frontier. Intraday only (D/W/M keep the blocking repair below).
     tail_pending = False
     if _needs_fresh(last_ts, tf, ticker_up):
+        if _own_tail:                     # (the 5m lost its proof meanwhile) a repair starts at the STORED tail
+            _sqlite.no_own_tails()
+            return _get_bars_since_response(ticker, tf, bars, since_str)
         if _since_async_heal():
             # PHASE 1.4 — DON'T block this high-QPS poll on a provider. Heal the tail
             # in the background (bounded, deduped) and serve whatever local delta
@@ -9669,6 +9836,7 @@ def _bounded_date_delta(ticker_up: str, tf: str, last_ts, deadline: float | None
     done = _threading.Event()
 
     def _job():
+        landed = False
         try:
             if tf == "D":
                 new = _delta_daily(ticker_up, last_ts)
@@ -9678,11 +9846,13 @@ def _bounded_date_delta(ticker_up: str, tf: str, last_ts, deadline: float | None
                 new = _delta_monthly(ticker_up, last_ts)
             if new:
                 _sqlite.put_bars(ticker_up, tf, new, date_tf=True)
+                landed = True
         except Exception as _e:           # noqa: BLE001 — never raise into a serve
             import logging as _log_dd
             _log_dd.getLogger(__name__).warning(
                 "[bars] bounded date delta %s tf=%s: %s", ticker_up, tf, type(_e).__name__)
         finally:
+            _wm_note_asked(ticker_up, tf, last_ts, landed)
             _date_delta_sem.release()
             if warm_slot is not None:
                 warm_slot.release()
@@ -10354,12 +10524,23 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
     cache_key = f"bars_{ticker_up}_{tf}_{bars}"
     date_tf   = tf in ("D", "W", "M")
 
+    # ⭐ (2026-12-30) A TAIL THIS READ DERIVES ITSELF COMES BEFORE THE MEMORY CACHE (`_live_derive_on_read`). An answer with
+    # rows the store does not hold yet is neither taken from that cache (a copy older than what another request was
+    # just given) nor put there (the next reader's is corrected back to the store: `bar_contract._reconcile_tail`).
+    _own_first = _sqlite.own_tails_open()
+    if _own_first:
+        _time_ck("pre_sqlite")
+        _own_tail = _live_derive_on_read(ticker_up, tf)
+        _time_ck("live_drv")
+    else:
+        _own_tail = False
+
     # ── Layer 1: In-memory TTL cache (<1 ms) ─────────────────────────────────
     # ⭐ Every memory-cache write and max-age of this function is cut at the next bucket boundary of `tf`
     # (`_bucket_capped_ttl`): a cached intraday answer never outlives the bucket it was built in.
-    _cset = lambda k, v, ttl: cache.set(k, v, ttl=_bucket_capped_ttl(tf, ttl))  # noqa: E731
+    _cset = lambda k, v, ttl: _own_tail or cache.set(k, v, ttl=_bucket_capped_ttl(tf, ttl))  # noqa: E731
     _mage = lambda ttl: _bucket_capped_max_age(tf, ttl)  # noqa: E731
-    cached = cache.get(cache_key)
+    cached = None if _own_tail else cache.get(cache_key)
     if cached is not None:
         _mark_serve("mem")
         return JSONResponse(
@@ -10368,9 +10549,10 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
         )
 
     # ── Layer 2: SQLite persistent store (<5 ms) ──────────────────────────────
-    _time_ck("pre_sqlite")
-    _live_derive_on_read(ticker_up, tf)   # 15m/30m/60m from the live 5m (no-op without it)
-    _time_ck("live_drv")
+    if not _own_first:
+        _time_ck("pre_sqlite")
+        _live_derive_on_read(ticker_up, tf)   # 15m/30m/60m from the live 5m (no-op without it)
+        _time_ck("live_drv")
     last_ts     = _sqlite.get_last_ts(ticker_up, tf)
     _time_ck("last_ts")
     # ⛔ Never an older island spliced in and counted as depth (see `_contiguous_tail`).
@@ -10394,6 +10576,7 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
     # their write (background, deduped, never awaited); `wm_drv` on Server-Timing is the derive's cost.
     _wm_live = False
     _wm_cold = False
+    _wm_short = None
     if tf in ("W", "M") and stored_rows:
         _d_last_wm = _sqlite.get_last_ts(ticker_up, "D")
         _ov = _wm_overlay(ticker_up, tf, stored_rows, bars, _d_last_wm)
@@ -10409,6 +10592,10 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
             stored_rows = _wm_src.on_read(ticker_up, tf, stored_rows, _d_last_wm) or stored_rows
         except Exception:                  # noqa: BLE001 - the read serves the store as it is
             pass
+        # a period that has ended is never answered short of days the daily holds: the provider first (`_wm_short_since`)
+        _wm_short = _wm_short_since(ticker_up, tf, stored_rows, _d_last_wm)
+        if _wm_short is not None:
+            _wm_live, _wm_cold = False, True
         _time_ck("wm_drv")
 
     # SQLite has fresh data AND enough rows for this request count.
@@ -10431,7 +10618,8 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
                  # weekend) keep the normal TTL, or 500 members re-derive unchanging data every 10 s
                  or (tf in ("W", "M") and _bls is not None and _bls.covered(ticker_up, "D")))
     _time_ck("live_cov")
-    _fresh_needed = False if _wm_live else (_needs_fresh(last_ts, tf, ticker_up) if stored_rows else True)
+    _fresh_needed = False if _wm_live else (
+        (_wm_short is not None or _needs_fresh(last_ts, tf, ticker_up)) if stored_rows else True)
     # The store's depth for this ask: the rows it HELD, before an unproven gap cut them (a
     # cut is never missing depth, `read_newest`), or the W/M overlay's derived rows.
     _depth_n = max(len(stored_rows), _stored_n)
@@ -10454,6 +10642,12 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
             content=payload,
             headers={"Cache-Control": f"public, max-age={_mage(_ttl)}"},
         )
+    # ⛔ A tail of this read's own serves a plain store read (above), or a follower's short one (below, where the leader is
+    # asked to fetch the depth). Everything else below starts jobs that write from the newest candle on, waits for them
+    # and fills the memory cache: all of that is about the STORED series, so such a read goes the store's way from the start.
+    if _own_tail and (_fresh_needed or not _roles.is_follower()):
+        _sqlite.no_own_tails()
+        return _get_bars_body(ticker, tf, bars)
 
     # Cold-stale intraday (missing >=1 whole session) must NOT be served
     # stale-while-revalidate — charts fetch once per mount, so they'd pin
@@ -10862,12 +11056,15 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
                 # minutes. That is a daily regression, which this project may not make.
                 if date_tf:
                     # Still correct-first (waits for the delta), now with a ceiling.
-                    _completed = _bounded_date_delta(ticker_up, tf, last_ts)
+                    _completed = _bounded_date_delta(ticker_up, tf, _wm_short or last_ts)
                 else:
                     _completed = _bounded_delta(ticker_up, tf, last_ts, date_tf)
                 if _completed:
                     # Read fresh rows from SQLite (includes the new bars)
                     fresh_rows = read_newest(ticker_up, tf, bars)
+                    if _wm_short is not None and fresh_rows:
+                        # asked from an older period on: a later one keeps a day the daily holds and the provider lacks
+                        fresh_rows = _wm_completed_only(ticker_up, tf, fresh_rows, _d_last_wm) or fresh_rows
                     result_bars = _fmt_sqlite_bars(fresh_rows or stored_rows, tf, ticker_up)
                 else:
                     # Deadline expired or no capacity. Serve what we hold; the job
@@ -10955,6 +11152,11 @@ def _get_bars_body(ticker: str, tf: str, bars: int):  # noqa: C901
             # prior session until an unrelated event (ticker switch) evicts it (the
             # SPCX "only fixes if I click another ticker" report). Mirrors the bg
             # path's `else: ttl=15`. Fresh (current-session) results keep full TTL.
+            if _wm_short is not None:
+                if _wm_asked.get(f"{ticker_up}_{tf}_{_wm_short}") != 1:
+                    ttl = 15             # the provider brought nothing: the half period is not kept for the full time
+                elif _live_ttl:
+                    ttl = _bls.covered_cache_ttl(tf, ttl)     # a live daily moves the period in progress
             _serve_ttl = ttl
             if _delta_shed:
                 _serve_ttl = 15          # a shed delta must not pin the unrepaired rows

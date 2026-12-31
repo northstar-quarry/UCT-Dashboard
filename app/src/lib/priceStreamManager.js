@@ -448,7 +448,7 @@ function _wirePush(qp) {
     qp.onQuotes(applyPushedQuotes, 'priceStreamManager')
     qp.onHealth((healthy) => { if (!healthy) clearPushedQuotes() }, 'priceStreamManager')
   }
-  qp.setTickers('stream', _union())
+  qp.setTickers('stream', _union)   // the function, not the list: read once, when the push rebuilds (quotePush.setTickers)
 }
 function _pushTickers() {
   const qp = getQuotePush()

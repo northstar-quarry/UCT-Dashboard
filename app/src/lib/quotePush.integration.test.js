@@ -174,3 +174,30 @@ describe('priceStreamManager', () => {
     expect(quoteEs()[0]?.url).toBe('/api/stream/quotes?tickers=NVDA&v=2')
   })
 })
+
+// (2026-12-29) a press that swaps to a drawn chart registers twice inside its handler; the page's whole list was sorted each time
+describe('a swapped press', () => {
+  it('its registrations sort no list: the push reads each store once, when it rebuilds, and holds the newest set', async () => {
+    const rebuilt = () => vi.advanceTimersByTime(mgr.REBUILD_DEBOUNCE_MS + qp.SET_DEBOUNCE_MS + 10)
+    const list = ['TSLA', 'AAPL', 'NVDA', 'MSFT']
+    await healthyPush(list)
+    const leaves = [store.registerTickers(['AAPL']), mgr.subscribe(['AAPL'], () => {})]
+    rebuilt()
+    const sort = vi.spyOn(Array.prototype, 'sort')
+    let comes
+    try {
+      for (const stop of leaves) stop()                                               // the chart that leaves
+      comes = [store.registerTickers(['NVDA']), mgr.subscribe(['NVDA'], () => {})]    // the chart that comes
+      expect(sort).not.toHaveBeenCalled()
+      rebuilt()
+      expect(sort, 'the control: the rebuild sorts').toHaveBeenCalled()
+    } finally { sort.mockRestore() }
+    expect(quoteEs().at(-1).url).toBe('/api/stream/quotes?tickers=AAPL,MSFT,NVDA,TSLA&v=2')
+    comes.push(store.registerTickers(['GOOG']))   // a chart on a ticker outside the list: the push takes it
+    rebuilt()
+    expect(quoteEs().at(-1).url).toBe('/api/stream/quotes?tickers=AAPL,GOOG,MSFT,NVDA,TSLA&v=2')
+    for (const stop of comes) stop()              // and lets it go with the chart
+    rebuilt()
+    expect(quoteEs().at(-1).url).toBe('/api/stream/quotes?tickers=AAPL,MSFT,NVDA,TSLA&v=2')
+  })
+})

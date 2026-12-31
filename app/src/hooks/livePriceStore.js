@@ -41,6 +41,7 @@ const _listeners = new Set() // React re-render callbacks
 let _timer = null
 let _inflight = false
 let _pollAgain = false // a poll was requested while one was in-flight (union grew)
+let _answered = [] // the last poll's answered requests, as they came: { at, tickers, body } (`leftOutAt`)
 
 // OI-17 note: /api/live-prices started requiring a session (Depends(get_current_user))
 // on 2026-09-23. Before that, 401 was structurally impossible here. A session that
@@ -294,7 +295,7 @@ async function _poll() {
             _onUnauthorized?.()
           }
           if (!r.ok) return r.status < 500 ? CHUNK_REFUSED : CHUNK_FAILED
-          return r.json().then((body) => ({ ok: true, body }))
+          return r.json().then((body) => ({ ok: true, body, tickers: chunk, at: serverNow() }))
         })
         .catch(chunkFailed)
     }))
@@ -306,6 +307,7 @@ async function _poll() {
     for (const part of parts) {
       if (part.ok && part.body && typeof part.body === 'object') Object.assign(next, part.body)
     }
+    _answered = parts.filter((p) => p.ok && p.body && typeof p.body === 'object')
     if (_coinLandedAt > polledAt) for (const s of _coinsOf(Object.keys(next))) delete next[s]
     _applyRows(next)
   } catch {
@@ -450,7 +452,7 @@ function _wirePush(qp) {
     qp.onQuotes(_applyPushed, 'livePriceStore')
     qp.onHealth(_onPushHealth, 'livePriceStore')
   }
-  qp.setTickers('rest', _union())
+  qp.setTickers('rest', _union)   // the function, not the list: read once, when the push rebuilds (quotePush.setTickers)
 }
 function _pushTickers() {
   const qp = getQuotePush()
@@ -488,6 +490,14 @@ export function getSnapshot() {
   return _prices
 }
 
+/** (2026-12-29) When the last poll's answer came WITHOUT a row for `sym`, though it was asked (epoch ms, the server's clock); null when
+ *  it had one or was not asked. In session the route leaves out a ticker whose day at the vendor is still zero, and one it could not
+ *  read: the row this store keeps says neither (data/barStore/quietDaily.js). A failed request says nothing. */
+export function leftOutAt(sym) {
+  for (const p of _answered) if (p.tickers.includes(sym)) return p.body[sym] ? null : p.at
+  return null
+}
+
 export function pollNow() {
   _poll()
 }
@@ -500,6 +510,7 @@ export function __resetForTest() {
   _stopTimer()
   _inflight = false
   _pollAgain = false
+  _answered = []
   _aheadSym = null
   _aheadAt = -Infinity
   _coinAsking = false

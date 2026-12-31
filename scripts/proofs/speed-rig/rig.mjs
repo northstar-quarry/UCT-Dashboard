@@ -1546,11 +1546,12 @@ try {
         if (!focused) throw new Error('could not focus the chart for type-to-search')
         const charGaps = []
         let lastCharAt = null
-        for (const ch of target) {
+        for (const [at, ch] of [...target].entries()) {
           const vk = ch.charCodeAt(0)
           await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, code: /[A-Z]/.test(ch) ? `Key${ch}` : '', text: ch, unmodifiedText: ch, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
           await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code: /[A-Z]/.test(ch) ? `Key${ch}` : '', windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
-          if (HUMAN_TYPE && ch !== target[target.length - 1]) { const g = humanGap(); charGaps.push(g); await sleep(g) } else if (!HUMAN_TYPE) await sleep(TYPE_GAP)
+          // (2026-12-30) by its place, not by the letter: QQQ, AVAV or MMM was typed with no pause at all, Enter upon the first letter
+          if (HUMAN_TYPE && at < target.length - 1) { const g = humanGap(); charGaps.push(g); await sleep(g) } else if (!HUMAN_TYPE) await sleep(TYPE_GAP)
         }
         lastCharAt = Date.now()
         await sleep(HUMAN_TYPE ? 100 : TYPED_PAUSE)   // + the rig's own reads below: about 150 ms in all

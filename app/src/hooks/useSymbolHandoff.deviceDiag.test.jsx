@@ -10,6 +10,7 @@ import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
+const quietSeen = vi.fn(() => null)
 const st = { displayable: true, lake: false, deep: false, device: true, held: true, verdict: null, prepared: null, errWhy: null }
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => st.displayable,
@@ -24,6 +25,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   prefetchBarsToIDB: () => {},
   newestBarWhy: () => (st.newestWhy === 'none' ? null : st.newestWhy ?? 'no-proof'),   // ('none': no refusal, null)
   heldRows: () => st.rows ?? 0,   // rows unknown here: the cover rule (COVER_ROWS) is useSymbolHandoff.coverRows.test.jsx's
+  quietSeen: (...x) => quietSeen(...x),   // (2026-12-29) what the quiet-daily rule says of a press (barStore/quietDaily.js)
   extBandCutOf: () => st.extCut ?? 0,   // (2026-12-26) the rows the extended-hours band cut took (reducer `extCut`)
 }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
@@ -58,6 +60,7 @@ const switchTo = (tf, to = 'B') => {
 beforeEach(() => {
   Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' }, prepared: null, errWhy: null, rows: 0, extCut: 0 })
   sw.on = true
+  quietSeen.mockReset(); quietSeen.mockImplementation(() => null)
   why.mockClear()
   liveTiming.mockReset()
   liveTiming.mockImplementation(async () => null)
@@ -65,6 +68,36 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem(DIAG_KEY); localStorage.removeItem(STORE_KEY) })
 
 describe('the switch records whether the device painted it', () => {
+  it("(2026-12-29) `quiet`: the quiet-daily rule on a D / W / M press, taken once; never for an intraday press or off a tester's page", async () => {
+    const q = { word: '2026-12-29', byTwo: true, wrong: null }
+    quietSeen.mockImplementation(() => q)
+    await load()
+    switchTo('D')
+    expect(window.__uctDeviceDiag.log().at(-1).quiet, 'the same object: its answer is written into the record later').toBe(q)
+    expect(quietSeen.mock.calls).toEqual([['B', 'D']])
+    quietSeen.mockClear()
+    switchTo('5')
+    expect(window.__uctDeviceDiag.log().at(-1).quiet).toBe(null)
+    expect(quietSeen).not.toHaveBeenCalled()
+    localStorage.removeItem(DIAG_KEY)
+    await load({ tester: false })
+    switchTo('D')
+    expect(quietSeen, "a member's page asked for the record").not.toHaveBeenCalled()
+    // ...nor by a press that waits, which looks at the rule on every poll (seePre): asked on a tester's page, never on a member's
+    Object.assign(st, { deep: true, device: false, verdict: { paints: false, reason: 'status:provisional', held: 'device' } })
+    vi.useFakeTimers()
+    const waits = async () => {
+      const h = switchTo('D')
+      await act(async () => { await vi.advanceTimersByTimeAsync(60) })
+      expect(h.result.current, 'NON-VACUITY: the press waits').toBe('A')
+      h.unmount()
+    }
+    await waits()
+    expect(quietSeen, "a member's waiting press asked for the record").not.toHaveBeenCalled()
+    await load()
+    await waits()
+    expect(quietSeen.mock.calls[0], "CONTROL: a tester's waiting press asks").toEqual(['B', 'D'])
+  })
   it('(2026-12-09) a shown switch records `shown` beside `at`: when it was shown, never before its commit', async () => {
     await load()
     const { result } = switchTo('5')

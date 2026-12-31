@@ -42,6 +42,7 @@ from api.services import bars_sqlite as bs, data_sync, ffseed, ffseed_eth as eth
 from api.services import ffseed_format as fmt
 from api.services import ffseed_intraday as intraday
 from api.services import ffseed_onemin as onemin
+from api.services import ffseed_served  # noqa: F401 -- before any test moves the clock: it takes its own at import
 from tests.test_ffseed_intraday import FRI, SAT, SUN, MON, day_bars, et, _private_and_offline, store  # noqa: F401
 
 SYM = "BBY"
@@ -508,9 +509,8 @@ def test_the_ext_symbols_come_after_the_main_and_extended_ones(monkeypatch):
     monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
     monkeypatch.setenv("FFSEED_ETH_EXT", "1")
     monkeypatch.delenv("FFSEED_PREOPEN_EXT", raising=False)
-    from api.services import ffseed_eth
     on = pre.reserve_s()
-    assert on == pre.OPEN_MARGIN_S + pre.MAIN_PUBLISH_S + pre.ETH_PUBLISH_S + ffseed_eth.ext_room_s(), \
-        "the reads stop early enough for the ext packs' build"
+    assert on == pre.OPEN_MARGIN_S + pre.MAIN_PUBLISH_S + pre.wm_s() + pre.ETH_PUBLISH_S, \
+        "the ext packs' build is not held for: they are built again where there is room (test_ffseed_preopen_clock K6)"
     monkeypatch.setenv("FFSEED_PREOPEN_EXT", "0")
-    assert pre.reserve_s() == on - ffseed_eth.ext_room_s() and pre._ext_symbols(FRI) == []
+    assert pre.reserve_s() == on and pre._ext_symbols(FRI) == []

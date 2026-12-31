@@ -35,7 +35,7 @@ import * as legacyPrefetch from '../utils/prefetchBars'
 import * as storePrefetch from '../data/barStore/prefetch'
 import { BARSTORE } from '../components/chart/barStoreSwitch'
 import { COVER_ROWS } from '../data/barStore/coverRows'
-import { viewCacheTf, viewShowExtended } from '../utils/viewSession'
+import { viewCacheTf, viewShowExtended, viewShowOvernight } from '../utils/viewSession'
 import { isCurrentEnoughForPaint } from '../utils/marketSession'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from '../components/chart/timeframes'
 import { columnsReadyFor, whenColumnsReady, warmColumnsFor } from '../components/chart/engine/serverCompute'
@@ -97,7 +97,9 @@ onChartPaint(chartPainted)
 // kept only where the store is on and the account's chart shows them. ⛔ THE FUNCTION IS HANDED OVER, NEVER CALLED HERE:
 // the first call of ethSwitchOn() fixes its answer for the page load, and this line runs at module load, before the
 // app's own sign-in answer. The instrument calls it only as a report is built, after a press (switchSpeed._snapshot)
-setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()), ds: (tf) => deviceStoreDs(fetchTf(String(tf))), eth: ethSwitchOn })
+// `ethp` (2026-12-29): what an extended chart was drawn from (extCopyOf), asked in its own paint pass; field data only
+// `live` (2026-12-30): where a chart stands with its running candle (liveCandleOf), asked in the picture's frame; field data only
+setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()), ds: (tf) => deviceStoreDs(fetchTf(String(tf))), eth: ethSwitchOn, ethp: DEVICE ? extCopyOf : null, live: BARSTORE ? liveCandleOf : null })
 /**
  * ⭐ (2026-11-20, the owner's cold path) ROWS THAT COVER THE VIEW PAINT AT ONCE. A cold switch reproduced in
  * the owner's layout (D + 30m, four averages): every 30m handoff took the intraday prepare with the lake's
@@ -156,6 +158,23 @@ export function peekDisplayable(sym, tf, { showExtended, viewWindow = null } = {
   return seriesDisplayable(memPeek(sym, viewCacheTf(tf)), tf)
 }
 
+/** paint identity -> its chart's view ref (`showExtended`): what extCopyOf and liveCandleOf read, no other */
+const _viewOf = new WeakMap()
+/** (2026-12-29, field data only: lib/switchSpeed `ethp`) The chart painting under `member` drew `sym` at `tf`: what the
+ *  device's extended-hours copy had to do with it (prefetch extCopyIn), or null where no such copy can answer: a
+ *  regular-hours chart, the 24-hour view (its night bars are in no pack), a window at a date, D/W/M. */
+export function extCopyOf(member, sym, tf) {
+  const { showExtended, viewWindow } = sessOf(_viewOf.get(member)?.current.showExtended, member, tf)
+  if (viewWindow || viewShowOvernight() || !(showExtended ?? viewShowExtended())) return null
+  return storePrefetch.extCopyIn(sym, tf)
+}
+
+/** (2026-12-30, field data only: lib/switchSpeed `live`) The chart painting under `member` shows `sym` at `tf`, pressed `ago` ms ago:
+ *  where it stands with its running candle (prefetch liveCandle), or null where it has none to wait for. */
+export function liveCandleOf(member, sym, tf, ago) {
+  return storePrefetch.liveCandle(sym, tf, { ...sessOf(_viewOf.get(member)?.current.showExtended, member, tf), ago })
+}
+
 /** The pane's session option for (showExtended): a boolean, or a ref read now (see the hook's param).
  *  ⭐ (review of #2947, H2: charts at any date) ...and the KEY the chart reads: a member whose chart the date box sent to a
  *  past date (chart/viewDate memberViewDate) reads the window ending there on intraday (chart/viewWindow), so every
@@ -172,6 +191,11 @@ const DAILY_SYM = /^[A-Z0-9.^-]{1,12}$/i
 function copyRefused(sym, tf) {
   if (!BARSTORE) return false
   try { return storePrefetch.dailyCopyRefused?.(sym, tf) === true } catch { return false }
+}
+/** (2026-12-30) Is it the server's own answer, from before the last close (prefetch.dayAnswerBehind)? Never throws. */
+function answerBehind(sym, tf) {
+  if (!BARSTORE) return false
+  try { return storePrefetch.dayAnswerBehind?.(sym, tf) === true } catch { return false }
 }
 /** ⛔ (review of #3391, a) Is the lake's depth DUE for an intraday key: pending, and not failed (prefetch lakeUnavailable)?
  *  A failed lake load is expected within no bound: the switch commits at once and the chart's first paint says it is short
@@ -206,6 +230,9 @@ function dailyHoldWhy(sym, tf, need = COVER_ROWS) {
   if (!(isNativeTf(tf) && !INTRADAY.has(String(tf)) && DAILY_SYM.test(String(sym)))) return null
   if (!holdsDailySet(sym, tf)) return 'promote'
   if (!BARSTORE) return null
+  // ⛔ (2026-12-30, pressSwitch `dayReturn`) ...NOR DOES AN ANSWER FROM BEFORE THE LAST CLOSE, however many rows it covers the view with:
+  // read at 15:40 and pressed at 17:05 it was shown with 15:40's candle, then the day's. Asked again first, as (a).
+  if (answerBehind(sym, tf)) return 'promote'
   // ⭐⭐ (2026-11-27, the owner's repro: a daily chart zoomed out to ~1,000 bars, a cold ticker typed) A HELD SET PAINTS
   // AT ONCE ONLY WHEN IT COVERS THE VIEW (`need`, viewNeed). The device's daily copy (350 rows) painted at once whatever
   // the view (`devicePaints`), and the deep history then filled the screen in. Short of the view, the switch holds while
@@ -527,6 +554,13 @@ function deviceRuleBeforeAnswer(sym, tf, sess) {
   } catch { return null }
 }
 
+/** ⭐ DIAGNOSTICS (2026-12-29): what the quiet-daily rule says of this press, a D / W / M chart of a ticker that has not traded today
+ *  (prefetch.quietSeen; the record's `quiet`), or null. Without DIAG nothing is asked. */
+function quietFor(sym, tf) {
+  if (!DIAG || INTRADAY.has(String(tf))) return null
+  try { return storePrefetch.quietSeen?.(sym, tf) ?? null } catch { return null }
+}
+
 /** ⭐ CAN THIS CHART SHOW `sym` IN THIS TASK (the key handler's decision, handoffGroups.decideGroupShow)? The same
  *  rules the effect below applies, in the same order: the settle rule says apply, and the switch would commit at
  *  once (an economic series; or displayable and whole with its panes' columns landed). Pure.
@@ -655,7 +689,10 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
   if (!primeRef.current) primeRef.current = latestOnly((sym) => primeDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, viewRef.current.member, viewRef.current.tf)))
   // the decision's answer for this chart, by symbol (diagnostics: the record's `gate`)
   const gateRef = useRef(null)
-  useLayoutEffect(() => { viewRef.current = { tf, showExtended, member } })
+  useLayoutEffect(() => {
+    viewRef.current = { tf, showExtended, member }
+    if (BARSTORE && member && typeof member === 'object') _viewOf.set(member, viewRef)
+  })
   useLayoutEffect(() => {
     if (!scoped) return undefined
     return whileBoardShown(layerBoard, () => registerMember(scope, group, memberIdRef.current, {
@@ -680,7 +717,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       showDecided: (sym) => {
         lastOutcomeRef.current = null   // the synchronous warm path, as the effect's same-tick commit records it
         const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)
-        if (r) r.shown = r.at   // (shown in the key's own task: its commit is its show)
+        if (r) { r.shown = r.at; r.quiet = quietFor(sym, viewRef.current.tf) }   // (shown in the key's own task: its commit is its show)
       },
     }))
   }, [scoped, scope, group, member, layerBoard])
@@ -861,7 +898,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // `pre`: the device rule's last answer while this switch waited with no server answer on the key
       // (deviceRuleBeforeAnswer); asked wherever the switch itself asks the rule, never on a timer of its own
       let pre = null
-      const seePre = () => { const r = deviceRuleBeforeAnswer(requestedSym, tf, sess); if (r) pre = r }
+      // `quiet` (2026-12-29): taken once, the first time the switch looks and the device's copy is in hand
+      let quiet = null
+      const seePre = () => { const r = deviceRuleBeforeAnswer(requestedSym, tf, sess); if (r) pre = r; quiet = quiet ?? quietFor(requestedSym, tf) }
       const noteDevice = () => {
         if (noted) return
         noted = true
@@ -869,6 +908,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         rec = noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow) || null
         if (rec && holdNow && (lastOutcomeRef.current === 'hang' || lastOutcomeRef.current === 'chain')) rec.hold = holdNow()
         else if (rec && holdNow && released) rec.hold = `released:${holdNow() ?? 'covered'}`
+        if (rec) rec.quiet = quiet ?? quietFor(requestedSym, tf)
         notePrep(rec)
       }
       const commit = () => {
@@ -1002,6 +1042,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           // not proved whole holds as before (never a short page).
           if (devicePaints(requestedSym, tf) && !refused() && (uncounted() || covers(requestedSym, tf, {}, need)
             || (pressWholeCopyOn() && storePrefetch.deviceWhole?.(requestedSym, tf) === true))) { land('device'); return true }
+          if (answerBehind(requestedSym, tf)) return false   // (2026-12-30) what is held was answered before the last close: the ask's answer lands it
           if (covers(requestedSym, tf, { answered: true }, need)) { land('covered'); return true }
           // ⭐⭐ (2026-11-28, the cold-coverage run: W + M, a typed ticker, the previous chart held ~4 s on 4 of 6 presses)
           // NOTHING MORE IS COMING: the deep history's join settled (prefetch.watch wakes on it, network.subscribeSettled)

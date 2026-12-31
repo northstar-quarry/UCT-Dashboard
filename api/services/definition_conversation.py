@@ -17739,7 +17739,28 @@ def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[s
         problem = sjs.shape_problem(source)
     if problem:
         out["problem"] = problem
+    before = carried_before(raw.get("before"))
+    if before:
+        out["before"] = before
     return out, None
+
+
+#: a version longer than this is not sent beside the working script (two whole programs would crowd the turn)
+CARRIED_BEFORE_MAX = 24_000
+
+
+def carried_before(raw: Any) -> List[Dict[str, str]]:
+    """⭐⭐ (2026-12-30) the script as it was, for a follow-up that asks for some of it back ("revert to the previous
+    colours"): the version before the last change, and the first one. Sent by the browser only for such words
+    (`workingScript.withEarlier`); anything malformed or too long is left out, one by one."""
+    out: List[Dict[str, str]] = []
+    for item in raw if isinstance(raw, list) else []:
+        which = item.get("which") if isinstance(item, Mapping) else None
+        source = item.get("source") if isinstance(item, Mapping) else None
+        if (which in ("previous", "first") and isinstance(source, str) and source.strip()
+                and len(source) <= CARRIED_BEFORE_MAX and which not in [b["which"] for b in out]):
+            out.append({"which": which, "source": source})
+    return out
 
 
 #: ⭐⭐ (2026-12-11, slice 9e23a7 edit_followup-007) a COUNTED undo ("undo the last two changes", "go back 3 steps"): the
@@ -18345,6 +18366,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             # best guess") a short follow-up that names nothing else and opens with a rule verb, carries a number, or
             # answers the door's own question is about the script on screen: never the change-or-new question
             return CARRIED_EDIT
+        if followup_edits.one_value(words):
+            return CARRIED_EDIT                    # (2026-12-30) "Nasdaq", "weekly", "QQQ": the same thing on that value
         return CARRIED_ASK if len(_vocab_words(words)) < 2 or _SAYS_NOTHING.search(words) else CARRIED_EDIT
     except Exception:                              # noqa: BLE001 -- the edit, as before
         logger.exception("[converse] the carried-intent read failed")

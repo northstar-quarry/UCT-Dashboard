@@ -22,6 +22,7 @@ import useMobileSWR from '../../hooks/useMobileSWR'
 import jsonFetcher from '../../utils/jsonFetcher'
 import ErrorBoundary from '../ErrorBoundary'
 import NativeShareButton from '../NativeShareButton'
+import CoinGeckoCredit, { isCoinGeckoSource } from '../attribution/CoinGeckoCredit'
 import { HUB_HOME, HUB_PARAM } from '../../lib/hubLink'
 import haptics from './haptics'
 import LockScreenWatchRow from '../../pages/charts/mobile/LockScreenWatchRow'
@@ -42,7 +43,9 @@ const FULL_OPTS = { refreshInterval: 0, dedupingInterval: 300000, revalidateOnFo
 const TONE_CLASS = { up: styles.up, down: styles.down, flat: styles.flat, none: '' }
 
 /** Pre-market / After hours / Overnight / Market closed, with that session's own print when it has one. The slot is
- *  always laid out (one line), so the chart under it never moves when the market clock or the price lands. */
+ *  always laid out (one line), so the chart under it never moves when the market clock or the price lands.
+ *  (2026-12-30) A coin has no session, so its line is free: it carries the credit CoinGecko's plan wants visible beside
+ *  its price (the hub's quote is right above it), in the same one line. Any other price: unchanged. */
 export function SessionLine({ sym, row }) {
   const market = useMarketOpen()
   const line = quoteSessionLine(row, market, sym)
@@ -56,7 +59,8 @@ export function SessionLine({ sym, row }) {
           {line.price != null && <span className={styles.sessionPrice}>{fmtPrice(line.price)}</span>}
           {move && <span className={TONE_CLASS[move.tone]}>{move.text}</span>}
         </>
-      ) : <span aria-hidden="true">{' '}</span>}
+      ) : !isCoinGeckoSource(row?.source) && <span aria-hidden="true">{' '}</span>}
+      <CoinGeckoCredit source={row?.source} className={styles.sessionCredit} />
     </div>
   )
 }

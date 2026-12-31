@@ -17,14 +17,19 @@
  */
 
 import { fibLevelPrice, isFib as isFibType } from './drawingFib'
-import { pointUnixTime } from './drawingTimeBase'
+import { isTradingDay } from '../../lib/marketClock/sessionCalendar'
+import { futureSlot, pointUnixTime, spanOf } from './drawingTimeBase'
+import { NATIVE_TFS, parseTf } from './timeframes'
 
 // Bar spacing for a timeframe, in seconds. Matches how the chart lays out its
 // uniform logical axis, so a point placed PAST the last candle resolves to a real
 // future time consistent with the visual line — not a fragile median.
-const PERIOD_SECONDS = { '1': 60, '5': 300, '15': 900, '30': 1800, '60': 3600 }
-export const barSeconds = (tf) =>
-  PERIOD_SECONDS[tf] || (tf === 'W' ? 604800 : tf === 'M' ? 2592000 : 86400)
+// ⚰️ (2026-12-29) A custom timeframe (2h, 4h, 45m, 2D, 2W, 3M) had no entry here and was a day: ten 4h bars were ten days.
+const UNIT_SECONDS = { days: 86400, weeks: 604800, months: 2592000 }
+export const barSeconds = (tf) => {
+  const { unit, count, minutes } = parseTf(tf)
+  return (minutes != null ? minutes * 60 : count * UNIT_SECONDS[unit]) || 86400
+}
 
 /** Which alert shape a drawing type produces — or null if it cannot carry one.
  *  A flat line has a single fixed level; a sloped one needs two anchors.
@@ -135,6 +140,65 @@ export function toUtcSec(t, etOffset) {
   return NaN
 }
 
+// ─── WHEN AN END PAST THE LAST CANDLE COMES (2026-12-29) ────────────────────
+// It is N bars after the candle stored with it (drawingTimeBase.futureSlot). ⚰️ It was N bars after the NEWEST candle,
+// so the alert's line was another one with every candle.
+
+const DAY_MS = 86400000
+const isDay = (t) => typeof t === 'string'
+const dayMs = (t) => Date.parse(`${t.slice(0, 10)}T00:00:00Z`)
+/** Does this ticker trade seven days a week (coins)? Read off its own daily candles: seven of them make a week. */
+const everyDay = (bars) => {
+  const a = bars[bars.length - 8]?.t, b = bars[bars.length - 1]?.t
+  return isDay(a) && isDay(b) && dayMs(b) - dayMs(a) === 7 * DAY_MS
+}
+
+/** `n` bars of `tf` after the candle at `t`: a unix time (intraday), or true UTC seconds of a day (D/W/M). NaN: unreadable. */
+function barsAfter(t, n, tf, bars, etOffset) {
+  if (tf !== 'D' || !isDay(t) || everyDay(bars)) return (isDay(t) ? toUtcSec(t, etOffset) : t) + n * barSeconds(tf)
+  let at = dayMs(t)
+  for (let i = 0; i < n && Number.isFinite(at);) {          // (a daily candle comes on a trading day)
+    at += DAY_MS
+    if (isTradingDay(new Date(at).toISOString().slice(0, 10))) i += 1
+  }
+  return at / 1000 + 16 * 3600                                // (as toUtcSec)
+}
+
+/** The time of a point past the last candle, true UTC seconds, on a `tf` chart that holds `bars`. */
+function futureTime(p, drawing, { bars, tf, etOffset }) {
+  const last = bars[bars.length - 1]?.t, own = p.futureTf || tf
+  const at = p.time == null ? last : typeof p.time === 'number' ? pointUnixTime(p.time, drawing) : p.time
+  if (at == null) return NaN
+  if (p.futureTf && p.futureTf === tf && bars.length && bars[0].t <= at) {
+    // the candle it was drawn on has come by now: that candle's own time (a night or a missing candle lies between)
+    let i = bars.length - 1
+    while (i > 0 && bars[i].t > at) i -= 1
+    const real = bars[futureSlot({ ...p, time: at }, bars, () => i, tf)]?.t
+    if (real != null) return toUtcSec(real, 0)
+  }
+  return barsAfter(at, p.futureBars, own, bars, etOffset)
+}
+
+/** The charts that show a point: days on days, minutes on minutes. */
+const showsIt = (t, tf) => isDay(t) !== spanOf(tf).intraday
+
+/**
+ * May the server keep the times it holds for a line that ends past the last candle, though this chart gives others?
+ *   a point that names its timeframe: yes, until the candle it was drawn on has come, and that chart knows its time
+ *   an older point: only when its time is N bars after ITS candle on some chart (any: one that does not show the line can be
+ *   the one that saw it move); ⚰️ else it was counted from the newest
+ */
+export function futureTimesStand(alert, drawing, { bars = [], tf = 'D', etOffset = 0 } = {}) {
+  return [1, 2].every((n) => {
+    const p = drawing.points?.[n - 1], held = Math.round(alert[`anchor_t${n}`])
+    if (!(p?.futureBars > 0) || p.time == null) return true
+    const at = typeof p.time === 'number' ? pointUnixTime(p.time, drawing) : p.time
+    const counted = (k) => Math.round(barsAfter(at, p.futureBars, k, bars, etOffset))
+    if (!p.futureTf) return !showsIt(at, tf) || [tf, ...NATIVE_TFS].some((k) => counted(k) === held)
+    return p.futureTf !== tf || held !== counted(tf) || held === Math.round(futureTime(p, drawing, { bars, tf, etOffset }))
+  })
+}
+
 /**
  * The alert body a drawing describes, or `null` when it cannot describe one.
  *
@@ -179,18 +243,10 @@ export function anchorsForDrawing(drawing, { bars = [], tf = 'D', etOffset = 0, 
   const a = pts[0], b = pts[1]
   if (!Number.isFinite(a?.price) || !Number.isFinite(b?.price)) return null
 
-  const barSec = barSeconds(tf)
   const anchorUtc = (p) => {
-    const fb = Number.isFinite(p?.futureBars) ? p.futureBars : 0
-    if (fb > 0 && bars.length) {
-      // ⛔ `bars` are the RAW series (StockChart drawBarsRef = bars): an intraday
-      // `t` is already true unix seconds — only the DRAWING's point times are
-      // display epochs. Inverting it too put every past-the-last-candle anchor
-      // 4-5h late (the ET offset applied twice).
-      const lt = bars[bars.length - 1].t
-      const lastUtc = typeof lt === 'number' ? lt : toUtcSec(lt, etOffset)
-      return Number.isFinite(lastUtc) ? lastUtc + fb * barSec : NaN
-    }
+    // ⛔ `bars` are the RAW series: an intraday `t` is already true unix seconds.
+    // Inverting it too put every past-the-last-candle anchor 4-5h late.
+    if (p.futureBars > 0) return futureTime(p, drawing, { bars, tf, etOffset })
     // ONE time base (drawingTimeBase.js): a numeric point is raw unix; only a legacy
     // Agent chart-time anchor is converted. (Inverting EVERY point put a hand-drawn
     // trendline's anchors 4-5h late against its future point.)

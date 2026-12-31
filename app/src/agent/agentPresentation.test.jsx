@@ -251,6 +251,13 @@ describe('4 · responsive: nothing scrolls sideways', () => {
     const panelCss = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/agent/AgentPanel.module.css'), 'utf8')
     expect(panelCss).toMatch(/container: agentlist \/ inline-size/)
   })
+  it('no small words are dimmed below their colour: on a light theme the time and the "Enter to send" line read 3.6 to 4.2 to 1 (2026-12-29)', () => {
+    const css = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/agent/AgentPanel.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, who, what]) => [who.trim(), what])
+    const dimmed = rules.filter(([who, what]) => /font-size/.test(what) && /opacity:\s*0?\.\d/.test(what) && !/:disabled/.test(who)).map(([who]) => who)
+    expect(rules.some(([who]) => who === '.hint') && rules.some(([who]) => who === '.stamp')).toBe(true)
+    expect(dimmed).toEqual([])
+  })
   it('a wide table renders every cell with its column label, for the stacked narrow layout', () => {
     render(<AgentResult view={{ kind: 'table', table: { columns: [{ key: 'a', label: 'Symbol' }, { key: 'b', label: 'Price' }, { key: 'c', label: 'RS Rank' }], rows: [{ a: 'SUPERLONGTICKERNAME', b: '$1,234,567.89', c: '99' }] } }} />)
     const cells = [...document.querySelectorAll('td')]

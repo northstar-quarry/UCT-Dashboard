@@ -25,10 +25,15 @@ const TF_GROUP = { display: 'flex', alignItems: 'center', gap: 'inherit', flex: 
  *  presses, so the preparation starts that much earlier. A pass over the bar names nothing (the rest is cancelled when the
  *  pointer leaves or moves on); a name with no press expires as a pressed one does (useDoubleBuffer TF_INTENT_MS). */
 export const TF_HOVER_REST_MS = 80
+/** ⚡ (2026-12-30) THE MOUSE ON THE BUTTONS this long names them all (`onTfsNear`): on its way across the row it names none. */
+export const TFS_NEAR_MS = 40
 
 // ⚡ (2026-12-03) `onTfIntent(code)`: a LEFT MOUSE PRESS on a timeframe button, before its click (~80-120 ms later): the
 // double buffer prepares that timeframe in its hidden layer so the click flips (useDoubleBuffer `prepareTf`)
-export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
+// ⚡⚡ (2026-12-30) `onTfsNear(codes)`: THE MOUSE IS ON THE BUTTONS, so one of them is about to be pressed: every timeframe of the row,
+// TFS_NEAR_MS after it came (at once when a button goes down), and again at each button it moves to. The host puts their current
+// candles on the live stream (data/barStore/prefetch `tfsAhead`). ⛔ A mouse only: a finger is on the button when it presses it.
+export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, onTfsNear = null, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState(null)
   // the pick's deferred close (below): a chevron press inside its frame, or the bar leaving, cancels it, so a reopen made
@@ -41,12 +46,25 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, me
   const cancelRest = () => { if (restRef.current) { clearTimeout(restRef.current); restRef.current = 0 } }
   const armRest = (code) => { cancelRest(); restRef.current = setTimeout(() => { restRef.current = 0; onTfIntent?.(code) }, TF_HOVER_REST_MS) }
   useEffect(() => cancelRest, [])
+  const nearRef = useRef({ timer: 0, told: false })
+  const tellNear = () => { const n = nearRef.current; clearTimeout(n.timer); n.timer = 0; n.told = true; onTfsNear?.(visibleTfs.map(([code]) => code)) }
+  const leaveNear = () => { const n = nearRef.current; clearTimeout(n.timer); n.timer = 0; n.told = false }
+  const overNear = (e) => {
+    const n = nearRef.current
+    if (e.pointerType !== 'mouse') return
+    if (n.told) tellNear()
+    else if (!n.timer) n.timer = setTimeout(tellNear, TFS_NEAR_MS)
+  }
+  useEffect(() => leaveNear, [])
   const moreRef = useRef(null)
   useFollowButton(open, moreRef, () => setAnchor(moreRef.current.getBoundingClientRect()), () => setOpen(false))
   return (
     // data-guide: stable targets for UCT Agent's product guide (agent/guide/registry.js) — no behaviour
     <div ref={rootRef} className={styles.tfBar}>
-      <div style={TF_GROUP} data-guide="chart.timeframe">
+      <div style={TF_GROUP} data-guide="chart.timeframe"
+        onPointerOver={onTfsNear ? overNear : undefined}
+        onPointerLeave={onTfsNear ? leaveNear : undefined}
+        onPointerDown={onTfsNear ? (e) => { if (e.button === 0 && e.pointerType === 'mouse') tellNear() } : undefined}>
         {visibleTfs.map(([code, label]) => (
           <button
             key={code}
@@ -95,7 +113,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, me
             cancelPendingClose()
             pendingCloseRef.current = afterPaint(() => { pendingCloseRef.current = null; setOpen(false) })
           }}
-          onIntent={onTfIntent}
+          onIntent={onTfsNear ? (code) => { onTfsNear([code]); onTfIntent?.(code) } : onTfIntent}
           favorites={menu.favorites || []}
           onToggleFav={menu.onToggleFav}
           customCodes={menu.customCodes || []}

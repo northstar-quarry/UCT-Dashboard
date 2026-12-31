@@ -56,17 +56,21 @@ import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { pressWholeCopyOn } from '../../components/chart/pressSwitch'
+import { pressDayMarkOn, pressLeftWorkOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
+import { onEthOff, ethOffSeen } from '../deviceStore/ethSwitch'
 import { serverSkewMs } from '../../lib/serverClock'
 import { registerBarHolder } from '../../lib/barBudget'
 import { lastPress, ensurePressClock, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { createQuietGate, INPUT_QUIET_MS, INPUT_QUIET_HOLD_MAX_MS } from './inputQuiet'
+import { createSaveLine, SAVE_WAIT_MAX_ROWS } from './saveLine'
 
 export const PERSIST_DEBOUNCE_MS = 1000
+/** How often a read of a saved deep history looks whether anything still wants its series (`_whileWanted`). */
+export const DEEP_READ_LOOK_MS = 3000
 /** (2026-12-23, review of #6224 F1 / #6230) a saved W / M copy is held back as older than the device pack's build only when
  *  written more than this before the build's stamp (persist `_savedBeforeBuild`). A record stamped on the server's clock
  *  (its meta's `serverStamped`, written while the page knew its skew) is held to the narrow margin: only clock error is
@@ -787,6 +791,11 @@ export function createPersist({
   /** (2026-12-07) key → the first bar's time of a device copy that is EVERY regular-session bar the server can serve of
    *  the symbol (deviceStore/source.js `rthWholeFrom`). `deviceRthWhole` reads it against the entry as it is NOW. Bounded. */
   const rthFirst = new Map()
+  /** ⭐ (2026-12-30) key → the first regular-session bar of the symbol's series, as the pack names it, for a symbol LISTED on that
+   *  bar's day (deviceStore/source.js `rthListed`): nothing older exists. Noted from every copy the device offers, one the
+   *  server's answer refused included, and taken back when a newer one names the series without the listing (a night's pack whose
+   *  daily series begins earlier). `heldFromListing` reads it. Bounded. */
+  const listedFirst = new Map()
   /**
    * ⭐ A NEWER RE-READ THAT FOUND NOTHING IS NOT ASKED AGAIN AT ONCE (review of #2565, P6-L1). key → {through, at}: the held
    * copy's stamp a `newer` read was asked against, and when it answered "nothing newer". The device applies a minute's frame
@@ -801,6 +810,14 @@ export function createPersist({
     newerMiss.set(key, { through, at: steady() })
     if (newerMiss.size > 1000) newerMiss.delete(newerMiss.keys().next().value)
   }
+  /** ⛔ (2026-12-30) THE EXTENDED COPIES' OWN OFF SEEN ON THIS PAGE (deviceStore/ethSwitch.onEthOff, told once by the device
+   *  client's beat): what a kill does below, for the entries that hold THEIR rows alone (`deviceExt`). Nothing is blanked,
+   *  and every other device copy goes on. */
+  const offEth = DEV ? onEthOff(() => {
+    const keys = registry.keys().filter((k) => { const s = registry.peek(k); return !!s?.deviceRows && s.deviceExt === true })
+    for (const k of keys) registry.dispatch(k, { type: ACTION.DEVICE_KILLED, key: k })
+    try { onDeviceKill?.(keys) } catch { /* a re-ask is a speed-up only */ }
+  }) : null
   /** ⛔ A KILL SEEN ON THIS PAGE (review of #2565, P6-L2; lib/chartSpeed.onDeviceStoreKill, told once by the device client's
    *  beat). Every entry holding device rows: its stamp vouches for nothing (DEVICE_KILLED: a first answer keeps none of
    *  them newer than itself), and the store re-asks the server for it now (`onDeviceKill`: the network's kick, which only a
@@ -816,10 +833,14 @@ export function createPersist({
     }
     try { onDeviceKill?.(keys) } catch { /* a re-ask is a speed-up only */ }
   }) : null
-  const _noteDev = (key, through) => {
+  /** (2026-12-29) key → the day the device said the server holds no row of for the ticker (`noDayRow`), of the copy the entry holds:
+   *  written and given back with its `through`, never without it (`_noteDev`). */
+  const devNoDay = new Map()
+  const _noteDev = (key, through, noDay = null) => {
+    if (typeof noDay === 'string') devNoDay.set(key, noDay); else devNoDay.delete(key)
     devThrough.delete(key)
     devThrough.set(key, Number.isFinite(through) ? through : null)
-    if (devThrough.size > 1000) devThrough.delete(devThrough.keys().next().value)
+    if (devThrough.size > 1000) { const old = devThrough.keys().next().value; devThrough.delete(old); devNoDay.delete(old) }
   }
   /** (2026-12-23) key → when the pack of the device copy the entry holds was BUILT (epoch ms, deviceStore/source.js
    *  `builtAt`), or null: what `_savedBeforeBuild` holds a saved W / M copy to. Written once a whole copy is the entry's
@@ -896,8 +917,10 @@ export function createPersist({
     // ⛔ NOTHING JOINS ONCE THE PAGE HAS SEEN A KILL (review of #2615, item 2). The kill marks only the entries holding
     // device rows at that moment (onDeviceStoreKill above); a copy read before it whose join waited for idle would join
     // after it, unmarked, and its rows would read as vouched.
-    if (deviceStoreKillSeen()) { _note(key, 'killed', got); return false }
+    // (2026-12-30) The extended copies' own OFF: nothing of theirs joins, and no other copy joins rows of theirs that no
+    // server answer has replaced yet: the join would take their mark away, and with it the refusal.
     const before = registry.peek(key)
+    if (deviceStoreKillSeen() || (ethOffSeen() && (got.eth === true || (before?.deviceExt === true && !before.restSeen)))) { _note(key, 'killed', got); return false }
     // ⛔⛔ (2026-12-12, the 12-11 production sweep: 340 device copies in 280 of 1,605 switches landed `kept:null`) A COPY READ
     // FOR A KEY THE REGISTRY HAS SINCE DROPPED IS NEVER DISPATCHED. Every caller made the entry before its read left
     // (`getSnapshot`, the gen it carries), so no entry now means the LRU / bar budget evicted it while the read was out. The
@@ -908,6 +931,8 @@ export function createPersist({
     // later offers of the same copy as 'same' (#4962). Nothing is made: the key's next look hydrates it whole, exactly as
     // for a key never held. The same rule as the network's answer for a dropped key (network.js E1: `!registry.has`).
     if (!before) { _note(key, 'evicted', got); return false }
+    if (got.rthListed === true) _noteListed(key, got.rthWholeFrom)
+    else if (Number.isFinite(got.rthWholeFrom)) listedFirst.delete(key)
     const held = devThrough.get(key)
     // What nearly every warm of a device-held key ends in. It reads no row: the count above is `got.n`, and for an
     // entry the device already holds `_joinRefused` returns before it reads one either. (The saving is the lazy
@@ -942,10 +967,10 @@ export function createPersist({
     const minute = Math.floor(now() / 60_000)
     const same = before && got.of ? _sameAnswer.get(key) : null
     if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev && same.gen === gen) { _note(key, 'same', got, before, vouched); return false }
-    const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), server: savedServer.has(key), rth: rthFirst.get(key) }
+    const was = { dev: devThrough.has(key), through: held, noDay: devNoDay.get(key) ?? null, saved: savedAt.has(key), savedAt: savedAt.get(key), server: savedServer.has(key), rth: rthFirst.get(key) }
     // (read before the device copy's own saved time is noted below: the saved copy's, `_builtAfterSave`)
     const afterSave = _builtAfterSave(key, got, p.tf)
-    _noteDev(key, got.through ?? null)
+    _noteDev(key, got.through ?? null, got.noDayRow ?? null)
     _noteSaved(key, got.savedAt ?? null)
     // ⛔ ...AND THE RTH_WHOLE NAME (typed-gap, 2026-12-09). The waiter woken inside the dispatch asks the short-copy rule
     // (prefetch._viewRows -> deviceRthWhole) in that same wake. Noted after the dispatch, a named short copy read as SHORT
@@ -975,6 +1000,10 @@ export function createPersist({
     // (2026-12-23) ...and `built_after_save`: a W / M pack built after the saved copy the entry holds was WRITTEN (`_builtAfterSave`)
     const builtAt = Number.isFinite(got.builtAt) ? { built_at: got.builtAt, ...(afterSave ? { built_after_save: true } : null) } : null
     registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth, ...builtAt,
+      // (2026-12-29) `day_ok`: a D copy the build named the server's whole daily (deviceStore/source.js `dayOk`; reducer `deviceDayOk`).
+      // ⛔ Not taken in at all with its switch off (pressSwitch pressDayMarkOn: this browser's key, the chart-speed kill): the entry is then
+      // the one it was before the mark existed, field for field
+      ...(p.tf === 'D' && got.dayOk != null && pressDayMarkOn() ? { day_ok: got.dayOk } : null),
       // (2026-12-10) a W / M copy's own history (deviceStore/source.js `historyRev`)
       ...(Number.isSafeInteger(got.historyRev) ? { history_rev: got.historyRev } : null) } })
     const after = registry.peek(key)
@@ -987,7 +1016,7 @@ export function createPersist({
       if (_sameAnswer.size > 1000) _sameAnswer.delete(_sameAnswer.keys().next().value)
     } else if (after !== before) _sameAnswer.delete(key)
     if (after === before || after?.source !== 'device') {
-      if (was.dev) _noteDev(key, was.through); else devThrough.delete(key)
+      if (was.dev) _noteDev(key, was.through, was.noDay); else { devThrough.delete(key); devNoDay.delete(key) }
       if (was.saved) _noteSaved(key, was.savedAt, was.server); else { savedAt.delete(key); savedServer.delete(key) }
       _noteRth(key, was.rth)
       if (wholeEarly) _noteWhole(key, wholeWas)
@@ -1005,6 +1034,13 @@ export function createPersist({
       wholeFirst.set(key, first)
       if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
     }
+  }
+  /** (rth_listed) the first regular-session bar of a symbol listed on that bar's day (`listedFirst`). */
+  function _noteListed(key, first) {
+    if (!Number.isFinite(first) || listedFirst.get(key) === first) return
+    listedFirst.delete(key)
+    listedFirst.set(key, first)
+    if (listedFirst.size > 1000) listedFirst.delete(listedFirst.keys().next().value)
   }
   /** (rth_whole) the first bar of the copy the entry holds when the pack names it whole; forgotten for one it does not. */
   function _noteRth(key, first) {
@@ -1065,6 +1101,10 @@ export function createPersist({
   }
   /** key → { refs, unsub, written (baseRev), timer, writing, again, changedAt } */
   const watched = new Map()
+  // ⚡ (2026-12-30, saveLine.js; pressSwitch `leftWork`) the IndexedDB halves of the saves: two at a time, the others in a bounded line.
+  // Last, and let go first: a series the device's own copy was read for on this page. Never let go: one a chart is on.
+  const line = createSaveLine({ now: stamp, hold: (key) => gate.hold(`w:${key}`), shown: (key) => watched.has(key), spare: (key) => devThrough.has(key) })
+  registerBarHolder('saveLine', () => { const l = line.stats(); return { bars: l.rows, entries: l.waiting, budget: SAVE_WAIT_MAX_ROWS, ...l } })
   /** key → { s (the frozen snapshot, by reference), startedAt, timer }: a warm answer's write waiting (writeSoon) */
   const soon = new Map()
   /** key → savedAt of the record the last hydrate read (bounded, oldest out). */
@@ -1117,11 +1157,19 @@ export function createPersist({
       // server's clock (barsMemCache / barsIDB serverStampNow), and says so: `_savedBeforeBuild` holds it to the narrow margin
       const opts = { startedAt, meta: meta && _skewKnown() ? { ...meta, serverStamped: true } : meta }
       IO.memPutMonotonic(p.sym, p.cacheTf, rows, opts)
-      await _putDevice(key, s, p, rows, opts)
+      const stamp = _deepStampOf(s, p, rows)
+      if (!pressLeftWorkOn()) await _putDevice(key, stamp, p, rows, opts)
+      else await line.put(key, rows, _deviceSave(key, stamp, p, rows, opts), { since: startedAt, atOnce: _pageHidden() })   // (null: it waits its turn, and this save is over)
     } finally { ticket?.done() }
   }
-  /** The IndexedDB half of `_put`: the tail record, then the deep-history segment when it is due. */
-  async function _putDevice(key, s, p, rows, opts) {
+  /** (its own function: what the line keeps must never hold the store's snapshot, only the written rows.) `floor`: when the last
+   *  older save of the series ended here: this one's `startedAt` is no earlier, or it would lose to it (saveLine.js) */
+  const _deviceSave = (key, stamp, p, rows, opts) => (floor) =>
+    _putDevice(key, stamp, p, rows, floor > opts.startedAt ? { ...opts, startedAt: floor } : opts)
+  /** The deep segment's stamp, for a series that has one: longer than the tail record. */
+  const _deepStampOf = (s, p, rows) => (isIntradayTf(p.tf) && rows.length > TAIL_ENTRY_MAX_BARS ? histStamp(s) : null)
+  /** The IndexedDB half of `_put`: the tail record, then the deep-history segment when it is due (`stamp`: `_deepStampOf`). */
+  async function _putDevice(key, stamp, p, rows, opts) {
     // `returnRows: false`: nothing here reads the stored series back, so a chunked write reads only what its merge needs
     await IO.idbPutMonotonic(p.sym, p.cacheTf, rows, { ...opts, returnRows: false })
     // The deep-history segment: only for a series deeper than the capped tail record, and only
@@ -1131,14 +1179,14 @@ export function createPersist({
     // bring those rows back: a page that knows the statement takes no row before it from any copy (reducer `_admitted`),
     // the server's per-symbol history term makes it another history than the tail's (refused whole, applyLocal), and it
     // ages out (barsIDB HISTORY_SEGMENT_MAX_AGE_MS). Rail: persist.seriesStart.test.js P4.
-    if (isIntradayTf(p.tf) && rows.length > TAIL_ENTRY_MAX_BARS) {
+    if (stamp) {
       const h = hist.get(key)
       // At most the newest HIST_PERSIST_MAX_BARS: deeper rows (the lake's) come back from the HTTP
       // cache, and a whole 20,000-row series is a large structured clone on every growth.
       const seg = rows.length > HIST_PERSIST_MAX_BARS ? rows.slice(-HIST_PERSIST_MAX_BARS) : rows
       if (!h || seg[0].t < h.first || historyLagsTail(h.last, rows)) {
         // (2026-11-30) `returnRows: false`: only the stored bounds come back (a chunked segment reads no stored row)
-        const out = await IO.idbPutHistory(p.sym, p.cacheTf, seg, { meta: histStamp(s), returnRows: false })
+        const out = await IO.idbPutHistory(p.sym, p.cacheTf, seg, { meta: stamp, returnRows: false })
         if (out?.length) _noteHist(key, out)
       }
     }
@@ -1387,6 +1435,49 @@ export function createPersist({
     } finally { ticket?.done() }
   }
   const _told = (fn) => { if (fn) { try { fn() } catch { /* the caller's bookkeeping */ } } }
+  /** key -> the reads of its saved deep history in progress (`_whileWanted`): { n, ctl, away, timer } */
+  const deepReads = new Map()
+  /**
+   * ⚡ (2026-12-30, lib/leftWork.js; pressSwitch `leftWork`) THE LIFE OF A READ OF THE SAVED DEEP HISTORY (up to 20,000 rows, a chunk
+   * a task, a pause between two): its `signal` aborts once nothing has wanted `key` at two looks DEEP_READ_LOOK_MS apart. Such
+   * a read is over in well under a second; on a slow PC whose member keeps clicking it stood still for minutes, holding
+   * the rows read so far (55 of them, 37 MB), for tickers long left. It ends with the tail record alone, as for a series
+   * that has no segment, and the key's next open reads both again, as every open does (index.js `_start`).
+   * WANTED: a chart is on the key; or something holds it (a list's rows ahead, a kept timeframe): a registry pin more than
+   * the reads' own (prefetch `_hydrate` pins its key once while it reads); or it was asked again since the last look. A
+   * member who stops to read so has them whole as before. Null with the switch off: the read runs to its end, as before.
+   */
+  function _whileWanted(key) {
+    if (!onScreen || typeof AbortController !== 'function' || !pressLeftWorkOn()) return null
+    let r = deepReads.get(key)
+    if (!r) {
+      const mine = r = { n: 0, ctl: new AbortController(), away: 0, timer: null }
+      const wanted = () => {
+        try { return onScreen(key) === true || (registry.refs?.(key) ?? 0) > mine.n } catch { return true }
+      }
+      const look = () => {
+        mine.away = wanted() ? 0 : mine.away + 1
+        if (mine.away < 2) { mine.timer = setTimer(look, DEEP_READ_LOOK_MS); return }
+        mine.timer = null
+        deepReads.delete(key)
+        mine.ctl.abort()
+      }
+      mine.timer = setTimer(look, DEEP_READ_LOOK_MS)
+      deepReads.set(key, mine)
+    }
+    r.n += 1
+    r.away = 0
+    return {
+      signal: r.ctl.signal,
+      done() {
+        r.n -= 1
+        if (r.n > 0 || r.timer == null) return
+        clearTimer(r.timer)
+        r.timer = null
+        if (deepReads.get(key) === r) deepReads.delete(key)
+      },
+    }
+  }
   /** `_hydrate`'s IndexedDB reads (skipped when `joined`), then the bounded wait for the on-device read. */
   async function _hydrateDevice(key, p, gen, m, dev, urgent, joined, ticket) {
     let e = null
@@ -1395,10 +1486,11 @@ export function createPersist({
     // hidden next chart 1,275 bars, then 10,986), and that second draw landed after the member's click.
     const histRead = !joined && isIntradayTf(p.tf)
       ? (async () => {
+          const look = _whileWanted(key)
           try {
-            return IO.idbGetHistoryEntry ? await IO.idbGetHistoryEntry(p.sym, p.cacheTf)
+            return IO.idbGetHistoryEntry ? await (look ? IO.idbGetHistoryEntry(p.sym, p.cacheTf, { signal: look.signal }) : IO.idbGetHistoryEntry(p.sym, p.cacheTf))
               : { bars: await IO.idbGetHistory?.(p.sym, p.cacheTf), meta: null }
-          } catch { return null }
+          } catch { return null } finally { look?.done() }
         })()
       : null
     if (!joined) { try { e = await IO.idbGet(p.sym, p.cacheTf) } catch { e = null } }
@@ -1484,6 +1576,8 @@ export function createPersist({
       return () => { if (done) return; done = true; detach(key) }
     },
     detach,
+    /** The saves' line (saveLine.js `stats`): what waits, what was replaced or let go. The page's account carries it too (`__uctBarBudget`). */
+    saveLine() { return line.stats() },
     /**
      * Write `key` once, now, when no subscriber's watcher owns it (an ensure / prefetch nobody
      * is subscribed to). The watcher's rule: server-backed snapshots only (restSeen, rows
@@ -1525,6 +1619,8 @@ export function createPersist({
     savedAtOf(key) { return savedAt.get(key) ?? null },
     /** `through` (unix s) of the device copy `key` holds, or null. */
     deviceThroughOf(key) { return devThrough.get(key) ?? null },
+    /** The day (ISO) the device said the server holds no row of, with the copy `key` holds, or null (barStore/quietDaily). */
+    deviceNoDayOf(key) { return devNoDay.get(key) ?? null },
     /**
      * Bring a held DEVICE copy (no server answer yet) forward to the device's newest: synchronously
      * from the device's recent-read cache, else one worker read. The switch calls it on every peek of
@@ -1548,6 +1644,8 @@ export function createPersist({
     wmHere(key) { return _wmHere(parseKey(key)) },
     /** (2026-12-12) Must a saved daily copy of `key` wait for the device's answer before it is painted (`_dWaits`)? */
     dWaits(key) { try { return _dWaits(key) } catch { return false } },
+    /** Did a wait for a better copy of the D / W / M `key` run out just now (`releaseWm`)? What is held is shown until then. */
+    releasedNow(key) { const at = _wmReleased.get(key); return at != null && now() - at < WM_RELEASE_MS },
     /** ⛔ NO ANSWER NEVER MEANS NO CHART: the wait for a better W / M copy of `key` ran to its bound, so the saved one is shown
      *  (for WM_RELEASE_MS; a chart that has painted it keeps it). Any other key: nothing. */
     releaseWm(key) {
@@ -1594,6 +1692,7 @@ export function createPersist({
     /** Stop listening for a kill (the store's dispose). */
     dispose() {
       try { offKill?.() } catch { /* gone */ }
+      try { offEth?.() } catch { /* gone */ }
       try { offSubscribe?.() } catch { /* gone */ }
       try { offAcquire?.() } catch { /* gone */ }
       try { gate.wakeAll() } catch { /* nothing held */ }
@@ -1626,12 +1725,31 @@ export function createPersist({
       const s = registry.peek(key)
       return s?.source === 'device' && !!s.bars?.length && s.bars[0].t === f
     },
+    /**
+     * ⭐ (2026-12-30, the chart-speed sprint) DOES `key`'s ENTRY, WHOEVER'S ROWS IT HOLDS, REACH BACK TO THE SYMBOL'S LISTING? The pack
+     * names the first regular-session bar of the series and the symbol was listed on that day (`listedFirst`), so a copy whose
+     * first regular-session row IS that bar lacks nothing: a regular-hours view of it paints at once (prefetch `_viewRows`).
+     * `deviceRthWhole` says it of the device's own copy only. Once the server's answer held the key (on a thin ticker it had by
+     * the press) the name no longer counted, and the switch waited 90 to 490 ms for the history lake to say there is nothing
+     * older (29 of the 6,082 presses of the four goal runs of 2026-12-28 and 29 were held by nothing else).
+     * ⛔ EXACTLY that bar. A first row that is LATER is an answer cut short (JUDO 15m: 23 rows from 2026-11-30, the series starts
+     * 2026-03-26). A regular-session row that is EARLIER: the name is out of date, and more may come. Rows of the pre-market in
+     * front of the bar are not looked at. Nor a copy with a hole marked in it (`localHoleFrom`: the reducer's rule for the mark
+     * `whole_from` too). Never once this page has seen the device store's kill. Switch `uct.press.wholeName`.
+     */
+    heldFromListing(key) {
+      const f = listedFirst.get(key)
+      if (f === undefined || !pressWholeNameOn() || deviceStoreKillSeen()) return false
+      const s = registry.peek(key)
+      return !!s && s.localHoleFrom == null && s.bars.find((b) => isRthBar(b.t))?.t === f
+    },
     /** Write every pending key now (page hide / the app hidden / tests): the watched keys' and the warm answers' (writeSoon). */
     async flush() {
       try { gate.wakeAll() } catch { /* nothing held */ }   // a save held for input quiet goes now: the page may not come back
       const keys = [...watched.keys()]
       for (const k of keys) { const w = watched.get(k); if (w?.timer != null) { clearTimer(w.timer); w.timer = null } }
-      await Promise.all([...keys.map((k) => _write(k, null, null, { sync: true })), ...[...soon.keys()].map((k) => _writeSoonNow(k, { sync: true }))])
+      // (the line LAST: it starts what the writes made here left waiting, and those have taken the places of the older ones)
+      await Promise.all([...keys.map((k) => _write(k, null, null, { sync: true })), ...[...soon.keys()].map((k) => _writeSoonNow(k, { sync: true })), line.flush()])
     },
     /**
      * Hydrate `key` from the caches: the mem record first (same frame), then IDB. Each hit is
