@@ -49,7 +49,9 @@ export function cornerFor({ size, area, marks = [], avoid = [], beside = null, c
   const now = scored.find(([p]) => p === current)
   // (2026-12-16) a table sitting on bars moves to a place that hides nothing at all, however small the gain: it was
   // placed before the view settled (the bars loaded, the scale fitted), and it stayed over the candles beside an empty corner
-  const clear = best[1] === 0 && now && now[1] > 0
+  // (2026-12-30) ...a centre too: what it hides is counted without the little a centre costs beside a corner, or a table
+  // stayed over fifteen candles with the whole bottom centre empty
+  const clear = now && cost(best[0], 0) === 0 && cost(now[0], 0) > 0
   return now && !clear && now[1] - best[1] < WORTH_MOVING ? current : best[0]
 }
 

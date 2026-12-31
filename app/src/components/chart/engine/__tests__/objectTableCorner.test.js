@@ -43,6 +43,17 @@ describe('the corner nobody chose', () => {
     expect(cornerFor({ size, area, marks: few, current: 'bottom_left' })).toBe('bottom_left')      // hiding nothing: it stays
     expect(cornerFor({ size, area, marks: marks((i) => 380 - i * 4.6), current: 'top_right' })).toBe('bottom_right')
   })
+  it('a table over candles moves to an empty centre when no corner is empty', () => {
+    // a chart that falls at its end (NVDA, Dec 2026): old highs under the top right, the newest bars under the bottom right,
+    // the chart's own controls down the left, and nothing at all at the bottom centre
+    const at = (x, y, n) => Array.from({ length: n }, (_, i) => ({ x: x + i * 5, top: y, bottom: y + 10 }))
+    const falling = [...at(300, 60, 40), ...at(600, 60, 14), ...at(720, 340, 10)]
+    const avoid = [{ left: 0, top: 0, right: 150, bottom: 150 }, { left: 0, top: 370, right: 210, bottom: 392 }]
+    expect(cornerFor({ size, area, marks: falling, avoid })).toBe('bottom_center')
+    expect(cornerFor({ size, area, marks: falling, avoid, current: 'top_right' })).toBe('bottom_center')
+    // CONTROL: one bar in the centre too, and the gain is no longer worth a move
+    expect(cornerFor({ size, area, marks: [{ x: 400, top: 340, bottom: 350 }, ...falling], avoid, current: 'top_right' })).toBe('top_right')
+  })
   it('a gain of a few old bars is not a clear gain: it stays', () => {
     // every corner hides old bars, none is clear, and the newest stand in the middle at full height (the centres cost most):
     // top right hides a dozen old bars, bottom right three, a gain of several bars but under the bar it takes to move
