@@ -433,6 +433,7 @@ def test_a_stopped_reader_works_nothing_more_off(both_ways):
         n = len(got)
         await asyncio.sleep(0.05)
         assert len(got) == n < 500
+        assert abs(bs.arrived_ms() - time.time() * 1000) < 40, "with no reader a trade arrives now, not when the last frame did"
     asyncio.run(running(slow, then))
 
 
@@ -829,6 +830,24 @@ def test_light_frames_give_what_the_library_alone_gives(how, n, mixed, sink_from
         assert light[3] == plain if sink_from == 0 else plain - 4 <= light[3] <= plain - 3
     elif seed is not None:
         assert light[3] > 0
+
+
+def test_plain_frames_go_behind_a_message_the_library_still_holds():
+    """Two looks at the socket and no turn for the reader between them: what the library holds comes first, and what came behind it
+    stays behind it. Once the reader has taken all of it, the shortcut is on again."""
+    import websockets
+
+    async def client(url):
+        async with websockets.connect(url, compression=None, ping_interval=None, create_connection=bs._light_connection()) as ws:
+            got = []
+            ws.held, ws.sink = ws.recv_messages.frames, got.extend
+            ws.data_received(ws_frame(b"zero") + ws_frame(b"one", 0x82) + ws_frame(b"two"))
+            ws.data_received(ws_frame(b"three"))
+            assert got == [b"zero"]
+            assert [await ws.recv() for _ in range(3)] == [b"one", "two", "three"]
+            ws.data_received(ws_frame(b"four"))
+            assert got == [b"zero", b"four"]
+    asyncio.run(by_hand(b"", [], None, client=client))
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])

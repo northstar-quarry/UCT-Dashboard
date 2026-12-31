@@ -541,7 +541,6 @@ def _light_connection():
     try:
         from websockets.asyncio.client import ClientConnection
         library_takes = ClientConnection.data_received
-        library_ends = ClientConnection.eof_received
     except Exception as e:  # noqa: BLE001 - another library: as before
         _logger.warning("[bar_stream] light frames off: %s: %s", type(e).__name__, e)
         return None
@@ -553,7 +552,7 @@ def _light_connection():
         held: Iterable = ()
         #: a frame larger than this is the library's to refuse
         light_max = 1 << 20
-        _rest = b""                  # the beginning of a frame whose end has not come
+        _rest = b""                  # the beginning of a frame whose end has not come (a connection that ends there: nobody's)
         _in_frames: Optional[bool] = None      # None: the HTTP answer is not complete; False: the library takes all from here on
 
         def data_received(self, data) -> None:
@@ -608,12 +607,6 @@ def _light_connection():
             if self._in_frames is False:
                 rest, self._rest = self._rest, b""
                 library_takes(self, rest)
-
-        def eof_received(self):
-            rest, self._rest = self._rest, b""
-            if rest:
-                library_takes(self, rest)
-            return library_ends(self)
 
     _light["class"] = LightConnection
     return LightConnection
