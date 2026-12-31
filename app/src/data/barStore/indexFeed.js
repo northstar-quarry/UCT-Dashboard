@@ -28,14 +28,22 @@ export const INDEX_LATE_S = Object.freeze({ VIX: 900 })
 const DONE_S = Object.freeze({ rth: 1020, eth: 1920 })
 /** The names the server serves as an index (api/index_bars.py INDEX_MAP; indexFeed.test.js reads that file). */
 export const INDEX_NAMES = Object.freeze(new Set(['SPX', 'NDX', 'RUT', 'DJX', 'XSP', 'XND', 'VIX']))
-const INDEX_DAY_SETTLE_MS = 45 * 60_000
+const INDEX_DAY_SETTLE_MS = 45 * 60_000, INDEX_DAY_AGAIN_MS = Object.freeze([190 * 60_000, 370 * 60_000]), NEVER_AGAIN = Object.freeze([])
+const lateDay = (sym) => INDEX_NAMES.has(sym) && pressIndexClockOn()
 /**
  * How long after the regular close the candle of the day (the week, the month) of `sym` may still change, ms: a stock's 5 minutes, an index's 45. The server
  * builds an index's candle from its five-minute bars and takes the source's own row 30 minutes after the close (api/index_bars.py SETTLED_AFTER_CLOSE_S, the
  * next of its rounds, five minutes apart). On 12-30 five of five were corrected then, SPX from 7331.52 to 7334.10, the last 31.2 minutes after the close, and
- * an answer read before that was shown as it was at a later press. (⛔ Not covered: the source later still. The server reads it again 2 to 6 hours after the close.)
+ * an answer read before that was shown as it was at a later press.
  */
-export const daySettleMs = (sym) => (INDEX_NAMES.has(sym) && pressIndexClockOn() ? INDEX_DAY_SETTLE_MS : DAILY_CLOSE_SETTLE_MS)
+export const daySettleMs = (sym) => (lateDay(sym) ? INDEX_DAY_SETTLE_MS : DAILY_CLOSE_SETTLE_MS)
+/**
+ * ...and the times after the close from which it is asked for once more, ms: 3 h 10 and 6 h 10, an index's alone. The server reads the source again each hour from
+ * the second to the sixth (api/index_bars.py SETTLED_AGAIN_S, in rounds five minutes apart; W and M are made from the day). Two hours after the close SPX's day was
+ * not final on 12-10 nor on 12-30. On 12-30 it was after three (7334.10, then 7331.44), and no price changed in the three reads after that; for 12-10 the hour is not
+ * known, so the server's last read of the evening is asked for too.
+ */
+export const dayAgainMs = (sym) => (lateDay(sym) ? INDEX_DAY_AGAIN_MS : NEVER_AGAIN)
 /** The newest candle held, the forming one included. */
 const newestOf = (s) => Math.max(s.bars[s.bars.length - 1].t, s.developing?.t ?? -Infinity)
 
