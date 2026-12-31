@@ -4,7 +4,7 @@ connection, in minute 8 both. At the end soak_<port>.json holds what was sent, m
 import asyncio, collections, json, multiprocessing as mp, os, random, ssl, sys, time
 from websockets.asyncio.server import serve
 port, minutes = int(sys.argv[1]), int(sys.argv[2])
-NAMES = 2700; RATE, BURST = int(os.environ.get("SOAK_RATE", "6000")), int(os.environ.get("SOAK_BURST", "35000"))
+NAMES = int(os.environ.get('SOAK_NAMES', '2700')); CUTS = os.environ.get('SOAK_CUTS', '1') == '1'; RATE, BURST = int(os.environ.get("SOAK_RATE", "6000")), int(os.environ.get("SOAK_BURST", "35000"))
 syms = ['ZZ' + ''.join(chr(65 + (i // 26 ** k) % 26) for k in range(3)) for i in range(NAMES)]
 def hdr(n): return b'\x81' + (bytes([n]) if n < 126 else b'\x7e' + n.to_bytes(2, 'big') if n < 65536 else b'\x7f' + n.to_bytes(8, 'big'))
 def maker(q, start, secs):
@@ -49,8 +49,8 @@ async def main():
         for s in range(secs):
             at, fr, n, vol = await asyncio.get_running_loop().run_in_executor(None, q.get)
             m = at // 60; sent[m][0] += n; sent[m][1] += vol; i = 0; k = m - first_min
-            if k == 4 and at % 60 == 30 and conns: conns[0].transport.abort()
-            if k == 8 and at % 60 == 30:
+            if CUTS and k == 4 and at % 60 == 30 and conns: conns[0].transport.abort()
+            if CUTS and k == 8 and at % 60 == 30:
                 for ws in list(conns): ws.transport.abort()
             while i < len(fr):
                 now = time.time() - at; j = i
