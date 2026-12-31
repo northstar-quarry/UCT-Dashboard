@@ -264,10 +264,11 @@ def test_the_new_epoch_begins_behind_the_last_frame_of_the_break(both_ways, monk
     assert said == ["epoch", *range(200), "epoch", 900]
 
 
-@pytest.mark.parametrize("second_one", ["CLOSED", "CLOSING", "OPEN"])
+@pytest.mark.parametrize("second_one", ["CLOSED", "CLOSING", "CLOSING, and the line stays open", "OPEN"])
 def test_a_connection_that_has_ended_hides_no_break(both_ways, monkeypatch, second_one):
     """The first one goes and is back at once. The second one has ended meanwhile, and 300 frames of it still wait: it counts as live
-    until they are worked off, but nobody listened between the two. This connect starts the new epoch, behind the last of them.
+    until they are worked off, but nobody listened between the two. This connect starts the new epoch, behind the last of them. It
+    does not wait for the end of a line that stays open after the goodbye.
     With the second one open there was no break, and nobody waits for anything."""
     from websockets.protocol import State
     from api.services import bars_live_ingest
@@ -285,8 +286,8 @@ def test_a_connection_that_has_ended_hides_no_break(both_ways, monkeypatch, seco
         S[0].q.put_nowait(None)                                  # closed by the server, and nothing of it waits: back after 0.05 s
         for i in range(300):
             S[1].q.put_nowait(trade(i))
-        S[1].state = State[second_one]
-        if second_one != "OPEN":
+        S[1].state = State[second_one.split(",")[0]]
+        if second_one in ("CLOSED", "CLOSING"):
             S[1].q.put_nowait("DROP")
         await _until(lambda: len(S) >= 3, 10)
         assert len(bs._line) > 20, "NON-VACUITY: it is back while frames wait"
@@ -299,6 +300,39 @@ def test_a_connection_that_has_ended_hides_no_break(both_ways, monkeypatch, seco
         assert said == ["epoch", *range(300), 900] and waited[0] > 0, waited
     else:
         assert said == ["epoch", *range(300), "epoch", 900]
+
+
+@pytest.mark.parametrize("meanwhile", ["a frame has come into the line", "the library holds one", "the other connection is back"])
+def test_only_who_has_ended_and_has_nothing_left_is_taken_down(monkeypatch, meanwhile):
+    from websockets.protocol import State
+    held, looks = [], []
+
+    class Connection:
+        def __init__(self, state, frames):
+            self.state, self.frames, self.recv_messages = state, frames, self
+    gone, back = Connection(State.CLOSING, held), Connection(State.OPEN, [])
+    live = {gone}
+    monkeypatch.setattr(bs, "_live_sockets", live)
+    monkeypatch.setattr(bs, "_running", True)
+    monkeypatch.setattr(bs, "_ws_connection", gone)
+
+    class Line:
+        waiting = 0
+
+        def __len__(self):
+            return self.waiting
+
+        async def passed(self):                                  # what happens while it waits, the first time
+            looks.append(gone in live)
+            now = len(looks) == 1
+            self.waiting = int(now and meanwhile.startswith("a frame"))
+            held[:] = ["a frame"] if now and meanwhile.startswith("the library") else []
+            if meanwhile.startswith("the other"):
+                live.add(back)
+    asyncio.run(asyncio.wait_for(bs._behind_a_break(Line()), 5))
+    other = meanwhile.startswith("the other")
+    assert live == ({back} if other else set()) and bs._ws_connection is (back if other else None)
+    assert looks == ([True] if other else [True, True]), "what is left of it is worked off first"
 
 
 def test_one_socket_goes_while_frames_wait_and_nothing_is_lost(both_ways):
@@ -700,6 +734,89 @@ def test_a_vendor_that_hangs_up_on_a_slow_reader(monkeypatch, tmp_path, way):
                 assert not full and max(waited) > 300_000, "it did wait in memory"
         else:
             assert down, "the old way: this rail would prove nothing if the vendor let it pass"
+    finally:
+        p.kill()
+        p.wait()
+
+
+GOODBYE = textwrap.dedent('''
+    import asyncio
+    from websockets.asyncio.server import serve
+
+    async def main():
+        conns, both, bye = [], asyncio.Event(), []
+
+        async def handler(ws):
+            await ws.recv()
+            if len(conns) == 2:                              # the first one is back: now the second one gets its close frame
+                conns[1].transport.pause_reading()           # (our library would hear the answer, and hang up)
+                conns[1].transport.write(b"\\x88\\x02\\x03\\xe8")
+                bye.append(True)
+                await asyncio.sleep(0.2)
+            await ws.send('[{"ev":"status","status":"auth_success"}]')
+            conns.append(ws)
+            if len(conns) == 2:
+                both.set()
+            try:
+                async for _ in ws:
+                    pass
+            except Exception:
+                pass
+            await asyncio.sleep(60)
+        async with serve(handler, "127.0.0.1", 0, compression=None, ping_interval=None) as server:
+            print(server.sockets[0].getsockname()[1], flush=True)
+            await both.wait()
+            await asyncio.sleep(0.2)
+            for k in range(1, 10 ** 6):
+                if k == 30:
+                    conns[0].transport.abort()
+                b = b'[{"ev":"T","sym":"ZZA","x":4,"i":"%d","z":3,"p":50.25,"s":1,"c":[],"t":%d,"q":%d}]' % (k, 1795000000000 + k, k)
+                for i, ws in enumerate(conns):
+                    if (i == 0 and k < 30) or (i == 1 and not bye) or i == 2:
+                        ws.transport.write(b"\\x81" + bytes([len(b)]) + b)
+                await asyncio.sleep(0.01)
+    asyncio.run(main())
+''')
+
+
+@pytest.mark.parametrize("light", [True, False], ids=["light frames", "the library alone"])
+def test_a_connection_that_says_goodbye_and_does_not_hang_up(monkeypatch, tmp_path, light):
+    """A real connection (found by the review of #7062). The first one is down. The second one gets a close frame and its line stays
+    open: the library waits for the end of the line, and only our own ping ends it, 10 s later or 97. The one that is back takes the
+    stream at once, and says that nobody had listened."""
+    vendor = tmp_path / "vendor.py"
+    vendor.write_text(GOODBYE, encoding="utf-8")
+    p = subprocess.Popen([sys.executable, str(vendor)], stdout=subprocess.PIPE, text=True)
+    try:
+        port = int(p.stdout.readline())
+        monkeypatch.setenv("INGEST_HOT_STANDBY", "1")
+        monkeypatch.setattr(bs, "READ_FIRST", True)
+        monkeypatch.setattr(bs, "LIGHT_FRAMES", light)
+        monkeypatch.setattr(bs, "_WS_URL", f"ws://127.0.0.1:{port}")
+        monkeypatch.setattr(bs, "_API_KEY", "k-not-real")
+        monkeypatch.setattr(bs, "STANDBY_START_DELAY_S", 0.05)
+        monkeypatch.setattr(bs, "_PING_EVERY_S", 300.0)          # nothing of ours ends it here
+        monkeypatch.setattr(bs, "_live_sockets", set())
+        monkeypatch.setattr(bs, "_hot", {"enabled": False, "dedup": None, "connects": [0, 0], "gaps": 0})
+        monkeypatch.setattr(bs, "_universe_stream_enabled", lambda: False)
+        got = []
+
+        async def go():
+            task = asyncio.create_task(bs._run_websocket(lambda s, b, k: got.append(b["t"] - 1795000000000), policy=mr.MaxConnLadder(min_gap_s=0.05),
+                                                         standby_policy=mr.MaxConnLadder(min_gap_s=0.05)))
+            try:
+                await _until(lambda: sum(bs._hot["connects"]) == 3, 20)
+                n = len(got)
+                await _until(lambda: len(got) >= n + 10, 20)
+            finally:
+                task.cancel()
+                try:
+                    await task
+                except BaseException:  # noqa: BLE001
+                    pass
+        asyncio.run(go(), loop_factory=asyncio.SelectorEventLoop)
+        assert got == sorted(set(got)) and got[:30] == list(range(1, 31)), "every trade once, in order; the first cut costs none"
+        assert bs._hot["gaps"] == 2, "the start, and this one"
     finally:
         p.kill()
         p.wait()

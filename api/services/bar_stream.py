@@ -332,7 +332,8 @@ _hot: dict = {"enabled": False, "dedup": None, "connects": [0, 0], "gaps": 0}
 #   * A socket counts as down only when the last frame it delivered has been worked off (`passed`). A connect while no socket is
 #     live starts a new epoch: a frame from before the break must never be taken for the first one after it. And a
 #     max_connections status is known before the policy is asked how long to wait. ⛔ So a socket that has ended may still count
-#     as live when the other one comes back. Nobody listened in between: that connect waits until it is down (`_behind_a_break`).
+#     as live when the other one comes back. Nobody listened in between: that connect waits until nothing of it is left, and
+#     then it is down (`_behind_a_break`).
 #   * ⛔ WHO CONCLUDES FROM SILENCE ASKS THE LINE, NOT THE CLOCK (review by a76c). "No bar came, so there was no trade" is wrong
 #     while the bar waits here. `worked_off_to_ms()` is the moment up to which everything that arrived has been worked off: the
 #     minute frames (minute_frame_publisher `_run`) and the no-trade statement (ingest_runtime.watermark_ext) go by it, and
@@ -661,10 +662,15 @@ def _ended(ws) -> bool:
 
 async def _behind_a_break(line: FrameLine) -> None:
     """READ FIRST, for a connection that is back, before it is asked whether it ends a break. While every live socket is one that
-    has ended, nobody has listened until now: their last frames are worked off first, and then this connect is the gap it is."""
+    has ended, nobody has listened until now: their last frames are worked off first, and then this connect is the gap it is.
+    ⛔ It never waits for the end itself: one that has said goodbye may keep its line open, and only our own ping would end it, up
+    to 97 s later (review by a76c). With nothing of it left to work off, it is down."""
     while _live_sockets and all(map(_ended, _live_sockets)):
         await line.passed()
         await asyncio.sleep(0.005)                           # (its own loop takes it down)
+        if not len(line) and not any(_recv_queue_of(ws)[0] for ws in _live_sockets):
+            for ws in list(filter(_ended, _live_sockets)):   # (the other connection may have come back meanwhile: that one stays)
+                _socket_down(ws)
 
 
 def _hot_standby_enabled() -> bool:
