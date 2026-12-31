@@ -281,7 +281,8 @@ describe('the seven Model Book / surface override props still reach their decisi
     // while spanning five. Nothing writes it and nothing reads it now.
     // (2026-12-02) the bars through the render box (StockChart.closureChains: no closure captures them)
     // (2026-12-12) the bar spacing asked at the frame's first measurement (ChartDrawingOverlay.barSpacing.test.jsx)
-    expect(SRC).toContain('measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: nearestIndex, barSeconds: barSecondsNow() })')
+    // (2026-12-29) places through slotOf, bars counted on the chart's own timeframe: an end older than the loaded rows, or past the last
+    expect(SRC).toContain('measurementFor(d.points, pts, { bars: __heavy.committed.bars, indexOf: slotOf, tf, barSeconds: barSecondsNow() })')
     expect(SRC).not.toContain('drawingData.barCount =')
     expect(SRC).not.toContain('drawing.barCount')
   })

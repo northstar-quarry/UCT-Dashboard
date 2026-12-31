@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) The assistant is told of saved indicators, small charts in tables and prices set on the chart, and its own checks run a program that uses them.",
+  "mutants": [
+    {
+      "id": "AT-1",
+      "mutant": "a saved copy the check cannot supply reads as empty",
+      "file": "api/services/door_saved_uses.py",
+      "from": "        if not got or got[\"refused\"]:\n            return None\n",
+      "to": "        if not got or got[\"refused\"]:\n            return lambda rows: {}\n",
+      "rail": "python -m pytest -q tests/test_door_saved_uses.py",
+      "expectRed": "SU5_CONTROL"
+    },
+    {
+      "id": "AT-2",
+      "mutant": "a price nobody has set stays empty for the check",
+      "file": "api/services/door_saved_uses.py",
+      "from": "    return _PRICE_SETTING.sub(at, source)",
+      "to": "    return source",
+      "rail": "python -m pytest -q tests/test_door_saved_uses.py",
+      "expectRed": "SU6_a_price_nobody"
+    },
+    {
+      "id": "AT-3",
+      "mutant": "the check's own price is told as the member's",
+      "file": "api/services/door_saved_uses.py",
+      "from": "\"events\": [], \"last_values\": [], \"results\": []",
+      "to": "\"events\": []",
+      "rail": "python -m pytest -q tests/test_door_saved_uses.py",
+      "expectRed": "SU6_none_of_the_checks"
+    },
+    {
+      "id": "AT-4",
+      "mutant": "a name that is not theirs ships unsaid",
+      "file": "api/services/door_saved_uses.py",
+      "from": "        if not got or not got[\"refused\"]:\n",
+      "to": "        if True:\n",
+      "rail": "python -m pytest -q tests/test_door_saved_uses.py",
+      "expectRed": "SU4"
+    },
+    {
+      "id": "AT-5",
+      "mutant": "the turn's own thread forgets the member",
+      "file": "api/services/definition_conversation.py",
+      "from": "        door_saved_uses.adopt(member)\n",
+      "to": "        pass\n",
+      "rail": "python -m pytest -q tests/test_door_saved_uses.py",
+      "expectRed": "SU7"
+    },
+    {
+      "id": "AT-6",
+      "mutant": "an indicator is offered itself to build on",
+      "file": "api/services/door_saved_uses.py",
+      "from": "if len(name) < 3 or name.casefold() == own:",
+      "to": "if len(name) < 3:",
+      "rail": "python -m pytest -q tests/test_door_saved_uses.py",
+      "expectRed": "SU1_an_indicator_never"
+    },
+    {
+      "id": "AT-7",
+      "mutant": "\"my RSI\" means the saved one",
+      "file": "api/services/door_saved_uses.py",
+      "from": "_SAID_SAVED.search(before) or (not short and (",
+      "to": "_SAID_SAVED.search(before) or ((",
+      "rail": "python -m pytest -q tests/test_door_saved_uses.py",
+      "expectRed": "SU1_CONTROL"
+    },
+    {
+      "id": "AT-8",
+      "mutant": "a name the prompt cannot hold is offered as it is not saved",
+      "file": "api/services/door_saved_uses.py",
+      "from": "if name == entry[\"name\"] else",
+      "to": "if name else",
+      "rail": "python -m pytest -q tests/test_door_saved_uses.py",
+      "expectRed": "SU2_a_name_cannot"
+    },
+    {
+      "id": "AT-9",
+      "mutant": "a used indicator reads as no value in the first check",
+      "file": "api/services/script_js_conversation.py",
+      "from": ", *door_saved_uses.probe_keys(source)]",
+      "to": "]",
+      "rail": "python -m pytest -q tests/test_door_saved_uses.py",
+      "expectRed": "SU4"
+    },
+    {
+      "id": "AT-10",
+      "mutant": "a price set on the chart is asked for in the settings",
+      "file": "api/services/definition_conversation.py",
+      "from": "_dsu.only_a_program(words) and another_call_fits()",
+      "to": "False and another_call_fits()",
+      "rail": "python -m pytest -q tests/test_door_one_js_lane.py",
+      "expectRed": "what_only_a_program_can_do"
+    },
+    {
+      "id": "AT-11",
+      "mutant": "Pine named is answered with a program",
+      "file": "api/services/definition_conversation.py",
+      "from": "if js_open and not asks_for_pine(words) and not asks_for_formula(words) and _dsu",
+      "to": "if js_open and not asks_for_formula(words) and _dsu",
+      "rail": "python -m pytest -q tests/test_door_one_js_lane.py",
+      "expectRed": "CONTROL_pine_named"
+    },
+    {
+      "id": "AT-12",
+      "mutant": "an ability ships and nobody tells the assistant",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  __uses = __usesDecl(def.uses);",
+      "to": "  __uses = __usesDecl(def.uses); void def.fresh;",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneAbilitiesTold.test.js --maxWorkers=2",
+      "expectRed": "every one is told"
+    }
+  ]
+}

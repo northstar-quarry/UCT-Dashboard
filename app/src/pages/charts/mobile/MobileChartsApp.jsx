@@ -306,7 +306,7 @@ export default function MobileChartsApp({
   }, [chartWidget, onOptsChange, mainInTab, defaultWidgetPrefs, setPref, setPrefMerged])
   // Resolved settings for the sheets (chart type, MA slots). Same memoized
   // resolution ChartPane runs internally — the duplicate call costs nothing.
-  const { cs, write } = useChartSurfaceSettings({ stored, onStore: handleStore, chartsTheme })
+  const { cs, write } = useChartSurfaceSettings({ stored, onStore: handleStore, chartsTheme, sym })
 
   // ── P14b: the compare door's chart API ───────────────────────────────────
   // CompareSymbolsPanel finds its chart through the workspace's `chartApiById`, which on
@@ -326,11 +326,11 @@ export default function MobileChartsApp({
   const writeFromIndicatorSheet = useCallback((next) => {
     if (chartWidget?.id) {
       try {
-        recordIndicatorChange(`chart:${chartWidget.id}`, cs, next, { userId: historyUserId, labelOf: indicatorLabelFor, origin: chartWidget.id })
+        recordIndicatorChange(`chart:${chartWidget.id}`, cs, next, { userId: historyUserId, sym, labelOf: indicatorLabelFor, origin: chartWidget.id })
       } catch { /* recording never blocks a write */ }
     }
     write(next)
-  }, [chartWidget?.id, cs, historyUserId, write])
+  }, [chartWidget?.id, cs, historyUserId, sym, write])
   const chartWidgetId = chartWidget?.id || null
   useEffect(() => {
     if (!chartApiById || !chartWidgetId) return undefined

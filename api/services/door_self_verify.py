@@ -3237,7 +3237,9 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
               earlier: Sequence[Any] = ()) -> Verdict:
     """`_verify_js`, with the build's lint findings (`with_lints`). ``earlier``: the member's earlier words in this
     conversation, where a number they named may live (`held_member_level`)."""
-    return with_lints(_bounded(_verify_js, source, message, chart, bars, earlier), "js", source, message)
+    from api.services import door_saved_uses
+    return with_lints(door_saved_uses.without_assumed(_bounded(_verify_js, source, message, chart, bars, earlier), source),
+                      "js", source, message)
 
 
 def js_daily_supply(sym: str, tf: str) -> Any:
@@ -3440,6 +3442,21 @@ BUILT_READ_LIST = re.compile(r"\b(?:data|symbols|timeframes)\s*:\s*(?![\s\[])(?!
 
 
 def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
+    """⭐⭐ (2026-12-30) `_js_reads_supply`, and beside it each of the member's saved indicators the program uses (``uses``),
+    computed on the same bars (`door_saved_uses.supply`). None when either cannot be supplied here."""
+    from api.services import door_saved_uses
+    reads = _js_reads_supply(source, sym, tf)
+    mine = door_saved_uses.supply(source, sym, tf) if reads is not None else None
+    if mine is None or not door_saved_uses.probe_keys(source):
+        return reads if mine is not None else None
+
+    def both(rows: Any) -> Dict[str, Any]:
+        given = reads(rows)
+        return {**given, "data_columns": {**(given.get("data_columns") or {}), **mine(rows)}}
+    return both
+
+
+def _js_reads_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     """⭐⭐ (2026-12-11, data-fed self-verify, the JavaScript half) THE READS A SCRIPT DECLARES, SUPPLIED AS THE ALERT LANE
     SUPPLIES THEM: other symbols and timeframes (`symbols`, `timeframes`) and UCT data reads (`data`), each the formula
     lane's own value function over the server's store (`alert_user_series._script_read_fns` / `_script_data_fns`), so a
@@ -3458,13 +3475,13 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     minute = ([t for t in tfs if str(t).isdigit() or t in ("D", "W", "M")]
               if str(tf).isdigit() and not syms and tfs != ["D"] and market_reads_on() else [])
     if minute and len(minute) == len(tfs):
-        upper = js_supply(_without_timeframes(source, minute), sym, tf) if data_ids else (lambda rows: {})
+        upper = _js_reads_supply(_without_timeframes(source, minute), sym, tf) if data_ids else (lambda rows: {})
         return None if upper is None else _with_minute_reads(upper, sym, tf, syms, tfs, minute)
     # ⭐⭐ (2026-12-13) `bar.intrabars('D')` on a chart of a day or longer: the days inside each bar, from the store
     intrabar = "D" in tfs and tf in BAR_CAP
     if intrabar:
         tfs = [t for t in tfs if t != "D"]
-        upper = js_supply(_without_daily(source), sym, tf) if (tfs or syms or data_ids) else (lambda rows: {})
+        upper = _js_reads_supply(_without_daily(source), sym, tf) if (tfs or syms or data_ids) else (lambda rows: {})
         if upper is None:
             return None
         return _with_intrabars(upper, sym, tf, syms, [*tfs, "D"])
@@ -3649,6 +3666,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         rows = list(bars) if bars is not None else read_bars(sym, tf)
         if len(rows) < 30:
             return _skip(v, "few-bars", f"{sym} {tf}: {len(rows)}")
+        from api.services import door_saved_uses
+        source = door_saved_uses.placed(source, rows[-1].get("c"))   # (2026-12-30) a price set on the chart, set
         held: Dict[str, Any] = {}
 
         def history() -> List[Dict[str, Any]]:      # (2026-12-14) the chart's longer history, read once per check

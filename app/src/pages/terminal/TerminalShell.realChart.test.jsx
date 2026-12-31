@@ -6,16 +6,17 @@
  *      and no other ticker's), and nothing about the candles changes afterwards: one paint. And again from there. The chart ahead was built before
  *      any ticker was named, and no other is ever built
  *   V2 a click that comes before its press's drawing has begun ends that drawing: the click's own work goes first
+ *   V3 every indicator hidden (Alt+Shift+I) on one ticker is hidden on the next and on the one after, and shown again the same way
  *   CONTROL with its switch off the same click is no flip
  * Mutation proof: the panel's body without the list's handlers -> V1 red; the chart's lane not registered -> V1 red; soloRowClicked() out of the
- * shell's publishSymbol -> V2 red.
+ * shell's publishSymbol -> V2 red; the layers without the widget's choices (chart/useSoloLayers.jsx) -> V3 red.
  */
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { pinWallClock } from '../../testing/pinnedWallClock'
-import { pricesIn } from '../../testing/chartLibrary'
+import { hiddenIn, pricesIn } from '../../testing/chartLibrary'
 import { loadWithBarStore } from '../../testing/barStoreModes'
 
 const lib = vi.hoisted(() => ({ charts: [] }))
@@ -54,7 +55,7 @@ let M, prefs
 beforeAll(async () => {
   M = await loadWithBarStore(true, async () => {
     const [shell, auth, real, layout, nf, dbm, pb, bv, sw, pc, rp] = await Promise.all([import('./TerminalShell'), import('../../context/AuthContext'), import('../../hooks/usePreferences'), import('./boardModel'), import('../../components/chart/neighborFrames'), import('../../components/chart/doubleBuffer'), import('../../components/chart/pressBoard'), import('../../components/chart/boardVisibility'), import('../../components/chart/listPressSwitch'), import('../../lib/pressClock'), import('../../components/chart/useRowPress')])
-    return { TerminalShell: shell.default, AuthContext: auth.AuthContext, real, DEFAULT_LAYOUT: layout.DEFAULT_LAYOUT, nf, dbm, pb, bv, sw, pc, REST: rp.ROW_HOVER_REST_MS }
+    return { TerminalShell: shell.default, AuthContext: auth.AuthContext, real, DEFAULT_LAYOUT: layout.DEFAULT_LAYOUT, nf, dbm, pb, bv, sw, pc, REST: rp.ROW_HOVER_REST_MS, KEY_QUIET: rp.ROW_HOVER_KEY_QUIET_MS }
   })
 }, 300_000)
 const box = { clientWidth: 1200, clientHeight: 800, offsetWidth: 600, offsetHeight: 400 }
@@ -114,6 +115,9 @@ const pick = async t => {
   expect(frame, 'the first frame').toEqual({ front: true, prices: [PRICE[t]] })
   expect(new Set(chart.drawn.slice(from - 1)).size, 'the candles changed after the first frame').toBe(1)
 }
+/** The key, then a moment: a mouse that rests on a ticker counts again only after KEY_QUIET ms without a key (chart/useRowAsk.js), and `pick` rests first. */
+const hideOrShowAll = async () => { fireEvent.keyDown(document.body, { key: 'I', code: 'KeyI', altKey: true, shiftKey: true }); await wait(M.KEY_QUIET + 200) }
+const hidden = () => hiddenIn(lib, layer('front'))
 
 describe('the Terminal with its real chart', () => {
   test('V1 a ticker the mouse rested on is on screen in the click', async () => {
@@ -132,6 +136,18 @@ describe('the Terminal with its real chart', () => {
     expect(M.pb.pressBoardStats().clickDrop).toBe(1)
     await waitFor(() => expect(pricesOf(layer('front'))).toEqual([PRICE.AMD]), { timeout: 15000 })
   }, 90000)
+
+  test('V3 every indicator hidden stays hidden on the next two tickers, and comes back the same way', async () => {
+    await open()
+    await waitFor(() => expect(pricesOf(layer('shadow'))).toEqual([PRICE.SPY]), { timeout: 15000 })
+    expect(hidden()).toBe(0)
+    await hideOrShowAll()
+    expect(hidden(), 'NON-VACUITY: the key hides them').toBeGreaterThan(0)
+    for (const t of ['AMD', 'ARM']) { await pick(t); expect(hidden(), t).toBeGreaterThan(0) }
+    await hideOrShowAll()
+    expect(hidden()).toBe(0)
+    for (const t of ['AMD', 'NVDA']) { await pick(t); expect(hidden(), `${t}, shown again`).toBe(0) }
+  }, 120000)
 
   test('CONTROL with its switch off the same click draws the chart it lands on', async () => {
     M.sw.__setListPressForTests('terminal', false)

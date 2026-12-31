@@ -99,6 +99,25 @@ describe('the flag', () => {
     settle()
     expect(open()).toHaveLength(0)
   })
+
+  it('an owner may hand over the FUNCTION that names its tickers: read once, when the debounce ends; naming none closes', () => {
+    localStorage.setItem('uct.quotePush', '1')
+    let names = ['TSLA']
+    const name = vi.fn(() => names)
+    qp.setTickers('stream', ['NVDA'])
+    for (let i = 0; i < 5; i++) qp.setTickers('rest', name)
+    names = ['msft', '', 'AAPL']                 // what it names when it is READ, not when it was handed over
+    expect(name).not.toHaveBeenCalled()
+    settle()
+    expect(name).toHaveBeenCalledTimes(1)
+    expect(open()).toHaveLength(1)
+    expect(open()[0].url).toBe('/api/stream/quotes?tickers=AAPL,MSFT,NVDA&v=2')
+    names = []
+    qp.setTickers('stream', [])
+    qp.setTickers('rest', name)
+    settle()
+    expect(open()).toHaveLength(0)
+  })
 })
 
 describe('frames -> the next animation frame', () => {

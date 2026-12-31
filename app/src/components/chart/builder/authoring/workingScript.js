@@ -62,6 +62,9 @@ export function scriptOfEntry(entry) {
   return null
 }
 
+/** Where the version entry `i` holds was first drawn: an undo's entry stands for the one it went back to. */
+const beganAt = (list, i) => (Number.isInteger(list[i].backOf) && list[i].backOf < i ? list[i].backOf : i)
+
 /** The index of the entry holding the working script, or -1. */
 function carrierIndex(list) {
   let companion = -1
@@ -115,8 +118,39 @@ export function scriptCarrierBlock(script) {
   if (!script || typeof script !== 'object') return null
   if (script.lane !== SCRIPT_LANES.PINE && script.lane !== SCRIPT_LANES.JS) return null
   const block = clean(script.lane, script.source, script.name)
+  if (block && Array.isArray(script.before) && script.before.length) block.before = script.before
   if (block && script.replacesBench === true) return { ...block, replaces_bench: true }
   return block && script.companion === true ? { ...block, companion: true } : block
+}
+
+// ⭐⭐ (2026-12-30) "REVERT TO THE PREVIOUS COLOURS" NEEDS THE PREVIOUS COLOURS. "Undo" is answered here with no call; asking
+// for a PART back is a change only the writer can make, and it was never shown what the script had been: it wrote old
+// values from memory. For such words the versions before ride with the working script. A market's own "previous day" or
+// "first hour" asks for nothing back.
+const OF_THE_MARKET = /\b(?:the\s+)?(?:previous|prior|last|first|old|earlier|original|before)\s+(?:[\w-]+\s+)?(?:days?|weeks?|months?|quarters?|years?|sessions?|bars?|candles?|closes?|highs?|lows?|opens?|hours?|minutes?|swings?|pivots?|earnings|report)\b/gi
+const ASKS_BACK = /\b(?:revert|restore|undo)\b|\b(?:put|bring|go|change|switch|set|turn|roll|get|give|want|use|make|return|like[ds]?|prefer(?:red)?|keep)\b[^.?!]{0,60}\b(?:back|previous|original|earlier|old|before|first|initial)\b|\b(?:like|as|than|from)\s+before\b|\bthe\s+way\s+it\s+was\b|\b(?:previous|original|earlier|old|first)\s+(?:[\w-]+\s+)?(?:was|were|looked|one|ones|version)\b/i
+export const asksForSomethingBack = (words) => typeof words === 'string' && ASKS_BACK.test(words.replace(OF_THE_MARKET, ' '))
+
+/** What the working script was: `[{which: 'previous'|'first', source}]`, newest first, no text twice. */
+export function earlierVersions(transcript) {
+  const list = Array.isArray(transcript) ? transcript : []
+  const i = carrierIndex(list)
+  if (i < 0) return []
+  const now = scriptOfEntry(list[i])
+  const from = beganAt(list, i)
+  const had = []
+  for (let j = from - 1; j >= 0 && !endsTheScript(list[j]); j -= 1) {
+    const s = scriptOfEntry(list[j])
+    if (s && s.lane === now.lane && s.source !== now.source && !had.includes(s.source)) had.push(s.source)
+  }
+  return had.length ? [{ which: 'previous', source: had[0] }, ...(had.length > 1 ? [{ which: 'first', source: had[had.length - 1] }] : [])] : []
+}
+
+/** The working script for this message: with what it was, when the message asks for some of it back. */
+export function withEarlier(script, transcript, words) {
+  if (!script || !asksForSomethingBack(words)) return script
+  const before = earlierVersions(transcript)
+  return before.length ? { ...script, before } : script
 }
 
 /** A message that only asks to go back a change (`definition_conversation._UNDO_ASK`, the same words). */
@@ -157,7 +191,7 @@ export function scriptUndoEntry(transcript) {
   const i = carrierIndex(list)
   if (i < 0) return null
   const now = scriptOfEntry(list[i])
-  const from = Number.isInteger(list[i].backOf) && list[i].backOf < i ? list[i].backOf : i
+  const from = beganAt(list, i)
   for (let j = from - 1; j >= 0; j -= 1) {
     const e = list[j]
     if (endsTheScript(e)) break

@@ -14,10 +14,24 @@ What is pinned here (each proven able to fail):
       clock does not count the step; the room is what the quiet gap leaves; a failure publishes the worker's packs
   G10 the one writer stands down for a served `e` pack (a 60m pack takes its 15m object's symbols with it)
   G11 the pre-open pass holds the step's seconds before its extended publish
+  G12 the order: the main packs before the `e` packs on EVERY night; the pre-open pass's confirmations have their own
+  G16b a main rebuild that loses a main pack with no extended publish after it still leaves the `e` symbols out
+  G18 the pass's confirmations at 3 a second: begun an hour ahead, every main pack lands; begun with the pass, the 5m,
+      the 15m, the daily, `e5` and `e15` do; no `e` pack is read whose main pack did not; a moved record costs a second
+      read
+  G19 the pass's one rate: a setting with a ceiling in code, the reads in flight and the rests scaled with it
+  G20 a pack whose turn is over gives the queue up, and each run's reads are counted in one line
+  G21 the dry pass that publishes nothing judges these packs too, in a stage of its own between the main packs' and
+      the ext packs': beside what its main stage would have published, whatever the switch says, writing nothing
+  G22 the confirmations' own hour, ahead of the pre-open pass and on a thread of their own: when they begin and when
+      not, once a session; the pass finds them and lets them go on; a run no build takes over ends with the quiet gap
 """
 import hashlib
 import json
-from datetime import date, timedelta
+import logging
+import time
+import weakref
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -25,7 +39,7 @@ import pytest
 from api.routers import bars as route          # noqa: F401 - imported before any test patches what it imports
 from api.services import ffseed, ffseed_eth as eth, ffseed_format as fmt, ffseed_served as sv, one_writer as ow
 from tests.test_ffseed_eth import ASOF, NOW, YES, _fake_read, _main, _rows, r2          # noqa: F401 - `r2`: a fixture
-from tests.test_ffseed_served import Door, _ok, _same_record
+from tests.test_ffseed_served import Door, _daily, _ok, _same_record
 
 REPO = Path(__file__).resolve().parents[1]
 FLOOR = date(2026, 11, 16)                      # the worker's records hold the sessions 11-16, 11-17, 11-18
@@ -44,8 +58,13 @@ def _offline(monkeypatch, tmp_path):
         raise AssertionError(f"a test reached the real door: {path}")
     monkeypatch.setattr(sv, "_http_get", _no_door)
     for k in ("FFSEED_SERVED", "FFSEED_SERVED_TFS", "FFSEED_SERVED_PACKS", "FFSEED_SERVED_BUDGET_S", "FFSEED_SERVED_PACE",
-              "FFSEED_SERVED_PREOPEN_S", "FFSEED_ETH_DEPTH", "FFSEED_ETH_ENABLED", "FFSEED_ETH_EXT", "FFSEED_SERVED_DOOR"):
+              "FFSEED_SERVED_PREOPEN_S", "FFSEED_ETH_DEPTH", "FFSEED_ETH_ENABLED", "FFSEED_ETH_EXT", "FFSEED_SERVED_DOOR",
+              "FFSEED_SERVED_ORDER", "FFSEED_SERVED_PREOPEN_PACE", "FFSEED_SERVED_CONFIRM_LEAD_S", "FFSEED_ETH_REBUILD",
+              "ONE_WRITER_PUBLISH"):
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(sv, "_begun_for", None)
+    monkeypatch.setattr(sv, "_early", None)     # (a test that sets it leaves its own run behind: put back after `confirm_end`)
+    monkeypatch.setattr(sv, "_runs", weakref.WeakSet())
     monkeypatch.setenv("FFSEED_ETH_FLOOR", FLOOR.isoformat())
     monkeypatch.setenv("FFSEED_ETH_SYMBOLS", "0")
     monkeypatch.setattr(sv, "_wall", lambda: NOW.timestamp())
@@ -233,6 +252,21 @@ def test_G3b_a_pack_shallower_than_the_page_takes_nothing(on, monkeypatch):
     assert out["eth/5"]["result"] == "not taken: the pack's depth 600 is under the chart's first page (960 rows)"
     assert packs["5"] is worker["5"] and "served" not in m["tfs"]["5"]
     assert out["eth/60"]["result"] == "published", "600 hours fit a pack of depth 600"
+
+
+def test_G3c_an_e_pack_read_in_part_is_taken_whatever_the_one_writer_does(on, monkeypatch):
+    """The regular session of an `e` pack is aligned by nothing once its main pack is served (G17): each record that is in
+    only adds, so the rule for a main pack read in part (O3) is not for it."""
+    from api.services import one_writer as ow
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    assert ow.publish_mode() == "1" and "5" in ow.WRITE_TFS
+    table = _table()
+    door = _door(table)
+    door.script[("BBB", "5")] = [(503, {"x-bars-edge": "tier", "retry-after": "4"}, b'{"bars":[],"warming":true}')]
+    m, packs = _built(table)
+    on(door)
+    rep = sv.eth_step(ASOF, m, packs)["eth/5"]
+    assert rep["result"] == "published" and rep["replaced"] == 2 and rep["kept"] == {"warming": 1}, "a third of it unread"
 
 
 # ---- G4: the judge ------------------------------------------------------------------------------------
@@ -694,6 +728,8 @@ def test_G9b_the_room_is_what_the_quiet_gap_leaves_and_the_delta_clock_does_not_
     assert seen["room"] == gap - eth.SERVED_AFTER_S - eth.ext_room_s(), "the ext packs built after it keep their room"
     eth._served_step(ASOF, {}, {}, "carry")
     assert seen["room"] == gap - eth.SERVED_AFTER_S
+    eth._served_step(ASOF, {}, {}, "carry", None, 1029.0)
+    assert seen["room"] == gap - eth.SERVED_AFTER_S - 1029.0, "what the pre-open pass still publishes after it: its W / M"
     monkeypatch.setattr(eth, "_wall", lambda: float(ffseed_intraday.gap_end(ASOF)))
     eth._served_step(ASOF, {}, {}, "carry")
     assert seen["room"] == 0.0, "never a negative room"
@@ -717,10 +753,12 @@ def test_G9c_the_delta_window_begins_after_the_step_however_long_it_took(monkeyp
     eth.publish(ASOF, json.loads(store["ffseed/latest.json"]))               # the build devices hold: the delta base
     clock = {"t": 1000.0}
     monkeypatch.setattr(eth, "time", SimpleNamespace(monotonic=lambda: clock["t"]))
-    asked = []
+    asked, owed = [], []
     monkeypatch.setattr(ffseed, "attach_delta", lambda tf, *a, **k: asked.append(tf))
-    monkeypatch.setattr(eth, "_served_step", lambda asof, m, packs, ext, main=None: clock.__setitem__("t", clock["t"] + 5000.0))
-    m = eth.publish(ASOF, json.loads(store["ffseed/latest.json"]))
+    monkeypatch.setattr(eth, "_served_step", lambda asof, m, packs, ext, main=None, owed_s=0.0:
+                        owed.append(owed_s) or clock.__setitem__("t", clock["t"] + 5000.0) or 5000.0)     # (the seconds it took)
+    m = eth.publish(ASOF, json.loads(store["ffseed/latest.json"]), owed_s=77.0)
+    assert owed == [77.0]
     assert asked == list(m["tfs"]) and len(asked) == 5, "every pack is offered its delta: the step's 5,000 s are not the window's"
 
 
@@ -879,6 +917,113 @@ def test_G16_the_main_objects_leave_out_an_e_packs_symbols_only_beside_a_main_pa
     assert ow.eth_served_out(ASOF, "5", m) == frozenset() and stood == {"5": {"AAA", "BBB"}}
 
 
+def test_G16b_a_main_rebuild_that_loses_a_main_pack_with_no_extended_publish_after_it_still_leaves_the_symbols_out(monkeypatch):
+    """Review T1 of #6748, in the order the events come. The night's pair is served at 15m: the main 15m pack, and
+    beside it the `e` 15m and the `e` 60m (its hours are the 15m's quarters). The pre-open pass republishes the main
+    packs and its 15m goes back to the worker's rows (the confirmations did not land in time); the pass's extended
+    publish is `too-late`, and the builder loop's next turn, where the one writer publishes that main build's rows, is
+    past 04:00 ET. The night's `e` packs stay, made of bars-api's rows: the 15m object must not carry the worker's
+    regular-session rows of their symbols, or bars-api installs them UNDER those packs."""
+    from api.services import ffseed_intraday
+    for name, value in (("FFSEED_ETH_ENABLED", "1"), ("FFSEED_SERVED", "1"), ("FFSEED_SERVED_PACKS", "main,eth")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("ONE_WRITER_TFS", raising=False)
+    monkeypatch.setattr(ffseed, "universe", lambda: ["AAA", "BBB"])
+    monkeypatch.setattr(eth, "_rebuilt", set())
+    files = {f"m{tf}": _tiny(tf, ["AAA", "BBB"]) for tf in ("5", "15", "30", "60")}
+    took = {}
+
+    def obj(conn, syms, tf, windows, path, **kw):
+        took[tf] = list(syms)
+        with open(path, "wb") as f:
+            f.write(b"x")
+        return {"symbols": len(syms), "rows": 0}
+    monkeypatch.setattr(ow, "build_tf_object", obj)
+    monkeypatch.setattr(ow, "older_days", lambda *a, **k: {})
+
+    def mark(replaced=2):
+        return {"served": {"records": 2, "replaced": replaced, "of": 2}}
+
+    def main(build, served=()):
+        return {"build": build, "asof": ASOF.isoformat(),
+                "tfs": {tf: dict({"key": f"m{tf}"}, **(mark() if tf in served else {})) for tf in ("5", "15", "30", "60")}}
+
+    def held(follows, served=("15", "60"), asof=ASOF, replaced=2):
+        return {"build": "E1", "asof": asof.isoformat(), "main_build": follows,
+                "tfs": {tf: mark(replaced) if tf in served else {} for tf in ("1", "5", "15", "30", "60")}}
+
+    def publish(m):
+        took.clear()
+        stood = {}
+        ow.publish(m, put=lambda *a: True, pack_bytes=lambda entry, build, name: files[entry["key"]], now=1.0, carry={},
+                   stood_out=stood)
+        return dict(took), stood
+    full = {tf: ["AAA", "BBB"] for tf in ("5", "15", "30", "60")}
+    gap = float(ffseed_intraday.gap_end(ASOF))
+    # 1. the night: the main 15m stands down by itself, and the extended build that follows it is the held one
+    night, state = main("N1", served=("15",)), {"held": held("N1")}
+    monkeypatch.setattr(eth, "_held", lambda: state["held"])
+    assert publish(night) == (dict(full, **{"15": []}), {"15": {"AAA", "BBB"}})
+    # 2. the pre-open republish: its 15m carries the worker's rows. While the session's quiet gap is open and the
+    #    extended rebuild after this build is still due, that rebuild follows: THE PAIRING makes its `e` packs the
+    #    worker's, and the 15m rows are published, as for any pair that is the worker's on both sides
+    morning = main("N2")
+    assert eth.rebuild_due(ASOF, morning, state["held"]) == ("main", ["1", "15", "30", "5", "60"])
+    assert not ow.eth_held_served(ASOF, "15", morning) and publish(morning) == (full, {})
+    # 3. ...but the pass's extended publish was too late and this turn is past 04:00 ET: nothing follows. The symbols
+    #    of the night's `e` packs are left out of the 15m object, and of no other (the 5m and 30m `e` packs are the
+    #    worker's rows; the stored 60m is no `e` pack's source)
+    monkeypatch.setattr(eth, "_wall", lambda: gap + 60.0)
+    assert ffseed_intraday.cannot_run(ASOF, gap + 60.0) and ow.eth_held_served(ASOF, "15", morning)
+    assert publish(morning) == (dict(full, **{"15": []}), {"15": {"AAA", "BBB"}})
+    assert ow.eth_served_out(ASOF, "15", morning) == {"AAA", "BBB"} and ow.eth_served_out(ASOF, "60", morning) == frozenset()
+    monkeypatch.setattr(eth, "_wall", lambda: gap)                        # the open itself: over
+    assert publish(morning)[0]["15"] == []
+    # 4. the same shape inside the gap: the rebuild after this build was tried and the night's packs are still held
+    monkeypatch.setattr(eth, "_wall", lambda: NOW.timestamp())
+    eth._rebuilt.add(f"{ASOF.isoformat()}/main/N2")
+    assert eth.rebuild_due(ASOF, morning, state["held"]) is None and publish(morning)[0]["15"] == []
+    monkeypatch.setenv("FFSEED_ETH_REBUILD", "0")                         # ...or no rebuild is made at all
+    eth._rebuilt.clear()
+    assert publish(morning)[0]["15"] == []
+    monkeypatch.delenv("FFSEED_ETH_REBUILD")
+    eth._rebuilt.add(f"{ASOF.isoformat()}/main/N2")
+    # which series: the mark of the held pack read from it (the 60m alone still means the 15m; the 5m is the 5m's)
+    for served, out in ((("60",), "15"), (("15",), "15"), (("5",), "5"), (("30",), "30"), (("1",), None), ((), None)):
+        state["held"] = held("N1", served)
+        assert publish(morning)[0] == dict(full, **({out: []} if out else {})), served
+    state["held"] = held("N1", ("15",), replaced=0)                      # records equal to the worker's alone: no stand-down
+    assert publish(morning)[0] == full
+    # not left out: the held extended build is another session's; the extended build that followed N2 is held (the
+    # pairing made it the worker's); the switch is not on (the undo's own rebuild feeds bars-api again, as before)
+    state["held"] = held("N1", asof=ASOF - timedelta(days=1))
+    assert publish(morning)[0] == full
+    state["held"] = held("N2", served=())
+    assert publish(morning)[0] == full
+    state["held"] = held("N1")
+    for switch in ("dry", "0"):
+        monkeypatch.setenv("FFSEED_SERVED", switch)
+        assert publish(morning)[0] == full, switch
+    monkeypatch.setenv("FFSEED_SERVED", "1")
+    assert publish(morning)[0]["15"] == []
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main")                     # what is named NOW changes nothing: the held mark is the fact
+    assert publish(morning)[0]["15"] == []
+    # a held manifest that cannot be read: nothing is left out, and the publish goes on
+    monkeypatch.setattr(eth, "_held", lambda: 1 / 0)
+    assert publish(morning) == (full, {})
+    monkeypatch.setattr(eth, "_held", lambda: None)
+    assert publish(morning) == (full, {})
+    # the extended packs switched off since the night: their symbols cannot be named, and nothing is left out (the rule
+    # of #6744 answered the same)
+    monkeypatch.setattr(eth, "_held", lambda: state["held"])
+    assert publish(morning)[0]["15"] == []
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "0")
+    assert publish(morning) == (full, {})
+    eth._rebuilt.clear()
+    assert eth.rebuild_due(ASOF, morning, state["held"]) is not None and ow.eth_held_served(ASOF, "15", morning), \
+        "with the packs off no rebuild is made, whatever is due"
+
+
 def test_G17_an_e_pack_is_taken_only_beside_a_main_pack_of_its_series_that_carries_the_servers_rows(on, monkeypatch, caplog):
     """THE PAIRING (N1 of the review of #6744): an `e` pack named without its main pack inside the budget is refused,
     with a line saying why, and none of its reads is begun."""
@@ -976,13 +1121,11 @@ def test_G11_the_pre_open_pass_holds_the_steps_seconds_before_its_extended_publi
     base = pre.reserve_s()
     monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,eth/5")
     assert sv.preopen_reserve_s(eth=True) == 600 and pre.eth_own_s() == pre.ETH_PUBLISH_S + 600
-    assert pre.eth_publish_s() == pre.eth_own_s() and pre.reserve_s() == base + 600
+    assert pre.reserve_s() == base + 600
     monkeypatch.setenv("FFSEED_SERVED_PREOPEN_S", "240")
     assert pre.eth_own_s() == pre.ETH_PUBLISH_S + 240
     monkeypatch.setenv("FFSEED_SERVED", "dry")
     assert pre.eth_own_s() == pre.ETH_PUBLISH_S + 240, "dry holds it too: the lines are the same"
-    src = (REPO / "api" / "services" / "ffseed_preopen.py").read_text(encoding="utf-8")
-    assert src.count("eth_publish_s() if ext_built else eth_own_s()") == 2, "both the reserve and the too-late test"
 
 
 @pytest.mark.parametrize("switch, named, changed, room, want", [
@@ -995,7 +1138,7 @@ def test_G11_the_pre_open_pass_holds_the_steps_seconds_before_its_extended_publi
     ("1", "main,eth", {"eth": 2}, 7200, ["eth"]),                   # nothing of the main packs changed: as before
     ("0", "main,eth", {"main": 3, "eth": 2}, 7200, ["main", "eth"]),    # both changed, the switch off: as before
     ("1", "main,eth", {"main": 3}, 60, []),                         # too near the open for the main packs: no `e` either
-    ("1", "main,eth", {"main": 3}, 3000, ["main"]),                 # the main publish left the `e` packs no room: too late
+    ("1", "main,eth", {"main": 3}, 3500, ["main"]),                 # the main publish left the `e` packs no room: too late
 ])
 def test_G15_the_e_packs_follow_the_pre_open_main_republish_in_the_same_turn(monkeypatch, switch, named, changed, room, want):
     """THE MAIN PACKS FIRST, AND NEVER AT THEIR COST: the main publish is decided and made exactly as before (its own
@@ -1016,7 +1159,7 @@ def test_G15_the_e_packs_follow_the_pre_open_main_republish_in_the_same_turn(mon
     monkeypatch.setattr(pre.time, "time", lambda: clock["t"])
     monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: 1000.0 + room)
     monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: {"build": "MAIN"})
-    order, owed = [], []
+    order, owed, after = [], [], []
 
     def publish_main(asof, wm_reserve_s=0.0):
         order.append("main")
@@ -1024,7 +1167,8 @@ def test_G15_the_e_packs_follow_the_pre_open_main_republish_in_the_same_turn(mon
         clock["t"] += 1500.0                                       # the main build and its uploads take 25 minutes
         return {"build": "M2"}
     monkeypatch.setattr(pre, "_publish_main", publish_main)
-    monkeypatch.setattr(eth, "publish", lambda asof, main, **kw: (order.append("eth"), {"build": "E2"})[-1])
+    monkeypatch.setattr(eth, "publish", lambda asof, main, **kw: (order.append("eth"), after.append(kw["owed_s"]),
+                                                                  {"build": "E2"})[-1])
     main_fits = room >= pre.MAIN_PUBLISH_S + pre.OPEN_MARGIN_S
     follows = switch in ("1", "dry") and named is not None and "eth" in named and bool(changed.get("main"))
     pre._run(ASOF)
@@ -1036,49 +1180,883 @@ def test_G15_the_e_packs_follow_the_pre_open_main_republish_in_the_same_turn(mon
         if main_fits:
             assert owed == [pre.eth_own_s() if follows or changed.get("eth") else 0], "the main build is told what the turn still owes"
     if follows and main_fits:
-        late = room - 1500.0 < pre.eth_own_s() + pre.OPEN_MARGIN_S
+        late = room - 1500.0 < pre.eth_own_s() + pre.wm_s() + pre.OPEN_MARGIN_S       # (the main build's W / M come after)
         assert state["published"].get("eth") == ("too-late" if late else "E2") and ("eth" in order) is not late
+    assert after == ([pre.wm_s() if "main" in order else 0] if "eth" in order else []), "and the extended one of the W / M behind it"
     if follows and not main_fits:
         assert "eth" not in state["published"], "no main republish this turn: nothing for the `e` packs to follow"
 
 
-def test_G12_the_order_is_the_nights_the_main_packs_before_the_e_packs_unless_the_night_is_closed(monkeypatch):
+def test_G12_the_main_packs_are_read_before_the_e_packs_on_every_night_and_the_pass_has_its_own_order(monkeypatch):
+    """Review T2 of #6748: with THE PAIRING an `e` pack read before its main pack helps on no night, so the closed
+    nights' `e`-first default is gone and no night needs FFSEED_SERVED_ORDER. And the pre-open pass's confirmations
+    follow the order its build hands the packs over in (ORDER_CONFIRM)."""
     from api.services import ffseed_intraday
     by = {"ext/5": [], "eth/1": [], "5": [], "eth/5": [], "60": [], "eth/60": [], "D": [], "ext/D": [], "30": []}
     gap = float(ffseed_intraday.gap_end(ASOF))
-    assert sv.ORDER == ("D", "eth", "main", "ext") and sv.ORDER_TRADING == ("D", "main", "eth", "ext")
-    assert sv.CLOSED_NIGHT_S == 12 * 3600 and sv.ETH_READ_ORDER == ("60", "30", "15", "5", "1")
-    # a trading night (this file's clock: seven and a half hours before the next extended open): the main packs first
-    assert not sv.closed_night(ASOF) and sv.order(ASOF) == sv.ORDER_TRADING == sv.order()
-    assert sv.read_order(by, ASOF) == ("D", "60", "30", "5", "eth/60", "eth/5", "eth/1", "ext/D", "ext/5") == sv.read_order(by)
+    assert sv.ORDER == ("D", "main", "ext/D", "eth", "ext") and sv.ETH_READ_ORDER == ("60", "30", "15", "5", "1")
+    assert not hasattr(sv, "ORDER_TRADING") and not hasattr(sv, "closed_night") and not hasattr(sv, "CLOSED_NIGHT_S")
+    assert sv.order() == sv.ORDER
+    # (the ext list's daily is the MAIN build's too: read behind the `e` packs it would hold every main pack back)
+    assert sv.read_order(by) == ("D", "60", "30", "5", "ext/D", "eth/60", "eth/5", "eth/1", "ext/5")
+    assert sv.read_order({k: [] for k in by if k != "ext/D"}) == ("D", "60", "30", "5", "eth/60", "eth/5", "eth/1", "ext/5")
+    # a trading night (this file's clock), a night twelve hours before the next extended open, a long weekend: one order
     door = Door()
-    run = sv.Run(ASOF, "B", {"5": ["AAA"], "D": ["AAA"]}, how="dry", later={"eth/5": ["AAA"]}, threads=0, fetch=door.fetch,
-                 now=door.now, mono=door.mono, sleep=door.sleep, order=lambda a, syms: list(syms))
-    assert run.read_tfs == ("D", "5", "eth/5")
+    for wall in (NOW.timestamp(), gap - 12 * 3600, gap - 80 * 3600):
+        monkeypatch.setattr(sv, "_wall", lambda wall=wall: wall)
+        run = sv.Run(ASOF, "B", {"5": ["AAA"], "D": ["AAA"]}, how="dry", later={"eth/5": ["AAA"]}, threads=0, fetch=door.fetch,
+                     now=door.now, mono=door.mono, sleep=door.sleep, order=lambda a, syms: list(syms))
+        assert run.read_tfs == ("D", "5", "eth/5") and not run.confirming, wall
+        assert sv.order() == sv.ORDER and sv.read_order(by)[:4] == ("D", "60", "30", "5")
+        run.end()
+    monkeypatch.setattr(sv, "_wall", lambda: NOW.timestamp())
+    # the pre-open pass's confirmations: what its build hands over first and members open most, first; the daily; then
+    # the `e` packs, each AFTER the main pack of its series; a pack the order does not name follows in the night's
+    assert sv.ORDER_CONFIRM == ("5", "15", "D", "eth/5", "eth/15", "eth/60", "30", "60", "eth/30", "1", "eth/1")
+    assert all(sv.ORDER_CONFIRM.index(f"eth/{e}") > sv.ORDER_CONFIRM.index(main) for e, main in sv.ETH_PAIR.items())
+    assert sv.order(confirm=True) == (*sv.ORDER_CONFIRM, "main", "ext/D", "eth", "ext")
+    every = {key: [] for key in ("1", "5", "15", "30", "60", "D", "eth/1", "eth/5", "eth/15", "eth/30", "eth/60", "ext/5", "ext/D")}
+    assert sv.read_order(every, confirm=True) == (*sv.ORDER_CONFIRM, "ext/D", "ext/5")
+    assert sv.read_order(by, confirm=True) == ("5", "D", "eth/5", "eth/60", "30", "60", "eth/1", "ext/D", "ext/5")
+    run = sv.Run(ASOF, "B", {"D": ["AAA"], "60": ["AAA"], "5": ["AAA"], "eth/5": ["AAA"]}, how="dry", threads=0, fetch=door.fetch,
+                 now=door.now, mono=door.mono, sleep=door.sleep, order=lambda a, syms: list(syms), confirming=True)
+    assert run.confirming and run.read_tfs == ("5", "D", "eth/5", "60")
+    run.adopt("B2", {"15": ["AAA"], "1": ["AAA"]}, 100.0)                  # the build that takes it over reads in the pass's order too
+    assert run.read_tfs == ("5", "15", "D", "eth/5", "60", "1")
     run.end()
-    # a closed night (twelve hours or more to the next extended open: a weekend, a holiday): the `e` packs first
-    monkeypatch.setattr(sv, "_wall", lambda: gap - 12 * 3600)
-    assert sv.closed_night(ASOF) and sv.order(ASOF) == sv.ORDER and sv.order() == sv.ORDER_TRADING, "no night named: not closed"
-    assert sv.read_order(by, ASOF) == ("D", "eth/60", "eth/5", "eth/1", "60", "30", "5", "ext/D", "ext/5")
-    run = sv.Run(ASOF, "B", {"5": ["AAA"], "D": ["AAA"]}, how="dry", later={"eth/5": ["AAA"]}, threads=0, fetch=door.fetch,
-                 now=door.now, mono=door.mono, sleep=door.sleep, order=lambda a, syms: list(syms))
-    assert run.read_tfs == ("D", "eth/5", "5"), "a run reads in the order of ITS night"
-    run.end()
-    monkeypatch.setattr(sv, "_wall", lambda: gap - 12 * 3600 + 1)
-    assert not sv.closed_night(ASOF) and sv.order(ASOF) == sv.ORDER_TRADING
-    # the variable, when set, is the order of every night
+    # the variable, when set, is the order of every run, the pass's too
     monkeypatch.setenv("FFSEED_SERVED_ORDER", "D, ETH, main")
-    assert sv.order(ASOF) == ("D", "eth", "main", "ext") == sv.order()
+    assert sv.order() == ("D", "eth", "main", "ext/D", "ext") and sv.order(confirm=True)[:3] == ("D", "eth", "main")
+    assert sv.read_order(every, confirm=True)[:3] == ("D", "eth/60", "eth/30")
     monkeypatch.setenv("FFSEED_SERVED_ORDER", "ext")
-    assert sv.order(ASOF) == ("ext", "D", "main", "eth"), "what the variable does not name follows in the night's own order"
+    assert sv.order() == ("ext", "D", "main", "ext/D", "eth"), "what the variable does not name follows in the default order"
     monkeypatch.setenv("FFSEED_SERVED_ORDER", "main")
-    monkeypatch.setattr(sv, "_wall", lambda: gap - 12 * 3600)
-    assert sv.order(ASOF) == ("main", "D", "eth", "ext") and sv.read_order(by, ASOF)[:4] == ("60", "D", "30", "5")
+    assert sv.order() == ("main", "D", "ext/D", "eth", "ext") and sv.read_order(by)[:4] == ("60", "D", "30", "5")
     monkeypatch.setenv("FFSEED_SERVED_ORDER", "eth/5,d,60,bogus,eth/7,ext/d")
-    assert sv.order(ASOF) == ("eth/5", "D", "60", "ext/D", "eth", "main", "ext")
-    assert sv.read_order(by, ASOF) == ("eth/5", "D", "60", "ext/D", "eth/60", "eth/1", "30", "5", "ext/5")
-    # a night that cannot be told is not closed
+    assert sv.order() == ("eth/5", "D", "60", "ext/D", "main", "eth", "ext")
+    assert sv.read_order(by) == ("eth/5", "D", "60", "ext/D", "30", "5", "eth/60", "eth/1", "ext/5")
     monkeypatch.delenv("FFSEED_SERVED_ORDER")
-    monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: 1 / 0)
-    assert not sv.closed_night(ASOF) and sv.order(ASOF) == sv.ORDER_TRADING
+    # the night is no argument any more: a date passed by position must never read as `confirm`
+    with pytest.raises(TypeError):
+        sv.order(ASOF)
+    with pytest.raises(TypeError):
+        sv.read_order(by, ASOF)
     assert sv.Run._depth_of("eth/5") == 960 and sv.Run._depth_of("eth/60") == 600
+
+
+# ---- G18: the pre-open pass's order ---------------------------------------------------------------------------
+
+PASS_AT = NOW.replace(hour=6, minute=30, second=0, microsecond=0) + timedelta(days=1 if NOW.hour >= 7 else 0)
+MAIN_TFS = ("1", "5", "15", "30", "60")
+
+
+def _pass(monkeypatch, n, *, confirming=True, rate=3.0, at=PASS_AT, moved=0, named="main,eth"):
+    """The run the pre-open pass takes its reads from, over a night that served EVERY pack: `n` symbols a pack, each
+    intraday record of the five main and the five `e` packs kept (ONE short read confirms it; `moved` in ten of them the
+    server has rewritten since the night: a full read more), the daily read in full, by its date, so one GET a record (a
+    chart's own read of it would be answered stale-marked). The reads are made by `_pump`, as the reader threads make
+    them while the worker does its own work. `named` "main": the `e` packs were not named. Returns (the run, the door)."""
+    names = [f"S{i:02d}" for i in range(n)]
+    door = Door(at=at, latency=0.0)
+    day = _daily(vol=2222)[-600:]
+    one = [{"t": 1_795_014_000, "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 100}]      # (10:00 ET of the as-of session)
+    for sym in names:
+        door.rows[(sym, "D")] = day
+        door.script[(sym, "D")] = [_ok(day, stale=True)]
+        for tf in MAIN_TFS:
+            door.rows[(sym, tf)] = one
+    monkeypatch.setattr(sv.Run, "_confirmed", lambda self, tf, sym, a: "rev" if int(sym[1:]) % 10 < moved else None)
+    keys = [*MAIN_TFS, *(f"eth/{tf}" for tf in MAIN_TFS if named != "main")]
+    keep = {key: sv.Kept("NIGHT", b"", {"symbols": {}}, {sym: [7, None] for sym in names}) for key in keys}
+    by_tf = {key: list(names) for key in (*keys, "D")}
+    run = sv.Run(ASOF, "(before its build)", by_tf, how="on", keep=keep, confirming=confirming, rate=rate, threads=0,
+                 fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep, order=lambda a, syms: list(syms),
+                 splits=lambda sym, rows: [])
+    return run, door
+
+
+def _pump(run, until):
+    """The reads go on in the background until `until` seconds after the pass began them."""
+    r = run.reader
+    while r._mono() - r.began < until:
+        key = next((k for k in r.keys() if r.left(k) > 0), None)
+        if key is None:
+            return
+        r.wait(key, until - (r._mono() - r.began))
+
+
+def _turn(run, tf, n, wait_s=0.0):
+    """The build hands the pack `tf` over NOW: it carries the server's rows only when every read of it is in, after the
+    wait `Run.apply` allows (`wait_s`: only when the reads can land inside it; 0: none). What `apply` does at the end
+    of a pack's turn follows."""
+    if 0 < run.reader.eta(tf) <= wait_s:
+        run.reader.wait(tf, wait_s)
+    landed = run.reader.left(tf) == 0
+    run.report[tf] = ({"replaced": n, "result": "published"} if landed
+                      else {"replaced": 0, "kept": {"unread": run.reader.left(tf)}, "result": "published (no record differs)"})
+    run._turn_over(tf)
+    return landed
+
+
+# The pass's own main build (worker log 2026-12-23, build 20261223T0754Z): seconds after its reads stop at which it hands
+# each main pack over. They stop where THE PUBLISHES' CLOCK says (`ffseed_preopen.reserve_s`). The model's morning is the
+# one with the least time for these reads: no publish measured on this worker yet, and that build without the 344 s its
+# first step came to cost on 12-29.
+HANDED_S = {"1": 792, "5": 815, "15": 836, "30": 1152, "60": 1467, "D": 1632}
+REAL_N = 3620                                                           # symbols a pack on the worker
+
+
+def _hand_overs(monkeypatch, named):
+    """({main pack: seconds after 01:30 ET it is handed over at}, the second the extended packs' step must be over by)."""
+    from api.services import ffseed_intraday, ffseed_preopen as pre
+    monkeypatch.setenv("FFSEED_SERVED", "1")
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", named)
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    monkeypatch.setattr(ffseed, "wm_need_s", lambda: 1749.0)                # (12-29's)
+    gap = ffseed_intraday.gap_end(ASOF) - PASS_AT.timestamp()
+    stop = gap - pre.reserve_s()
+    return {tf: stop + at for tf, at in HANDED_S.items()}, gap - eth.SERVED_AFTER_S - pre.wm_s()
+
+
+def _morning(monkeypatch, n, wait_s=0.0, lead=0.0, halved=False, named="main,eth", **kw):
+    """One trading morning at the worker's own pace, scaled to `n` symbols a pack (every instant times n / 3,620).
+    `lead`: the confirmations were begun that many seconds before the pass's hour (`sv.CONFIRM_LEAD_S`; 0: with it);
+    `halved`: the door failed at once, so the pace is half. Returns (the run, {main pack: did it carry the server's
+    rows}, the `e` packs whose reads were all in when the extended packs' step must be over)."""
+    scale = n / REAL_N
+    at, eth_by = _hand_overs(monkeypatch, named)
+    run, door = _pass(monkeypatch, n, at=PASS_AT - timedelta(seconds=lead * scale), named=named, **kw)
+    if halved:
+        run.reader._factor = 0.5
+    main = {}
+    for tf in ("1", "5", "15", "30", "60", "D"):                        # the order the build hands them over in
+        _pump(run, (lead + at[tf]) * scale)
+        main[tf] = _turn(run, tf, n, wait_s * scale)
+    _pump(run, (lead + eth_by) * scale)
+    in_time = sorted(k for k in run.reader.keys() if sv.is_eth(k) and run.reader.asked[k] and run.reader.landed.get(k, 0) == n)
+    return run, main, in_time
+
+
+def _lands(*tfs):
+    return {tf: tf in tfs for tf in ("1", "5", "15", "30", "60", "D")}
+
+
+def test_G18_begun_an_hour_ahead_of_the_pass_every_main_pack_lands_at_three_a_second(monkeypatch):
+    """Decided 2026-12-29. With the main packs named and three in ten of the kept records moved (measured between two
+    passes four hours apart; a moved one is read again in full), a trading morning's confirmations are 27,000 reads. Begun
+    with the pass, 12,000 of them are made before its build hands the first pack over: the 5m, the 15m and the daily land,
+    the 30m, the 60m and the 1m go back to the worker's rows. An hour of the night's 5 a second before the sweep's window
+    brings all six in."""
+    n = 30
+    assert sv.CONFIRM_LEAD_S == 3600
+    run, main, _e = _morning(monkeypatch, n, lead=sv.CONFIRM_LEAD_S, moved=3, named="main")
+    r = run.reader
+    assert run.read_tfs == ("5", "15", "D", "30", "60", "1") and r.rate == 3.0 and r.pace() == 3.0
+    assert main == _lands("1", "5", "15", "30", "60", "D") and r.dropped == {}
+    assert r.made == {**{tf: n + 9 for tf in MAIN_TFS}, "D": n}, "nine of thirty moved: the short read, then the full one"
+    run.end()
+    # half of them moved: all but the 1m
+    run, main, _e = _morning(monkeypatch, n, lead=sv.CONFIRM_LEAD_S, moved=5, named="main")
+    assert main == _lands("5", "15", "D", "30", "60")
+    run.end()
+    # begun with the pass (before it: what every trading morning would have been); half an hour ahead of it
+    run, main, _e = _morning(monkeypatch, n, lead=0.0, moved=3, named="main")
+    assert main == _lands("5", "15", "D") and "1" not in run.reader.made
+    run.end()
+    run, main, _e = _morning(monkeypatch, n, lead=1800.0, moved=3, named="main")
+    assert main == _lands("5", "15", "D", "30", "60")
+    run.end()
+    # a door that fails at once halves the pace: an hour still brings in the 5m, the 15m and the daily, half an hour does not
+    run, main, _e = _morning(monkeypatch, n, lead=sv.CONFIRM_LEAD_S, moved=3, named="main", halved=True)
+    assert run.reader.pace() == 1.5 and main == _lands("5", "15", "D")
+    run.end()
+    run, main, _e = _morning(monkeypatch, n, lead=1800.0, moved=3, named="main", halved=True)
+    assert main == _lands("5", "15")
+    run.end()
+
+
+def test_G18a_the_passes_order_is_the_order_its_packs_are_handed_over_in(monkeypatch):
+    """The pass's build hands the packs over in the order 1, 5, 15, 30, 60, D, and the night's read order (the daily, 60,
+    30, 15, 5, 1, then the `e` packs) is the reverse. Begun with the pass (a morning whose own hour passed with nothing
+    begun), at 3 a second: in the pass's order the 5m, the 15m and the daily land before their hand-over, `e5` and `e15`
+    before the extended packs' step must be over."""
+    n = 30
+    run, main, in_time = _morning(monkeypatch, n)
+    r = run.reader
+    assert run.confirming and r.rate == 3.0 and r.pace() == 3.0
+    assert run.read_tfs == sv.ORDER_CONFIRM
+    assert main == _lands("5", "15", "D") and in_time == ["eth/15", "eth/5"]
+    assert r.landed["5"] == r.landed["15"] == r.landed["D"] == n and r.made["D"] == n, "the daily by its date: one read"
+    # NO `e` PACK IS READ WHOSE MAIN PACK DID NOT LAND: the 30m missed its hand-over, so not one read of `e30` is made;
+    # nor is one of a main pack whose turn was over before its reads began
+    assert "eth/30" not in r.made and r.dropped["eth/30"] == n
+    assert all(tf not in r.made and r.dropped[tf] == n for tf in ("1", "30", "60"))
+    # the 15m landed: `e15` and `e60` (the 15m's quarters) are read; the 1m has no pair: `e1` waits its turn, undropped
+    assert r.made["eth/15"] == n and "eth/60" in r.made and "eth/1" not in r.dropped
+    assert all(sv.ETH_PAIR.get(sv.tf_of(k)) in (None, "5", "15") for k in r.made if sv.is_eth(k))
+    run.end()
+    # CONTROL, the order the night reads in (what the pass read in before): the daily, the 60m and the 30m land; the 5m
+    # and the 15m, the charts members open most, do not, and with them `e5`, `e15` and `e60` cannot be taken
+    old, old_main, old_in_time = _morning(monkeypatch, n, confirming=False)
+    assert old.read_tfs == ("D", "60", "30", "15", "5", "1", "eth/60", "eth/30", "eth/15", "eth/5", "eth/1")
+    assert old_main == _lands("D", "60", "30") and old_in_time == ["eth/1", "eth/30"]
+    assert not {"5", "15", "eth/5", "eth/15", "eth/60"} & set(old.reader.made)
+    old.end()
+
+
+def test_G18b_with_the_e_packs_named_too_a_faster_setting_or_a_longer_lead_brings_all_but_a_1m_in(monkeypatch):
+    """The eleven packs are 50,000 reads with three in ten moved, and the `e` packs' own reserve makes the pass's build
+    begin ten minutes sooner. An hour ahead at 3 a second: the 5m, the 15m, the daily and `e5`, `e15`, `e60`, `e1`. At 6 a
+    second, or ninety minutes ahead at 3: everything but the main 1m, the first pack handed over and the last main one
+    read. At the ceiling, 8: all eleven."""
+    n, every = 30, sorted(f"eth/{tf}" for tf in MAIN_TFS)
+    but_1 = ("5", "15", "D", "30", "60")
+    for rate, lead, lands, held in ((3.0, sv.CONFIRM_LEAD_S, ("5", "15", "D"), ["eth/1", "eth/15", "eth/5", "eth/60"]),
+                                    (6.0, sv.CONFIRM_LEAD_S, but_1, every), (3.0, 5400.0, but_1, every),
+                                    (sv.PACE_MAX, sv.CONFIRM_LEAD_S, ("1", *but_1), every)):
+        run, main, in_time = _morning(monkeypatch, n, lead=lead, moved=3, rate=rate)
+        assert main == _lands(*lands) and in_time == held, (rate, lead)
+        run.end()
+
+
+def test_G18e_begun_with_the_pass_no_setting_brings_the_30m_in_once_three_records_in_ten_moved(monkeypatch):
+    """What the setting buys on a morning whose own hour passed with nothing begun, with four minutes a pack may be waited
+    for: the 5m, the 15m and the daily at any setting; at 3 a second `e5` alone beside them, from 6.5 to the ceiling
+    every `e` pack but the 30m's. Never the 30m, the 60m or the 1m."""
+    n = 30
+    for rate, lands, held in ((3.0, ("5", "15", "D"), ["eth/5"]), (6.5, ("5", "15", "D"), ["eth/1", "eth/15", "eth/5", "eth/60"]),
+                              (sv.PACE_MAX, ("5", "15", "D"), ["eth/1", "eth/15", "eth/5", "eth/60"])):
+        run, main, in_time = _morning(monkeypatch, n, wait_s=240.0, rate=rate, moved=3)
+        assert main == _lands(*lands) and in_time == held, rate
+        assert run.reader.made["5"] == n + 9 and run.reader.moved["5"] == {"rev": 9} and "1" not in run.reader.made, rate
+        run.end()
+
+
+def _wired_morning(on, monkeypatch, landed):
+    """The wiring, with real packs. THE NIGHT: the main 5m pack and all five `e` packs published with the server's rows,
+    both held. THE MORNING: `confirm_begin`, then the pass's main build takes the run over (`begin`); `landed`: its 5m
+    confirmations are in by then (else its turn comes before its reads, and it does not wait). Returns (the run, the
+    worker's 5m pack of the morning, the worker's extended table, the `e` door, the kwargs the pass's run was made with)."""
+    from tests import test_ffseed_served as ms
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    monkeypatch.setenv("FFSEED_DEPTH_5", str(ms.DEPTH))                   # (that module's own world: its packs' depth,
+    monkeypatch.setattr(ffseed, "_fmp_cached_splits", lambda sym: [])    # and no vendor for the splits)
+
+    def _no_vendor(session_iso):
+        raise RuntimeError("offline in tests")
+    monkeypatch.setattr(ffseed, "_massive_split_rows", _no_vendor)
+    mtable, mrows, first = ms._night(monkeypatch, SYMS)
+    table, rows, m, _packs = _night(on, monkeypatch)
+    mtable[("AAA", "5")] = ms._five(vol=555)                               # the worker re-read AAA since the night
+    main_door = Door(at=NOW + timedelta(hours=5), latency=0.0)
+    main_door.rows = dict(mrows)
+    door = EthDoor(at=NOW + timedelta(hours=5))
+    door.rows = dict(rows)
+    eth_fetch = door.fetch
+    door.fetch = lambda path: eth_fetch(path) if "session=eth" in path else main_door.fetch(path)
+    on(door)
+    seen, wrapped = [], sv.Run
+    monkeypatch.setattr(sv, "Run", lambda *a, **k: seen.append(dict(k)) or wrapped(*a, **k))
+    early = sv.confirm_begin(ASOF)
+    assert early.confirming and early.read_tfs == ("5", "D", "eth/5", "eth/15", "eth/60", "eth/30", "eth/1")
+    if landed:
+        early.reader.wait("5", 1e9)                                        # the pass's own reads take their time meanwhile
+    run = sv.begin(ASOF, "B2", {"5": list(SYMS)}, room_s=600.0)
+    assert run is early and run.confirming and len(seen) == 1
+    if not landed:
+        run._budget_left = 0.0
+    return run, ms._rebuild(mtable)["packs"]["5"], table, door, seen[0]
+
+
+def test_G18c_the_pass_begins_its_run_in_its_own_order_and_rate_and_a_main_pack_that_lands_leaves_its_e_pack_its_reads(on, monkeypatch):
+    run, plain, table, door, made_with = _wired_morning(on, monkeypatch, landed=True)
+    assert (made_with["confirming"], made_with["rate"], made_with["threads"]) == (True, 3.0, 4)
+    data, st = run.apply("5", plain, {"bars": 0, "short": 0, "symbols": 3})
+    assert run.report["5"]["result"] == "published" and run.report["5"]["keep"]["carried"] == 3 and st["served"]["replaced"] == 3
+    assert run.reader.dropped == {} and run.reader.left("eth/5") == 3
+    run.close()                                                             # the main build is over: the `e` reads are parked
+    m2, packs = _built(table, now=NOW + timedelta(hours=5))
+    out = sv.eth_step(ASOF, m2, packs, main=_mainm(("5",)))
+    assert out["eth/5"]["result"] == "published" and out["eth/5"]["keep"]["carried"] == 3 and out["eth/1"]["result"] == "published"
+    assert sorted(k for k, v in out.items() if v.get("paired") is False) == ["eth/15", "eth/30", "eth/60"]
+    assert list(out) == ["eth/15", "eth/60", "eth/30", "eth/5", "eth/1"], "the pass's order, in the step too"
+    assert run.reader.made == {"5": 3, "D": 3, "eth/5": 3, "eth/1": 3}, "a pack that is not taken is not read"
+    assert run.reader.landed == {"5": 3, "eth/5": 3, "eth/1": 3}, "the daily's reads were answered with no rows: not landed"
+    assert run.reader.dropped == {"eth/15": 3, "eth/30": 3, "eth/60": 3}
+
+
+def test_G18d_a_main_pack_that_does_not_land_takes_the_reads_of_its_e_pack_off_the_queue_at_once(on, monkeypatch):
+    run, plain, table, door, _made_with = _wired_morning(on, monkeypatch, landed=False)
+    data, st = run.apply("5", plain, {"bars": 0, "short": 0, "symbols": 3})
+    assert data is plain and run.report["5"]["kept"] == {"unread": 3} and "served" not in st
+    assert run.reader.dropped == {"5": 3, "eth/5": 3} and run.reader.left("eth/5") == 0 and run.reader.left("eth/15") == 3
+    run.close()
+    m2, packs = _built(table, now=NOW + timedelta(hours=5))
+    out = sv.eth_step(ASOF, m2, packs, main=_mainm())
+    assert out["eth/5"]["paired"] is False and out["eth/1"]["result"] == "published"
+    assert run.reader.made == {"D": 3, "eth/1": 3}, "not one read of the 5m pair was made"
+    assert not [c for c in door.calls if c[2] == "5"], "no read of `e5` reached the door"
+
+
+# ---- G19: the pass's one rate ---------------------------------------------------------------------------------
+
+def test_G19_the_passes_rate_is_one_setting_with_a_ceiling_in_code(monkeypatch):
+    assert sv.PACE_MAX == 8.0 and sv.PACE_OVERLAP == 3.0 and sv.preopen_pace() == 3.0, "unset: what the pass read at before"
+    for raw, want in (("6.5", 6.5), ("8", 8.0), ("8.01", 8.0), ("50", 8.0), ("1e9", 8.0), ("3", 3.0), ("1", 1.0), ("0.2", 1.0),
+                      ("0", 3.0), ("-4", 3.0), ("nan", 3.0), ("inf", 3.0), ("-inf", 3.0), ("fast", 3.0), ("", 3.0), (" 5 ", 5.0)):
+        monkeypatch.setenv("FFSEED_SERVED_PREOPEN_PACE", raw)
+        assert sv.preopen_pace() == want, raw
+    monkeypatch.delenv("FFSEED_SERVED_PREOPEN_PACE")
+    # the reads in flight: four up to the night's pace, in proportion above it
+    assert [sv.in_flight(x) for x in (1.0, 3.0, 5.0, 5.1, 6.0, 6.5, 7.5, 8.0)] == [4, 4, 4, 5, 5, 6, 6, 7]
+
+    def reader(at, **kw):
+        door = Door(at=at)
+        return sv.Reader([], lambda rows, tf: rows, fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep,
+                         threads=0, **kw), door
+    inside, outside = PASS_AT + timedelta(minutes=30), PASS_AT + timedelta(hours=2)
+    # inside the sweep's window the run reads at ITS rate; outside it never slower than the night's pace
+    for rate, a, b in ((3.0, 3.0, 5.0), (4.0, 4.0, 5.0), (6.5, 6.5, 6.5), (8.0, 8.0, 8.0), (50.0, 8.0, 8.0), (0.1, 1.0, 5.0)):
+        assert reader(inside, rate=rate)[0].pace() == a and reader(outside, rate=rate)[0].pace() == b, rate
+    assert reader(inside)[0].pace() == 3.0 and reader(outside)[0].pace() == 5.0 and reader(inside)[0].rate is None
+    assert reader(inside, rate=0.1)[0].rate == 1.0 and reader(inside, rate=50.0)[0].rate == 8.0, "whoever passes it"
+    assert reader(PASS_AT, rate=6.0)[0].pace() == 6.0 and reader(PASS_AT - timedelta(seconds=1), rate=3.0)[0].pace() == 5.0
+    # the switch that slows still slows the pass, and a halving halves it
+    monkeypatch.setenv("FFSEED_SERVED_PACE", "2")
+    assert reader(inside, rate=8.0)[0].pace() == 2.0 and reader(outside, rate=8.0)[0].pace() == 2.0
+    monkeypatch.setenv("FFSEED_SERVED_PACE", "7")                          # (it only lowers: never above the night's 5)
+    assert reader(inside, rate=8.0)[0].pace() == 5.0 and reader(inside, rate=3.0)[0].pace() == 3.0
+    monkeypatch.delenv("FFSEED_SERVED_PACE")
+    r, _door_ = reader(inside, rate=8.0)
+    r._factor = 0.5
+    assert r.pace() == 4.0
+    # THE REST AFTER A SLOW ANSWER grows with the rate above the window's 3: 30 s at 3, 60 s at 6, 80 s at 8; the second
+    # slow answer inside three minutes four times that; a run with no rate of its own rests as it always did
+    for rate, first, again in ((None, 30.0, 120.0), (3.0, 30.0, 120.0), (2.0, 30.0, 120.0), (6.0, 60.0, 240.0), (8.0, 80.0, 320.0)):
+        r, door = reader(inside, **({} if rate is None else {"rate": rate}))
+        r._slow()
+        assert r._pause_until - door.mono() == pytest.approx(first), rate
+        door.sleep(100.0)
+        r._slow()
+        assert r._pause_until - door.mono() == pytest.approx(again) and r.n["slow"] == 2, rate
+    assert sv.SLOW_S == 2.0, "what makes an answer slow does not move: the edge's own 2.5 s"
+
+
+def test_G19b_the_pass_reads_the_setting_when_it_begins_and_no_other_run_does(on, monkeypatch):
+    table, rows, m, first = _night(on, monkeypatch)
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    door = EthDoor(at=PASS_AT)
+    door.rows = dict(rows)
+    on(door)
+    seen = []
+    wrapped = sv.Run
+    monkeypatch.setattr(sv, "Run", lambda *a, **k: seen.append(dict(k)) or wrapped(*a, **k))
+    for raw, rate, flying in ((None, 3.0, 4), ("6.5", 6.5, 6), ("99", 8.0, 7)):
+        if raw is not None:
+            monkeypatch.setenv("FFSEED_SERVED_PREOPEN_PACE", raw)
+        early = sv.confirm_begin(ASOF)
+        assert (seen[-1]["rate"], seen[-1]["threads"], seen[-1]["confirming"]) == (rate, flying, True), raw
+        assert early.reader.rate == rate and early.reader.pace() == rate
+        sv.confirm_end()
+    # a build's own run, an extended publish's own run: the night's paces, whatever the setting says
+    m2, packs = _built(table, now=PASS_AT)
+    sv.eth_step(ASOF, m2, packs)
+    assert "rate" not in seen[-1] and "confirming" not in seen[-1]
+    monkeypatch.setattr(ffseed, "universe", lambda: list(SYMS))
+    run = sv.begin(ASOF, "MAIN", {"5": list(SYMS)})
+    assert "rate" not in seen[-1] and run.reader.rate is None and not run.confirming and run.reader.pace() == 3.0
+    run.end()
+
+
+# ---- G20: a pack's turn, and the run's reads line -------------------------------------------------------------
+
+def test_G20_a_pack_whose_turn_is_over_gives_the_queue_up(monkeypatch):
+    door = Door(latency=0.0)
+    one = [{"t": 1_795_000_200, "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 100}]
+    jobs = [(key, sym) for key in ("5", "eth/5", "15", "eth/15", "eth/60") for sym in ("AAA", "BBB", "CCC")]
+    for _key, sym in jobs:
+        door.rows[(sym, "5")] = door.rows[(sym, "15")] = door.rows[(sym, "60")] = one
+    r = sv.Reader(jobs, lambda rows, tf: rows, fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep, threads=0)
+    assert r.keys() == ["5", "eth/5", "15", "eth/15", "eth/60"] and r.asked == {key: 3 for key in r.keys()}
+    r._finish(*[(job, r._do(job)) for job in [r._take()]][0])              # one read of the 5m is made and lands
+    assert r.made == {"5": 1} and r.landed == {"5": 1} and r.left("5") == 2
+    job = r._take()                                                        # ...a second is in flight
+    door.script[("BBB", "5")] = [_ok(one, stale=True)]                     # (its answer will come stale-marked)
+    r._later.append((0.0, ("eth/5", "CCC", 1, sv.FULL)))                   # ...and a stale `e5` answer waits to be read again
+    r._jobs = sv.deque(j for j in r._jobs if j[:2] != ("eth/5", "CCC"))
+    assert r.drop([]) == {} and r.drop(["nothing"]) == {}
+    assert r.drop(["5", "eth/5"]) == {"5": 1, "eth/5": 3} and r.dropped == {"5": 1, "eth/5": 3}
+    assert r.left("5") == r.left("eth/5") == 0 and r.eta("15") == 3 / 5 and r._later == []
+    assert r.answer("5", "AAA").ok, "an answer that is in stays"
+    r._finish(job, r._do(job))                                             # the read in flight ends: unrecorded,
+    assert r.answer("5", "BBB") is None and r.landed == {"5": 1} and r.left("5") == 0
+    assert r._later == [] and r.n["reread"] == 0, "...and a stale-marked answer of a dropped pack is not read again"
+    assert not r.knows("5", "CCC") and not r.knows("eth/5", "AAA") and r.knows("5", "AAA")
+    r.wait("eth/60", 1e9)
+    assert [(c[2], c[1]) for c in door.calls[2:]] == [(tf, sym) for tf in ("15", "15", "60") for sym in ("AAA", "BBB", "CCC")]
+    assert r.made == {"5": 2, "15": 3, "eth/15": 3, "eth/60": 3}
+    # a confirmation that finds its record moved while its pack is dropped is not read in full
+    r2 = sv.Reader([("5", "AAA", sv.CONFIRM)], lambda rows, tf: rows, fetch=door.fetch, now=door.now, mono=door.mono,
+                   sleep=door.sleep, threads=0, confirm=lambda tf, sym, a: (r2.drop(["5"]), "rev")[1])
+    job = r2._take()
+    r2._finish(job, r2._do(job))
+    assert list(r2._jobs) == [] and r2.moved == {} and r2.answer("5", "AAA") is None
+    # ...and one that held while its pack was dropped is not recorded
+    r3 = sv.Reader([("5", "AAA", sv.CONFIRM)], lambda rows, tf: rows, fetch=door.fetch, now=door.now, mono=door.mono,
+                   sleep=door.sleep, threads=0, confirm=lambda tf, sym, a: (r3.drop(["5"]), None)[1])
+    job = r3._take()
+    r3._finish(job, r3._do(job))
+    assert r3.answer("5", "AAA") is None and r3.landed == {} and r3.left("5") == 0 and r3.n["ok"] == 0
+    # asked again, its reads count again
+    assert r.add([("5", "CCC")]) == 1 and r.left("5") == 1 and r.asked["5"] == 4
+    r.wait("5", 1e9)
+    assert r.answer("5", "CCC").ok and r.landed["5"] == 2
+
+
+def test_G20b_the_turn_of_a_main_pack_without_the_servers_rows_takes_the_reads_of_its_e_packs_with_it(monkeypatch):
+    def run_with(report):
+        run, _door_ = _pass(monkeypatch, 2)
+        run.report.update(report)
+        return run
+    took = {"replaced": 2, "result": "published"}
+    for tf, rep, gone in (
+            ("15", took, ["15"]),                                          # it carries the server's rows: only its own
+            ("15", {"replaced": 2, "result": "dry: would publish"}, ["15"]),
+            ("15", {"replaced": 0, "result": "published (no record differs)"}, ["15", "eth/15", "eth/60"]),
+            ("15", {"replaced": 2, "result": "REFUSED: 1 of 2 sampled records differ"}, ["15", "eth/15", "eth/60"]),
+            ("15", {"result": "not taken: 0 s of the caller's room are left"}, ["15", "eth/15", "eth/60"]),
+            ("15", None, ["15", "eth/15", "eth/60"]),
+            ("5", {"result": "error: KeyError"}, ["5", "eth/5"]),
+            ("30", {"replaced": 0, "result": "published"}, ["30", "eth/30"]),
+            ("60", {"replaced": 0, "result": "published"}, ["60"]),          # the stored 60m pairs with no `e` pack
+            ("1", {"replaced": 0, "result": "published"}, ["1"]),            # nor does the 1m
+            ("D", {"replaced": 0, "result": "published"}, ["D"]),
+            ("eth/15", {"replaced": 0, "result": "published"}, ["eth/15"])):   # an `e` pack's turn is its own alone
+        run = run_with({} if rep is None else {tf: rep})
+        run._turn_over(tf)
+        assert sorted(run.reader.dropped) == sorted(gone), (tf, rep)
+        assert all(run.reader.left(key) == 0 for key in gone) and run.reader.left("eth/1") == 2
+        run.end()
+    # the turn never costs the build anything: a queue that cannot be changed is left as it is
+    run = run_with({})
+    monkeypatch.setattr(run.reader, "drop", lambda keys: 1 / 0)
+    run._turn_over("5")
+    assert run.reader.left("5") == 2
+    run.end()
+
+
+def test_G20c_each_run_ends_with_one_line_that_counts_its_reads(monkeypatch, caplog):
+    import logging
+    n = 4
+    run, door = _pass(monkeypatch, n, rate=6.0)
+    _pump(run, 2 * n / 6.0 + 0.01)                                         # the 5m and the 15m are in
+    assert _turn(run, "1", n) is False and _turn(run, "5", n) and _turn(run, "15", n) and _turn(run, "30", n) is False
+    _pump(run, 1e9)
+    with caplog.at_level(logging.WARNING):
+        run.end()
+    said = [rec.getMessage() for rec in caplog.records if "[ffseed-served]" in rec.getMessage()]
+    lines = [msg for msg in said if " reads: " in msg]
+    assert len(lines) == 1 and lines[0].startswith("[ffseed-served] on build=(before its build) reads: ")
+    assert said.index(lines[0]) < next(i for i, msg in enumerate(said) if " done: " in msg), "the run's last line is still its last"
+    line = json.loads(lines[0].split(" reads: ", 1)[1])
+    assert line["order"] == list(sv.ORDER_CONFIRM) and line["preopen_pass"] is True
+    assert line["rate"] == {"set": 6.0, "now": 6.0, "in_flight": 0}
+    assert line["gets"] == sum(line["gets_by_series"].values()) == len(door.calls) == 8 * n
+    assert line["gets_by_series"] == {"5": n, "15": n, "D": n, "eth/5": n, "eth/15": n, "eth/60": n, "60": n, "eth/1": n}
+    landed = {"asked": n, "landed": n, "not_landed": 0}
+    gone = {"asked": n, "landed": 0, "not_landed": n, "dropped": n}
+    assert line["series"] == {**{key: landed for key in ("5", "15", "D", "eth/5", "eth/15", "eth/60", "60", "eth/1")},
+                              **{key: gone for key in ("1", "30", "eth/30")}}
+    assert line["secs"] == pytest.approx(door.mono() - run.reader.began, abs=0.11)
+    # a build's own run says so too: no rate of its own
+    caplog.clear()
+    other = sv.Run(ASOF, "B", {"5": ["AAA"]}, how="dry", threads=0, fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep)
+    with caplog.at_level(logging.WARNING):
+        other.end()
+    line = json.loads(next(rec.getMessage() for rec in caplog.records if " reads: " in rec.getMessage()).split(" reads: ", 1)[1])
+    assert line["rate"]["set"] is None and line["preopen_pass"] is False and line["series"] == {"5": {"asked": 1, "landed": 0, "not_landed": 1}}
+
+
+# ---- G21: the dry pass that publishes nothing judges these packs too -----------------------------------------
+
+class BothDoor(EthDoor):
+    """`/api/bars` for both charts: the extended one's page, and the regular one's read (`rth_rows`) from the same rows."""
+
+    def fetch(self, path):
+        return super().fetch(path) if "session=eth" in path else Door.fetch(self, path)
+
+
+@pytest.fixture
+def dry_pass(on, monkeypatch):
+    """`sv.run_pass` over the REAL builders (the main build at 5m and 15m), as the builder loop runs it on a closed day:
+    `go(named, **stand_ins)` -> (its report, the door, the stages' builds in order as (stage, reads made before it), the
+    runs it made)."""
+    from api.services import data_sync
+    table = _table(SYMS + ("XXX",))
+    real_main, real_eth = ffseed.build, eth.build
+    uploads = []
+
+    def _no_vendor(session_iso):
+        raise RuntimeError("offline in tests")
+
+    def go(named, main_build=None, eth_build=None, switch=None):
+        door = BothDoor(at=NOW)
+        door.rows = _server(table)
+        made, built = on(door), []
+        before = len(made)                                                  # (`on` keeps one list for the whole test)
+        monkeypatch.setenv("FFSEED_SERVED_PACKS", named)
+        monkeypatch.setenv("FFSEED_SERVED_PASS", ASOF.isoformat())
+        monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+        monkeypatch.setenv("FFSEED_SERVED", switch or "")                   # (unset: the pass asks no switch)
+        monkeypatch.setattr(ffseed, "universe", lambda: list(SYMS))
+        monkeypatch.setattr(ffseed, "_massive_split_rows", _no_vendor)
+        monkeypatch.setattr(ffseed, "_fmp_cached_splits", lambda sym: [])
+        monkeypatch.setattr(ffseed, "_read_published_manifest", _mainm)
+        monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (40 * 3600.0, "the next session's 04:00 ET"))
+        monkeypatch.setattr(data_sync, "put_bytes", lambda *a, **k: uploads.append(a[0]) or True)
+
+        def main(**kw):
+            built.append(("main" if kw.get("ext_symbols") == [] else "ext", len(door.calls)))
+            assert ffseed.building() and kw["asof"] == ASOF
+            if main_build is not None and built[-1][0] == "main":
+                return main_build(kw)
+            return real_main(**{"tfs": ["5", "15"], "symbols": list(SYMS), "ext_symbols": ["XXX"], "read": _fake_read(table),
+                                "now": NOW, "min_symbols": 1, "complete": YES, **kw})
+
+        def extended(asof):
+            built.append(("eth", len(door.calls)))
+            assert ffseed.building()
+            if eth_build is not None:
+                return eth_build()
+            return real_eth(asof, read=_fake_read(table), symbols=list(SYMS), complete=YES, series_from=lambda *a: None,
+                            floor=lambda tf: 1, now=NOW)
+        monkeypatch.setattr(ffseed, "build", main)
+        monkeypatch.setattr(eth, "build", extended)
+        out = sv.run_pass(ASOF)
+        assert uploads == [] and not ffseed.building() and sv._early is None, "nothing published, nothing left running"
+        return out, door, built, made[before:]
+    return go
+
+
+@pytest.mark.parametrize("switch", [None, "1"])
+def test_G21_the_dry_pass_judges_the_e_packs_between_the_main_and_the_ext_packs_and_publishes_nothing(dry_pass, tmp_path, caplog, switch):
+    import logging
+    with caplog.at_level(logging.WARNING):
+        out, door, built, made = dry_pass("main,eth,ext", switch=switch)
+    assert [name for name, _ in built] == ["main", "eth", "ext"] and len(made) == 2
+    assert set(out) == {"5", "15", "ext/5", "ext/15"} | {f"eth/{tf}" for tf in eth.ETH_TFS}
+    # each pack judged as at night: every record read, decoded and checked by a second read
+    for key in ("5", "15", "eth/1", "eth/5", "eth/15", "eth/60", "ext/5", "ext/15"):
+        n = 1 if key.startswith("ext/") else 3
+        assert (out[key]["result"], out[key]["replaced"], out[key]["decoded"], out[key]["check"]["same"]) == \
+               ("dry: would publish", n, n, n), key
+    # THE PAIRING, by what the main stage would have published (5m and 15m), not by the published manifest (none served)
+    assert out["eth/30"]["result"].startswith("not taken: the main 30m pack of build 20261119T0100Z would not carry")
+    # every `e` pack's records are asked once in the whole pass: the ext stage queues none behind its own
+    assert sorted(key for run in made for key in run.reader.asked if sv.is_eth(key)) == sorted(f"eth/{tf}" for tf in eth.ETH_TFS)
+    # the `e` reads were queued behind the main stage's own and taken over by theirs: one run, no read begun again
+    assert made[0].reader.stopped == made[1].reader.stopped == "closed" and made[0].how == made[1].how == "dry"
+    first = {}
+    for i, (_t, sym, tf, path) in enumerate(door.calls):
+        first.setdefault("ext" if sym == "XXX" else "eth" if "session=eth" in path else "main", i)
+    assert first["main"] < first["eth"] < first["ext"]
+    assert first["ext"] >= built[2][1] > built[1][1], "the main and the `e` verdicts are in before the first ext read"
+    assert len([c for c in door.calls if c[1] != "XXX" and "session=eth" not in c[3]]) == 2 * 6, "no main pack is read again"
+    said = [r.getMessage() for r in caplog.records if "dry pass of as-of" in r.getMessage()]
+    assert "in the stages main,eth,ext, nothing is published" in said[0]
+    assert [x.split("the stage ")[1].split(" ")[0] for x in said if " the stage " in x] == ["main", "eth", "ext"]
+    assert not (tmp_path / sv._ETH_CACHE_DIR).exists() and not list(tmp_path.rglob("*.served.json")), "no copy, no sidecar"
+
+
+def test_G21b_a_stage_that_fails_or_is_cut_ends_what_depends_on_it(dry_pass, monkeypatch, caplog):
+    import logging
+
+    def begun(kw, then):
+        """A main build that begins its reads (the `e` packs' queued behind them) and then does `then`."""
+        run = kw["served"](ASOF, "MAIN", {"5": list(SYMS)})
+        try:
+            then(run)
+        finally:
+            run.close()
+        return {}
+
+    def boom(run):
+        raise ffseed.SeedBuildError("tf D: 0 symbols")
+    # the main packs cannot be built: no other stage, and the reads queued for the `e` stage end
+    with caplog.at_level(logging.WARNING):
+        out, door, built, made = dry_pass("main,eth,ext", main_build=lambda kw: begun(kw, boom))
+    assert out is None and [name for name, _ in built] == ["main"] and made[0].reader.stopped == "closed"
+    assert any("the stages eth,ext are not begun (the main packs could not be built)" in r.getMessage() for r in caplog.records)
+    # the reads were stopped: the same
+    for why in ("door_failing", "deadline", "market_hours"):
+        monkeypatch.setenv("FFSEED_SERVED_PASS", ASOF.isoformat())
+        out, door, built, made = dry_pass("main,eth,ext", main_build=lambda kw: begun(
+            kw, lambda run: run.report.update({"5": {"result": "dry: would publish", "replaced": 1, "kept": {why: 2}}})))
+        assert set(out) == {"5"} and [name for name, _ in built] == ["main"] and made[0].reader.stopped == "closed", why
+    # the extended packs cannot be built: the ext stage runs, the reads queued for them end
+    def no_eth():
+        raise ffseed.SeedBuildError("no extended-hours pack")
+    out, door, built, made = dry_pass("main,eth,ext", eth_build=no_eth)
+    assert [name for name, _ in built] == ["main", "eth", "ext"] and set(out) == {"5", "15", "ext/5", "ext/15"}
+    assert made[0].reader.stopped == "closed" and out["ext/5"]["result"] == "dry: would publish"
+
+
+def test_G21c_the_stages_are_the_families_the_list_names_and_share_one_deadline(dry_pass, monkeypatch):
+    for named, env, want in (("", {}, ("main",)), ("main,eth,ext", {}, ("main", "eth", "ext")), ("main,ext", {}, ("main", "ext")),
+                             ("eth/5,ext/30", {}, ("eth", "ext")), ("foo", {}, ()),
+                             ("main,eth", {"FFSEED_ETH_ENABLED": "0"}, ("main",)),            # the worker makes none
+                             ("main,eth", {"FFSEED_SERVED_TFS": "D"}, ("main",))):            # an `e` pack has no daily
+        with monkeypatch.context() as m:
+            m.setenv("FFSEED_SERVED_PACKS", named)
+            m.setenv("FFSEED_ETH_ENABLED", "1")
+            for k, v in env.items():
+                m.setenv(k, v)
+            assert sv.pass_stages() == want, (named, env)
+    # `eth` alone: no main stage says what it would publish, so none is refused (a dry step with no build behind it)
+    out, door, built, made = dry_pass("eth")
+    assert [name for name, _ in built] == ["eth"] and set(out) == {f"eth/{tf}" for tf in eth.ETH_TFS}
+    assert all(r["result"] == "dry: would publish" for r in out.values())
+    # ...and its own reads end at the pass's end, as every other stage's do
+    assert len(made) == 1 and 0 < made[0].reader._deadline - time.time() <= sv.PASS_MAX_S
+    # one deadline: every stage's reads end at the same moment, and a later stage's budget is what is left of it
+    monkeypatch.setenv("FFSEED_SERVED_PASS_MAX_S", "7200")
+    out, door, built, made = dry_pass("main,eth,ext")
+    ends = {round(r.reader._deadline) for r in made}
+    assert len(made) == 2 and len(ends) == 1 and 0 < made[1].budget < made[0].budget <= 7200
+    assert made[0].budget < 7200 - 1e-6, "the `e` stage's budget is what was left when it began, not another 7200"
+
+
+# ---- G22: the confirmations' own hour --------------------------------------------------------------------------
+
+@pytest.fixture
+def worker(monkeypatch):
+    """A worker with the switch on and the main packs named, the packs of the newest session out, at the minute a test
+    names: `at(day, hour, minute)`, New York time."""
+    from api.services import ffseed_onemin as onemin
+    monkeypatch.setenv("FFSEED_SERVED", "1")
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main")
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    monkeypatch.setattr(onemin, "_published", lambda asof: True)
+
+    def at(day, hour, minute):
+        now = datetime(day.year, day.month, day.day, hour, minute, tzinfo=ffseed.ET)
+        asof = ffseed.last_closed_session(now, after_min=ffseed.BUILD_AFTER_MIN)
+        monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: {"asof": asof.isoformat(), "build": "NIGHT"})
+        monkeypatch.setattr(sv, "_wall", now.timestamp)
+        monkeypatch.setattr(time, "time", now.timestamp)
+        return now
+    return at
+
+
+THU = ASOF + timedelta(days=1)                  # the trading morning after the packs' session (Wednesday 11-18)
+
+
+def test_G22_the_confirmations_begin_an_hour_before_the_passes_hour_on_a_trading_morning(worker, monkeypatch):
+    for hour, minute, want in ((0, 0, None), (0, 29, None), (0, 30, ASOF), (1, 0, ASOF), (1, 29, ASOF),
+                               (1, 31, ASOF),           # the pass is due and its turn has not come: no reason to wait for it
+                               (3, 50, None),           # no pass begins this near the open
+                               (4, 1, None), (12, 0, None)):
+        assert sv.confirm_due(worker(THU, hour, minute)) == want, (hour, minute)
+        assert sv.confirm_due() == want, "the process's own clock"
+    # one setting; 0: with the pass, as before
+    for raw, lead, begins in (("1800", 1800.0, (1, 0)), ("5400", 5400.0, (0, 0)), ("0", 0.0, None), ("-5", 0.0, None),
+                              ("99999", 10800.0, (0, 0)), ("nan", 3600.0, (0, 30)), ("soon", 3600.0, (0, 30)), ("", 3600.0, (0, 30))):
+        monkeypatch.setenv("FFSEED_SERVED_CONFIRM_LEAD_S", raw)
+        assert sv.confirm_lead_s() == lead, raw
+        assert sv.confirm_due(worker(THU, 1, 29)) == (ASOF if lead else None), raw
+        assert sv.confirm_due(worker(THU, 1, 31)) == (ASOF if lead else None), "0: the pass begins them, however late it comes"
+        if begins:
+            assert sv.confirm_due(worker(THU, *begins)) == ASOF, raw
+            early = worker(THU, *begins) - timedelta(minutes=1)
+            if early.date() == THU:
+                assert sv.confirm_due(early) is None, raw
+    monkeypatch.delenv("FFSEED_SERVED_CONFIRM_LEAD_S")
+    # no session the next morning: the pass reads every symbol for hours and its build is made long after these reads
+    for closed in (date(2026, 11, 21), date(2026, 11, 26)):               # a Saturday; Thanksgiving
+        assert [sv.confirm_due(worker(closed, h, m)) for h, m in ((0, 30), (1, 0), (1, 31))] == [None] * 3, closed
+    assert sv.confirm_due(worker(date(2026, 11, 24), 0, 30)) == date(2026, 11, 23), "a Tuesday"
+
+
+def test_G22b_they_begin_only_where_nothing_else_reads_or_builds_and_the_pass_is_still_to_come(worker, monkeypatch):
+    from api.services import ffseed_onemin as onemin, ffseed_preopen as pre
+    now = worker(THU, 0, 30)
+    assert sv.confirm_due(now) == ASOF
+    for name, value in (("FFSEED_SERVED", "0"), ("FFSEED_PREOPEN_REREAD", "0"), ("FFSEED_PREOPEN_MAIN", "0")):
+        with monkeypatch.context() as m:
+            m.setenv(name, value)
+            assert sv.confirm_due(now) is None, name
+    monkeypatch.setenv("FFSEED_SERVED", "dry")
+    assert sv.confirm_due(now) == ASOF, "dry runs every step"
+    with monkeypatch.context() as m:
+        m.setattr(onemin, "_published", lambda asof: False)
+        assert sv.confirm_due(now) is None, "the night's packs are not out"
+    # a build under way; the reads of a build, or of the `e` packs parked for their publish; until they are over
+    monkeypatch.setattr(ffseed, "building", lambda: True)
+    assert sv.confirm_due(now) is None
+    monkeypatch.setattr(ffseed, "building", lambda: False)
+    door = Door(at=NOW)
+    run = sv.Run(ASOF, "NIGHT", {"5": ["AAA"]}, how="on", threads=0, fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep)
+    assert run.reading() and sv.confirm_due(now) is None
+    monkeypatch.setattr(sv, "_early", run)
+    run.reader.wait("5", 1e9)
+    assert not run.reading() and sv.confirm_due(now) is None, "read, and still waiting for its publish"
+    monkeypatch.setattr(sv, "_early", None)
+    assert sv.confirm_due(now) == ASOF
+    # the pass has had its turns, or is done
+    pre.save_state({"asof": ASOF.isoformat(), "tries": pre.MAX_TRIES, "changed": {}, "published": {}, "done": False})
+    assert sv.confirm_due(worker(THU, 1, 31)) is None
+    # `e` packs named that the night has not published yet: what is confirmed is what devices hold; not past the pass's hour
+    pre.save_state({"asof": "2026-11-17", "tries": 1})
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,eth")
+    for held, early, late in (({"asof": "2026-11-17"}, None, ASOF), (None, None, ASOF), ({"asof": ASOF.isoformat()}, ASOF, ASOF)):
+        monkeypatch.setattr(eth, "_held", lambda: held)
+        assert (sv.confirm_due(worker(THU, 0, 30)), sv.confirm_due(worker(THU, 1, 31))) == (early, late), held
+
+
+def _confirmable(on, monkeypatch):
+    """The night's main 5m pack published with the server's rows (its confirmations are what a morning begins), on a door."""
+    from tests import test_ffseed_served as ms
+    monkeypatch.setenv("FFSEED_DEPTH_5", str(ms.DEPTH))
+    monkeypatch.setattr(ffseed, "_fmp_cached_splits", lambda sym: [])
+    monkeypatch.setattr(ffseed, "_massive_split_rows", lambda iso: 1 / 0)
+    table, rows, m = ms._night(monkeypatch, SYMS)
+    held = ffseed._read_published_manifest
+    door = Door(at=datetime(THU.year, THU.month, THU.day, 0, 30, tzinfo=ffseed.ET), latency=0.0)
+    door.rows = dict(rows)
+    made = on(door)
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main")
+    monkeypatch.setenv("FFSEED_SERVED_TFS", "5")
+    monkeypatch.setattr(sv, "_wall", door.now)
+    return ms, table, held, door, made
+
+
+def test_G22c_the_pass_finds_them_begun_and_its_build_takes_them_over(on, worker, monkeypatch, caplog):
+    ms, table, held, door, made = _confirmable(on, monkeypatch)
+    now = worker(THU, 0, 30)
+    monkeypatch.setattr(ffseed, "_read_published_manifest", held)
+    monkeypatch.setattr(sv, "_wall", door.now)
+    made.clear()
+    run = sv.confirm_tick(now)
+    assert run is sv._early and run.confirming and run.asof == ASOF and made == [run]
+    end = datetime(THU.year, THU.month, THU.day, 4, 0, tzinfo=ffseed.ET).timestamp()
+    assert run.reader._deadline == end, "no read at the next session's 04:00 ET or after it"
+    timer = Timer.made[-1]
+    assert (timer.interval, timer.started, timer.daemon) == (end - door.now(), True, True)
+    assert sv.confirm_tick(now) is None and sv.confirm_tick(worker(THU, 1, 0)) is None, "once a session"
+    run.reader.wait("5", 1e9)
+    asked = len(door.calls)
+    assert asked == len(SYMS)
+    # the pass begins at 01:30: the same run goes on, nothing is asked again
+    with caplog.at_level(logging.WARNING):
+        assert sv.confirm_begin(ASOF) is run and sv._early is run and made == [run] and len(door.calls) == asked
+    assert any("the confirmations begun" in r.getMessage() and "go on" in r.getMessage() for r in caplog.records)
+    taken = sv.begin(ASOF, "B2", {"5": list(SYMS)}, room_s=600.0)
+    assert taken is run and sv._early is None
+    data, st = run.apply("5", ms._rebuild(table)["packs"]["5"], {"bars": 0, "short": 0, "symbols": 3})
+    assert run.report["5"]["keep"]["carried"] == 3 and len(door.calls) == asked
+    # the timer of a run a build has taken over ends nothing
+    timer.fn(*timer.args)
+    assert not run.reader.stopped
+    run.close()
+    # once a session, also when that run is over, nothing waits and the pass's hour is still to come
+    assert sv._early is None and not run.reading() and sv.confirm_due(worker(THU, 1, 0)) is None
+    monkeypatch.setattr(sv, "_begun_for", None)
+    assert sv.confirm_due(worker(THU, 1, 0)) == ASOF, "that memory alone held them"
+    assert timer.cancelled
+
+
+def test_G22d_reads_nobody_took_over_end_with_the_quiet_gap_and_the_pass_replaces_a_run_that_stopped(on, worker, monkeypatch, caplog):
+    ms, table, held, door, made = _confirmable(on, monkeypatch)
+    now = worker(THU, 0, 30)
+    monkeypatch.setattr(ffseed, "_read_published_manifest", held)
+    monkeypatch.setattr(sv, "_wall", door.now)
+    run = sv.confirm_tick(now)
+    timer = Timer.made[-1]
+    with caplog.at_level(logging.WARNING):
+        timer.fn(*timer.args)
+    assert sv._early is None and run.reader.stopped == "closed"
+    assert any("taken over by none" in r.getMessage() for r in caplog.records)
+    # a read is refused at the gap's end whoever still holds the run
+    monkeypatch.setattr(sv, "_begun_for", None)
+    run = sv.confirm_tick(now)
+    door.sleep(run.reader._deadline - door.now())
+    n = len(door.calls)
+    run.reader.wait("5", 1e9)
+    assert len(door.calls) == n and run.reader.stopped == "deadline"
+    # the door failed for good before the pass began: the pass begins its own, and the old one's last lines are written
+    monkeypatch.setattr(sv, "_begun_for", None)
+    monkeypatch.setattr(sv, "_early", None)
+    door.t = datetime(THU.year, THU.month, THU.day, 0, 30, tzinfo=ffseed.ET).timestamp()
+    run = sv.confirm_tick(now)
+    run.reader.stop("door_failing")
+    own = sv.confirm_begin(ASOF)
+    assert own is not run and sv._early is own and own.reader._deadline is None and own.reader.left("5") == len(SYMS)
+    # another session's, or another mode's, is not the pass's either
+    other = sv.confirm_begin(ASOF)
+    assert other is own
+    monkeypatch.setenv("FFSEED_SERVED", "dry")
+    assert sv.confirm_begin(ASOF) is not own and own.reader.stopped == "closed"
+
+
+def test_G22f_a_run_begun_at_its_own_hour_has_one_timer_once_it_is_parked(on, worker, monkeypatch):
+    _ms, _table_, held, door, _made = _confirmable(on, monkeypatch)
+    now = worker(THU, 0, 30)
+    monkeypatch.setattr(ffseed, "_read_published_manifest", held)
+    monkeypatch.setattr(sv, "_wall", door.now)
+    run = sv.confirm_tick(now)
+    first = Timer.made[-1]
+    assert run._park_timer is first and first.started and not first.cancelled
+    assert sv._park(run) is True
+    assert first.cancelled, "the gap's end would end the reads the extended publish still takes"
+    assert run._park_timer is Timer.made[-1] and run._park_timer is not first
+    assert (run._park_timer.interval, run._park_timer.started, run._park_timer.cancelled) == (sv.PARK_S, True, False)
+
+
+def test_G22e_the_clock_is_a_thread_of_its_own_that_looks_once_a_minute_and_never_fails(worker, monkeypatch, caplog):
+    started = []
+
+    class Thread:
+        def __init__(self, target=None, daemon=None, name=None):
+            self.made = (target, daemon, name)
+
+        def start(self):
+            started.append(self.made)
+    monkeypatch.setattr(sv.threading, "Thread", Thread)
+    assert sv.clock_start() is True and started == [(sv._clock_loop, True, "ffseed-served-clock")]
+    for name, value in (("FFSEED_SERVED", "0"), ("FFSEED_SERVED_CONFIRM_LEAD_S", "0")):
+        with monkeypatch.context() as m:
+            m.setenv(name, value)
+            assert sv.clock_start() is False and len(started) == 1, name
+    monkeypatch.delenv("FFSEED_SERVED")
+    assert sv.clock_start() is False and len(started) == 1, "unset: off"
+    # the worker's builder starts it, after its own thread
+    from api.services import bars_fetch
+    monkeypatch.setenv("FFSEED_SERVED", "1")
+    monkeypatch.setenv("FFSEED_ENABLED", "1")
+    monkeypatch.setattr(bars_fetch, "derive_peer_start", lambda role: None)
+    assert ffseed.start_ffseed_builder() is True
+    assert [name for _t, _d, name in started[1:]] == ["ffseed-builder", "ffseed-served-clock"]
+    # a thread that cannot start costs the builder nothing
+    monkeypatch.setattr(Thread, "start", lambda self: 1 / 0)
+    with caplog.at_level(logging.ERROR):
+        assert sv.clock_start() is False
+    # one look a minute, for ever; a look that fails is logged, and the pass begins the confirmations
+    seen = []
+
+    class Over(Exception):
+        pass
+
+    def sleep(seconds):
+        seen.append(seconds)
+        if len(seen) == 3:
+            raise Over
+    monkeypatch.setattr(sv.time, "sleep", sleep)
+    real = sv.confirm_tick
+    monkeypatch.setattr(sv, "confirm_tick", lambda: seen.append("look"))
+    with pytest.raises(Over):
+        sv._clock_loop()
+    assert seen == [60.0, "look", 60.0]
+    monkeypatch.setattr(sv, "confirm_due", lambda now=None: 1 / 0)
+    with caplog.at_level(logging.ERROR):
+        assert real() is None
+    assert any("own hour could not be judged" in r.getMessage() for r in caplog.records)

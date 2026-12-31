@@ -192,6 +192,7 @@ import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { priceInput, quoteChange, quotePercent, quotePrice, quoteTone, textTone } from '../lib/presentation/quoteFormat'
 import { COINGECKO_CREDIT, lastTradedText, pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
+import CoinGeckoCredit, { isCoinGeckoSource, listCreditSource } from '../components/attribution/CoinGeckoCredit'
 import { quoteDollarVolume } from '../lib/pairShape'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
@@ -2293,6 +2294,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     }
     return merged
   }, [feedPrices, readoutTick, idxQuotes, quoteOverride, bulkQuotes])
+  // (2026-12-30) CoinGecko's plan wants its credit VISIBLE beside its price. A row says it on hover (WatchRow
+  // `priceCredit`), and a finger has no hover: so the list shows it once, under its rows, while a row ON SCREEN
+  // (`allTickers`) has a CoinGecko price. The row's own rule, read off the quotes the rows read.
+  const listCredit = listCreditSource(allTickers, prices)
   // ── Send a LIST to the Journal (page-seam capture door — panel batch 3).
   // The widget has no chrome of its own (it IS this page), so the door lives
   // on each accordion header. Payload freeze (owner-approved): {sym, note,
@@ -3889,7 +3894,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         changePct={q?.change_pct ?? null}
         stale={!!staleSymbols?.has?.(String(sym).toUpperCase())}
         lastTraded={q?.old ? lastTradedText(q.observed_at) : null}
-        priceCredit={q?.source === 'CoinGecko' ? COINGECKO_CREDIT : undefined}
+        priceCredit={isCoinGeckoSource(q?.source) ? COINGECKO_CREDIT : undefined}
         libCells={libKeys.length ? libCellsFor(sym, q) : null}
         volume={q?.volume ?? null}
         dchg={colDerived.dchg(q)}
@@ -4748,6 +4753,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               : <React.Fragment key={item.id ?? item.sym}>{renderTickerRowInner({ sym: item.sym, name: item.name, entity: scanMode || !item.id ? null : item, isGroup: !!item.isGroup, isMember: !!item.isMember, expanded: item.isGroup ? expandedGroups.has(item.sym) : false })}</React.Fragment>))}
           </div>
         )}
+        {/* CoinGecko's credit, pinned under the scrolling list (a flex sibling of .listBody, so it is never scrolled
+            away) while a row on screen shows its price. Not a `data-chrome="footer"`: a board set to hide its
+            footers must not hide a credit. */}
+        {listCredit && <div className={styles.wlCredit}><CoinGeckoCredit source={listCredit} /></div>}
         {/* Scanner footer (count · last updated · manual refresh) — pinned below the
             scrolling list, flex sibling of .listBody. */}
         {scanMode && scanFooter}

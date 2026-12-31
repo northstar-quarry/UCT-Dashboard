@@ -177,6 +177,17 @@ def _ai_consent_granted_by_default(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_seed_pass_left_to_go_on():
+    """`ffseed._go_on` (#6784): the night's 1-minute pass has more to do, so the loop's next wait is short. A test that
+    drives a real `tick` leaves it set, and the first wait of the NEXT file's tests was then a second instead of thirty
+    minutes (2026-12-29, by the files' order in one process). Looked up, never imported: it costs the other suites nothing."""
+    m = sys.modules.get("api.services.ffseed")
+    if m is not None and getattr(m, "_go_on", False):
+        m._go_on = False
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _isolate_fundamentals_snapshot_store(tmp_path, monkeypatch):
     """Point the persistent fundamentals snapshot store at a per-test temp DB.
 

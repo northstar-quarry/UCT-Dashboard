@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { FIGURES, FIRST_FIGURES, RESULTS, figuresOf, figuresPatch, stripTypes } from './results'
+import { FIGURES, FIRST_FIGURES, RESULTS, figuresOf, figuresPatch, stripFit, stripTypes } from './results'
 import { cardOf, cardsFor, emptyOf, explained, widgetDef } from './widgetRegistry'
 import ResultsStrip from './ResultsStrip'
 
@@ -85,8 +85,57 @@ describe('the strip on a board', () => {
     expect(screen.queryByTestId('results-strip')).toBeNull()
     expect(screen.getAllByText('No closed trades yet.')).toHaveLength(1)
   })
+  // What the server says of each of a widget's figures: how many trades it was made from, and whether that is few.
+  const made = (type, value, n, s = '') => {
+    const a = answer(type, [value, value, value])
+    for (const k of [1, 2, 3]) if (`v${k}` in a.payload.value) Object.assign(a.payload.value, { [`n${k}`]: Array.isArray(n) ? n[k - 1] : n, [`s${k}`]: s })
+    return a
+  }
+  const under = id => screen.getByTestId('results-strip').querySelector(`[data-figure="${id}"]`).lastElementChild
+  it('few trades behind all of them is said once; behind one of them, on that one (tablet, 2026-12-29: "19 trades, small …")', () => {
+    const three = strip({ figs: ['net_pnl', 'win_rate', 'avg_win'] })
+    draw(three, { 'w-1:net-pnl': made('net-pnl', 640, 12), 'w-1:win-rate': made('win-rate', 58, 12, 'small'), 'w-1:avg-win-loss': made('avg-win-loss', 120, 7, 'small') })
+    expect(['net_pnl', 'win_rate', 'avg_win'].map(id => under(id).textContent.trim())).toEqual(['12 trades, small sample', '', '7 trades'])
+    expect(screen.getByTestId('results-strip').querySelector('[data-figure="win_rate"]').title).toContain('small sample')
+    cleanup()
+    draw(three, { 'w-1:net-pnl': made('net-pnl', 640, 32), 'w-1:win-rate': made('win-rate', 58, 32), 'w-1:avg-win-loss': made('avg-win-loss', 120, 17, 'small') })
+    expect(['net_pnl', 'win_rate', 'avg_win'].map(id => under(id).textContent.trim())).toEqual(['32 trades', '', '17 trades, small sample'])
+    // where it takes two lines it breaks between the two, never inside one
+    expect([...under('avg_win').children].map(x => x.textContent)).toEqual(['17 trades,', 'small sample'])
+  })
   it('its settings explain the figures it shows', () => {
     expect(explained(cardOf(cards, two), two).payload.measures.map(x => x.label)).toEqual(['Net P&L', 'Win rate'])
     expect(explained(null, two)).toBeNull()
+  })
+})
+
+// How wide the words are: the seven first figures (the widest is a drawdown's dates), and with "Sharpe ratio (per day)" among them.
+const SEVEN = [[54, 58], [50], [74], [66], [76], [77], [82, 94]]
+const LONG = [...SEVEN, [122, 45]]
+describe('how the strip stands in its card', () => {
+  const fit = (width, height, figs = SEVEN, more = {}) => { const f = stripFit({ width, height, figs, long: 8, ...more }); return `${f.cols}${f.brief ? ' brief' : ''}` }
+  it('all side by side where every word has room, else four to a row, else two', () => {
+    expect([1326, 762, 755, 754, 644, 431, 430, 336].map(w => fit(w, 0))).toEqual(['7', '7', '7', '4', '4', '4', '2', '2'])
+    expect([1326, 1089, 1088, 871, 498].map(w => fit(w, 0, LONG))).toEqual(['8', '8', '4', '4', '2'])
+    expect(fit(336, 0, SEVEN.slice(0, 1))).toBe('1')
+    for (const w of [300, 420, 500, 640, 760, 900, 1100, 1326]) {
+      const { cols } = stripFit({ width: w, height: 0, figs: LONG })
+      if (cols > 2) expect((w + 15) / cols - 16, `${w} px`).toBeGreaterThanOrEqual(122)
+    }
+  })
+  it('a card too short for the line under the figures leaves it out; a phone\'s card, as tall as what it says, never does', () => {
+    expect(fit(1326, 103)).toBe('7')
+    expect(fit(1326, 53)).toBe('7 brief')
+    expect(fit(644, 103)).toBe('6 brief')
+    // the smallest card (4 x 2): four in its one row, not one figure and an empty row beside it
+    expect(fit(417, 43)).toBe('4 brief')
+    expect(fit(230, 43)).toBe('2 brief')
+    expect(fit(871, 147, [...LONG, ...LONG])).toBe('6 brief')
+    expect(fit(644, 160)).toBe('4')
+    expect(fit(336, 0)).toBe('2')
+    // "19 trades, small sample" on two lines needs a line more
+    const few = SEVEN.map((f, i) => (i === 4 ? [76, 48, 70] : f))
+    expect(fit(762, 80, few)).toBe('7 brief')
+    expect(fit(762, 90, few)).toBe('7')
   })
 })

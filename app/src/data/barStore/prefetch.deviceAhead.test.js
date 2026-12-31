@@ -6,6 +6,8 @@
 //   DA2 nothing with no symbol or no source
 //   DA4 (review of #6215) the top's warm asked inside a batch's synchronous phase asks the device IN THE CALL (urgent,
 //       handNow: into the batch's one message, before any microtask); (negative) outside a batch, nothing extra is asked
+//   DA5 (2026-12-30, deviceStore/aheadMemory) typedAhead: the first completions at three timeframes at most, four names at D / W / M, in
+//       one call; no store entry, no read of the store's; the extended-hours view asks its own copies; nothing after a kill
 //   DA3 (2026-12-23, deviceStore/readSchedule) the typed lane's URGENT guess read says `handNow` (a cache fill: its answer is
 //       never held for an idle page); (negative) the background guess read asks exactly as before
 // Mutation proof (remote runs): deviceAhead made a deviceWarm(..., { background: true }) -> DA1 red (an entry made);
@@ -18,6 +20,7 @@ import { keyOf } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { memClear } from '../../utils/barsMemCache'
+import { noteDeviceStoreStopped, __resetChartSpeedForTests } from '../../lib/chartSpeed'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -49,6 +52,26 @@ describe('DA prefetch.deviceAhead', () => {
     await b.pf.deviceWarm('AAPL', '5')
     await new Promise((r) => setTimeout(r, 20))
     expect(b.store.peek(key), 'NON-VACUITY: the same key, looked at by a press').toBeTruthy()
+  })
+
+  it('DA5 the first completions, from the device only: one call, no entry, bounded, none after a kill', async () => {
+    const b = make()
+    b.src.readAhead = vi.fn(); b.src.endAhead = vi.fn()
+    const names = ['NVDA', 'NVDL', 'NVO', 'NVAX', 'NVTS', 'NVS', 'NVCR', 'NVMI']
+    b.pf.typedAhead(names, ['5', '60', '5', 'D', '15'])
+    expect(b.src.readAhead.mock.calls).toEqual([[[{ tf: '5', syms: names }, { tf: '60', syms: names }, { tf: 'D', syms: names.slice(0, 4) }]]])
+    expect([b.src.read.mock.calls.length, b.device.read.mock.calls.length], 'a read of the store left').toEqual([0, 0])
+    expect(names.some((s) => b.store.peek(keyOf({ sym: s, tf: '5' }))), 'an entry was made').toBe(false)
+    b.pf.typedAhead(['NVDA'], ['60'], { showExtended: true })
+    expect(b.src.readAhead.mock.calls.length, 'this browser keeps no extended copies: never the regular ones in their place').toBe(1)
+    b.pf.typedAheadEnd({ chosen: true }); b.pf.typedAheadEnd()
+    expect(b.src.endAhead.mock.calls).toEqual([[{ chosen: true }], [{ chosen: false }]])
+    b.pf.typedAhead(['NVDA'], ['60'])
+    expect(b.src.readAhead.mock.calls.length, 'CONTROL').toBe(2)
+    noteDeviceStoreStopped()
+    b.pf.typedAhead(['NVDA'], ['60'])
+    __resetChartSpeedForTests()
+    expect(b.src.readAhead.mock.calls.length, 'read after a kill').toBe(2)
   })
 
   it('DA3 the urgent guess read asks handNow; the background one as before', async () => {

@@ -573,6 +573,9 @@ function StudioBody({
   const early = conv.provisional && conv.provisional.definition
   const earlyPreview = useMemo(() => (early ? { ...early, id: STUDIO_PREVIEW_DEF_ID } : null), [early])
   const shownPreview = previewDefinition || earlyPreview || standInPreview
+  // ⭐ (2026-12-30) A SAVED PROGRAM BEING CHANGED IS DRAWN IN ITS OWN PLACE, with the settings this chart has for it: what
+  // "Save as version N" will give. ⚰️ It was drawn beside the saved one, at the program's own defaults. (A separate indicator
+  // built meanwhile is never the stand-in: `besideScript`.)
 
   // ─── THE PREVIEW (unchanged): one id, re-installed per working revision ───
   const [previewToken] = useState(() => ({ surface: 'dock' }))
@@ -586,10 +589,11 @@ function StudioBody({
     }
     claimPreview(previewToken, previewChartRef, () => removePreview(engineRegistry, onPreviewRef.current), 'dock')
     const isStandIn = shownPreview === standInPreview || shownPreview === earlyPreview
-    installPreview({ definition: shownPreview, edit: open && !isStandIn ? { defId: open.defId } : null, base: isStandIn ? null : previewBase,
+    installPreview({ definition: shownPreview, edit: open && (!isStandIn || scriptEdit) ? { defId: open.defId } : null,
+      base: !isStandIn ? previewBase : scriptEdit ? open.def : null,
       calcTf: isStandIn ? null : previewCalcTf, settings: settingsRef.current, registry: engineRegistry, onPreview: onPreviewRef.current, shapeEdit: withPendingInputs,
       ...(shownPreview === standInPreview && takesPlaceOf ? { replaces: takesPlaceOf } : {}) })
-  }, [shownPreview, standInPreview, earlyPreview, previewBase, open, previewCalcTf, previewChartRef, previewToken, takesPlaceOf])
+  }, [shownPreview, standInPreview, earlyPreview, previewBase, open, previewCalcTf, previewChartRef, previewToken, takesPlaceOf, scriptEdit])
   const clearPreview = useCallback(() => { removePreview(engineRegistry, onPreviewRef.current); releasePreview(previewToken) }, [previewToken])
   useEffect(() => clearPreview, [clearPreview])
 
@@ -619,7 +623,7 @@ function StudioBody({
   const sigKeys = useMemo(() => signalKeys(state.working, rb.outputs), [state.working, rb])
   const fire = useMemo(() => (compute && state.working && bars && sigKeys.length
     ? countFires(compute, state.working, bars, { keys: sigKeys, tf, symbol: sym }) : null), [compute, state.working, bars, sigKeys, tf, sym])
-  // ⭐ (2026-12-09) "Why did it fire?" (a formula) / "Inspect a bar" (a Pine script): the editor's readers, here (`DockInsight.jsx`)
+  // ⭐ (2026-12-09) "Why did it fire?" (a formula, a program) / "Inspect a bar" (a Pine script): the editor's readers, here (`DockInsight.jsx`)
   const insight = insightLane({ working: state.working, workingScript: conv.workingScript })
   // counts of readings already seen on this chart, by their words (a flip's previous reading keeps its count)
   const knownCounts = useRef(new Map())
@@ -1605,6 +1609,10 @@ function StudioBody({
           </ol>
         )}
         {state.working && !buildEntry && card}
+        {insight === 'script' && (
+          <DockInsight lane="script" source={conv.workingScript.source} look={conv.lookScript} bars={bars} tf={tf}
+            className={styles.insight} buttonClassName={styles.linkBtn} />
+        )}
         {insight === 'pine' && (
           <DockInsight lane="pine" source={conv.workingScript.source} bars={bars} tf={tf} sym={sym}
             className={styles.insight} buttonClassName={styles.linkBtn} />

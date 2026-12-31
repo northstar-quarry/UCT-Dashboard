@@ -4,7 +4,9 @@
 // device's copy holds the newest 1,000 regular rows, one saved drawing is shown, and what the overlay's own canvas holds is
 // read at the swap and after its catch-up. The first four tests are the reviewer's.
 //   K1 CONTROL a line whose older end is inside the drawn rows: swapped, and it stays
-//   K2 a trend line whose older end is before them: refused ('drawing'); shown all the same, that end moves
+//   K2 a trend line, a ray, a line ending past the last candle, their older end before them: refused ('drawing'). Its place is
+//      then a count of the calendar's candles (drawingTimeBase placeOf): right where every candle traded, and shown all the
+//      same it stays; wrong where some did not (a quiet stock, a halt), and there it moves. The rows drawn cannot tell which
 //   K3 an anchored VWAP from before them: refused; shown all the same, it is missing in the first frame
 //   K4 a horizontal line (also one placed by hand on a bar before them), and a line at daily dates (which no 5-minute bar
 //      matches): swapped, and nothing moves
@@ -55,6 +57,9 @@ const WHOLE = Object.freeze(DATES.flatMap((d) => Array.from({ length: d === HALF
 })))
 const REGULAR = Object.freeze(WHOLE.filter((b) => isRthBar(b.t)).map((b) => Object.freeze({ ...b })))
 const DEVICE = Object.freeze(REGULAR.slice(-1000))   // (the count a device's pack holds)
+
+/** The same name when only every third candle traded before those rows: the calendar counts more candles than there are. */
+const THIN = Object.freeze(WHOLE.filter((b, i) => b.t >= DEVICE[0].t || i % 3 === 0))
 
 const noop = () => {}
 const INK = '#ff00ff'
@@ -163,14 +168,14 @@ const decide = (M, r) => M.db.flipDecision(WANT, { ...r, settings: 1 }, M.barsNo
 
 /** The server's whole days join, the press decides (`unasked`: as if the chart had no drawing), and the layer is shown as
  *  useDoubleBuffer shows it: what the overlay holds then, and after the catch-up. A refused press shows nothing. */
-async function press(saved, { unasked = false } = {}) {
+async function press(saved, { unasked = false, whole = WHOLE } = {}) {
   const M = await load(saved)
   const x = await hiddenLayer(M)
   const report = { ...x.reports.at(-1), ...(unasked ? { drawingsFrom: () => Infinity } : {}) }
   expect(report.bars.length, 'NON-VACUITY: it drew the device copy').toBe(DEVICE.length)
   let decision = null
   act(() => {
-    M.land(M.ACTION.REST_FULL, answer(WHOLE))
+    M.land(M.ACTION.REST_FULL, answer(whole))
     decision = decide(M, report)
     if (!decision.flip) return
     M.vis.noteBoardInput()   // (the press itself: the catch-up waits until input has been quiet for a moment)
@@ -183,7 +188,7 @@ async function press(saved, { unasked = false } = {}) {
   expect(x.reports.at(-1).bars, 'NON-VACUITY: the catch-up has not run').toBe(report.bars)
   const atSwap = drawn(x.view.container)
   clearInterval(pressing)
-  await settle(() => x.reports.at(-1).bars.length === WHOLE.length, 'the catch-up after the paint')
+  await settle(() => x.reports.at(-1).bars.length === whole.length, 'the catch-up after the paint')
   await wait(200)
   const after = drawn(x.view.container)
   expect(atSwap, 'NON-VACUITY: the overlay is there').not.toBeNull()
@@ -208,13 +213,23 @@ describe('a saved drawing at the swap and after its catch-up', () => {
     expect(r.after).toEqual(r.atSwap)
   }, 90_000)
 
-  it('K2 a trend line from before them: refused; it would have moved', async () => {
-    expect((await press([line(older, newer)])).decision).toEqual(REFUSED)
-    const r = await press([line(older, newer)], { unasked: true })
-    expect(r.decision).toMatchObject(SAME)
-    expect(r.atSwap.length, 'NON-VACUITY: the line is drawn').toBe(2)
-    expect(r.after, 'the rule guards nothing: the line stays by itself').not.toEqual(r.atSwap)
-  }, 120_000)
+  it.each([
+    ['a trend line', (old) => line(old, newer)],
+    ['a ray', (old) => line(old, newer, { type: 'ray' })],
+    ['a line that ends ten bars past the last candle', (old) => line(old, newer, {
+      points: [{ time: old, price: 46 }, { time: REGULAR.at(-1).t, price: 41, futureBars: 10, futureTf: '5' }] })],
+  ])('K2 %s from before them: refused; it would have moved where not every candle traded, and only there', async (_, make) => {
+    const old = THIN.find((b) => isRthBar(b.t) && b.t >= older).t
+    expect(old, 'NON-VACUITY: before the rows drawn').toBeLessThan(DEVICE[0].t)
+    for (const whole of [WHOLE, THIN]) {
+      expect((await press([make(old)], { whole })).decision).toEqual(REFUSED)
+      const r = await press([make(old)], { unasked: true, whole })
+      expect(r.decision).toMatchObject(SAME)
+      expect(r.atSwap.length, 'NON-VACUITY: the line is drawn').toBe(2)
+      if (whole === WHOLE) expect(r.after, 'every candle traded: the count is right').toEqual(r.atSwap)
+      else expect(r.after, 'the rule guards nothing: the line stays by itself').not.toEqual(r.atSwap)
+    }
+  }, 240_000)
 
   it('K3 an anchored VWAP from before them: refused; it would have been missing', async () => {
     expect((await press([vwap(older)])).decision).toEqual(REFUSED)

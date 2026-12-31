@@ -255,6 +255,7 @@ export function composeServed(w, d, tf, nowMs) {
       out[c] = a
     }
     out.through = d.through
+    if (typeof d.noDayRow === 'string') out.noDayRow = d.noDayRow   // (the word travels: source.js, barStore/quietDaily)
   }
   out.whole = true
   if (w.build != null) out.build = w.build
@@ -319,6 +320,7 @@ function composeExceptions(w, d, tf, nowMs) {
     if (!own) j++
   }
   out.through = b.through
+  if (typeof b.noDayRow === 'string') out.noDayRow = b.noDayRow
   out.whole = true
   out.historyRev = w.seriesFrom
   if (d.build != null) out.build = d.build
@@ -340,6 +342,7 @@ export function deriveServed(d, tf, nowMs, quietThrough = null) {
   const w = deriveFromDaily(d, tf, { forming: true, whole: true })
   if (!w) return { cols: null, why: 'wm-empty' }
   w.through = d.through
+  if (typeof d.noDayRow === 'string') w.noDayRow = d.noDayRow
   w.whole = true
   const m = w.t.length
   if (periodEndOf(w.t[m - 1], tf) > Math.floor(nowMs / 1000)) w.forming = tf

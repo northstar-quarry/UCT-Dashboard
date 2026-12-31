@@ -735,6 +735,33 @@ export function validateInstance(inst, registry, ctx) {
   }
 }
 
+// ─── a member's own indicator, after an edit ─────────────────────────────────
+
+const fittedOf = new WeakMap()   // stored record → { inputs, def, fitted }: one object per read, so a redraw compares equal
+
+/**
+ * ⭐ (2026-12-30) A COPY OF A MEMBER'S OWN INDICATOR, READ WITHOUT THE VALUES OF SETTINGS IT NO LONGER HAS.
+ * ⚰️ The save fits the copies on the chart it was made on (`instanceControls.refitInstances`); every other chart, saved
+ * layout and restored version still held the old value, and the indicator vanished from each until Repair was pressed.
+ * ⛔ A READ, NEVER A WRITE: the stored record keeps the value, so a tab holding an older version of the indicator cannot
+ * erase a setting the newer one has. ⛔ Only a setting that is GONE: a value the definition refuses is the member's own
+ * choice and is still reported, never drawn as a default (A1.4, owner Q5). ⛔ Only a member's own (`u_`): a built-in's
+ * settings do not change by an edit, so a key it does not have is still a fault to report.
+ */
+function withoutGoneInputs(inst, registry) {
+  if (!isPlainObject(inst) || typeof inst.defId !== 'string' || !inst.defId.startsWith('u_') || !isPlainObject(inst.inputs)) return inst
+  const reg = resolveRegistry(registry)
+  const def = reg ? reg.get(inst.defId) : null
+  if (!def || !Array.isArray(def.inputs)) return inst
+  const seen = fittedOf.get(inst)
+  if (seen && seen.def === def && seen.inputs === inst.inputs) return seen.fitted
+  const declared = new Set(def.inputs.map((i) => i && i.key))
+  const held = Object.entries(inst.inputs), known = held.filter(([k]) => declared.has(k))
+  const fitted = known.length === held.length ? inst : { ...inst, inputs: Object.fromEntries(known) }
+  fittedOf.set(inst, { def, inputs: inst.inputs, fitted })
+  return fitted
+}
+
 // ─── the normaliser ──────────────────────────────────────────────────────────
 
 /**
@@ -797,9 +824,10 @@ export function normalizeInstances(list, registry) {
       continue
     }
 
-    let result
+    let result, fitted = inst
     try {
-      result = validateInstance(inst, registry, { seenIds })
+      fitted = withoutGoneInputs(inst, registry)
+      result = validateInstance(fitted, registry, { seenIds })
     } catch (err) {
       result = {
         ok: false,
@@ -807,7 +835,7 @@ export function normalizeInstances(list, registry) {
       }
     }
     if (result.ok) {
-      kept.push(inst)
+      kept.push(fitted)
       try { seenIds.add(inst.instanceId) } catch { /* validated above; belt and braces */ }
     } else {
       dropped.push({ inst, reason: result.errors.join('; '), errors: result.errors })

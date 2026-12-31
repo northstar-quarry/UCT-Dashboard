@@ -18,7 +18,7 @@
 
 import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/chart/barTime'
 import { earlyCloseOn } from '../../lib/marketClock/nyseCalendar'
-import { DAILY_CLOSE_SETTLE_MS, DAILY_TODAY_MAX_AGE_MS, sessionRunningAt, closedSessionCloseUnix } from '../../utils/marketSession'
+import { DAILY_CLOSE_SETTLE_MS, DAILY_TODAY_MAX_AGE_MS, sessionRunningAt, closedSessionCloseUnix, expectedDailyTailForPaintET } from '../../utils/marketSession'
 import { prevSessionISO, sessionISO } from './sessions'
 
 export const DEVICE_FRESH_MS = 120_000
@@ -66,6 +66,26 @@ export function savedWmBehind(savedAtMs, nowMs) {
   const last = sessionISO(today) && etMinuteOfDay(nowSec) >= closeMinuteOf(today) ? today : prevSessionISO(today)
   if (!last) return true
   return savedAtMs < fromChartTime(dayUnix(last) + closeMinuteOf(last) * 60) * 1000 + DAILY_CLOSE_SETTLE_MS
+}
+
+/**
+ * ⭐ (2026-12-30, pressSwitch `dayReturn`) IS THE SERVER'S OWN D / W / M ANSWER, HELD SINCE THIS PAGE READ IT, FROM BEFORE THE LAST CLOSE?
+ * Read at 15:40 and shown at 17:05 its newest candle is 15:40's, not the day's; on Saturday, and on Monday before the open, still.
+ * `answeredAtMs`: when the server last answered it (network.lastAnsweredAt); not known: not questioned.
+ *   * outside the regular session: answered before the last session's close + DAILY_CLOSE_SETTLE_MS (savedWmBehind, the saved copies' own rule)
+ *   * in it: the same, of the session BEFORE it (a page left open overnight: its last closed day is not the final one). Never for an
+ *     answer of the same session: a press does not wait there, its candle takes the page's newer price (useBarSnapshotBars `_withDay`)
+ *   * in the first DAILY_CLOSE_SETTLE_MS after the close, where the close may still move, an answer is good for
+ *     DAILY_TODAY_MAX_AGE_MS: a member who arrows back and forth asks once in that time, not at every press. `ahead` (a warm): not
+ *     then, the switch itself asks; its one ask is the settled close.
+ */
+export function answeredDayBehind(answeredAtMs, nowMs, { ahead = false } = {}) {
+  if (!Number.isFinite(answeredAtMs) || !Number.isFinite(nowMs)) return false
+  // (as of the minute before today's open: savedWmBehind names the session before it there)
+  if (inRegularSession(nowMs)) return savedWmBehind(answeredAtMs, nowMs - (etMinuteOfDay(Math.floor(nowMs / 1000)) - RTH_OPEN_MIN + 1) * 60_000)
+  if (!savedWmBehind(answeredAtMs, nowMs)) return false
+  if (!savedWmBehind(nowMs, nowMs)) return true
+  return !ahead && nowMs - answeredAtMs > DAILY_TODAY_MAX_AGE_MS
 }
 
 /**
@@ -133,4 +153,23 @@ export function deviceCopyFresh(through, tf, nowMs, { extended = false } = {}) {
 function dailyEveningFresh(through, closeUnix, nowMs) {
   if (through * 1000 < closeUnix * 1000 + DAILY_CLOSE_SETTLE_MS) return false
   return through * 1000 >= nowMs - Math.min(DEVICE_FRESH_MS, DAILY_TODAY_MAX_AGE_MS)
+}
+
+/**
+ * ⭐ (2026-12-29) IS A D COPY WHOSE NEWEST ROW IS BEFORE THE PAINT FRONTIER THE SERVER'S WHOLE DAILY NOW? A ticker that did not
+ * trade in the last session: its copy lacks no bar, yet its last day is not the one every daily rule expects, so each of
+ * them refused it and the switch waited for the server to send the same rows (5 of 75 cold misses, 2026-12-29).
+ * Only the build's own word proves it (`dayOk`, engine.js `_dayOkOf`): the server was asked for this ticker once the pack of
+ * that session was out, and its newest row was this copy's. ⛔ The pack alone proves nothing (KAZR, LVWR: the server held a
+ * row for a day their packs lacked), and the word is for ONE day: the frontier's. From the next session's open the
+ * frontier is that session's day, and the server answers, as before.
+ * @param {{tailISO:string, through:number|null, dayOk?:string|null}} copy
+ * @param {number} nowMs  the SERVER'S time (lib/serverClock.serverNow); none: false
+ */
+export function deviceDayProven({ tailISO, through, dayOk = null } = {}, nowMs) {
+  if (typeof dayOk !== 'string' || typeof tailISO !== 'string' || tailISO.length < 10) return false
+  if (typeof through !== 'number' || !Number.isFinite(through)) return false
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false
+  const frontier = expectedDailyTailForPaintET(nowMs)
+  return dayOk === frontier && tailISO.slice(0, 10) < frontier && through >= dayUnix(frontier) + 86400
 }

@@ -75,6 +75,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Optional
 
@@ -507,19 +508,24 @@ class LeaderOnlyBoundedSemaphore(threading.BoundedSemaphore):
 
 class LeaderOnlyDict(dict):
     """A single-flight map (`bars_fetch._inflight`): claiming a key starts work, so in a follower it is
-    leader-only. Reads, pops and membership tests are unchanged."""
+    leader-only. Reads, pops and membership tests are unchanged. The reason names the job, the key's first word
+    (`lderive_live_SPY_60` -> "...: lderive")."""
 
     def __init__(self, *a, what: str = "single-flight job", **kw):
         super().__init__(*a, **kw)
         self._what = what
 
+    def _claim(self, k):
+        if _role == "follower":
+            leader_only("%s: %s" % (self._what, str(k).replace(":", "_").split("_")[0]))
+
     def __setitem__(self, k, v):
-        leader_only(self._what)
+        self._claim(k)
         super().__setitem__(k, v)
 
     def setdefault(self, k, default=None):
         if k not in self:
-            leader_only(self._what)
+            self._claim(k)
         return super().setdefault(k, default)
 
 
@@ -583,15 +589,30 @@ def _flock(fd: int, mode: str, block: bool) -> bool:
         return False
 
 
+class _ThreadFd:
+    """An open file that closes with the thread that opened it: a thread's `_tls` goes when the thread ends, a bare
+    number in it stays open for the life of the process (the request pool drops a thread that idled for 10 s)."""
+    __slots__ = ("n",)
+
+    def __init__(self, path: str):
+        self.n = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+
+    def __del__(self):
+        try:
+            os.close(self.n)
+        except (AttributeError, OSError):         # never opened
+            pass
+
+
 def _thread_lock_fd() -> int:
     """This thread's own descriptor on the barrier file (flock belongs to an open file: threads must not share
     one, or one thread's unlock would drop another's hold)."""
     fd = getattr(_tls, "fd", None)
     if fd is None or getattr(_tls, "fd_dir", None) != data_dir():
         os.makedirs(data_dir(), exist_ok=True)
-        fd = os.open(_swap_lock_path(), os.O_RDWR | os.O_CREAT, 0o600)
+        fd = _ThreadFd(_swap_lock_path())
         _tls.fd, _tls.fd_dir = fd, data_dir()
-    return fd
+    return fd.n
 
 
 class follower_read_scope:
@@ -1324,8 +1345,13 @@ def _kick_holefill(ticker, tf, older, newer, n=0):
     bars_hole_fill.enqueue(str(ticker), str(tf), int(older), int(newer), int(n or 0))
 
 
+def _kick_derive(ticker, tf):
+    from api.services import bars_fetch
+    bars_fetch.write_live_tail(str(ticker), str(tf))
+
+
 #: The kicks a follower may ask the leader to run directly (`send_kick`). Allowlist: a name, never a callable.
-_KICKS = {"deepfill": _kick_deepfill, "holefill": _kick_holefill}
+_KICKS = {"deepfill": _kick_deepfill, "holefill": _kick_holefill, "derive": _kick_derive}
 
 
 def send_kick(kind: str, *args) -> None:
@@ -1362,6 +1388,151 @@ def defer_to_leader(what: str, key: str = "") -> bool:
         _deferred.clear()
     _send_async(("BG", pq))
     return True
+
+
+# ── A TAIL A READ DERIVED ITSELF, LOOKED AT AGAIN BEHIND THE ANSWER (2026-12-30) ─────────────────────────────────────
+#
+# A 15m / 30m / 60m read lays the tail it derived over its own reads (`bars_sqlite.own_tails`); the leader writes the same
+# tail behind the answer. The tests hold the two equal. This looks in production: some seconds after such an answer its
+# rows are compared with what the store holds by then, which is what every other reader gets. A CLOSED candle that
+# differs, or that the store lacks, is looked at once more later (the write may be late), then counted and named. The
+# newest ones (still forming, or closed less than OWN_TAIL_SETTLED_S before the answer) are counted apart: the write reads
+# the 5m a moment later, and a trade may be in between. At most OWN_TAIL_LOOKS series are read a second, a second look
+# before a first one; what finds no place is not queued but counted, "not looked at". One line a minute, `[own-tail]
+# {...}`, from a process that had such an answer or handed one over, and what for. Reads only, never on a request's
+# thread: one of its own, which ends when nothing waits and starts again with the next such answer. BARS_OWN_TAIL_CHECK=0:
+# neither.
+OWN_TAIL_CHECK = os.environ.get("BARS_OWN_TAIL_CHECK", "1").strip() != "0"
+OWN_TAIL_LOOK_S, OWN_TAIL_AGAIN_S, OWN_TAIL_SETTLED_S, OWN_TAIL_LINE_S = 6.0, 45.0, 90.0, 60.0
+OWN_TAIL_LOOKS, OWN_TAIL_WAITING, OWN_TAIL_CASES = 2, 2000, 5
+_own_pause = threading.Event()             # never set: its wait is the thread's pause (`_own_now`)
+_own_lock = threading.Lock()
+_own_looks: list = []                     # (due, (TICKER, tf), rows, answered at, looked at before, the store: _own_store)
+_own_tally: dict = {}
+_own_thread: Optional[threading.Thread] = None
+
+
+def _own_note(looks: list, **counts) -> None:
+    global _own_thread
+    with _own_lock:
+        if len(_own_looks) < OWN_TAIL_WAITING:
+            _own_looks.extend(looks)
+        elif looks:
+            counts["not looked at"] = len(looks)
+        for k, n in counts.items():
+            _own_tally[k] = _own_tally.get(k, 0) + n
+        if _own_thread is None or not _own_thread.is_alive():
+            t = threading.Thread(target=_cpu_pin.bg(_own_tail_loop), daemon=True, name="bars-api-own-tail")
+            try:
+                t.start()
+                _own_thread = t
+            except RuntimeError:                  # no room for a thread now: the answer goes out, the next one tries again
+                pass
+
+
+def _own_now() -> float:
+    """The look's clock. Not `time.time`, nor is its pause `time.sleep`: tests put their own there, and the thread an
+    earlier test started would move that clock and take what it raises."""
+    return datetime.now(timezone.utc).timestamp()
+
+
+def _own_store() -> tuple:
+    """The store file this process reads now. A look at another one than its answer came from would say nothing."""
+    from api.services import bars_sqlite
+    return bars_sqlite._DB_PATH, bars_sqlite._db_epoch
+
+
+def note_own_tail(laid: dict) -> None:
+    """An answer carried `laid` ({(TICKER, tf): rows}, `bars_sqlite.own_tails`)."""
+    if OWN_TAIL_CHECK:
+        now, store = _own_now(), _own_store()
+        _own_note([(now + OWN_TAIL_LOOK_S, k, rows, now, False, store) for k, rows in laid.items()], answers=1)
+
+
+def note_handed_over(what: str) -> None:
+    if OWN_TAIL_CHECK:
+        _own_note([], **{"to the leader: " + what: 1})
+
+
+def _look_at_own_tail(series: tuple, rows: list, answered: float, again: bool) -> list:
+    """Compare laid `rows` with the store's. -> the closed ones to look at once more (none on the second look)."""
+    from api.services import bar_contract, bars_sqlite
+    ticker, tf = series
+    with follower_read_scope():
+        held = {int(r[0]): tuple(r) for r in bars_sqlite.get_bars_since(ticker, tf, int(rows[0][0]) - 1)}
+    grid, counts, off = bar_contract.grid_for(tf), {}, []
+    for r in rows:
+        ends = (bar_contract.bucket_bounds(tf, r[0], grid) or (0, 0))[1]
+        same = held.get(int(r[0])) == tuple(r)
+        if ends > answered - OWN_TAIL_SETTLED_S:
+            k = "newest same" if same else "newest moved on"
+        elif same:
+            k = "closed same"
+        else:
+            off.append(r)
+            if not again:
+                continue
+            k = "closed differ" if int(r[0]) in held else "closed missing"
+        counts[k] = counts.get(k, 0) + 1
+    _own_note([], **counts)
+    if again and off:
+        with _own_lock:
+            cases = _own_tally.setdefault("cases", [])
+            cases.extend([ticker, tf, list(r), list(held.get(int(r[0])) or ())] for r in off[:OWN_TAIL_CASES - len(cases)])
+    return [] if again else off
+
+
+def _own_tail_turn(now: float) -> None:
+    """The looks that are due by `now`, OWN_TAIL_LOOKS at most (the loop has a turn a second). A second look is never
+    dropped, it waits for the next turn: something differed there."""
+    with _own_lock:
+        due = sorted((x for x in _own_looks if x[0] <= now), key=lambda x: not x[4])
+        due, rest = due[:OWN_TAIL_LOOKS], due[OWN_TAIL_LOOKS:]
+        _own_looks[:] = [x for x in _own_looks if x[0] > now] + [x for x in rest if x[4]]
+    dropped = sum(not x[4] for x in rest)
+    if dropped:
+        _own_note([], **{"not looked at": dropped})
+    for _, series, rows, answered, again, store in due:
+        if store != _own_store():         # replaced since the answer
+            _own_note([], **{"not looked at": 1})
+            continue
+        try:
+            off = _look_at_own_tail(series, rows, answered, again)
+        except (LeaderOnly, Exception):   # noqa: BLE001 - a store being replaced, or unreadable now: no look
+            continue
+        if off:
+            _own_note([(now + OWN_TAIL_AGAIN_S, series, off, answered, True, store)])
+
+
+def _own_tail_line() -> Optional[str]:
+    with _own_lock:
+        t = dict(_own_tally)
+        _own_tally.clear()
+    if not t:
+        return None
+    line = "[own-tail] " + json.dumps(t, sort_keys=True)
+    (_log.warning if "cases" in t else _log.info)(line)
+    return line
+
+
+def _own_tail_loop() -> None:
+    global _own_thread
+    line_at = _own_now() + OWN_TAIL_LINE_S
+    while True:
+        _own_pause.wait(1.0)
+        now = _own_now()
+        try:
+            _own_tail_turn(now)
+        except Exception as e:            # noqa: BLE001 - a look is never worth a thread
+            _log.info("[own-tail] look failed: %s", type(e).__name__)
+        if now >= line_at:
+            line_at = now + OWN_TAIL_LINE_S
+            _own_tail_line()
+        with _own_lock:                   # (the lock an answer notes itself under: it finds this thread, or starts the next)
+            if not _own_looks and not _own_tally:
+                if _own_thread is threading.current_thread():
+                    _own_thread = None
+                return
 
 
 _index_wanted: dict = {}

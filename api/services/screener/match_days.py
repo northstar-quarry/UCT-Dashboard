@@ -11,7 +11,7 @@ been written down and says how many days are still to come.
 ⭐ A PAST DAY DOES NOT CHANGE, SO IT IS COUNTED ONCE. The answer is kept on disk per screen, with the stamp of the archive's
 copy of that session and of the one before it: a republished session is counted again, a screen nobody opens costs nothing.
 
-⛔ THE ARCHIVE IS NOT ONE SIZE. A session rebuilt from history holds about 3,550 stocks and a nightly one about 10,700
+⛔ THE ARCHIVE WAS NOT ONE SIZE. A session rebuilt from history held about 3,550 stocks and a nightly one about 10,700
 (read off production 2026-12-23), and the same screen found 129 on Dec 2 and 86 on Dec 18 for that reason alone. A session
 that is not LIKE the one before it says so (`cut`): nothing is new or gone across that line, and the picture draws it.
 """
@@ -36,7 +36,8 @@ log = logging.getLogger(__name__)
 #: A day whose copy could not be read is a gap for this long, then asked again.
 AGAIN_S = 600.0
 #: Part of every key: a change to how a day is counted counts them all again.
-VERSION = 5                 # 2 (12-29): foreign companies' money as `asof_money` corrects it; 3: every past size; 4, 5: a lost night's
+VERSION = 6                 # 2 (12-29): foreign companies' money as `asof_money` corrects it; 3: every past size; 4, 5: a lost night's;
+                            # 6 (12-30): a fund's size on a rebuilt day
 #: How far back a member may look, in sessions: a month, a quarter, half a year, a year.
 LOOKS = (21, 63, 126, 252)
 #: Names kept for each day and side. The counts are always whole.

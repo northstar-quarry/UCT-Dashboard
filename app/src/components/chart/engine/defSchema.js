@@ -2538,7 +2538,7 @@ function validateInputDefault(input, path, errors) {
   validateInputValue(input, input.default, `${path}.default`, errors)
 }
 
-function validateInput(input, index, seenKeys, errors, runtimeDoc = false) {
+function validateInput(input, index, seenKeys, errors, runtimeDoc = false, scriptDoc = false) {
   const path = `inputs[${index}]`
   if (!isPlainObject(input)) {
     errors.push(`${path}: expected an object, got ${fmt(input)}`)
@@ -2578,7 +2578,8 @@ function validateInput(input, index, seenKeys, errors, runtimeDoc = false) {
   let pickNoDefault = false
   if (input.pick !== undefined) {
     const want = input.pick === 'time' ? 'time' : input.pick === 'price' ? 'float' : null
-    if (!runtimeDoc) {
+    // (2026-12-30) and a JavaScript program's price setting: a level placed on the chart, null to the program until then
+    if (!runtimeDoc && !(scriptDoc && input.pick === 'price')) {
       errors.push(`${path}.pick: only a pasted Pine script run bar by bar (a runtime document) asks the member to pick on the chart`)
     } else if (!want) {
       errors.push(`${path}.pick: expected "time" or "price", got ${fmt(input.pick)}`)
@@ -4826,7 +4827,8 @@ export function validateDefinition(def) {
     }
     const inputs = Array.isArray(out.inputs) ? out.inputs : []
     const runtimeDoc = isPlainObject(out.compute) && out.compute.kind === 'runtime'
-    inputs.forEach((input, i) => validateInput(input, i, inputKeyIndex, errors, runtimeDoc))
+    const scriptDoc = isPlainObject(out.compute) && out.compute.kind === 'script'
+    inputs.forEach((input, i) => validateInput(input, i, inputKeyIndex, errors, runtimeDoc, scriptDoc))
     // Built from every input that declared a usable key, INCLUDING ones that
     // failed another check — so a bad `type` yields one error, not that plus a
     // cascade of bogus "unresolvable $ref" noise pointing at the same input.

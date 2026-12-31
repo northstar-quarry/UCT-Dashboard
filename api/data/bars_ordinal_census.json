@@ -9,7 +9,7 @@
   ],
   "summary": {
     "named_access_count": 2,
-    "positional_count": 68,
+    "positional_count": 69,
     "named_access": [
       "api/services/canonical/resolver.py",
       "api/services/ticker_returns.py"
@@ -27,6 +27,7 @@
       "api/services/auto_structures.py",
       "api/services/bar_contract.py",
       "api/services/bar_report_check.py",
+      "api/services/bars_api_roles.py",
       "api/services/bars_fetch.py",
       "api/services/bars_regraft.py",
       "api/services/bars_split_repair.py",
@@ -254,6 +255,18 @@
         "size": 5
       }
     },
+    "api/services/bars_api_roles.py": {
+      "classification": "positional",
+      "calls": [
+        {
+          "function": "get_bars_since"
+        }
+      ],
+      "evidence": {
+        "pattern": "int-subscript",
+        "index": 0
+      }
+    },
     "api/services/bars_fetch.py": {
       "classification": "positional",
       "calls": [
@@ -279,7 +292,13 @@
           "function": "get_bars_since"
         },
         {
+          "function": "get_bars_since"
+        },
+        {
           "function": "get_bars"
+        },
+        {
+          "function": "get_bars_since"
         },
         {
           "function": "get_bars"

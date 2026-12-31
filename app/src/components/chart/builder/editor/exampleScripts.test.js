@@ -103,6 +103,37 @@ describe('what each shows', () => {
     expect(Object.values(cellsOf(run('dashboard', {}, 'SPY'))).map((row) => row[0].text).filter((t) => t === 'SPY' || t === 'QQQ')).toEqual(['SPY', 'QQQ'])
     expect(Object.values(cellsOf(run('dashboard'))).map((row) => row[0].text).slice(-2)).toEqual(['SPY', 'QQQ'])
   })
+  it('EX12 set by clicking: the average starts at the day set, and the target is nothing until it has a price', () => {
+    const dayOf = (i) => new Date(BARS[i].t * 1000).toISOString().slice(0, 10)
+    const from = (k) => {
+      let v = 0, pv = 0, sq = 0
+      for (const b of BARS.slice(k)) { const p = (b.h + b.l + b.c) / 3; v += b.v; pv += p * b.v; sq += p * p * b.v }
+      const at = pv / v
+      return [at, at + Math.sqrt(sq / v - at * at)]
+    }
+    const all = run('placed').columns, target = (Math.max(...C.slice(300)) + Math.min(...C.slice(300))) / 2
+    expect(last(Array.from(all.vwap))).toBeCloseTo(from(0)[0], 6)
+    expect(Array.from(all.target).some(Number.isFinite), 'no target before it is placed').toBe(false)
+    const set = run('placed', { start: dayOf(300), target }).columns
+    expect(Array.from(set.vwap).findIndex(Number.isFinite)).toBe(300)
+    expect(last(Array.from(set.vwap))).toBeCloseTo(from(300)[0], 6)
+    expect(last(Array.from(set.upper))).toBeCloseTo(from(300)[1], 6)
+    const first = BARS.findIndex((b, i) => i >= 300 && b.l <= target && b.h >= target)
+    expect(Array.from(set.reached).flatMap((v, i) => (v ? [i] : []))).toEqual([first])
+    expect(last(Array.from(set.left))).toBeCloseTo((target / last(C) - 1) * 100, 6)
+  })
+  it('EX13 the trade planner: shares from the risk and capped by the largest position, reward in risks, long or short', () => {
+    const table = (inputs) => Object.values(cellsOf(run('trade-plan', inputs))).map((r) => Object.values(r).map((c) => c.text))
+    expect(table()).toEqual([['Set Entry and Stop on the chart']])
+    expect(table({ entry: 100, target: 110 }), 'no stop, no size').toEqual([['Set Entry and Stop on the chart']])
+    // 1% of 100,000 over 5 a share is 200 shares: 20,000, inside the 25% cap
+    expect(table({ entry: 100, stop: 95, target: 110 })).toEqual([['Shares', '200'], ['Cost', '$20,000'], ['Risk', '$1,000 (5.0%)'], ['Reward', '2.0 R']])
+    // 1 a share asks for 1,000 shares: the cap leaves 250
+    expect(table({ entry: 100, stop: 99 })).toEqual([['Shares', '250'], ['Cost', '$25,000'], ['Risk', '$250 (1.0%)']])
+    expect(table({ entry: 100, stop: 105, target: 90 })[3]).toEqual(['Reward', '2.0 R'])
+    expect(table({ entry: 100, stop: 95, target: 90 })[3]).toEqual(['Reward', '-2.0 R'])
+    expect(table({ entry: 100, stop: 100 })).toEqual([['Set Entry and Stop on the chart']])
+  })
   it('EX9 a rule, tested: the table counts the sells marked on the chart', () => {
     const r = run('tested-rule', { fast: 5, slow: 12 }), rows = cellsOf(r)
     const results = Array.from(r.columns.result).filter((v) => Number.isFinite(v))

@@ -1,0 +1,96 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) Why a JavaScript program fired on a bar, or not, read from its own conditions.",
+  "mutants": [
+    {
+      "id": "WP-1",
+      "mutant": "a marked run that draws something else is explained all the same",
+      "file": "app/src/components/chart/builder/inspect/whyInside.js",
+      "from": "if (!seen.ok || !sameRun(look.columns, seen.columns)) return { ok: false }",
+      "to": "if (!seen.ok) return { ok: false }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/whyProgram.test.js --maxWorkers=2",
+      "expectRed": "WP8"
+    },
+    {
+      "id": "WP-2",
+      "mutant": "a condition the program never reached is called a no",
+      "file": "app/src/components/chart/builder/inspect/whyProgram.js",
+      "from": "if (!got) { add(depth, `${words(node.left)} ${word} ${words(node.right)}`, null); return null }",
+      "to": "if (!got) { add(depth, `${words(node.left)} ${word} ${words(node.right)}`, false); return false }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/whyProgram.test.js --maxWorkers=2",
+      "expectRed": "WP2"
+    },
+    {
+      "id": "WP-3",
+      "mutant": "the reading of the parts is taken over what the program held",
+      "file": "app/src/components/chart/builder/inspect/whyProgram.js",
+      "from": "    let held = own\n",
+      "to": "    let held = null\n",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/whyProgram.test.js --maxWorkers=2",
+      "expectRed": "WP1 "
+    },
+    {
+      "id": "WP-4",
+      "mutant": "a disagreement with the chart is not said",
+      "file": "app/src/components/chart/builder/inspect/whyInside.js",
+      "from": "agrees: why.held === null || why.held === held",
+      "to": "agrees: true",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/whyProgram.test.js --maxWorkers=2",
+      "expectRed": "WP9"
+    },
+    {
+      "id": "WP-5",
+      "mutant": "the notes move the author's lines",
+      "file": "app/src/components/chart/builder/inspect/whyProgram.js",
+      "from": "  const text = head + apply(source, edits)",
+      "to": "  const text = head + '\\n' + apply(source, edits)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/whyProgram.test.js --maxWorkers=2",
+      "expectRed": "WP7"
+    },
+    {
+      "id": "WP-6",
+      "mutant": "a statement with no braces takes the note outside its if",
+      "file": "app/src/components/chart/builder/inspect/whyProgram.js",
+      "from": "{ put(host.start, '{'); put(host.end, `${note}}`, NOTES) }",
+      "to": "put(host.end, note, NOTES)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/whyProgram.test.js --maxWorkers=2",
+      "expectRed": "WP4b"
+    },
+    {
+      "id": "WP-7",
+      "mutant": "a program is offered no explanation",
+      "file": "app/src/components/chart/builder/studio/insightLane.js",
+      "from": "workingScript.lane === 'js' ? 'script' : null",
+      "to": "null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/WhyProgramPanel.test.jsx src/components/chart/builder/studio/DockInsight.test.jsx --maxWorkers=2",
+      "expectRed": "the same question as a formula"
+    },
+    {
+      "id": "WP-8",
+      "mutant": "the look forgets the alerts a program sent",
+      "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+      "from": "alerts: r.alerts || {}, ",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/WhyProgramPanel.test.jsx src/components/chart/builder/studio/DockInsight.test.jsx --maxWorkers=2",
+      "expectRed": "WPP3"
+    },
+    {
+      "id": "WP-9",
+      "mutant": "a late answer for another bar is shown",
+      "file": "app/src/components/chart/builder/inspect/WhyProgramPanel.jsx",
+      "from": "if (asked.current === id) setWhy(w)",
+      "to": "setWhy(w)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/WhyProgramPanel.test.jsx src/components/chart/builder/studio/DockInsight.test.jsx --maxWorkers=2",
+      "expectRed": "WPP4"
+    },
+    {
+      "id": "WP-10",
+      "mutant": "the dock never shows the reader it decided on",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "{insight === 'script' && (",
+      "to": "{insight === 'none' && (",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.insight.test.jsx --maxWorkers=2",
+      "expectRed": "a saved JavaScript program opened in the conversation"
+    }
+  ]
+}

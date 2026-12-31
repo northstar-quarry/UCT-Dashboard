@@ -114,6 +114,21 @@ describe('⭐⭐ Edit opens the stored script where a Pine script is edited', ()
   })
 })
 
+describe('⭐ (2026-12-30) a revision never leaves the chart holding a copy it refuses', () => {
+  it('a value for a setting the revision does not have is let go, and the rest is kept', async () => {
+    stubFetch([RUNTIME_ROW])
+    mount({ settings: { indicators: {}, indicatorInstances: [{ instanceId: `inst:${ID}:1`, defId: ID, inputs: { len: 7, gone: 5 }, hidden: false }] } })
+    await flush()
+    fireEvent.click(within(listRowOf('Bar By Bar Sum')).getByRole('button', { name: /^Edit Bar By Bar Sum$/i }))
+    await flush()
+    await type(PINE2)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save changes' })) })
+    await flush()
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange.mock.calls[0][0].indicatorInstances[0].inputs).toEqual({ len: 7 })
+  })
+})
+
 describe('⭐⭐ Save changes is a revision of the SAME document', () => {
   it('a PUT to its id with the version it opened; the installed document is the revision; no second instance', async () => {
     await openEdit()

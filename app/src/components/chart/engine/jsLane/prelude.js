@@ -297,6 +297,10 @@ function __checkInputs(decl) {
       __sessionSpec(d["default"], who + "'s default");
     } else if (d.type === "date") {
       if (!__isDay(d["default"])) throw new Error(who + ": a date setting's default is a calendar day spelled YYYY-MM-DD (as bar.session.day spells it), not " + JSON.stringify(d["default"]));
+    } else if (d.type === "price") {
+      if (d["default"] !== undefined && d["default"] !== null && !(typeof d["default"] === "number" && isFinite(d["default"]))) {
+        throw new Error(who + ": a price setting's default is a number, or left out: it then has no value (null) until it is set on the chart. Not " + JSON.stringify(d["default"]));
+      }
     } else if (d.type === "text") {
       if (typeof d["default"] !== "string" || d["default"].length > __TEXT_INPUT_MAX) throw new Error(who + ": a text setting's default is a text of at most " + __TEXT_INPUT_MAX + " characters");
     } else if (d.type === "source") {
@@ -314,6 +318,8 @@ function __isDay(v) {
 }
 // the member's value of a choice or source setting, held to the setting's own list (else its default)
 function __inputValue(d, has, v) {
+  // ⭐ (2026-12-30) A PRICE SETTING ({ type: 'price', label: 'Level' }) is a level the member places on the chart: null until then
+  if (d && d.type === "price") return has && typeof v === "number" && isFinite(v) ? v : typeof d["default"] === "number" ? d["default"] : null;
   if (!has) return d["default"];
   if (d && d.type === "symbol") return __dvReadOf(v) || v;   // a port's setting holds the name of what is read
   if (d && d.type === "choice") return (__choiceOptions(d) || []).indexOf(v) >= 0 ? v : d["default"];
@@ -4885,7 +4891,13 @@ var __trades = (function () {
     if (c !== null) eq *= 1 + (st.open.banked + st.open.left * pctOf(st.open, c)) / 100;
     return 100 * eq;
   }
-  Object.defineProperty(api, "open", { get: function () { return view(st.open); }, enumerable: true });
+  // (2026-12-30, the standard set's strategy-008: "Trades 2, -26.98%" beside an equity curve up 61%) the open trade says where it
+  // stands, marked at this bar's close as the equity is: stats() counts closed trades only, and a table can now say the rest
+  Object.defineProperty(api, "open", { get: function () {
+    var o = view(st.open), c = o ? __at("close", __i) : null;
+    if (o) o.pct = c === null ? null : st.open.banked + st.open.left * pctOf(st.open, c);
+    return o;
+  }, enumerable: true });
   Object.defineProperty(api, "last", { get: function () { return view(st.last); }, enumerable: true });
   // ⭐⭐ (2026-12-21, capability N535: "the stop runs straight from one trade's stop into the next, tall vertical connectors")
   // THE STOP TO DRAW: the open trade's stop, and null while no trade is held AND on a bar a trade closed on. A trade that

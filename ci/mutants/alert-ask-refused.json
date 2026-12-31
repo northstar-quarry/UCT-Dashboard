@@ -60,8 +60,8 @@
       "id": "AAR-7",
       "mutant": "the ask's key leaves the timeframe out",
       "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
-      "from": "  const askKey = `${ownSym}|${tf}|${plot}|${JSON.stringify(params || {})}`",
-      "to": "  const askKey = `${ownSym}|${plot}|${JSON.stringify(params || {})}`",
+      "from": "  const askKey = `${ownSym}|${tf}|${plot}|${JSON.stringify(sent)}`",
+      "to": "  const askKey = `${ownSym}|${plot}|${JSON.stringify(sent)}`",
       "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.test.jsx --maxWorkers=2",
       "expectRed": "it is the answer to ONE ask"
     },

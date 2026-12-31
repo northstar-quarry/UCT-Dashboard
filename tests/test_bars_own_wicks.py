@@ -116,7 +116,7 @@ def test_the_shipped_list_names_bars_it_can_write():
     assert rows[("SPY", "15")] == ((721.47, 724.02, 720.31, 720.3299), (721.47, 721.99, 720.31, 720.3299))
     assert rows[("SMTC", "5")] == ((100.2299, 101.385, 99.82, 99.9), (100.2299, 100.23, 99.82, 99.9))
     assert rows[("SMTC", "15")] == ((100.9, 101.385, 99.82, 99.9), (100.9, 101.02, 99.82, 99.9))
-    assert len(rows) == 22 and len(got) == 16
+    assert len(rows) == 30 and len(got) == 16
     for old, new in rows.values():
         assert (old[0], old[3]) == (new[0], new[3]) and new[1] <= old[1] and new[2] >= old[2] and old != new
 

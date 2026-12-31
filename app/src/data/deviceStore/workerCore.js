@@ -1007,7 +1007,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     }
     // ⭐ (2026-11-21, the cold switch) a READ waits for its own timeframe's open, never for all six (engine.openTf)
     if (req && (req.op === 'read' || req.op === 'readMany')) {
-      _noteRead(req)                                      // (the names last read: the day snapshot's first shards)
+      // (the names last read: the day snapshot's first shards; 2026-12-30: never a typed text's completions, ./aheadMemory)
+      if (req.ahead !== true) _noteRead(req)
       if (req.op === 'read') lastReadAt = quietClock()   // a chart's own read (a switch): the page is not quiet
       // (review of #4332) a background warm (a list's neighbours) never pauses a download: only the member's own read
       if (req.op === 'read' && req.urgent === true) lastUrgentAt = lastReadAt
@@ -1094,9 +1095,27 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       try { if (!(await pieces.want(req.sym, req.tf, { ext }))) return null } catch { return null }   // a miss: the network answers
       if (!engine) return null
     }
-    const out = req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
+    const out = req.op === 'read' ? rd(req.sym) : req.ahead === true ? await _manyAhead(req.syms || [], rd) : (req.syms || []).map(rd)
     if (tm) tm.e = stamp()   // (diagnostics) the engine's read is done
     return out
+  }
+
+  /**
+   * ⭐ (2026-12-30, ./aheadMemory) A TYPED TEXT'S COMPLETIONS STAND BEHIND EVERY READ SOMEBODY WAITS FOR: one timeframe after the
+   * other in the order asked, and the thread given back before every copy. The letter that picks a name (and any press) so waits for one
+   * copy at most, never for the up to 24 of the letter before it, however fast the member types.
+   * ⛔ The turns are taken here and not by the page (one message, its answer, the next): on a slow PC an answer waits ~75 ms for the page,
+   * so the second chart's copies would come a letter too late.
+   */
+  let aheadTurn = Promise.resolve()
+  function _manyAhead(syms, rd) {
+    const mine = aheadTurn.then(async () => {
+      const out = []
+      for (const s of syms) { await yieldTask(); out.push(engine ? rd(s) : null) }
+      return out
+    })
+    aheadTurn = mine.catch(() => { /* its asker hears of it; the next one goes on */ })
+    return mine
   }
 
   const xt = createCrossTab({
@@ -1132,7 +1151,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   /** A page message's request to the leader: the ONE builder, for a message of its own and for each read of a batch
    *  (review of #6215: a field a page read gains reaches the batched read too). */
   function _reqOf(msg, op) {
-    return { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.ethWait === true ? { ethWait: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.morning === 'order' || msg.morning === 'start' ? { morning: msg.morning } : {}), ...(msg.ifExpired === true ? { ifExpired: true } : {}), ...(Array.isArray(msg.inViewEth) ? { inViewEth: msg.inViewEth } : {}), ...(msg.extView === true ? { extView: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+    return { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, ...(msg.ahead === true ? { ahead: true } : {}), manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.ethWait === true ? { ethWait: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.morning === 'order' || msg.morning === 'start' ? { morning: msg.morning } : {}), ...(msg.ifExpired === true ? { ifExpired: true } : {}), ...(Array.isArray(msg.inViewEth) ? { inViewEth: msg.inViewEth } : {}), ...(msg.extView === true ? { extView: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
       ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) }
   }
 

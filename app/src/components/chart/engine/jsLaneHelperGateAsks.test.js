@@ -17,8 +17,8 @@ const named = (row, ask) => {
 }
 
 describe('a helper is offered in the member\'s own words', () => {
-  it('the five rows, each with enough asks both ways', () => {
-    expect(Object.keys(DOC.rows).sort()).toEqual(['divergence', 'eventStats', 'seasonality', 'swings', 'trade.stop'])
+  it('the rows, each with enough asks both ways', () => {
+    expect(Object.keys(DOC.rows).sort()).toEqual(['cells', 'divergence', 'eventStats', 'placed', 'seasonality', 'swings', 'trade.stop', 'uses'])
     expect(Object.keys(DOC.held).sort()).toEqual(['divergence', 'eventStats', 'linefill', 'rank', 'trade.results', 'volumeProfile'])
     for (const [row, asks] of Object.entries(DOC.rows)) {
       expect(TABLE.gated[row], row).toBeTruthy()

@@ -69,7 +69,7 @@ function callsIn(code) {
 // nothing it writes can freshen. Their calls are counted, so a call added to one is seen.
 const OTHER_HOSTS = Object.freeze({
   'pages/breadth/drill/BreadthDrillModal.jsx': { n: 2, host: 'the breadth drill (drillWorkspace: a group switch with no swap)' },
-  'pages/journal-2-0/board/JournalChart.jsx': { n: 2, host: 'the journal board (its own group store)' },
+  'pages/journal-2-0/board/JournalChart.jsx': { n: 3, host: 'the journal board (its own group store)' },
   'pages/screener/focus/ScreenerChartWidget.jsx': { n: 1, host: 'the screener focus grid' },
   'pages/screener/workspace/ResultsWidget.jsx': { n: 3, host: 'the screener workspace (drillWorkspace)' },
   'pages/screener/workspace/ScreenerWorkspace.jsx': { n: 2, host: 'the screener workspace (drillWorkspace)' },

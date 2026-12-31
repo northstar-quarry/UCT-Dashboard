@@ -31,7 +31,12 @@ Two parts:
   holiday): at 16:05 ET, where web's may run, it would stop every live price of the hour in which companies report.
   While prices move theirs runs for one reason only: ``GC_DEEP_RSS_MB`` more memory in use than at the last look. That
   bounds what dead cycles can pile up in 23 hours (a normal day adds 1.1 GB of live rows to the ingest, and nothing to
-  the edge; each has 32 GB).
+  the edge; each has 32 GB). bars-api (2026-12-30) the same way in each of its processes, which share one 32 GB
+  container: its followers look through everything after 1 GB more, not 3 (``let_grow``).
+
+  ⛔ COUNTING WHAT IS SET ASIDE IS A WALK TOO (review of #6915): ``gc.get_freeze_count()`` goes through every object there
+  with the GIL held, 13 to 15% of a full pass. So it is counted when everything was just looked through, and every
+  ``COUNT_EVERY_S`` at most to decide whether to look; the numbers anyone may ask for (`stats`) show the last count.
 
   ⛔ Setting aside alone made it worse (live 2026-12-23, 17:43-17:57Z). Python starts a full collection when the objects
   that joined since the last one pass a QUARTER of those it walked then, and what is set aside no longer counts: 19 full
@@ -43,6 +48,7 @@ The callback itself only notes numbers: it runs inside the collection, on whatev
 any lock (stdout's too). The daemon thread does the logging and the freezing.
 """
 from __future__ import annotations
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import collections
 import gc
@@ -64,6 +70,8 @@ FIRST_FULL_S = 60.0                      # the boot's own objects, before they a
 _next_full: float | None = None
 _next_deep: float | None = None
 _looked = (0, 0.0)                       # (objects set aside, MB in use) when everything was last looked through
+COUNT_EVERY_S = 600.0
+_counted = (0, float("-inf"))            # (objects set aside, the clock) as last counted: the count walks them all
 
 
 def _num(name: str, default: float) -> float:
@@ -112,36 +120,55 @@ def session_over(ts: float | None = None) -> bool:
 
 #: is this an hour for a deep pass (`start`)? None: outside market hours, as on web
 _deep_ok = None
+#: MB more in use than at the last look, after which everything is looked through again (GC_DEEP_RSS_MB, when set, is it)
+_grow_mb = 3000.0
+
+
+def let_grow(mb: float) -> None:
+    """How much more memory this process may take before everything is looked through: one of several in a container, less."""
+    global _grow_mb
+    _grow_mb = float(mb)
 
 
 def _rss_mb() -> float:
-    """Memory this process has in use; 0 where the system does not say (a workstation)."""
+    """Memory of its own this process has in use, without the pages it shares (a database file mapped into it); 0 where the
+    system does not say (a workstation)."""
     try:
         with open("/proc/self/statm", encoding="ascii") as fh:
-            return int(fh.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1e6
+            _, resident, shared = fh.read().split()[:3]
+            return (int(resident) - int(shared)) * os.sysconf("SC_PAGE_SIZE") / 1e6
     except (OSError, ValueError, IndexError, AttributeError):
         return 0.0
 
 
 def _memory_grew() -> bool:
-    return _rss_mb() >= _looked[1] + _num("GC_DEEP_RSS_MB", 3000)
+    return _rss_mb() >= _looked[1] + _num("GC_DEEP_RSS_MB", _grow_mb)
 
 
-def _worth_a_look() -> bool:
+def _count(now: float) -> int:
+    global _counted
+    _counted = (gc.get_freeze_count(), now)
+    return _counted[0]
+
+
+def _worth_a_look(now: float) -> bool:
     """Has enough been set aside, or enough memory taken, since the last look for dead cycles to matter?"""
-    return gc.get_freeze_count() >= _looked[0] * _num("GC_DEEP_GROWTH", 1.5) or _memory_grew()
+    if _memory_grew():
+        return True
+    aside = _counted[0] if now < _counted[1] + COUNT_EVERY_S else _count(now)
+    return aside >= _looked[0] * _num("GC_DEEP_GROWTH", 1.5)
 
 
-def _may_look() -> bool:
+def _may_look(now: float) -> bool:
     """May a deep pass that is due run now? Outside the hours that belong to prices when there is something to win; within
     them on a server that carries prices (`_deep_ok`) only when memory itself grew, on web never."""
     if _deep_ok is None:
-        return not _market_hours() and _worth_a_look()
+        return not _market_hours() and _worth_a_look(now)
     try:
         free = _deep_ok()
     except Exception:                          # noqa: BLE001 - an hour nobody can tell belongs to prices; the short passes go on
         free = False
-    return _worth_a_look() if free else _memory_grew()
+    return _worth_a_look(now) if free else _memory_grew()
 
 
 def _full(now: float) -> list:
@@ -153,7 +180,8 @@ def _full(now: float) -> list:
     if now < _next_full:
         return []
     _next_full = now + _num("GC_FULL_EVERY_S", 120)
-    deep = now >= _next_deep and _may_look()
+    settled = _stats["deep"] > 0 or now >= _next_deep       # in the first hour the caches fill: that is not growth
+    deep = now >= _next_deep and _may_look(now)
     if deep:
         _next_deep = now + _num("GC_DEEP_EVERY_S", 3600)
         gc.unfreeze()
@@ -161,10 +189,12 @@ def _full(now: float) -> list:
     gc.freeze()
     first = not _stats["freezes"]
     if first or deep:
-        _looked = (gc.get_freeze_count(), _rss_mb())
+        _looked = (_count(now), _rss_mb())
+    elif not settled:
+        _looked = (_looked[0], _rss_mb())
     _stats["freezes"] += 1
     _stats["deep"] += deep
-    return [f"[gc] set {gc.get_freeze_count():,} long-lived objects aside"
+    return [f"[gc] set {_counted[0]:,} long-lived objects aside"
             + (f" (all of them looked through again, {freed:,} let go)" if deep else "")] if first or deep else []
 
 
@@ -192,7 +222,7 @@ def _loop() -> None:
 def stats() -> dict:
     return {"passes": list(_stats["passes"]), "ms": [round(x, 1) for x in _stats["ms"]],
             "max_ms": [round(x, 1) for x in _stats["max_ms"]], "freezes": _stats["freezes"], "deep": _stats["deep"], "cycles_freed": _stats["cycles_freed"],
-            "set_aside": gc.get_freeze_count(), "relief": relief_on()}
+            "set_aside": _counted[0], "in_use_mb": round(_rss_mb()), "relief": relief_on()}
 
 
 def start(deep_ok=None) -> bool:
@@ -207,5 +237,5 @@ def start(deep_ok=None) -> bool:
     gc.callbacks.append(_note)
     if relief_on():
         gc.set_threshold(*THRESHOLDS)
-    threading.Thread(target=_loop, name="gc-watch", daemon=True).start()
+    threading.Thread(target=_cpu_pin.bg(_loop), name="gc-watch", daemon=True).start()
     return True

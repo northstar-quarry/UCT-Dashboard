@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) The candles' axis is written in prices, whatever an indicator on it is written in.",
+  "mutants": [
+    {
+      "id": "AX-1",
+      "mutant": "the price axis reads in percent",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "|| (_onCandleAxis ? CANDLE_AXIS_FORMAT : null)",
+      "to": "|| null",
+      "rail": "cd app && npx vitest run src/components/chart/engine/binder.candleAxisFormat.test.js --maxWorkers=2",
+      "expectRed": "AX1"
+    },
+    {
+      "id": "AX-2",
+      "mutant": "an indicator's own axis loses its format",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "|| (_onCandleAxis ? CANDLE_AXIS_FORMAT : null)",
+      "to": "|| CANDLE_AXIS_FORMAT",
+      "rail": "cd app && npx vitest run src/components/chart/engine/binder.candleAxisFormat.test.js --maxWorkers=2",
+      "expectRed": "AX3"
+    },
+    {
+      "id": "AX-3",
+      "mutant": "the chart's own format is ignored",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "|| (_onCandleAxis && ctx.mainPriceFormat)",
+      "to": "|| (false && ctx.mainPriceFormat)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/binder.candleAxisFormat.test.js --maxWorkers=2",
+      "expectRed": "AX2"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+/* The handle of a price set on the chart (PlacedPriceHandles.jsx): a small grip at the plot's right edge, its name on hover. */
+.layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.handle {
+  position: absolute; top: 0; left: 0; width: 16px; height: 16px; box-sizing: border-box; padding: 0; margin: 0;
+  display: none; align-items: center; justify-content: center;
+  border: 1px solid var(--ut-gold, #dcbb5e); border-radius: 4px; background: var(--bg-elevated, #12171f);
+  color: var(--ut-gold, #dcbb5e); cursor: ns-resize; pointer-events: auto; touch-action: none; user-select: none;
+}
+/* the area that takes the press is larger than the grip */
+.handle::before { content: ''; position: absolute; inset: -5px; }
+.grip { width: 6px; height: 4px; border-top: 1px solid currentColor; border-bottom: 1px solid currentColor; }
+.tag {
+  position: absolute; right: calc(100% + 6px); top: 50%; transform: translateY(-50%); display: none; white-space: nowrap;
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis;
+  font: 600 11px "Instrument Sans", sans-serif; font-variant-numeric: tabular-nums; padding: 2px 7px; border-radius: 4px;
+  background: var(--bg-elevated, #12171f); color: var(--text-bright, #e5e9f0); border: 1px solid var(--border, #2a3340);
+}
+.handle:hover .tag, .handle:focus-visible .tag, .handle[data-moving] .tag { display: block; }
+.handle:focus-visible { outline: 2px solid var(--ut-gold, #dcbb5e); outline-offset: 1px; }
+.guide {
+  position: absolute; top: 0; left: 0; height: 0; border-top: 1px dashed var(--ut-gold, #dcbb5e); display: none;
+}
+@media (pointer: coarse) {
+  .handle { width: 20px; height: 20px; }
+  .handle::before { inset: -12px; }
+}

@@ -8,10 +8,23 @@ def test_breadth_flags_healthy_and_absent(monkeypatch):
         "date": "2026-08-20", "universe_count": 2,
         "stocks": [{"ticker": "AAA", "tags": ["s2", "hvc"]},
                    {"ticker": "BBB", "tags": ["s4"]}]})
-    out = context_joins.read_breadth_flags(["AAA", "BBB", "CCC"])
+    monkeypatch.setattr(breadth_monitor, "get_snapshot_lists", lambda day, keys: {
+        "universe_list": [{"t": "AAA"}, {"t": "BBB"}, {"t": "CCC"}]} if (day, keys) == ("2026-08-20", ["universe_list"]) else None)
+    out = context_joins.read_breadth_flags(["AAA", "BBB", "CCC", "DDD"])
     assert out["AAA"] == {"stage2": True, "stage4": False, "hvc_52w": True}
     assert out["BBB"]["stage4"] is True
     assert out["CCC"] == {"stage2": False, "stage4": False, "hvc_52w": False}
+    # nobody looked at DDD: that is not a "no" (Stryker and 1,100 more stocks in Stage 4 were "not in Stage 4" until 2026-12-30)
+    assert "DDD" not in out
+
+
+def test_breadth_flags_without_the_list_of_whom_it_looked_at_answer_for_the_named_alone(monkeypatch):
+    from api.services import breadth_monitor
+    monkeypatch.setattr(breadth_monitor, "get_universe_stocks", lambda: {
+        "date": "2026-08-20", "stocks": [{"ticker": "AAA", "tags": ["s2"]}]})
+    monkeypatch.setattr(breadth_monitor, "get_snapshot_lists", lambda day, keys: None)
+    out = context_joins.read_breadth_flags(["AAA", "BBB"])
+    assert out == {"AAA": {"stage2": True, "stage4": False, "hvc_52w": False}}
 
 
 def test_breadth_flags_dead_source_is_empty(monkeypatch):

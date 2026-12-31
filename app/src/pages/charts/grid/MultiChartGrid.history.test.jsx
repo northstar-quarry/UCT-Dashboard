@@ -98,6 +98,18 @@ describe('the grid\'s Undo list', () => {
     expect(listOf('chart:w1')).toHaveLength(0)
   })
 
+  it('HL5 the window reads and saves the placed prices of the ticker whose gear was pressed', async () => {
+    const copy = { instanceId: 'p', defId: 'u_a1b2c3d4e5f6', inputs: {}, hidden: false, prices: { AAPL: { entry: 7 }, NVDA: { entry: 180 } } }
+    await start({ syncSettings: false, cells: [{ id: 'c0', sym: 'AAPL', tf: 'D' }, { id: 'c1', sym: 'NVDA', tf: 'W', settings: { indicatorInstances: [copy] } }] })
+    gear('NVDA')
+    const of = () => H.win.settings.indicatorInstances.find((i) => i.instanceId === 'p')
+    expect(of().inputs).toEqual({ entry: 180 })
+    act(() => H.win.onChange({ ...H.win.settings, indicatorInstances: H.win.settings.indicatorInstances.map((i) => (i === of() ? { ...i, inputs: { entry: 190 } } : i)) }))
+    await settle()
+    expect(of()).toMatchObject({ inputs: { entry: 190 }, prices: { AAPL: { entry: 7 }, NVDA: { entry: 190 } } })
+    expect(listOf('chart:c1')).toHaveLength(1)
+  })
+
   it('HL4 the pressed chart\'s timeframe, and a way to delete a saved colour', async () => {
     await start()
     gear('NVDA')

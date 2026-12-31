@@ -146,7 +146,7 @@ export function describeIndicatorChange(before, after, labelOf) {
     // indicator on the chart. Unrecorded, an edit silently strands the entry beneath it.
     // Recorded, Undo undoes the edit first and the add after it. Only `inputs` count
     // (pane drags and other placement writes stay unrecorded, as before).
-    const sameInputs = (x, y) => JSON.stringify([x.inputs || {}, x.numbers || {}]) === JSON.stringify([y.inputs || {}, y.numbers || {}])
+    const sameInputs = (x, y) => JSON.stringify([x.inputs || {}, x.numbers || {}, x.prices || {}]) === JSON.stringify([y.inputs || {}, y.numbers || {}, y.prices || {}])
     const edited = [...a.keys()].filter((id) => b.has(id) && !sameInputs(a.get(id), b.get(id)))
     if (edited.length) return { kind: 'edit', label: say(edited, b, 'edited'), instanceIds: edited }
     // ⭐ visual step 8 (2026-12-09) — A RESTYLE IS A CHANGE TOO: an output's Plot style, Line
@@ -198,7 +198,7 @@ export function recordIndicatorChange(surfaceKey, before, after, opts = {}) {
   // recorded only when it hides, shows, adds or removes an indicator.
   const what = opts.label ? { kind: opts.kind || 'bulk', label: opts.label } : describeIndicatorChange(before, after, opts.labelOf)
   if (!what) return null
-  const record = recordOf(before, after)
+  const record = recordOf(before, after, opts.sym)
   if (!record) return null
   const st = load(opts.userId, surfaceKey)
   // ⛔ ONE CHANGE, ONE ENTRY. A bulk write recorded by its door and then again by the generic

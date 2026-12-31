@@ -87,12 +87,16 @@ import { BARSTORE } from '../barStoreSwitch'
 import { prepareRatioLegs } from '../ratioSource'
 import { publishTypedNext, typedNextFor, typedNextDecided } from '../neighborFrames'
 import { createTypedLocal, publishTypedLocal, typedLikely, typedNameable, TYPED_LOCAL_SETTLE_MS, TYPED_LINKED_WAIT_MS } from '../typedLocal'
+import { pressNameAheadOn } from '../pressSwitch'
+import { afterPaint } from '../../../utils/afterPaint'
 import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
-import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead } from '../../../data/barStore/prefetch'
+import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead, typedAhead as storeTypedAhead, typedAheadEnd as storeTypedAheadEnd } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
 import { typedOthers } from '../typedLocal'
 import { typedBeside as storeTypedBeside } from '../../../data/barStore/prefetch'
+import { tfsAhead as storeTfsAhead } from '../../../data/barStore/prefetch'
+import { isPairShaped } from '../../../lib/cryptoPairs'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
 const TYPED_INTENT_SAME_MS = 10_000
 // Phase-A carried debt (see the design doc): the pane still reads the charts
@@ -513,6 +517,7 @@ function ChartPane({
     stored,
     onStore,
     chartsTheme,
+    sym,
   })
   // the canvas's own rule on the canvas's own settings (useChartSurfaceSettings `canvasCs`)
   const extHoursOn = resolveShowExtended(canvasCs)
@@ -1095,11 +1100,11 @@ function ChartPane({
   const updateFromSettingsModal = useCallback((next) => {
     if (indicatorHistoryKey) {
       try {
-        recordIndicatorChange(indicatorHistoryKey, chartCs, next, { userId: historyUserId, labelOf: indicatorLabelFor, origin: chartId })
+        recordIndicatorChange(indicatorHistoryKey, chartCs, next, { userId: historyUserId, sym, labelOf: indicatorLabelFor, origin: chartId })
       } catch { /* recording never blocks a write */ }
     }
     updateChartSettingsRef.current?.(next)
-  }, [indicatorHistoryKey, chartCs, historyUserId, chartId])
+  }, [indicatorHistoryKey, chartCs, historyUserId, chartId, sym])
   const updateChartSettings = useCallback((next) => {
     // Settings → Type on a breadth chart sets the BREADTH type (see persistActiveSettings).
     if (isBreadthLike && next && next.chartType) {
@@ -1354,6 +1359,8 @@ function ChartPane({
       publish: (c, typed, o) => publishTypedLocal(c, typed, { publish: publishTypedNext, topOf: typedNextFor, decided: o?.decided === true, decidedOf: (x) => typedNextDecided(x) }),
       // (2026-12-17, ../typedLocal typedPredicted) the name the member is most likely still typing: the device client's cache only
       deviceAhead: storeDeviceAhead,
+      // (2026-12-30) the last letter's own paint before the hidden charts draw the name it decides (off with typedMore's switch)
+      letterFirst: (fn) => { if (pressNameAheadOn()) afterPaint(fn); else fn() },
     })
   }
   const tellHostRef = useRef(null)     // (tellHost, below) the decided device-lane name's linked reads
@@ -1362,12 +1369,14 @@ function ChartPane({
   // lane both stamp it, and both drop a publish whose name is not the newest. Without it an OLDER settled-text warm
   // resolving after the device lane named the newer text published the older name again (a wasted urgent draw).
   const typedTextRef = useRef(null)   // { top, at }
+  const askedAheadRef = useRef(false)  // (../typedLocal typedMore) this search had completions read a letter early
   const handleTypedLocal = useCallback((list, opts) => {
     // the search closed or unmounted: nothing pending names anything, and this lane's name is withdrawn (F1)...
     // ⛔ ...UNLESS IT CLOSED ON A CHOICE (review of #3723, B; `selected`, told by the search): the name stays for the
     // switch that is under way.
     if (list == null) {
       typedLocalRef.current.end(opts?.selected ? {} : { withdraw: true, standing: typedNextFor })
+      if (askedAheadRef.current) { askedAheadRef.current = false; storeTypedAheadEnd({ chosen: opts?.selected === true }) }
       return
     }
     let dated = null
@@ -1407,6 +1416,10 @@ function ChartPane({
       live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),
       standing: typedNextFor,
     })
+    // ⭐ (2026-12-30, ../typedLocal typedMore) ...then the other names the next letter may pick, into the page's memory only; a decided
+    // text needs none, and what its older letters still had waiting is not sent
+    if (opts?.more) { askedAheadRef.current = true; storeTypedAhead(opts.more, [tf, ...(typedTfsRef.current || [])], { showExtended: ext }) }
+    else if (decided && askedAheadRef.current) storeTypedAheadEnd({ chosen: true })
     // ⭐⭐ (2026-12-29) ...and the name the text is most likely on its way to asks its switch tails and goes on the live stream with
     // the key, a letter or two before Enter (../typedLocal typedLikely)
     const likely = typedLikely(list, opts, center)
@@ -1465,6 +1478,20 @@ function ChartPane({
     try { hostTypedTailRef.current?.(s, guess) } catch { /* a warm never breaks search */ }
   }, [])
   tailExactRef.current = tailExact
+  // ⚡⚡ (2026-12-30, a member: "every time i switch to new chart on intraday timeframe there is a little lag in loading the current
+  // price") THE MOUSE IS ON THE TIMEFRAME BUTTONS (ChartTfBar `onTfsNear`): the ticker on show goes on the live stream at each of them,
+  // so the one pressed opens with its current candle (prefetch tfsAhead). Nothing in a replay, at a past date, or for what has no live
+  // stream of its own (a ratio, a theme index, breadth and economic series).
+  const nearRef = useRef(null)
+  nearRef.current = (isRatio || synthDailyOnly || stockChartProps?.replayCutoff) ? null
+    : { sym, ext: isPairShaped(sym) || stockChartProps?.forceExtendedHours === true || !!extHoursOn }   // (as StockChart draws it)
+  const tfsNear = useCallback((codes) => {
+    const on = nearRef.current
+    if (!BARSTORE || !on?.sym) return
+    try {
+      storeTfsAhead(on.sym, codes.filter((c) => !_typedViewWindow(paintMemberRef.current, c)), { showExtended: on.ext })
+    } catch { /* a warm never breaks the chart */ }
+  }, [])
   const handleTypedExact = useCallback((s) => { tellHost(s); tailExact(s) }, [tellHost, tailExact])
   // `meta.originGate` (2026-12-11, SymbolSearch): the text having held; the warm's origin asks wait for it (prefetch warmTypedSymbol)
   // `meta.exact` (2026-12-14, SymbolSearch): the text IS this ticker (not a completion): its switch tails leave now (tailExact)
@@ -1836,6 +1863,7 @@ function ChartPane({
       visibleTfs={responsiveTfs}
       onTf={handleTf}
       onTfIntent={onTfChange ? onTfIntent : null}
+      onTfsNear={onTfChange ? tfsNear : null}
       pending={tfPending}
       /* An explicit tfCodes set is a LOCK, so the overflow menu goes away
          with it — otherwise the host restricts the row and the user reaches

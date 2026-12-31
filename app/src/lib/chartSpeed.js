@@ -4,6 +4,8 @@
 // chart speed switches off in every browser, over a member's own local '1':
 //   • `uct.liveSoon`       (data/barStore/liveSoonSwitch.js, ON by default, 2026-12-29: a chart's own live connection right
 //                          after a switch; a page left open reads the cookie again once a minute)
+//   • `uct.drawnRows`      (data/barStore/drawnRows.js, 2026-12-30: a regular-hours chart's first read names the rows its view
+//                          draws; off by default)
 //   • `uct.neighborframes` (components/chart/neighborFrames.js, ON by default since #2202)
 //   • `uct.deviceStore`    (data/deviceStore/switch.js)
 //   • `uct.minuteFeed`     (data/barStore/minuteFeedSwitch.js, 2026-11-23: the minute feed into the bar store's
@@ -13,7 +15,9 @@
 //   • `uct.press.samePicture` (components/chart/pressSwitch.js, 2026-12-29: a hidden chart whose drawn bars are the
 //                          store's swaps, whatever undrawn rows differ; off by default)
 //   • `uct.press.samePictureWide` (the same file and day: the same for extended hours and D / W / M; off by default)
-//   • `uct.press.ownDraw`  (the same file and day: a hover's own hidden drawing is no busy page; off by default)
+//   • `uct.press.leftWork` (the same file, ON by default since 2026-12-30: background work for tickers already left is
+//                          bounded and ended, lib/leftWork.js)
+//   • `uct.press.ownDraw`  (the same file, 2026-12-29: a hover's own hidden drawing is no busy page; off by default)
 // Each asks `chartSpeedKilled()` before it reads its own local value.
 //
 // ⭐ THE BROWSER'S COPY IS A COOKIE THE SERVER WRITES: `uct_chart_speed=0`, set beside every auth payload
