@@ -507,7 +507,7 @@ describe("the chart's levels (item 2, owner ruling D1)", () => {
 // ---- the click-to-pin mark card (roadmap items 8, 9; 12/08): why, numbers, "Set alert" through the drawing-alert path with
 // the geometry frozen, "This is wrong" with the mark id. fetch is stubbed; nothing leaves the test.
 import { waitFor } from '@testing-library/react'
-import { afterEach, beforeEach } from 'vitest'
+import { beforeEach } from 'vitest'
 
 describe('the click-to-pin mark card', () => {
   let calls

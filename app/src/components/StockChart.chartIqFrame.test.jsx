@@ -6,12 +6,13 @@
 //   V2 the same with a pattern that began left of the view
 //   V3 the button pressed: that pattern is brought into view, counted from the chart's newest candle, once
 //   V4 the button pressed where the answer holds 12 days: not one candle fewer
-//   V5 the next stock opens as wide as the member's view was before the press, and so does the one after (BTCI, RENX: 3 candles); a double buffer is told so
+//   V5 the next stock opens as wide as the member's view was before the press (pressed twice: before the first), and so does the one after (BTCI, RENX: 3 candles); a double buffer is told so
 //   V6 the button pressed, and another stock opened before the answer: neither one moves
 //   V7 the button pressed, and the member moved the view before the answer: it stays where the member put it
 //   V8 CONTROL `uct.chartIq.frameOnPress` = '0': as it was, 829 days and 12 shown; V9 the server's chart speed kill does the same
-// Mutation proof: the frame without its ask -> V1 V2 V4 V6 red; the ask never made -> V3 red; `carriedView` out of any of its three places in StockChart
-// -> V5 red; the ticker not compared -> V6 red; `moved` ignored -> V7 red; the key or the kill ignored -> V8 or V9 red.
+// Mutation proof: the frame without its ask -> V2 red; the frame as it was (the key's old branch for all) -> V1 V2 V4 red; the ask never made -> V3 red; a press
+// that may narrow -> V4 red; `carriedView` out of any of its three places in StockChart, or the second press's own view taken for the member's -> V5 red; the ticker not
+// compared -> V6 red; `moved` ignored -> V7 red; the key or the kill ignored -> V8 or V9 red. (The day and the axis: chart/chartIq/chartIqV6.test.jsx.)
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -89,11 +90,11 @@ const span = (r = range()) => r.to - r.from
 const drawn = () => screen.queryByTestId('chart-iq-overlay') !== null
 const api = { now: null }
 const setApi = (a) => { if (a) api.now = a }
-const chart = (sym, on, more) => <StockChart sym={sym} tf="D" barsOverride={BARS[sym]} settingsOverride={mergeChartSettings({ showChartIq: on })} showDrawingTools keepPresentOnSymbolChange onDateNavApi={setApi} {...more} />
-/** The chart of `sym`, painted and at rest; `[its range, the view with a new object for every later write]`. */
-const open = async (sym, on, more = {}) => {
+const chart = (sym, on, more) => <StockChart sym={sym} tf="D" barsOverride={BARS[sym]} settingsOverride={mergeChartSettings({ showChartIq: on })} dailyDefaultBars={126} showDrawingTools keepPresentOnSymbolChange onDateNavApi={setApi} {...more} />
+/** The chart of `sym`, painted: its range then (`was`), and the way to the next stock (`to`). */
+const open = async (sym, on, more = {}, rest = 900) => {
   const r = render(chart(sym, on, more))
-  await wait(900)
+  await wait(rest)
   expect(Number.isFinite(span()), 'NON-VACUITY: the chart has a view').toBe(true)
   expect(BARS[sym].length - 1 - range().from, 'about six months of candles in it').toBeGreaterThan(100)
   return { was: range(), to: async (next) => { r.rerender(chart(next, on, more)); await wait(900) } }
@@ -102,19 +103,18 @@ const press = () => act(() => { bar.now.onToggleChartIq(true) })
 
 for (const [name, body] of [['V1 an answer of 12 days', (s) => read(s, 12)], ['V2 a pattern that began 160 sessions ago', (s) => read(s, 300, 160)]]) {
   it(`${name}: a stock opened with Chart IQ on keeps the view it was painted with`, async () => {
-    const c = await open('JPO', true)
-    await wait(300)
-    answers('JPO', body('JPO'))
-    await wait(400)
+    const c = await open('JPO', true, {}, 300)
+    answers('JPO', body('JPO'))   // 0.3 s after the picture
+    await wait(700)
     expect(drawn(), 'NON-VACUITY: Chart IQ is drawn').toBe(true)
-    expect(range(), 'not set again, to anything').toBe(c.was)
+    expect(range()).toEqual(c.was)
     await c.to('BTCI')
     const was = range()
     await wait(1100)
-    answers('BTCI', body('BTCI'))
-    await wait(400)
+    answers('BTCI', body('BTCI')) // 2 s after it
+    await wait(700)
     expect(drawn()).toBe(true)
-    expect(range()).toBe(was)
+    expect(range(), 'not even set again').toBe(was)
   }, 60000)
 }
 
@@ -128,7 +128,7 @@ it('V3 the button: the pattern that began left of the view is brought into it, f
   expect(drawn()).toBe(true)
   expect(range()).toEqual({ from: 828 + 0.5 - 168, to: c.was.to })   // (160 sessions and the 8 before it; the empty room at the right stays as it was)
   const at = range()
-  answers('JPO', { ...read('JPO', 299, 150) })
+  answers('JPO', read('JPO', 299, 185))
   await wait(300)
   expect(range(), 'a later answer moves nothing').toBe(at)
 }, 60000)
@@ -152,6 +152,12 @@ for (const [name, more] of [['the newest candle kept at the right', {}], ['the o
     expect(span(), 'NON-VACUITY: the press widened it').toBeGreaterThan(w + 30)
     const f = api.now.getDateMeta().frame
     expect(f.fromRight - f.toRight, 'what the double buffer reads').toBeCloseTo(w, 6)
+    const once = span()
+    act(() => { bar.now.onToggleChartIq(false); iq.said = {} })   // (off, and its answer is asked for again)
+    press()
+    answers('JPO', read('JPO', 300, 185))
+    await wait(400)
+    expect(span(), 'NON-VACUITY: pressed again, wider again').toBeGreaterThan(once + 20)
     await c.to('BTCI')
     expect(span()).toBeCloseTo(w, 6)
     expect(range().to - 551, 'its newest candle where the last one was').toBeCloseTo(c.was.to - 828, 6)
