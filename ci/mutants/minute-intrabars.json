@@ -94,12 +94,12 @@
   },
   {
    "id": "MI-11",
-   "mutant": "a check with no minutes says the build is empty",
+   "mutant": "a check on too little history says the build is empty",
    "file": "api/services/door_self_verify.py",
-   "from": "if not all(read_history(sym, script_server_lane.minute_source(t), 1) for t in inside):",
-   "to": "if False:",
+   "from": "        if not rows or rows[-1][\"t\"] - rows[0][\"t\"] < MINUTE_DAYS_NEEDED.get(str(tf), 1) * 86400:",
+   "to": "        if not rows:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
-   "expectRed": "RUNS_A_DAILY_BUILD"
+   "expectRed": "TOO_LITTLE_HISTORY"
   },
   {
    "id": "MI-12",
@@ -127,6 +127,42 @@
    "to": "             ]",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
    "expectRed": "REFUSE_IT_UP_FRONT"
+  },
+  {
+   "id": "MI-15",
+   "mutant": "the reply denies the premarket the program drew",
+   "file": "api/services/definition_conversation.py",
+   "from": "if not kinds or _READS_EXTENDED_INSIDE.search(",
+   "to": "if not kinds or False and _READS_EXTENDED_INSIDE.search(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
+   "expectRed": "NEVER_DENIES"
+  },
+  {
+   "id": "MI-16",
+   "mutant": "a character is drawn beside a dot again",
+   "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+   "from": "      const char = bare ? {",
+   "to": "      const char = false ? {",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneBarcolorChar.test.js",
+   "expectRed": "draws that character alone"
+  },
+  {
+   "id": "MI-17",
+   "mutant": "nobody is told from which day the minutes are held",
+   "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+   "from": "    notes.push(...minutesHeldNotesOf(def, run.bars, at.lowerTf, at.tf, ticker))",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js",
+   "expectRed": "from which day they are held"
+  },
+  {
+   "id": "MI-18",
+   "mutant": "minutes still loading are a final answer",
+   "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+   "from": "if (got.pending || (minutes && minutes.pending))",
+   "to": "if (got.pending)",
+   "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js",
+   "expectRed": "from which day they are held"
   }
  ]
 }

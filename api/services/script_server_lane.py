@@ -273,7 +273,7 @@ def minute_series(rows: Sequence[Mapping[str, Any]], code: str, extended: bool =
 
 
 def minute_intrabar_column(chart_rows: Sequence[Mapping[str, Any]], minute_rows: Sequence[Mapping[str, Any]], chart_tf: str,
-                           code: str, field: str, extended: bool = False) -> Optional[List[Any]]:
+                           code: str, field: str, extended: bool = False, cut: Optional[Dict[Any, Any]] = None) -> Optional[List[Any]]:
     """⭐⭐ (2026-12-31) per chart bar, ``field`` of every ``code``-minute bar inside it, oldest first: the browser's
     ``scriptIntrabars.js::minuteIntrabarColumn``, one table of cases for both (``tests/fixtures/js_minute_intrabars.json``).
     None where ``code`` is above the chart's timeframe."""
@@ -281,6 +281,13 @@ def minute_intrabar_column(chart_rows: Sequence[Mapping[str, Any]], minute_rows:
     from api.services.tradingview_session import SESSION_OPEN_MINUTE, tradingview_close_minute
     pick = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}
     chart_tf = str(chart_tf)
+
+    def series(ext: bool) -> List[Dict[str, Any]]:
+        if cut is None:
+            return minute_series(minute_rows, code, ext)
+        if (code, ext) not in cut:
+            cut[(code, ext)] = minute_series(minute_rows, code, ext)
+        return cut[(code, ext)]
 
     def val(b: Mapping[str, Any]) -> Any:
         if field == "time":
@@ -301,7 +308,7 @@ def minute_intrabar_column(chart_rows: Sequence[Mapping[str, Any]], minute_rows:
             at = _ny(b.get("t"))
             close = tradingview_close_minute(at[0]) if at else None
             return close is not None and (at[1] < SESSION_OPEN_MINUTE or at[1] >= close)
-        inner = minute_series(minute_rows, code, any(outside(b) for b in chart_rows))
+        inner = series(any(outside(b) for b in chart_rows))
         out: List[Any] = []
         j = 0
         for i, b in enumerate(chart_rows):
@@ -321,7 +328,7 @@ def minute_intrabar_column(chart_rows: Sequence[Mapping[str, Any]], minute_rows:
     if key_of is None:
         return None
     groups: Dict[str, List[Any]] = {}
-    for b in minute_series(minute_rows, code, extended):
+    for b in series(bool(extended)):
         d = str(b["day"])
         groups.setdefault(key_of(f"{d[:4]}-{d[4:6]}-{d[6:]}"), []).append(val(b))
     isos = [_lane._iso_day(b.get("t")) for b in chart_rows]

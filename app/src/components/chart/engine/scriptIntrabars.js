@@ -156,6 +156,16 @@ export function minuteIntrabarColumn(chartBars, storeBars, chartTf, code, field,
 
 /** What the indicator says of minutes the store does not hold, or null: `{code, reason}`. */
 export const MINUTES_FROM_DAY = 'script:minutes-from-day'
+/** (2026-12-31) That note for every minute timeframe a program reads here, as sentences (Create Indicator's own card and Code tab). */
+export function minutesHeldNotesOf(def, chartBars, lowerTf, chartTf, who) {
+  return scriptMinuteCodes(def, chartTf).map((code) => {
+    const held = lowerTf && typeof lowerTf.get === 'function' ? lowerTf.get(lowerTfSourceOf(code)) : null
+    const col = held && minuteIntrabarColumn(chartBars, held.bars, chartTf, code, 'time', true)
+    const said = col && minutesHeldNote(chartBars, col, code, who || 'this symbol')
+    return said ? said.reason : null
+  }).filter(Boolean)
+}
+
 export function minutesHeldNote(chartBars, column, code, who) {
   const at = column.findIndex((x) => x.length)
   if (at === 0 || !column.length) return null

@@ -1058,7 +1058,8 @@ CONDITIONAL_DATA: Tuple[Tuple[str, str, str, str], ...] = (
      "chart shows Extended Hours; a chart on Regular Hours only, and every daily or longer chart, holds no such bar. "
      "When the request asks for those bars, they are the bar times before 09:30 or from 16:00 New York: build "
      "from them, and never put regular-session values under a pre-market or after-hours name (UCT adds where it "
-     "does not draw to the reply)",
+     "does not draw to the reply). A JavaScript program reads them INSIDE a daily or longer bar all the same, whatever hours the "
+     "chart shows: `bar.intrabars('5', src, { extended: true })`",
      # ⭐⭐ (2026-12-19, dev asks M029, L012: "reads like an instruction rather than a limit", "a clipped capability
      # label rather than a plain sentence") was "draw pre-market or after-hours levels on a daily or longer chart, or
      # while the chart shows Regular Hours only (UCT's intraday bars carry ...)": it names the limit, in a sentence

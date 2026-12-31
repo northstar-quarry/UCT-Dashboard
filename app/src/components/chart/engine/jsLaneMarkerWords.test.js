@@ -30,7 +30,7 @@ describe('a marker\'s text', () => {
   })
   it('CONTROL: a marker with no text has none, and a character still wins over words', () => {
     expect(markerOf(`{ m: { type: 'marker', position: 'above' }, vol: { type: 'value' } }`, 'u_jsmw00003').text).toBeUndefined()
-    expect(markerOf(`{ m: { type: 'marker', position: 'above', char: 'B', text: 'Buy' }, vol: { type: 'value' } }`, 'u_jsmw00004').text).toBe('B')
+    expect(markerOf(`{ m: { type: 'marker', position: 'above', char: 'B', text: 'Buy' }, vol: { type: 'value' } }`, 'u_jsmw00004')).toMatchObject({ char: 'B' })
   })
   it('long words are cut at 24 characters, and blank text is no text', () => {
     expect(markerOf(`{ m: { type: 'marker', text: 'a very long piece of marker text indeed' }, vol: { type: 'value' } }`, 'u_jsmw00005').text).toHaveLength(24)

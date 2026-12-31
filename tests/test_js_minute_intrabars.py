@@ -40,6 +40,13 @@ def held(sym, tf, cap):
     return list(T["rows"])[-cap:] if tf == "5" else []
 
 
+@pytest.fixture(autouse=True)
+def few_days_are_enough(monkeypatch, request):
+    """The shared table holds three sessions; how many days a check needs has its own test."""
+    if "HISTORY" not in request.node.name:
+        monkeypatch.setattr(dsv, "MINUTE_DAYS_NEEDED", {})
+
+
 @pytest.mark.skipif(not ssl.available(), reason="QuickJS is not installed here")
 def test_THE_CHECK_RUNS_A_DAILY_BUILD_ON_ITS_MINUTES(monkeypatch):
     monkeypatch.setattr(dsv, "read_history", held)
@@ -50,6 +57,35 @@ def test_THE_CHECK_RUNS_A_DAILY_BUILD_ON_ITS_MINUTES(monkeypatch):
     # none held: the check says it did not run, it never answers "no value on any bar"
     monkeypatch.setattr(dsv, "read_history", lambda *a: [])
     assert dsv.js_supply(SRC, "XOM", "D") is None
+
+
+def test_ON_TOO_LITTLE_HISTORY_THE_CHECK_SAYS_NOTHING(monkeypatch):
+    """⚰️ A right 20-day average "has no value on any bar", said from a store that held 15 days of minutes."""
+    day = lambda n: [{"t": 1_790_000_000 + i * 86400, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1} for i in range(n + 1)]
+    for tf, need in dsv.MINUTE_DAYS_NEEDED.items():
+        monkeypatch.setattr(dsv, "read_history", lambda *a, n=need: day(n - 1))
+        assert dsv.minutes_held("XOM", tf, ["5"]) is None and dsv.js_supply(SRC, "XOM", tf) is None, tf
+        monkeypatch.setattr(dsv, "read_history", lambda *a, n=need: day(n))
+        assert len(dsv.minutes_held("XOM", tf, ["15", "30"])["15"]) == need + 1, tf
+
+
+@pytest.mark.skipif(not ssl.available(), reason="QuickJS is not installed here")
+def test_ONE_MINUTE_BARS_INSIDE_A_CHART_IN_MINUTES_ARE_NOT_TAKEN_FOR_A_HIGHER_TIMEFRAME(monkeypatch):
+    ones = [{**r, "t": r["t"] + 60 * i} for r in T["rows"] for i in range(5)]
+    monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: ones if tf == "1" else [])
+    source, rows = SRC.replace("'5'", "'1'"), [dict(r) for r in T["rows"] if r["v"] in (1016, 1017)]      # 11-30, 09:30 and 09:35
+    out = ssl.run(source, rows, **dsv.js_supply(source, "XOM", "5")(rows))["columns"]
+    assert out["n"] == [5, 5]
+
+
+def test_THE_REPLY_NEVER_DENIES_THE_PREMARKET_IT_DREW():
+    from api.services import definition_conversation as dc
+    ask = "draw each day's premarket high on the daily chart"
+    built = lambda src: {"ok": True, "turn": "js", "reply": "Drawn.", "script": {"source": src}}
+    inside = built("const h = bar.intrabars('5', 'high', { extended: true })")
+    assert dc.with_served_where_said(inside, ask)["reply"] == "Drawn."
+    for other in ("bar.session.minute < 570", "bar.intrabars('5', 'high')"):
+        assert "Not included: pre-market" in dc.with_served_where_said(built(other), ask)["reply"], other
 
 
 def test_A_BUILD_THAT_READS_INSIDE_ITS_BARS_IS_NOT_SENT_BACK():

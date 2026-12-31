@@ -70,7 +70,7 @@ More output types, each drawn by the chart:
 - `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`. Return `true` (or a colour) on the bars it shades; a bar where it is `false`, `null` or left out is not shaded.
 - `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#2962ff' }`. Paint in colours the candles do not already use (blue, orange, purple, yellow), never the chart's own up / down green and red (`#26a69a`, `#ef5350`, `#089981`, `#f23645`): a candle painted the colour it already has looks unpainted. Colours the member names are theirs.
   Return a colour, `true` (its declared `color`), or `null` / `false` (the candle keeps its own colour).
-- A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (24 characters at most).
+- A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (up to 4 letters are drawn alone, centred on the mark: a dash, a star, `'13'`, `'BUY'`; longer words, 24 characters at most, stand beside a dot).
 - A marker AT A PRICE (Pine's `location.absolute`): `position: 'value'`, returning the number it sits at (`0` on the zero line) or `null`; `size` is `'tiny'` to `'huge'` or 0.25 to 4.
 - `arrow`: Pine's `plotarrow`: `mom: { type: 'arrow', colorUp: '#26a69a', colorDown: '#ef5350', minHeight: 5, maxHeight: 100 }`.
   Return a number: an up arrow below the bar where it is above 0, a down arrow above the bar where below (0 or `null`: none),
@@ -225,11 +225,12 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
 - `bar.intrabars('5', src, { extended: true })`: the MINUTE bars inside this bar, oldest first ({{SCRIPT_INNER_CODES}}), on any
   chart above that timeframe, daily and weekly included. `src` as above, `'time'`, or `'minute'` (the New York minute of the day each
   starts at: 570 is 09:30, 960 is 16:00). Lists of one bar line up item by item. A daily bar holds its regular session; `extended`
-  adds 04:00 to 09:30 and 16:00 to 20:00. Declare ONE code in `timeframes`, below the member's chart: `'5'` on a daily chart (about
-  300 days back), `'15'` or `'30'` for longer (about 900 days), `'1'` on a chart in minutes. Bars older than that read `[]`: return
-  `null` there, never 0, and say in `reply` that older bars are empty. Use it for anything that happens INSIDE a bar: the first
+  adds 04:00 to 09:30 and 16:00 to 20:00. Declare ONE code in `timeframes`, below the member's chart: `'5'` on a daily chart, `'15'`
+  or `'30'` where a longer history matters more, `'1'` on a chart in minutes. Minutes go back months, not years: older bars read `[]`.
+  Return `null` there, never 0, and say in `reply` that older bars are empty (the chart itself says from which day). Use it for anything that happens INSIDE a bar: the first
   hour's volume or the opening range on a daily chart, the premarket high of each day, buying against selling volume, volume at each
-  price. Never say a bar's inside cannot be read. An alert or a scan cannot read minutes: never offer one on such an output.
+  price. A day's minutes add up to LESS than its `bar.volume` (about three quarters: the closing auction and late prints are in the
+  daily figure only), so a share of the day is taken of the minutes' own sum, never of `bar.volume`. Never say a bar's inside cannot be read. An alert or a scan cannot read minutes: never offer one on such an output.
   ```js
   const closes = bar.intrabars('D', 'close')            // this week's daily closes
   let up = 0, before = bar.past('close', 1)             // last week's close is the first day's previous close
