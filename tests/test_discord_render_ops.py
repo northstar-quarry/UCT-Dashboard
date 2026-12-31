@@ -145,6 +145,52 @@ def test_each_shipped_defect_turns_it_red(monkeypatch):
     assert not no_page["ok"] and "no page card (busy)" in no_page["text"]
 
 
+def _day(date, h, c, v):
+    return {"t": date, "o": 1, "h": h, "l": 1, "c": c, "v": v}
+
+
+#: the week of ET_NOON_MON + 2 days: Friday before it, two closed days, Wednesday still trading (40 shares so far)
+_DAYS = [_day("2026-09-25", 105.0, 101.0, 1000), _day("2026-09-28", 104.0, 102.0, 100), _day("2026-09-29", 103.0, 99.0, 100), _day("2026-09-30", 102.0, 100.0, 40)]
+ET_NOON_WED = ET_NOON_MON + 2 * 86400
+ET_EVENING_WED = ET_NOON_WED + 5 * 3600
+
+
+@pytest.mark.parametrize("why,c,h,v,noon,evening", [
+    ("the same number", 100.0, 104.0, 240, True, True),
+    ("read a moment apart", 100.12, 104.0, 238, True, False),
+    ("a new high in between", 100.0, 101.9, 240, True, False),
+    ("half a minute old, early in the day", 99.4, 104.0, 220, True, False),
+    ("it stands still since yesterday, at today's price", 100.1, 104.0, 200, False, False),
+    ("it holds less than half of today", 100.1, 104.0, 219, False, False),
+    ("the close of another day", 98.9, 104.0, 240, False, False),
+    ("...or above it", 101.1, 104.0, 240, False, False),
+    ("a high of another day", 100.1, 100.9, 240, False, False),
+])
+def test_a_week_that_stands_still_is_told_from_a_price_that_moves(why, c, h, v, noon, evening):
+    week = [_day("2026-09-25", 105.0, 101.0, 5000), _day("2026-10-02", h, c, v)]
+    assert ops.week_is_its_days(_DAYS, week, ET_NOON_WED) is noon, why
+    assert ops.week_is_its_days(_DAYS, week, ET_EVENING_WED) is evening, f"{why}: nothing moves in the evening"
+
+
+def test_a_day_that_is_over_is_compared_exactly_and_nothing_is_no_week():
+    yesterday = _DAYS[:-1]                                   # Wednesday noon, and Wednesday has no candle yet
+    assert ops.week_is_its_days(yesterday, [_day("2026-10-02", 104.0, 99.0, 200)], ET_NOON_WED)
+    assert not ops.week_is_its_days(yesterday, [_day("2026-10-02", 104.0, 99.1, 200)], ET_NOON_WED)
+    for days, week in ((None, _DAYS), (_DAYS, None), ([], _DAYS), (_DAYS, [])):
+        assert not ops.week_is_its_days(days, week, ET_NOON_WED)
+
+
+def test_the_smoke_is_green_while_prices_move_and_red_for_a_week_that_stands_still(monkeypatch):
+    _page_on(monkeypatch)
+
+    def bars(week):
+        return lambda sym, tf, n: ([{"t": int(FRI_1555) + 5 * 86400}] if tf == "5" else _DAYS if tf == "D" else [week])
+    look = lambda week: ops.run_smoke(produce=lambda tf: ("ok", b"", "f"), bars=bars(week), flow=lambda d: {"derivation": "page"}, now=ET_NOON_WED)
+    moves, still = look(_day("2026-10-02", 104.0, 100.07, 239)), look(_day("2026-10-02", 104.0, 99.0, 200))
+    assert moves["ok"] and "weekly = daily ok (5/5)" in moves["text"], moves["text"]
+    assert not still["ok"] and "weekly = daily FAIL (0/5 off:" in still["text"], still["text"]
+
+
 def test_with_the_page_card_off_the_flow_check_says_so_and_passes(monkeypatch):
     _page_on(monkeypatch, False)
     r = ops.run_smoke(produce=lambda tf: ("ok", b"", "f"), bars=_bars(), flow=lambda d: pytest.fail("off"),
