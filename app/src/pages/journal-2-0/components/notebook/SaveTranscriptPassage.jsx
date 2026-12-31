@@ -18,6 +18,9 @@ import styles from './SaveTranscriptPassage.module.css'
 const NEW_NOTE = '__new__'
 const EMPTY = Object.freeze([])
 
+/** "That is not a ticker symbol." is worth reading; a fault of the server is not, and can be tried again. */
+const refusal = (error) => (error?.status >= 400 && error.status < 500 ? plainReason(error, '') : '')
+
 /** The member's selection, when it sits inside `el` -- what they meant to quote. */
 function selectionInside(el) {
   if (typeof window === 'undefined' || !el || !window.getSelection) return ''
@@ -64,6 +67,10 @@ export default function SaveTranscriptPassage({
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
   const [fetchedNotes, setFetchedNotes] = useState(null)
+  const [notesLost, setNotesLost] = useState(null)      // why the member's notes on the ticker could not be read
+  const [notesAsked, setNotesAsked] = useState(0)
+  // The new note that was made for a call while its passage could not be saved: { of, id, title }. The next try goes into it.
+  const made = useRef(null)
   const turnRefs = useRef({})
   // The passage as it was cut down, while the member looks at the call again: { of, marked, words }.
   const cut = useRef(null)
@@ -80,19 +87,22 @@ export default function SaveTranscriptPassage({
     setResult(null)
     setError('')
     cut.current = null
+    made.current = null
   }, [open, givenSymbol])
 
   // A door that was not handed the member's notes (the calendar's transcript panel) asks for
   // their notes on this ticker; the workspace hands its own list in.
+  // ⛔ One that could not be read is said: it stood here as "no notes", and the passage went into a second note beside the one it was for.
   useEffect(() => {
     if (!open || fixedNoteId || notes !== null || !symbol) return undefined
     let live = true
+    setNotesLost(null)
     fetch(`/api/j2/notes?ticker=${encodeURIComponent(symbol)}&limit=50`, { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : { notes: [] }))
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json() })
       .then((d) => { if (live) setFetchedNotes(Array.isArray(d?.notes) ? d.notes : []) })
-      .catch(() => { if (live) setFetchedNotes([]) })
+      .catch((e) => { if (live) { setFetchedNotes([]); setNotesLost(e) } })
     return () => { live = false }
-  }, [open, fixedNoteId, notes, symbol])
+  }, [open, fixedNoteId, notes, symbol, notesAsked])
   const destNotes = useMemo(() => notes ?? fetchedNotes ?? EMPTY, [notes, fetchedNotes])
 
   useEffect(() => {
@@ -183,15 +193,19 @@ export default function SaveTranscriptPassage({
     if (!turn || !passage.trim() || saving) return
     setSaving(true)
     setError('')
+    const isNew = !fixedNoteId && dest === NEW_NOTE
+    const title = `${symbol} ${quarterText(quarter)} call`
+    if (made.current?.of !== title) made.current = null
     try {
       let noteId = fixedNoteId || dest
       let noteTitle = null
-      if (!fixedNoteId && dest === NEW_NOTE) {
-        const created = await createNoteViaApi({
-          title: `${symbol} ${quarterText(quarter)} call`, ticker: symbol,
-        })
-        noteId = created.id
-        noteTitle = created.title
+      if (isNew) {
+        if (!made.current) {
+          const created = await createNoteViaApi({ title, ticker: symbol })
+          made.current = { of: title, id: created.id, title: created.title }
+        }
+        noteId = made.current.id
+        noteTitle = made.current.title
       } else if (!fixedNoteId) {
         noteTitle = destNotes.find((n) => n.id === dest)?.title || null
       }
@@ -206,9 +220,14 @@ export default function SaveTranscriptPassage({
       setAnnotation('')
       backToCall()
       cut.current = null
+      if (isNew) made.current = null
       onSaved?.(out, noteId)
     } catch (e) {
-      setError(plainReason(e, "Couldn't save that passage. Your note is unchanged."))
+      // What has happened by now: nothing to a note the member had, no new note either, or a new note without its passage.
+      const why = refusal(e)
+      setError(!isNew ? why || "Couldn't save that passage. Your note is unchanged."
+        : !made.current ? plainReason(e.detail, "Couldn't make the new note, so nothing was saved. Try again.")
+          : `${why || "Couldn't save that passage."} The new note is made, and the next try saves into it.`)
     } finally {
       setSaving(false)
     }
@@ -216,8 +235,7 @@ export default function SaveTranscriptPassage({
 
   if (!open) return null
   const heldNothing = quarters && quarters.length === 0 && !loadError
-  // "That is not a ticker symbol." is worth reading; a fault of the server is not, and can be tried again.
-  const refused = loadError?.status >= 400 && loadError.status < 500 ? plainReason(loadError, '') : ''
+  const refused = refusal(loadError)
   const passageName = turn && `Passage from turn ${turn.turn}${turn.speaker ? ` (${turn.speaker})` : ''}`
   const calls = (quarters || []).map((q) => ({ value: q.quarter, label: [quarterText(q.quarter), isoDayText(q.callDate)].filter(Boolean).join(', ') }))
   const said = result && `${result.deduped ? 'Already saved' : 'Saved'} to ${fixedNoteId ? 'this note' : `“${result.noteTitle?.trim() || 'Untitled'}”`}, cited to turn ${result.turn}.`
@@ -305,6 +323,7 @@ export default function SaveTranscriptPassage({
               <ChoiceField label="Save into" value={dest} onChange={setDest}
                 options={[...destNotes.map((n) => ({ value: n.id, label: n.title?.trim() || 'Untitled' })), { value: NEW_NOTE, label: `A new ${symbol} note` }]} />
             )}
+            <LoadFailed compact what={`your ${symbol} notes`} error={notesLost} onRetry={() => setNotesAsked((n) => n + 1)} />
           </div>
         )}
       </div>

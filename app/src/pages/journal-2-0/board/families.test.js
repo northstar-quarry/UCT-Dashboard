@@ -33,6 +33,9 @@ describe('the list a widget is picked from', () => {
     const found = searchWidgets('by setup')
     expect(found[0].id).toBe('setup-net')
     expect(found.map(w => w.id).indexOf('coach-chat')).toBeGreaterThan(found.map(w => w.id).indexOf('sqn-setup'))
+    // "time of day" is how a member asks for the hours, whatever the widgets are called
+    expect(searchWidgets('time of day').map(w => w.id)).toEqual(expect.arrayContaining(['hour-net', 'hour-win-rate', 'hour-expectancy', 'hour-trades']))
+    expect(kindOfType('hour-net').name).toBe('By hour opened')
     expect(kindOfType('setup-net').name).toBe('By setup')
     expect(kindOfType('trade-log')).toBeNull()
     expect(kindOfType('nothing')).toBeNull()

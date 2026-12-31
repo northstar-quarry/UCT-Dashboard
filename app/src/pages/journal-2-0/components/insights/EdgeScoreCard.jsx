@@ -19,7 +19,7 @@ import { renderEdgeCardPng } from '../../lib/edgeCardPng'
 import Toast from '../Toast'
 import Chart from '../analytics/Chart'
 import { lineAxis, tipLines, useKit } from '../analytics/charts'
-import { factorText, tooFew } from '../analytics/partWords'
+import { factorText, rateOf, tooFew } from '../analytics/partWords'
 import { Figure, Figures, Nothing, Part } from '../analytics/parts'
 import p from '../analytics/parts.module.css'
 import s from './EdgeScoreCard.module.css'
@@ -44,7 +44,7 @@ export default function EdgeScoreCard({ edge, tradeCount: counted = 0 }) {
   const [link, setLink] = useState(null)
   const score = edge?.score ?? null
   const parts = edge?.components
-  const { winRate, profitFactor, rConsistency, tradeCount = counted } = parts || {}
+  const { profitFactor, rConsistency, tradeCount = counted } = parts || {}
   const few = tooFew(tradeCount)
   const images = imagesOn && score != null
 
@@ -91,7 +91,7 @@ export default function EdgeScoreCard({ edge, tradeCount: counted = 0 }) {
         {(score != null || (parts && tradeCount > 0)) && (
           <Figures>
             {score != null && <Figure label="Score" value={score.toFixed(3)} lead />}
-            <Figure label="Win rate" value={share(winRate)} few={few} />
+            <Figure label="Win rate" value={rateOf(parts || {})} few={few} />
             <Figure label="Profit factor" value={factorText(profitFactor)} few={few} />
             <Figure label="R consistency" value={share(rConsistency)} few={few} />
             <Figure label="Trades" value={tradeCount.toLocaleString('en-US')} />

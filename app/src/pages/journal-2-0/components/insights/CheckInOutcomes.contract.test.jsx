@@ -8,7 +8,8 @@
 //
 // The recorded book: six check-in days. Mood 2 ("Low") and focus 1 ("Scattered") hold twelve trades,
 // eleven of them breakevens, so their win rate rests on ONE trade (`decisiveCount` 1, `tradeCount` 12):
-// the view must say "Too few to judge", never "thin sample" (ruling R-T3-T5-R4).
+// the view must say that it is too few to judge, never "thin sample" (ruling R-T3-T5-R4). No level of this book stands on ten
+// decided trades, so it is said once, under the table (parts.jsx StatTable), and each row is quiet.
 import { describe, it, expect } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 
@@ -16,7 +17,7 @@ import CheckInOutcomes, { EMPTY_TEXT } from './CheckInOutcomes'
 import { contractBody } from '../../__fixtures__/contract'
 
 const checkIns = (name) => contractBody(name).psychology.checkIns
-const TOO_FEW = 'Too few to judge'
+const TOO_FEW = 'Too few trades in each to judge yet.'
 const row = (word) => screen.getByRole('rowheader', { name: new RegExp(`^${word}`) }).closest('tr')
 const words = () => screen.getAllByRole('rowheader').map((th) => th.firstChild.textContent)
 /** [average result, days, trades, win rate] */
@@ -44,8 +45,9 @@ describe('CheckInOutcomes reads the recorded analytics.psychology.checkIns', () 
     render(<CheckInOutcomes checkIns={checkIns('analytics.check-ins')} />)
     const low = row('Low')
     expect(cells(low)).toEqual(['+$8.33', '1', '12', '1 of 1'])
-    expect(within(low).getByText(TOO_FEW)).toBeInTheDocument()
-    expect(low.textContent).not.toContain('likely')
+    expect(low).toHaveAttribute('data-few')
+    expect(screen.getAllByText(/^Too few/).map((el) => el.textContent)).toEqual([TOO_FEW])
+    expect(document.body.textContent).not.toMatch(/likely|thin sample/i)
   })
 
   it('by focus it reads the focus levels', () => {
@@ -56,7 +58,8 @@ describe('CheckInOutcomes reads the recorded analytics.psychology.checkIns', () 
     expect(cells(row('Steady'))).toEqual(['+$300.00', '1', '1', '1 of 1'])
     expect(cells(row('Focused'))).toEqual(['+$50.00', '1', '3', '1 of 2'])
     expect(cells(row('Locked in'))).toEqual(['$0', '1', '2', '—'])
-    expect(within(row('Scattered')).getByText(TOO_FEW)).toBeInTheDocument()
+    expect(row('Scattered')).toHaveAttribute('data-few')
+    expect(screen.getByText(TOO_FEW)).toBeInTheDocument()
   })
 
   it('a member with no check-in gets the empty sentence, though every level is in the payload', () => {

@@ -4,7 +4,7 @@
 import { countNoun, fmtValue, measuresOf } from '../components/notebook/widgets/builtViews/builtModel'
 
 /** split field -> the engine's own label for "none" (widget_engine/sources.py `none_label`; untagged.test.js reads it). */
-export const NONE_LABEL = Object.freeze({ mistake: 'No mistake tagged', emotion: 'No emotion tagged' })
+export const NONE_LABEL = Object.freeze({ mistake: 'No mistake tagged', emotion: 'No feeling tagged' })
 const WORD = Object.freeze({ mistake: 'mistake', emotion: 'feeling' })
 
 /** `{ payload, note }`: the payload without its untagged row and the sentence for it, or the payload as it came. */

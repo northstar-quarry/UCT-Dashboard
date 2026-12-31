@@ -93,6 +93,19 @@ describe('bars', () => {
     expect(texts).toEqual(['$997.96', 'Too few (5)'])
     expect(draw(rows.slice(0, 1)).container.querySelector('rect[data-measure]').getAttribute('width')).toBe(w)
   })
+  it('the number of trades stands beside the money it belongs to; a card too narrow for it says it on pointing, and to a screen reader', () => {
+    const rows = [['Breakout', 2196, 8], ['VCP', -585, 1]].map(([label, v1, v2]) => ({ label, label2: null, v1, n1: v2, s1: '', v2, n2: v2, s2: '', n: v2 }))
+    const draw = width => render(<BarView params={{ ...BASE, view: 'bar', measures: [M('Net P&L', 'money_whole'), M('Trades', 'count', 'count')], value: {}, rows }} width={width} board />)
+    const names = c => [...c.querySelectorAll('g[aria-label]')].map(g => g.getAttribute('aria-label'))
+    const beside = c => [...c.querySelectorAll('[data-aside]')].map(t => t.textContent)
+    const wide = draw(420)
+    expect(beside(wide.container)).toEqual(['8 trades', '1 trade'])
+    expect(wide.container.querySelectorAll('rect[data-measure]'), 'a count is no second bar').toHaveLength(2)
+    wide.unmount()
+    const narrow = draw(236)
+    expect(beside(narrow.container)).toEqual([])
+    expect(names(narrow.container)).toEqual([expect.stringMatching(/^Breakout: .*2,196.*, 8 trades$/), expect.stringMatching(/^VCP: .*585.*, 1 trade$/)])
+  })
   it('a bar keeps its proportion to its row, inside sensible ends', () => {
     expect([boardBar('regular', 24), boardBar('regular', 50), boardBar('regular', 90)]).toEqual([12, 17, 20])
     expect(boardBar('thin', 50)).toBeLessThan(boardBar('thick', 50))
@@ -107,7 +120,8 @@ describe('the scale of a line', () => {
   })
   it('written short, in the measure\'s own unit; a hidden amount writes nothing', () => {
     expect([axisText(40000, 'money', 20000), axisText(-2500, 'money', 2500), axisText(0, 'money', 500), axisText(0.5, 'pct', 0.1), axisText(20, 'r', 10), axisText(5, 'private')])
-      .toEqual(['$40k', '-$2.5k', '$0', '50%', '+20R', ''])
+      .toEqual(['$40K', '-$2.5K', '$0', '50%', '+20R', ''])
+    expect(axisText(2500000, 'money', 500000)).toBe('$2.5M')
   })
   it('days at one even step back from the last, and no two names touch', () => {
     const days = n => Array.from({ length: n }, () => 'Jun 30, 2026')
@@ -178,6 +192,10 @@ describe('a widget named for one side holds that side', () => {
     const by = id => catalogue.widgets.find(w => w.id === id)
     expect([by('symbol-losers').keep, by('worst-trades').keep, by('best-trades').keep]).toEqual(['losses', 'losses', 'gains'])
     expect(by('mistake-cost').plan.sort).toMatchObject({ measure: 0, dir: 'asc' })
+  })
+  // "Wednesday -$983" from one trade reads as a rule about Wednesdays.
+  it.each(['setup-net', 'weekday-net', 'hour-net', 'hold-net', 'mistake-cost'])('%s says how many trades its money comes from', (id) => {
+    expect(catalogue.widgets.find(w => w.id === id).plan.measures.map(m => m.key)).toEqual(['net_pnl', 'trades'])
   })
 })
 

@@ -1,7 +1,7 @@
 // The Journal's windows beside a board. Everything that can be changed is in ONE of them, Customize (Widgets, Boards,
 // Look); the others are a widget's own settings, the filters, and the widget list opened to add a tab to one slot.
 // Their own chunk (JournalWorkspace.jsx fetches it once the page is up), so opening the Journal never waits for them.
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS, isDocked, isFloating, isPlaced } from './boardModel'
@@ -20,6 +20,8 @@ import { WorkspaceContext } from '../../charts/WorkspaceContext'
 import { loadCatalog, loadWidgetList, newIdempotencyKey, onWidgetsChanged, postJson } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import FilterWindow from './FilterWindow'
+import { THESE_ARE_EXAMPLES } from './boardWords'
+import LoadFailed from '../components/LoadFailed'
 import { Choice, Panel, PanelTabs, Tick } from './panelKit'
 import { groupsFor, lookOf as lookOfWidget, storedLook, kindOf, RESET_LOOK } from './widgetLook'
 import ColorPicker from '../../../components/chart/ColorPicker'
@@ -108,7 +110,13 @@ const LOOK_WORDS = Object.freeze({
 export const PAIR_NAME = 'Up and down colors'
 function LookTab({ settings, api, journalLook, pair, onPair }) {
   const look = lookOf(settings)
+  const own = look.lookFrom === 'own'
   const set = (key, value) => api.setSetting(...stored(key, value))
+  // What stands on this tab goes back to what a new member has. A look of the Charts board is that board's: it is not changed from here.
+  const restore = () => {
+    if (own) journalLook?.restoreLook()
+    LOOK_KEYS.forEach(k => api.setSetting(k, undefined))
+  }
   return (
     <div className={s.tabBody} data-testid="journal-settings">
       <p className={s.group}>Colors</p>
@@ -122,9 +130,9 @@ function LookTab({ settings, api, journalLook, pair, onPair }) {
       </div>
       <p className={s.group}>Widgets</p>
       <div className={s.card}>
-        <Choice name="Look comes from" hint={look.lookFrom === 'own' ? 'Changes here change the Journal only.' : 'A change here changes your Charts board too.'}
+        <Choice name="Look comes from" hint={own ? 'Changes here change the Journal only.' : 'A change here changes your Charts board too.'}
           value={look.lookFrom} options={LOOK_FROM_OPTIONS} onChange={v => set('lookFrom', v)} />
-        <Tick name="Click a number to open its trades" hint="On every widget. A widget can still turn it off for itself." checked={look.drill} onChange={on => set('drill', on)} />
+        <Tick name="Click a number to open its trades" hint="On most figures that count your trades. A widget can still turn it off for itself." checked={look.drill} onChange={on => set('drill', on)} />
       </div>
       {journalLook && (
         <div className={s.lookPage} data-testid="journal-look-page">
@@ -135,7 +143,10 @@ function LookTab({ settings, api, journalLook, pair, onPair }) {
           </WorkspaceContext.Provider>
         </div>
       )}
-      <button type="button" className={`${s.quiet} ${s.atStart}`} disabled={!isCustom(settings)} onClick={() => LOOK_KEYS.forEach(k => api.setSetting(k, undefined))}>Restore UCT defaults</button>
+      <div className={s.restore}>
+        <button type="button" className={s.quiet} disabled={!isCustom(settings)} onClick={restore}>Restore UCT defaults</button>
+        <span className={s.rowHint}>{own ? 'The Journal then wears the look of your Charts board again.' : 'The look of your Charts board stays as it is.'}</span>
+      </div>
     </div>
   )
 }
@@ -145,7 +156,6 @@ function LookTab({ settings, api, journalLook, pair, onPair }) {
 // server's own sentence (Compass off, today's limit, a question that is no widget).
 // What the numbers under an answer are: the member's own, or (with too few closed trades yet) the engine's examples.
 export const ASK_OWN = 'The numbers are worked out from your own trades.'
-export const ASK_SAMPLE = 'These are example numbers. Yours replace them once you have enough closed trades.'
 export const ASK_FAILED = 'The question could not be answered right now. Try again in a moment.'
 export const ASK_SAVE_FAILED = 'The widget could not be saved. Try again in a moment.'
 /** `q`: what the member typed in the search box. A list they can pick from answers most searches; this makes the rest. */
@@ -187,7 +197,7 @@ function AskRow({ q, board, api, full, onAdded, enterRef }) {
           ? <div data-testid="ask-answer">
               <div className={s.row} style={{ cursor: 'default' }}>
                 <span className={s.rowText}><span className={s.rowName}>{answer.name}</span>
-                  <span className={s.rowHint}>{answer.summary || 'A widget made from your question.'} {answer.sample ? ASK_SAMPLE : ASK_OWN}</span></span>
+                  <span className={s.rowHint}>{answer.summary || 'A widget made from your question.'} {answer.sample ? THESE_ARE_EXAMPLES : ASK_OWN}</span></span>
               </div>
               <div className={s.askFoot}>
                 <button type="button" className={s.quiet} onClick={() => setAnswer(null)}>Not this</button>
@@ -205,8 +215,9 @@ function AskRow({ q, board, api, full, onAdded, enterRef }) {
   )
 }
 
-/** The names the ready-made boards give a widget: one of them goes when the widget is turned into another of its kind. */
-const GIVEN = new Set(PRESETS.flatMap(p => p.widgets.map(w => w.title)).filter(Boolean))
+/** The names the ready-made boards give a widget: one of them goes when the widget is turned into another of its kind. The two at the end
+ *  they gave until 2026-12-31, and a board changed before that still has them. */
+const GIVEN = new Set([...PRESETS.flatMap(p => p.widgets.map(w => w.title)).filter(Boolean), 'Weekday', 'Hour'])
 const SECTIONS_SHOWN = [...GROUPS, SAVED_GROUP]
 
 // The list a widget is picked from: one part at a time, a row for each kind of widget (families.js). The search looks through
@@ -236,14 +247,12 @@ function WidgetsTab({ board, api: boardApi, onBuild, into = null, onGhost = () =
     else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
   }
   // The member's own widgets (built in the Notebook's widget builder), read when the picker opens.
-  const [mine, setMine] = useState(null)            // null = loading, false = could not read, else the list
+  const [mine, setMine] = useState(null)            // null = loading, { error } = could not be read, else the list
+  const readMine = useCallback(() => loadWidgetList().then(setMine, error => setMine({ error })), [])
   useEffect(() => {
-    let live = true
-    const read = () => loadWidgetList().then(list => { if (live) setMine(list) }, () => { if (live) setMine(false) })
-    read()
-    const off = onWidgetsChanged(read)             // one built or asked for while the picker is open
-    return () => { live = false; off() }
-  }, [])
+    readMine()
+    return onWidgetsChanged(readMine)              // one built or asked for while the picker is open
+  }, [readMine])
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const mineFound = Array.isArray(mine) ? mine.filter(d => words.every(x => `${d.name || ''} ${SAVED_GROUP}`.toLowerCase().includes(x))) : []
   const onBoardMine = id => board.widgets.filter(w => w.type === SAVED_TYPE && w.opts?.defId === id).length
@@ -320,11 +329,11 @@ function WidgetsTab({ board, api: boardApi, onBuild, into = null, onGhost = () =
           </div>
         )
       })}
-      {(words.length ? mineFound.length > 0 : section === SAVED_GROUP) && (
+      {(words.length ? mineFound.length > 0 || mine?.error : section === SAVED_GROUP) && (
         <div className={s.tabPart} data-testid="my-widgets">
           {words.length > 0 && <p className={s.group}>{SAVED_GROUP}</p>}
           {mine === null && <p className={s.wNote} role="status">Loading</p>}
-          {mine === false && <p className={s.wNote}>Your own widgets could not be read. Try again in a moment.</p>}
+          <LoadFailed compact what="your own widgets" error={mine?.error} onRetry={readMine} />
           {!words.length && (
             <div className={s.card}>
               <button type="button" className={s.row} onClick={e => onBuild(e.currentTarget)} data-testid="build-your-own">
@@ -398,7 +407,7 @@ function WhatThisShows({ card, blurb }) {
         {facts.map(([k, v]) => (
           <div key={k} className={s.field}><span className={s.fieldText}>{k}</span><span className={s.rowCount}>{v}</span></div>
         ))}
-        {p.sample === true && <p className={s.wNote} style={{ padding: '8px 12px' }}>These are example numbers. Yours replace them once you have enough closed trades.</p>}
+        {p.sample === true && <p className={s.wNote} style={{ padding: '8px 12px' }}>{THESE_ARE_EXAMPLES}</p>}
         {typeof p.notice === 'string' && p.notice && <p className={s.wNote} style={{ padding: '8px 12px' }}>{p.notice}</p>}
       </div>
     </div>

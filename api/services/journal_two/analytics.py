@@ -446,13 +446,16 @@ def _distribution_section(
         # the trade's stored result, so a breakeven trade is neither whatever its fees came to.
         pnls = [_net_pnl(r) for r in side_rows]
         if not pnls:
-            return {"totalPnl": 0.0, "winRate": None, "avgPnl": None, "tradeCount": 0}
+            return {"totalPnl": 0.0, "winRate": None, "winCount": 0, "lossCount": 0, "avgPnl": None, "tradeCount": 0}
         wins = sum(1 for r in side_rows if r["result"] == "Win")
         losses = sum(1 for r in side_rows if r["result"] == "Loss")
         wl = wins + losses
         return {
             "totalPnl": round(sum(pnls), 2),
             "winRate": (wins / wl) if wl > 0 else None,
+            # What the rate is made of: under ten trades the page says "5 of 8" and no percent.
+            "winCount": wins,
+            "lossCount": losses,
             "avgPnl": round(sum(pnls) / len(pnls), 2),
             "tradeCount": len(pnls),
         }
@@ -583,6 +586,8 @@ def _attribution_section(
             "setup": setup,
             "totalPnl": round(d["pnl"], 2),
             "winRate": wr,
+            "winCount": d["wins"],
+            "lossCount": d["losses"],
             "avgR": round(avg_r, 3) if avg_r is not None else None,
             "tradeCount": d["count"],
             "sampleSize": d["count"],
@@ -598,6 +603,8 @@ def _attribution_section(
             "symbol": symbol,
             "totalPnl": round(d["pnl"], 2),
             "winRate": wr,
+            "winCount": d["wins"],
+            "lossCount": d["losses"],
             "avgPnl": round(d["pnl"] / d["count"], 2) if d["count"] else None,
             "tradeCount": d["count"],
             "sampleSize": d["count"],
@@ -686,6 +693,8 @@ def _regime_section(
             "regime": reg,
             "tradeCount": g["count"],
             "winRate": win_rate,
+            "winCount": g["wins"],
+            "lossCount": g["losses"],
             "avgR": round(avg_r, 3) if avg_r is not None else None,
             "expectancy": round(expectancy, 2) if expectancy is not None else None,
         })
@@ -981,6 +990,8 @@ def _edge_score(
             "score": None,
             "components": {
                 "winRate": round(win_rate, 4),
+                "winCount": wins,
+                "lossCount": losses,
                 "profitFactor": round(profit_factor, 3),
                 "rConsistency": r_consistency,
                 "tradeCount": len(rows),
@@ -990,10 +1001,11 @@ def _edge_score(
 
     score = win_rate * profit_factor * r_consistency
 
-    # Rolling trend: every 5th trade index, recompute score on trailing 30
+    # Rolling trend: every 5th trade index, recompute score on trailing 30, and always at the newest trade, so the line ends
+    # with the last thirty. (Until 2026-12-31 up to four of the newest trades were in no point of it.)
     trend: list[dict[str, Any]] = []
     window = 30
-    for i in range(window, len(rows) + 1, 5):
+    for i in ([*range(window, len(rows), 5), len(rows)] if len(rows) >= window else []):
         slc = rows[i - window:i]
         slc_rs = [rv for r in slc if (rv := _rv(r, r_map)) is not None]
         slc_wins = sum(1 for r in slc if r["result"] == "Win")
@@ -1012,6 +1024,8 @@ def _edge_score(
         "score": round(score, 4),
         "components": {
             "winRate": round(win_rate, 4),
+            "winCount": wins,
+            "lossCount": losses,
             "profitFactor": round(profit_factor, 3),
             "rConsistency": round(r_consistency, 4),
             "tradeCount": len(rows),
@@ -1043,7 +1057,7 @@ def _psychology_section(
     untagged book (mirrors the P2 exit-quality honesty pattern):
 
       - ``emotionOutcomes``: per distinct emotion tag →
-        ``{emotion, tradeCount, avgPnl, winRate}`` where ``avgPnl`` is the mean
+        ``{emotion, tradeCount, avgPnl, winRate, winCount, lossCount}`` where ``avgPnl`` is the mean
         NET P&L over that emotion's trades and ``winRate`` = wins / (wins +
         losses) — breakevens excluded from the denominator, MATCHING the
         setup/regime sections so the metric reads consistently across the app
@@ -1115,6 +1129,8 @@ def _psychology_section(
                 g["wins"] / (g["wins"] + g["losses"])
                 if (g["wins"] + g["losses"]) else None
             ),
+            "winCount": g["wins"],
+            "lossCount": g["losses"],
         }
         for e, g in emo.items()
     ]
@@ -1545,7 +1561,7 @@ def _options_section(
         count = len(pnls)
         if count == 0:
             return {
-                "count": 0, "totalPnl": 0.0, "winRate": None,
+                "count": 0, "totalPnl": 0.0, "winRate": None, "winCount": 0, "lossCount": 0,
                 "avgR": None, "profitFactor": None,
             }
         total_pnl = round(sum(pnls), 2)
@@ -1570,6 +1586,8 @@ def _options_section(
             "count": count,
             "totalPnl": total_pnl,
             "winRate": None if win_rate is None else round(win_rate, 4),
+            "winCount": wins,
+            "lossCount": len(decided) - wins,
             "avgR": None if avg_r is None else round(avg_r, 3),
             "profitFactor": None if profit_factor is None else round(profit_factor, 3),
         }
@@ -1600,8 +1618,8 @@ def _options_section(
         {"strategyType": t, **_summary(g["pnls"], g["rs"], g["results"])}
         for t, g in by_type.items()
     ]
-    # Sort: most active first
-    by_strategy_type.sort(key=lambda e: e["count"], reverse=True)
+    # Most traded first; where that is the same (one trade each), the larger result first.
+    by_strategy_type.sort(key=lambda e: (e["count"], e["totalPnl"]), reverse=True)
 
     # ── creditVsDebit ────────────────────────────────────────────────────
     credit_pnls: list[float] = []

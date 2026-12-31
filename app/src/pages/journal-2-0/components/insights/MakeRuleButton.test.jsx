@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { SWRConfig } from 'swr'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import process from 'node:process'
 
 // MakeRuleButton uses the real useJournalRules hook, so the POST body is the one the server gets. fetch answers the list of
 // rules and the new rule.
@@ -32,6 +35,16 @@ const field = () => screen.getByRole('textbox', { name: 'Your rule' })
 const post = () => globalThis.fetch.mock.calls.find(([, o]) => o?.method === 'POST')
 
 describe('MakeRuleButton', () => {
+  // "None yet. "Make it a rule", beside a mistake, turns it into one" (MyRulesList.jsx). Until 2026-12-31 it was seen only while the mouse stood on
+  // the row, and whoever looked for it found an empty column.
+  it('is always there to be seen: no part of its look waits for the mouse', async () => {
+    draw()
+    expect(make()).toHaveTextContent('Make it a rule')
+    expect(make().className).toMatch(/^\S*quiet\S*$/)      // the look of every quiet button, and nothing of its own
+    expect(readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/analytics/parts.module.css'), 'utf8')).not.toMatch(/opacity: 0/)
+    await flush()
+  })
+
   it('opens a window with the rule already worded and what it comes from', async () => {
     draw()
     fireEvent.click(make())

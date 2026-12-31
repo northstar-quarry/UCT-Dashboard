@@ -1,9 +1,11 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
 
+vi.mock('../../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'a-1', setAccount: () => {} }) }))
 const drawn = vi.hoisted(() => ({ charts: [] }))
 vi.mock('echarts-for-react', () => ({ default: ({ option }) => { drawn.charts.push(option); return <div data-testid="echart" /> } }))
 vi.mock('./EquityChart', () => ({ default: ({ tradeCount }) => <div>Equity of {tradeCount}</div> }))
@@ -22,7 +24,7 @@ const A = {
     dayOfWeek: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((day, i) => ({ day, pnl: i * 10, tradeCount: i })), hourly: HOURS,
   },
   distribution: {
-    longVsShort: { long: { tradeCount: 30, winRate: 0.6, totalPnl: 900, avgPnl: 30 }, short: { tradeCount: 4, winRate: 0.5, totalPnl: -80, avgPnl: -20 } },
+    longVsShort: { long: { tradeCount: 30, winRate: 0.6, winCount: 18, lossCount: 12, totalPnl: 900, avgPnl: 30 }, short: { tradeCount: 4, winRate: 0.5, winCount: 2, lossCount: 2, totalPnl: -80, avgPnl: -20 } },
     pnlBuckets: [{ bucket: '$-1542-$-500', count: 3 }, { bucket: '$-500-$120', count: 9 }, { bucket: '$120-$2300', count: 7 }],
     winLossStreaks: [{ type: 'win', length: 1 }, { type: 'win', length: 3 }, { type: 'loss', length: 1 }, { type: 'loss', length: 1 }],
   },
@@ -31,23 +33,25 @@ const A = {
 const OPTIONS = {
   strategyCount: 12,
   options: {
-    headline: { count: 12, totalPnl: 1200, winRate: 0.75, avgR: 0.4, profitFactor: 2 },
-    byAssetType: { equity: { count: 42, totalPnl: 820, winRate: 0.6, avgR: 0.3 }, options: { count: 12, totalPnl: 1200, winRate: 0.75, avgR: 0.4 } },
-    byStrategyType: [{ strategyType: 'vertical_credit_put', count: 9, totalPnl: 1300, winRate: 0.8, avgR: 0.5 }, { strategyType: 'some_new_kind', count: 3, totalPnl: -100, winRate: 0.3, avgR: -0.2 }],
-    creditVsDebit: { credit: { count: 9, totalPnl: 1300, winRate: 0.8, avgR: 0.5 }, debit: { count: 3, totalPnl: -100, winRate: 0.3, avgR: -0.2 } },
+    headline: { count: 12, totalPnl: 1200, winRate: 0.75, winCount: 9, lossCount: 3, avgR: 0.4, profitFactor: 2 },
+    byAssetType: { equity: { count: 42, totalPnl: 820, winRate: 0.6, winCount: 24, lossCount: 16, avgR: 0.3 }, options: { count: 12, totalPnl: 1200, winRate: 0.75, winCount: 9, lossCount: 3, avgR: 0.4 } },
+    byStrategyType: [{ strategyType: 'vertical_credit_put', count: 9, totalPnl: 1300, winRate: 0.8889, winCount: 8, lossCount: 1, avgR: 0.5 }, { strategyType: 'some_new_kind', count: 3, totalPnl: -100, winRate: 0.3333, winCount: 1, lossCount: 2, avgR: -0.2 }],
+    creditVsDebit: { credit: { count: 9, totalPnl: 1300, winRate: 0.8889, winCount: 8, lossCount: 1, avgR: 0.5 }, debit: { count: 3, totalPnl: -100, winRate: 0.3333, winCount: 1, lossCount: 2, avgR: -0.2 } },
     dteScatter: [{ underlying: 'SPY', strategyType: 'vertical_credit_put', daysHeld: 12, rMultiple: 0.5, pnlDollar: 150 }],
   },
 }
 
 beforeEach(() => { localStorage.clear(); drawn.charts.length = 0 })
 afterEach(() => { document.documentElement.removeAttribute('data-privacy') })
-const open = (over = {}) => render(<AnalyticsSection analytics={{ ...A, ...over }} />)
+const Address = () => { const { pathname, search } = useLocation(); return <output data-testid="address">{pathname + search}</output> }
+const open = (over = {}) => render(<MemoryRouter initialEntries={['/journal/insights?ins=analytics&sc_from=2026-08-01&sc_v=1']}><Address /><AnalyticsSection analytics={{ ...A, ...over }} /></MemoryRouter>)
 const rows = () => screen.getAllByRole('button', { expanded: false }).map((b) => b.textContent)
 const show = (name) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }))
 const chart = (label) => screen.getByRole('img', { name: label })
 /** The option of the chart with this label (the charts are drawn in the order they stand). */
 const optionOf = (label) => drawn.charts.slice(-screen.getAllByRole('img').length)[screen.getAllByRole('img').indexOf(chart(label))]
 const table = (name) => within(screen.getByRole('table', { name })).getAllByRole('row').slice(1).map((r) => [...r.children].map((c) => c.textContent))
+const headings = (name) => within(screen.getByRole('table', { name })).getAllByRole('columnheader').map((h) => h.textContent)
 
 describe('AnalyticsSection', () => {
   it('the equity line, and each other part behind one row; none of them is mounted before it is opened', () => {
@@ -84,14 +88,29 @@ describe('AnalyticsSection', () => {
     show('Results over time')
     expect(optionOf('P&L by weekday').xAxis).toMatchObject({ data: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], axisLabel: { interval: 0 } })
     expect(optionOf('P&L by weekday').tooltip.formatter([{ dataIndex: 1 }])).toBe('<b>Tuesday</b><br/>+$10.00<br/>1 trade')
-    expect(optionOf('P&L by hour of the day').xAxis.data).toEqual(['10 AM', '11 AM', '12 PM', '1 PM', '2 PM', '3 PM'])
-    expect(screen.getByText('When you got out, New York time')).toBeInTheDocument()
+    expect(optionOf('P&L by hour closed').xAxis.data).toEqual(['10 AM', '11 AM', '12 PM', '1 PM', '2 PM', '3 PM'])
+  })
+
+  // A board has the results by the hour a trade was opened: two names, so that nobody takes them for one.
+  it('the hours are those of closing, by name, and it is said whose clock it is', () => {
+    open()
+    show('Results over time')
+    expect(screen.getByRole('heading', { name: 'By hour closed' }).closest('section')).toHaveTextContent('New York time')
+    expect(document.body.textContent).not.toMatch(/hour of the day/i)
   })
 
   it('long and short beside each other, the one with too few trades said so', () => {
     open()
     show('Long and short, sizes and streaks')
-    expect(table('Long and short')).toEqual([['Long', '+$900.00', '30', '60%', '+$30.00'], ['ShortToo few to judge', '-$80.00', '4', '50%', '-$20.00']])
+    expect(headings('Long and short')).toEqual(['Side', 'Net P&L', 'Trades', 'Win rate', 'Expectancy'])
+    expect(table('Long and short')).toEqual([['Long', '+$900.00', '30', '60%', '+$30.00'], ['ShortToo few to judge', '-$80.00', '4', '2 of 4', '-$20.00']])
+  })
+
+  it('the number of trades of a side opens those trades, with the filter this page has', () => {
+    open()
+    show('Long and short, sizes and streaks')
+    fireEvent.click(screen.getByRole('button', { name: 'View 4 short trades in the journal' }))
+    expect(screen.getByTestId('address').textContent).toBe('/journal/trades?seg=closed&sc_from=2026-08-01&sc_side=Short&sc_v=1')
   })
 
   it('sizes: whole ranges in words; one that holds zero has neither the colour of a gain nor of a loss', () => {
@@ -133,33 +152,47 @@ describe('the hours', () => {
   it.each([[5, null], [6, '1 trade has no time of exit and is not in the hours.'], [7, '2 trades have no time of exit and are not in the hours.']])('a trade whose close is known only by its day is counted beside them, never put at midnight: %i trades, 5 with an hour', (tradeCount, words) => {
     open({ tradeCount })
     show('Results over time')
-    expect(chart('P&L by hour of the day')).toBeInTheDocument()
+    expect(chart('P&L by hour closed')).toBeInTheDocument()
     expect(screen.queryByText(/no time of exit/)?.textContent ?? null).toBe(words)
   })
 })
 
 describe('the options row', () => {
-  it('is there only for a member with option strategies, with how many and what they came to', () => {
+  it('is there only for a member with option trades, with how many and what they came to', () => {
     open().unmount()
     expect(screen.queryByRole('button', { name: /^Options/ })).toBeNull()
     open(OPTIONS)
-    expect(screen.getByRole('button', { name: /^Options/ }).textContent).toBe('Options12 strategies · +$1,200.00')
+    expect(screen.getByRole('button', { name: /^Options/ }).textContent).toBe('Options12 trades · +$1,200.00')
+  })
+
+  // Until 2026-12-31 the same two figures stood twice, one over the other, once it was open.
+  it('open, its row says no figure that stands right under it; closed again it does', () => {
+    open(OPTIONS)
+    show('Options')
+    expect(screen.getByRole('button', { name: /^Options/ }).textContent).toBe('Options')
+    expect(screen.getAllByText('12 trades')).toHaveLength(1)
+    expect(screen.getAllByText('+$1,200.00', { selector: 'dd' })).toHaveLength(1)
+    show('Options')
+    expect(screen.getByRole('button', { name: /^Options/ }).textContent).toBe('Options12 trades · +$1,200.00')
   })
 
   it('in privacy mode the row has no amount', () => {
     document.documentElement.setAttribute('data-privacy', 'on')
     open(OPTIONS)
-    expect(screen.getByRole('button', { name: /^Options/ }).textContent).toBe('Options12 strategies')
+    expect(screen.getByRole('button', { name: /^Options/ }).textContent).toBe('Options12 trades')
   })
 
   it('opens with its figures, the strategies by their names, and what each kind came to', () => {
     open(OPTIONS)
     show('Options')
     expect(screen.getByText('+$1,200.00', { selector: 'dd' })).toHaveAttribute('data-private')
-    expect(table('Options by strategy').map((r) => r[0])).toEqual(['Put credit spreadToo few to judge', 'Some new kindToo few to judge'])
-    expect(table('Credit and debit structures').map((r) => r[0])).toEqual(['Credit structuresToo few to judge', 'Debit structuresToo few to judge'])
-    expect(table('Stocks and options').map((r) => r[0])).toEqual(['Stocks', 'Options'])
-    expect(document.body.textContent).not.toMatch(/vertical_credit_put|some_new_kind/)
+    expect(headings('Options by strategy')).toEqual(['Strategy', 'Net P&L', 'Trades', 'Win rate', 'Average R'])
+    expect(table('Options by strategy').map((r) => [r[0], r[3]])).toEqual([['Put credit spread', '8 of 9'], ['Some new kind', '1 of 3']])
+    expect(table('Credit and debit structures').map((r) => r[0])).toEqual(['Credit structures', 'Debit structures'])
+    expect(table('Stocks and options').map((r) => [r[0], r[3]])).toEqual([['Stocks', '60%'], ['Options', '75%']])
+    // Said once for each table in which every row has too few, and not at all for the third.
+    expect(screen.getAllByText(/^Too few/).map((el) => el.textContent)).toEqual(Array(2).fill('Too few trades in each to judge yet.'))
+    expect(document.body.textContent).not.toMatch(/vertical_credit_put|some_new_kind|strategies/)
   })
 
   it('days held against the result: whole words at both ends of the axis, and what a dot is', () => {

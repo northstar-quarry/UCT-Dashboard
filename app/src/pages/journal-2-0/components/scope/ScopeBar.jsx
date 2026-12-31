@@ -5,7 +5,8 @@
  *   - `dateApplies={false}` (Calendar): the calendar sets its own dates, so no range is offered.
  *   - `lead`: what the page says before its filters, on the same line (its name, how many trades it read).
  *   - "5 of 20 trades" shows while a filter is on and the page passes both counts.
- *   - On a touch screen the filters are one button that opens a sheet.
+ *   - On a touch screen the filters are one button that opens a sheet. It names the dates when they are not all time, and
+ *     counts the other filters: "Last 90 days · 2".
  *   - A shared link that carries another account (`sc_acct`, read RAW from the address: `useScope` puts the live account
  *     over it) switches to that account once, when the page opens.
  *   - On a journal board there is one filter, the board's: this one is not drawn a second time under it.
@@ -25,6 +26,7 @@ import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import MenuButton from '../../board/MenuButton'
 import { Choice, Tick } from '../../board/panelKit'
 import { triggerExport } from '../../lib/exportTrades'
+import { rangeDays } from '../../lib/rangeDays'
 import tagWords from '../../lib/tagWords'
 import TickMenu from './TickMenu'
 import styles from './ScopeBar.module.css'
@@ -32,42 +34,18 @@ import styles from './ScopeBar.module.css'
 /** The canonical scope URL keys — the only keys a preset write may touch. */
 const SC_KEYS = ['sc_acct', 'sc_from', 'sc_to', 'sc_sym', 'sc_side', 'sc_setup', 'sc_tag', 'sc_v']
 
-/** The ranges on offer, and the one no preset makes. */
+/** The ranges on offer by their names on the boards (lib/rangeDays.js: the days are New York's, as the server counts them), and the one that
+ *  is any two dates. (Until 2026-12-31 the days were the member's own: from Europe at night "Today" was a day New York did not have yet.) */
 const CUSTOM = 'custom'
-const RANGES = [['All', 'All time'], ['Today', 'Today'], ['Week', 'Last 7 days'], ['Month', 'Last 30 days'], ['YTD', 'Year to date'], [CUSTOM, 'Custom dates']]
-const PRESETS = RANGES.map(([k]) => k).filter((k) => k !== CUSTOM && k !== 'All')
+const RANGES = [['all', 'All time'], ['today', 'Today'], ['last_7d', 'Last 7 days'], ['last_30d', 'Last 30 days'], ['last_90d', 'Last 90 days'], ['ytd', 'Year to date'], [CUSTOM, 'Custom dates']]
+const PRESETS = RANGES.map(([k]) => k).filter((k) => k !== CUSTOM)
+const daysOf = (key) => rangeDays(key) || [null, null]
 const SIDES = [['all', 'All sides'], ['Long', 'Long'], ['Short', 'Short']]
 const asOptions = (pairs) => pairs.map(([value, label]) => ({ value, label }))
 const RANGE_OPTIONS = asOptions(RANGES)
 const SIDE_OPTIONS = asOptions(SIDES)
 const NO_SETUPS = 'You have no setups yet. Add them in Account settings.'
 const NO_TAGS = 'You have no tags yet. Add them in Account settings.'
-
-/** Local-timezone YYYY-MM-DD (avoids the toISOString UTC-shift day-boundary bug). */
-function localIso(d) {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
-/** A preset as [from, to]; null leaves that end open. */
-function presetRange(key) {
-  const today = new Date()
-  const iso = localIso(today)
-  const daysAgo = (n) => {
-    const d = new Date(today)
-    d.setDate(d.getDate() - n)
-    return localIso(d)
-  }
-  switch (key) {
-    case 'Today': return [iso, iso]
-    case 'Week': return [daysAgo(6), iso]
-    case 'Month': return [daysAgo(29), iso]
-    case 'YTD': return [`${today.getFullYear()}-01-01`, iso]
-    default: return [null, null]
-  }
-}
 
 export default function ScopeBar(props) {
   return useContext(BoardFiltersContext) ? null : <PageScopeBar {...props} />
@@ -109,26 +87,32 @@ function PageScopeBar({ surface, dateApplies = true, resultCount = null, totalCo
   const isTouch = useIsTouch()
   const [searchParams, setSearchParams] = useSearchParams()
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [custom, setCustom] = useState(false)
+  const [picked, setPicked] = useState(null)
   const symbolRef = useRef(null)
 
-  // Which preset the dates are, if any: nothing set is all time; anything no preset makes is custom.
-  const range = useMemo(() => {
-    if (!scope.from && !scope.to) return 'All'
-    return PRESETS.find((p) => { const [f, t] = presetRange(p); return f === scope.from && t === scope.to }) || CUSTOM
-  }, [scope.from, scope.to])
-  const showDates = dateApplies && (custom || range === CUSTOM)
+  // Which range the dates are: the one picked here while it still says them (on January 1 "Today" and "Year to date" are one day), else the
+  // first that does, else custom.
+  const rangeValue = useMemo(() => {
+    const says = (key) => { const [from, to] = daysOf(key); return from === scope.from && to === scope.to }
+    return picked === CUSTOM || (picked && says(picked)) ? picked : PRESETS.find(says) || CUSTOM
+  }, [picked, scope.from, scope.to])
+  const showDates = dateApplies && rangeValue === CUSTOM
 
   const setups = useMemo(() => [...new Set([...(settings?.setups ?? []), ...scope.setups])], [settings, scope.setups])
   const tags = useMemo(() => [...new Set([...(settings?.mistakeTags ?? []), ...(settings?.emotionTags ?? []), ...scope.tags])], [settings, scope.tags])
   const on = scopeFilterCount(scope)
+  // What the one button on a touch screen says.
+  const dated = Boolean(scope.from || scope.to)
+  const others = dated ? on - 1 : on
+  const dates = dateApplies && dated ? RANGES.find(([k]) => k === rangeValue)[1] : null
+  const says = `${dates || 'Filters'}${others ? ` · ${others}` : ''}`
 
   const onSymbol = useCallback((v) => setFacet('symbol', v), [setFacet])
   const onDate = useCallback((which, v) => setFacet(which, v), [setFacet])
   const onSide = (v) => setFacet('sides', v === 'all' ? [] : [v])
   const onSetup = (v) => toggleMember('setups', v)
   const onTag = (v) => toggleMember('tags', v)
-  const clear = () => { setCustom(false); clearScope() }
+  const clear = () => { setPicked(null); clearScope() }
 
   // Both dates in ONE address write: two setFacet calls in a row would each read the address from before the other.
   const setRange = useCallback((from, to) => {
@@ -141,10 +125,9 @@ function PageScopeBar({ surface, dateApplies = true, resultCount = null, totalCo
     }, { replace: true })
   }, [setSearchParams, scope.acct])
   const onRange = (v) => {
-    setCustom(v === CUSTOM)
-    if (v !== CUSTOM) setRange(...presetRange(v))
+    setPicked(v)
+    if (v !== CUSTOM) setRange(...daysOf(v))
   }
-  const rangeValue = custom ? CUSTOM : range
   const sideValue = scope.sides.length === 1 ? scope.sides[0] : 'all'
 
   // "/" goes to the symbol field.
@@ -185,9 +168,9 @@ function PageScopeBar({ surface, dateApplies = true, resultCount = null, totalCo
       {lead && <div className={styles.lead}>{lead}</div>}
       <div className={styles.filters}>
         {isTouch ? (
-          <button type="button" className={styles.menuBtn} data-on={on ? '' : undefined} aria-haspopup="dialog" onClick={() => setSheetOpen(true)}>
+          <button type="button" className={styles.menuBtn} data-on={on ? '' : undefined} aria-label={dates ? `Filters: ${says}` : undefined} aria-haspopup="dialog" onClick={() => setSheetOpen(true)}>
             <UIcon name="sliders" size={14} gold={false} />
-            {on ? `Filters · ${on}` : 'Filters'}
+            {says}
           </button>
         ) : (
           <>

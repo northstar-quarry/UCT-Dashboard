@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useSearchParams } from 'react-router-dom'
@@ -179,6 +179,34 @@ describe('ScopeBar — date facet muting (Calendar)', () => {
   })
 })
 
+describe('ScopeBar — the ranges are the boards\' (lib/rangeDays.js)', () => {
+  const pick = async (from, to) => {
+    fireEvent.click(screen.getByRole('button', { name: `Date range: ${from}` }))
+    fireEvent.click(await screen.findByRole('option', { name: to }))
+  }
+  const days = () => { const q = new URLSearchParams(screen.getByTestId('qs').textContent); return [q.get('sc_from'), q.get('sc_to')] }
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('"Last 90 days" is one of them, in New York days: at 9 pm there it is not tomorrow yet', async () => {
+    vi.setSystemTime(new Date('2027-01-01T02:00:00Z'))
+    renderBar()
+    await pick('All time', 'Last 90 days')
+    expect(days()).toEqual(['2026-10-03', '2026-12-31'])
+    await pick('Last 90 days', 'Today')
+    expect(days()).toEqual(['2026-12-31', '2026-12-31'])
+    await pick('Today', 'All time')
+    expect(days()).toEqual([null, null])
+  })
+  it('the range that was chosen keeps its name on a day when another one says the same', async () => {
+    vi.setSystemTime(new Date('2027-01-01T15:00:00Z'))
+    renderBar()
+    await pick('All time', 'Year to date')
+    expect(days()).toEqual(['2027-01-01', '2027-01-01'])
+    expect(screen.getByRole('button', { name: 'Date range: Year to date' })).toBeInTheDocument()
+  })
+})
+
 describe('ScopeBar — what the page says before its filters', () => {
   it('the page\'s name and count stand on the same line', () => {
     renderBar({ lead: <h2>Insights</h2> })
@@ -239,6 +267,26 @@ describe('ScopeBar — touch (a sheet)', () => {
     expect(within(sheet).queryByText('Account')).toBeNull()
     await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }))
     expect(screen.getByTestId('qs').textContent).toBe('')
+  })
+
+  it('the button names the dates when they are not all time, and counts the other filters', () => {
+    mockIsTouch = true
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T15:00:00Z') })
+    try {
+      const says = (query, props = {}) => {
+        const { unmount } = renderBar(props, { route: `/journal${query}` })
+        const button = screen.getByRole('button', { name: /^Filters/ })
+        const text = button.textContent
+        unmount()
+        return text
+      }
+      expect(says('')).toBe('Filters')
+      expect(says('?sc_from=2026-10-03&sc_to=2026-12-31&sc_v=1')).toBe('Last 90 days')
+      expect(says('?sc_from=2026-10-03&sc_to=2026-12-31&sc_side=Long&sc_setup=VCP&sc_v=1')).toBe('Last 90 days · 2')
+      expect(says('?sc_from=2020-01-02&sc_v=1')).toBe('Custom dates')
+      // a calendar sets its own dates, so none are named there
+      expect(says('?sc_from=2026-10-03&sc_to=2026-12-31&sc_side=Long&sc_v=1', { dateApplies: false })).toBe('Filters · 1')
+    } finally { vi.useRealTimers() }
   })
 })
 

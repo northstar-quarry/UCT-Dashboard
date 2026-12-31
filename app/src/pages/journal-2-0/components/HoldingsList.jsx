@@ -121,7 +121,7 @@ export default function HoldingsList({ positions = NONE, optionStrategies = NONE
           <BookList>
             {options.map((o) => (
               <Row key={`o-${o.id}`} of={o} rowKey={null} choicesFor={choicesFor} here={here}
-                held={<><span data-private>{o.shares}</span> {o.shares === 1 ? 'contract' : 'contracts'}{o.days != null && <> · <span className={o.days <= SOON ? s.soon : undefined}>{daysWords(o.days)}</span></>}{inAccount(o)}</>}
+                held={<>{o.side} · <span data-private>{o.shares}</span> {o.shares === 1 ? 'contract' : 'contracts'}{o.days != null && <> · <span className={o.days <= SOON ? s.soon : undefined}>{daysWords(o.days)}</span></>}{inAccount(o)}</>}
                 made={o.optPnlDollar} madePct={o.optPnlPercent} dp={1}
                 price={o.optCurrent}
               />
@@ -133,8 +133,8 @@ export default function HoldingsList({ positions = NONE, optionStrategies = NONE
   )
 }
 
-/** Why there is no result yet. No sync brings a price for an option that was moved out of its broker's account. */
-const noPriceOf = (p) => (!p.isOption ? 'There is no price for it right now.' : p.source === 'moved' ? 'No price for it yet.' : 'Its price comes with your broker’s next sync.')
+/** Why there is no result yet. A sync brings a price for what the broker holds, never for an option logged by hand or moved out of the broker's account. */
+const noPriceOf = (p) => (!p.isOption ? 'There is no price for it right now.' : p.source === 'broker' ? 'Its price comes with your broker’s next sync.' : 'No price for it yet.')
 
 /** One row. `rowKey`: what the joystick knows it by (hub/sections/journalSection.js); an option strategy has none in this list. */
 function Row({ of: p, rowKey, chip = null, held, spark = null, made, madePct, dp, price, today = null, choicesFor, here }) {

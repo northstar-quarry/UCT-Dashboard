@@ -205,7 +205,7 @@ def test_the_last_twenty_hold_twenty_when_the_trades_are_a_week_apart(conn):  # 
 
 # -- the other findings of that review --------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("by, tag, none", [("mistake", {"mistakes": ["FOMO"]}, "No mistake tagged"), ("emotion", {"emotions": ["Calm"]}, "No emotion tagged"),
+@pytest.mark.parametrize("by, tag, none", [("mistake", {"mistakes": ["FOMO"]}, "No mistake tagged"), ("emotion", {"emotions": ["Calm"]}, "No feeling tagged"),
                                            ("regime", {"regime": "green"}, "No regime")])
 def test_the_list_behind_no_tag_holds_no_option_trade(conn, by, tag, none):  # noqa: F811
     """An option trade has no mistake to tag, so the bar leaves it out, and the list behind the bar listed it."""

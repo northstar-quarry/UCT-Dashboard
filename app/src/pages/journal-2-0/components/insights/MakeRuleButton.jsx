@@ -57,7 +57,7 @@ export default function MakeRuleButton({ mistake, count, total, accountId, onCre
   }
   return (
     <>
-      <button type="button" className={`${p.quiet} ${p.onRow}`} aria-label={`Make a rule from ${tagWords(mistake)}`} onClick={() => setOpen(true)}>Make it a rule</button>
+      <button type="button" className={p.quiet} aria-label={`Make a rule from ${tagWords(mistake)}`} onClick={() => setOpen(true)}>Make it a rule</button>
       {open && (
         <RuleWindow
           first={firstWording(mistake)} from={<PrivateDollars text={evidence} />} save={save} onClose={() => setOpen(false)}

@@ -102,6 +102,13 @@ describe('buildTradeMarkers', () => {
     expect(markers).toHaveLength(2)
   })
 
+  it('says how many on the entry arrow, and not while the figures are hidden', () => {
+    const entry = (trade, isPrivate) => buildTradeMarkers({ ...base, result: 'Win', ...trade }, 'D', null, undefined, isPrivate).markers[0].text
+    expect(entry({})).toBe('BUY 100')
+    expect(entry({}, true)).toBe('BUY')
+    expect(entry({ side: 'Short', originalStop: 53 }, true)).toBe('SHORT')
+  })
+
   it('colors the exit marker by result', () => {
     const exit = (result) => buildTradeMarkers({ ...base, result }, 'D').markers
       .find((mk) => mk.text.startsWith('SELL'))

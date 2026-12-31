@@ -1,7 +1,7 @@
 // The Journal: a workspace of boards (behind `journal_workspace_enabled`). This is the shell: the one bar
 // (WorkspaceBar.jsx), the open board or page under it, and the one window beside it (windows.jsx). boardModel.js
 // holds the rules, useJournalBoards.js the saved state, and useBoardData.js loads a whole board in one request.
-import { Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../../../context/AuthContext'
 import { useIsPhone, useIsTablet } from '../../../hooks/useBreakpoint'
@@ -22,14 +22,16 @@ import WorkspaceBar from './WorkspaceBar'
 import { JournalSettingsContext } from './settingsContext'
 import { BoardChartContext, createPickStore } from '../lib/boardChart'
 import useBoardAddress, { useAddress } from './useBoardAddress'
-import { NOTEBOOK_WIDGET, isNotebookBoard } from './sections'
+import useOpensAt from './useOpensAt'
+import { NOTEBOOK_WIDGET, boardFor, isNotebookBoard, pathOf } from './sections'
+import { filterSearch } from '../lib/filterAddress'
 import { claimFirstRunStage } from '../../../components/firstRun/firstRunStage'
 import { NOTEBOOK_PATH } from '../lib/journalRoutes'
 import { forgetPlaces, placeOf, rememberPlace } from '../lib/wayBack'
 import useJournalBoards from './useJournalBoards'
 import useBoardData from './useBoardData'
 import useKeptRoom, { keepRoom, roomOf } from './keptRoom'
-import { EXAMPLE_HINT, NOT_LOADED, THE_FIGURES } from './boardWords'
+import { EXAMPLE_HINT, EXAMPLE_NOTE, NOT_LOADED, THE_FIGURES } from './boardWords'
 import { loadBoard } from './loadWorkspace'
 import { DoorBody, DoorBoundary, lazyDoor } from '../../../components/lazyDoor'
 import { WindowGuard } from '../components/Guard'
@@ -59,7 +61,6 @@ function WindowFailed({ onRetry, onClose, opener }) {
 const NONE = Object.freeze([])
 // The kinds of `open` that are tabs of the one Customize window (windows.jsx).
 const CUSTOMIZE = new Set(['picker', 'boards', 'settings'])
-export const EXAMPLE_NOTE = 'Example numbers until you log trades'
 
 export const BUILD_FAILED = 'The builder could not be opened. Try again in a moment.'
 const BUILDER_ROOT = '[data-widget-builder-root]'
@@ -111,8 +112,9 @@ export const usesDates = widgets => widgets.some(w => { const d = widgetDef(w.ty
 export default function JournalWorkspace({ settings = null, page = null, menu = NO_MENU, moreRef = null }) {
   const phone = useIsPhone()
   const tablet = useIsTablet()
-  const [boards, saved] = useJournalBoards(true, tablet ? 'tablet' : null, useAddress())
-  const { showsPage, section, go, named } = useBoardAddress(boards, saved)
+  const feelings = settings ? settings.emotionTags || NONE : null
+  const [boards, saved] = useJournalBoards(true, tablet ? 'tablet' : null, { ...useAddress(), feelings })
+  const { showsPage, section, go, named } = useBoardAddress(boards, saved, feelings)
   // A board just made is opened, and deleting the open one opens its neighbour, from whatever page the member is on.
   const api = useMemo(() => {
     const open = make => (...a) => { const did = make(...a); if (did) go(); return did }
@@ -210,15 +212,8 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
     if (open && !customizing) setOpen(null)
     else if (open?.kind === 'picker' && showsPage) setOpen({ kind: 'boards', opener: open.opener })
   }
-  // The page stays put from board to board (lib/routePageKey.js), so a board opens at its top as a page would.
-  const shellRef = useRef(null)
-  const shownPlace = useRef(place)
-  useLayoutEffect(() => {
-    if (shownPlace.current === place) return
-    shownPlace.current = place
-    let up = shellRef.current
-    while (up) { if (up.scrollTop > 0) up.scrollTop = 0; up = up.parentElement }
-  }, [place])
+  // A board or a page opens at its top, and on the way back where it was left.
+  const shellRef = useOpensAt(showsPage ? here.pathname : board.id, { own: boards.read === true, leaving: !showsPage && pathOf(board) !== here.pathname })
   // A desktop board is always movable, as a Charts board is. On a tablet the member turns moving on first.
   const moving = tablet && boards.edit
   const movable = !phone && (!tablet || moving)
@@ -230,7 +225,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const look = lookOf(boards.settings)
   const jl = useJournalLook(boards.settings)
   const boardRef = useRef(null)
-  const logRef = useRef(null)      // opens the bar's own Log trade form
+  const logRef = useRef(null)      // opens the menu of the bar's own Log trade, under another button
   // From a widget's own window: float it where it stands now, or go to its bar and move it with the arrow keys.
   const openCard = () => boardRef.current?.querySelector('section[data-focused]')
   const floatOpen = () => {
@@ -255,18 +250,23 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const examples = sample || (data.loading && !data.error && roomOf(exampleKey) > 0)
   const note = !drawn ? '' : built || (examples ? EXAMPLE_NOTE : '')
   const unread = data.error ? { what: THE_FIGURES, error: data.error, retry: data.refresh, stale: Object.keys(data.cards).length > 0 } : null
+  const filterable = usesFilters(widgets), dated = usesDates(widgets)
+  // A page of the Journal keeps its filter in its address, so what the bar shows of the board's goes along there: "All insights" opened from
+  // a board of 90 days read all time. A board of the member's own for Insights has the filter already.
+  const along = drawn && !boardFor(boards, 'insights') ? filterSearch({ range: dated ? view.range : 'all', scope: filterable ? view.scope : null }) : ''
+  const rest = useMemo(() => ({ ...menu, items: menu.items.map(it => ({ ...it, run: el => it.run(el, along) })) }), [menu, along])
   const isToday = board.preset === 'today'
   const [leadRef, leadRoom, leadKnown] = useKeptRoom(`lead:${isToday ? 'today' : ''}:${accountId || ''}`)
 
   return (
     <div className={s.shell} ref={shellRef} data-testid="journal-workspace">
       <WorkspaceBar boards={boards} openId={showsPage ? null : board.id} api={api} onPick={go} open={open} show={show} onClose={close} view={view}
-        filterable={usesFilters(widgets)} dated={usesDates(widgets)} note={note} noteHint={examples ? EXAMPLE_HINT : undefined}
-        phone={phone} tablet={tablet} getBoard={() => boardRef.current} menu={menu} moreRef={moreRef} logRef={logRef} />
+        filterable={filterable} dated={dated} note={note} noteHint={examples ? EXAMPLE_HINT : undefined}
+        phone={phone} tablet={tablet} getBoard={() => boardRef.current} menu={rest} moreRef={moreRef} logRef={logRef} />
       <div className={s.stage} data-beside={beside ? '' : undefined}>
         {drawn ? (
           <div ref={boardRef} className={s.page} data-jboard="" {...jl.attrs}>
-            <div data-board-lead="" ref={leadRef} style={leadRoom ? { minHeight: leadRoom } : undefined}><Suspense fallback={null}><BoardLead accountId={accountId} today={isToday} unread={unread} onKnown={leadKnown} onLogTrade={() => logRef.current?.()}
+            <div data-board-lead="" ref={leadRef} style={leadRoom ? { minHeight: leadRoom } : undefined}><Suspense fallback={null}><BoardLead accountId={accountId} today={isToday} unread={unread} onKnown={leadKnown} onLogTrade={e => logRef.current?.(e?.currentTarget)}
               offer={boards.settings.tidy === 2} onTake={api.takeStarters} onKeep={() => api.setSetting('tidy', 1)} /></Suspense></div>
             <JournalSettingsContext.Provider value={settings}><BoardChartContext.Provider value={chartLink}>
               <Suspense fallback={<div className={s.boardHold} role="status" aria-label="Loading your board" />}><DoorBody door={boardDoor} board={board} cards={data.cards} view={view} edit={edit} movable={movable} api={api} phone={phone} fit={phone ? false : tablet ? 'tall' : true}

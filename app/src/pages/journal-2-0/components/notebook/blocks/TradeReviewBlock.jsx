@@ -110,7 +110,7 @@ function Tags({ tags }) {
   return (
     <>
       {mistakes.length > 0 && <p>{`Mistakes: ${mistakes.join(', ')}`}</p>}
-      {emotions.length > 0 && <p>{`Emotions: ${emotions.join(', ')}`}</p>}
+      {emotions.length > 0 && <p>{`Feelings: ${emotions.join(', ')}`}</p>}
     </>
   )
 }

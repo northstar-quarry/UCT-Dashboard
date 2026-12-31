@@ -4,20 +4,22 @@
 // (true or false) makes it one of a choice, `tick` something that is on or off by itself: both show a tick when they are.
 // `foot`: words under the rows, for something the menu holds back and why. Choosing a row gives the focus back to the
 // button first, so a window that the row opens returns it there when it closes.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+// `openRef`: given a function that opens the same list from another button, under that one.
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import UIcon from '../../../components/ui/UIcon'
 import useFollowButton from '../../../hooks/useFollowButton'
 import s from './Board.module.css'
 
-export default function MenuButton({ label, menuLabel = label, title = 'More', items, className = s.wBtn, icon = 'more', size = 15, testId = 'widget-menu', buttonRef = null, children = null, buttonProps = null, foot = null }) {
+export default function MenuButton({ label, menuLabel = label, title = 'More', items, className = s.wBtn, icon = 'more', size = 15, testId = 'widget-menu', buttonRef = null, openRef = null, children = null, buttonProps = null, foot = null }) {
   const [at, setAt] = useState(null)
   const own = useRef(null)
   const btn = buttonRef || own
+  const from = useRef(null)      // the button the list hangs on
   const menu = useRef(null)
   const open = !!at
   const place = () => {
-    const el = btn.current
+    const el = from.current
     if (!el) return
     const r = el.getBoundingClientRect()
     const win = el.ownerDocument.defaultView || window
@@ -28,20 +30,25 @@ export default function MenuButton({ label, menuLabel = label, title = 'More', i
     }
     setAt((was) => (was && was.top === next.top && was.right === next.right ? was : { ...next, body: el.ownerDocument.body }))
   }
-  // Its size is known once it is drawn: a long one is moved up until its end shows.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `place` is new every render; the size changes with the rows
+  // Its size is known once it is drawn, and changes with the rows: a long one is moved up until its end shows.
   useLayoutEffect(() => { if (open) place() }, [open, items.length])
-  useFollowButton(open, btn, place, () => setAt(null))
+  useFollowButton(open, from, place, () => setAt(null))
   useEffect(() => {
     if (!open) return undefined
-    const doc = btn.current?.ownerDocument || document
-    const away = (e) => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) setAt(null) }
+    const doc = from.current?.ownerDocument || document
+    const away = (e) => { if (!menu.current?.contains(e.target) && !from.current?.contains(e.target)) setAt(null) }
     doc.addEventListener('pointerdown', away, true)
     menu.current?.querySelector('[role^="menuitem"]:not([disabled])')?.focus()
     return () => doc.removeEventListener('pointerdown', away, true)
-  }, [open, btn])
+  }, [open])
+  const press = (el) => {
+    if (open) { setAt(null); return }
+    from.current = el || btn.current
+    place()
+  }
+  useImperativeHandle(openRef, () => press)
   if (!items.length) return null
-  const close = (refocus) => { setAt(null); if (refocus) btn.current?.focus() }
+  const close = (refocus) => { setAt(null); if (refocus) from.current?.focus() }
   const onKey = (e) => {
     const all = [...menu.current.querySelectorAll('[role^="menuitem"]:not([disabled])')]
     const i = all.indexOf(e.target.ownerDocument.activeElement)
@@ -54,12 +61,12 @@ export default function MenuButton({ label, menuLabel = label, title = 'More', i
   return (
     <>
       <button ref={btn} type="button" className={className} aria-label={label} title={title} aria-haspopup="menu" aria-expanded={open}
-        data-open={open ? '' : undefined} onClick={() => (open ? close(false) : place())} {...(buttonProps || {})}><UIcon name={icon} size={size} gold={false} />{children}</button>
+        data-open={open ? '' : undefined} onClick={e => press(e.currentTarget)} {...(buttonProps || {})}><UIcon name={icon} size={size} gold={false} />{children}</button>
       {at && createPortal(
         <div ref={menu} className={s.wMenu} data-testid={testId} style={{ top: at.top, right: at.right }} onKeyDown={onKey}>
           <div role="menu" aria-label={menuLabel} className={s.wMenuRows}>{items.map(it => (
             <button key={it.label} type="button" role={it.on !== undefined ? 'menuitemradio' : it.tick !== undefined ? 'menuitemcheckbox' : 'menuitem'} aria-checked={it.on ?? it.tick} className={s.wMenuItem} aria-label={it.name} disabled={it.off} data-line={it.line ? '' : undefined} data-danger={it.danger ? '' : undefined}
-              onClick={() => { const el = btn.current; close(true); it.run(el) }}>
+              onClick={() => { const el = from.current; close(true); it.run(el) }}>
               <span className={s.wMenuIcon}>{(it.on ?? it.tick ?? true) && <UIcon name={it.on || it.tick ? 'check' : it.icon} size={14} gold={false} />}</span><span>{it.label}</span>
             </button>
           ))}</div>

@@ -165,6 +165,22 @@ def _empty_bucket(d: str) -> dict[str, Any]:
     }
 
 
+def _add_r(b: dict[str, Any], r: Any) -> None:
+    """One more trade's R on its day, asked before the trade is counted. A day on which no trade had an R has none itself (None, a
+    dash on the page). Until 2026-12-31 it said 0, as if its trades had come out even."""
+    if r is not None:
+        b["rSum"] = (b["rSum"] or 0.0) + float(r)
+    elif not b["tradeCount"]:
+        b["rSum"] = None
+
+
+def _r_total(days: list[dict[str, Any]]) -> float | None:
+    """The R of several days: of those that have one. None when there were trades and not one of them had an R, 0 without a trade."""
+    traded = [d.get("rSum") for d in days if d.get("tradeCount")]
+    known = [r for r in traded if r is not None]
+    return sum(known) if known or not traded else None
+
+
 def _aggregate_trades(
     rows: list[sqlite3.Row],
     account_size: float,
@@ -185,8 +201,7 @@ def _aggregate_trades(
         _keys = r.keys()
         _fees = float(r["fees"]) if "fees" in _keys and r["fees"] is not None else 0.0
         b["pnlDollar"] += float(r["pnl_dollar"] or 0) - _fees
-        if r["r_multiple"] is not None:
-            b["rSum"] += float(r["r_multiple"])
+        _add_r(b, r["r_multiple"])
         b["tradeCount"] += 1
         if r["result"] == "Win":
             b["winners"] += 1
@@ -202,7 +217,7 @@ def _aggregate_trades(
     days = sorted(bucket.values(), key=lambda x: x["date"])
 
     total_pnl = sum(b["pnlDollar"] for b in days)
-    total_r = sum(b["rSum"] for b in days)
+    total_r = _r_total(days)
     # Equity-side fees for this window. pnl_dollar is stored GROSS, so gross =
     # net + fees for the equity portion (folded-in option strategies already
     # embed their fees in a net pnl_dollar, hence equity rows only here).
@@ -431,7 +446,7 @@ def _account_equity_days(
         "winners": winners,
         "losers": losers,
         "winRate": (winners / (winners + losers)) if (winners + losers) > 0 else None,
-        "rSum": sum(c.get("rSum", 0.0) for c in closed_days),
+        "rSum": _r_total(closed_days),
     }
     return days, totals
 
@@ -525,8 +540,7 @@ def _union_strategy_aggregates(
             continue
         b = bucket.setdefault(d, _empty_bucket(d))
         b["pnlDollar"] += float(s["pnl_dollar"] or 0)
-        if s["r_multiple"] is not None:
-            b["rSum"] += float(s["r_multiple"])
+        _add_r(b, s["r_multiple"])
         b["tradeCount"] += 1
         if s["result"] == "Win":
             b["winners"] += 1

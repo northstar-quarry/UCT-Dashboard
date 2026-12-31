@@ -636,6 +636,9 @@
     "measures": [
      {
       "key": "net_pnl"
+     },
+     {
+      "key": "trades"
      }
     ],
     "range": {
@@ -881,9 +884,9 @@
   },
   {
    "id": "hour-net",
-   "name": "Net by time of day",
+   "name": "Net by hour opened",
    "group": "Edge",
-   "blurb": "Net result by the hour the trade was opened, Eastern time.",
+   "blurb": "Net result by the time of day the trade was opened, Eastern time.",
    "w": 6,
    "h": 6,
    "minW": 4,
@@ -894,6 +897,9 @@
     "measures": [
      {
       "key": "net_pnl"
+     },
+     {
+      "key": "trades"
      }
     ],
     "range": {
@@ -909,9 +915,9 @@
   },
   {
    "id": "hour-win-rate",
-   "name": "Win rate by time of day",
+   "name": "Win rate by hour opened",
    "group": "Edge",
-   "blurb": "Win rate by the hour the trade was opened.",
+   "blurb": "Win rate by the time of day the trade was opened, Eastern time.",
    "w": 6,
    "h": 6,
    "minW": 4,
@@ -937,9 +943,9 @@
   },
   {
    "id": "hour-expectancy",
-   "name": "Expectancy by time of day",
+   "name": "Expectancy by hour opened",
    "group": "Edge",
-   "blurb": "Average R by the hour the trade was opened.",
+   "blurb": "Average R by the time of day the trade was opened, Eastern time.",
    "w": 6,
    "h": 6,
    "minW": 4,
@@ -978,6 +984,9 @@
     "measures": [
      {
       "key": "net_pnl"
+     },
+     {
+      "key": "trades"
      }
     ],
     "range": {
@@ -1034,6 +1043,9 @@
     "measures": [
      {
       "key": "net_pnl"
+     },
+     {
+      "key": "trades"
      }
     ],
     "range": {
@@ -1836,9 +1848,9 @@
   },
   {
    "id": "hour-trades",
-   "name": "Trades by time of day",
+   "name": "Trades by hour opened",
    "group": "Edge",
-   "blurb": "How many trades you open in each hour, Eastern time.",
+   "blurb": "How many trades you open at each time of day, Eastern time.",
    "w": 6,
    "h": 6,
    "minW": 4,

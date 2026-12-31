@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Routes, Route } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -224,6 +224,19 @@ describe('PositionDetailPage: the Research menu', () => {
 })
 
 const yourTrades = () => within(screen.getByTestId('your-trades'))
+
+describe('PositionDetailPage: the space beside the page', () => {
+  const at = (frame) => render(
+    <MemoryRouter initialEntries={['/journal-2-0/position/AAPL']}>
+      <Routes><Route element={frame}><Route path="/journal-2-0/position/:sym" element={<PositionDetailPage />} /></Route></Routes>
+    </MemoryRouter>,
+  ).container.firstChild
+  it('is the frame\'s in the Journal, and its own where nothing stands around it', () => {
+    expect(at(<Outlet context={{ settings: null }} />)).toHaveAttribute('data-framed')
+    cleanup()
+    expect(at(<Outlet />)).not.toHaveAttribute('data-framed')
+  })
+})
 
 describe('PositionDetailPage: nothing stands on the candles', () => {
   const cover = async () => (await screen.findByTestId('chart', {}, { timeout: 8000 })).getAttribute('data-cover')

@@ -148,19 +148,20 @@ export function fmtValue(v, fmt) {
   }
 }
 
-/** A value short enough for a heat-map cell ("+1.5k", "-200", "55%", "+1.5R"). "no data" when unknown. */
+/** A value short enough for a heat-map cell ("+1.5K", "-200", "55%", "+1.5R"). "no data" when unknown. Capital letters, as the calendar
+ *  (lib/shortDollar.js) and the site's charts write them: until 2026-12-31 "$1k" stood under a calendar that said "+$1.5K". */
 export function compactValue(v, fmt) {
   if (!finite(v)) return NO_DATA
   const sign = v > 0 ? '+' : v < 0 ? '-' : ''
   const a = Math.abs(v)
-  // ⛔ Never "+0" (or "-0.00") for a value that is not zero, and never "1000" or "1000.0k": a value that ROUNDS up
-  // to the next unit is written in it ("1.0k", "1.0m").
+  // ⛔ Never "+0" (or "-0.00") for a value that is not zero, and never "1000" or "1000.0K": a value that ROUNDS up
+  // to the next unit is written in it ("1.0K", "1.0M").
   const tiny = (unit = '') => (v < 0 ? `>-0.01${unit}` : `+<0.01${unit}`)
   const short = (x) => {
     if (x > 0 && x < 0.005) return null
-    if (Number((x / 1e9).toFixed(1)) >= 1 || Number((x / 1e6).toFixed(1)) >= 1000) return `${(x / 1e9).toFixed(1)}b`
-    if (Number((x / 1e6).toFixed(1)) >= 1 || Number((x / 1e3).toFixed(1)) >= 1000) return `${(x / 1e6).toFixed(1)}m`
-    if (Math.round(x) >= 1000) return `${(x / 1e3).toFixed(1)}k`
+    if (Number((x / 1e9).toFixed(1)) >= 1 || Number((x / 1e6).toFixed(1)) >= 1000) return `${(x / 1e9).toFixed(1)}B`
+    if (Number((x / 1e6).toFixed(1)) >= 1 || Number((x / 1e3).toFixed(1)) >= 1000) return `${(x / 1e6).toFixed(1)}M`
+    if (Math.round(x) >= 1000) return `${(x / 1e3).toFixed(1)}K`
     if (x > 0 && x < 0.5) return x.toFixed(2)
     return `${Math.round(x)}`
   }

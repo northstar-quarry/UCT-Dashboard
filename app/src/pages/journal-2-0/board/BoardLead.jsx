@@ -2,13 +2,12 @@
 // once the offer of the simpler set of boards (boardModel.tidied), and on the Today board the first steps of a member with
 // no trades and the first edge report.
 import { Suspense, useEffect, useState } from 'react'
-import { useSWRConfig } from 'swr'
 import usePreferences from '../../../hooks/usePreferences'
 import DisciplineLockStrip from '../components/DisciplineLockStrip'
 import LoadFailed from '../components/LoadFailed'
+import Toast from '../components/Toast'
 import useFirstReport from '../hooks/useFirstReport'
 import useTodayState from '../hooks/useTodayState'
-import { invalidateJournal } from '../lib/invalidateJournal'
 import lazyChunk from '../lib/lazyChunk'
 import { TodayZeroCompact, onboardingDismissed } from '../surfaces/today/TodayZeroData'
 import UIcon from '../../../components/ui/UIcon'
@@ -16,7 +15,7 @@ import s from './Board.module.css'
 
 export const REPORT_READY = 'Your first edge report is ready: what your trades already say about how you trade.'
 const FirstEdgeReport = lazyChunk(() => import('../components/onboarding/FirstEdgeReport'))
-const ImportCsvModal = lazyChunk(() => import('../components/ImportCsvModal'))
+const LogExtraDialog = lazyChunk(() => import('../components/LogExtraDialog'))
 
 /** What could not be read: one sentence with one "Try again" for all of it. A refusal that says why ("Busy right now…",
  *  useBoardData.js) keeps its words, in a line of its own. */
@@ -35,8 +34,8 @@ function TodayLead({ accountId, onLogTrade, onKnown, unread }) {
   const { zeroData, isLoading, failed, failures } = useTodayState()
   const { show, dismiss } = useFirstReport()
   const { prefs, setPref } = usePreferences()
-  const { mutate } = useSWRConfig()
   const [importing, setImporting] = useState(false)
+  const [said, setSaid] = useState('')
   const [reading, setReading] = useState(false)
   // What there is to say is known, or has changed (closed, read): the room held for it becomes its own height again.
   const says = isLoading ? null : failed ? 'failed' : show ? (reading ? 'report' : 'ready') : zeroData && !onboardingDismissed(prefs) ? 'steps' : ''
@@ -53,16 +52,10 @@ function TodayLead({ accountId, onLogTrade, onKnown, unread }) {
         </div>
       )}
       {says === 'report' && <div><Suspense fallback={null}><FirstEdgeReport accountId={accountId} onDismiss={dismiss} /></Suspense></div>}
-      {says === 'steps' && (
-        <div>
-          <TodayZeroCompact onImport={() => setImporting(true)} onLogTrade={onLogTrade} onDismiss={() => setPref('journal_onboarding_dismissed', '1')} />
-          {importing && (
-            <Suspense fallback={null}>
-              <ImportCsvModal onClose={() => setImporting(false)} onConfirmed={() => { setImporting(false); invalidateJournal(mutate) }} />
-            </Suspense>
-          )}
-        </div>
-      )}
+      {says === 'steps' && <div><TodayZeroCompact onImport={() => setImporting(true)} onLogTrade={onLogTrade} onDismiss={() => setPref('journal_onboarding_dismissed', '1')} /></div>}
+      {/* The bar's own import, which says how many trades came in. Not inside the first steps: they go with the first trade, and took the words along. */}
+      {importing && <Suspense fallback={null}><LogExtraDialog kind="import" say={setSaid} onClose={() => setImporting(false)} /></Suspense>}
+      <Toast message={said} tone="success" onDismiss={() => setSaid('')} />
     </>
   )
 }

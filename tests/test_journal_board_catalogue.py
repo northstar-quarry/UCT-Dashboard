@@ -9,7 +9,7 @@ import copy
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -22,7 +22,8 @@ from tests.test_widget_options_source import add_opt
 from tests.test_widget_sources import UID, add_account, add_trade, conn  # noqa: F401
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATALOGUE = os.path.join(REPO, "app", "src", "pages", "journal-2-0", "board", "catalogue.json")
+PAGE = os.path.join(REPO, "app", "src", "pages", "journal-2-0")
+CATALOGUE = os.path.join(PAGE, "board", "catalogue.json")
 NOW = datetime(2026, 10, 24, 15, 30, tzinfo=timezone.utc)
 
 with open(CATALOGUE, encoding="utf-8") as _fh:
@@ -104,6 +105,25 @@ def test_the_boards_range_and_filter_bar_reach_every_widget_that_follows_them(co
         else:                                   # a source with no side says nothing was applied
             assert "scope" not in p, c["key"]
     assert {"closed_trades", "trading_days"} <= seen           # both branches above were taken
+
+
+def test_the_page_counts_the_days_of_a_range_as_the_engine_does():
+    """A board keeps a range by its name, a page two days in its address: `lib/rangeDays.js` turns one into the other when a member goes
+    from a board to Insights or comes from there to a board. Its own test reads the same cases."""
+    with open(os.path.join(PAGE, "lib", "rangeDays.cases.json"), encoding="utf-8") as fh:
+        cases = json.load(fh)
+    assert len(cases) >= 5
+    for today, ranges in cases.items():
+        for token, first in ranges.items():
+            r = wplan.resolve_range({"token": token}, date.fromisoformat(today))
+            assert (r.from_day, r.to_day) == (first, today), (today, token)
+
+
+def test_the_board_names_the_number_of_trades_the_engine_waits_for():
+    """The bar says "Example numbers until you have 5 closed trades" (board/boardWords.js)."""
+    with open(os.path.join(PAGE, "board", "boardWords.js"), encoding="utf-8") as fh:
+        said = re.search(r"^export const SAMPLE_BELOW = (\d+)$", fh.read(), re.M)
+    assert said and int(said.group(1)) == run.SAMPLE_BELOW
 
 
 def test_the_name_of_an_empty_group_fits_a_narrow_card():

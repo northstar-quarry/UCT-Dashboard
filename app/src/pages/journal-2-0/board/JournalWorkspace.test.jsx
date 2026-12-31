@@ -1,8 +1,10 @@
 // The workspace page, drawn for real over a faked server: what a member sees and what each control asks for.
+import { useEffect } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { SWRConfig } from 'swr'
+import { rememberScroll } from '../../../lib/scrollMemo'
 import { ROOM_KEY, forgetRooms, roomOf } from './keptRoom'
 import { isFirstRunStageHeld } from '../../../components/firstRun/firstRunStage'
 
@@ -14,9 +16,21 @@ vi.mock('../../../hooks/usePreferences', () => ({
 vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'acc-1', account: null, accounts: [], setAccount: () => {} }) }))
 // The bar's own two controls have their own tests; here they are only in their place.
 vi.mock('../components/accounts/AccountSelector', () => ({ default: () => <span data-testid="account" /> }))
-vi.mock('../LogTradeButton', () => ({ default: () => <span data-testid="log-trade" /> }))
-// Its own test: BoardLead.test.jsx. Here only what it is told about a board that could not be read.
-vi.mock('./BoardLead', () => ({ default: ({ unread }) => (unread ? <button type="button" data-testid="unread" data-stale={unread.stale} onClick={() => unread.retry()}>{unread.what}</button> : null) }))
+const logged = vi.hoisted(() => ({ under: null }))
+vi.mock('../LogTradeButton', async () => {
+  const { useImperativeHandle } = await import('react')
+  return { default: function LogTrade({ openRef }) {
+    useImperativeHandle(openRef, () => (el) => { logged.under = el })
+    return <span data-testid="log-trade" />
+  } }
+})
+// Its own test: BoardLead.test.jsx. Here only what it is told about a board that could not be read, and the press on its "Log a trade".
+vi.mock('./BoardLead', () => ({ default: ({ unread, today, onLogTrade }) => (
+  <>
+    {unread && <button type="button" data-testid="unread" data-stale={unread.stale} onClick={() => unread.retry()}>{unread.what}</button>}
+    {today && <button type="button" data-testid="first-steps" onClick={onLogTrade}>steps</button>}
+  </>
+) }))
 vi.mock('../../../hooks/useBreakpoint', () => ({ useIsPhone: () => false, useIsTablet: () => false, useIsTouch: () => false }))
 vi.mock('react-grid-layout', () => {
   const Grid = ({ children, isDraggable, isResizable, useCSSTransforms }) => <div data-testid="grid" data-on={[isDraggable, isResizable, useCSSTransforms].join()}>{children}</div>
@@ -54,8 +68,9 @@ vi.mock('../../charts/popout/PopoutWindow', async () => {
     return <div data-testid="popout-window" data-title={title}>{children}</div>
   } }
 })
-import JournalWorkspace, { EXAMPLE_NOTE, loadAllOfIt } from './JournalWorkspace'
-import { ASK_OWN, ASK_SAMPLE } from './windows'
+import JournalWorkspace, { loadAllOfIt } from './JournalWorkspace'
+import { EXAMPLE_NOTE, THESE_ARE_EXAMPLES } from './boardWords'
+import { ASK_OWN } from './windows'
 import { BOARDS_PREF, boardFromPreset } from './boardModel'
 import { TYPES, WIDGET_LIST, cardsFor } from './widgetRegistry'
 import { colourVars } from './widgetColours'
@@ -96,9 +111,9 @@ function fakeServer() {
     return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })
   })
 }
-const draw = () => render(
+const draw = (url = '/journal', props = {}) => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-    <MemoryRouter initialEntries={['/journal']}><JournalWorkspace /></MemoryRouter>
+    <MemoryRouter initialEntries={[url]}><JournalWorkspace {...props} /></MemoryRouter>
   </SWRConfig>,
 )
 const lastCards = () => posts[posts.length - 1].cards
@@ -106,7 +121,7 @@ const OVERVIEW = PRESETS.find(p => p.id === 'overview')
 const onPreset = preset => ({ [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [boardFromPreset(preset, 'b-1', TYPES)] }) })
 // Most of these look at a member on a small board of numbers of their own. `{}` is a member with nothing stored.
 const NUMBERS = [['net-pnl', 0, 0, 3, 3], ['win-rate', 3, 0, 3, 3], ['profit-factor', 6, 0, 3, 3], ['equity-curve', 0, 3, 8, 7], ['setup-net', 8, 3, 4, 7]]
-const onNumbers = () => ({ [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [{ id: 'b-1', name: 'Numbers',
+const onNumbers = (settings = {}) => ({ [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1, ...settings }, boards: [{ id: 'b-1', name: 'Numbers',
   widgets: NUMBERS.map(([type, x, y, w, h], i) => ({ id: `w-${i + 1}`, type, x, y, w, h })) }] }) })
 const boardTabs = () => within(screen.getByRole('tablist', { name: 'Boards' })).getAllByRole('tab')
 // Everything a card can do is in its one menu, its settings too; everything about the boards is in one window.
@@ -197,6 +212,70 @@ describe('the Journal workspace', () => {
     expect(lastCards().length).toBeLessThanOrEqual(40)                          // what the server answers in one go
     const strip = widgets.find(w => w.type === 'results')
     expect(lastCards().filter(c => c.key.startsWith(`${strip.id}:`)).length).toBeGreaterThan(1)
+  })
+
+  it('a door from Insights opens the log on the trades it counted: the filter in the address is the board\'s from the first request on', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1, side: 'Long' }, boards: [
+      { id: 'b-1', name: 'Numbers', widgets: [{ id: 'w-1', type: 'win-rate', x: 0, y: 0, w: 3, h: 3 }] },
+      { id: 'b-2', name: 'Trades', preset: 'trades', changed: true, widgets: [{ id: 'w-2', type: 'trade-log', x: 0, y: 0, w: 12, h: 12 }, { id: 'w-3', type: 'net-pnl', x: 0, y: 12, w: 3, h: 3 }] }] }) }
+    draw('/journal/trades?seg=closed&sc_setup=VCP&sc_v=1')
+    expect(JSON.parse(screen.getByTestId('part-widget').dataset.view)).toEqual({ range: 'all', accountId: 'acc-1', scope: { setups: ['VCP'] } })
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(lastCards()[0].settings).toEqual({ range: { token: 'all' }, accountId: 'acc-1', scope: { setups: ['VCP'] } })
+    // and the bar says it, to be dropped like a filter chosen there
+    expect(screen.getByRole('button', { name: 'Stop filtering by Setup: VCP' })).toBeTruthy()
+  })
+  it('hands "All insights" what the bar shows of the board\'s dates and filter, and nothing where the bar shows none or Insights is a board', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T15:00:00Z') })
+    const run = vi.fn()
+    const menu = { items: [{ label: 'All insights', icon: 'chart', run }], newAccount: () => {} }
+    const asked = (settings, boards, boardId = 'b-1') => {
+      prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId, settings: { sections: 1, ...settings }, boards }) }
+      draw('/journal', { menu })
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'All insights' }))
+      cleanup()
+      return run.mock.calls.at(-1)[1]
+    }
+    const one = type => ({ id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type, x: 0, y: 0, w: 4, h: 4 }] })
+    expect(asked({}, [one('net-pnl')])).toBe('?sc_from=2026-10-03&sc_to=2026-12-31&sc_v=1')
+    expect(asked({ range: 'all', side: 'Short', setups: ['Flag'] }, [one('net-pnl')])).toBe('?sc_side=Short&sc_setup=Flag&sc_v=1')
+    expect(asked({ range: 'all' }, [one('net-pnl')])).toBe('')
+    expect(asked({ side: 'Short' }, [one('month-calendar')]), 'a calendar keeps its own dates').toBe('?sc_side=Short&sc_v=1')
+    expect(asked({ side: 'Short' }, [one('today-note')]), 'nothing on this board is filtered').toBe('')
+    expect(asked({ side: 'Short' }, [one('net-pnl'), { id: 'b-2', name: 'Insights', widgets: [{ id: 'w-2', type: 'insights-page', x: 0, y: 0, w: 12, h: 12 }] }]), 'that board has the filter already').toBe('')
+  })
+
+  it('"Log a trade" of the first steps opens the menu of the bar\'s own button, under the one that was pressed', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [
+      { id: 'b-1', name: 'Today', preset: 'today', changed: true, widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }] }) }
+    draw()
+    const pressed = await screen.findByTestId('first-steps')
+    fireEvent.click(pressed)
+    expect(logged.under).toBe(pressed)
+  })
+
+  it('a list of the filter window that could not be read says so once, with Try again, and never that the member has none', async () => {
+    const answers = globalThis.fetch
+    let fails = true
+    globalThis.fetch = vi.fn((url, init) => (fails && String(url).includes('/vocabulary?field=') ? Promise.reject(new TypeError('Failed to fetch')) : answers(url, init)))
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    const win = await screen.findByTestId('board-filters')
+    expect(await within(win).findByText("Couldn't reach the server to load your setups, your mistake tags and your feeling tags.")).toBeTruthy()
+    expect(win.textContent).not.toContain('You have not used')
+    fails = false
+    fireEvent.click(within(win).getByRole('button', { name: 'Try again' }))
+    expect(await within(win).findAllByRole('checkbox', { name: 'VCP' })).toHaveLength(3)
+    expect(win.textContent).not.toContain("Couldn't")
+  })
+  it('a filter window with nothing to tick says so when that is the answer', async () => {
+    const answers = globalThis.fetch
+    globalThis.fetch = vi.fn((url, init) => (String(url).includes('/vocabulary?field=') ? Promise.resolve(new Response(JSON.stringify({ field: 'setup', values: [] }), { status: 200, headers: { 'content-type': 'application/json' } })) : answers(url, init)))
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    const win = await screen.findByTestId('board-filters')
+    for (const name of ['setup', 'mistake', 'feeling']) expect(await within(win).findByText(`You have not used a ${name} on a trade yet.`)).toBeTruthy()
   })
 
   it('sends a filter to every widget that follows the board', async () => {
@@ -367,7 +446,8 @@ describe('the Journal workspace', () => {
   it('a card a ready-made board named takes the name of what it now shows; a name of the member\'s own stays', async () => {
     const named = PRESETS.flatMap(p => p.widgets).find(w => w.title && WIDGET_LIST.some(d => d.id === w.type))
     prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [{ id: 'b-1', name: 'Mine', widgets: [
-      { id: 'w-1', type: 'hold-expectancy', x: 0, y: 0, w: 4, h: 5, title: named.title }, { id: 'w-2', type: 'hour-net', x: 4, y: 0, w: 4, h: 5, title: 'My mornings' }] }] }) }
+      { id: 'w-1', type: 'hold-expectancy', x: 0, y: 0, w: 4, h: 5, title: named.title }, { id: 'w-2', type: 'hour-net', x: 4, y: 0, w: 4, h: 5, title: 'My mornings' },
+      { id: 'w-3', type: 'hour-net', x: 8, y: 0, w: 4, h: 5, title: 'Hour' }] }] }) }                 // what Performance called it until 2026-12-31
     draw()
     const pick = async (title, option) => {
       fireEvent.click(within(settingsOf(title)).getByRole('button', { name: /^Show: / }))
@@ -375,7 +455,8 @@ describe('the Journal workspace', () => {
     }
     await pick(named.title, 'Win rate')
     await pick('My mornings', 'Win rate')
-    expect(screen.getAllByTestId('board-widget').map(w => w.getAttribute('aria-label'))).toEqual(['Win rate by hold time', 'My mornings'])
+    await pick('Hour', 'Win rate')
+    expect(screen.getAllByTestId('board-widget').map(w => w.getAttribute('aria-label'))).toEqual(['Win rate by hold time', 'My mornings', 'Win rate by hour opened'])
   })
 
   it('a widget\'s settings window offers its fine settings, and each one is applied and undone by Reset', async () => {
@@ -587,7 +668,7 @@ describe('the Journal workspace', () => {
     find('win rate by weekday')
     fireEvent.click(within(screen.getByTestId('ask-bar')).getByRole('button', { name: /^Make it from my words/ }))
     const answer = await screen.findByTestId('ask-answer')
-    expect(answer.textContent).toContain(ASK_SAMPLE)
+    expect(answer.textContent).toContain(THESE_ARE_EXAMPLES)
     expect(answer.textContent).not.toContain(ASK_OWN)
   })
   it('asks in the member\'s own words: the answer is shown first, and only "Add to this board" saves and places it', async () => {
@@ -603,7 +684,7 @@ describe('the Journal workspace', () => {
     expect(answer.textContent).toContain('Win rate by setup, year to date')
     expect(answer.textContent).toContain('Win rate for closed trades by setup, year to date. 42 trades.')
     expect(answer.textContent).toContain(ASK_OWN)
-    expect(answer.textContent).not.toContain(ASK_SAMPLE)
+    expect(answer.textContent).not.toContain(THESE_ARE_EXAMPLES)
     expect(creates).toEqual([])                                            // asking saved nothing
     const before = screen.getAllByTestId('board-widget').length
     fireEvent.click(within(answer).getByRole('button', { name: 'Add to this board' }))
@@ -724,7 +805,7 @@ describe('the Journal workspace', () => {
     await waitFor(() => expect(posts.length).toBe(1))
     settingsOf('Net P&L')
     const box = await screen.findByTestId('what-this-shows')
-    expect(box.textContent).toContain('These are example numbers.')
+    expect(box.textContent).toContain('These are example numbers. Yours replace them once you have 5 closed trades.')
     expect(box.textContent).toMatch(/Read1 row(?!s)/)
     expect(box.textContent).not.toContain('Range')
     unmount()
@@ -735,7 +816,7 @@ describe('the Journal workspace', () => {
     expect(screen.queryByTestId('what-this-shows')).toBeNull()
   })
 
-  it('says so when the member has built nothing, or when their widgets cannot be read', async () => {
+  it('says so when the member has built nothing, or when their widgets cannot be read, with a way to ask again', async () => {
     myWidgets = []
     const { unmount } = draw()
     customize()
@@ -747,25 +828,54 @@ describe('the Journal workspace', () => {
     draw()
     customize()
     section('My widgets')
-    expect(await screen.findByText('Your own widgets could not be read. Try again in a moment.')).toBeTruthy()
+    expect(await screen.findByText("Couldn't load your own widgets.")).toBeTruthy()
+    expect(screen.queryByText('You have not built a widget yet.')).toBeNull()
+    // a search looks through them too, so it says that it could not
+    find('friday')
+    expect(screen.getByText("Couldn't load your own widgets.")).toBeTruthy()
+    find('')
+    myWidgets = [{ id: 'def-7', name: 'Friday fades' }]
+    fireEvent.click(within(screen.getByTestId('my-widgets')).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Friday fades')).toBeTruthy()
+    expect(screen.queryByText("Couldn't load your own widgets.")).toBeNull()
   })
 
-  it('Look changes the page it sits on, and Restore puts every choice back', async () => {
+  it('Look changes the page it sits on, and Restore puts every choice of the tab back, the Journal\'s own look among them', async () => {
+    prefs.value = { ...onNumbers({ openOn: 'first' }), journal_density: JSON.stringify({ rows: 'dense', gap: 'tight', legend: 'price', theme: { id: 'midnight-navy', name: 'Midnight navy' }, looks: [{ id: 'l-1', name: 'Mine', values: { rows: 'dense' } }] }) }
     draw()
     customize('Look')
     const win = screen.getByTestId('journal-settings')
     expect(within(win).getByRole('link', { name: /^App theme/ }).getAttribute('href')).toBe('/settings?section=appearance')
+    // following the Charts board: its look is not this button's to change, and the tab says so
     expect(within(win).getByRole('button', { name: 'Restore UCT defaults' }).disabled).toBe(true)
+    expect(within(win).getByText('The look of your Charts board stays as it is.')).toBeTruthy()
     fireEvent.click(within(win).getByRole('button', { name: /^Look comes from/ }))
     fireEvent.click(await screen.findByRole('option', { name: "This Journal's own" }))
+    // what it promises is what a press does: a checklist, a note or a price has no trades to open
+    expect(within(win).getByText('On most figures that count your trades. A widget can still turn it off for itself.')).toBeTruthy()
     fireEvent.click(within(win).getByRole('checkbox', { name: /Click a number to open its trades/ }))
     expect(within(win).getByRole('checkbox', { name: /Click a number/ }).getAttribute('aria-checked')).toBe('false')
     await act(async () => { await new Promise(r => setTimeout(r, 600)) })
     const saved = () => JSON.parse(prefs.setPref.mock.calls.filter(c => c[0] === BOARDS_PREF).at(-1)[1]).settings
-    expect(saved()).toEqual({ sections: 1, tidy: 1, lookFrom: 'own', noDrill: true })
+    expect(saved()).toMatchObject({ openOn: 'first', lookFrom: 'own', noDrill: true })
     fireEvent.click(within(win).getByRole('button', { name: 'Restore UCT defaults' }))
+    const [key, updater] = prefs.setPrefMerged.mock.calls.at(-1)
+    expect(key).toBe('journal_density')
+    // the size, the style and the widget theme are the standard ones; a saved look and the settings of the charts are not this tab's
+    expect(updater(prefs.value.journal_density)).toEqual({ legend: 'price', looks: [{ id: 'l-1', name: 'Mine', values: { rows: 'dense' } }] })
     await act(async () => { await new Promise(r => setTimeout(r, 600)) })
-    expect(saved()).toEqual({ sections: 1, tidy: 1 })
+    expect(saved()).toMatchObject({ openOn: 'first' })            // chosen on the Boards tab
+    for (const gone of ['lookFrom', 'noDrill', 'palette']) expect(saved()).not.toHaveProperty(gone)
+    expect(within(win).getByRole('button', { name: 'Restore UCT defaults' }).disabled).toBe(true)
+  })
+  it('Restore never changes the Charts board: while the Journal wears its look, only the other choices of the tab go back', async () => {
+    prefs.value = { ...onNumbers({ noDrill: true }), charts_density: JSON.stringify({ rows: 'dense', theme: { id: 'midnight-navy', name: 'Midnight navy' } }) }
+    draw()
+    customize('Look')
+    const win = screen.getByTestId('journal-settings')
+    fireEvent.click(within(win).getByRole('button', { name: 'Restore UCT defaults' }))
+    expect(within(win).getByRole('checkbox', { name: /Click a number/ }).getAttribute('aria-checked')).toBe('true')
+    expect(prefs.setPrefMerged).not.toHaveBeenCalled()
   })
   it('the up and down colours are the whole app\'s: picked here, they are saved there, and the Journal\'s own old choice goes', async () => {
     const on = settings => ({ [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1, tidy: 1, ...settings }, boards: [{ id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }] }) })
@@ -1155,5 +1265,61 @@ describe('the Journal workspace', () => {
     fireEvent.contextMenu(screen.getByRole('tab', { name: 'Morning' }), { clientX: 10, clientY: 10 })
     fireEvent.click(within(screen.getByTestId('board-tab-menu')).getByRole('menuitem', { name: 'Delete' }))
     expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['One'])
+  })
+  it('and gives the keyboard back to the tab when it closes; to the open one after a copy or when that board is gone', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [
+      { id: 'b-1', name: 'One', widgets: [] }, { id: 'b-2', name: 'Two', widgets: [] }] }) }
+    draw()
+    const tabOf = name => screen.getByRole('tab', { name })
+    const menuOf = (name) => { fireEvent.contextMenu(tabOf(name), { clientX: 40, clientY: 50 }); return screen.getByTestId('board-tab-menu') }
+    const press = (name, item) => fireEvent.click(within(menuOf(name)).getByRole('menuitem', { name: item }))
+    const holds = name => waitFor(() => expect(document.activeElement).toBe(tabOf(name)))
+    const openHolds = () => waitFor(() => expect([document.activeElement.getAttribute('role'), document.activeElement.getAttribute('aria-selected')]).toEqual(['tab', 'true']))
+    const menu = menuOf('Two')
+    expect(menu.contains(document.activeElement)).toBe(true)
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(screen.queryByTestId('board-tab-menu')).toBeNull()
+    await holds('Two')
+    press('One', 'Move right')
+    await holds('One')
+    press('Two', 'Duplicate')
+    await openHolds()
+    expect(document.activeElement).not.toBe(tabOf('Two'))
+    press('One', 'Rename')
+    const field = screen.getByRole('textbox', { name: 'Board name' })
+    expect(document.activeElement).toBe(field)
+    fireEvent.change(field, { target: { value: 'Morning' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await holds('Morning')
+    press('Morning', 'Delete')
+    await openHolds()
+  })
+
+  // Every way there and back, with the app's own shell around it: useOpensAt.test.jsx.
+  it('a board or a page of the Journal opens at its top, and Back finds it where it was left', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [
+      { id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] },
+      { id: 'b-2', name: 'Trades', preset: 'trades', changed: true, widgets: [{ id: 'w-2', type: 'trade-log', x: 0, y: 0, w: 12, h: 12 }] }] }) }
+    const way = {}
+    const Where = () => { const go = useNavigate(), at = useLocation(); useEffect(() => { way.go = go; way.at = at }); return null }
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <MemoryRouter initialEntries={['/journal']}><Where /><main><JournalWorkspace page={<p>a page</p>} /></main></MemoryRouter>
+      </SWRConfig>,
+    )
+    const main = document.querySelector('main')
+    const scrollTo = (y) => { main.scrollTop = y; rememberScroll(way.at.key, `${way.at.pathname}${way.at.search}`, y) }     // as Layout.jsx writes it down
+    const goTo = to => act(async () => { way.go(to) })
+    scrollTo(500)
+    fireEvent.click(screen.getByRole('tab', { name: 'Trades' }))
+    expect(main.scrollTop).toBe(0)
+    await goTo('/journal/accounts')
+    expect(screen.getByText('a page')).toBeTruthy()
+    scrollTo(700)
+    await goTo('/journal/community')
+    expect(main.scrollTop, 'from page to page').toBe(0)
+    scrollTo(40)
+    await goTo(-1)
+    expect(main.scrollTop).toBe(700)
   })
 })

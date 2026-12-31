@@ -103,6 +103,14 @@ describe('DayCell: the second figure is the one the day is coloured by', () => {
   })
 })
 
+describe('DayCell coloured by R', () => {
+  it.each([['a day whose trades had no R', null, '1 trade—'], ['one that came out even', 0, '1 trade0R']])('%s', (_name, rSum, words) => {
+    const { container } = renderCell({ summary: { pnlDollar: 500, pnlPercent: 0.03, rSum, tradeCount: 1 }, mode: 'r', basis: 'closed' })
+    expect(container.querySelector('[class*=_small_]').textContent).toBe(words)
+    expect(container.querySelector('button').style.background).toBe('')      // neither has a gain or a loss in R to show
+  })
+})
+
 describe('DayCell opens the day page', () => {
   it('and says where it was opened from, so the day page can go back to a board', async () => {
     const { Routes, Route, useLocation } = await import('react-router-dom')

@@ -1,14 +1,18 @@
-import { render, screen, waitFor, within, fireEvent } from '@testing-library/react'
+import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { SWRConfig } from 'swr'
 import BrokerConnectionsCard from './BrokerConnectionsCard'
 
 let mockIsPaid = true
 vi.mock('../../../context/AuthContext', () => ({
   useAuth: () => ({ isPaid: mockIsPaid, startCheckout: vi.fn() }),
 }))
-vi.mock('../hooks/useBrokerWarming', () => ({
-  default: () => ({ warming: false, broker: null }),
-}))
+let mockPolls = false      // true: the real hook, which asks for the state every 25 seconds
+afterEach(() => { mockPolls = false; vi.useRealTimers() })
+vi.mock('../hooks/useBrokerWarming', async (original) => {
+  const real = (await original()).default
+  return { default: () => (mockPolls ? real() : { warming: false, broker: null }) }
+})
 
 const STATUS = {
   connected: true,
@@ -187,6 +191,56 @@ describe('BrokerConnectionsCard — account nicknames (2026-07-17)', () => {
     expect(screen.queryByText(/UNIQUE/)).toBeNull()
   })
 
+  // Until 2026-12-31 the field closed before the answer came: the typed name was gone, and the old one stood there again.
+  it.each([
+    ['taken by another account', { ok: false, status: 409 }, 'You already have an account named “Swing”.'],
+    ['not saved', { ok: false, status: 500 }, "Couldn't rename Schwab ••728. Try again."],
+  ])('a name that was %s stays in the field, to be changed and saved', async (_why, answer, words) => {
+    let renamed
+    const answers = [answer, {}]
+    globalThis.fetch = vi.fn(async (url, opts) => {
+      if (opts?.method !== 'PUT') return { ok: true, status: 200, json: async () => ({ ...STATUS, accounts: [{ ...ACCT, accountName: renamed ?? ACCT.accountName }] }) }
+      const got = { ok: true, status: 200, ...answers.shift() }
+      if (got.ok) renamed = JSON.parse(opts.body).name
+      return { ...got, json: async () => ({}) }
+    })
+    render(<BrokerConnectionsCard />)
+    fireEvent.click(await screen.findByRole('button', { name: /rename schwab/i }))
+    const field = () => screen.queryByLabelText('Account nickname')
+    fireEvent.change(field(), { target: { value: 'Swing' } })
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    expect(await screen.findByRole('alert')).toHaveTextContent(words)
+    expect(field()).toHaveValue('Swing')
+    fireEvent.change(field(), { target: { value: 'Swing 2' } })
+    expect(screen.queryByRole('alert')).toBeNull()                       // that was about the name before
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    expect(await screen.findByText('Swing 2')).toBeInTheDocument()
+    expect(field()).toBeNull()
+  })
+
+  it('the Enter key and leaving the field save the name once; Escape saves nothing', async () => {
+    let answer
+    mockFetch([['/api/j2/broker/status', { body: { ...STATUS, accounts: [ACCT] } }]])
+    const read = globalThis.fetch
+    globalThis.fetch = vi.fn((url, opts) => (opts?.method === 'PUT' ? new Promise((done) => { answer = done }) : read(url, opts)))
+    const saves = () => globalThis.fetch.mock.calls.filter((x) => x[1]?.method === 'PUT').length
+    render(<BrokerConnectionsCard />)
+    const type = async (name) => {
+      fireEvent.click(await screen.findByRole('button', { name: /rename schwab/i }))
+      fireEvent.change(screen.getByLabelText('Account nickname'), { target: { value: name } })
+      return screen.getByLabelText('Account nickname')
+    }
+    fireEvent.keyDown(await type('Swing'), { key: 'Escape' })
+    expect([saves(), screen.queryByLabelText('Account nickname')]).toEqual([0, null])
+    const field = await type('Swing')
+    fireEvent.keyDown(field, { key: 'Enter' })
+    fireEvent.blur(field)
+    expect(saves()).toBe(1)
+    answer({ ok: true, status: 200, json: async () => ({}) })
+    await waitFor(() => expect(screen.queryByLabelText('Account nickname')).toBeNull())
+    expect(saves()).toBe(1)
+  })
+
   it('shows a custom nickname with the broker identity in the meta line', async () => {
     mockFetch([
       ['/api/j2/broker/status', {
@@ -328,6 +382,19 @@ describe('BrokerConnectionsCard — what could not be read or saved', () => {
     mockFetch([['/api/j2/broker/status', { body: { ...STATUS, accounts: [ACCT] } }]])
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('Up to date, 5 minutes ago')).toBeInTheDocument()
+  })
+
+  it('says when new trades were last asked for, and that does not grow old on an open page', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    mockPolls = true
+    let minutes = 9
+    const at = (min) => new Date(Date.now() - min * 60_000).toISOString()
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ...STATUS, accounts: [{ ...ACCT, lastSyncAt: at(600), fillsCheckedAt: at(minutes) }] }) }))
+    render(<SWRConfig value={{ provider: () => new Map() }}><BrokerConnectionsCard /></SWRConfig>)
+    expect(await screen.findByText('Trades checked 9 minutes ago')).toBeInTheDocument()
+    minutes = 2
+    await act(() => vi.advanceTimersByTimeAsync(26_000))
+    expect(screen.getByText('Trades checked 2 minutes ago')).toBeInTheDocument()
   })
 
   it('a switch that did not go through is said', async () => {

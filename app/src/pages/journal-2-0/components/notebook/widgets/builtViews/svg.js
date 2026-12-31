@@ -210,7 +210,7 @@ export function niceTicks(lo, hi, want = 4) {
   return out
 }
 
-/** One axis value, short: "$40k", "-$2.5k", "50%", "+20R". `step`: the distance between ticks, which says how many
+/** One axis value, short: "$40K", "-$2.5K", "50%", "+20R". `step`: the distance between ticks, which says how many
  *  decimals tell two of them apart. */
 export function axisText(v, fmt, step = 0) {
   const a = Math.abs(v)
@@ -218,8 +218,8 @@ export function axisText(v, fmt, step = 0) {
   const sign = v < 0 ? '-' : ''
   switch (fmt) {
     case 'money': case 'money_whole': case 'money_plain': case 'money_plain_whole':
-      if (a >= 1e6) return `${sign}$${trim(a / 1e6, step < 1e5 ? 2 : 1)}m`
-      if (a >= 1e3) return `${sign}$${trim(a / 1e3, step % 1e3 ? 1 : 0)}k`
+      if (a >= 1e6) return `${sign}$${trim(a / 1e6, step < 1e5 ? 2 : 1)}M`
+      if (a >= 1e3) return `${sign}$${trim(a / 1e3, step % 1e3 ? 1 : 0)}K`
       return `${sign}$${trim(a, a < 10 && step < 1 ? 2 : 0)}`
     case 'pct': case 'pct_signed': return `${trim(v * 100, step && step < 0.01 ? 1 : 0)}%`
     case 'r': return `${v > 0 ? '+' : ''}${trim(v, step && step < 0.1 ? 2 : 1)}R`

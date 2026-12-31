@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react'
 import useSWR, { useSWRConfig } from 'swr'
+import { invalidateJournal } from '../lib/invalidateJournal'
 
 const fetcher = (u) => fetch(u, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
 
 /**
  * Polls broker status while any account is warming (post-connect backfill).
- * Returns { warming, broker, refresh }. On warming true→false, revalidates the
- * trades/positions/performance SWR keys so the journal fills in automatically.
+ * Returns { warming, broker, refresh }. On warming true→false everything made of trades is read
+ * again, so the journal fills in by itself; what is on screen stays until the new answer is there.
  */
 export default function useBrokerWarming() {
   const { mutate } = useSWRConfig()
@@ -19,15 +20,7 @@ export default function useBrokerWarming() {
   const broker = warmingAcct?.brokerageName
 
   useEffect(() => {
-    if (wasWarming.current && !warming) {
-      // Backfill just settled — refresh everything the import populates.
-      mutate((key) => typeof key === 'string' && (
-        key.includes('/api/j2/positions') ||
-        key.includes('/api/j2/trades') ||
-        key.includes('/api/j2/broker/performance') ||
-        key.includes('/api/j2/broker/equity-curve')
-      ), undefined, { revalidate: true })
-    }
+    if (wasWarming.current && !warming) invalidateJournal(mutate)
     wasWarming.current = warming
   }, [warming, mutate])
 

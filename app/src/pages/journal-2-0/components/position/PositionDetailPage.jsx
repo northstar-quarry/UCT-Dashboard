@@ -123,7 +123,9 @@ export function idsBySide(rows, sym) {
 const TRADES = { to: '/journal?j2tab=positions', label: 'Trades' }     // where a page opened from a link goes back to
 
 export default function PositionDetailPage() {
-  const { settings } = useOutletContext() || {}
+  const frame = useOutletContext()
+  const { settings } = frame || {}
+  const framed = frame ? '' : undefined       // inside the Journal's own frame, which has a margin already (pageParts.module.css)
   const onPhone = useIsPhone()
   const { sym: rawSym } = useParams()
   const sym = (rawSym || '').toUpperCase().trim()
@@ -225,10 +227,10 @@ export default function PositionDetailPage() {
   const company = snapshot?.name && snapshot.name.toUpperCase() !== sym ? snapshot.name : null
   const back = <div className={p.top}><BackLink fallback={TRADES} /></div>
 
-  if (!sym) return <div className={p.page}>{back}<p className={p.text}>No symbol.</p></div>
+  if (!sym) return <div className={p.page} data-framed={framed}>{back}<p className={p.text}>No symbol.</p></div>
 
   return (
-    <div className={p.page} data-rows-of-book="">
+    <div className={p.page} data-framed={framed} data-rows-of-book="">
       {back}
 
       <header className={p.head}>

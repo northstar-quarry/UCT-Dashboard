@@ -240,7 +240,8 @@ function JournalShell() {
   const boardsMenu = useMemo(() => ({
     newAccount: () => setShowNewAccount(true),
     items: [
-      { label: 'All insights', icon: 'chart', run: () => navigate('/journal/insights') },
+      // `asked`: the open board's dates and filter (board/JournalWorkspace.jsx), so that Insights counts the trades the board counted
+      { label: 'All insights', icon: 'chart', run: (_, asked = '') => navigate(`/journal/insights${asked}`) },
       { label: 'Accounts', icon: 'user', run: () => navigate('/journal/accounts') },
       { label: 'Community', icon: 'community', run: () => navigate('/journal/community') },
       { label: 'Generate report', icon: 'document', run: () => setShowReport(true) },

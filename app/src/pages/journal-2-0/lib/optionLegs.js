@@ -49,9 +49,10 @@ export function withEachLeg(t, each) {
 const whole = (n) => Number.isInteger(Number(n)) && Number(n) > 0
 
 /** What is missing or cannot be right, as { field, words }; null when it can be saved. A leg's field is named with its place
- *  ("strike-0"). */
-export function ticketProblem(t, today) {
-  const dayWords = (day) => (!day ? 'Enter the expiration.' : day < today ? 'This expiration is in the past.' : '')
+ *  ("strike-0"). One that has run out can be written down too (the open book offers to close it as expired), so an expiration is held
+ *  against the day of the entry and not against today. */
+export function ticketProblem(t, entryDate) {
+  const dayWords = (day) => (!day ? 'Enter the expiration.' : day < entryDate ? 'The expiration can’t be before the entry.' : '')
   if (!t.each && !whole(t.contracts)) return { field: 'contracts', words: 'Enter how many contracts, as a whole number.' }
   if (!ownDays(t) && dayWords(t.expiration)) return { field: 'expiration', words: dayWords(t.expiration) }
   for (const [i, l] of t.legs.entries()) {

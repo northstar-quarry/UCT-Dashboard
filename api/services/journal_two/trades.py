@@ -31,6 +31,7 @@ from api.services.auth_db import get_connection
 from api.services.journal_two import calculations as calc
 from api.services.journal_two.filters import FilterSpec, trades_where
 from api.services.journal_two import regime as regime_service
+from api.services.journal_two.options import with_closing_words
 from api.services.journal_two.positions import _row_to_position
 from api.services.journal_two.symbol_normalize import normalize_symbol
 from api.services.journal_two.timeutil import (
@@ -103,7 +104,14 @@ def _validate_close_payload(position: dict[str, Any], payload: dict[str, Any]) -
     except ValueError as e:
         raise CloseValidationError(f"entryDate on position is invalid: {e}")
 
-    if exit_dt.astimezone(timezone.utc) < entry_dt.astimezone(timezone.utc):
+    # A day without a time is stored as midnight UTC, the evening before in New York: it is compared as the day it is, and only two moments
+    # with each other. Until 2026-12-31 a position that was opened at a time could not be closed on that day.
+    entry_iso, exit_iso = (dt.astimezone(timezone.utc).isoformat() for dt in (entry_dt, exit_dt))
+    if compute_hour_et(entry_iso) is None or compute_hour_et(exit_iso) is None:
+        too_early = compute_trading_day_et(exit_iso) < compute_trading_day_et(entry_iso)
+    else:
+        too_early = exit_iso < entry_iso
+    if too_early:
         raise CloseValidationError("exitDate cannot be before entryDate")
 
     fees_raw = payload.get("fees", 0)
@@ -117,8 +125,9 @@ def _validate_close_payload(position: dict[str, Any], payload: dict[str, Any]) -
     return {
         "shares": float(shares_to_close),
         "exit_price": float(exit_price),
-        "exit_date": exit_dt.astimezone(timezone.utc).isoformat(),
-        "notes": notes if isinstance(notes, str) else None,
+        "exit_date": exit_iso,
+        # What was written at opening goes along, on a part as on the rest. Until 2026-12-31 only the words of the close form were kept.
+        "notes": with_closing_words(position["notes"], notes),
         "fees": fees,
         "mistake_tags": _normalize_string_list(payload.get("mistakeTags"), "mistakeTags"),
         "emotion_tags": _normalize_string_list(payload.get("emotionTags"), "emotionTags"),

@@ -14,13 +14,13 @@ def _today_iso():
 
 
 def _exp_iso(days_from_now):
-    """Helper for test leg expirations — always in the future so the
-    past-expiration guard doesn't reject the fixture."""
+    """Helper for test leg expirations: a day counted from today, so that
+    a fixture entered today is not refused for its expiration."""
     return (Date.today() + timedelta(days=days_from_now)).isoformat()
 
 
 def _ran_out(conn, *strategy_ids, days_ago=2):
-    """The last day of all their legs is over: one with a day that is over cannot be entered."""
+    """The last day of all their legs is over: one entered today cannot have such a day."""
     for sid in strategy_ids:
         conn.execute("UPDATE j2_option_legs SET expiration = ? WHERE strategy_id = ?", (_exp_iso(-days_ago), sid))
     conn.commit()
@@ -223,17 +223,43 @@ def test_create_rejects_bad_leg_strike(db_conn):
         }, conn=db_conn)
 
 
-def test_create_rejects_past_expiration(db_conn):
-    from api.services.journal_two.options import create_strategy, OptionValidationError
+@pytest.mark.parametrize("entered, expires, fits", [
+    ("2026-12-15", "2026-12-18", True),                      # both are over: a weekly option, written down the Saturday after
+    ("2026-12-18", "2026-12-18", True),
+    ("2026-12-18", "2026-12-17", False),
+    ("2026-12-19T01:30:00+00:00", "2026-12-18", True),       # at 8:30 in the evening of the 18th in New York
+    ("2026-12-19T01:30:00+00:00", "2026-12-17", False),
+])
+def test_only_an_expiration_before_the_entry_is_refused(db_conn, entered, expires, fits):
+    """An option that had run out could not be written down at all (until 2026-12-31)."""
+    from api.services.journal_two.options import create_strategy, mark_expired, OptionValidationError
     _add_user(db_conn, "u1", "u1@x.com")
-    past = _exp_iso(-1)  # yesterday
-    with pytest.raises(OptionValidationError, match="in the past"):
-        create_strategy("u1", {
-            "underlying": "NVDA", "strategy_type": "long_call",
-            "direction": "bullish", "entry_date": _today_iso(),
-            "legs": [{"side": "buy", "contract_type": "call", "strike": 200,
-                      "expiration": past, "qty": 1, "entry_price": 5}],
-        }, conn=db_conn)
+    payload = {
+        "underlying": "NVDA", "strategy_type": "long_call",
+        "direction": "bullish", "entry_date": entered,
+        "legs": [{"side": "buy", "contract_type": "call", "strike": 200,
+                  "expiration": expires, "qty": 1, "entry_price": 5}],
+    }
+    if not fits:
+        with pytest.raises(OptionValidationError, match="before the entry date"):
+            create_strategy("u1", payload, conn=db_conn)
+        return
+    made = create_strategy("u1", payload, conn=db_conn)
+    assert made["status"] == "open"
+    ended = mark_expired("u1", made["id"], conn=db_conn)       # what the open book offers for it
+    assert (ended["status"], ended["pnlDollar"]) == ("expired", -500.0)
+
+
+def test_the_days_an_option_has_left_are_counted_from_the_day_in_new_york(monkeypatch):
+    from api.services.journal_two import options
+
+    class Evening(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 19, 1, 30, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(options, "datetime", Evening)
+    assert options.compute_days_to_expiration([{"expiration": "2026-12-18"}]) == 0
 
 
 # ─── CRUD ────────────────────────────────────────────────────────────────────

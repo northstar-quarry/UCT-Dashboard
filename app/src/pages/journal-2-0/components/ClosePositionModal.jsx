@@ -3,15 +3,20 @@
  * and takes the shares off the position (spec §10). The foot shows what it comes to while it is typed.
  */
 import { useId, useState } from 'react'
+import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import { money, realStop } from '../../../lib/journal-2-0'
-import { todayET } from '../lib/calendar'
+import { hideIfPrivate } from '../../../lib/privacyMode'
+import { todayET, tradeDay } from '../lib/calendar'
 import { tradeResult } from '../lib/tradeResult'
-import { AreaField, CancelButton, FormRow, FormWindow, MainButton, NumberField, Result, TagFields, TextField } from './formParts'
+import { AreaField, CancelButton, FormRow, FormWindow, MainButton, NotesSoFar, NumberField, Result, TagFields, TextField } from './formParts'
 import f from './formParts.module.css'
 
 export default function ClosePositionModal({ position, currentPrice, onSave, onClose, settings }) {
   const notesId = useId()
-  const [shares, setShares] = useState(String(position.shares))
+  const isPrivate = usePrivacyOn()
+  // While figures are hidden the field does not give the number away: left empty it means all of them, and says so.
+  const [typed, setShares] = useState(isPrivate ? '' : String(position.shares))
+  const shares = isPrivate && typed === '' ? String(position.shares) : typed
   const [exitPrice, setExitPrice] = useState(currentPrice ? String(currentPrice) : '')
   const [exitDate, setExitDate] = useState(todayET())
   const [fees, setFees] = useState('')
@@ -23,10 +28,10 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
 
   const problemWith = () => {
     if (!(Number(shares) > 0)) return { field: 'shares', words: 'Enter how many shares to close.' }
-    if (Number(shares) > position.shares + 1e-9) return { field: 'shares', words: `You can’t close more than ${position.shares} shares.` }
+    if (Number(shares) > position.shares + 1e-9) return { field: 'shares', words: `You can’t close more than ${hideIfPrivate(position.shares)} shares.` }
     if (!(Number(exitPrice) > 0)) return { field: 'exitPrice', words: 'Enter the exit price.' }
     if (!exitDate) return { field: 'exitDate', words: 'Enter the exit date.' }
-    if (exitDate < position.entryDate.slice(0, 10)) return { field: 'exitDate', words: 'The exit can’t be before the entry.' }
+    if (exitDate < tradeDay(position.entryDate)) return { field: 'exitDate', words: 'The exit can’t be before the entry.' }
     if (Number(fees) < 0) return { field: 'fees', words: 'Fees can’t be below zero.' }
     return null
   }
@@ -71,16 +76,17 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
       )}
     >
       <p className={f.facts} data-testid="position-facts">
-        {position.shares} shares {position.side === 'Short' ? 'sold short' : 'bought'} at {/* privacy: price */ money(position.entryPrice)}, {stop == null ? 'no stop' : `stop ${/* privacy: price */ money(stop)}`}
+        <span data-private>{position.shares}</span> shares {position.side === 'Short' ? 'sold short' : 'bought'} at {/* privacy: price */ money(position.entryPrice)}, {stop == null ? 'no stop' : `stop ${/* privacy: price */ money(stop)}`}
       </p>
       <FormRow>
-        <NumberField label="Shares to close" needed value={shares} onChange={setShares} autoFocus wrong={wrong?.field === 'shares'} />
+        <NumberField label="Shares to close" needed={!isPrivate} placeholder={isPrivate ? 'All' : undefined} value={typed} onChange={setShares} autoFocus wrong={wrong?.field === 'shares'} />
         <NumberField label="Exit price" needed money value={exitPrice} onChange={setExitPrice} wrong={wrong?.field === 'exitPrice'} />
       </FormRow>
       <FormRow>
         <TextField label="Exit date" needed type="date" value={exitDate} onChange={setExitDate} max={todayET()} wrong={wrong?.field === 'exitDate'} />
         <NumberField label="Fees" money value={fees} onChange={setFees} wrong={wrong?.field === 'fees'} />
       </FormRow>
+      <NotesSoFar>{position.notes}</NotesSoFar>
       <AreaField label="Notes" id={notesId} value={notes} onChange={setNotes} />
       <TagFields settings={settings} mistakes={mistakes} onMistakes={setMistakes} emotions={emotions} onEmotions={setEmotions} />
     </FormWindow>

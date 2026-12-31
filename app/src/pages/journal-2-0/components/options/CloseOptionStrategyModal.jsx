@@ -7,7 +7,7 @@ import { money } from '../../../../lib/journal-2-0'
 import { dateWord } from '../../../../lib/journal-2-0/format'
 import { todayET } from '../../lib/calendar'
 import { computeMaxRisk, computeNetExit, computePnl, strategyFace } from '../../lib/optionCalcs'
-import { AreaField, CancelButton, ChoiceField, FormRow, FormWindow, MainButton, NumberBox, NumberField, Result, TextField } from '../formParts'
+import { AreaField, CancelButton, ChoiceField, FormRow, FormWindow, MainButton, NotesSoFar, NumberBox, NumberField, Result, TextField } from '../formParts'
 import f from '../formParts.module.css'
 import o from './optionForm.module.css'
 
@@ -79,7 +79,7 @@ export default function CloseOptionStrategyModal({ strategy, defaultFeePerContra
           {legs.map((l, i) => (
             <div key={l.id ?? l.legIndex} className={o.leg}>
               <span className={o.kind}>
-                {l.side === 'buy' ? 'Long' : 'Short'} {l.strike} {l.contractType}{l.qty > 1 ? ` ×${l.qty}` : ''} <small>{dateWord(l.expiration)}</small>
+                {l.side === 'buy' ? 'Long' : 'Short'} {l.strike} {l.contractType}{l.qty > 1 && <> ×<span data-private>{l.qty}</span></>} <small>{dateWord(l.expiration)}</small>
               </span>
               <span className={o.entry}>{/* privacy: price */ dollars(l.entryPrice)}</span>
               <NumberBox aria-label={`Leg ${i + 1} exit price`} money autoFocus={i === 0} value={priceOf(l)} wrong={wrong?.field === l.legIndex}
@@ -93,6 +93,7 @@ export default function CloseOptionStrategyModal({ strategy, defaultFeePerContra
         <TextField label="Exit date" needed type="date" max={todayET()} value={exitDate} onChange={setExitDate} wrong={wrong?.field === 'exitDate'} />
         <NumberField label="Exit fees" money value={feesNow} onChange={setFees} hint={fees == null && usualFees !== '' && 'From your fee per contract.'} />
       </FormRow>
+      <NotesSoFar>{strategy.notes}</NotesSoFar>
       <AreaField label="Notes" id={notesId} value={notes} onChange={setNotes} />
     </FormWindow>
   )

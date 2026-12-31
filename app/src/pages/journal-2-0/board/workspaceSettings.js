@@ -17,7 +17,8 @@ const CHOICES = Object.freeze({
   lookFrom: [LOOK_FROM_OPTIONS.map(o => o[0]), 'charts'],
   openOn: [OPEN_ON.map(o => o[0]), 'last'],
 })
-export const LOOK_KEYS = Object.freeze([...Object.keys(CHOICES), 'palette', 'noDrill'])
+// What stands on the Look tab, for its "Restore UCT defaults". (Until 2026-12-31 `openOn`, a choice of the Boards tab, went with them.)
+export const LOOK_KEYS = Object.freeze(['lookFrom', 'palette', 'noDrill'])
 
 /** The look the page draws with. Anything stored that is not a known value reads as the default. */
 export function lookOf(settings) {
@@ -33,5 +34,6 @@ export function stored(key, value) {
   const c = CHOICES[key]
   return c && c[0].includes(value) && value !== c[1] ? [key, value] : [key, undefined]
 }
-export const isCustom = settings => LOOK_KEYS.some(k => settings?.[k] !== undefined)
+/** Whether "Restore UCT defaults" would change something: the Journal has a look of its own, a number does nothing, or an old pair of colours is still on. */
+export const isCustom = settings => { const look = lookOf(settings); return look.lookFrom === 'own' || !look.drill || settings?.palette === 'blue' }
 

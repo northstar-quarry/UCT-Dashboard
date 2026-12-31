@@ -15,8 +15,8 @@ vi.mock('../../../../components/chart/chartScreenshot', () => ({ downloadBlob: m
 import EdgeScoreCard from './EdgeScoreCard'
 
 const BLOB = new Blob(['png'], { type: 'image/png' })
-const EDGE = { score: 1.234, components: { winRate: 0.55, profitFactor: 1.8, rConsistency: 0.62, tradeCount: 42 }, trend: [] }
-const FEW = { score: null, components: { winRate: 0.5, profitFactor: null, rConsistency: null, tradeCount: 6 } }
+const EDGE = { score: 1.234, components: { winRate: 0.55, winCount: 22, lossCount: 18, profitFactor: 1.8, rConsistency: 0.62, tradeCount: 42 }, trend: [] }
+const FEW = { score: null, components: { winRate: 0.5, winCount: 3, lossCount: 3, profitFactor: null, rConsistency: null, tradeCount: 6 } }
 const NO_R = { score: null, components: { winRate: 0.5, profitFactor: 1.2, rConsistency: null, tradeCount: 40 } }
 
 const setClipboard = (value) => Object.defineProperty(navigator, 'clipboard', { value, configurable: true, writable: true })
@@ -47,7 +47,7 @@ describe('EdgeScoreCard', () => {
   it('under ten trades: what is missing, never a made-up score', () => {
     render(<EdgeScoreCard edge={FEW} />)
     expect(screen.getByText('The score needs 10 closed trades. You have 6.')).toBeInTheDocument()
-    expect(figures()).toEqual({ 'Win rate': '50%', 'Profit factor': '—', 'R consistency': '—', Trades: '6' })
+    expect(figures()).toEqual({ 'Win rate': '3 of 6', 'Profit factor': '—', 'R consistency': '—', Trades: '6' })
     expect(document.querySelector('[data-lead]')).toBeNull()
     for (const dd of [...document.querySelectorAll('dd')].slice(0, 3)) expect(dd).toHaveAttribute('data-few')
   })

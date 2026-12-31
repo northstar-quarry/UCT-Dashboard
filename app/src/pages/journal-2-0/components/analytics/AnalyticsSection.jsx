@@ -3,7 +3,7 @@
  * time, how the results are spread, the win rate as it went, options, the tax center, the public track record. A row that
  * is closed is not mounted, so its charts and its requests wait until it is opened.
  */
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { dateWord } from '../../../../lib/journal-2-0'
@@ -15,11 +15,12 @@ import CollapsibleSection from '../CollapsibleSection'
 import Chart from './Chart'
 import { axisMoney, barsOption, lineAxis, tipLines, tipMoney, useKit } from './charts'
 import EquityChart from './EquityChart'
-import { factorText, hourWord, noTimeText, plural, rateText, rText, tooFew, weekdayWord } from './partWords'
-import { Figure, Figures, Nothing, Part, StatTable } from './parts'
+import { EXPECTANCY, factorText, hourWord, inside, noTimeText, plural, rateOf, rText, tooFew, weekdayWord } from './partWords'
+import { Figure, Figures, Nothing, Part, StatTable, TradesButton } from './parts'
 import s from './parts.module.css'
 import TaxCenterSection from './TaxCenterSection'
 import TrackRecordShareCard from './TrackRecordShareCard'
+import useTradesDoor from './useTradesDoor'
 
 export default function AnalyticsSection({ analytics }) {
   const { equity, performance, distribution, attribution, tradeCount } = analytics
@@ -39,16 +40,17 @@ export default function AnalyticsSection({ analytics }) {
   )
 }
 
-/** The options row, where the member has option strategies. */
+/** The options row, where the member has option trades. What they came to stands in it while it is closed: open, it is the first figure under it. */
 function OptionsFold({ analytics }) {
   const hidden = usePrivacyOn()   // the row's words are a string, which the mask in the stylesheet cannot reach
+  const [shown, setShown] = useState(false)
   const head = analytics?.options?.headline
   if (!(analytics?.strategyCount > 0) || !head) return null
-  const meta = [
-    plural(head.count, 'strategy', 'strategies'),
+  const meta = shown ? null : [
+    plural(head.count, 'trade'),
     hidden ? null : fmtSignedDollar(head.totalPnl),   // privacy: left out by usePrivacyOn
   ].filter(Boolean).join(' · ')
-  return <CollapsibleSection id="options" title="Options" meta={meta}><Options options={analytics.options} /></CollapsibleSection>
+  return <CollapsibleSection id="options" title="Options" meta={meta}><Options options={analytics.options} onShown={setShown} /></CollapsibleSection>
 }
 
 // ── Results over time ──
@@ -97,7 +99,7 @@ function ResultsOverTime({ performance, tradeCount }) {
       <Part>
         <div className={s.pair}>
           <Part title="By weekday" hint="The day you got out"><Chart option={barsOption(kit, weekdays, { every: true, tip: withCount(weekdays, (r) => weekdayWord(r.name)) })} money height={200} label="P&L by weekday" /></Part>
-          {hours.length > 0 && <Part title="By hour of the day" hint="When you got out, New York time"><Chart option={barsOption(kit, hours, { tip: withCount(hours, (r) => r.name) })} money height={200} label="P&L by hour of the day" />{noTime > 0 && <p className={s.foot}>{noTimeText(noTime)}</p>}</Part>}
+          {hours.length > 0 && <Part title="By hour closed" hint="New York time"><Chart option={barsOption(kit, hours, { tip: withCount(hours, (r) => r.name) })} money height={200} label="P&L by hour closed" />{noTime > 0 && <p className={s.foot}>{noTimeText(noTime)}</p>}</Part>}
         </div>
       </Part>
     </>
@@ -106,12 +108,12 @@ function ResultsOverTime({ performance, tradeCount }) {
 
 // ── How the results are spread ──
 
-const SIDE_COLUMNS = [
+const sideColumns = (openTrades) => [
   { key: 'side', label: 'Side', cell: (r) => r.side },
-  { key: 'pnl', label: 'P&L', main: true, money: true, bar: (r) => r.totalPnl, sign: (r) => r.totalPnl, cell: (r) => fmtSignedDollar(r.totalPnl) },   // privacy: a money column (StatTable)
-  { key: 'n', label: 'Trades', cell: (r) => r.tradeCount },
-  { key: 'win', label: 'Win rate', cell: (r) => rateText(r.winRate, r.tradeCount) },
-  { key: 'avg', label: 'Average', money: true, cell: (r) => fmtSignedDollar(r.avgPnl) },   // privacy: a money column (StatTable)
+  { key: 'pnl', label: 'Net P&L', main: true, money: true, bar: (r) => r.totalPnl, sign: (r) => r.totalPnl, cell: (r) => fmtSignedDollar(r.totalPnl) },   // privacy: a money column (StatTable)
+  { key: 'n', label: 'Trades', cell: (r) => <TradesButton n={r.tradeCount} of={inside(r.side)} onClick={() => openTrades({ sides: [r.side] })} /> },
+  { key: 'win', label: 'Win rate', cell: rateOf },
+  { key: 'avg', label: 'Expectancy', title: EXPECTANCY, money: true, cell: (r) => fmtSignedDollar(r.avgPnl) },   // privacy: a money column (StatTable)
 ]
 
 // The server names a range "$-1542-$-1197".
@@ -124,6 +126,7 @@ function rangeOf(bucket) {
 function Spread({ distribution }) {
   const kit = useKit()
   const { ink } = kit
+  const { open: openTrades } = useTradesDoor()
   const { longVsShort, pnlBuckets, winLossStreaks } = distribution
   const sides = ['long', 'short'].filter((k) => longVsShort?.[k]?.tradeCount > 0).map((k) => ({ side: k === 'long' ? 'Long' : 'Short', ...longVsShort[k] }))
 
@@ -157,7 +160,7 @@ function Spread({ distribution }) {
   return (
     <>
       <Part title="Long and short">
-        {sides.length ? <StatTable label="Long and short" columns={SIDE_COLUMNS} rows={sides} keyOf={(r) => r.side} countOf={(r) => r.tradeCount} /> : <Nothing>No trades with a side here.</Nothing>}
+        {sides.length ? <StatTable label="Long and short" columns={sideColumns(openTrades)} rows={sides} keyOf={(r) => r.side} countOf={(r) => r.tradeCount} /> : <Nothing>No trades with a side here.</Nothing>}
       </Part>
       <Part>
         <div className={s.pair}>
@@ -210,16 +213,18 @@ function RollingWinRate({ windows }) {
 /** "Put credit spread"; a kind the Journal has no name for is its code in words. */
 const strategyWords = (type) => tagWords(prettyStrategyType(type))
 
-const KIND_COLUMNS = [
-  { key: 'name', label: 'What', cell: (r) => r.name },
-  { key: 'pnl', label: 'P&L', main: true, money: true, bar: (r) => r.totalPnl, sign: (r) => r.totalPnl, cell: (r) => fmtSignedDollar(r.totalPnl) },   // privacy: a money column (StatTable)
+const kindColumns = (name) => [
+  { key: 'name', label: name, cell: (r) => r.name },
+  { key: 'pnl', label: 'Net P&L', main: true, money: true, bar: (r) => r.totalPnl, sign: (r) => r.totalPnl, cell: (r) => fmtSignedDollar(r.totalPnl) },   // privacy: a money column (StatTable)
   { key: 'n', label: 'Trades', cell: (r) => r.count },
-  { key: 'win', label: 'Win rate', cell: (r) => rateText(r.winRate, r.count) },
+  { key: 'win', label: 'Win rate', cell: rateOf },
   { key: 'r', label: 'Average R', cell: (r) => rText(r.avgR) },
 ]
-const kindTable = (label, rows) => <StatTable label={label} columns={KIND_COLUMNS} rows={rows} keyOf={(r) => r.name} countOf={(r) => r.count} />
+const kindTable = (label, rows, name = 'What') => <StatTable label={label} columns={kindColumns(name)} rows={rows} keyOf={(r) => r.name} countOf={(r) => r.count} />
 
-function Options({ options }) {
+/** `onShown`: told while this is on the page, which is while its row is open (CollapsibleSection.jsx). */
+function Options({ options, onShown }) {
+  useLayoutEffect(() => { onShown(true); return () => onShown(false) }, [onShown])
   const kit = useKit()
   const { ink } = kit
   const { headline, byAssetType, byStrategyType, creditVsDebit, dteScatter } = options
@@ -244,13 +249,13 @@ function Options({ options }) {
     <>
       <Part>
         <Figures>
-          <Figure label="Options P&L" value={fmtSignedDollar(headline.totalPnl)} sign={headline.totalPnl} money lead note={plural(headline.count, 'strategy', 'strategies')} />
-          <Figure label="Win rate" value={rateText(headline.winRate, headline.count)} few={tooFew(headline.count)} />
+          <Figure label="Net P&L" value={fmtSignedDollar(headline.totalPnl)} sign={headline.totalPnl} money lead note={plural(headline.count, 'trade')} />
+          <Figure label="Win rate" value={rateOf(headline)} few={tooFew(headline.count)} />
           <Figure label="Average R" value={rText(headline.avgR)} sign={headline.avgR} few={tooFew(headline.count)} />
           <Figure label="Profit factor" value={factorText(headline.profitFactor)} few={tooFew(headline.count)} />
         </Figures>
       </Part>
-      {byStrategyType?.length > 0 && <Part title="By strategy">{kindTable('Options by strategy', byStrategyType.map((r) => ({ ...r, name: strategyWords(r.strategyType) })))}</Part>}
+      {byStrategyType?.length > 0 && <Part title="By strategy">{kindTable('Options by strategy', byStrategyType.map((r) => ({ ...r, name: strategyWords(r.strategyType) })), 'Strategy')}</Part>}
       {(structures.length > 1 || assets.length > 1) && (
         <Part>
           <div className={s.pair}>

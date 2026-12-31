@@ -2,21 +2,29 @@
 // reads trades follows it (filters.js).
 import { useMemo, useState } from 'react'
 import useSWR from 'swr'
+import LoadFailed from '../components/LoadFailed'
 import { DEFS_URL, getJson } from '../lib/builtWidgets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled } from './filters'
 import { Choice, Panel, Tick } from './panelKit'
 import s from './Board.module.css'
 
+// A read that failed is an error, never an empty list: until 2026-12-31 a member with fifty tagged trades was told on a weak connection
+// that they had not used a setup yet. No answer at all is the connection's fault, and a TypeError is how LoadFailed knows.
 async function vocabulary(url) {
   const got = await getJson(url)
-  return got.ok && Array.isArray(got.data.values) ? got.data.values.filter(v => typeof v === 'string') : []
+  if (!got.ok) throw got.status ? new Error(got.code) : new TypeError(got.code)
+  return Array.isArray(got.data.values) ? got.data.values.filter(v => typeof v === 'string') : []
 }
+const useWords = list => useSWR(`${DEFS_URL}/vocabulary?field=${list.field}`, vocabulary, { revalidateOnFocus: false })
+const YOURS = { setups: 'your setups', mistakes: 'your mistake tags', emotions: 'your feeling tags' }
+const [SETUPS, MISTAKES, FEELINGS] = LISTS
+const NONE = Object.freeze([])
 export const FILTER_HINT = 'Every widget on this board that reads trades follows these.'
 
-function List({ list, chosen, onToggle }) {
-  const { data, isLoading } = useSWR(`${DEFS_URL}/vocabulary?field=${list.field}`, vocabulary, { revalidateOnFocus: false })
+function List({ list, read: { data, isLoading, error }, chosen, onToggle }) {
   // A value chosen earlier and since gone from the member's own list can still be unticked.
   const values = useMemo(() => [...new Set([...(data || []), ...chosen])], [data, chosen])
+  if (error && !values.length) return null            // said once, for every list that could not be read
   return (
     <>
       <p className={s.group}>{list.label}</p>
@@ -35,6 +43,7 @@ export default function FilterWindow({ settings, api, onClose, opener }) {
   if (stored !== seen) { setSeen(stored); setSymbol(stored) }
   const commit = () => { const v = cleanSymbol(symbol); setSymbol(v); api.setSetting('symbol', v || undefined) }
   const count = filterCount(settings)
+  const reads = [[SETUPS, useWords(SETUPS)], [MISTAKES, useWords(MISTAKES)], [FEELINGS, useWords(FEELINGS)]]
   return (
     <Panel title="Filter this board" onClose={onClose} opener={opener} testId="board-filters"
       foot={<><button type="button" className={s.quiet} disabled={!count} onClick={() => Object.entries(CLEARED).forEach(([k, v]) => api.setSetting(k, v))}>Clear filters</button>
@@ -49,7 +58,8 @@ export default function FilterWindow({ settings, api, onClose, opener }) {
         <Choice name="Side" value={settings.side === 'Long' || settings.side === 'Short' ? settings.side : 'all'} options={SIDES}
           onChange={v => api.setSetting('side', v === 'all' ? undefined : v)} />
       </div>
-      {LISTS.map(l => <List key={l.key} list={l} chosen={Array.isArray(settings[l.key]) ? settings[l.key] : []}
+      <LoadFailed failures={reads.map(([l, read]) => ({ what: YOURS[l.key], error: read.error, retry: () => read.mutate(), stale: Boolean(read.data) }))} />
+      {reads.map(([l, read]) => <List key={l.key} list={l} read={read} chosen={Array.isArray(settings[l.key]) ? settings[l.key] : NONE}
         onToggle={v => api.setSetting(l.key, toggled(settings[l.key], v))} />)}
     </Panel>
   )
