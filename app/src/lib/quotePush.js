@@ -31,6 +31,12 @@
 // CLOSED) re-mints ONCE, then reconnects at once.
 // Health, the fallback and the poll are unchanged by any of it.
 //
+// THE HOST'S 15 MINUTES (2026-12-31). The servers' host ends every connection at 15 minutes. The lists then fell back to the
+// poll for the two seconds and more until the next one stood, four times an hour, on every page. So a connection is replaced
+// BEFORE that, while it still delivers (`_renew`), as a chart's is (lib/barsStreamManager.js RENEW_MS): the new one takes its place
+// when its hello has come, health never changes and nobody polls. One that does not stand is let go, the old one goes on, and it is
+// tried again. `uct.liveRenew` = '0' (and what switches the charts' off: data/barStore/liveSoonSwitch.js) goes back to the cut.
+//
 // Measuring it (what a live measurement reads): getPushStats() — trade->receive (browser clock vs the
 // exchange's trade time: includes clock skew), serialise->receive (server wall clock at serialisation vs
 // the browser: skew too), receive->apply (the frame wait, same clock). Also window.__uctQuotePush when on.
@@ -44,6 +50,7 @@ import { openQuotesEventSource } from './priceStreamManager'
 import { isPageUnloading, notifySoon } from './pageUnloading'
 import { holdEdgeFresh, remintEdge } from './edgeEntitlement'
 import { isDeskHidden, onDeskHiddenChange } from './deskVisibility'
+import { renewOn } from '../data/barStore/liveSoonSwitch'
 
 export const QUOTE_PUSH_PATH = '/api/stream/quotes'
 export const MAX_QUOTE_SYMBOLS = 250            // mirror of api/routers/quote_stream.py MAX_QUOTE_SYMBOLS
@@ -51,6 +58,11 @@ export const PUSH_HEALTHY_POLL_MS = 15000       // the REST poll's cadence while
 export const SET_DEBOUNCE_MS = 250              // a page transition rebuilds once, not per component
 export const HIDDEN_CLOSE_MS = 60000
 export const RESUBSCRIBE_GRACE_MS = 5000
+/** The age at which a connection is replaced, each in a minute of its own (the pages a release reconnected together stay apart), and
+ *  how long the new one has to stand, and how long after a failed one the next is tried. */
+export const RENEW_MS = 13 * 60_000
+export const RENEW_SPREAD_MS = 60_000
+export const RENEW_AGAIN_MS = 20_000
 // The batched wire (api/routers/quote_stream.py WIRE_VERSION). Declared in the URL; a connection counts as healthy
 // only after the server's hello repeats it, so a mismatch (an old bundle, an old server) polls REST instead.
 export const WIRE_VERSION = 2
@@ -70,7 +82,7 @@ const STATS_CAP = 512
 
 const _owners = new Map()        // owner -> Set(sym), or the function that names them (setTickers)
 let _setTimer = null
-let _buckets = []                // [{ key, tickers, es, connected, live, lastMsg, retryDelay, reconnectTimer, graceUntil }]
+let _buckets = []                // [{ key, tickers, es, connected, live, lastMsg, retryDelay, reconnectTimer, graceUntil, renewAt, next, of }]
 let _retiring = []               // replaced buckets still delivering until their replacements open
 let _graceTimer = null
 const _quotes = new Map()        // sym -> { price, volume, trade_ts, sent_ms, recv }
@@ -135,14 +147,13 @@ function _rebuild() {
     const key = chunk.join(',')
     const had = byKey.get(key)
     if (had) { byKey.delete(key); next.push(had); continue }
-    const b = { key, tickers: chunk, es: null, connected: false, live: null, wire: null, lastMsg: Date.now(),
-      retryDelay: INITIAL_RETRY_MS, reconnectTimer: null, reminted: false, remint: null,
-      graceUntil: wasHealthy ? Date.now() + RESUBSCRIBE_GRACE_MS : 0 }
+    const b = _bucket(chunk, key, wasHealthy ? Date.now() + RESUBSCRIBE_GRACE_MS : 0)
     next.push(b)
     _connect(b)
   }
   const keepOld = wasHealthy && next.some((b) => !_ready(b))
   for (const gone of byKey.values()) {
+    _letGo(gone)
     if (keepOld) _retiring.push(gone)
     else _teardown(gone)
   }
@@ -153,6 +164,42 @@ function _rebuild() {
   if (_buckets.length && !_watchdog) _watchdog = setInterval(_sweep, STREAM_WATCHDOG_TICK_MS)
   if (!_buckets.length && _watchdog) { clearInterval(_watchdog); _watchdog = null }
   _updateHealth()
+}
+
+function _bucket(tickers, key, graceUntil = 0) {
+  return { key, tickers, es: null, connected: false, live: null, wire: null, lastMsg: Date.now(),
+    retryDelay: INITIAL_RETRY_MS, reconnectTimer: null, reminted: false, remint: null, graceUntil,
+    renewAt: Infinity,           // when this connection is old enough to be replaced (set as it opens)
+    next: null, nextAt: 0,       // the one that will take its place, since when it is on its way
+    of: null }                   // ...and whose place this one will take: until then it is in no list
+}
+
+/** `b` is about to be ended by the host: a new connection of the same names opens beside it. */
+function _renew(b) {
+  const n = _bucket(b.tickers, b.key)
+  n.of = b
+  b.next = n
+  b.nextAt = Date.now()
+  _connect(n)
+}
+
+/** The one on its way to `b`'s place is not coming: `b` goes on, and is asked again in a while. */
+function _letGo(b) {
+  const n = b.next
+  if (!n) return
+  b.next = null
+  b.renewAt = Date.now() + RENEW_AGAIN_MS
+  n.of = null
+  _teardown(n)
+}
+
+/** `n` stands: it takes the place of the one it was opened for, which closes. */
+function _takeOver(n) {
+  const old = n.of
+  n.of = null
+  old.next = null
+  _buckets = _buckets.map((b) => (b === old ? n : b))
+  _teardown(old)
 }
 
 function _retireAll() {
@@ -169,6 +216,7 @@ function _endGrace() {
 }
 
 function _teardown(b) {
+  _letGo(b)
   if (b.reconnectTimer) { clearTimeout(b.reconnectTimer); b.reconnectTimer = null }
   b.remint = null
   if (b.es) { try { b.es.close() } catch { /* closed */ } b.es = null }
@@ -188,6 +236,7 @@ function _connect(b) {
     b.connected = true
     b.retryDelay = INITIAL_RETRY_MS
     b.reminted = false
+    b.renewAt = Date.now() + RENEW_MS + Math.random() * RENEW_SPREAD_MS
     touch()
     _updateHealth()
   }
@@ -208,6 +257,7 @@ function _connect(b) {
     touch()
     try { b.wire = Number(JSON.parse(e.data).v) || null } catch { b.wire = null }
     if (_ready(b)) {
+      if (b.of) _takeOver(b)
       b.graceUntil = 0
       if (_retiring.length && _buckets.every(_ready)) _retireAll()
     }
@@ -218,6 +268,7 @@ function _connect(b) {
     // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
     if (isPageUnloading()) return
     if (b.es !== es) return
+    if (b.of) { _letGo(b.of); return }
     // REFUSED: the answer was not a 200 event stream, so the browser gave up before it opened (readyState CLOSED;
     // EventSource hides the status). An expired edge entitlement is refused this way: re-mint ONCE per refusal streak
     // (a successful open ends the streak), then reconnect as soon as /me has answered. A further refusal backs off.
@@ -258,7 +309,9 @@ function _sweep() {
       b.live = null
       b.retryDelay = INITIAL_RETRY_MS
       _connect(b)
-    }
+    } else if (b.next) {
+      if (now - b.nextAt >= RENEW_AGAIN_MS) _letGo(b)      // it opened and never said hello, or never opened
+    } else if (_ready(b) && now >= b.renewAt && renewOn()) _renew(b)
   }
   _updateHealth()
 }

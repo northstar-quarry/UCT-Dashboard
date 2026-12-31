@@ -21,6 +21,7 @@
 // is asked for again within a second (lib/barsStreamManager `_renew`, LOST_*). ON by default; per browser: localStorage
 // 'uct.liveRenew' = '0' goes back to the host's cut and the five seconds after it, from the next page load. It rides on the first too,
 // and the pool ASKS it each time (a chart's subscription carries the question): a page left alone for hours hears the server's kill.
+// The lists' price connection (lib/quotePush.js) reads the same answer.
 import { chartSpeedKilled, cookieKillsChartSpeed } from '../../lib/chartSpeed'
 
 export const LIVE_SOON_KEY = 'uct.liveSoon'
