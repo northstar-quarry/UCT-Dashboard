@@ -649,7 +649,7 @@ async def _take_frames(ws, line: FrameLine, ctx, frames) -> None:
                 line.plan()
             elif not held:                                   # all of it is in the line, and the next one needs a turn of the loop
                 line.work()
-                if light and not held:
+                if light:
                     ws.held, ws.sink, light = held, take, False
                     _logger.info("[bar_stream] plain frames are read directly (extensions: %s)",
                                  ", ".join(e.name for e in ws.protocol.extensions) or "none")

@@ -682,11 +682,11 @@ def ws_frame(payload: bytes, first=0x81, mask=b"") -> bytes:
     return head + mask + (bytes(b ^ mask[i % 4] for i, b in enumerate(payload)) if mask else payload)
 
 
-async def by_hand(stream, cuts, light, sink_from=0, wait_at=0):
+async def by_hand(stream, cuts, light, sink_from=0, wait_at=0, client=None):
     """A server that writes `stream` in the given pieces, whatever is in them, and the messages one client gets from it in order,
     how the connection ended, what the client sent back, and how many messages never saw the library. The shortcut is on once the
     client has taken `sink_from` messages; the server waits for that after `wait_at` bytes of the stream (0: after its answer to
-    the handshake; None: it waits for nothing)."""
+    the handshake; None: it waits for nothing). `client`: this one connects instead."""
     import base64
     import hashlib
 
@@ -720,6 +720,11 @@ async def by_hand(stream, cuts, light, sink_from=0, wait_at=0):
         writer.close()
     srv = await asyncio.start_server(server, "127.0.0.1", 0)
     port = srv.sockets[0].getsockname()[1]
+    if client is not None:
+        on.set()
+        await client(f"ws://127.0.0.1:{port}")
+        srv.close()
+        return None
     how = {"create_connection": bs._light_connection()} if light else {}
     end = None
     try:
@@ -824,6 +829,40 @@ def test_light_frames_give_what_the_library_alone_gives(how, n, mixed, sink_from
         assert light[3] == plain if sink_from == 0 else plain - 4 <= light[3] <= plain - 3
     elif seed is not None:
         assert light[3] > 0
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_the_reader_takes_the_same_frames_with_and_without_the_shortcut(monkeypatch, seed):
+    """`_take_frames` over a real connection, mixed messages in small pieces: what is worked off, in which order, and what is counted
+    (a socket whose frames are not counted looks dead to the liveness watch)."""
+    import random
+
+    import websockets
+    rnd = random.Random(seed)
+    frames, plain, four = a_stream(rnd, 300, True)
+    stream = b"".join(frames) + ws_frame((1000).to_bytes(2, "big"), 0x88)
+    cuts = pieces(rnd, len(stream) + 129, "small")
+    text = lambda f: bytes(f) if not isinstance(f, str) else f.encode()      # noqa: E731
+
+    def read(light):
+        seen, count = [], [0]
+        monkeypatch.setattr(ingest_core, "apply_frame", lambda raw, ctx: seen.append(text(raw)))
+        monkeypatch.setattr(bs, "LIGHT_FRAMES", light)
+        monkeypatch.setattr(bs, "_feed_bytes", 0)
+        monkeypatch.setattr(bs, "_feed_frames", 0)
+        monkeypatch.setattr(bs, "_ing_cur", bs._new_ingest_window(None))
+        real = websockets.connect
+
+        async def client(url, **kw):
+            async with real(url, compression=None, ping_interval=None, **({"create_connection": bs._light_connection()} if light else {})) as ws:
+                await bs._take_frames(ws, bs.FrameLine(asyncio.get_running_loop()), None, count)
+        asyncio.run(by_hand(stream, cuts, None, client=client))
+        return seen, count[0], bs._feed_frames, bs._feed_bytes, sum((w or {}).get("light", 0) for w in (bs._ing_prev, bs._ing_cur))
+    alone, light = read(False), read(True)
+    assert light[0] == alone[0] and len(alone[0]) > 250
+    assert light[1:3] == alone[1:3] == (len(alone[0]), len(alone[0]))
+    assert alone[4] == 0 < light[4] <= plain
+    assert light[3] >= alone[3] > 0, "(the library counts letters, the shortcut bytes)"
 
 
 @pytest.mark.parametrize("wrong,code", [("masked", 1002), ("too large", 1009), ("cut off", None)])
@@ -957,6 +996,23 @@ def test_a_minute_whose_bars_wait_is_the_frame_it_would_have_been(monkeypatch, a
         assert [(f["complete"], len(f["blocks"][0][2])) for f in built] == [(True, 5)], "the control: whole, it says, with half of them"
     else:
         assert built == [] and pub.stats["burst_missing"] == 1, "the control: a hole, though no bar was lost"
+
+
+def test_the_loops_sleep_and_the_day_go_by_it_too():
+    """How long the publisher's loop sleeps, and which day it asks for: at 09:35:04.9 with frames that wait since 09:34:58 the next
+    file is not due in 0.1 s, and at midnight the old day's last minutes come first."""
+    from api.services import minute_frame_publisher as mfp
+    from tests import minute_frames_fixture as fx
+    from tests.test_minute_frames import DAY, R2, _bpub
+    wall, behind = [fx._unix(DAY, 9, 35) * 1000 + 4_900], [0]
+    pub = _bpub(R2(), {"ms": wall[0]}, worked_off_ms=lambda: wall[0] - behind[0])
+    assert pub.next_wait_s() == pub.next_wait_s(wall[0]) == pytest.approx(0.105)
+    behind[0] = 6_900
+    assert pub.next_wait_s() == pub.next_wait_s(wall[0] - 6_900) == 1.0
+    asked = []
+    pub._first_minute = lambda now: asked.append(now)            # (None: no day is needed)
+    assert pub.day_needed() is None and asked == [wall[0] - 6_900]
+    assert mfp.Publisher(put=None, get=None, now_ms=lambda: 5)._worked_off() == 5, "nobody hands it a clock: its own"
 
 
 def test_the_running_publisher_has_the_readers_clock(monkeypatch):
