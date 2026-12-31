@@ -32,6 +32,7 @@ describe('a script indicator\'s name is written at this instance\'s settings', (
     expect(nameAtSettings('Ratio to SPY', def(vs), {})).toBe('Ratio to SPY')
     expect(nameAtSettings('Ratio to SPY', def(vs), { vs: ' ' })).toBe('Ratio to SPY')
     const two = [vs[0], { ...vs[0], key: 'b' }]
+    expect(nameAtSettings('Ratio to SPY', def(two), { b: 'QQQ' })).toBe('Ratio to SPY')
     expect(nameAtSettings('Ratio to SPY', def(two), { vs: 'QQQ' })).toBe('Ratio to SPY')                    // which one it means cannot be told
     expect(nameAtSettings('Ratio to SPY', def([{ key: 'vs', type: 'string', default: 'SPY' }]), { vs: 'QQQ' })).toBe('Ratio to SPY')
   })
