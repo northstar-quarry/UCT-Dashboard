@@ -2178,9 +2178,9 @@ import { resampleForSpec } from '../utils/resampleBars'
 import { momentOfBars } from './chart/chartMoment'
 import { VISIBLE_SETTLE_MS } from './chart/engine/visibleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
-import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, askDays as storeAskDays, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
+import { deepPending as storeDeepPending, deepJoinedFor as storeDeepJoinedFor, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, askDays as storeAskDays, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS, rangeWindowHold, rangeWindowReady, RANGE_WINDOW_HOLD_MS } from './chart/rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, landsUnproven, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS, rangeWindowHold, rangeWindowReady, RANGE_WINDOW_HOLD_MS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -22381,8 +22381,10 @@ function StockChartBody({
     try {
       let dev = false
       try { dev = getBarStore().persist?.deviceWhole?.(storeViewKeyFor(sym, resolvedTf, { showExtended })) === true } catch { dev = false }
+      // (2026-12-31) D/W/M: ...or its deep history settled with nothing older to join (network historySettled: a young listing)
+      const settled = !isIntraday && rangeOn('young') && getBarStore().network?.historySettled?.(storeViewKeyFor(sym, resolvedTf, { showExtended })) === true
       return wholeProof({ complete: storeHistoryComplete(sym, resolvedTf, { showExtended }),
-        wholeSeries: storeHoldsWholeSeries(sym, resolvedTf, { showExtended }), deviceWhole: dev })
+        wholeSeries: storeHoldsWholeSeries(sym, resolvedTf, { showExtended }), deviceWhole: dev, settled })
     } catch { return false }
   }
   /**
@@ -22398,6 +22400,10 @@ function StockChartBody({
   // of `st.first` and the averages' lookback behind them are held, or the store proves the history whole. `st.alive()`: still
   // wanted. `st.first` is the first row held once the lake's depth is in (the bar the press will centre).
   const _originRows = () => { try { return storePeekBars(sym, resolvedTf, { showExtended }) || [] } catch { return [] } }
+  // (2026-12-31, D/W/M) is the history proved whole, and its first bar the first of `rows`, the ones drawn? Then nothing older can come
+  const _wholeAndDrawn = (rows) => _storeWholeNow() && _dateToMs(_originRows()[0]?.t) === _dateToMs(rows?.[0]?.t)
+  // (review of #7029, D/W/M) are older rows still to come though no read may be out: a history that failed or answered partial, asked again?
+  const _olderComing = () => { try { return getBarStore().network?.historyComing?.(storeViewKeyFor(sym, resolvedTf, { showExtended })) === true } catch { return false } }
   // (chartDerived.viewRowsOf) the store's rows of this chart as its view draws them: { n, first }. ⛔ (2026-12-27, reviews of
   // #6607 / #6613) never the raw rows against the rows drawn: a regular-hours view of a key holding pre-market rows never draws them
   const _originRowsAsDrawn = () => { try { return viewRowsOf(_originRows(), _nfSessionP) } catch { return { n: 0, first: null } } }
@@ -22527,6 +22533,15 @@ function StockChartBody({
       }
       Promise.resolve().then(() => storeLakeForView(storeViewKeyFor(sym, resolvedTf, { showExtended }), { showExtended })).then(settled, settled)
     }
+    // ⭐ (2026-12-31, 6M on TSEE monthly, 4 bars: 6 s) ...AND D/W/M'S OLDER ROWS ARE THE DEEP HISTORY'S. An answer that adds none moves no
+    // bar and renders nothing, so the effect below never looked again: the press looks for itself when that history has settled.
+    // ⛔ (review of #7029) It frames a whole, drawn history or does nothing. It never runs the effect: after a failed or partial history
+    // that extra run noted a read in flight, and the next render framed the 600 bars at hand with the older ones on their way.
+    if (BARSTORE && !isIntraday && rangeOn('young')) {
+      storeDeepJoinedFor(sym, resolvedTf, { showExtended, ms: 6000 }).then(() => {
+        if (stallStillOurs(pendingNavRef.current, nav) && _wholeAndDrawn(__heavy.committed.filteredBars) && applyPendingNav()) dropPendingNav()
+      })
+    }
     setTimeout(() => {
       // stalled fetch — apply on whatever loaded so it can't trap the pill. ⛔ Only THIS press (rangeNav.stallStillOurs):
       // a newer press replaced or framed past it, and an older press landing after it moved the view the member asked for
@@ -22566,13 +22581,19 @@ function StockChartBody({
       if (applyPendingNav()) dropPendingNav()
       return
     }
+    // (2026-12-31) D/W/M: the history is proved whole and its first bar is drawn: nothing older can come, whatever read is out
+    if (BARSTORE && !isIntraday && rangeOn('young') && _wholeAndDrawn(__heavy.filteredBars)) {
+      if (applyPendingNav()) dropPendingNav()
+      return
+    }
     // (a fetch in flight: wait. Not on an intraday bar store chart, whose fetch is its tail's poll: its history is the lake's)
     if (isValidating) { originSawFetchRef.current = true; if (!(BARSTORE && isIntraday)) return }
     if (barCount !== _fullTarget) return
     const grew = BARSTORE && isIntraday
       ? (__heavy.filteredBars?.[0]?.t ?? Infinity) < (originBaseFirstRef.current ?? -Infinity)
       : (__heavy.filteredBars?.length || 0) > originBaseLenRef.current
-    if (!(grew || (originSawFetchRef.current && !(BARSTORE && isIntraday)))) return  // deep bars haven't landed yet
+    if (!landsUnproven({ grew, sawRead: originSawFetchRef.current && !(BARSTORE && isIntraday), origin: nav.kind === 'origin',
+      coming: BARSTORE && !isIntraday && rangeOn('young') && _olderComing() })) return  // deep bars haven't landed yet
     if (applyPendingNav()) {
       pendingNavRef.current = null
       originSawFetchRef.current = false

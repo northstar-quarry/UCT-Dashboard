@@ -4907,6 +4907,17 @@
       ]
     },
     {
+      "key": "uct.chart.youngRange",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart range buttons rollout switch",
+      "files": [
+        "app/src/components/chart/rangeSwitches.js"
+      ]
+    },
+    {
       "key": "uct.barStore.windowOnce",
       "store": "localStorage",
       "scope": "device-local",
