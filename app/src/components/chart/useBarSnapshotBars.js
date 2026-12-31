@@ -52,7 +52,7 @@ import { savedWmBehind, inRegularSession } from '../../data/deviceStore/fresh'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
-import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar, expectedLatestCompletedBar, classifyIntradayTail } from '../../utils/marketSession'
+import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar, expectedLatestCompletedBar, classifyIntradayTail, sessionFor } from '../../utils/marketSession'
 import { isRthBar, rthRowCount } from './barTime'
 import { createTailPollState, TAIL_CATCHUP_MAX_TRIES } from '../../utils/intradayTailPoll'
 import { timingMark } from '../../utils/intradayTiming'
@@ -704,7 +704,7 @@ export function useBarSnapshotBars({
   // session only the server's proof through the last close settles a copy, answered or local (edgeSettled 'closed').
   const _offHoursUnproven = isIntraday && !!snap && !!key && snap.deviceRows !== true
     // eslint-disable-next-line react-hooks/purity
-    && expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' }) == null
+    && expectedFormingBar(resolvedTf, serverNow(), { session: sessionFor(sym, showExtended) }) == null
     && edgeSettled(key, { showExtended }) !== 'closed'
   const _edgeProvisional = !!snap && ((_localLayer ? !_localTailComplete
     : (chosen == null || (snap.restSeen && status !== STATUS.CURRENT && status !== STATUS.CONTEXT))) || _offHoursUnproven)
@@ -818,7 +818,7 @@ export function useBarSnapshotBars({
   )
   const _behindHeld = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && (() => {
     const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
-    const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
+    const f = expectedFormingBar(resolvedTf, serverNow(), { session: sessionFor(sym, showExtended) })
     return keptCopyHeldOnPress({ tail, forming: f, step: PERIOD_SEC[String(resolvedTf)], answered: _answeredRows,
       answeredAt: _answeredAt == null ? null : (store.network.answeredTime?.(key) ?? _answeredAt), unanswered: () => _behindUnanswered(snap, tail, f) })
       // ⭐ (2026-12-14) ...UNLESS A TAIL ASKED AHEAD ALREADY PROVED IT (prefetch.tailWarmed: the server answered the key since

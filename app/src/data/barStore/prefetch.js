@@ -74,7 +74,7 @@ import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../..
 import { pageViewNeed } from '../../components/chart/paintLog'
 import { viewShowExtended, viewShowOvernight } from '../../utils/viewSession'
 import { isNativeTf, fetchTf, baseBarsFor } from '../../components/chart/timeframes'
-import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict, expectedFormingBar } from '../../utils/marketSession'
+import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict, expectedFormingBar, ALL_DAY, sessionFor } from '../../utils/marketSession'
 import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
 import { todayOpenOf } from '../../components/chart/liveBarClassify'
 import { getTodayBar, todayPackDate, todayPackUsable } from '../../lib/todayPackClient'
@@ -570,8 +570,8 @@ export const AHEAD_DEEP_NAMES = 4
  *  hours, with `uct.press.extHour` (chart/pressSwitch); every other's is barTime's default. */
 const CLOCK_HOURS = Object.freeze({ grid: 'clock' })
 const _gridOf = (p) => (p.grid === 'clock' && pressExtHourOn() ? CLOCK_HOURS : undefined)
-/** (2026-12-31, `uct.press.offHours`) Is it a coin's chart (lib/pairShape)? */
-const _allDay = (p) => isPairShaped(p?.sym) && pressOffHoursOn()
+/** (2026-12-31, `uct.press.offHours`) Is it a coin's chart, which is always in its session (marketSession ALL_DAY)? */
+const _allDay = (p) => sessionFor(p?.sym, false) === ALL_DAY
 /** Where the candle of `p`'s chart that holds `sec` starts, and where it ends (unix s). */
 const _startOf = (sec, p) => bucketStartUnix(sec, p.tf, _gridOf(p))
 const _endOf = (sec, p) => bucketEndUnix(sec, p.tf, _gridOf(p))
@@ -622,6 +622,8 @@ export function createPrefetch(o = {}) {
   const deepNeighbors = o.deepNeighbors ?? deepNeighborsEnabled
   const visible = o.visible ?? isAppVisible
   const inSession = o.inSession ?? (() => inRegularSession(now()))
+  /** May a list ask ahead for `key` now: in the regular session, a coin's row at every hour. */
+  const _tradesNow = (key) => inSession() || _allDay(parseKey(key))
   const random = o.random ?? Math.random
   const seedable = o.seedable ?? _dailySeedable
   const quietWitnesses = o.quietWitnesses ?? _quietWitnesses
@@ -998,7 +1000,7 @@ export function createPrefetch(o = {}) {
     if (_deviceHeld(s)) return 0
     const p = parseKey(key)
     if (!p || p.window || !isIntradayTf(p.tf)) return 0
-    const ext = session(showExtended) === 'eth'
+    const ext = _allDay(p) ? ALL_DAY : session(showExtended) === 'eth'
     if (ext && Number(p.tf) >= 60 && !_gridOf(p)) return 0
     const ix = idx.copy(s, p)
     if (ix) return idx.behind(ix, s, p, ext)
@@ -1018,7 +1020,7 @@ export function createPrefetch(o = {}) {
     const live = _pushState(key, showExtended)
     if (dev && Number.isFinite(dev.t) && (_devHoldsFrontier(dev, p) || (live && live.since <= _rollMs(p)))) tailT = Math.max(tailT, dev.t)
     // (with no session running, counted at the view's last close: marketSession barsBehindFrontier, the paint rules' own count)
-    let n = barsBehindFrontier(tailT, p.tf, now(), { session: ext ? 'extended' : 'rth' })
+    let n = barsBehindFrontier(tailT, p.tf, now(), { session: sessionFor(p.sym, ext) })
     if (n == null || n < 1) {
       // ⭐ (2026-11-25, #2733) THE SESSION'S FIRST BUCKET. The count above walks CLOSED buckets only, so inside the session's
       // first bucket (09:30-09:45 on 15m; 5m, 30m and 60m alike) a copy ending yesterday read 0 behind and painted
@@ -1086,8 +1088,9 @@ export function createPrefetch(o = {}) {
     return first
   }
   /** Today's open (unix s) of the view's session (09:30 regular, 04:00 extended) once it has opened on a trading day; else
-   *  null (a weekend, a holiday, before the open). */
+   *  null (a weekend, a holiday, before the open; a coin, which has none). */
   function _sessionOpenUnix(nowMs, ext) {
+    if (ext === ALL_DAY) return null
     const sec = Math.floor(nowMs / 1000)
     const iso = etDateOf(sec)
     const dow = new Date(`${iso}T12:00:00Z`).getUTCDay()
@@ -1206,9 +1209,10 @@ export function createPrefetch(o = {}) {
    * evening is already the next day locally (utils/marketSession expectedLatestCompletedBar reads the local weekday).
    */
   function _proofRollMs(key, p, showExtended) { return _proofRoll(key, p, showExtended).ms }
-  /** Is the view of `key` the EXTENDED session's? The key's own session when it names one ('60e' grid), else the pane's. */
+  /** Is the view of `key` the EXTENDED session's? The key's own session when it names one ('60e' grid), else the pane's. ALL_DAY for a coin. */
   function _viewExt(key, showExtended) {
     const p = parseKey(key)
+    if (_allDay(p)) return ALL_DAY
     return p?.session ? p.session === 'eth' : session(showExtended) === 'eth'
   }
   /** The proof roll (ms) and whether the view's session is over (`out`: its roll then stands still at the close). */
@@ -1922,7 +1926,7 @@ export function createPrefetch(o = {}) {
     if (_extGap(s, extOf(showExtended))) return false
     const rows = s.developing ? [...s.bars, s.developing] : s.bars
     const lastT = rows.length ? rows[rows.length - 1].t : null
-    return isCacheCurrentForView(rows, lastT, normTf(tf), { session: extOf(showExtended) ? 'extended' : 'rth', nowMs: now() })
+    return isCacheCurrentForView(rows, lastT, normTf(tf), { session: sessionFor(s.sym, extOf(showExtended)), nowMs: now() })
   }
 
   /** (2026-12-09) The report of a prepare the switch's own device read won (_deviceFirst): as a hydrated local copy's
@@ -2962,7 +2966,8 @@ export function createPrefetch(o = {}) {
     const p = key ? parseKey(key) : null
     // (2026-12-30, every hour and timeframe) ...and its rows stay in the store meanwhile, whatever else lands (registry `expected`)
     if (p && S().live?.earlyOn?.()) S().registry?.expect?.(lane, p.sym)
-    if (!p || p.window || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) { if (guess) passed(); return }
+    // (`!!`: a coin by the stocks' hours, as before: this stream carries none)
+    if (!p || p.window || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), !!_viewExt(key, showExtended))) { if (guess) passed(); return }
     if (guess) {
       // (told again, it stays on as it is: the others go on the stream only with a connection the guess itself takes)
       const takes = !earlyLive.get(TEXT_LANE + T)?.offs.has(key)
@@ -3123,7 +3128,7 @@ export function createPrefetch(o = {}) {
     // ⛔ NEVER A STALE NEWEST BAR (the press's own rule, devWrittenStale): a forming row written more than DEV_STALE_MS ago is
     // the bucket as it was then; and a copy with NO row in the forming bucket is the server's "nothing printed yet" only as
     // of its answer, so that answer must be as recent. Either way the press then holds for its own read, as before.
-    const f = expectedFormingBar(p.tf, now(), { session: _viewExt(key, showExtended) ? 'extended' : 'rth' })
+    const f = expectedFormingBar(p.tf, now(), { session: sessionFor(p.sym, _viewExt(key, showExtended)) })
     if (f == null) return false
     const dev = s.developing
     if (dev && dev.t >= f) return !devWrittenStale(dev, s, now())
@@ -4164,14 +4169,14 @@ export function createPrefetch(o = {}) {
     /** Ask again each tail row that holds a server answer behind the clock (bounded and spaced per row per bucket).
      *  Returns how many it asked. */
     function keepTailCurrent() {
-      if (!tail.length || !inSession() || !_active() || _hidden()) return 0
+      if (!tail.some(_tradesNow) || !_active() || _hidden()) return 0
       // a row's count matters for its bucket only: the earlier buckets' go (the map holds this bucket's rows, never fewer)
       for (const [k, r] of [...reasked]) { const p = parseKey(k); if (!p || r.b !== _bucketOfNow(p)) reasked.delete(k) }
       for (const [k, L] of [...lagged]) { const p = parseKey(k); if (!p || L.b !== _bucketOfNow(p)) lagged.delete(k) }
       let asked = 0
       for (const k of tail) {
         if (tailCtl.size >= TAIL_MAX_INFLIGHT) break   // the hard cap
-        if (tailCtl.has(k)) continue                    // its ask is in flight
+        if (tailCtl.has(k) || !_tradesNow(k)) continue  // its ask is in flight, or nothing new can be there
         const s = S().peek(k)
         // ⭐ A COPY THE REGISTRY LET GO COUNTS TOO (live session 2026-11-23, #2619 at 0f9b5e3769: the tail asked once a press
         // for ~45 s, then never again across three boundaries). The list warm answers a row ~65 s before the member reaches
@@ -4213,7 +4218,7 @@ export function createPrefetch(o = {}) {
      *  press re-arms the boundary timer, never this one, so a scan faster than the lag no longer leaves the row behind
      *  until its own press. */
     function lagRetryLater(k) {
-      if (!tail.includes(k) || !inSession() || !_active() || _hidden()) return
+      if (!tail.includes(k) || !_tradesNow(k) || !_active() || _hidden()) return
       if (_bucketsBehind(k, S().peek(k), tailExt) !== 1) return   // current; or more than one behind: not printing
       const p = parseKey(k)
       if (!(now() - _boundaryMs(p) < TAIL_LAG_WINDOW_MS)) return  // past the server's write lag
@@ -4239,7 +4244,7 @@ export function createPrefetch(o = {}) {
       for (const [k, L] of [...lagged]) {
         if (!L.due || L.due > steady()) continue
         L.due = 0
-        if (!tail.includes(k) || !inSession() || !_active() || _hidden()) continue
+        if (!tail.includes(k) || !_tradesNow(k) || !_active() || _hidden()) continue
         if (tailCtl.has(k) || tailCtl.size >= TAIL_MAX_INFLIGHT) continue
         const s = S().peek(k)
         if (!s?.bars?.length || preparing.get(k) || !_behindClock(k, s, tailExt)) continue
@@ -4254,7 +4259,7 @@ export function createPrefetch(o = {}) {
      *  same rules (a settle pass, like a press, is followed by the boundary). */
     function armTail(p, mode = 'boundary') {
       stopTail()
-      if (!tail.length || !inSession() || !_active() || _hidden()) return
+      if (!tail.some(_tradesNow) || !_active() || _hidden()) return
       const lag = TAIL_LAG_MIN_MS + random() * (TAIL_LAG_MAX_MS - TAIL_LAG_MIN_MS)
       const ms = mode === 'retry' ? TAIL_RETRY_MS
         : mode === 'settle' ? TAIL_SWEEP_MS
