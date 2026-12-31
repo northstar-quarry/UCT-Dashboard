@@ -1019,6 +1019,30 @@ def test_m23_from_the_day_a_merger_closed_a_company_has_the_shares_it_issued():
     assert told("COF", 20250616, 190.0 * 383.1, None, 383.1, {}) is None is told("COF", 20250616, None, 190.0, 383.1, {})
 
 
+def test_m28_a_number_of_that_day_goes_with_the_price_of_that_day_where_the_splits_are_not_known(monkeypatch):
+    """🔴 OptiPhi, CollPlant until November 2026, one share of ten since September: the list of splits of the new ticker was never asked
+    for, and the 9.2 million shares of August 2021 went with the chart's $168.40 instead of the $16.84 paid. $1.55 billion."""
+    shares, today = asof_money.by_covers("OPHI", 20210823) and 9.222, stock(3.44, 3.25)
+    on = lambda splits, close, **more: told("OPHI", 20210823, 17.275, 16.84, None, today, splits, close=close, **more)
+    right = pytest.approx(shares * 16.84 / 17.275, rel=1e-3)
+    assert on(None, 168.4)["market_cap"] == right and on(None, 16.84)["market_cap"] == right
+    assert on([(20260904, 0.1)], 168.4)["market_cap"] == right == on([], 168.4)["market_cap"]                 # as with the list
+    # and where the day has no size at all
+    rows = {"OPHI": {"price": 16.84, "market_cap": None, "shares_outstanding": None, "ps": 0.9}, "AAPL": REBUILT["AAPL"]}
+    monkeypatch.setitem(asof_money.covers()["shares"] if "shares" in asof_money.covers() else asof_money.covers(), "OPHI", [[[DAY - 1, 9_222_000], [DAY + 1, 9_222_000]]])
+    chart = lambda tickers, sessions: {(t, s): 168.4 for t in tickers for s in sessions}
+    for lists in ({}, {"OPHI": []}, {"OPHI": [(DAY + 10, 0.1)]}):
+        monkeypatch.setattr(asof_money, "_declared", lambda tickers, lists=lists: lists)
+        assert read(rows, statics={}, need={"market_cap"}, with_closes=chart)["OPHI"]["market_cap"] == pytest.approx(9.222e6 * 16.84, rel=1e-3)
+    # a merger's number is of the closing day, before the splits since as well
+    monkeypatch.setitem(asof_money.mergers(), "X", [[20200601, 20201001, 100e6]])
+    twice = {"market_cap": pytest.approx(2.0), "shares_outstanding": pytest.approx(2.0)}
+    assert told("X", 20200701, 400.0 * 50, 400.0, 50, {}, None, close=100.0) == twice
+    # ⛔ today's shares of a shell company go with the chart's price, which is of today's shares: one for two since
+    shell = {**stock(9.0, 40.0), asof_money.SHELL: 1}
+    assert told("ZZZZ", 20210702, 10.0 * 64, 10.0, 64, shell, None, close=20.0)["market_cap"] == pytest.approx(1.25)
+
+
 def test_m23_the_splits_since_a_merger(monkeypatch):
     monkeypatch.setitem(asof_money.mergers(), "X", [[20200601, 20201001, 100e6]])
     split = [("2020-08-31", 4.0), ("2020-05-29", 7.0)]                   # the one before it is in the number

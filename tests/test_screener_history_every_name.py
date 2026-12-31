@@ -656,6 +656,8 @@ def test_names_come_from_the_nights_the_newest_last(market):
     h._LOADED.clear()
     names = B.todays_names(strict=True)
     assert set(names) == ALL | {"GONE"}
+    price = names["NEWC"].pop("prices")
+    assert list(price) == [S3, NIGHT] and price[S3] == 1.0                  # what each night had it at, for `one_share`
     assert names["NEWC"] == {"security_type": "Stock", "ipo_date": "2001-01-02", "is_etf": False, "coming": [(S3, "2025-05-01", "bmo")]}
     assert names["FUND"]["is_etf"] is True and names["GONE"]["is_etf"] is False
 
@@ -670,6 +672,7 @@ def test_a_nights_size_and_its_shares_are_the_newest_known(market):
     names = B.todays_names(strict=True)
     assert (names["OLDA"]["size"], names["OLDA"]["count"]) == (pytest.approx(8e9), pytest.approx(4e8))
     assert names["OLDB"]["count"] == pytest.approx(2e8) and "count" not in names["FUND"] and "count" not in names["NEWC"]
+    assert names["OLDA"]["prices"] == {S3: 10.0, NIGHT: 20.0} and names["FUND"]["prices"] == {S3: 7.0, NIGHT: 7.0} and "prices" not in names["NEWC"]
 
 
 # ── what a company has listed beside its share ─────────────────
@@ -713,6 +716,33 @@ def test_a_note_the_nights_took_for_the_company_has_no_count():
     assert B.beside_the_share(names, _of("LUMN", "CTHH CTGG", "KO")) == {"CTHH": None, "CTGG": None} == B.beside_the_share(names, {})
     assert B.beside_the_share(names, _of("LUMN CTHH CTGG", "KO")) == {"CTHH": None, "CTGG": None}
     assert B.beside_the_share(_night(KO=(300.0, 70.0)), _of("KO")) == {}                        # not on the list: nothing to say
+
+
+@pytest.mark.parametrize("why, old, new, note", [
+    ("both are listed for a while, at one price", {3: 90.94, 4: 91.2, 8: 89.9}, {3: 90.94, 4: 91.2, 8: 89.9, 10: 88.1}, False),      # Texas Capital
+    ("the one went the day before the other came", {10: 9.1, 11: 9.4}, {14: 25.9, 15: 26.4}, False),                               # Avere, NextCure before
+    ("one of them has its split already", {22: 1.31, 23: 1.35, 24: 1.4}, {22: 1.31, 23: 1.35, 24: 11.2}, False),                   # MTXL, one for eight
+    ("a price is rounded", {3: .3299, 4: .2819}, {3: .33, 4: .282}, False),
+    ("a note at the share's price for a night", {3: 24.9, 4: 25.9, 8: 27.0}, {3: 24.9, 4: 25.0, 8: 25.1}, True),
+    ("a second class as near as two are", {3: 58.1, 4: 57.0, 8: 59.0}, {3: 58.6, 4: 57.55, 8: 59.6}, True),                        # Zillow's: no count known
+    ("a note that had gone before the share came", {10: 9.1, 11: 9.4}, {3: 24.9, 4: 25.0}, True),
+    ("no night says at what price", {}, {}, True), ("no night says the share's price", {}, {3: 24.9}, True)])
+def test_a_company_under_its_new_ticker_is_not_taken_for_its_note(why, old, new, note):
+    """🔴 Texas Capital, Treeline and Slate had no size, ratios or ratings on any past day: a size stands only by the old ticker in the nights."""
+    names = _night(TCBI=(3.86, 90.94), TXCP=(None, 88.1), STRC=(None, 98.76))
+    names["TCBI"]["prices"], names["TXCP"]["prices"], names["STRC"]["prices"] = old, new, dict.fromkeys([*old, *new], 98.76)
+    assert B.beside_the_share(names, _of("TCBI TXCP STRC")) == {"STRC": None, **({"TXCP": None} if note else {})}
+    names["TXCP"].update(size=0.03e9, count=0.4e6)                             # with a count of its own, too few by far
+    assert B.beside_the_share(names, _of("TCBI TXCP STRC")) == {"STRC": None, **({"TXCP": 0.4e6} if note else {})}
+
+
+def test_of_several_that_came_after_the_share_none_is_known_to_be_it():
+    names = _night(NXTC=(0.04, 9.4), AVRX=(None, 25.9), AVRXL=(None, 24.8), AVRP=(None, 25.1))
+    names["NXTC"]["prices"] = {10: 9.1, 11: 9.4}
+    names["AVRX"]["prices"] = names["AVRXL"]["prices"] = names["AVRP"]["prices"] = {14: 25.0, 15: 25.2}
+    assert B.beside_the_share(names, _of("NXTC AVRX")) == {}
+    assert B.beside_the_share(names, _of("NXTC AVRXL")) == {"AVRXL": None}         # its fifth letter says what it is
+    assert B.beside_the_share(names, _of("NXTC AVRX AVRP")) == {"AVRX": None, "AVRP": None}
 
 
 def test_no_company_is_taken_for_a_note():

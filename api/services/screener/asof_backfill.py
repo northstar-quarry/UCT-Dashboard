@@ -36,6 +36,7 @@ import pickle
 import queue
 import re
 import shutil
+import statistics
 import tempfile
 import threading
 import time
@@ -305,6 +306,23 @@ SAME_SHARE = 1.5
 CLASSES = "ABK"
 
 
+#: Two tickers of one company this near to each other in the middle night are at one price. Of one share they are .0008 apart at most
+#: (a stored price is rounded), of two classes .0096 (Zillow's).
+ONE_PRICE = 0.0015
+
+
+def one_share(this: dict, other: dict) -> "bool | None":
+    """Whether two tickers of one company (each as `todays_names` has it) are one share: at one price in the nights that list both, None
+    where no night does. In the middle one of those nights: on the day of a split the two may be on either side of it.
+
+    ⚰️ 2026-12-31: a company with a new ticker is in the nights kept under both, and only the old one has a size there. The new one
+    was taken for a note beside it: Texas Capital (TXCP, before November 9 TCBI), Treeline and Slate had no size, no ratios and no
+    ratings on any past day back to 2006."""
+    ours, theirs = this.get("prices") or {}, other.get("prices") or {}
+    apart = [abs(ours[s] / theirs[s] - 1.0) for s in ours.keys() & theirs.keys()]
+    return statistics.median(apart) < ONE_PRICE if apart else None
+
+
 def beside_the_share(names: dict, filed_by: dict) -> dict:
     """{TICKER: its own count, None where no night has one} of what companies have listed beside their common share: notes,
     preferred shares, a bank's notes that trade as a fund. `names`: `todays_names`. `filed_by`: {TICKER: cik}.
@@ -316,7 +334,8 @@ def beside_the_share(names: dict, filed_by: dict) -> dict:
     has a size of any, or none knows the name any more (INDV, the symbol Supernus' company had until it merged), a fifth letter
     tells: Nasdaq's, for what is no common share, but for CLASSES. A fund that is not alone in its company is a bank's note
     (VXX at $120 billion, Barclays' own shares) or one of several under one trust's count, unless it is the only one of them
-    with a size (Diversified Healthcare, a company the nights take for a fund, and its two notes)."""
+    with a size (Diversified Healthcare, a company the nights take for a fund, and its two notes). The company's share under
+    its new ticker, beside the old one, is no note (`one_share`), nor is the only one that came after its last night."""
     families: dict = {}
     for t, cik in filed_by.items():
         if t in names and not re.search(r"[-.]", t):
@@ -328,10 +347,15 @@ def beside_the_share(names: dict, filed_by: dict) -> dict:
         sized = [t for t in family if names[t].get("size")]
         out.update({t: None for t in family if names[t].get("is_etf") and sized != [t]})
         shares = sorted(t for t in family if not names[t].get("is_etf"))
-        its = names[max(shares, key=lambda t: names[t].get("size") or 0.0)].get("count") if shares else None
+        share = max(shares, key=lambda t: names[t].get("size") or 0.0, default=None)
+        its = names[share].get("count") if shares else None
+        beside = {t: one_share(names[t], names[share]) for t in shares if t != share}
+        since = [t for t, one in beside.items() if one is None and min(names[t].get("prices") or (0,)) > max(names[share].get("prices") or (math.inf,))]
         for t in shares:
-            own = names[t].get("count")
-            if not 1 / SAME_SHARE < own / its < SAME_SHARE if own and its else its and names[t].get("security_type") or len(t) == 5 and t[-1] not in CLASSES:
+            own, fifth = names[t].get("count"), len(t) == 5 and t[-1] not in CLASSES
+            if beside.get(t) or since == [t] and not fifth:
+                continue
+            if not 1 / SAME_SHARE < own / its < SAME_SHARE if own and its else its and names[t].get("security_type") or fifth:
                 out[t] = own
     return out
 
@@ -947,9 +971,9 @@ BLOCKS = ((20210101, 20), (20130101, 40), (0, 80))
 
 
 def todays_names(strict: bool) -> dict:
-    """{TICKER: {security_type, is_etf, ipo_date, size, count, coming}}: whom a past day is rebuilt for, every name the Screener
+    """{TICKER: {security_type, is_etf, ipo_date, size, count, prices, coming}}: whom a past day is rebuilt for, every name the Screener
     lists. The nights kept say who that is, the newest last word on what each is, on its market value and how many shares
-    that is. `coming`: the next report as each night had it (`earnings_history._expected`).
+    that is. `prices`: {night: its price}. `coming`: the next report as each night had it (`earnings_history._expected`).
 
     ⚰️ Until 12-29 this was `screener_universe.symbols()` alone. The worker has no copy of the Screener's list, so that
     answered the 3,639 names of `cap_universe.json`, and every past day lacked two names in three.
@@ -971,8 +995,10 @@ def todays_names(strict: bool) -> dict:
             for c, vals in (("security_type", kind), ("ipo_date", listed)):
                 if isinstance(vals, list) and vals[i]:
                     facts[c] = vals[i]
-            if size is not None and price is not None and size[i] > 0 and price[i] > 0:
-                facts["size"], facts["count"], facts["counted"] = float(size[i]), float(size[i] / price[i]), s
+            if price is not None and price[i] > 0:
+                facts.setdefault("prices", {})[s] = float(price[i])
+                if size is not None and size[i] > 0:
+                    facts["size"], facts["count"], facts["counted"] = float(size[i]), float(size[i] / price[i]), s
             if isinstance(report, list) and report[i]:
                 facts.setdefault("coming", []).append((s, report[i], when[i] if isinstance(when, list) else None))
     if strict and not nights:
