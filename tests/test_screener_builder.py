@@ -662,8 +662,10 @@ def test_a_company_the_size_source_does_not_know_tonight_keeps_its_share_count(t
 
 
 @pytest.mark.parametrize("why, expected", [
-    ("a split it has not taken in", 25.0), ("a fund", 250.0), ("the row is stale", 250.0), ("the splits cannot be read", 250.0),
-    ("a split that is no split", 250.0)])
+    ("a split it has not taken in", 25.0), ("only an older night had it", 25.0), ("a fund", 250.0), ("the row is stale", 250.0),
+    ("the splits cannot be read", 250.0), ("a split that is no split", 250.0), ("no night before it", 250.0),
+    ("the night before had the new count already", 250.0),
+    ("too old a night had it", 250.0), ("the nights cannot be read", 250.0), ("that night has no close here", 250.0)])
 def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatch, why, expected):
     """🔴 Magic Empire stood at $11 million on 2026-12-17 and at $780 million on the 18th, after 1 for 100 (`listed_share.counted`)."""
     monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "s6.db"))
@@ -672,18 +674,42 @@ def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatc
     importlib.reload(sdb)
     importlib.reload(b)
     from api.services import reference_corp_actions as rca
-    from api.services.screener import finviz_universe, listed_share
+    from api.services.screener import asof_archive, finviz_universe, listed_share
     stale = why == "the row is stale"
     bars = _bars(60, end=datetime.date.today() - datetime.timedelta(days=120)) if stale else _bars(60)
-    asked = []
+    since, split, before, *older = (int(bars[-k]["t"]) for k in range(4, 14))
+    bars[-6]["c"] = bars[-7]["c"] = 80.0                    # worth $20 million the night before, $25 million at tonight's 100
+    asked, opened = [], []
 
     def splits(first, last):
         asked.append((first, last))
         if why == "the splits cannot be read":
             raise OSError("the source is down")
-        return [{"ticker": t, "execution_date": "2026-12-15", "split_from": 0 if why == "a split that is no split" else 10, "split_to": 1}
-                for t in ("AAA", "BF.B", "DDD", "ZZZ")]
+        return [{"ticker": t, "execution_date": f"{str(split)[:4]}-{str(split)[4:6]}-{str(split)[6:]}", "split_to": 1,
+                 "split_from": 0 if why == "a split that is no split" else 10} for t in ("AAA", "BF.B", "DDD", "ZZZ")]
 
+    nights = {since: 250.0, split: 250.0, before: 20.0, **dict.fromkeys(older, 0.0)}
+    if why == "only an older night had it":
+        nights.update({before: 0.0, older[0]: 20.0})
+    elif why == "no night before it":
+        nights = {since: 250.0, split: 250.0}
+    elif why == "too old a night had it":
+        nights.update({before: 0.0, older[b.NIGHTS_BEFORE - 1]: 25.0})
+    elif why == "that night has no close here":
+        nights = {since: 250.0, 19990104: 25.0}
+    elif why == "the night before had the new count already":                       # at its old price of $8: worth $200 million, not 20
+        nights.update({before: (20.0, 8.0, 10.0 * M_), older[0]: (200.0, 8.0, 10.0 * M_)})
+
+    def load(session):
+        opened.append(session)
+        if why == "the nights cannot be read":
+            raise OSError("bucket down")
+        cap, price, printed = nights[session] if isinstance(nights[session], tuple) else (nights[session], 1.0, None)
+        return asof_archive.Session(asof_archive.encode_session(session, {
+            t: {"market_cap": cap * M_ or None, "price": price, "shares_outstanding": printed} for t in ("AAA", "BF-B", "DDD")}, "nightly"))
+
+    monkeypatch.setattr(asof_archive, "load", load)
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(nights))
     stocks = ("AAA", "BF-B", "CCC", "DDD")
     _stub_run_build_readers(monkeypatch, b, list(stocks), bars, {})
     monkeypatch.setattr(rca, "fetch_confirmed_splits", splits)
@@ -699,8 +725,12 @@ def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatc
     # CCC's counts agree, and of DDD the other source counts as many: more than one share class
     assert [sdb.get_row(t)["market_cap"] for t in stocks] == [pytest.approx(expected * M_)] * 2 + [250.0 * M_] * 2
     assert (receipt["sources"].get("massive_market_cap") or {}).get("counted_again", 0) == (2 if expected == 25.0 else 0)
-    # one request for the whole night, and none where no count is in doubt
+    # one request for the whole night, and none where no count is in doubt; of the nights only those before the split
     assert len(asked) == (0 if why in ("a fund", "the row is stale") else 1)
+    assert opened == 2 * {"a split it has not taken in": [before], "only an older night had it": [before, older[0]],
+                          "too old a night had it": [before, *older[:b.NIGHTS_BEFORE - 1]], "the nights cannot be read": [before],
+                          "that night has no close here": [19990104],
+                          "the night before had the new count already": [before, older[0]]}.get(why, [])
     for first, last in asked:
         assert last <= datetime.date.today().isoformat()
         assert (datetime.date.fromisoformat(last) - datetime.date.fromisoformat(first)).days == b.SPLIT_DAYS

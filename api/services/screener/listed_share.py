@@ -53,6 +53,10 @@ LATE, COLUMNS = "late", "columns"
 #: share's figures, and Sumitomo Mitsui's receipt is three fifths of a share, counted as a half.
 PARTS = {"BRK-B": 1 / 1500, "SMFG": 1.2}
 
+#: The paper another exchange trades in the place of a share, which the source of the market values counts as the shares:
+#: Amaero moved from Australia to a US company in June 2026, forty of its depositary interests there make one share.
+INTERESTS = {"AMRO": 40.0}
+
 #: The currency a country's companies report in when it is not dollars: only asked for a row FMP calls a dollar row (or
 #: does not know) whose own price says otherwise.
 HOME = {"AE": "AED", "AR": "ARS", "AU": "AUD", "BR": "BRL", "CA": "CAD", "CL": "CLP", "CN": "CNY", "CO": "COP", "DK": "DKK",
@@ -74,6 +78,7 @@ AGREE = (1 / 1.1, 1.1)      # two counts of one thing: a day's move apart, or a 
 SAME = (0.6, 1.7)           # a receipt trades away from the home share: SK Hynix 1.40, Grifols' second class 0.64
 CLASSES = HALF_TO_DOUBLE = (0.5, 2.0)       # another common class at its own price: Heico A 0.74, Liberty Global B 1.41
 SAME_COUNT = (0.8, 1.25)    # two counts of a company's shares that leave nothing to ask
+UNMOVED = (0.99, 1.01)      # one count on two nights: a filing since would have changed it (Remix 0.96)
 TWICE = (1.94, 2.06)        # Columbia Banking 2.02, Amarin 1.99
 HOME_SHARES = 9.0           # a receipt's shares at home: Resolution Minerals 200; a class FMP leaves out makes six at most
 ONE_DAY = (1 / 1.05, 1.05)  # FMP's last price of a day and our close of it (Origin Bancorp's was the first trade)
@@ -216,7 +221,7 @@ def brought_up(late: dict, bars) -> Optional[float]:
     return since if _within(since, HALF_TO_DOUBLE) else None
 
 
-def counted(sym: str, market_cap: float, price: float, shares: Optional[float], raw: Optional[dict], splits) -> float:
+def counted(sym: str, market_cap: float, price: float, shares: Optional[float], raw: Optional[dict], splits, before) -> float:
     """The company's market value, put right where the source's count of its shares is not one.
 
     The source counts every share class, so it is usually the one to believe where it says more than the "Shares
@@ -224,26 +229,42 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
     leaves the unlisted classes out as often as not, so two against one proves nothing (Boxabl: both others still counted
     the empty company it merged with). Three things do, over the 4,300 companies above $50M of 2026-12-29:
       * a split since, which the count has not taken in: Magic Empire went from $11 million to $780 million the night after
-        1 for 100, Australian Oilseeds to $1.8 billion, and so onto every list of large companies that moved. `splits()`:
-        this stock's declared ones that took effect, [(day, new shares for one old)].
+        1 for 100, Australian Oilseeds to $1.8 billion, and so onto every list of large companies that moved. The count is
+        then the one of the night before the split, to the share, and the source goes back to it on nights after it had the
+        new one (Trident at $661 million, the night after one at $10 million). `splits()`: this stock's declared ones that
+        took effect, [(day, new shares for one old)]; `before(day)`: its value on the last night before, moved by its price
+        since.
+        ⛔ Not by the printed count, which is the empty company's for months after a merger with one: Remix, counted right at
+        $93 million, would be worth $16 million.
       * the listed class twice, as filed now and as filed before: Columbia Banking at $14.4 billion instead of $7.1 billion.
       * a receipt's shares at home, at the price of the receipt: Resolution Minerals at $8.6 billion instead of $37 million.
+        A company that is no receipt has them only where it is known (`INTERESTS`): Amaero at $7.4 billion instead of $185 million.
     """
     his = _over((raw or {}).get("listed_cap"), (raw or {}).get("price"))
     n = market_cap / price
+    if sym in INTERESTS and _within(_over(n / INTERESTS[sym], his), SAME_COUNT):
+        return market_cap / INTERESTS[sym]
     if not shares or _within(n / shares, SAME_COUNT) or _within(_over(n, his), SAME_COUNT):
         return market_cap
-    best, factor, since = _off(n / shares), 1.0, None
-    for _, ratio in sorted(splits(), reverse=True):
+    since, factor = sorted(splits(), reverse=True), 1.0
+    was = before(since[0][0]) if since else None
+    for _, ratio in since:
         factor *= ratio
-        # above the listed class may be other classes, or shares sold since it was filed; far below it is no count at all
-        if _off(n * factor / shares) < best and n * factor / shares > CLASSES[0]:
-            best, since = _off(n * factor / shares), n * factor
-    if since:
-        return since * price
+        # a count under the printed one has taken a reverse split in already, perhaps before its day
+        if was and _within(market_cap * factor / was, UNMOVED) and (n > shares) == (factor < 1.0):
+            return market_cap * factor
     twice = _within(n / shares, TWICE) and _within(_over(his, shares), AGREE) and "-" not in sym    # AKO-A is one of two halves
     at_home = his and raw.get("receipt") and n > HOME_SHARES * max(shares, his)
     return shares * price if twice or at_home else market_cap
+
+
+def early(market_cap: float, price: Optional[float], shares: Optional[float], close: Optional[float]) -> bool:
+    """Whether a night before a split had the count of after it beside its price of before it: VisionWave at $9,400 for $1.9
+    million, the night before its 1 for 200. Such a night is no word on what the company was worth. Its price had not taken
+    the split in (`close`: that night's, of tonight's shares), and its count was off the printed one of that night
+    (`shares`) by the split rather than by itself; where both fit alike (Gamehaus) the night does not count either."""
+    split, n = _over(price, close), _over(_over(market_cap, price), shares)
+    return bool(split and n) and not _within(split, SAME_COUNT) and _off(n / split) <= _off(n)
 
 
 def settle(sym: str, row: dict, market_cap: Optional[float] = None, bars=None) -> dict:
