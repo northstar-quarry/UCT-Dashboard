@@ -498,10 +498,14 @@ PUT_RIGHT = [
     ("LATE", 100.0, 5.0, 60.0, [("2026-10-21", 0.1), ("2026-12-21", 0.5)], 5.0, 5.0),              # took neither
     ("UNFOLLOWED", 55.06, 2.19, None, [("2026-12-23", 0.04)], 2.2025, 2.2024),
     ("SNDK", 18.9, 151.2, 148.0, [("2026-11-20", 8.0)], 151.2, 151.2),
+    ("OPTT", 9.005, 1.36, None, [("2026-12-14", 1 / 6.6)], 1.3644, 9.005 / 6.6),
+    ("TINY", 0.5, 0.014, None, [("2026-12-23", 0.04)], 0.02, 0.02),                # $153,000
     ("COLB", 559.22, 276.32, 289.49, [], None, 276.32),
     ("AMRN", 42.04, 21.07, 21.08, [], None, 21.07),
     ("RML", 2593.51, 11.2, 13.03, [], None, 11.2),
     ("AMRO", 1188.84, 953.33, 29.0459, [], None, 29.721),                          # Australia's forty interests of a share
+    ("BSBR", 7487.84, 3743.85, 5373.48, [], None, 3743.92),                        # a unit of two shares, and FMP counts neither
+    ("AACG", 65.65, 31.8, 12.3582, [], None, 32.825),
 ]
 LEFT_ALONE = [
     ("GMHS", 15.4707, 4.9, 7.6716, [("2026-12-14", 0.1)], 8.452),       # neither count of its nights is its own: 8.5 million by its reports
@@ -520,6 +524,8 @@ LEFT_ALONE = [
     ("RMTX", 3.0925, 0.54, 0.5363, [("2026-11-25", 1 / 6)], 0.5363),    # merged into an empty company, of which the others still speak
     ("MERGED", 20.0, 0.54, 0.5363, [("2026-11-25", 1 / 6)], 0.5363),
     ("NO NIGHT", 55.06, 2.19, 2.29, [("2026-12-23", 0.04)], None),
+    ("OPTT", 9.005, 5.16, None, [("2026-12-14", 1 / 6.6)], 1.3644),     # ten days later: it has sold shares, the old count is nearer
+    ("NIVF", 0.526, 0.01, None, [("2026-12-28", 0.005)], 0.00263),      # 2,630 shares, $20,000: no company is worth that
     ("EARLY", 0.1616, 0.89, 0.04, [("2026-12-07", 1 / 22)], 0.1616 / 22),       # Abits: the split was in it before its day
     ("NOT YET", 1.9, 9.0, 20.0, [("2026-12-07", 3.0)], 1.9),
     ("LU", 865.0, 865.0, 8650.0, [("2026-10-23", 0.1)], 865.0),         # FMP is the one behind
@@ -532,6 +538,10 @@ LEFT_ALONE = [
     ("AMRO", 28.85, 28.85, 29.05, [], None),                            # once the source counts its shares
     ("AMRO", 60.0, 28.85, 29.05, [], None),
     ("AMRO", 1188.84, 953.33, None, [], None),
+    ("BSBR", 3743.85, 3743.85, 5373.48, [], None),
+    ("AACG", 31.8, 31.8, 12.3582, [], None),
+    ("AACG", 65.65, None, None, [], None),
+    ("JFIN", 52.3, 25.3, 51.3145, [], None),                            # the same quotient as ATA Creativity's: four shares each, and the printed ones are the listed class
 ]
 
 

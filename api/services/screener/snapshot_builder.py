@@ -377,6 +377,10 @@ def _close_of(session, bars):
 SPLIT_DAYS = 200
 #: How many nights before a split are looked through for the company's size.
 NIGHTS_BEFORE = 5
+#: How many days ahead a split is asked for: the bars of the night before one have its prices already (`_last_count`).
+SPLITS_AHEAD = 7
+#: A price more than so many times last night's is rather a split nobody has told of: Virax, 5.3 times on 2026-12-30.
+LEAPS = 4.0
 
 
 def _last_count(ticker, session, bars, splits):
@@ -385,7 +389,8 @@ def _last_count(ticker, session, bars, splits):
 
     🔴 A stock that more than doubles or halves in a day looks like one that has split (`_market_cap`), and kept the size of
     the day before: Waton Financial rose 119% on 2026-12-29 and stood at $35 million instead of $77 million. When the source
-    counts as many shares as last night and none of its splits took effect since, the price did it. Never raises."""
+    counts as many shares as last night and it has not split, the price did it. ⛔ The list alone is not enough: the night
+    before a split the prices are those of after it (SES AI at $7.12 for $0.37), and its day is yet to come. Never raises."""
     try:
         from . import asof_archive, listed_share
         last = max((s for s in asof_archive.kept_sessions() if s < session), default=None)
@@ -434,12 +439,13 @@ def _size_before(ticker, day, bars):
 
 def _recent_splits(session):
     """{TICKER as the source writes it: [(day, new shares for one old)]}, the declared splits of the `SPLIT_DAYS` days up
-    to `session` (YYYYMMDD). Never raises: without them a company's size is the source's, as it was."""
+    to `session` (YYYYMMDD) and the `SPLITS_AHEAD` after it. Never raises: without them a company's size is the source's,
+    as it was. In so many days there is always one, so nothing at all means that they could not be read."""
     out = {}
     try:
         from api.services import reference_corp_actions as rca
         last = datetime.date(session // 10000, session // 100 % 100, session % 100)
-        for row in rca.fetch_confirmed_splits((last - datetime.timedelta(days=SPLIT_DAYS)).isoformat(), last.isoformat()):
+        for row in rca.fetch_confirmed_splits((last - datetime.timedelta(days=SPLIT_DAYS)).isoformat(), (last + datetime.timedelta(days=SPLITS_AHEAD)).isoformat()):
             ratio = rca.split_ratio(row["split_from"], row["split_to"])
             if ratio:
                 out.setdefault(row["ticker"], []).append((row["execution_date"], ratio))
@@ -2889,7 +2895,7 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
             elif mc_price and fundamentals.get("market_cap") and _security_types().get(T) != "ETF":
                 newest = s_ymd or int(bars[-1]["t"])
                 splits = lambda: recent_splits(newest).get(_massive.to_polygon_symbol(T), [])
-                if doubted:
+                if doubted and doubted <= LEAPS * fundamentals["market_cap"] and recent_splits(newest):
                     was = _last_count(T, newest, bars, splits)
                     if was and listed_share.UNMOVED[0] <= doubted / mc_price / was <= listed_share.UNMOVED[1]:
                         fundamentals["market_cap"] = doubted
@@ -2897,7 +2903,8 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
                         told["a_day_s_move"] = told.get("a_day_s_move", 0) + 1
                 cap = listed_share.counted(
                     T, fundamentals["market_cap"], mc_price, market_row.get("shares_outstanding"),
-                    (bulk_row or {}).get(listed_share.CARRIER), splits,
+                    (bulk_row or {}).get(listed_share.CARRIER),
+                    lambda: [s for s in splits() if int(s[0].replace("-", "")) <= newest],
                     lambda day: _size_before(T, day, bars), lambda day: _size_after(T, day, newest, bars))
                 if cap != fundamentals["market_cap"]:
                     fundamentals["market_cap"] = cap

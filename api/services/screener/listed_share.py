@@ -54,8 +54,10 @@ LATE, COLUMNS = "late", "columns"
 PARTS = {"BRK-B": 1 / 1500, "SMFG": 1.2}
 
 #: The paper another exchange trades in the place of a share, which the source of the market values counts as the shares:
-#: Amaero moved from Australia to a US company in June 2026, forty of its depositary interests there make one share.
-INTERESTS = {"AMRO": 40.0}
+#: Amaero moved from Australia to a US company in June 2026, forty of its depositary interests there make one share. Or the
+#: shares at home that make one receipt, where they are too few to tell (`HOME_SHARES`, `TWICE`): Santander Brasil's is a unit
+#: of a common and a preferred share, and stood at $35.9 billion instead of $18.0 billion.
+INTERESTS = {"AMRO": 40.0, "AACG": 2.0, "BSBR": 2.0}
 
 #: The currency a country's companies report in when it is not dollars: only asked for a row FMP calls a dollar row (or
 #: does not know) whose own price says otherwise.
@@ -79,6 +81,7 @@ SAME = (0.6, 1.7)           # a receipt trades away from the home share: SK Hyni
 CLASSES = HALF_TO_DOUBLE = (0.5, 2.0)       # another common class at its own price: Heico A 0.74, Liberty Global B 1.41
 SAME_COUNT = (0.8, 1.25)    # two counts of a company's shares that leave nothing to ask
 UNMOVED = (0.99, 1.01)      # one count on two nights: a filing since would have changed it (Remix 0.96)
+LEAST_WORTH = 100_000.0     # no listed company is worth less: the count is of before what it sold since (NewGenIvf's 2,630 shares, $2,800)
 TWICE = (1.94, 2.06)        # Columbia Banking 2.02, Amarin 1.99
 HOME_SHARES = 9.0           # a receipt's shares at home: Resolution Minerals 200; a class FMP leaves out makes six at most
 ONE_DAY = (1 / 1.05, 1.05)  # FMP's last price of a day and our close of it (Origin Bancorp's was the first trade)
@@ -240,10 +243,11 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
       * the listed class twice, as filed now and as filed before: Columbia Banking at $14.4 billion instead of $7.1 billion.
       * a receipt's shares at home, at the price of the receipt: Resolution Minerals at $8.6 billion instead of $37 million.
         A company that is no receipt has them only where it is known (`INTERESTS`): Amaero at $7.4 billion instead of $185 million.
+        So has a receipt of two shares.
     """
     his = _over((raw or {}).get("listed_cap"), (raw or {}).get("price"))
     n = market_cap / price
-    if sym in INTERESTS and _within(_over(n / INTERESTS[sym], his), SAME_COUNT):
+    if sym in INTERESTS and any(_within(_over(n / INTERESTS[sym], count), SAME_COUNT) for count in (his, shares)):
         return market_cap / INTERESTS[sym]
     if _within(_over(n, shares), SAME_COUNT) or _within(_over(n, his), SAME_COUNT):
         return market_cap
@@ -251,8 +255,8 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
     was = before(since[0][0]) if since else None
     for _, ratio in since:
         factor *= ratio
-        # a count under the printed one has taken a reverse split in already, perhaps before its day
-        if was and _within(market_cap * factor / was, UNMOVED) and ((n > shares) == (factor < 1.0) if shares else _told_since(market_cap, factor, after, since[0][0])):
+        if was and market_cap * factor >= LEAST_WORTH and _within(market_cap * factor / was, UNMOVED) \
+                and _nearer(market_cap, factor, shares * price if shares else after and after(since[0][0])):
             return market_cap * factor
     if not shares:
         return market_cap
@@ -261,10 +265,11 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
     return shares * price if twice or at_home else market_cap
 
 
-def _told_since(market_cap: float, factor: float, after, day: str) -> bool:
-    """Whether the first night since a split is nearer to tonight's value with the split taken in than to the value as it came. That
-    night still has the size of the day before (`snapshot_builder._market_cap`) or the new count."""
-    then = after(day) if after else None
+def _nearer(market_cap: float, factor: float, then: Optional[float]) -> bool:
+    """Whether a witness is nearer to tonight's value with a split taken in than to the value as it came. The printed count at
+    tonight's price: a count under it has taken a reverse split in already, perhaps before its day, and Ocean Power had sold so
+    many shares ten days after its 1 for 6.6 that the old count was the better one. Or the first night since, which still has
+    the size of the day before (`snapshot_builder._market_cap`) or the new count."""
     return bool(then) and _off(market_cap * factor / then) < _off(market_cap / then)
 
 

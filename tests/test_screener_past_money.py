@@ -1261,6 +1261,11 @@ def test_m27_the_file_of_covers():
     ("DOYU", 20200109, 327.52, []), ("RTO", 20221221, 503.96, []), ("LPL", 20241224, 1000.0, []), ("HCM", 20220107, 172.91, [["2019-05-30", 10.0]]), ("RELX", 20190109, 1961.0, []), ("SF", 20110609, 53.72, []), ("GILT", 20251121, 64.5, []), ("QTTB", 20260604, 23.74, []), ("SGMT", 20240130, 30.39, []), ("RZLT", 20211029, 15.44, []), ("RZLT", 20250429, 85.0, []), ("QMCO", 20220422, 91.0, []), ("ACR", 20260813, 13.45, []), ("PCVX", 20221031, 77.9, []), ("NRIX", 20251121, 101.7, []), ("DKNG", 20191120, 50.0, []), ("RNW", 20210520, 43.1, []), ("OSW", 20180615, 41.25, []), ("RDAG", 20250812, 37.5, []),       # a blank-check company is not yet the business it buys, and has two classes
     # without a size, or with one of $900 million to $3.5 billion where it was worth less than thirty
     ("UGP", 20121026, 535.3, []), ("YDKG", 20081216, 65.94, []), ("GPUS", 20200615, 5.97, []), ("IMNN", 20120416, 33.46, []), ("SVRE", 20250411, 0.62, []), ("FRGT", 20211201, 7.32, []),
+    # receipts whose reports give no total: a tenth to a fiftieth of them, the ratio of the programme taken off twice, or a unit of two shares counted as two
+    ("CMCM", 20150814, 137.5, []), ("CMCM", 20220901, 144.4, []), ("CMCM", 20220902, 28.88, []), ("BNR", 20210108, 103.8, []), ("BNR", 20240515, 10.24, []), ("XYF", 20190910, 157.6, []), ("XYF", 20201119, 53.83, []),
+    ("IH", 20210604, 53.3, []), ("COE", 20190726, 20.62, []), ("COE", 20240705, 5.79, []), ("ANL", 20240321, 37.08, []), ("ANL", 20260417, 64.4, []), ("SY", 20200406, 105.9, []), ("FEDU", 20180925, 48.13, []), ("TC", 20191030, 74.5, []),
+    ("MSC", 20210927, 92.59, []), ("TOUR", 20150422, 62.88, []), ("TOUR", 20250725, 113.0, []), ("VNET", 20110609, 56.0, []), ("TAL", 20210909, 644.3, []), ("BLTE", 20260115, 39.34, []), ("BSBR", 20130906, 3787.0, []), ("BSBR", 20250603, 3732.0, []),
+    ("HZN", 20261124, 136.72, []), ("AVZO", 20261123, 104.2, []), ("MTRI", 20261124, 58.3, []),                                                                 # from the first day of the merged company
     ("GOSS", 20190220, 65.6, []), ("RLYB", 20210805, 32.13, []), ("CLVT", 20181029, 86.25, []), ("KPLT", 20200615, 31.43, []),                                # first weeks, and the days before a merger
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
