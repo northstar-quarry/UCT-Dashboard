@@ -512,7 +512,7 @@ def test_each_publishes_a_method_with_the_writers_numbers(monkeypatch):
     for key, label in LABELS.items():
         m = M.for_column(key)
         assert m is not None and m["label"] == label and m["family"] == M.RS_FAMILY, key
-        assert m["how"].endswith(M._RS_SCREENS_BUILD_NOTE) and "Blank until the stock has 53 finished weeks" in m["how"]
+        assert m["how"].endswith(M._RS_SCREENS_BUILD_NOTE) and "Blank until the stock or fund has 53 finished weeks" in m["how"]
         text = " ".join(m[k] for k in ("one_line", "scale", "how", "caveat"))
         assert "—" not in text and "–" not in text and not BANNED.search(text), key
         assert "of the 52 weeks before it" in m["how"] and "price of $10" in m["how"] and "$20M" in m["how"]
