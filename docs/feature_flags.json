@@ -5875,6 +5875,30 @@
       "owner": "chart speed (zero-network switch)",
       "note": "How often the publisher writes the day snapshot while MINUTE_FRAMES_SNAPSHOT is on. The trade is stream-ingest's upload (8.5 MB a snapshot at 14:30 ET, ~8 GB a day at 1) against the minute files every page open has to read on top of the snapshot. Unreadable values read as 1. Rails: tests/test_minute_snapshot.py (S3)."
     },
+    "INGEST_SEED_CHILD": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-31",
+      "read_at": "api/services/ingest_runtime.py::seed_child_enabled, read once when stream-ingest's runtime is built",
+      "kind": "switch",
+      "status": "armed",
+      "where": [],
+      "default": "unset = on",
+      "values": ["1 / unset = the vendor's answers for a ticker's first chart are asked for and read in a child process", "0 = by up to INGEST_SEED_WORKERS threads of stream-ingest, as before"],
+      "owner": "chart speed (live prices on time)",
+      "note": "WHERE a seed's three vendor requests are made and read. In threads of the process that reads the vendor's socket their Python held the GIL the live prices are read with. What is handed over is the same, less the minutes the minute map cannot keep. A child that died, hung or is not up yet: the threads ask, at once; after three lost within a day they do it for that day. Rollback: 0 on stream-ingest and a restart of it. Rails: tests/test_stream_seeds_child.py."
+    },
+    "INGEST_WISHES_BY_CHANGE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-31",
+      "read_at": "api/services/ingest_feed_server.py::wishes_by_change_enabled, read once when stream-ingest's feed server is built",
+      "kind": "switch",
+      "status": "armed",
+      "where": [],
+      "default": "unset = on",
+      "values": ["1 / unset = one client's changed wish list is worked out from the tickers that changed", "0 = the union of every client's lists, its routes and its seeds are worked out again with every change, as before"],
+      "owner": "chart speed (live prices on time)",
+      "note": "HOW a change of a chart server's wish list is worked out (feed_protocol.DesiredUnion by_change). The same subscriptions, routes and messages either way; the server compares the kept result with a full one every minute and goes back to whole lists by itself, with an error in the log, if they ever differ. Rollback: 0 on stream-ingest and a restart of it. Rails: tests/test_stream_wishes_by_change.py."
+    },
     "SUPPORT_DIGEST_POST": {
       "repo": "uct-dashboard",
       "since": "2026-12-23",
