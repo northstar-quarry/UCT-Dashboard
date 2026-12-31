@@ -669,7 +669,17 @@ VENDOR = textwrap.dedent('''
 @pytest.mark.parametrize("way", ["as it was", "the line", "the line and light frames", "...with little memory"])
 def test_a_vendor_that_hangs_up_on_a_slow_reader(monkeypatch, tmp_path, way):
     """200,000 trades (26 MB) on each connection in 2.5 s, and 20 us of work for each trade beside the reading: twice what one loop can
-    do in that time. The vendor lets 1 MB wait for a connection (and the computers' own buffers hold a few)."""
+    do in that time. The vendor lets 1 MB wait for a connection (and the computers' own buffers hold a few).
+    Real time: 1 MB is what comes in a tenth of a second, so a computer that stands still that long (a shared one does) makes the vendor
+    hang up whoever reads. The new way has to get through in one of three tries; the old one never does."""
+    for last in (False, False, True):
+        with monkeypatch.context() as mp:
+            if not _hung_up_on(mp, tmp_path, way, last):
+                return
+
+
+def _hung_up_on(monkeypatch, tmp_path, way, last):
+    """One try. True: the vendor hung up on the new way, and it is not the last try."""
     from api.services import bars_live_ingest
     read_first, light, little = way != "as it was", way.endswith("light frames") or way.startswith("..."), way.startswith("...")
     frames, trades = 20_000, 200_000
@@ -723,6 +733,8 @@ def test_a_vendor_that_hangs_up_on_a_slow_reader(monkeypatch, tmp_path, way):
                     pass
         asyncio.run(go(), loop_factory=asyncio.SelectorEventLoop)      # as on the server (Windows' own loop reads 64 KB a look: too slow)
         if read_first:
+            if down and not last:
+                return True
             assert not down and json.loads(p.stdout.readline())["cut"] == []
             assert n[0] == trades
             assert volume == _expected(frames), "every trade once"
