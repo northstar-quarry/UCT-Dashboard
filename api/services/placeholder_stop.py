@@ -130,7 +130,7 @@ def stop_now(first, raised, moved_to) -> tuple:
 
     A stop raised to breakeven or into profit stands beside the first one (`j2_positions.raise_to_breakeven`, `breakeven_stop`), and
     `stop_price` keeps the first one for good: the R of the trade is reckoned from it. So whatever asks about today (has the price
-    reached it, what is lost there) asks here first. The page's rule is `activeStop` (app/src/lib/journal-2-0/calculations.js); both
+    reached it, what is lost there) asks here first. The page's rule is `activeStop` (app/src/lib/journal-2-0/stops.js); both
     are held to app/src/lib/journal-2-0/stopNow.json.
 
     `moved`: the member put it there. Such a stop is never the broker's placeholder, not even exactly at the entry, which is what

@@ -100,8 +100,8 @@ def _bulk_load_user_contexts() -> dict[str, dict]:
                 "side": r["side"],
                 "entry_price": r["entry_price"],
                 "stop_price": stop or None,      # 0 is "none", and on a short a stop of 0 is always reached
-                "stop_moved": moved,             # by the member, to breakeven or into profit: a real one, also exactly at the entry
-                "source": r["source"],
+                # The rules ask this only to know a broker's placeholder, a stop exactly at the entry. One the member moved there is theirs.
+                "source": None if moved else r["source"],
             })
 
         wrows = conn.execute(

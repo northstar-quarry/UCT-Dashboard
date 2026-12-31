@@ -144,7 +144,7 @@ def test_bulk_load_user_contexts_groups_positions_and_watchlists(db_path):
 
     assert ctxs["u1"]["positions"] == [
         {"symbol": "NVDA", "side": "Long", "entry_price": 100.0,
-         "stop_price": 90.0, "stop_moved": False, "source": None},
+         "stop_price": 90.0, "source": None},
     ]
     assert ctxs["u1"]["watch_syms"] == set()
     assert ctxs["u2"]["positions"] == []

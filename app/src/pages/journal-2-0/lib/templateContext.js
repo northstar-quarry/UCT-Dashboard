@@ -31,7 +31,7 @@
  * The SERVER route is the real authority regardless (404s while its own env
  * flag is off) -- this is belt-and-braces, not the only gate.
  */
-import { realStop } from '../../../lib/journal-2-0/calculations'
+import { realStop } from '../../../lib/journal-2-0/stops'
 import { earningsPrepEnabled, requestPrepDraft } from './earningsPrepShared'
 
 const TIMEOUT_MS = 2500

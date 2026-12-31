@@ -90,9 +90,7 @@ def rule_stop_watch(scan_ctx: dict, user_ctx: dict) -> list[InsightCandidate]:
         # answers one numeric question; whether a placeholder should be SKIPPED
         # is this rule's policy and differs from portfolio_heat's, which
         # excludes them from its confident number and then SURFACES them.
-        # (2026-12-31) A stop the member MOVED to the entry is breakeven, not the
-        # placeholder: `stop_moved`, from `placeholder_stop.stop_now`.
-        if source == "broker" and not pos.get("stop_moved") and is_placeholder_stop(stop, entry):
+        if source == "broker" and is_placeholder_stop(stop, entry):
             continue  # placeholder stop -- nothing real to watch
 
         price = live_prices.get(sym)
@@ -165,7 +163,7 @@ def rule_thesis_stop_review(scan_ctx: dict, user_ctx: dict) -> list[InsightCandi
             continue
         if sym not in mentioned:
             continue
-        if source == "broker" and not pos.get("stop_moved") and is_placeholder_stop(stop, entry):
+        if source == "broker" and is_placeholder_stop(stop, entry):
             continue  # same placeholder-stop skip as R1 -- nothing real to watch
 
         price = live_prices.get(sym)
