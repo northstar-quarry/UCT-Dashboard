@@ -699,6 +699,9 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str, 
             peers = [o["label"] for o in after
                      if o["key"] not in before_keys and not _js_derived(o, kept) and (o.get("label") or "").strip()
                      and str(o.get("type") or "line").lower() in _JS_PEER_TYPES]
+            # ⭐ (2026-12-30, canary multi_part-002: "BB/KC squeeze panel + Squeeze") a line the title already names adds nothing
+            named = set(re.findall(r"[a-z0-9%]+", (name.strip() or title).lower()))
+            peers = [p for p in peers if not set(re.findall(r"[a-z0-9%]+", p.lower())) <= named]
             if peers and len(peers) <= 2:
                 joined = " + ".join([name.strip() or title] + peers)
     if joined:
