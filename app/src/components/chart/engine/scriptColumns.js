@@ -23,6 +23,8 @@ import { withColumnErrors, columnErrors, otherSymbolReport, withOtherSymbolRepor
 import { notifyColumnsLanded } from './serverCompute.js'
 import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, parseReadKey, scriptDocumentAt, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
 import { isBelowADay, DAILY_READ_NO_DAILY_BARS, isoDay, tfBucket } from './ast/interpret'
+import { minuteIntrabarColumn, minutesHeldNote, scriptMinuteSupply } from './scriptIntrabars.js'
+import { lowerTfSourceOf } from './lowerTf.js'
 import { MONTHS_FROM_WEEKS, MONTHS_FROM_DAY, monthsFromWeeksSentence, monthsFromDaySentence } from './monthsOnWeeks.js'
 export { MONTHS_FROM_WEEKS, MONTHS_FROM_DAY }
 import { barTimeMs, scriptTicker } from './jsLane/packBars.js'
@@ -358,11 +360,13 @@ export function readSupply(def, bars, ctx, computeFor) {
       + 'not computed' } }
   }
   const ib = ctx && Array.isArray(ctx.intrabarDays) ? ctx.intrabarDays : null
+  const inner = scriptMinuteSupply(def, ctx && ctx.lowerTf, ctx && ctx.tf)   // (2026-12-31) the minutes inside each bar
   const sig = `${otherSymbolsSignature(def, secondary, ctx && ctx.tf)}|tf:${(ctx && ctx.tf) || ''}|ext:${ctx && ctx.extended === true ? 1 : 0}`
     + (ib ? `|ib:${ib.length}:${ib.length ? ib[ib.length - 1].t : ''}:${ib.length ? ib[ib.length - 1].c : ''}` : '')
     + Object.entries((ctx && ctx.intrabarSymbols) || {}).map(([s, r]) => `|ib:${s}:${r.length}:${r.length ? `${r[r.length - 1].t}:${r[r.length - 1].c}` : ''}`).join('')
     + (daily || (ctx && ctx.dailyFrame && isBelowADay(ctx.tf) && timeframes.some((t) => t === 'W' || t === 'M'))
       ? `|day:${frameSerial(ctx.dailyFrame)}` : '')
+    + (inner ? `|min:${inner.sig || ''}` : '')
   // ⭐ (2026-12-13) THE CHART'S OWN DAILY READ k DAYS BACK, AS ONE PLACEMENT: the formula lane's `tf(field[k], 'D')` is the
   // field of daily bar j - k placed where daily bar j is (`interpret.js`, `supply.place`), so the daily bars' own index is
   // placed ONCE a run and every k of every field is read off it (a 14-day ATR reads 42 values: one placement, not 42
@@ -491,6 +495,14 @@ export function readSupply(def, bars, ctx, computeFor) {
     // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
     const k = parseReadKey(key)
     if (!k) return { guard: 'script:runtime', message: `the read ${key} is not a read` }
+    if (k.intrabars && k.tf !== 'D') {
+      const held = ctx && ctx.lowerTf && typeof ctx.lowerTf.get === 'function' ? ctx.lowerTf.get(lowerTfSourceOf(k.tf)) : null
+      const v = minuteIntrabarColumn(bars, held && held.bars, ctx && ctx.tf, k.tf, k.field, k.extended === true)
+      if (!v) return { guard: SCRIPT_INTRABARS_CHART, message: `bar.intrabars('${k.tf}') reads the ${k.tf}-minute bars inside each bar, and this chart's bars are shorter than that: open it on a longer timeframe` }
+      const said = held && minutesHeldNote(bars, v, k.tf, (ctx && ctx.sym) || 'this symbol')
+      if (said) note(said.code, said.reason)
+      return { v }
+    }
     if (k.intrabars) {
       const v = intrabarColumn(bars, ctx && ctx.intrabarDays, ctx && ctx.tf, k.field)
       return v ? { v } : { guard: SCRIPT_INTRABARS_CHART, message: INTRABARS_CHART_SENTENCE }

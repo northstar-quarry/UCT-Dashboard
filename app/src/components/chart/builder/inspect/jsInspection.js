@@ -42,7 +42,7 @@ export function unsuppliedOf(meta, source) {
   if (data.length) said.push(`UCT data (${data.join(', ')})`)
   if (symbols.length) said.push(`other symbols (${symbols.join(', ')})`)
   if (timeframes.length) said.push(`higher timeframes (${timeframes.join(', ')})`)
-  if (/\bbar\s*\.\s*intrabars\s*\(/.test(String(source || ''))) said.push('the days inside a bar')
+  if (/\bbar\s*\.\s*intrabars\s*\(/.test(String(source || ''))) said.push('the days or minutes inside a bar')
   if (!said.length) return []
   return [`This look runs on the chart’s own bars only. It does not fetch ${said.join(', or ')}, so those read empty here and anything built from them is empty. On the chart they are filled.`]
 }

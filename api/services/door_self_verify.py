@@ -2658,7 +2658,18 @@ def data_start_line(built: Any, today: Optional[_dt.date] = None) -> Optional[st
         return None
 
 
+def whole_names(line: Optional[str]) -> Optional[str]:
+    """⭐⭐ (2026-12-31, a real member's ask run again) A NAME IN A CHECK'S LINE NEVER ENDS ITS SENTENCE. The line "`Heavy volume, est. buying`
+    fired 16 times" was cut at "est. " by a later step that reads a reply sentence by sentence, and the member read "buying` fired
+    16 times". A full stop inside a quoted name is left out where a space follows it, so every such step sees one sentence."""
+    return re.sub(r"`[^`]*`", lambda m: re.sub(r"[.!?]+(?=\s)", "", m.group(0)), line) if line else line
+
+
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
+    return whole_names(_line_for(verdict))
+
+
+def _line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if unfinished(verdict):
         return SELF_CHECK_UNFINISHED_LINE
     if verdict is None or not verdict.ran:
@@ -3488,6 +3499,14 @@ def _js_reads_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     if minute and len(minute) == len(tfs):
         upper = _js_reads_supply(_without_timeframes(source, minute), sym, tf) if data_ids else (lambda rows: {})
         return None if upper is None else _with_minute_reads(upper, sym, tf, syms, tfs, minute)
+    # ⭐⭐ (2026-12-31) the minutes inside each bar (`bar.intrabars('5', ...)`), from the store; none held here: not run
+    from api.services import script_server_lane
+    inside = [t for t in tfs if sjs._read_inside(source, t) and (not str(tf).isdigit() or int(t) < int(tf))]
+    if inside:
+        if not all(read_history(sym, script_server_lane.minute_source(t), 1) for t in inside):
+            return None
+        upper = _js_reads_supply(_without_timeframes(source, inside), sym, tf)
+        return None if upper is None else _with_minutes_inside(upper, sym, tf, syms, tfs, inside)
     # ⭐⭐ (2026-12-13) `bar.intrabars('D')` on a chart of a day or longer: the days inside each bar, from the store
     intrabar = "D" in tfs and tf in BAR_CAP
     if intrabar:
@@ -3577,6 +3596,31 @@ def _with_intrabars(upper: Any, sym: str, tf: str, syms: List[str], tfs: List[st
                 return {"v": col} if col is not None else {"guard": "script:intrabars-chart", "message": "not on this chart"}
             if k and k["tf"] == "D":
                 return {"v": [None] * len(rows)}
+            return inner(key) if callable(inner) else {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
+        out["reads"] = {"symbols": list(syms), "timeframes": list(tfs), "read": read}
+        return out
+    return kwargs
+
+
+#: the most store bars one check reads inside its bars: the newest ones; an older bar reads none, as on a chart past what is held
+MINUTE_ROWS_MAX = 20_000
+
+
+def _with_minutes_inside(upper: Any, sym: str, tf: str, syms: List[str], tfs: List[str], codes: List[str]) -> Any:
+    """``upper``'s supply with the minutes inside each bar added (``script_server_lane.minute_intrabar_column``)."""
+    from api.services import script_server_lane as ssl
+
+    def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
+        out = dict(upper(rows) or {})
+        inner = (out.get("reads") or {}).get("read")
+        held = {s: read_history(sym, s, MINUTE_ROWS_MAX) for s in {ssl.minute_source(c) for c in codes}}
+
+        def read(key: str) -> Dict[str, Any]:
+            k = ssl.parse_read_key(key)
+            if k and k.get("intrabars") and k["tf"] in codes:
+                col = ssl.minute_intrabar_column(list(rows), held[ssl.minute_source(k["tf"])], tf, k["tf"], k["field"],
+                                                 bool(k.get("extended")))
+                return {"v": col} if col is not None else {"guard": "script:intrabars-chart", "message": "not on this chart"}
             return inner(key) if callable(inner) else {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
         out["reads"] = {"symbols": list(syms), "timeframes": list(tfs), "read": read}
         return out

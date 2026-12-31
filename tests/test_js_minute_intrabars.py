@@ -1,0 +1,112 @@
+"""⭐⭐⭐ (2026-12-31) `bar.intrabars('5', src)` on the server: the minutes inside each bar, by the browser's rule (one table of cases,
+``jsLaneMinuteIntrabars.test.js`` holds the same), supplied to the door's own check; the rules a request is written by; and a
+quoted name that no longer breaks a reply in two. ⚰️ All of it from real members' asks that had failed."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from api.services import data_catalogue as cat
+from api.services import data_registry, js_examples
+from api.services import door_self_verify as dsv
+from api.services import script_js_conversation as sjs
+from api.services import script_server_lane as ssl
+
+T = json.loads((Path(__file__).parent / "fixtures" / "js_minute_intrabars.json").read_text(encoding="utf-8"))
+SRC = """indicator({ name: 'c', timeframes: ['5'], outputs: { n: { type: 'line' }, first: { type: 'line' } },
+  compute(bar) { const v = bar.intrabars('5', 'volume'), m = bar.intrabars('5', 'minute'); let s = 0
+    for (let i = 0; i < v.length; i++) if (m[i] < 630) s += v[i]
+    return { n: v.length, first: v.length ? s : null } } })"""
+
+
+@pytest.mark.parametrize("c", T["cases"], ids=lambda c: f"{c['chart']}-{c['code']}-{c['field']}-{c['extended']}")
+def test_THE_TABLE_BOTH_SIDES_HOLD(c):
+    got = ssl.minute_intrabar_column(T["charts"][c["chart"]], T["rows"], c["chart"].rstrip("x"), c["code"], c["field"], c["extended"])
+    assert got == c["want"]
+
+
+def test_THE_KEYS_ARE_THE_BROWSERS():
+    assert ssl.parse_read_key("|5|minute[]") == {"base": "|5|close", "sym": "", "tf": "5", "field": "minute", "back": 0, "intrabars": True}
+    assert ssl.parse_read_key("|5|high[x]")["extended"] is True
+    for k in ("SPY|5|close[]", "|D|close[x]", "|D|minute[]", "|10|close[]", "|5|hl2[]", "|5|close[]|1"):
+        assert ssl.parse_read_key(k) is None, k
+    assert data_registry.check_timeframe("1").code is None and data_registry.check_timeframe("3").code is not None
+
+
+def held(sym, tf, cap):
+    return list(T["rows"])[-cap:] if tf == "5" else []
+
+
+@pytest.mark.skipif(not ssl.available(), reason="QuickJS is not installed here")
+def test_THE_CHECK_RUNS_A_DAILY_BUILD_ON_ITS_MINUTES(monkeypatch):
+    monkeypatch.setattr(dsv, "read_history", held)
+    out = ssl.run(SRC, T["charts"]["D"], **dsv.js_supply(SRC, "XOM", "D")(T["charts"]["D"]))["columns"]
+    want = next(c["want"] for c in T["cases"] if (c["chart"], c["code"], c["field"], c["extended"]) == ("D", "5", "minute", False))
+    assert out["n"] == [len(x) for x in want]
+    assert out["first"][0] is None and out["first"][3] == sum(r["v"] for r in T["rows"][-9:-4])      # 09:30, 09:35, 09:50, 09:55, 10:00
+    # none held: the check says it did not run, it never answers "no value on any bar"
+    monkeypatch.setattr(dsv, "read_history", lambda *a: [])
+    assert dsv.js_supply(SRC, "XOM", "D") is None
+
+
+def test_A_BUILD_THAT_READS_INSIDE_ITS_BARS_IS_NOT_SENT_BACK():
+    daily = {"sym": "XOM", "tf": "D"}
+    assert sjs.timeframe_problem(SRC, daily) is None
+    assert sjs.timeframe_problem("indicator({ timeframes: ['5'], compute(bar) { return { a: bar.intrabars(bar.input.tf, 'close') } } })", daily) is None
+    for body in ("bar.tf('5', 'close')", "bar.tfTa('5', 'atr', 14) + bar.intrabars('5', 'close').length"):
+        said = sjs.timeframe_problem("indicator({ timeframes: ['5'], compute(bar) { return { a: %s } } })" % body, daily)
+        assert said and "below this chart" in said, body
+
+
+@pytest.mark.parametrize("ask", ["footprint chart showing buy vs sell volume at every price level", "volume delta for each day",
+                                 "mark the first hour's volume on my daily chart", "premarket high of each day on the daily chart",
+                                 "opening range breakout on the daily", "cumulative delta from the 5 minute bars"])
+def test_THE_WORDS_THAT_HAND_THE_TOOL_OVER(ask):
+    assert "intrabars" in sjs.gated_tools(ask)
+
+
+@pytest.mark.parametrize("ask", ["20 day moving average", "plot the delta and gamma of the 30 day call", "rsi 14 below it", "weekly pivots"])
+def test_AND_THE_WORDS_THAT_DO_NOT(ask):
+    assert "intrabars" not in sjs.gated_tools(ask)
+
+
+def test_THE_WRITER_IS_TOLD_THE_MEMBERS_OWN_WAY_COMES_FIRST():
+    note = cat.impossible_notes("cumulative volume delta approximation using close vs open of each bar")[0]
+    assert note["family"] == "order_flow" and "THEIR way" in note["stand_in"] and "bar.intrabars" in note["stand_in"]
+    assert "past reports" in cat.impossible_notes("predict the next earnings gap size")[0]["stand_in"]
+    assert "UNLESS the member names how" in cat.STAND_IN_RULE
+    contract = sjs.contract() if callable(getattr(sjs, "contract", None)) else (js_examples.EXEMPLARS.parent / "script_lane_contract.md").read_text(encoding="utf-8")
+    assert "bar.intrabars('5'" in contract
+
+
+@pytest.mark.parametrize("code", ssl.intrabar_minutes())
+def test_AN_ALERT_AND_A_SCAN_REFUSE_IT_UP_FRONT_EVERY_CODE(code):
+    """⚰️ The 1-minute code was let through: an alert on it would have been saved and never fired."""
+    from api.services import alert_user_series as aus
+    from api.services import scan_definition
+    from api.services.screener import scan_script
+    source = f"indicator({{ name: 'c', timeframes: ['{code}'], outputs: {{ n: {{}} }}, compute(bar) {{ return {{ n: bar.intrabars('{code}').length > 2 }} }} }})"
+    doc = {"id": "u_a0a0a0a0a0a0", "name": "c", "version": 1, "outputs": [{"key": "n", "type": "signal"}],
+           "plots": [{"key": "n", "style": "signal"}], "compute": {"kind": "script", "fn": "script:u_a0a0a0a0a0a0", "rev": 1, "source": source, "timeframes": [code]}}
+    for asked in (lambda: aus._gate_script_reads(doc, doc["id"]), lambda: aus._script_read_fns(doc["id"], doc)):
+        with pytest.raises(aus.AdmissionRefused) as no:
+            asked()
+        assert no.value.gate == "withheld" and f"bar.intrabars('{code}'" in str(no.value)
+    with pytest.raises(scan_definition.ScanRefused) as no:
+        scan_script.script_scan_spec(doc)
+    assert no.value.gate == "cadence" and f"'{code}'" in str(no.value)
+
+
+def test_A_NAME_WITH_A_FULL_STOP_NEVER_CUTS_THE_LINE():
+    line = "On the last 1499 daily bars, `Heavy volume, est. buying` fired 16 times, most recently 31 Jul."
+    got = dsv.whole_names(line)
+    assert got == "On the last 1499 daily bars, `Heavy volume, est buying` fired 16 times, most recently 31 Jul."
+    assert len(re.split(r"(?<=[.!?])\s+", got)) == 1 and len(re.split(r"(?<=[.!?])\s+", line)) == 2
+    assert dsv.whole_names("`v1.5 band` has not fired. Look at it.") == "`v1.5 band` has not fired. Look at it."
+    assert dsv.whole_names(None) is None
+    facts = {"bars": 1499, "tf": "D", "events": [{"label": "Vol. spike", "count": 2, "on": 2, "last": "31 Jul"}]}
+    verdict = dsv.Verdict(ran=True, findings=[], facts=facts) if hasattr(dsv, "Verdict") else None
+    assert "`Vol spike`" in (dsv.line_for(verdict) or "")

@@ -24,8 +24,8 @@
       "id": "APG-3",
       "mutant": "the gate refuses where the build skips the reads",
       "file": "api/services/alert_user_series.py",
-      "from": "    if not _sd.is_script(definition) or ssl.read_refusal(definition) is not None:\n        return\n    symbols, timeframes = ssl.script_reads(definition)\n    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):",
-      "to": "    if not _sd.is_script(definition):\n        return\n    symbols, timeframes = ssl.script_reads(definition)\n    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):",
+      "from": "    if not _sd.is_script(definition) or ssl.read_refusal(definition) is not None:\n        return\n    _refuse_minutes_inside(def_id, definition)\n    symbols, timeframes = ssl.script_reads(definition)\n    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):",
+      "to": "    if not _sd.is_script(definition):\n        return\n    _refuse_minutes_inside(def_id, definition)\n    symbols, timeframes = ssl.script_reads(definition)\n    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):",
       "rail": "tests/test_alert_picker_script_reads.py",
       "expectRed": "the_gate_is_silent_where_the_build_is"
     },

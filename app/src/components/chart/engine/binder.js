@@ -140,6 +140,7 @@ import { SOURCE_STATUS } from './secondaryBars'
 import { dailyReadSupplyFor, scriptIntrabarSupplyFor } from './dailyReadSupply'
 import { otherSymbolsSignature } from './otherSymbols'
 import { lowerTfSignature } from './lowerTf'
+import { scriptMinuteSupply } from './scriptIntrabars'
 import { setChartClockNotes } from './chartClockNotice'
 import { setWantsOlderBars, plotsWantOlderBars, drawingsWantOlderBars, olderBarsAt } from './olderBars'
 import { withheldBarsReport } from './astColumns'
@@ -3023,7 +3024,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // ⭐⭐ (2026-12-13) a JavaScript indicator's days inside each weekly or monthly bar (`bar.intrabars('D')`): waits for them
       const intra = frame ? null : scriptIntrabarSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {})
       if (intra && intra.pending) continue
-      const dailySig = (daily && daily.frame ? `|day:${daily.sig}` : '') + (intra ? `|ib:${intra.sig}` : '')
+      // ⭐⭐ (2026-12-31) and its minutes inside each bar (`bar.intrabars('5', ...)`), the same wait
+      const inner = frame ? null : scriptMinuteSupply(def, lowerTf, ctx.tf)
+      if (inner && inner.pending) continue
+      const dailySig = (daily && daily.frame ? `|day:${daily.sig}` : '') + (intra ? `|ib:${intra.sig}` : '') + (inner ? `|min:${inner.sig}` : '')
       // ⭐ U2b — what the compute reads BEYOND bars and inputs that can change under
       // an unchanged key (a server definition's live benchmark tail, `plots[].
       // liveTail`): the registry says so through one optional hook

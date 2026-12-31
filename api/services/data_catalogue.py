@@ -955,7 +955,9 @@ IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
      r"\btime\s*(?:&|and)\s*sales\b|\baggressor\b",
      "real bid and ask, tick-by-tick trades or volume at each price inside a bar (UCT reads each bar's open, high, low, "
      "close and volume)",
-     "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum"),
+     "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum; a way of "
+     "estimating it that the member names (close against open, up and down bars) is built THEIR way instead; and a footprint, volume "
+     "at each price or a delta from smaller bars is estimated in a script from the minutes inside each bar (`bar.intrabars`)"),
     ("order_book", ORDER_BOOK_BARE + "|" + ORDER_BOOK_STRONG, "the order book (Level 2 depth)", None),
     # ⭐⭐ (2026-12-04, frontier F044, local rig) A SPREAD IS A QUOTE, AND UCT HOLDS NO QUOTES. "bid ask spread in cents"
     # was answered with the order-flow stand-in (volume split by where each bar closed), offered as "the one stand-in"
@@ -975,13 +977,16 @@ IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
      r"\bprice\s+forecast\b|\bwhere\s+(?:the\s+stock|it|the\s+price|price|[A-Z]{1,5})\s+will\s+be\b|"
      r"\btomorrow(?:'|’)?s\s+(?:close|price|high|low|open)\b",
      "a forecast of future prices (no data holds the future)",
-     "an expected range from recent volatility around the last close, named as a range and not a prediction"),
+     "an expected range from recent volatility around the last close, named as a range and not a prediction; for the next earnings "
+     "gap or move, the size of the gaps its past reports made (their average and largest), never ordinary volatility"),
 )
 STAND_IN_RULE = (
     "DATA NOBODY HOLDS HERE (one rule for every lane, per family; `uct_language_notes.impossible_data` names the family "
     "a request asks for): order flow (tick data, bid and ask, delta, a footprint, time and sales) has ONE stand-in, each "
-    "bar's volume split by where it closed in its range; a forecast (predict, tomorrow's close, where the stock will "
-    "be) has ONE stand-in, an expected range from recent volatility around the last close; the order book (Level 2) "
+    "bar's volume split by where it closed in its range, UNLESS the member names how to estimate it (close against open: build it their "
+    "way, exactly) or asks for a footprint, volume at each price or a delta from smaller bars (a script then reads the minutes inside "
+    "each bar, `bar.intrabars`, and says it is an estimate); a forecast (predict, tomorrow's close, where the stock will "
+    "be) has ONE stand-in, an expected range from recent volatility around the last close (of an earnings move: the size of its past earnings gaps); the order book (Level 2) "
     "has none; a bid-ask spread has ONE stand-in, a spread estimate from each bar's high and low (the Abdi-Ranaldo "
     "estimator, written exactly as its note gives it), because UCT holds no quotes, and the close-location split measures neither a quote nor a "
     "spread: never offer it, name it or label it as one. Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "

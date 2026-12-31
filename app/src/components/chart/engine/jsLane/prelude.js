@@ -2312,15 +2312,18 @@ function __readAt(sym, tf, src, back) {
   return op === null ? null : (op + hi + lo + cl) / 4;
 }
 var __INTRABAR_FIELDS = ["open", "high", "low", "close", "volume", "time"];
-var __INTRABAR_CODES = ["D"];
-function __intrabars(code, src) {
+var __INTRABAR_CODES = ["D", "1", "5", "15", "30", "60"];   // crossContext.json::scriptIntrabarMinutes (held equal by jsLaneMinuteIntrabars.test.js)
+function __intrabars(code, src, opts) {
   var f = __tfOf(code, "bar.intrabars");
   src = src === undefined ? "close" : src;
   var who = "bar.intrabars(" + JSON.stringify(code) + ", " + JSON.stringify(src) + ")";
-  if (__INTRABAR_CODES.indexOf(f) < 0) throw new Error(who + ": the lower timeframe is one of " + __INTRABAR_CODES.join(", ") + " (the days inside a week or a month)");
-  if (__INTRABAR_FIELDS.indexOf(src) < 0 && src !== "hl2" && src !== "hlc3" && src !== "ohlc4") throw new Error(who + ": the source is one of " + __INTRABAR_FIELDS.join(", ") + ", hl2, hlc3 or ohlc4");
+  if (__INTRABAR_CODES.indexOf(f) < 0) throw new Error(who + ": the lower timeframe is one of " + __INTRABAR_CODES.join(", ") + " (the days inside a week or a month, or the bars of that many minutes inside a bar)");
+  // (2026-12-31) of the minutes alone: "minute", the New York time each starts at, and { extended: true }, the hours before and after
+  var mins = f !== "D", ext = !!(opts && opts.extended === true);
+  if (!mins && (ext || src === "minute")) throw new Error(who + ": extended hours and minute are read of bars in minutes, such as bar.intrabars('5', ...), not of days");
+  if (__INTRABAR_FIELDS.indexOf(src) < 0 && !(mins && src === "minute") && src !== "hl2" && src !== "hlc3" && src !== "ohlc4") throw new Error(who + ": the source is one of " + __INTRABAR_FIELDS.join(", ") + (mins ? ", minute" : "") + ", hl2, hlc3 or ohlc4");
   if (__readsSupplied === null) return [];
-  var one = function (name) { var a = __readCol("", f, name + "[]", 0)[__i]; return Array.isArray(a) ? a : []; };
+  var one = function (name) { var a = __readCol("", f, name + (ext ? "[x]" : "[]"), 0)[__i]; return Array.isArray(a) ? a : []; };
   var pick = function (name) { return one(name).map(function (x) { return __num(x); }); };
   if (src !== "hl2" && src !== "hlc3" && src !== "ohlc4") return pick(src);
   var hi = pick("high"), lo = pick("low"), cl = pick("close"), op = src === "ohlc4" ? pick("open") : null;
@@ -5421,7 +5424,7 @@ function __run(IN) {
     // LOWER timeframe's bars INSIDE this bar, oldest first: the days of this week on a weekly chart (of this month on a
     // monthly one), the day itself on a daily chart. Pine's request.security_lower_tf. The bar still forming holds the days
     // so far. [] where they are not held (and on a check run, which reads nothing).
-    intrabars: function (code, src) { return __intrabars(code, src); },
+    intrabars: function (code, src, opts) { return __intrabars(code, src, opts); },
     tf: function (code, src, k) {
       var f = __tfOf(code, "bar.tf");
       if (!f) throw new Error("bar.tf needs a timeframe from the indicator's timeframes list");
