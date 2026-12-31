@@ -32,7 +32,7 @@ export function drawnRowsOn() {
   if (chartSpeedKilled()) return _on
   let own = null
   try { own = globalThis.localStorage?.getItem(DRAWN_ROWS_KEY) ?? null } catch { own = null }
-  _on = own === '1' || (DRAWN_ROWS_DEFAULT && own !== '0')
+  _on = false
   return _on
 }
 
