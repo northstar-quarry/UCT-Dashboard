@@ -1390,16 +1390,23 @@ def code_claim_problems(reply: str, source: str) -> List[Dict[str, Any]]:
     return out
 
 
+#: (2026-12-30, canary multi_part-008) the writer's own offer of a separate pane: "I can move it to its own pane"
+_PANE_OFFERED = re.compile(r"(?=.*\b(?:own|separate) pane\b)(?=.*\b(?:can|could|would you|want|like me to|if you)\b)", re.I | re.S)
+
+
 def without_repeated_advice(said: str, advice: Optional[str], turns: Any) -> str:
     """⭐ (2026-12-15, failure map class 7 REPLY_NOISE: "every turn repeats a boilerplate axis-format 'choice for you' line")
     the look offer (`door_self_verify.advice_line`) is made ONCE: on a follow-up whose earlier assistant turn already said it,
-    word for word, it is taken out of this reply. Never raises."""
+    word for word, it is taken out of this reply. (2026-12-30) So is a pane offer the writer already makes in its own words.
+    Never raises."""
     try:
         if not advice or advice not in said:
             return said
         earlier = [t.get("text") for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "assistant"
                    and isinstance(t.get("text"), str)]
-        if not any(advice in e for e in earlier):
+        own = "pane of its own if you ask" in advice and any(
+            _PANE_OFFERED.search(s) for _a, _b, s in sentences_of(said.replace(advice, "")))
+        if not own and not any(advice in e for e in earlier):
             return said
         return re.sub(r"\s{2,}", " ", said.replace(advice, "")).strip()
     except Exception:                                   # noqa: BLE001
