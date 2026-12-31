@@ -235,7 +235,7 @@ function averageLook(inst, c, def) {
   const onPrice = typeof c.targetOf === 'function' ? c.targetOf(inst) === 'price' : false
   if (!onPrice) return inst
   const look = {
-    curved: !!(c.boldCandles || c.modelBookLook),
+    curved: !!(c.boldCandles || c.modelBookLook) && !c.straightAverages,
     // ⛔ PINNED TO "No scale" the average is the only thing on its own scale: 'exclude' there would
     // collapse it to the library's empty range (`placement.pinScaleOf`).
     autoscale: c.fitPriceToCandles && pinScaleOf(inst, def) === PIN_SCALE_PRICE ? 'exclude' : 'default',

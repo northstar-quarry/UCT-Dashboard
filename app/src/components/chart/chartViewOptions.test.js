@@ -55,15 +55,17 @@ describe('defaults reproduce today\'s chart', () => {
     expect(sessionBreaksOf(null)).toBe(false)
   })
   it('the grid options are exactly the old shape: the colour on both lines, transparent when hidden', () => {
-    expect(gridOptionsFor(D, '#abc')).toEqual({ vertLines: { color: '#abc' }, horzLines: { color: '#abc' } })
-    expect(gridOptionsFor({ grid: { visible: false } }, '#abc')).toEqual({ vertLines: { color: 'transparent' }, horzLines: { color: 'transparent' } })
+    expect(gridOptionsFor(D, '#abc')).toEqual({ vertLines: { color: '#abc', style: 0 }, horzLines: { color: '#abc', style: 0 } })
+    expect(gridOptionsFor({ grid: { style: 'dashed' } }, '#abc').vertLines.style).toBe(2)
+    expect(gridOptionsFor({ grid: { style: 'wavy' } }, '#abc').vertLines.style).toBe(0)
+    expect(gridOptionsFor({ grid: { visible: false } }, '#abc')).toEqual({ vertLines: { color: 'transparent', style: 0 }, horzLines: { color: 'transparent', style: 0 } })
   })
 })
 
 describe('settings → lightweight-charts options', () => {
   it('grid lines', () => {
-    expect(gridOptionsFor({ grid: { visible: true, lines: 'horizontal' } }, '#abc')).toEqual({ vertLines: { color: 'transparent' }, horzLines: { color: '#abc' } })
-    expect(gridOptionsFor({ grid: { visible: true, lines: 'vertical' } }, '#abc')).toEqual({ vertLines: { color: '#abc' }, horzLines: { color: 'transparent' } })
+    expect(gridOptionsFor({ grid: { visible: true, lines: 'horizontal' } }, '#abc')).toEqual({ vertLines: { color: 'transparent', style: 0 }, horzLines: { color: '#abc', style: 0 } })
+    expect(gridOptionsFor({ grid: { visible: true, lines: 'vertical' } }, '#abc')).toEqual({ vertLines: { color: '#abc', style: 0 }, horzLines: { color: 'transparent', style: 0 } })
     // visible:false is the master — Off whatever `lines` holds
     expect(gridLinesOf({ grid: { visible: false, lines: 'vertical' } })).toBe('off')
     expect(gridLinesOf({ grid: { visible: true, lines: 'nonsense' } })).toBe('both')
