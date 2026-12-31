@@ -315,6 +315,7 @@ class BarBroadcaster:
         # frame twice (e.g. the closed bucket re-marked at the boundary).
         self._last_sent: dict[tuple[str, str], dict[int, dict]] = {}
         self._emit_throttle_ms: int = emit_throttle_ms_from_env()
+        self._emit_base_ms: int = self._emit_throttle_ms
         # `rest_post_close` on the frames it applies to (see `_rest_post_close_ended`); BARS_REST_POST_CLOSE_MARK_ENABLED=1
         # on stream-ingest (over the feed it rides in the batch's `ext.rpc`: no deploy order)
         self._mark_rpc: bool = (mark_rest_post_close if mark_rest_post_close is not None
@@ -704,6 +705,10 @@ class BarBroadcaster:
                 return
             work = self._mark_dirty(sym, [minute], prev_hwm, force=(kind == "AM"))
         self._run_flushes(sym, work)
+
+    def emit_no_sooner_than(self, ms: float) -> None:
+        """For now: a running candle goes out at most every `ms` (never sooner than BARS_EMIT_THROTTLE_MS says)."""
+        self._emit_throttle_ms = max(self._emit_base_ms, int(ms))
 
     def push_minute_bar(self, sym: str, bar: dict) -> None:
         """Backward-compat alias — delegates to push_aggregate with kind="AM"."""
