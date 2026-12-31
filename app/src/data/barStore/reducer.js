@@ -2288,7 +2288,10 @@ function _applyLocal(state, action, ctx, source) {
   // the device says its bucket ended, with every minute of it. Kept, it was settled INTO the rows below, where a tick
   // row outranks a copy's (`_wins`), and the flat bar REPLACED the device's complete candle. (A pushed bar is the
   // server's own frame: not judged by this rule.)
-  else if (source === 'device' && dev && (dev.provisional || dev.src === DEV_SRC.TICK) && _closedAt(rows, dev.t)) dev = null
+  // ⛔ (2026-12-31, the study of the open: store.deviceTickedAgain) ...AND SO DOES AN OLDER COPY'S OWN RUNNING BAR THAT A TICK MOVED. A chart
+  // left before its server answered keeps it (LOCAL, `ticked`); minutes later the device's newer copy holds that bucket closed. Kept, it was
+  // settled into the rows as a tick row, over the device's whole candle: a candle drawn as it stood at the first visit, until the answer.
+  else if (source === 'device' && dev && (dev.provisional || dev.src === DEV_SRC.TICK || dev.src === DEV_SRC.LOCAL) && _closedAt(rows, dev.t)) dev = null
   let st = { ...working, bars, sealedSpans: spans }
   let devMerged = false   // (the device's forming row joined a tick-opened bar of its bucket, below)
   if (devIn && (!dev || devIn.t > dev.t)) {
@@ -2298,7 +2301,7 @@ function _applyLocal(state, action, ctx, source) {
     // verified through to replace its extremes (applyRest, restored forming bar).
     const seenMs = numOrNull(p.saved_at ?? p.savedAt)
     if (seenMs != null) dev = Object.freeze({ ...dev, seenAt: Math.floor(seenMs / 1000) })
-  } else if (source === 'device' && devIn && dev && devIn.t === dev.t && (dev.provisional || dev.src === DEV_SRC.TICK)) {
+  } else if (source === 'device' && devIn && dev && devIn.t === dev.t && (dev.provisional || dev.src === DEV_SRC.TICK || dev.src === DEV_SRC.LOCAL)) {
     // ⛔ (2026-12-21, review of #5697: store.deviceFormingUnderTick) THE DEVICE'S FORMING ROW IS NEVER LOST TO A FLAT TICK
     // BAR OF ITS OWN BUCKET. A bar a TICK opened is flat at the first price this page happened to see (lib/liveBarMerge
     // `provisionalOpen`, I6: none of its O/H/L may lock), and since #5697 a device copy seeds beneath one that stands alone
@@ -2308,10 +2311,14 @@ function _applyLocal(state, action, ctx, source) {
     // union of the extremes, the live close. Exactly what the other order leaves (the copy first, the tick folded into
     // its bar: applyTick), so it is the device's own forming bar, `ticked`. A PUSHED bar (the server's bucket to date,
     // authoritative as a whole) is not a tick's: this rule never touches it.
+    // (2026-12-31) An older copy's running bar that a tick moved (LOCAL, `ticked`: see above) joins the same way. Its close is only as new as
+    // that tick: where it traded before this copy's last minute, the copy's close is the newer word. The extremes it painted stand (S4, applyRest).
     const row = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) }).bar
+    const tickedAt = _tickedAt.get(dev), passed = dev.src === DEV_SRC.LOCAL && tickedAt < numOrNull(p.through)
     devMerged = true
-    dev = fromChartDev({ ...row, high: Math.max(row.high, dev.h), low: Math.min(row.low, dev.l), close: dev.c,
+    dev = fromChartDev({ ...row, high: Math.max(row.high, dev.h), low: Math.min(row.low, dev.l), close: passed ? row.close : dev.c,
       volume: Math.max(_vol(row.volume), _vol(dev.v)) }, devIn.rev, DEV_SRC.LOCAL, true)
+    if (tickedAt != null) _tickedAt.set(dev, tickedAt)
   }
   ;({ bars, developing: dev } = settleDeveloping(st, bars, dev))
   // An interior HOLE in the copy (barsIDB `_intradayGapStart`, reported by persist as
@@ -2554,6 +2561,8 @@ function _offSession(state, t) {
   return !isDateTf(state.tf) && typeof t === 'number' && sessionClampApplies(state.sym) && !inExtendedSession(t)
 }
 
+/** A running bar a tick opened or moved -> when that tick traded (unix s). Beside the bar, so no bar that is saved or compared changes. */
+const _tickedAt = new WeakMap()
 function applyTick(state, action, ctx) {
   // S6: the fallback runs only while the push stream is NOT delivering.
   if (ctx.streamLive) return state
@@ -2572,14 +2581,17 @@ function applyTick(state, action, ctx) {
     if (r.kind !== 'update') return state
     if (tickV != null && tickV > (Number(r.bar.volume) || 0)) r.bar = { ...r.bar, volume: tickV }
     const nd = fromChartDev(r.bar, dev.rev, dev.src, true)
-    if (_sameDev(nd, dev)) return state
+    if (_sameDev(nd, dev)) { _tickedAt.set(dev, adm.ts); return state }
+    _tickedAt.set(nd, adm.ts)
     return finalize(state, { developing: nd }, ctx)
   }
   let st = state, nb = bars
   if (dev) { ({ bars: nb } = closeDeveloping(st, nb)); st = { ...st, bars: nb } }
   const po = provisionalOpen(t, price)
   if (tickV != null) po.volume = tickV
-  return finalize(state, { bars: nb, developing: fromChartDev(po, null, DEV_SRC.TICK) }, ctx)
+  const opened = fromChartDev(po, null, DEV_SRC.TICK)
+  _tickedAt.set(opened, adm.ts)
+  return finalize(state, { bars: nb, developing: opened }, ctx)
 }
 
 function _sameDev(a, b) {
