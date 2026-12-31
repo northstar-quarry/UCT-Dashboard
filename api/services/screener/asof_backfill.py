@@ -515,7 +515,7 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
                 sized.setdefault(s, {})[t] = money
     on = [(s, days.index(s)) for s in sessions if s in days]
     bare = {s: {t: float(closes[line[t], i]) for t in tickers if t in line and s not in charted.get(t, ()) and closes[line[t], i] > 0} for s, i in on}
-    given = _given({s: [*rows[s], *held.get(s, ())] for s in sessions}, statics, splits, begins, dividends, fund)
+    given = _given({s: [*rows[s], *held.get(s, ())] for s in sessions}, statics, splits, begins, dividends, fund, read)
     for s, by_t in rows.items():
         for t, r in by_t.items():
             r.update(fund_columns(fund.get(t), r.get("price"), s, mcap=asof_mcap.value_at(mcaps.get(t), s)))
@@ -528,7 +528,7 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
     return built
 
 
-def _given(there: dict, statics: dict, splits: dict, begins: dict, dividends: dict, fund: dict) -> dict:
+def _given(there: dict, statics: dict, splits: dict, begins: dict, dividends: dict, fund: dict, read) -> dict:
     """{session: {TICKER: `asof_dividends.put`'s (dollars a share, whether its earnings are for the listed share and in dollars)}} of the
     companies `there` ({session: tickers}). `begins`: {TICKER: the first day of its chart}: before it another company had the ticker,
     whose payments may be on record under the one it has now (Ingersoll-Rand's under Trane's): none there is not none."""
@@ -541,11 +541,15 @@ def _given(there: dict, statics: dict, splits: dict, begins: dict, dividends: di
                 continue
             american, its = facts.get("country") == "US", facts.get("security_type") != "ADR" and facts.get(asof_money.SETTLED) in (None, "USD")
             if t not in payments:
-                second = [r for r in asof_dividends.its_own(t, (fund.get(t) or {}).get(fmp_history.PAID), dividends)
+                second = [r for r in asof_dividends.its_own(t, (fund.get(t) or {}).get(fmp_history.PAID), dividends, asof_dividends.SECOND)
                           if first <= asof_dividends.WHOLE or r[0] >= first]
                 own, before = asof_dividends.whose(t, dividends, first, second)
                 filed = asof_dividends.by_filings(fund.get(t)) if its else None
-                payments[t] = (asof_dividends.together(own, second, splits.get(t), american, filed),
+                try:
+                    price = asof_dividends.before(read(t))
+                except Exception:                                      # noqa: BLE001 - a row without a chart: not measured by the price
+                    price = None
+                payments[t] = (asof_dividends.together(own, second, splits.get(t), american, filed, price),
                                asof_dividends.together(before, [], None, american))
             own, before = payments[t]
             dollars = asof_dividends.a_year(before if s < first else own, s, splits.get(t), american)

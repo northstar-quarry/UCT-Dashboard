@@ -16,6 +16,7 @@ asked for, a payment called special is left out for American companies (abroad t
 has none."""
 from __future__ import annotations
 
+import bisect
 import datetime
 import gzip
 import itertools
@@ -47,6 +48,8 @@ NEAR, A_GAP = 5, 0.6
 #: filings count one; up to what part of the one the other is a part of it, and how many of them in a row are no slip; and by how much
 #: less one of two rows of amounts must jump to be the one that runs on.
 ONE_RATIO, HALVES, FILED_BY, A_PART, IN_A_ROW, RUNS_ON = 0.03, 3, datetime.timedelta(days=120), 0.55, 5, 0.3
+#: Over this part of the price one payment with no rhythm is no year's dividend (TransDigm's $22 at $150, a spin-off put in money).
+AT_ONCE = 0.08
 #: Between two questions, and after a refusal.
 PAUSE_S, WAITS_S = 0.25, (20.0, 60.0, 120.0)
 
@@ -138,20 +141,55 @@ def _had(ticker: str) -> list:
     return [t for t, runs in former.items() if t != ticker and any(old == ticker for old, _since, _until in runs)] if ticker in former else []
 
 
-#: Days on which both sources file a fund's payments under a ticker the company took over later: CALY, Callaway's since January 2026.
-A_FUNDS = {"CALY": (20230714, 20251231)}
+#: Which of the two sources' lists is not the company's on some days: the vendor's, with the second's payments of the same days; the
+#: second's; or both.
+RECORD, SECOND, ALL = 1, 2, 3
+#: What the sources file under a company's tickers and another one paid: {TICKER: ((first day, last day, which list), ...)}. Seen by the
+#: prices traded on the day of a payment (Paramount's 11.26 under PARA beside the 0.70 of today's, then BNZI), and by two rows of
+#: payments in one year (Healthcare Trust's beside Healthcare Realty's, which it bought). What stands under the ticker a company had
+#: that day is its own.
+NOT_ITS = {
+    "ADAM": ((20060103, 20080604, ALL),), "AIFC": ((20060103, 20240714, ALL),), "AMN": ((20060103, 20161026, ALL),),
+    "ARIS": ((20211001, 20221231, SECOND),), "AVAL": ((20220322, 20220322, ALL),), "CALY": ((20230714, 20251231, ALL),),
+    "CBIO": ((20140110, 20250613, ALL),), "CCU": ((20060103, 20080829, ALL),), "COHR": ((20060103, 20220907, ALL),),
+    "CWBC": ((20060103, 20240328, RECORD),), "DCM": ((20060103, 20261016, ALL),), "DOC": ((20060103, 20240212, RECORD),),
+    "DRS": ((20060103, 20221125, ALL),), "EHC": ((20060103, 20121231, ALL),), "ELA": ((20060103, 20191217, ALL),),
+    "ELV": ((20060103, 20101231, ALL),), "EPC": ((20060103, 20120630, ALL),), "EVO": ((20060103, 20091127, ALL),),
+    "FWDI": ((20060103, 20251114, ALL),), "GPUS": ((20060103, 20211210, ALL),), "HHH": ((20060103, 20230811, ALL),),
+    "HR": ((20120601, 20220720, RECORD),), "JCI": ((20060103, 20101231, ALL), (20110101, 20161130, SECOND)),
+    "JXG": ((20060103, 20211012, ALL),), "LUXE": ((20060103, 20250430, ALL),), "MBWM": ((20060103, 20140531, SECOND),),
+    "NXH": ((20060103, 20250828, ALL),), "OSG": ((20060103, 20251119, ALL),), "PARA": ((20060103, 20260806, ALL),),
+    "RPT": ((20060103, 20231231, RECORD),), "SAFE": ((20170622, 20230331, RECORD),), "SLS": ((20060103, 20171229, ALL),),
+    "SPB": ((20060103, 20180713, ALL),), "STN": ((20060103, 20080730, ALL),), "TOVX": ((20060103, 20221012, ALL),),
+    "TRX": ((20060103, 20110610, ALL),), "VIVO": ((20060103, 20260313, ALL),), "WCN": ((20101001, 20160601, SECOND),)}
+#: What three of them paid then, put together from both lists, in dollars on a share of the day: Tyco, Cervecerias Unidas, New York
+#: Mortgage Trust (mergers of shares before the change of ticker are on no list of splits).
+PAID = {
+    "JCI": ((20060330, .10), (20060629, .10), (20061004, .10), (20061228, .10), (20070329, .10), (20070516, .10), (20070927, .15),
+            (20071231, .15), (20080328, .15), (20080627, .15), (20080929, .20), (20081231, .20), (20090428, .20), (20090729, .20),
+            (20091028, .20), (20100127, .20), (20100517, .19), (20100728, .21), (20101027, .21)),
+    "CCU": ((20060419, .73), (20061227, .37), (20070418, .84), (20080102, .54), (20080418, 1.25)),
+    "ADAM": ((20060104, .21), (20060404, .14), (20060703, .14), (20061004, .14), (20070103, .05), (20070404, .05), (20080428, .12))}
 
 
-def its_own(ticker: str, rows, paid: dict) -> list:
-    """Those of the payments filed under `ticker` that are not of a company that had it before the present one: Regal's under RBC, the old
-    Ingersoll Rand's (Trane today) of the days on which today's was GDI. They stand in that company's record too, on the day and in
-    the amount."""
-    since, until = A_FUNDS.get(ticker, (0, 0))
-    others = {}
+#: The vendor has these payments of before a split on the shares of after it: {TICKER: (the split's day, new shares for one old)}.
+ALREADY = {"WCN": (20170619, 1.5)}
+
+
+def _anothers(ticker: str, day: int, which: int, record=()) -> bool:
+    """Is what this list (`RECORD` or `SECOND`) has on a day another company's, by `NOT_ITS`? `record`: the days of the vendor's."""
+    return any(since <= day <= until and (which & left or left == RECORD and day in record) for since, until, left in NOT_ITS.get(ticker, ()))
+
+
+def its_own(ticker: str, rows, paid: dict, which: int = RECORD) -> list:
+    """Those of the payments filed under `ticker` (the vendor's, or the `SECOND` source's) that are the company's: not of one that had it
+    before, as Regal's under RBC, or the old Ingersoll Rand's (Trane today) of the days on which today's was GDI (they stand in that
+    company's record too, on the day and in the amount), and none of `NOT_ITS`."""
+    others, record = {}, {r[0] for r in paid.get(ticker) or ()}
     for r in (r for other in _had(ticker) for r in paid.get(other) or ()):
         others.setdefault(r[0], []).append(r[1])
     same = lambda r: any(a and r[1] and abs(r[1] / a - 1.0) < 0.01 for a in others.get(r[0], ()))
-    return [r for r in rows or () if not since <= r[0] <= until and not same(r)]
+    return [r for r in rows or () if not same(r) and not _anothers(ticker, r[0], which, record)]
 
 
 def _of_one(filed: list, second) -> list:
@@ -172,9 +210,12 @@ def whose(ticker: str, paid: dict, begins: int, second=()) -> tuple:
     from . import asof_traded
     begins = begins if begins > WHOLE else 0
     runs = [(old, since if since > WHOLE else 0, until) for old, since, until in asof_traded.former().get(ticker) or ()]
-    own, mine = its_own(ticker, paid.get(ticker), paid), []
-    for i, (_old, since, until) in enumerate(runs):
-        filed = [[r for r in paid.get(name) or () if since <= r[0] <= until] for name in [old for old, _s, _u in runs[i:]]]
+    split, times = ALREADY.get(ticker, (0, 1.0))
+    own = [[r[0], r[1] * times, *r[2:]] if r[0] < split and r[1] else r for r in its_own(ticker, paid.get(ticker), paid)]
+    own, mine = [*own, *([day, dollars, 0] for day, dollars in PAID.get(ticker, ()))], []
+    for i, (then, since, until) in enumerate(runs):
+        filed = [[r for r in paid.get(name) or () if since <= r[0] <= until and (name == then or not _anothers(ticker, r[0], RECORD))]
+                 for name in dict.fromkeys(old for old, _s, _u in runs[i:])]
         filed.append([r for r in own if max(since, begins) <= r[0] <= until])
         mine += _of_one([rows for rows in filed if rows], second)
     mine += [r for r in own if r[0] >= begins and not any(since <= r[0] <= until for _old, since, until in runs)]
@@ -250,13 +291,32 @@ def _in_part(ours: dict, theirs: dict, both: dict, share) -> set:
     return out
 
 
-def together(first: list, second: list, splits, american: bool, filed=None) -> list:
+def before(bars: list):
+    """`together`'s `price` from a chart: the close of the last day before one, which the buyer of a payment paid."""
+    days = [b["t"] for b in bars]
+    return lambda day: bars[i - 1]["c"] if (i := bisect.bisect_left(days, day)) else None
+
+
+def _at_once(out: dict, loose: set, price) -> set:
+    """The ex-dates of `out` ({ex-date: (dollars, kind)}) on which over `AT_ONCE` of the price was paid with no rhythm, and over what was
+    usual if there is a usual: a spin-off or a right put in money that only the second source has (Lloyds' of 2009, Fiat Industrial's
+    under Stellantis), or, of the days in `loose`, what an American company paid once."""
+    gone = set()
+    for day, (dollars, kind) in out.items():
+        was = price(_ymd(day)) if dollars and (kind == ONCE or day in loose) else None
+        others = sorted(v for d, (v, _kind) in out.items() if v and d != day and abs((d - day).days) <= LATE.days)
+        if was and dollars > AT_ONCE * was and (len(others) < 3 or dollars > OVER_THE_USUAL * others[len(others) // 2]):
+            gone.add(day)
+    return gone
+
+
+def together(first: list, second: list, splits, american: bool, filed=None, price=None) -> list:
     """A company's payments, each once: [[ex-date, dollars on a share of that day or None, ONCE where only the second source has it], ...],
     of an `american` one without what it paid once.
 
     `first`: the vendor's under the tickers the company had, [[ex-date, dollars or None, kind], ...]; `second`: the second source's, [[ex-date,
     dollars on today's shares], ...]; `splits`: the declared ones, [(day, new shares for one old), ...]; `filed(session)`: a year's
-    dividends by the filings known then, on today's shares, where they are in dollars and for this share.
+    dividends by the filings known then, on today's shares, where they are in dollars and for this share; `price(day)`: `before`.
     - What both have, within `NEAR` days, is what the vendor says was paid, but where that is a part of it: the second has two on one day
       again and again, and it one (Freeport's base and variable halves), or `_in_part`. It files another company's under the same ticker
       as well (AT&T's $0.3225 beside the old AT&T's $0.2375): the one at the ratio the two sources stand at around then is meant, or all
@@ -316,7 +376,8 @@ def together(first: list, second: list, splits, american: bool, filed=None) -> l
     for day in sorted(alone, key=lambda day: abs(theirs[day] - usual(day)[len(usual(day)) // 2])):
         if fills(day, firsts) and not any(apart(day)(d) <= NEAR for d in out):
             out[day] = [theirs[day] * ratio(day), ONCE]
-    return [[_ymd(d), v if v is None else v * share(_ymd(d)), kind] for d, (v, kind) in sorted(out.items())]
+    gone = _at_once(out, {_date(r[0]) for r in first if american and r[2] == ONCE}, price) if price else ()
+    return [[_ymd(d), v if v is None else v * share(_ymd(d)), kind] for d, (v, kind) in sorted(out.items()) if d not in gone]
 
 
 def a_year(payments: list, session: int, splits, american: bool):

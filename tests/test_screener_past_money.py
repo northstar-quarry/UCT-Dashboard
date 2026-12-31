@@ -1620,6 +1620,10 @@ def test_m11_a_count_filed_in_thousands():
     assert got["market_cap"] == 1000.0 and got["ps"] is None and "pe_ttm" not in got
     assert told("FCEL", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), ps=0.9) is None      # a thousandth of today's shares, before it sold the rest
     assert told("X", 20160615, 53.5, 52.39, 1.022, stock(32, 11_470), ps=0.0027) is None
+    # where a merger of shares came later few are few, with much sold for each (Seanergy's 2.8 million of August 2019)
+    few = lambda splits: told("SHIP", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), splits, ps=0.0027)
+    assert few([(20200630, 0.0625)]) is None and few([(20180102, 2.0), (20200630, 0.0625)]) is None
+    assert few([(20160615, 0.1)])["market_cap"] == few([(20180102, 2.0)])["market_cap"] == few(None)["market_cap"] == 1000.0
     # and a hundred times too many (Total in June 2019) are no thousand
     assert told("X", 20190614, 12_870_000, 52.0, 247_500, stock(80, 2330))["market_cap"] == 1 / 100
 

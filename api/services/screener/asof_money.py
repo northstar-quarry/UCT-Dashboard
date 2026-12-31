@@ -963,7 +963,9 @@ def correction(ticker: str, session: int, value, price, count, ps, close, known:
     if own and _near(UNCOUNTED.get(ticker, 0.0) * value, close * known[SHARES], 1.3):
         return _by(size=UNCOUNTED[ticker], shares=UNCOUNTED[ticker])
     if own or RECEIPT in known:
-        right = recounted(ticker, value, closes, known, own, ps)
+        # few shares are few, not thousands, where a merger of shares came later (Seanergy's 2.8 million of August 2019)
+        merged = any(ratio < 1.0 and day > session for day, ratio in splits or ())
+        right = recounted(ticker, value, closes, known, own, None if merged else ps)
         return right and {**dict.fromkeys(OF_THE_COUNT | FILED if RECEIPT in known else OF_THE_COUNT), "market_cap": right / value}
     small, later = filed / value, [*_products(splits or (), session), UNCOUNTED.get(ticker, 1.0)]
     for ratio in later:
