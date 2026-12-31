@@ -107,6 +107,7 @@ class SideFeeds:
         self.agg_interval_s = float(agg_interval_s)
         # per connected client: (client, vol_syms, tas_syms, nhnl_syms)
         self._views: dict = {}
+        self._synced: Optional[tuple] = None        # what `sync` last followed (`union.moves`)
         self._vol_routes: dict = {}
         self._tas_routes: dict = {}
         self._nhnl_routes: dict = {}
@@ -129,7 +130,13 @@ class SideFeeds:
     # ── control plane ─────────────────────────────────────────────────────────
 
     def sync(self, union: fp.DesiredUnion) -> None:
-        """Follow the union: the volume symbol set and the NH/NL seeds."""
+        """Follow the union: the volume symbol set and the NH/NL seeds.
+        (2026-12-31) Only when some client's have changed since the last time. Following the same ones again changes nothing (a
+        seed only ever raises the marks it raised already), and a chart opened elsewhere did it twice, for every seed."""
+        now = (union, union.moves(VOLUME_OWNER), union.moves(None))
+        if now[1] is not None and self._synced is not None and now == self._synced:
+            return
+        self._synced = now
         self._vol_syms = union.owner_syms(VOLUME_OWNER)
         for sym in [s for s in self._agg if s not in self._vol_syms]:
             del self._agg[sym]
@@ -194,6 +201,8 @@ class SideFeeds:
             o_vol = o_tas = o_nhnl = frozenset()
         else:
             _, o_vol, o_tas, o_nhnl = old
+            if union.by_change and (vol, tas, nhnl) == (o_vol, o_tas, o_nhnl):
+                return                               # its charts or lists changed, nothing of these
         self._views[cid] = (client, vol, tas, nhnl)
         self._reindex()
         buf = client.buffer
