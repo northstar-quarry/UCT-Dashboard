@@ -148,7 +148,7 @@ def judge(v, name, tf, answer):
     where = f"{name} {tf} at {dt.datetime.fromtimestamp(v.now, ET):%H:%M:%S}"
     assert bars[:len(copy) - 1] == copy[:-1], f"{where}: what Yahoo finished is Yahoo's"
     for b in bars[len(copy) - 1:]:
-        if b["t"] >= close:                                   # (VIX's own last quarter)
+        if not opens <= b["t"] < close:                       # the session before, or VIX's own before the open and after the close
             assert b == newest, where
             continue
         seen = [price(sym, t) / divisor for t in range(b["t"] | 1, min(b["t"] + step, close, said + 1), 2)]
