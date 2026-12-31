@@ -168,6 +168,7 @@ def test_d7_the_yield_and_the_part_of_the_earnings():
     assert put(0.0) == {"dividend_yield": 0.0, "payout_ratio": 0.0}
     assert put(1.0, own_books=False) == {"dividend_yield": 2.0, "payout_ratio": 1.0}       # a receipt: both sides for one share at home
     assert put(None) == {"dividend_yield": 0.09, "payout_ratio": 1.0} == put(1.0, price=None)
+    assert put(None, own_books=False) == {"dividend_yield": None, "payout_ratio": 1.0}     # the filings' is not over a price in dollars
 
 
 def test_d8_whom_a_part_of_the_names_is_given_a_year_for(monkeypatch):

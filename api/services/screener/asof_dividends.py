@@ -168,8 +168,11 @@ def a_year(payments: list, second: list, session: int, splits, american: bool):
 def put(row: dict, paid, own_books: bool) -> None:
     """Write a year's payments into a row that is as traded that day. `own_books`: its earnings are in dollars and for the share that is
     listed. For a receipt, or a company that reports in another currency, the payout ratio stays the filings': both sides of it there
-    are for one share at home. A note or preferred share has no earnings of its own, and none that is known to pay nothing."""
+    are for one share at home; so is the yield it had from them, which goes where the dollars are not known. A note or preferred
+    share has no earnings of its own, and none that is known to pay nothing."""
     if paid is None or not row.get("price"):
+        if not own_books:
+            row.pop("dividend_yield", None)
         return
     row["dividend_yield"] = round(paid / row["price"] * 100.0, 4)
     if not paid:

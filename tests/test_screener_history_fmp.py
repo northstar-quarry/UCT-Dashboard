@@ -264,6 +264,17 @@ def _both(*lacks, off=(), gaps=(), at=5, late=(), days=0):
     return sorted(sec, key=lambda p: p[0]), fmp
 
 
+def test_c6_a_store_without_a_number_takes_the_one_company_there_is():
+    """The store knows many small companies by their ticker alone."""
+    doc = _doc()
+    for part in ("income", "balance", "cash"):
+        for r in doc[part]:
+            r["cik"] = "0000001234"
+    assert F.of_the_company(doc, None) is doc and F.of_the_company(doc, 1234) is doc
+    doc["income"][0]["cik"] = "0000005678"
+    assert F.of_the_company(doc, None) is None
+
+
 def test_b1_a_quarter_the_store_lacks_is_filled_where_both_agree_around_it():
     """Bank of America, Alphabet from 2016 to 2018, Citigroup, whose series ends in February 2026."""
     for lacks in ((3,), (7, 8), (4, 5)):
