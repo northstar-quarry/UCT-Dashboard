@@ -172,7 +172,7 @@ def test_the_copy_held_from_that_evening_is_right_from_the_first_request_on(yaho
         cache_snapshot.restore(cache, path)
         assert dates(cache.get("idxbars_SPX_W")["series"])[-1] == dt.date(2026, 12, 27), "the Sundays did come back"
     held = index_bars.held_index_bars("SPX", "W")
-    assert {d.weekday() for d in dates(held)} == {0} and len(held) == 523
+    assert {d.weekday() for d in dates(held)} == {0} and len(held) == len(sundays) == 522
     days, out = store_days(yahoo.now), serve("SPX")
     got = dates(out["bars"])
     assert out["cache_key"] == "b2:SPX:W:plain"
