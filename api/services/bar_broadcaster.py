@@ -137,6 +137,11 @@ def _overnight_live() -> bool:
     return os.environ.get("OVERNIGHT_LIVE_FRAMES_DISABLED", "").strip() != "1"
 
 
+#: `print_counts`' answer for a print the live feed does not notice at all (compared with `is`): the feed's own clock must
+#: not move by it either, or a name that last traded at the 16:00 close would lose its minutes (_RETAIN_MS) at 19:00.
+IGNORED = (False, False, False)
+
+
 def print_counts(conditions, t_ms: int) -> tuple:
     """What a print may move, (high / low, last, volume): `trade_conditions.classify3`, and one rule on top of it.
 
@@ -148,8 +153,8 @@ def print_counts(conditions, t_ms: int) -> tuple:
     The vendor's own minute bars leave it out, alone in its minute or not: of 302 bars of 19:00 ET with real trades in
     them (48 NYSE names, 48 days) 7 % open at the official close, as in the minutes around it (3 to 6 %)."""
     hl_ok, last_ok, vol_ok = trade_conditions.classify3(conditions, ts_ms=t_ms)
-    if not vol_ok and not trade_conditions.in_regular_session(t_ms):
-        return False, False, False
+    if not vol_ok and (hl_ok or last_ok) and not trade_conditions.in_regular_session(t_ms):
+        return IGNORED
     return hl_ok, last_ok, vol_ok
 
 
@@ -687,7 +692,10 @@ class BarBroadcaster:
                     if t0 < self._t_requested.get(sym, 0) - _STRAGGLER_MS:
                         return    # stamped well before T was asked for: a straggler, not the flow
                     self._first_trade(sym, t0)
-                hl_ok, last_ok, vol_ok = print_counts(payload.get("c"), int(payload["t"]))
+                counts = print_counts(payload.get("c"), int(payload["t"]))
+                if counts is IGNORED:
+                    return
+                hl_ok, last_ok, vol_ok = counts
                 minute = self._apply_trade(sym, int(payload["t"]), payload["p"],
                                            payload.get("s") or 0, hl_ok, last_ok, vol_ok)
             else:

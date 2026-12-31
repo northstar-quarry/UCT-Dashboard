@@ -72,6 +72,12 @@ class _Feed:
         self.now = max(self.now, t + MIN)
         self.b.push_aggregate(self.sym, {"t": t, "o": o, "h": h, "l": l, "c": c, "v": v}, "AM")
 
+    def state(self):
+        """All a reader can ask this feed for."""
+        return {"last": self.b.get_last_price(self.sym), "clock": self.b.hwm_ms(self.sym),
+                **{(tf, session): (self.b.get_partial(self.sym, tf, session), self.b.snapshot_bars(self.sym, tf, session))
+                   for tf, session in SERIES}}
+
     def bars(self, tf, session="rth"):
         return [tuple(x[k] for k in "tohlcv") for x in self.b.snapshot_bars(self.sym, tf, session, lookback_ms=4 * 60 * MIN)]
 
@@ -83,22 +89,31 @@ def test_the_vendors_table_lets_the_report_set_a_price():
 
 
 @pytest.mark.parametrize("sym", sorted(REAL))
-def test_the_report_of_the_official_close_opens_no_candle(sym):
+def test_the_report_of_the_official_close_changes_nothing(sym):
     close, (t, price, size), after, half_hours = REAL[sym]
     f = _Feed(sym)
     f.trade(t, price, size, [12])
-    assert f.sent and f.b.get_last_price(sym)["price"] == price
+    before = f.state()
+    assert f.sent and before["last"]["price"] == price and before["last"]["trade_ts"] == t
     f.sent.clear()
     f.trade(REPORT, close, 2_000_000, [38])
-    assert [m for m in f.sent if m["bar"]["t"] >= T0] == [], "a chart received a candle nobody traded"
-    for tf, session in SERIES:
-        assert f.b.get_partial(sym, tf, session) is None, (tf, session)
-        assert all(x[0] < T0 for x in f.bars(tf, session)), (tf, session)
-    last = f.b.get_last_price(sym)
-    assert (last["price"], last["trade_ts"]) == (price, t), "the last price is the last trade, not the report"
+    assert f.sent == [], "a chart received something for a report"
+    assert f.state() == before, "no candle, no price, and the feed's clock stands"
     for row in after:                                 # the evening goes on: the candle is the vendor's
         f.minute(*row)
     assert [x for x in f.bars("30") if x[0] >= T0] == half_hours
+
+
+def test_a_name_that_last_traded_at_the_close_keeps_its_price():
+    """The feed keeps three hours of minutes behind its own clock, and the report comes three hours after the close: a
+    clock moved by it would throw the closing minute away, and with it the only price of a quiet name."""
+    f = _Feed("BHP")
+    f.trade(_at(16, 0) + 200, 74.19, 7745, [8, 9, 41])
+    before = f.state()
+    f.trade(REPORT, 74.19, 2_396_168, [38])
+    assert f.state() == before and before["last"]["price"] == 74.19
+    f.trade(REPORT + 1, 74.30, 10, [12])              # a real trade moves the clock, and the old minute goes
+    assert [x[0] for x in f.bars("1")] == [T0]
 
 
 @pytest.mark.parametrize("place", [0, 1, 2, 3])
@@ -144,7 +159,7 @@ def test_every_other_print_counts_as_the_table_says():
         codes = [c["id"] for c in json.load(fh)["results"]]
     assert len(codes) > 40 and {12, 15, 16, 37, 38} <= set(codes)
     changed = {c for c in codes if bbm.print_counts([c], REPORT) != tc.classify3([c], ts_ms=REPORT)}
-    assert changed == {38}
+    assert changed == {38} == {c for c in codes if bbm.print_counts([c], REPORT) is bbm.IGNORED}
     for c in codes:
         assert bbm.print_counts([c], IN_SESSION) == tc.classify3([c], ts_ms=IN_SESSION), c
     for conditions in ([], None, [12], [12, 41], [12, 37], [12, 14, 41], ["x"]):
@@ -159,6 +174,15 @@ def test_an_early_close_ends_the_session_at_one_o_clock():
     for t in (1795802460000, 1795803780000):
         assert bbm.print_counts([38], t) == (False, False, False)
     assert bbm.print_counts([38], _at(13, 1)) == tc.classify3([38], ts_ms=_at(13, 1)) == (True, True, False)
+
+
+def test_the_exchanges_own_close_report_is_handled_as_before():
+    """Condition 15 (Market Center Official Close, right after 16:00) never set a price; it still tells the feed the time."""
+    f = _Feed("BHP")
+    f.trade(_at(15, 58), 74.2, 100, [])
+    f.trade(_at(16, 0) + 900, 74.19, 7745, [15])
+    assert f.b.hwm_ms("BHP") == _at(16, 0) + 900
+    assert f.b.get_last_price("BHP")["price"] == 74.2 and [x[0] for x in f.bars("1")] == [_at(15, 58)]
 
 
 def test_the_filter_switched_off_filters_nothing(monkeypatch):
@@ -180,6 +204,7 @@ def test_the_second_candle_feed_follows_the_same_rule(monkeypatch):
         realtime_candle_feed.on_trade("KO", {"t": T0 + 9_000, "p": 94.11, "s": 8_831_741, "c": [38]})
         bar = realtime_candle.get_current("KO", "1")
         assert [bar[k] for k in "ohlcv"] == [94.25, 94.25, 94.25, 94.25, 40]
+        assert realtime_candle_feed.status()["massive_applied"] == 1, "one trade was taken in; neither report was"
     finally:
         realtime_candle_feed._reset()
         realtime_candle._reset()

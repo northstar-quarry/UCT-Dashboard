@@ -48,7 +48,7 @@ import threading
 import time
 from typing import Optional
 
-from api.services.bar_broadcaster import print_counts
+from api.services.bar_broadcaster import IGNORED, print_counts
 
 _logger = logging.getLogger(__name__)
 
@@ -159,7 +159,10 @@ def on_trade(sym: str, trade: dict) -> None:
         price = float(trade["p"])
         if not price > 0:
             return
-        hl_ok, last_ok, vol_ok = print_counts(trade.get("c"), t)
+        counts = print_counts(trade.get("c"), t)
+        if counts is IGNORED:
+            return
+        hl_ok, last_ok, vol_ok = counts
         if not admit(su, SOURCE_MASSIVE, t):
             return
         size = int(trade.get("s") or 0) if vol_ok else 0
