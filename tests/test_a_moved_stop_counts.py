@@ -82,7 +82,9 @@ def test_research_is_asked_about_at_the_same_stop(book):
 def test_the_new_alert_agrees_with_the_old_one(book, monkeypatch):
     monkeypatch.setattr(position_risk_projection._rollout, "cohort_user_ids", lambda _tag: {UID})
     mine = position_risk_projection.project_cohort_positions()[UID]
-    assert sorted(mine, key=lambda p: p["symbol"]) == sorted(engine._bulk_load_user_contexts()[UID]["positions"], key=lambda p: p["symbol"])
+    assert {p["symbol"]: p.pop("source") for p in (dict(m) for m in mine)}["EVEN"] == "broker"      # a fact about the row, also where the stop was moved
+    as_the_old_one = [{k: None if k == "source" and p["stop_moved"] else v for k, v in p.items() if k != "stop_moved"} for p in mine]
+    assert sorted(as_the_old_one, key=lambda p: p["symbol"]) == sorted(engine._bulk_load_user_contexts()[UID]["positions"], key=lambda p: p["symbol"])
     for severity in (position_risk.SEV_STOP_HIT, position_risk.SEV_STOP_PROXIMITY):
         for prices in (BEYOND, dict.fromkeys(BOOK, 101.0), dict.fromkeys(BOOK, 196.0)):
             new = position_risk.would_fire({"severity": severity}, positions=mine, live_prices=prices)
