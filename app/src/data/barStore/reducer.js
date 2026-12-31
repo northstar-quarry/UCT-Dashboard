@@ -1210,7 +1210,10 @@ function _identityChange(state, p) {
   const inCk = p.cache_key ?? null
   const inHist = numOrNull(p.history_rev)
   const inAdj = _stampOf(p)
-  const ckDiff = inCk != null && state.cacheKey != null && inCk !== state.cacheKey
+  // ⛔ (2026-12-31) ...AND HELD WEEKS THAT NAME NO SERIES, UNDER WEEKS MADE ANEW. For one evening the weeks of six indexes were dated on Sundays; the right
+  // ones have their own key (`b2:SPX:W:plain`, bar_contract `_SERIES_VERSION`). A saved copy without any (utils/prefetchBars, before a page's first
+  // chart has loaded) may hold those Sundays: merged, every week stood twice, and the save kept it so.
+  const ckDiff = inCk != null && (state.cacheKey != null ? inCk !== state.cacheKey : state.tf === 'W' && state.bars.length > 0 && !inCk.startsWith('b1:'))
   const ckChanged = ckDiff || (inAdj != null && state.adjBasis != null && inAdj !== state.adjBasis)
   return { ckChanged, ckWhy: ckDiff ? 'cache_key' : 'adj_basis', histRose: inHist != null && state.historyRev != null && inHist > state.historyRev,
     histFell: _unprovenRevFell(state, inHist) }
