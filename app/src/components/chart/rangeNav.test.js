@@ -2,7 +2,7 @@
 // (the speed rig's range pass, run 46215464324: 5Y pending on a young listing, Origin ignored, then 5Y's stall timer laid
 // a five-year frame over the member's later 1Y).
 import { test, expect } from 'vitest'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded, wholeProof, rangeFrame, lockWidthOk } from './rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded, wholeProof, landsUnproven, rangeFrame, lockWidthOk } from './rangeNav'
 import { lastCandlePos } from './rightMargin'
 import { MIN_BAR_SPACING } from './zoomOutLimit'
 
@@ -143,6 +143,17 @@ test('(2026-12-19) whole by ANY of the store\'s proofs: a sealed join, the serve
   // CONTROL: none of them, or an unknown, is no proof
   expect(wholeProof({})).toBe(false)
   expect(wholeProof({ complete: 1, wholeSeries: 'yes', deviceWhole: null, settled: 1 })).toBe(false)
+})
+
+test('(review of #7029) a waiting press with no proof: framed on rows that grew or a read that ended, but not while older rows are to come', () => {
+  expect(landsUnproven({ grew: true })).toBe(true)
+  expect(landsUnproven({ sawRead: true })).toBe(true)
+  expect(landsUnproven({})).toBe(false)
+  // older rows still to come: the read that ended was not the history's; rows that grew serve a range or a date, never Origin
+  expect(landsUnproven({ sawRead: true, coming: true })).toBe(false)
+  expect(landsUnproven({ grew: true, coming: true })).toBe(true)
+  expect(landsUnproven({ grew: true, sawRead: true, coming: true, origin: true })).toBe(false)
+  expect(landsUnproven({ sawRead: true, origin: true })).toBe(true)
 })
 
 test('the chart frames a range press and reads a saved view through them', () => {

@@ -6,7 +6,12 @@
 //   G3 (red before) the server says nothing and the history, still out at the press, adds no row: framed when it ends, not at 6 s, and
 //      not at the end of the check of the newest bars the press also asks (it never answers here)
 //   G4 the old fault: 600 days drawn, 3,400 older ones on their way: the press waits for them and frames the true first bar, no other
-//   G4b the store holds those older days, proved whole, and the chart does not draw them yet: the same
+//   G4b (red before) the store holds those older days, proved whole, and the chart draws them later: framed then, the newest-bars check out
+//   G4c (red before) ...and they land while the check of the newest bars is still out: framed as they are drawn
+//   G7 (review of #7029) an old name on a page that renders every 0.1 s, as prices or a moving pointer make it: its history fails and
+//      the full read brings the days later; or it answers partial; or it comes late. Never framed on a first bar that is not the first
+//   G8 its history and the full read both failed: nothing is to come, so it is framed on what there is before the timer, as before
+//   G9 a partial history that brings the rows a range needs: framed on them, as before
 //   G5 a partial history (its older rows may still come) proves nothing: the press waits, as before
 //   G6 the switch off ('0'): the 6 s timer, as before
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
@@ -151,6 +156,8 @@ const clock = pinWallClock('2026-12-30T19:00:00Z')
 afterAll(() => clock.restore())
 const { default: StockChart, __barStore: STORE_ON } = await loadWithBarStore(true, () => import('./StockChart'))
 const { memClear } = await import('../utils/barsMemCache')
+const { getBarStore } = await import('../data/barStore')
+const { viewKeyFor } = await import('../data/barStore/prefetch')
 const { sessionISO } = await import('../data/deviceStore/sessions')
 const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
 
@@ -177,32 +184,54 @@ beforeEach(() => {
 })
 /**
  * The chart of a ticker of its own (the store outlives a test). `rows`: the whole series; `page`: the newest rows /api/bars gives at
- * most; `states`: it names the first row (`history_from`); `history`: the deep history's answer, sent when `release()` is called.
+ * most; `states`: it names the first row (`history_from`). The deep history answers when `release()` is called ('down': it fails), whole,
+ * or with its newest `partial` rows the first time. `full`: the full read a failed history queues, by its number: [ms, body, status].
  */
-async function chart(tf, rows, { page = 600, states = false, history = { sealed: true }, warm = true } = {}) {
+async function chart(tf, rows, { page = 600, states = false, partial = 0, full = null, warm = true } = {}) {
   const sym = `YNG${String.fromCharCode(65 + n++)}`
   try { localStorage.setItem('barspack.version', '2026-12-30') } catch { /* */ }
   let release
   const out = new Promise((r) => { release = r })
-  const asks = { bars: 0, history: 0, hang: false }
+  const asks = { bars: 0, history: 0, full: 0, hang: false, tailMs: 20 }
   vi.stubGlobal('fetch', vi.fn((url) => {
     const u = String(url)
-    const answer = (body) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => body }; r.clone = () => r; return r }
-    if (u.includes('/api/bars-history/')) {
-      asks.history++
-      return out.then(() => answer({ ticker: sym, tf, bars: history.partial ? rows.slice(-page, -1) : rows.slice(0, -1), ...history }))
+    const answer = (body, status = 200) => {
+      const r = { ok: status === 200, status, headers: { get: (h) => (status !== 200 && /^retry-after$/i.test(h) ? '1' : null) }, json: async () => body }
+      r.clone = () => r
+      return r
     }
+    const later = (ms, ...a) => new Promise((res) => setTimeout(() => res(answer(...a)), ms))
+    if (u.includes('/api/bars-history/')) {
+      const short = partial > 0 && asks.history++ === 0
+      if (!partial) asks.history++
+      return out.then((down) => (down === 'down' ? answer({ error: 'down' }, 502)
+        : answer({ ticker: sym, tf, sealed: true, bars: short ? rows.slice(-partial, -1) : rows.slice(0, -1), ...(short ? { partial: true } : {}) })))
+    }
+    if (full && Number(/[?&]bars=(\d+)/.exec(u)?.[1]) > 2000) { const [ms, body, status] = full(asks.full++); return later(ms, { ticker: sym, tf, ...body }, status) }
     const body = u.includes(`/api/bars/${sym}`) ? { ticker: sym, tf, bars: rows.slice(-Math.min(page, Number(/[?&]bars=(\d+)/.exec(u)?.[1] || 600))), ...(states ? { history_from: rows[0].t } : {}) } : {}
     if (body.bars) { asks.bars++; if (asks.hang) return new Promise(() => {}) }
-    return new Promise((res) => setTimeout(() => res(answer(body)), 20))
+    return later(asks.tailMs, body)
   }))
   let api = null
-  const view = render(<StockChart sym={sym} tf={tf} backgroundWarm={warm} forceExtendedHours={false} showRangeSelector viewLockKey={`uct.charts.viewLock.${sym}`} carryDragPlacement keepPresentOnSymbolChange onDateNavApi={(a) => { if (a) api = a }} />)
+  let renders = 0
+  const page_ = () => <StockChart sym={sym} tf={tf} className={`r${renders++}`} backgroundWarm={warm} forceExtendedHours={false} showRangeSelector viewLockKey={`uct.charts.viewLock.${sym}`} carryDragPlacement keepPresentOnSymbolChange onDateNavApi={(a) => { if (a) api = a }} />
+  const view = render(page_())
   await wait(600)
   expect(STORE_ON, 'NON-VACUITY: the bar store serves the chart').toBe(true)
   const drawn = () => (T.series.find((s) => s.__data.some((p) => p.open !== undefined))?.__data || []).filter((p) => p.open !== undefined)
-  return {
+  const me = {
     asks, release, drawn,
+    /** `ms` of a page that renders every 0.1 s: every bar centred meanwhile, in order. `at`: the history's answer, `polls`: the newest bars asked */
+    watch: async (ms, { polls = [], at = null, down = false } = {}) => {
+      const seen = new Set()
+      const todo = [...polls.map((t) => [t, () => getBarStore().network.kick(viewKeyFor(sym, tf))]), ...(at == null ? [] : [[at, () => release(down ? 'down' : null)]])]
+      for (const t0 = Date.now(); Date.now() - t0 < ms;) {
+        for (const x of todo.splice(0)) { if (Date.now() - t0 >= x[0]) await act(async () => { x[1]() }); else todo.push(x) }
+        view.rerender(page_())
+        for (let i = 0; i < 5; i++) { await wait(20); const t = me.centred(); if (t != null) seen.add(t) }
+      }
+      return [...seen]
+    },
     active: () => api.getDateMeta().activeRange,
     waits: () => view.container.textContent.includes('Loading chart history'),
     /** the first bar the chart holds (the library is handed a window of them) */
@@ -216,6 +245,9 @@ async function chart(tf, rows, { page = 600, states = false, history = { sealed:
       act(() => { fireEvent.click(btn) })
     },
   }
+  /** press, and wait until the check of the newest bars the press asks is out */
+  me.pressAndCheck = async (label) => { const had = asks.bars; me.press(label); expect(await until(() => asks.bars > had, 1500), 'NON-VACUITY: the newest bars are asked').not.toBeNull() }
+  return me
 }
 async function until(fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return Date.now() - t0; await wait(20) } return null }
 
@@ -273,9 +305,10 @@ describe('a range press on a young listing (D / W / M, the bar store)', () => {
     expect([...seen], 'a bar that is not the first was centred').toEqual([rows[0].t])
   }, 20000)
 
-  it('G4b the older days are in the store, whole, and not drawn yet: never framed on the first bar drawn', async () => {
+  it('G4b the older days are in the store, whole, and not drawn yet: framed as they are drawn, never on the first bar drawn before', async () => {
     const rows = days(4000)
     const c = await chart('D', rows)
+    c.asks.hang = true
     T.ahead = rows
     c.press('Origin')
     await wait(800)
@@ -286,8 +319,72 @@ describe('a range press on a young listing (D / W / M, the bar store)', () => {
     expect(c.centred()).toBe(rows[0].t)
   }, 20000)
 
+  it('G4c the older days land while the check of the newest bars is still out: framed as they are drawn', async () => {
+    const rows = days(4000)
+    const c = await chart('D', rows)
+    c.asks.hang = true
+    await c.pressAndCheck('Origin')
+    await act(async () => { c.release() })
+    expect(await until(() => c.active() === 'origin', 3000), 'waited for a read that brings nothing older').not.toBeNull()
+    expect(c.centred()).toBe(rows[0].t)
+  }, 20000)
+
+  // `ends`: the press is framed in the time watched. `polls`: the newest bars are asked again then, as a price poll or a reconnect does: a
+  // read that starts and ends while the older rows are still to come. (The history answers partial once, and is asked again 5 s later.)
+  it.each([
+    ['fails, the full read is refused twice, then brings the days', { down: true, polls: [900, 2000], ends: true }],
+    ['answers partial, the check of the newest bars out for 0.9 s', { partial: 600, at: 300, tailMs: 900 }],
+    ['answered partial before the press, then comes whole', { partial: 600, at: null, polls: [1500], tailMs: 300, ends: true }],
+    ['answers partial with 2,000 of the days', { partial: 2000, polls: [1500], tailMs: 300 }],
+    ['comes late, whole', { at: 1500, ends: true }],
+  ])('G7 rendered every 0.1 s, the history of an old name %s: never on a first bar that is not the first', async (_n, { down, partial = 0, tailMs = 20, at = 50, polls = [], ends = false }) => {
+    const rows = days(4000)
+    const c = await chart('D', rows, { partial, ...(down ? { full: (k) => (k < 2 ? [400, { error: 'busy' }, 503] : [400, { bars: rows }]) } : {}) })
+    expect(c.first(), 'NON-VACUITY: a short chart').toBe(rows.at(-600).t)
+    c.asks.tailMs = tailMs
+    if (at == null) { await act(async () => { c.release() }); await wait(2000); expect(c.first(), 'NON-VACUITY: still short').toBe(rows.at(-600).t) }
+    c.press('Origin')
+    const asked = c.asks.bars
+    const seen = await c.watch(4500, { polls, at, down })
+    if (down) expect(c.asks.full, 'NON-VACUITY: the full read was refused twice, and asked again').toBeGreaterThan(2)
+    if (partial) expect(c.asks.bars, 'NON-VACUITY: the newest bars were asked meanwhile').toBeGreaterThan(asked)
+    if (partial > 600) expect(c.first(), 'NON-VACUITY: the partial answer is drawn').toBe(rows.at(-2000).t)
+    expect(seen).toEqual(ends ? [rows[0].t] : [])
+    expect(c.active()).toBe(ends ? 'origin' : null)
+    expect(c.waits()).toBe(!ends)
+  }, 20000)
+
+  it('G8 the history failed and the full read failed: nothing is to come, framed on the days there are, not at the timer', async () => {
+    const rows = days(4000)
+    const c = await chart('D', rows, { full: () => [400, { error: 'down' }, 500] })
+    c.press('Origin')
+    expect(await c.watch(4500, { polls: [900, 2000], at: 50, down: true })).toEqual([rows.at(-600).t])
+    expect(c.asks.full, 'NON-VACUITY: the full read was asked, and asked again').toBeGreaterThan(1)
+    expect(c.waits()).toBe(false)
+  }, 20000)
+
+  it('G9 5Y on 600 days, a partial history brings 2,000: they serve that range, framed as they land', async () => {
+    const c = await chart('D', days(4000), { partial: 2000 })
+    c.press('5Y')
+    expect(c.waits(), 'NON-VACUITY: it waits for older rows').toBe(true)
+    await act(async () => { c.release() })
+    expect(await until(() => c.active() === 60, 2500), 'waited on for rows it does not need').not.toBeNull()
+    expect(c.waits()).toBe(false)
+  }, 20000)
+
+  it('G6 the switch off, a partial history before the press: framed on the days at hand once the newest bars are in, as before', async () => {
+    localStorage.setItem('uct.chart.youngRange', '0')
+    const rows = days(4000)
+    const c = await chart('D', rows, { partial: 600 })
+    await act(async () => { c.release() })
+    await wait(2000)
+    c.asks.tailMs = 300
+    c.press('Origin')
+    expect((await c.watch(2000, { polls: [1500] }))[0]).toBe(rows.at(-600).t)
+  }, 20000)
+
   it('G5 a partial history proves nothing: the press waits, as before', async () => {
-    const c = await chart('M', months(9), { history: { sealed: true, partial: true } })
+    const c = await chart('M', months(9), { partial: 600 })
     c.press('6M')
     await act(async () => { c.release() })
     await wait(2500)
@@ -295,13 +392,19 @@ describe('a range press on a young listing (D / W / M, the bar store)', () => {
     expect(c.active()).not.toBe(6)
   }, 20000)
 
-  it.each([['the start stated', true], ['the history ends with no row', false]])('G6 the switch off, %s: the 6 s timer, as before', async (_n, states) => {
+  it.each([
+    ['the start stated', 'M', () => months(9), '6M', 6, { states: true }, false],
+    ['the history ends with no row', 'M', () => months(9), '6M', 6, {}, true],
+    ['the older days land while the check of the newest bars is out', 'D', () => days(4000), 'Origin', 'origin', {}, true],
+  ])('G6 the switch off, %s: the 6 s timer, as before', async (_n, tf, rows, label, val, says, ends) => {
     localStorage.setItem('uct.chart.youngRange', '0')
-    const c = await chart('M', months(9), { states })
-    c.press('6M')
-    if (!states) await act(async () => { c.release() })
+    const c = await chart(tf, rows(), says)
+    c.asks.hang = tf === 'D'
+    if (tf === 'D') await c.pressAndCheck(label)
+    else c.press(label)
+    if (ends) await act(async () => { c.release() })
     await wait(3000)
     expect(c.waits()).toBe(true)
-    expect(await until(() => c.active() === 6, 4500)).not.toBeNull()
+    expect(await until(() => c.active() === val, 4500)).not.toBeNull()
   }, 20000)
 })
