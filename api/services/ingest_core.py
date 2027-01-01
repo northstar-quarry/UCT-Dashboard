@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import operator
 import os
 import re
 import time
@@ -163,6 +164,12 @@ class FrameContext:
     #: HOT STANDBY: `first(ev) -> bool`, False for an AM/A/T event another connection already
     #: delivered (EventDedup). None (one connection) = every event is applied, as before.
     dedup: Optional[Callable[[dict], bool]] = None
+    #: TRADES IN RUNS (`apply_frames`; the same three for every connection of a reader): takes one ticker's trades
+    #: [(t, p, s, conditions: a tuple or None)] in the order they came, as `on_bar` takes each; the filter `dedup` belongs to; and
+    #: `count_event` for all of them, given [(when they arrived in wall ms, the `t` of each)].
+    on_trades: Optional[Callable[[str, list], None]] = None
+    copies: Optional["EventDedup"] = None
+    count_trades: Optional[Callable[[list], None]] = None
 
 
 #: ev types the telemetry counts (bar_stream._feed_counts keys).
@@ -204,10 +211,8 @@ class EventDedup:
         self.kept = 0
         self.dropped = 0
 
-    def first(self, ev) -> bool:
-        key = dedup_key(ev)
-        if key is None:
-            return True
+    def generations(self) -> tuple:
+        """(the keys of now, the ones before), after the swap that is due."""
         now = self._mono()
         if now >= self._swap_at + self.half:
             # a whole window with no rotation (a quiet feed): everything remembered is too old
@@ -216,10 +221,17 @@ class EventDedup:
         elif now >= self._swap_at:
             self._prev, self._cur = self._cur, set()
             self._swap_at = now + self.half
-        if key in self._cur or key in self._prev:
+        return self._cur, self._prev
+
+    def first(self, ev) -> bool:
+        key = dedup_key(ev)
+        if key is None:
+            return True
+        cur, prev = self.generations()
+        if key in cur or key in prev:
             self.dropped += 1
             return False
-        self._cur.add(key)
+        cur.add(key)
         self.kept += 1
         return True
 
@@ -238,7 +250,11 @@ def apply_frame(raw_msg, ctx: FrameContext) -> int:
     except json.JSONDecodeError:
         return 0
     # Massive frames messages as a JSON array of events
-    events = payload if isinstance(payload, list) else [payload]
+    return apply_events(payload if isinstance(payload, list) else [payload], ctx)
+
+
+def apply_events(events: list, ctx: FrameContext) -> int:
+    """The events of one frame, one after the other (`apply_frame`)."""
     on_bar = ctx.on_bar
     active = ctx.active
     listeners = ctx.trade_listeners
@@ -304,3 +320,154 @@ def apply_frame(raw_msg, ctx: FrameContext) -> int:
                 except Exception:
                     pass
     return len(events)
+
+
+# ── TRADES IN RUNS (2026-12-31) ─────────────────────────────────────────────────────────────────────
+# At 15:50 and 15:55 ET that day (the exchanges publish the closing auction's figures), at the open and at the close, trades come
+# several times as fast as one core can take them one by one: 65 us each, 15,000 a second. Every live price was up to 12 s late.
+# Most of the 65 us are not the trade's: its ticker's candles, prices and counters are looked up, judged and sent for each one,
+# and only what the last one left is ever seen. So of the frames that wait (bar_stream.FrameLine) the trades are put together by
+# ticker and applied in one go, in the order they came. The more wait, the longer the runs, and the less each costs.
+#   * What a ticker's map, prices and counters hold afterwards is what they hold after one at a time, and what is sent last is
+#     the same: tests/test_stream_trades_in_runs.py plays random days both ways.
+#   * An AM says "this minute's trades came before me": whatever is not a plain trade is applied the old way (`apply_events`),
+#     after the trades that wait of the same ticker.
+#   * A trade with anything unusual in it (a price that is a text, a time that is none) is not a plain one. A plain one cannot fail
+#     on its way; should a run fail all the same, the reader goes back to one at a time (`FrameLine._turn`), and the minute bars
+#     put right what that run lacks.
+_NUMBER = (int, float)
+_END_OF_TIME = 4_000_000_000_000         # ms: the year 2096
+#: `dedup_key` of a trade in one step. An event without one of these is no plain trade.
+_TRADE = operator.itemgetter("ev", "sym", "q", "i", "x", "t", "p", "s")
+#: the condition lists that were found to be plain numbers: a few hundred there are
+_plain_conditions: set = {()}
+
+
+def _look_at_conditions(c: tuple) -> None:
+    """ValueError: not a list of plain numbers."""
+    if not all(type(x) is int and 0 <= x < 100_000 for x in c):
+        raise ValueError("conditions")
+    if len(_plain_conditions) < 20_000:
+        _plain_conditions.add(c)
+
+
+def _read_look(raws: list, logger) -> list:
+    """The events of frames that arrived together, in order. One read for all of them; if that fails, each by itself."""
+    if len(raws) > 1:
+        try:
+            comma, a, b = (b",", b"[", b"]") if type(raws[0]) is bytes else (",", "[", "]")
+            got = orjson.loads(a + comma.join(raws) + b) if FAST_READ else ()
+            if len(got) == len(raws):
+                return [ev for x in got for ev in (x if type(x) is list else (x,))]
+        except (ValueError, TypeError):                      # (TypeError: text and bytes in one look)
+            pass
+    out: list = []
+    for raw in raws:
+        try:
+            x = read_frame(raw)
+        except json.JSONDecodeError:
+            continue
+        except Exception as e:  # noqa: BLE001 - what is wrong with one frame stops at that frame, as in the reader's line
+            logger.warning("[bar_stream] a frame could not be worked off: %s: %s", type(e).__name__, e)
+            continue
+        out.extend(x if type(x) is list else (x,))
+    return out
+
+
+def _give(ctx: FrameContext, sym: str, run: list, failed: list) -> None:
+    try:
+        ctx.on_trades(route_name(sym), run)
+    except Exception as e:  # noqa: BLE001 - it takes no other run with it (`apply_frames` says it when all is done)
+        failed.append(e)
+    for _lst in ctx.trade_listeners:
+        for t, p, s, c in run:
+            try:
+                _lst(route_name(sym), {"t": t, "p": p, "s": s, "c": c if c is None else list(c)})
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def apply_frames(frames: list, arrived: Callable[[float], float]) -> None:
+    """`apply_frame` for the frames that wait: [(when it arrived, raw, its connection's context)], in that order.
+    `arrived(when)` is told of each moment before its events are looked at (the filter's clock) and answers with it in wall ms.
+    Raises, after everything else is done, what a run failed with."""
+    runs: dict = {}                      # ticker -> its trades that wait to be given
+    seen: list = []                      # (when they arrived, wall ms; the `t` of every new trade)
+    failed: list = []
+    ctx, i, n = None, 0, len(frames)
+    while i < n:
+        when, raw, ctx = frames[i]
+        i += 1
+        raws = [raw]
+        while i < n and frames[i][0] == when and frames[i][2] is ctx:       # one look at one socket
+            raws.append(frames[i][1])
+            i += 1
+        recv_ms, copies = arrived(when), ctx.copies
+        events = _read_look(raws, ctx.logger)
+        try:
+            keys = list(map(_TRADE, events))
+        except (KeyError, TypeError):    # something else among them
+            keys = None
+        known = None
+        if copies is not None and keys:
+            known, before = copies.generations()
+            size = len(known)
+            try:
+                if known.issuperset(keys):                   # the other connection brought all of it
+                    copies.dropped += len(keys)
+                    continue
+            except TypeError:            # (a list in a key: not a plain trade, below)
+                pass
+        times: list = []
+        for k, ev in enumerate(events):
+            try:
+                key = _TRADE(ev) if keys is None else keys[k]
+                kind, sym, _q, _i, _x, t, p, s = key
+                plain = (kind == "T" and type(t) is int and 0 <= t < _END_OF_TIME and type(p) in _NUMBER
+                         and type(s) in _NUMBER and type(sym) is str and sym != "")
+                if plain:
+                    c = ev.get("c")
+                    if c is not None:
+                        c = tuple(c)
+                        if c not in _plain_conditions:
+                            _look_at_conditions(c)
+                if plain and copies is not None:
+                    if known is None:
+                        known, before = copies.generations()
+                        size = len(known)
+                    known.add(key)
+                    if len(known) == size:                   # the other connection's copy of it
+                        copies.dropped += 1
+                        continue
+                    if key in before:
+                        known.discard(key)
+                        copies.dropped += 1
+                        continue
+                    size += 1
+                    copies.kept += 1
+            except (KeyError, TypeError, ValueError):
+                plain = False
+            if plain:
+                times.append(t)
+                run = runs.get(sym)
+                if run is None:
+                    runs[sym] = [(t, p, s, c)]
+                else:
+                    run.append((t, p, s, c))
+                continue
+            known = None                                     # (what follows may add to the filter itself)
+            sym = ev.get("sym") if type(ev) is dict else None
+            if type(sym) is str and sym in runs:
+                _give(ctx, sym, runs.pop(sym), failed)
+            try:
+                apply_events([ev], ctx)
+            except Exception as e:  # noqa: BLE001 - what is wrong with one event stops at that event
+                ctx.logger.warning("[bar_stream] an event could not be worked off: %s: %s", type(e).__name__, e)
+        if times:
+            seen.append((recv_ms, times))
+    for sym, run in runs.items():
+        _give(ctx, sym, run, failed)
+    if seen and ctx.count_trades is not None:
+        ctx.count_trades(seen)
+    if failed:
+        raise failed[0]

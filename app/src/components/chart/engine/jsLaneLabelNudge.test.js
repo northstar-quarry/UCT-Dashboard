@@ -56,3 +56,22 @@ describe('a JavaScript label\'s look reaches the painter', () => {
     expect(() => runScript(Q, SRC('{ offsetX: 500 }'), { bars: BARS })).toThrow(/offsetX is a number of pixels from -200 to 200/)
   })
 })
+
+// ⭐⭐ (2027-01-01, style_heavy-012) a small pill-shaped label was drawn as a square box: no option could round one
+describe('pill: true rounds the whole end of a label', () => {
+  const shapes = (rs) => {
+    const out = []
+    const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 40 }) : (...a) => {
+      if (k === 'fillRect' || k === 'roundRect') out.push([k, ...a])
+    }), set: () => true })
+    paintObjects(ctx, rs, { timeToX: (t) => t, priceToY: (p) => 500 - p, width: 1e13, height: 600 })
+    return out
+  }
+  it('the same box as a square label, its corners half its height', () => {
+    const [square] = shapes(stateOf(SRC("{ style: 'center', color: '#26a69a' }")))
+    const [pill, ...rest] = shapes(stateOf(SRC("{ style: 'center', color: '#26a69a', pill: true }")))
+    expect(square[0]).toBe('fillRect')
+    expect(pill).toEqual(['roundRect', ...square.slice(1), square[4] / 2])
+    expect(rest).toEqual([])
+  })
+})

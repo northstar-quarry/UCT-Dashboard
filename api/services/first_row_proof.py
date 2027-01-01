@@ -367,6 +367,29 @@ def keep(answers: List[tuple]) -> None:
             raise
 
 
+def kept_earlier(now: float, named: set, rest: Callable[[float], None] = time.sleep) -> List[str]:
+    """["TICKER day"]: every start "1" states now that this turn has not `named`. A turn names its starts at its end alone:
+    one that a restart cut has kept its answers and named none (2026-12-31: two of the evening's three turns)."""
+    held: Dict[str, Dict[str, Row]] = {}
+    try:
+        for tk, tf, f, o, at in _bs()._conn().execute(
+                f"SELECT ticker, tf, first_ts, older_ts, asked_at FROM {TABLE} ORDER BY ticker").fetchall():
+            held.setdefault(str(tk), {})[str(tf)] = (int(f), None if o is None else int(o), float(at))
+    except sqlite3.OperationalError:
+        return []                                         # (no table yet)
+    out = []
+    for tk, rows in held.items():
+        key = None if tk in named else company_key(tk)
+        if key is None or not any(r[1] is None or _gone(r[1], key) for r in rows.values()):
+            continue
+        rest(PLAN_REST_S)
+        firsts = firsts_of(tk, key)
+        yes = [firsts[tf] for tf in rows if proved(tf, firsts, rows, now, key) and not daily_older(tk, firsts[tf], key)]
+        if yes:
+            out.append(f"{tk} {_day(min(yes)).isoformat()}")
+    return out
+
+
 def _now_et() -> datetime:
     return datetime.now(_ET)
 
@@ -422,9 +445,15 @@ def run_once(clock: Callable[[], datetime] = _now_et, sleep: Callable[[float], N
         keep(back)
     st.update({k: dict(v) for k, v in n.items()}, secs=round(time.monotonic() - t_all, 1))
     _log.warning("[first-row] (%s) %s %s", how, win, json.dumps(st, sort_keys=True))
-    for i in range(0, len(found), 100):                   # each start by name and day, to be held against a listing calendar
-        _log.warning("[first-row] (%s) starts %d of %d: %s", how, min(i + 100, len(found)), len(found),
-                     ", ".join(found[i:i + 100]))
+    try:
+        more = kept_earlier(clock().timestamp(), {x.split(" ")[0] for x in found}, rest=sleep)
+    except Exception:  # noqa: BLE001 - a log line never costs the turn
+        more = []
+        _log.exception("[first-row] the starts kept earlier were not named")
+    for what, names in (("starts", found), ("starts kept earlier", more)):
+        for i in range(0, len(names), 100):               # each start by name and day, to be held against a listing calendar
+            _log.warning("[first-row] (%s) %s %d of %d: %s", how, what, min(i + 100, len(names)), len(names),
+                         ", ".join(names[i:i + 100]))
     return st
 
 

@@ -13,6 +13,13 @@ from api.services import door_build_rules as rules
 from api.services import script_js_conversation as js
 
 
+@pytest.fixture(autouse=True)
+def _an_80_character_button(monkeypatch):
+    """(2026-12-31) a button holds 140 characters now; WHERE a longer choice is cut is the same rule at any length, and
+    these asks were measured at 80."""
+    monkeypatch.setattr(js.dconv, "CHOICE_MAX_CHARS", 80)
+
+
 def _lines(text):
     return {ln[2:] for ln in text.split("\n") if ln.startswith("- ")}
 
@@ -53,6 +60,14 @@ def test_an_ask_that_names_nothing_reads_the_core_only(monkeypatch):
     # (2026-12-20, P5564 long_conversation-D005 / P5564n capability-N041) one-bar events worded without "new" or "mark every"
     ("add a marker when OBV makes a 60 day high", "BAR_EVENT_RULE"),
     ("plus a separate mark for days that trade over 9 million shares", "BAR_EVENT_RULE"),
+    # (2027-01-01, arm F1)
+    ("lose VWAP", "EDIT_LEAVES_RULE"),
+    ("net advancers with their average", "SIGNED_COLUMNS_RULE"),
+    ("volume against its average for the same time", "TIME_SLOT_RULE"),
+    ("write it in Pine and JavaScript", "SEVERAL_LANGUAGES_RULE"),
+    ("the 3.100 one", "NICKNAME_RULE"),
+    ("alert me when the ratio goes over 3", "ALERT_LEVEL_RULE"),
+    ("average of new highs over ten days", "MISSING_DAY_RULE"),
 ])
 def test_a_named_rule_is_handed_over_uncached(monkeypatch, named, rule):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")

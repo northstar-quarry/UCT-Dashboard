@@ -175,7 +175,8 @@ def held_over(source: Any, short_facts: Mapping[str, Any], deep_facts: Mapping[s
 
 def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]], columns: Mapping[str, Any],
              facts: Mapping[str, Any], supply: Callable[[List[Any]], Mapping[str, Any]],
-             spent: float, history: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None) -> Optional[Dict[str, Any]]:
+             spent: float, history: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None,
+             judge: Optional[Callable[[Mapping[str, Any], Mapping[str, Any]], None]] = None) -> Optional[Dict[str, Any]]:
     """Run a clean JavaScript build once more on the chart's depth and read it against the run in hand (``rows``,
     ``columns``, ``facts``). ``history``: the check's own read of its longer history (`confirm_cap` bars, read once per
     check); where the store answered that ask with fewer bars it holds nothing deeper, and no further read is made.
@@ -217,6 +218,8 @@ def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]
                         "run stands", sym, tf, len(deep), refused.guard)
             return None
         meta, cols = full.get("meta") or {}, full.get("columns") or {}
+        if judge is not None:
+            judge(meta, cols)                          # what only the chart's whole history shows, whether or not the newest bars differ
         deep_facts: Dict[str, Any] = {**dsv._facts(sym, tf, deep, meta, cols, False, full.get("alerts")),
                                       "lookahead_checked": facts.get("lookahead_checked", False),
                                       "results": dsv.result_rows(full.get("drawings")),

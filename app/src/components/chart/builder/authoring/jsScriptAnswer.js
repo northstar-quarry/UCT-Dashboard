@@ -188,12 +188,26 @@ export function emptyPaneOf(meta, drawings = []) {
   const def = definitionFromScript({ source: '' }, meta, { id: 'u_check' })
   const home = homePartOf(def)
   const drawnIn = new Set((Array.isArray(drawings) ? drawings : []).map(({ props: p } = {}) => (p && p.force_overlay === true ? 'price' : p && p.own_pane === true ? 'own' : home)))
+  const under = Object.values((meta && meta.outputs) || {}).some((o) => o && o.pane === 'under')
   for (const part of panePartsOf(def)) {
     if (drawnIn.has(part)) continue
+    // (2026-12-31) a strip at the foot of the price chart (`pane: 'under'`) is drawn on the price chart: nothing is empty
+    if (part === 'price' && home === 'price' && under) continue
     const d = partDefinition(def, part)
     if (!d.plots.some((p) => p && !p.hidden) && !(d.paints || []).length) return part
   }
   return null
+}
+
+/** ⭐⭐ (2026-12-31, long_conversation-009) A PROGRAM THAT SHOWS ONLY A TABLE HAS NO PANE OF ITS OWN. "Put the counts in a table
+ *  instead" left `pane: 'own'` in a program whose outputs then draw nothing: its table stood on the price chart and an empty
+ *  strip stayed under it. Where the run drew tables and nothing else, and no output draws, it is a price-chart indicator. */
+export function paneOfWhatItDrew(meta, drawings = []) {
+  const made = Array.isArray(drawings) ? drawings : []
+  if (!meta || meta.pane === 'price' || !made.length || !made.every((d) => d && d.kind === 'table')) return meta
+  const def = definitionFromScript({ source: '' }, meta, { id: 'u_check' })
+  if (panePartsOf(def).length > 1 || def.plots.some((p) => p && !p.hidden) || (def.paints || []).length) return meta
+  return { ...meta, pane: 'price' }
 }
 
 /** The most bars a check runs over: the newest of the chart's. */
@@ -229,9 +243,9 @@ export async function checkJs(source, chart, { maxBars = CHECK_BARS, panes = tru
     if (Array.isArray(r.meta.uses) && r.meta.uses.length) {
       const got = await resolveUses(r.meta.uses)
       if (!got.ok) return { ok: false, error: `${USES_GUARD}: ${got.error}` }
-      return { ok: true, meta: { ...r.meta, usesResolved: got.uses } }
+      return { ok: true, meta: { ...paneOfWhatItDrew(r.meta, r.drawings), usesResolved: got.uses } }
     }
-    return { ok: true, meta: r.meta }
+    return { ok: true, meta: paneOfWhatItDrew(r.meta, r.drawings) }
   } catch (e) {
     return { ok: false, error: e instanceof ScriptLaneError ? `${e.code}: ${e.message}` : String((e && e.message) || e) }
   }

@@ -42,8 +42,8 @@
    "id": "RW-5",
    "mutant": "the turn passes no notes to the reply check",
    "file": "api/services/script_js_conversation.py",
-   "from": "notes=door_reply_wording.notes_block(flagged) if flagged else \"\",",
-   "to": "notes=\"\",",
+   "from": "door_reply_wording.notes_block(flagged) if flagged else \"\",",
+   "to": "\"\",",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_wording.py",
    "expectRed": "test_THE_TURN_a_clean_draft_with_a_wrong_sentence_keeps_its_program"
   },

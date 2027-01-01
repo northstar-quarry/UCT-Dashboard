@@ -24112,14 +24112,21 @@ function switchAssignmentBindings(subjectToks, subStmts, env, firstTok) {
  *  `?:` answers `na` for an `na` test, so every condition that is not already a
  *  comparison (`cmp` answers 0 on `na`) is read through `nz`, which is exactly
  *  Pine's reading. ⛔ NARROW: no subject, every arm one line (`cond => expr`, no
- *  block beneath it), at most one bare arm and only as the last. */
-function subjectlessSwitchNode(subStmts, firstTok) {
+ *  block beneath it), at most one bare arm and only as the last.
+ *
+ *  ⭐⭐ (2026-12-31, pine_edit-014) `subjectToks`: the switch's subject, where it has one. `a := switch kind` / `"EMA" => …` is
+ *  `kind == "EMA" ? … `, the chain Pine defines it as. ⚰️ A moving average picked by a dropdown, written over a line the
+ *  script already had, had no formula form: it was drawn bar by bar from the listing, or refused on a chart without it. */
+function subjectlessSwitchNode(subStmts, firstTok, subjectToks = null) {
   const arms = (subStmts || []).filter((a) => a && a.header && a.header.length)
   if (!arms.length) return null
   const CMP = new Set(['<', '<=', '>', '>=', '==', '!='])
   const asCondition = (node) => (node && node.type === 'binary' && CMP.has(node.op)
     ? node
     : { type: 'call', name: 'nz', args: [{ name: null, value: node }], tok: node && node.tok })
+  const conditionOf = (toks, tok) => (subjectToks && subjectToks.length
+    ? { type: 'binary', op: '==', left: parseWholeExpression(subjectToks), right: parseWholeExpression(toks), tok }
+    : asCondition(parseWholeExpression(toks)))
   const parsed = []
   for (let k = 0; k < arms.length; k += 1) {
     const arm = arms[k]
@@ -24128,7 +24135,7 @@ function subjectlessSwitchNode(subStmts, firstTok) {
     if (at < 0 || at === arm.header.length - 1) return null
     if (at === 0 && k !== arms.length - 1) return null
     parsed.push({
-      cond: at === 0 ? null : asCondition(parseWholeExpression(arm.header.slice(0, at))),
+      cond: at === 0 ? null : conditionOf(arm.header.slice(0, at), arm.header[at]),
       value: parseWholeExpression(arm.header.slice(at + 1)),
       tok: arm.header[at],
     })
@@ -24569,7 +24576,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       // own), which is what lets a helper's `x := switch … => nz(x[1])` reach
       // H1's local recurrence. Any other shape falls through to the refusal below.
       const blockWord = op === ':=' && toks[mut + 1] && toks[mut + 1].kind === 'ident' ? toks[mut + 1].value : null
-      if (blockWord === 'if' || (blockWord === 'switch' && toks.length === mut + 2)) {
+      if (blockWord === 'if' || blockWord === 'switch') {
         let built = null
         let next = i + 1
         if (blockWord === 'if') {
@@ -24584,7 +24591,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
           built = folded.value
           next = folded.next
         } else {
-          const node = subjectlessSwitchNode(st.sub, toks[mut + 1])
+          const node = subjectlessSwitchNode(st.sub, toks[mut + 1], toks.slice(mut + 2))
           if (node) built = exprBinding(node, new Map(env), locate(nameTok))
         }
         if (built) {
@@ -34130,8 +34137,8 @@ function translatePineResult(source, opts = {}) {
           }
           continue
         }
-        if (blockWord === 'switch' && toks.length === mutAt + 2) {
-          const node = subjectlessSwitchNode(stmts[si - 1].sub, toks[mutAt + 1])
+        if (blockWord === 'switch') {
+          const node = subjectlessSwitchNode(stmts[si - 1].sub, toks[mutAt + 1], toks.slice(mutAt + 2))
           if (node) {
             env.set(nameTok.value, exprBinding(node, new Map(env), locate(nameTok)))
             ctx.consumed.add(toks[mutAt].index)

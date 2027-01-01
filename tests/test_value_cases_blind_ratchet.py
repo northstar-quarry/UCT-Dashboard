@@ -46,7 +46,8 @@ EQUIV_DENOM = "equivalent: the count of the last 10 admitted values is 10 whatev
 NEVER_ZERO = "the count it guards is never 0 on the built market: a gap of the market, not of the rule"
 EQUIV_SELF = ("equivalent: on the newest bar the inner loop compares a close with itself raised by a positive "
               "percent, never true, so the guard only saves the loop")
-REASONS = {NO_WINDOW, OWN_READING, MEASURE_ZERO, DISPLAY, GUARD, EQUIV_TIME, EQUIV_STREAK, EQUIV_SEED, EQUIV_DENOM,
+EQUIV_EMPTY = "equivalent: a key kept with a count of 0 and a key taken out are read back as the same count, 0"
+REASONS = {EQUIV_EMPTY, NO_WINDOW, OWN_READING, MEASURE_ZERO, DISPLAY, GUARD, EQUIV_TIME, EQUIV_STREAK, EQUIV_SEED, EQUIV_DENOM,
            NEVER_ZERO, EQUIV_SELF}
 
 ACCEPTED_WINDOW = {
@@ -72,6 +73,8 @@ ACCEPTED_STRICT = {
     "cap-09": [(1, EQUIV_DENOM)],
     # unit 2 (2026-11-25): cap-08, count-on-bars-01 and l04 see every flip on their tie edges; what the other three
     # still cannot see is a close against a percent-scaled price (no copied tie lands on it) or h03's loop guard
+    # (2027-01-01) map-01: `if c > 0`, put the count back or remove its key; poly-01: `bar_index >= n - 1`, enough bars to draw
+    "map-01": [(1, EQUIV_EMPTY)], "poly-01": [(1, GUARD)],
     "h03": [(2, MEASURE_ZERO), (1, EQUIV_SELF)], "h05": [(2, MEASURE_ZERO)], "i03": [(1, MEASURE_ZERO)],
 }
 #: the formula-lane edges of 2026-11-25 and the slip each was set for

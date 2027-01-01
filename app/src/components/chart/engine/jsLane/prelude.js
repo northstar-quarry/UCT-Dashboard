@@ -191,7 +191,16 @@ function __markerSize(v) {
   return typeof v === "number" && isFinite(v) && v >= 0.25 && v <= 4 ? v : null;
 }
 // (2026-12-12, plan V1) the pane an output or a drawing may name: the price chart, the indicator's own pane, or a further own pane
-var __PANES = ["price", "own", "own2", "own3", "own4"];
+// (2026-12-31) "under": the foot of the price chart, on a hidden scale of its own, as volume bars stand there
+// a declared setting a plot's width (a whole number from 1 to 10) or dash style (a pick of solid, dashed, dotted) may follow
+function __lookInput(v, decl, what) {
+  var d = typeof v === "string" && decl && Object.prototype.hasOwnProperty.call(decl, v) ? decl[v] : null;
+  if (!d) return false;
+  if (what === "width") return d.type === "int" && d.min >= 1 && d.max <= 10;
+  return d.type === "choice" && (__choiceOptions(d) || [""]).every(function (o) { return ["solid", "dashed", "dotted"].indexOf(o) >= 0; });
+}
+var __PANES = ["price", "own", "own2", "own3", "own4", "under"];
+var __UNDER_TYPES = ["line", "step", "area", "histogram", "hline", "fill", "marker", "value"];
 function __paneOf(od, home) { return od && od.pane !== undefined ? od.pane : home; }
 function __checkOutputs(outs, inputs, home) {
   var keys = Object.keys(outs);
@@ -205,6 +214,7 @@ function __checkOutputs(outs, inputs, home) {
       if (["line", "step", "histogram", "area", "marker"].indexOf(t) < 0) __refuse("script:output", who + ".showWhen is for a line, step, histogram, area or marker; this output is a " + t);
     }
     if (od.pane !== undefined && __PANES.indexOf(od.pane) < 0) __refuse("script:output", who + ".pane is one of " + __PANES.join(", ") + " (the pane it draws in), not " + JSON.stringify(od.pane));
+    if (od.pane === "under" && __UNDER_TYPES.indexOf(t) < 0) __refuse("script:output", who + ": pane: 'under' stands a " + __UNDER_TYPES.join(", ") + " at the foot of the price chart; a " + t + " draws in 'price'");
     // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
     if (od.barColor === true || t === "fill" || t === "background" || t === "barcolor") __colour(od.color, who + ".color");
     __colour(od.colorUp, who + ".colorUp"); __colour(od.colorDown, who + ".colorDown");
@@ -1950,8 +1960,35 @@ function __nth(w, k) { return k < w.at ? w.s[k] : k === w.at ? w.cur : w.s[k - 1
 // every bar) is one queue whose front never retires, kept apart from any fixed length: keyed by its length, it was a new
 // queue on every bar, walked from the first bar (Deepvue #754 on 18,747 5m bars: 23 s).
 var __extMemo = Object.create(null);
+// ⭐⭐ (2027-01-01, multi_part-013: four anchored VWAPs on a 5 minute chart were stopped for too much work) WHERE THE WINDOW'S
+// EXTREME IS, FOR ANY LENGTH, and for one that changes on every bar. One record per series and side: the finished bars no
+// later bar has matched or beaten, oldest first, so their values only fall (rise). The extreme of bars lo to j - 1 is the
+// first of them at or after lo, found by halving; where values are equal it is the latest. This bar's own value is read when
+// asked. Returns its bar index, null where a bar of the window has no value, or -1 when asked out of order (the caller walks).
+var __extAt = Object.create(null), __extLens = Object.create(null), __EXT_LENS_MAX = 24;
+function __extremeIndex(a, src, lo, j, up) {
+  var key = (up ? "H|" : "L|") + src, m = __extAt[key], v;
+  if (!m || m.a !== a) m = __extAt[key] = { a: a, i: -1, s: [], bad: -1 };
+  if (m.i > j - 1) return -1;
+  while (m.i < j - 1) {
+    v = a[++m.i];
+    if (typeof v !== "number" || !isFinite(v)) { m.bad = m.i; m.s = []; continue; }
+    while (m.s.length && (up ? a[m.s[m.s.length - 1]] <= v : a[m.s[m.s.length - 1]] >= v)) m.s.pop();
+    m.s.push(m.i);
+  }
+  var cur = a[j];
+  if (typeof cur !== "number" || !isFinite(cur) || m.bad >= lo) return null;
+  var p = 0, q = m.s.length;
+  while (p < q) { var mid = (p + q) >> 1; if (m.s[mid] < lo) p = mid + 1; else q = mid; }
+  if (p === m.s.length) return j;
+  return (up ? a[m.s[p]] > cur : a[m.s[p]] < cur) ? m.s[p] : j;
+}
 function __extremeSliding(a, src, len, j, up) {
-  var key = (up ? "H|" : "L|") + src + "|" + (j - len + 1 === 0 ? "all" : len), m = __extMemo[key];
+  var side = (up ? "H|" : "L|") + src, key = side + "|" + (j - len + 1 === 0 ? "all" : len), m = __extMemo[key];
+  if (!m && (__extLens[side] = (__extLens[side] || 0) + 1) > __EXT_LENS_MAX) {
+    var at = __extremeIndex(a, src, j - len + 1, j, up);
+    return at === null ? null : at < 0 ? __extremeScan(a, len, j, up) : a[at];
+  }
   if (!m || m.a !== a) m = __extMemo[key] = { a: a, i: -1, dq: [], head: 0, bad: -1 };
   if (m.i > j - 1) return __extremeScan(a, len, j, up);
   while (m.i < j - 1) {
@@ -2106,6 +2143,8 @@ var __ta = {
     // the prior period's LAST close: its last bar that has one (a bar with no close is walked past, never read as 0)
     var e = m.ends[__i], c0 = __at("close", __i), c1 = null;
     while (e >= 0 && c1 === null) { c1 = __at("close", e); e -= 1; }
+    // (2026-12-31) an intraday chart that starts after the period did, with the daily bars declared: from those
+    if (c1 === null && __readsSupplied !== null && __tfs.indexOf("D") >= 0 && __dvResolution().isintraday) return __periodOnDays(unit, 0);
     return c0 === null || c1 === null || c1 === 0 ? null : (c0 / c1 - 1) * 100;
   }
 };
@@ -2144,6 +2183,7 @@ function __periodBack(unit, k) {
   if (typeof k !== "number" || Math.floor(k) !== k || k < 0) throw new Error(who + ": k counts periods back, a whole number: 1 for the last finished one, 0 for the one this bar is in");
   __tfOf("D", who);
   if (__readsSupplied === null) return null;
+  if (__dvResolution().isintraday) return __periodOnDays(unit, k);
   var noOf = __PERIOD_NOS[unit], m = __memo["__periodEnds|" + unit];
   if (!m) m = __memo["__periodEnds|" + unit] = { i: -1, end: Object.create(null) };
   for (; m.i < __i; m.i++) {
@@ -2154,6 +2194,23 @@ function __periodBack(unit, k) {
   var day = __ownClose(__i)[0];
   if (day === null) return null;
   var at = noOf(day) - k, b = m.end[at], a = m.end[at - 1];
+  return typeof a !== "number" || typeof b !== "number" || a === 0 ? null : (b / a - 1) * 100;
+}
+// ⭐⭐ (2026-12-31, multi_timeframe-029: a performance table on a 5-minute chart, year to date "n/a") THE SAME ON AN INTRADAY
+// CHART, off the daily bars: the chart itself opens with a few weeks of minutes. A period ends on its last day BEFORE the
+// bar's own, and the one the bar is in ends, so far, on the bar's close.
+function __periodOnDays(unit, k) {
+  var tm = __readCol("", "D", "time", "raw"), cl = __readCol("", "D", "close", "raw"), noOf = __PERIOD_NOS[unit];
+  var s = __sessionAt ? __sessionAt(__i) : null, now = __at("close", __i);
+  if (!s || now === null) return null;
+  var m = __memo["__periodDays|" + unit];
+  if (!m) m = __memo["__periodDays|" + unit] = { at: 0, end: Object.create(null) };
+  for (; m.at < tm.length; m.at++) {
+    var d = __isoDay(tm[m.at]);
+    if (d !== null && d >= s.day) break;
+    if (d !== null) m.end[noOf(d)] = __num(cl[m.at]);
+  }
+  var no = noOf(s.day) - k, b = k === 0 ? now : m.end[no], a = m.end[no - 1];
   return typeof a !== "number" || typeof b !== "number" || a === 0 ? null : (b / a - 1) * 100;
 }
 // a helper's own derived series, filled for every bar up to the current one (pure in j)
@@ -2235,7 +2292,7 @@ function __readCol(sym, tf, field, back) {
   return r.v;
 }
 var __READ_FIELDS = ["open", "high", "low", "close", "volume"];
-var __READ_BACK_MAX = 200;   // crossContext.json::scriptReadBackMax (held equal by jsLaneTfBack.test.js)
+var __READ_BACK_MAX = 260;   // crossContext.json::scriptReadBackMax (held equal by jsLaneTfBack.test.js)
 // (2026-12-13) the helpers bar.tfTa computes on a higher timeframe: crossContext.json::scriptReadHelpers, the same table
 // (held equal by jsLaneTfTa.test.js); "src" takes a source and a length, "len" a length
 var __READ_HELPERS = { sma: "src", ema: "src", rma: "src", wma: "src", hma: "src", rsi: "src", highest: "src", lowest: "src",
@@ -2527,6 +2584,8 @@ var __draw = {
       size: __osize(o.size, who + "'s size"), tooltip: o.tooltip === undefined ? undefined : __otext(o.tooltip, who + "'s tooltip"),
       text_formatting: __oformat(o, who), textalign: __oone(o.align, ["left", "center", "right"], who + "'s align"),
       offset_x: __onudge(o.offsetX, who + "'s offsetX"), offset_y: __onudge(o.offsetY, who + "'s offsetY"),
+      // (2027-01-01, style_heavy-012: a pill-shaped label came out square) the body's ends are half circles
+      pill: o.pill === true ? true : undefined,
       force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane) }), who);
   },
   box: function (id, x1, y1, x2, y2, opts) {
@@ -3316,6 +3375,41 @@ var __lib = (function () {
     var s = __sessionAt ? __sessionAt(t) : null;
     return s && (s.regular || s.opens) ? s.day : null;
   }
+  // ⭐⭐ (2027-01-01, multi_part-013) A YEAR, QUARTER OR MONTH THAT BEGAN BEFORE AN INTRADAY CHART'S FIRST BAR. ⚰️ A 5 minute chart
+  // holds some weeks, and "VWAP from the start of the year" was summed from its first bar: a wrong number under a true name (the
+  // same one as the VWAP from the chart's high, so the two lines stood on each other). Now the days before the chart are
+  // summed from the daily bars where the program declares 'D' (each day's own price times its volume), from the chart's first
+  // whole day on; without them the line has no value until a period begins on the chart. A ported program keeps its own.
+  function beganEarlier(unit) {
+    if (unit === "D" || unit === "W" || UNITS.indexOf(unit) < 0 || __portedAnswers() || !__dvResolution().isintraday) return false;
+    var s = __sessionAt ? __sessionAt(0) : null;
+    if (!s) return false;
+    var key = periodOf(unit, 0), missed = 0;
+    for (var ms = Date.parse(s.day + "T00:00:00Z") - 86400000; ; ms -= 86400000) {
+      var day = new Date(ms).toISOString().slice(0, 10), wd = new Date(ms).getUTCDay();
+      if (__PERIOD_KEYS[unit](day) !== key) break;
+      if (wd !== 0 && wd !== 6 && day.slice(5) !== "01-01") missed++;
+    }
+    return missed > 1 || (missed === 1 && s.afterHoliday !== true);
+  }
+  // the period's daily bars before 'day', summed; null where they are not held back to its start
+  function daysBefore(src, unit, day) {
+    if (__readsSupplied === null || __tfs.indexOf("D") < 0 || ["open", "high", "low", "close", "hl2", "hlc3", "ohlc4"].indexOf(src) < 0) return null;
+    var of = function (f) { return __readCol("", "D", f, "raw"); };
+    var tm = of("time"), O = of("open"), H = of("high"), L = of("low"), C = of("close"), V = of("volume");
+    var key = __PERIOD_KEYS[unit](day), r = { pv: 0, v: 0, ppv: 0 }, before = false;
+    for (var k = 0; k < tm.length; k++) {
+      var d = __isoDay(tm[k]);
+      if (d === null) continue;
+      if (d >= day) break;
+      if (__PERIOD_KEYS[unit](d) !== key) { before = true; continue; }
+      var p = src === "open" ? O[k] : src === "high" ? H[k] : src === "low" ? L[k] : src === "close" ? C[k] : src === "hl2" ? (H[k] + L[k]) / 2
+        : src === "hlc3" ? (H[k] + L[k] + C[k]) / 3 : (O[k] + H[k] + L[k] + C[k]) / 4;
+      if (!fin(p) || !fin(V[k])) return null;
+      r.pv += p * V[k]; r.v += V[k]; r.ppv += V[k] * p * p;
+    }
+    return before ? r : null;
+  }
   // ── TradingView's anchored ta.vwap, summed from each restart: null before the first restart, and a bar with no price
   // or volume leaves no value until the next restart (Pine's na + x). The deviation is the volume-weighted one its bands use
   function vwapAt(src, anchor, j) {
@@ -3324,7 +3418,13 @@ var __lib = (function () {
       if (rth && day === null) return null;
       var p = __at(src, t), vol = __at("volume", t);
       var pv = p === null || vol === null ? NaN : p * vol, ppv = p === null || vol === null ? NaN : vol * (p * p), vv = vol === null ? NaN : vol;
-      if (rth ? day !== regularDay(t - 1) : fires(anchor, t)) { s.pv = pv; s.v = vv; s.ppv = ppv; } else { s.pv += pv; s.v += vv; s.ppv += ppv; }
+      if (t === 0 && !rth && beganEarlier(anchor)) s.late = __sessionAt(0).day;
+      if (s.late && (t === 0 || !fires(anchor, t))) {
+        var now = __sessionAt(t), held = now && now.day !== s.late ? daysBefore(src, anchor, now.day) : null;
+        if (now && now.day !== s.late) s.late = null;              // the chart's first whole day: from here on it runs as any other
+        if (held === null) return null;
+        s.pv = held.pv + pv; s.v = held.v + vv; s.ppv = held.ppv + ppv;
+      } else if (rth ? day !== regularDay(t - 1) : fires(anchor, t)) { s.late = null; s.pv = pv; s.v = vv; s.ppv = ppv; } else { s.pv += pv; s.v += vv; s.ppv += ppv; }
       if (!(s.v > 0) || !fin(s.pv)) return null;
       var w = s.pv / s.v, varc = s.ppv / s.v - w * w;
       return { vwap: w, dev: Math.sqrt(varc < 0 ? 0 : varc) };
@@ -3831,6 +3931,11 @@ var __lib = (function () {
   // ── ta.highestbars / ta.lowestbars(source, length): the offset (0 or negative) to the window's highest (lowest) value
   function extremeBars(src, len, hi, who) {
     len = whole(len, who, 1);
+    if (len > 8 && __i - len + 1 >= 0 && typeof src !== "number") {
+      var at = __extremeIndex(__src(src), src, __i - len + 1, __i, hi);
+      if (at === null) return null;
+      if (at >= 0) return at - __i;
+    }
     var w = __window(src, len, __i); if (!w) return null;
     var best = 0; for (var k = 1; k < len; k++) if (hi ? w[len - 1 - k] > w[len - 1 - best] : w[len - 1 - k] < w[len - 1 - best]) best = k;
     return -best;
@@ -3971,10 +4076,14 @@ var __lib = (function () {
   // its far side (under a bullish block's bottom, over a bearish block's top); 'touched' once a later bar trades back
   // into it. Returns { created: the block made on THIS bar or null, open: [the open blocks, newest first] }; a block is
   // { side: 'bull' | 'bear', top, bottom, bar, touched }.
-  function orderBlocks(left, right, keep) {
+  // (2027-01-01, drawing_set-016: a strong move with no strength to set) minMove: how far past the block's near side the
+  // breaking close must be, in average true ranges of the 14 bars ending on the base bar; 0: every break, as before.
+  function orderBlocks(left, right, keep, minMove) {
     left = whole(left === undefined ? 5 : left, "orderBlocks", 1); right = whole(right === undefined ? left : right, "orderBlocks", 1);
     keep = whole(keep === undefined ? 10 : keep, "orderBlocks", 1);
-    var r = walk("__ob|" + left + "|" + right + "|" + keep, __i, function () { return { hi: null, lo: null, open: [] }; }, function (st, t) {
+    minMove = minMove === undefined || minMove === null ? 0 : Number(minMove);
+    if (!(minMove >= 0)) throw new Error("bar.ta.orderBlocks: minMove is a number of average ranges, 0 or more");
+    var r = walk("__ob|" + left + "|" + right + "|" + keep + "|" + minMove, __i, function () { return { hi: null, lo: null, open: [] }; }, function (st, t) {
       var j = t - right, created = null;
       if (j >= 0) {
         var ph = swingAt(j, true, left, right), pl = swingAt(j, false, left, right);
@@ -3997,7 +4106,7 @@ var __lib = (function () {
           if (x !== null && (ext === null || (up ? x <= ext : x >= ext))) { ext = x; at = q; }
         }
         var bh = at < 0 ? null : __at("high", at), bl = at < 0 ? null : __at("low", at);
-        if (bh !== null && bl !== null) {
+        if (bh !== null && bl !== null && (minMove === 0 || (up ? c - bh : bl - c) >= minMove * rangeTo(at))) {
           created = { side: up ? "bull" : "bear", top: bh, bottom: bl, bar: at, touched: false };
           st.open.unshift(created); if (st.open.length > keep) st.open.length = keep;
         }
@@ -4006,6 +4115,16 @@ var __lib = (function () {
     });
     if (!r) return { created: null, open: [] };
     return { created: r.created ? copy(r.created) : null, open: r.open.map(copy) };
+  }
+  // the average true range of the (up to) 14 bars ending on bar j; Infinity when none can be read, so nothing is that far
+  function rangeTo(j) {
+    var sum = 0, n = 0;
+    for (var q = Math.max(0, j - 13); q <= j; q++) {
+      var h = __at("high", q), l = __at("low", q), p = q > 0 ? __at("close", q - 1) : null;
+      if (h === null || l === null) continue;
+      sum += p === null ? h - l : Math.max(h - l, Math.abs(h - p), Math.abs(l - p)); n++;
+    }
+    return n ? sum / n : Infinity;
   }
   // ── SWING POINTS: each confirmed pivot high / low (the bar whose high is above the 'left' bars before it and the 'right'
   // bars after it -- an equal earlier bar allowed -- known 'right' bars later), newest first:
@@ -4127,6 +4246,8 @@ var __lib = (function () {
       // it is still the base it was, armed at the pivot it had
       if (found && cur && cur.status === "forming" && cur.kind !== "flat" && found.out.kind === "flat" && found.P === cur.start) found = null;
       if (found) {
+        // (2027-01-01, stats_table-022: a base of a year ago still "forming") the base this one follows, as it ended
+        if (cur && cur.start !== found.P) (st.ended = st.ended || []).push(cur);
         cur = st.cur = { kind: found.out.kind, status: "forming", start: found.P, end: e, pivot: found.out.pivot, depth: found.depth,
           low: found.L, lowIndex: found.Li, mid: found.out.mid, shape: found.out.pts, breakoutBar: null };
       } else if (cur && cur.status === "forming") {
@@ -4149,10 +4270,17 @@ var __lib = (function () {
       }
       return { kind: cur.kind, status: cur.status, age: cur.status === "forming" ? 0 : t - cur.end, start: cur.start, end: cur.end,
         pivot: cur.pivot, depth: cur.depth, length: len, weeks: len / wk, low: cur.low, lowIndex: cur.lowIndex, mid: cur.mid,
-        points: pts, breakout: breakout, breakoutBar: cur.breakoutBar };
+        points: pts, breakout: breakout, breakoutBar: cur.breakoutBar, before: st.ended ? st.ended.length : 0, ended: st.ended, wk: wk };
     });
-    if (!r) return none();
+    if (!r || r.kind === null) { var no = none(); no.past = []; return no; }
     var o = copy(r); o.points = r.points.map(function (p) { return p.slice(); });
+    // the bases before this one, newest first: how each ENDED ('replaced': a newer base formed first) and where it broke out
+    o.past = (r.ended || []).slice(Math.max(0, r.before - 20), r.before).reverse().map(function (b) {
+      var n = b.end - b.start + 1;
+      return { kind: b.kind, status: b.status === "forming" ? "replaced" : b.status, age: __i - b.end, start: b.start, end: b.end, pivot: b.pivot,
+        depth: b.depth, length: n, weeks: n / r.wk, low: b.low, lowIndex: b.lowIndex, mid: b.mid, breakoutBar: b.breakoutBar };
+    });
+    delete o.before; delete o.ended; delete o.wk;
     return o;
   }
   // ⭐⭐ (2026-12-20, set N N126 x3: "relative volume divides by an average that includes today", "readings meant in days use
@@ -5055,7 +5183,7 @@ var __lib = (function () {
 // touches both, the STOP is taken (no intrabar order is known: the conservative reading, said in the contract).
 var __trades = (function () {
   var st = null;
-  function reset() { st = { open: null, closed: [], last: null, eq: 1, grossEq: 1, skipped: 0, cost: 0 }; }
+  function reset() { st = { open: null, closed: [], last: null, eq: 1, grossEq: 1, skipped: 0, cost: 0, peak: 100, dd: 0, grossPeak: 100, grossDd: 0 }; }
   function pctOf(t, px) { return 100 * (t.side === "long" ? px - t.entry : t.entry - px) / t.entry; }
   // (2026-12-16, strategies) what is still held closes at px: the trade's return is every part's, weighted, less the costs of
   // both sides. ⭐ (2026-12-22, set x X034: "show net and gross results next to each other") grossPct is the same trade before
@@ -5071,7 +5199,17 @@ var __trades = (function () {
     var d = t.trail !== null ? t.trail : best * t.trailPct / 100, next = t.side === "long" ? best - d : best + d;
     if (t.stop === null || (t.side === "long" ? next > t.stop : next < t.stop)) t.stop = next;
   }
+  // ⭐⭐ (2027-01-01, strategy-014: "Max drawdown 8.5%" over an equity curve that fell 11%) THE DRAWDOWN IS THE CURVE'S: the
+  // equity marked at every bar's close, an open trade's loss in it, as buy and hold's is measured. Read off closed trades alone
+  // it missed every fall a trade came back from. The bar before is marked here, once nothing more can change it
+  function mark(j) {
+    if (st.open && __at("close", j) === null) return;             // no price there: nothing to mark
+    var n = marked(st.eq, j), g = marked(st.grossEq, j);
+    st.peak = Math.max(st.peak, n); st.dd = Math.max(st.dd, 100 * (1 - n / st.peak));
+    st.grossPeak = Math.max(st.grossPeak, g); st.grossDd = Math.max(st.grossDd, 100 * (1 - g / st.grossPeak));
+  }
   function step() {
+    if (__i > 0 && (st.open || st.closed.length)) mark(__i - 1);
     st.last = null;
     var t = st.open; if (!t || t.bar >= __i) return;
     var long = t.side === "long";
@@ -5247,9 +5385,11 @@ var __trades = (function () {
     // (2026-12-22, X034) 'gross': the same measures of the same trades before the costs, as they stood at this call. Worked
     // out only when it is read: a script that asks for stats() on every bar walks its trades once, as before
     stats: function () {
-      var n = st.closed.length, ge = marked(st.grossEq), o = measured("pct", n);
+      var n = st.closed.length, now = marked(st.eq), ge = marked(st.grossEq), o = measured("pct", n);
+      o.maxDrawdownPct = drawn(o.maxDrawdownPct, st.dd, st.peak, now);
+      var gdd = st.grossDd, gpk = st.grossPeak;
       o.equity = api.equity;   // (2026-12-16, capability K031: stats().equity plotted an empty pane) the curve is read here too
-      Object.defineProperty(o, "gross", { enumerable: true, configurable: true, get: function () { var g = measured("grossPct", n); g.equity = ge; return g; } });
+      Object.defineProperty(o, "gross", { enumerable: true, configurable: true, get: function () { var g = measured("grossPct", n); g.equity = ge; g.maxDrawdownPct = drawn(g.maxDrawdownPct, gdd, gpk, ge); return g; } });
       return o;
     }
   };
@@ -5266,9 +5406,11 @@ var __trades = (function () {
              avgWinPct: wins ? gain / wins : null, avgLossPct: n - wins ? -loss / (n - wins) : null, bestPct: best, worstPct: worst,
              avgBars: n ? held / n : null };
   }
-  // the open trade marked at this bar's close, on an equity of its own (net: 'eq', gross: 'grossEq')
-  function marked(eq) {
-    var c = st.open ? __at("close", __i) : null;
+  // the largest fall from a peak: of the closed trades, of every bar before this one, and of this bar. null before the first closed trade
+  function drawn(closed, held, peak, now) { return closed === null ? null : Math.max(closed, held, 100 * (1 - now / Math.max(peak, now))); }
+  // the open trade marked at this bar's close (or bar j's), on an equity of its own (net: 'eq', gross: 'grossEq')
+  function marked(eq, j) {
+    var c = st.open ? __at("close", j === undefined ? __i : j) : null;
     if (c !== null) eq *= 1 + (st.open.banked + st.open.left * pctOf(st.open, c)) / 100;
     return 100 * eq;
   }
@@ -5450,10 +5592,21 @@ function __run(IN) {
       if (!known) throw new Error("bar.use('" + a + "') is not declared in the indicator's uses list");
       var col = data[__USE_KEY + a]; return col ? __num(col[__i]) : null;
     },
-    symbol: function (key, src, tf) {
+    symbol: function (key, src, tf, back) {
       var k = String(key).trim().toUpperCase();
       if (__syms.indexOf(k) < 0) throw new Error("bar.symbol('" + k + "') is not declared in the indicator's symbols list");
-      return __readAt(k, __tfOf(tf, "bar.symbol('" + k + "')"), src);
+      var f = __tfOf(tf, "bar.symbol('" + k + "')"), ago = back === undefined || back === null ? 0 : back;
+      if (ago === 0) return __readAt(k, f, src);
+      // ⭐⭐ (2026-12-31, multi_timeframe-029: a performance table on a 5 minute chart showed the chart's own year and 'n/a' for
+      // every row of the symbol beside it) bar.symbol(sym, src, tf, k): k closed periods back, as bar.tf reads the chart's own.
+      // With no tf, k of this chart's bars back.
+      if (typeof ago !== "number" || Math.floor(ago) !== ago || ago < 0 || (f && ago > __READ_BACK_MAX)) {
+        __refuse("script:tf-back", "bar.symbol(" + JSON.stringify(k) + ", " + JSON.stringify(src === undefined ? "close" : src) + ", " + JSON.stringify(f) + ", " + JSON.stringify(ago) + "): the count back is a whole number from 0 (the last closed period)" + (f ? " to " + __READ_BACK_MAX : ""));
+      }
+      if (f) return __readAt(k, f, src, ago);
+      var at = __i;
+      if (at - ago < 0) { __readAt(k, f, src); return null; }
+      try { __i = at - ago; return __readAt(k, f, src); } finally { __i = at; }
     },
     // ⭐⭐ (2026-12-13, path 69-99 M3) bar.tf(code, src, k): k closed periods BEFORE the last one (the formula lane's
     // tf(src[k], code)), so a daily ATR on a 5 minute chart reads its 15 days at once, never 15 sessions of the chart's bars
@@ -5741,6 +5894,11 @@ function __run(IN) {
     // (2026-12-13) Pine's plot.style_circles: a line drawn as a dot on each bar (a SAR, a trailing stop), never joined
     if (t3 === "line" && String(ls3) === "circles") m3.lineStyle = "circles";
     if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
+    // (2026-12-31, style_heavy-009) a width or a dash style that names a setting follows it ('$key', the definition's own reference)
+    if (t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") {
+      if (__lookInput(od.width, decl, "width")) m3.width = "$" + od.width;
+      if ((t3 === "line" || t3 === "step") && __lookInput(ls3, decl, "style")) m3.lineStyle = "$" + ls3;
+    }
     // (2026-12-14, set d picture-D005) a histogram's own base: its bars grow from this value (50 for one centred on 50)
     if (t3 === "histogram" && typeof od.base === "number" && isFinite(od.base)) m3.base = od.base;
     // ⭐⭐ (2026-12-19, plan T3: Deepvue's per-line price tag) the output's current value as a tag on the price axis, on
@@ -5764,10 +5922,10 @@ function __run(IN) {
     if (od.header === true && (t3 === "value" || t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area")) m3.header = true;
     // ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number instead of its name") the NAMES of its
     // values (names: { 1: "Accumulation", 2: "Advance" }): the legend prints the name for that value, the column keeps the
-    // number. At most 12, whole-number keys, a name of 1 to 24 characters; one that is not all of that is ignored whole
+    // number. At most 300 (a slot for every 5 minutes of a day), whole-number keys, a name of 1 to 24 characters; one that is not all of that is ignored whole
     // (never a refusal). Equal to "scriptDrawings.js::outputNames" (held equal by jsLaneValueNames.test.js).
     if ((t3 === "line" || t3 === "step" || (t3 === "value" && od.legend === true)) && od.names !== null && typeof od.names === "object" && !Array.isArray(od.names)) {
-      var nk3 = Object.keys(od.names), nm3 = {}, nok3 = nk3.length >= 1 && nk3.length <= 12;
+      var nk3 = Object.keys(od.names), nm3 = {}, nok3 = nk3.length >= 1 && nk3.length <= 300;
       for (var n3 = 0; nok3 && n3 < nk3.length; n3++) {
         var nv3 = od.names[nk3[n3]], nt3 = typeof nv3 === "string" ? nv3.trim() : "";
         if (!/^-?\d{1,9}$/.test(nk3[n3]) || nt3.length < 1 || nt3.length > 24) nok3 = false;

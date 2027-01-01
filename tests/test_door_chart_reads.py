@@ -143,6 +143,7 @@ def test_THE_CHECK_is_handed_them_on_a_daily_chart_and_the_alert_lane_keeps_its_
     monkeypatch.setattr(ads, "financial_document", lambda sym: _doc(sym))
     column = dsv.js_supply(JS, "ACME", "D")(BARS["whole"])["data_columns"]["EV-FRD-D0"]
     assert column[-1] == 62 and column[0] is None
+    monkeypatch.setenv("DOOR_UNFED_RUN", "off")      # (on, the build is run without the read: test_door_unfed_run)
     assert dsv.js_supply(JS, "ACME", "60") is None                                                # another chart: as before
     # ⭐⭐ (2026-12-27) the alert lane reads it too now (`ast_data_supply.financial_series`); THIS check still answers it
     # itself, from the document, by its own rules (the column above is `door_chart_reads.column`'s), and a scan refuses it

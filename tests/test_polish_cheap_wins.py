@@ -212,7 +212,7 @@ def test_the_composite_sentence_sits_with_the_read_of_another_symbol():
     lines = CONTRACT.splitlines()
     at = lines.index("  " + COMPOSITE)
     symbol = next(i for i, line in enumerate(lines) if line.startswith("- `bar.symbol(ticker"))
-    assert 0 < at - symbol <= 5                                       # inside that bullet
+    assert 0 < at - symbol <= 8                                       # inside that bullet
     assert "`null` on a bar that" in " ".join(lines[symbol:at])      # ...which says what a missing bar returns
 
 
