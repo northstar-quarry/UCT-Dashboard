@@ -358,6 +358,7 @@ def _fees(parts, of=0.1, profit=1.0, off=()):
     times FMP's (30% more in `off`)."""
     fmp = F.series(_doc())
     times = {"revenue_ttm": lambda i: of if i in parts else 1.0, "net_margin_ttm": lambda i: 1 / of if i in parts and of else 1.0,
+             "gross_margin_ttm": lambda i: 1 / of if i in parts and of else 1.0, "operating_margin_ttm": lambda i: 1 / of if i in parts and of else 1.0,
              "revenue_growth_yoy_q": lambda i: 1.0, "net_income_ttm": lambda i: 1.3 if i in off else profit, "equity": lambda i: 1.0}
     ends = [p[2] for p in fmp["revenue_ttm"]]
     return {s: [[p[0] - 5, p[1] * by(ends.index(p[2])), p[2], "x"] for p in fmp[s] if p[2] in ends and p[1] is not None] for s, by in times.items()}
@@ -376,7 +377,7 @@ def test_w1_a_banks_fees_are_not_its_sales(tmp_path):
     # one quarter of nine: that one is FMP's, the store's others stand
     sec = _fees((4,))
     out = F.merged("TEST", sec, 1234, base, set(sec))
-    for s in ("revenue_ttm", "net_margin_ttm"):
+    for s in ("revenue_ttm", "net_margin_ttm", "gross_margin_ttm", "operating_margin_ttm"):
         since = [p for p in out[s] if p[0] >= sec[s][0][0]]
         assert [p[3] for p in since] == ["x"] * 4 + [F.METHOD] + ["x"] * 4 and since[4] in fmp[s], s
 
