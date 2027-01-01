@@ -9,6 +9,7 @@
 //   SW5 a candle that opened since the draw is left to the re-render, which moves the view with it
 //   SW6 what the proof covers: these two snapshots, this key, this bar
 //   SW7 a chart that is gone paints nothing
+//   SW9 (red before) a candle that waits for the page's own pace is in it as well (the real stream manager)
 // The real hook and store; the paint is a log. All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
@@ -18,6 +19,7 @@ import { keyOf } from '../../data/barStore/types'
 import { memClear } from '../../utils/barsMemCache'
 import { BoardVisibilityContext, createBoardVisibility } from './boardVisibility'
 import { __resetLiveSoonForTests } from '../../data/barStore/liveSoonSwitch'
+import * as stream from '../../lib/barsStreamManager'
 
 const { useBarSnapshotBars, swapFlushTakes, devFlushTakes } = await import('./useBarSnapshotBars')
 
@@ -167,6 +169,35 @@ describe('the first frame of a chart that a swap shows', () => {
     expect(x.view.result.current.bars, 'NON-VACUITY: the re-render has come').not.toBe(x.drawn)
     expect(x.painted.at(-1), 'and draws the same candle').toMatchObject(want)
     x.view.unmount()
+  })
+
+  it.each([['tail', '0'], ['tail', '1'], [false, '1']])('SW9 (red before) the newest candle of the stream waits for the page\'s pace (%s, push %s)', async (proof, on) => {
+    class ES {
+      static all = []
+      constructor(url) { this.url = url; this.on = {}; ES.all.push(this) }
+      addEventListener(type, fn) { (this.on[type] ||= []).push(fn) }
+      close() {}
+    }
+    const real = globalThis.EventSource; globalThis.EventSource = ES; vi.stubEnv('VITE_REALTIME_BARS', on); stream._resetForTests()
+    try {
+      const x = hidden()
+      stream._flushRebuild()
+      expect(ES.all.length > 0, 'NON-VACUITY: a connection, with the push feed on').toBe(on === '1')
+      const es = ES.all.at(-1); es?.onopen?.()
+      const tell = (c, v, n) => (es ? es.on.bar?.forEach((fn) => fn({ data: JSON.stringify({ sym: 'SIMX', tf: '5', bar: { t: et(13, 20) * 1000, o: 10, h: 11.5, l: 9, c, v }, rev: NOW + n }) }))
+        : n === 1 && push({ c, v }, NOW + n))
+      answer(2, { c: 10.6, v: 150 })
+      tell(11.1, 200, 1)
+      tell(11.2, 210, 2)                                                // the same instant: it waits for the pair's gap
+      await settle()
+      expect(getBarStore().getSnapshot(K).developing, 'NON-VACUITY: it waits').toMatchObject({ c: 11.1, v: 200 })
+      expect(show(x, proof)).toMatchObject(!proof ? { c: 10.5 } : on === '1' ? { t: et(13, 20), c: 11.2, v: 210 } : { t: et(13, 20), c: 11.1, v: 200 })
+      const n = x.painted.length
+      await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+      expect(x.painted.at(-1), 'and in the end').toMatchObject(on === '1' ? { c: 11.2, v: 210 } : { c: 11.1, v: 200 })
+      if (proof && on === '1') expect(x.painted.slice(n).every((d) => d.c === 11.2), 'never back').toBe(true)
+      x.view.unmount()
+    } finally { stream._resetForTests(); vi.unstubAllEnvs(); globalThis.EventSource = real }
   })
 
   it('SW7 a chart that is gone paints nothing', async () => {
