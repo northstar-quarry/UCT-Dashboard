@@ -251,13 +251,14 @@ def test_M14_without_minutes_there_is_no_verdict():
     assert one.observations["own_minutes|5"] == (False, "0/1")
 
 
-def test_M15_no_bars_stay_behind(monkeypatch):
+@pytest.mark.parametrize("late,asked", [({}, 2), ({"1": 40}, 6)])      # (each 1m series once; or twice and again at the end)
+def test_M15_no_bars_stay_behind(monkeypatch, late, asked):
     got = []
     fold = runner.fold_pair_results
     monkeypatch.setattr(runner, "fold_pair_results", lambda results: got.extend(results) or fold(results))
     clock = Clock(at(WED, 12, 33, 2))
     monkeypatch.setattr(runner.time, "monotonic", clock.now)
-    edge = Edge(clock, late={"1": 40})
+    edge = Edge(clock, late=late)
     round_(edge, clock)
-    assert sum("tf=1&" in p for p in edge.paths) >= 6, "NON-VACUITY: both 1m series asked again at the end"
+    assert sum("tf=1&" in p for p in edge.paths) == asked, "NON-VACUITY: the case this row is for"
     assert len(got) == 2 * len(runner.SERIES) and not any("bars" in r for r in got)
