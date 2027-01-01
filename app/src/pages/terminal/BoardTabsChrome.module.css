@@ -117,6 +117,23 @@
   cursor: default;
 }
 
+/* A phone's "Board options" button, beside "+". It carries "2/4" on a board of several panels (a phone
+   shows one at a time), in the text colour: it is words, not an icon. Gold while "Edit board" is on. */
+.more {
+  gap: var(--space-xs);
+  padding: 0 var(--space-xs);
+  color: var(--text);
+}
+
+.more[data-board-editing='true'] {
+  border-color: var(--accent);
+}
+
+.moreCount {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ── the one box: the shell's own command line, drawn as a search box ── */
 .box {
   flex: 1 1 280px;
@@ -363,6 +380,11 @@
   cursor: default;
 }
 
+/* The panel that is showing, and "Edit board" while it is on (the Board options sheet). */
+.rowOn {
+  border-color: var(--accent);
+}
+
 .rowName {
   flex: 1 1 auto;
   min-width: 0;
@@ -433,6 +455,11 @@
     min-height: var(--tap-min);
   }
 
+  /* 1, 2, 3, 4 (and the density letters) were 30px wide under a finger. */
+  .seg .btn {
+    min-width: var(--tap-min);
+  }
+
   .top {
     flex-wrap: wrap;
   }
@@ -459,16 +486,6 @@
 
   .tab {
     max-width: 160px;
-  }
-
-  .actions {
-    flex-wrap: wrap;
-    padding: var(--space-xs) var(--space-sm);
-    background: var(--bg-surface);
-  }
-
-  .actions .btn {
-    flex: 1 1 0;
   }
 
   .titleRow,

@@ -12,9 +12,15 @@
 //   row 3   only while "Edit board" is on: panel count, density, undo close, put it back, version
 //           history, save, reset to UCT default, recent
 //
+// On a PHONE row 1 is the tabs, "+" and ONE "Board options" button. The sheet it opens holds what used to
+// stand between the tabs and the board: which panel shows, how many panels, undo close, "Add a block" and
+// "Edit board" (phone UX audit 2026-12-27, #7: those two rows pushed the board 100px down the first screen).
+// Every one of them is two taps away, none is gone, and so are Save board, Version history and Recent, which
+// would otherwise have moved to a third tap behind "Edit board". The box is the bottom row, as before.
+//
 // The close and rename controls sit in row 2, not inside the tabs: a tablist may hold only tabs.
 // A focused tab also takes Delete (close) and F2 (rename).
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Sheet from '../../components/mobile/Sheet'
 import FieldError from '../../components/ui/FieldError'
 import Input from '../../components/ui/Input'
@@ -82,6 +88,7 @@ export function ToolsList({ auth = null, onPick }) {
 export default function BoardTabsChrome({
   apiRef, addBlockRef = null, layout, syms, layoutStatus, library, libraryWritable = true, save, setGroupSym, saveLibrary,
   isPhone = false, box = null, status = null, editing = false, onEditing,
+  panels = null, onPanel,
   onAddBlock, onCommunity = null, onOpenStarter, onOpenStock, onOpenSaved, onNotice, onCurrent,
   onCount, onArrangement, onDensity, onUndoClose, hasRevert = false, onRevert, onVersions, onBoards, onRecents,
   zoom = false, onShowAll,
@@ -93,6 +100,15 @@ export default function BoardTabsChrome({
   const stripRef = useRef(null)
   const plusRef = useRef(null)
   const [plusOpen, setPlusOpen] = useState(false)
+  // A phone's "Board options" sheet. Its button is also what "Add a block" hands focus back to there (the
+  // button that opened that sheet is inside this one, and gone by then).
+  const moreRef = useRef(null)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const setMoreEl = useCallback((el) => {
+    moreRef.current = el
+    if (addBlockRef) addBlockRef.current = el
+  }, [addBlockRef])
+  const fromMore = (fn) => { setMoreOpen(false); fn?.() }
   const [stock, setStock] = useState('')
   const [stockError, setStockError] = useState(null)
   const [confirm, setConfirm] = useState(null)       // { kind: 'close' | 'reset', id }
@@ -232,6 +248,10 @@ export default function BoardTabsChrome({
   const confirmName = confirmTab ? (tabLabel(confirmTab, confirmTab.id === tabId ? liveSym : null).text) : ''
 
   const guardedTabs = tabs.status === 'unreadable' || tabs.status === 'newer'
+  // A phone shows one panel at a time: `panels` is every panel of the board in order, `{ id, name, code, on }`:
+  // the tool's plain name and its command, as the panel's own header writes them, and which one is showing.
+  const shown = panels ? Math.max(0, panels.findIndex((p) => p.on)) : 0
+  const manyPanels = !!panels && panels.length > 1
   const title = !tab ? '' : tab.kind === 'stock' && label?.small ? `${label.text} · ${tab.name}` : tab.name
 
   return (
@@ -263,19 +283,31 @@ export default function BoardTabsChrome({
             title={full ? TABS_FULL_TEXT : 'Open a board in a new tab'} disabled={!doc} data-testid="terminal-tab-add">
             <UIcon name="plus" size={14} gold={false} />
           </button>
+          {isPhone && (
+            <button type="button" ref={setMoreEl} className={`${styles.plus} ${styles.more}`} onClick={() => setMoreOpen(true)}
+              aria-haspopup="dialog" aria-expanded={moreOpen} title="Board options"
+              aria-label={manyPanels ? `Board options. Panel ${shown + 1} of ${panels.length} is showing` : 'Board options'}
+              data-board-editing={editing ? 'true' : undefined} data-testid="terminal-board-more">
+              {/* a board of several panels shows ONE on a phone: the count says there are more behind this button */}
+              {manyPanels && <span className={styles.moreCount} aria-hidden="true">{shown + 1}/{panels.length}</span>}
+              <UIcon name="more" size={16} gold={false} />
+            </button>
+          )}
         </div>
         <div className={styles.box} data-testid="terminal-box">{box}</div>
-        <div className={styles.actions}>
-          <button type="button" ref={addBlockRef} className={styles.btn} onClick={onAddBlock} aria-haspopup="dialog" data-testid="terminal-add-block">
-            <UIcon name="plus" size={14} gold={false} />
-            <span>Add a block</span>
-          </button>
-          <button type="button" className={`${styles.btn} ${editing ? styles.btnOn : ''}`} aria-pressed={editing}
-            onClick={() => onEditing?.(!editing)} data-testid="terminal-edit-board">
-            <UIcon name="edit" size={14} gold={false} />
-            <span>Edit board</span>
-          </button>
-        </div>
+        {!isPhone && (
+          <div className={styles.actions}>
+            <button type="button" ref={addBlockRef} className={styles.btn} onClick={onAddBlock} aria-haspopup="dialog" data-testid="terminal-add-block">
+              <UIcon name="plus" size={14} gold={false} />
+              <span>Add a block</span>
+            </button>
+            <button type="button" className={`${styles.btn} ${editing ? styles.btnOn : ''}`} aria-pressed={editing}
+              onClick={() => onEditing?.(!editing)} data-testid="terminal-edit-board">
+              <UIcon name="edit" size={14} gold={false} />
+              <span>Edit board</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <div className={styles.titleRow}>
@@ -435,6 +467,81 @@ export default function BoardTabsChrome({
           <button type="button" className={styles.row} disabled={full} onClick={openBlank} data-testid="terminal-plus-blank">
             <span className={styles.rowName}>Blank</span>
           </button>
+        </div>
+      </Sheet>
+
+      {/* A phone's "Board options": everything about the board that is not the board itself. A row that does
+          something closes the sheet; the panel count stays open, so the list above it is seen to change. */}
+      <Sheet open={isPhone && moreOpen} onClose={() => setMoreOpen(false)} title="This board" labelledByTitle maxWidth={420}
+        returnFocusTo={moreRef}>
+        <div className={styles.menu} data-testid="terminal-board-menu">
+          {manyPanels && (
+            <section aria-labelledby={`${uid}-panels`}>
+              <h3 id={`${uid}-panels`} className={styles.groupHead}>Show a panel</h3>
+              <ul className={styles.list} data-testid="terminal-phone-switcher">
+                {panels.map((p, i) => (
+                  <li key={p.id}>
+                    <button type="button" className={`${styles.row} ${p.on ? styles.rowOn : ''}`} aria-current={p.on ? 'true' : undefined}
+                      onClick={() => fromMore(() => onPanel?.(i))} data-testid={`terminal-phone-switch-${i}`}>
+                      <span className={styles.rowName}>{p.name}{p.on ? <small className={styles.rowAbout}>Showing</small> : null}</span>
+                      <span className={styles.rowCode}>{p.code}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <section aria-labelledby={`${uid}-count`}>
+            <h3 id={`${uid}-count`} className={styles.groupHead}>Panels on this board</h3>
+            {/* a phone keeps 1 to 4; a board set to show more on a computer adds its own count, pressed */}
+            <div className={styles.seg} role="group" aria-label={`Panels: this board shows ${count}`} data-count={count}>
+              {PANEL_COUNTS.filter((n) => n <= 4 || n === count).map((n) => (
+                <button key={n} type="button" className={`${styles.btn} ${count === n ? styles.btnOn : ''}`}
+                  aria-pressed={count === n} onClick={() => onCount?.(n)}
+                  aria-label={`Show ${n} panel${n === 1 ? '' : 's'}`} data-testid={`terminal-phone-count-${n}`}>{n}</button>
+              ))}
+            </div>
+          </section>
+          <section aria-labelledby={`${uid}-change`}>
+            <h3 id={`${uid}-change`} className={styles.groupHead}>Change this board</h3>
+            <ul className={styles.list}>
+              {layout.closed.length > 0 && (
+                <li>
+                  <button type="button" className={styles.row} onClick={() => fromMore(onUndoClose)} data-testid="terminal-phone-undo-close">
+                    <span className={styles.rowName}>Undo close: open {layout.closed[0].panel.code} again</span>
+                  </button>
+                </li>
+              )}
+              <li>
+                <button type="button" className={styles.row} onClick={() => fromMore(onAddBlock)} aria-haspopup="dialog" data-testid="terminal-add-block">
+                  <span className={styles.rowName}>Add a block</span>
+                </button>
+              </li>
+              <li>
+                <button type="button" className={`${styles.row} ${editing ? styles.rowOn : ''}`} aria-pressed={editing}
+                  onClick={() => fromMore(() => onEditing?.(!editing))} data-testid="terminal-edit-board">
+                  <span className={styles.rowName}>{editing ? 'Done editing' : 'Edit board'}</span>
+                </button>
+              </li>
+              {/* On a computer these three sit on the edit bar, one press after "Edit board". Here that would be
+                  a third tap, so they are rows of their own (the edit bar still shows them while editing). */}
+              <li>
+                <button type="button" className={styles.row} onClick={() => fromMore(onBoards)} aria-haspopup="dialog" data-testid="terminal-more-save">
+                  <span className={styles.rowName}>Save board</span>
+                </button>
+              </li>
+              <li>
+                <button type="button" className={styles.row} onClick={() => fromMore(onVersions)} aria-haspopup="dialog" data-testid="terminal-more-versions">
+                  <span className={styles.rowName}>Version history</span>
+                </button>
+              </li>
+              <li>
+                <button type="button" className={styles.row} onClick={() => fromMore(onRecents)} aria-haspopup="dialog" data-testid="terminal-more-recent">
+                  <span className={styles.rowName}>Recent</span>
+                </button>
+              </li>
+            </ul>
+          </section>
         </div>
       </Sheet>
 
