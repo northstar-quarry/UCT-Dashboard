@@ -3,6 +3,7 @@
 // button. Under it, only when there is something to say, what the board is filtered to.
 import { useEffect, useRef, useState } from 'react'
 import { useLongPressBinder } from '../../../components/mobile/useLongPress'
+import useKeepOnScreen from '../../../hooks/useKeepOnScreen'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import UIcon from '../../../components/ui/UIcon'
 import WorkspaceShotButton from '../../charts/WorkspaceShotButton'
@@ -22,6 +23,7 @@ const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
 // A board tab's right-click menu (the Charts layout dock's): rename, duplicate, move, delete. Undo brings back a delete.
 function TabMenu({ menu, boards, api, onRename, onClose }) {
   const ref = useRef(null)
+  useKeepOnScreen(ref, true)
   useEffect(() => {
     ref.current?.querySelector('[role="menuitem"]:not([disabled])')?.focus()
     const away = (e) => { if (!ref.current?.contains(e.target)) onClose() }
