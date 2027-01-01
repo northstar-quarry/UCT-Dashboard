@@ -23,6 +23,7 @@ import useJ2Positions from './useJ2Positions'
 import useJ2Trades from './useJ2Trades'
 import { computeBarTime } from '../../../components/chart/barTime'
 import { parseFillTime } from '../../../components/chart/myTradeMarkers'
+import { isStop, realStop, stopInProfit } from '../../../lib/journal-2-0/stops'
 import { exitInk } from '../lib/tradeInk'
 import useTradeInk from '../lib/useTradeInk'
 
@@ -49,12 +50,6 @@ function compareTime(a, b) {
   const aMs = aIsStr ? new Date(a.time).getTime() : Number(a.time) * 1000
   const bMs = bIsStr ? new Date(b.time).getTime() : Number(b.time) * 1000
   return aMs - bMs
-}
-
-function activeStopFor(p) {
-  return p.raiseToBreakeven && p.breakevenStop != null
-    ? p.breakevenStop
-    : p.stopPrice
 }
 
 /**
@@ -101,18 +96,17 @@ export default function useJ2ChartMarkers(symbol, tf) {
         title: `${isLong ? 'L' : 'S'} Entry`,
       })
 
-      // Stop price line (dashed). Shows activeStop — reflects
-      // raise-to-BE toggle without changing the original stop.
-      const stop = Number(activeStopFor(p))
-      if (Number.isFinite(stop) && stop > 0) {
-        const raisedToBe = p.raiseToBreakeven && p.breakevenStop != null
+      // Stop price line (dashed): where the stop is now. (Until 2027-01-04 every moved stop was a "BE Stop", also one in profit, and a
+      // broker's position without a stop had a "Stop" line on its entry line: the entry price stands in that column.)
+      const stop = realStop(p)
+      if (stop != null) {
         priceLines.push({
           price: stop,
-          color: raisedToBe ? ink.flat : ink.stop,
+          color: stopInProfit(p.side, p.entryPrice, stop) ? ink.flat : ink.stop,      // at the entry or beyond nothing is lost
           lineWidth: 1,
           lineStyle: 2,
           axisLabelVisible: true,
-          title: raisedToBe ? 'BE Stop' : 'Stop',
+          title: isStop(stop, p.entryPrice) ? 'Stop' : 'BE Stop',
         })
       }
     }
