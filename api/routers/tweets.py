@@ -3,6 +3,8 @@
 Auth: requires login (matches the project's auth pattern used by other
 read endpoints). Uses api.middleware.auth_middleware.get_current_user.
 """
+import html
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.middleware.auth_middleware import get_current_user
@@ -18,10 +20,19 @@ _SERVER_ONLY = ("raw_json",)
 
 def _public(row):
     """A stored post as a route sends it: every column a screen reads, without the provider's
-    stored payload. Anything that is not a row is passed through untouched."""
+    stored payload, and with its words as the author typed them. Anything that is not a row is
+    passed through untouched.
+
+    The store keeps X's HTML-escaped body ("AT&amp;T"), and every screen draws `text` as text,
+    never as markup, so the tape showed the escape itself. It is unescaped here, ONCE (one pass:
+    "&amp;lt;" comes out as the author's "&lt;", not as "<"), and the screen escapes it once. A
+    screen that reads these routes must not unescape again, and must never set it as HTML."""
     if not isinstance(row, dict):
         return row
-    return {k: v for k, v in row.items() if k not in _SERVER_ONLY}
+    out = {k: v for k, v in row.items() if k not in _SERVER_ONLY}
+    if isinstance(out.get("text"), str):
+        out["text"] = html.unescape(out["text"])
+    return out
 
 
 def _current_mover_symbols() -> set[str]:
@@ -55,7 +66,8 @@ def popular_posts(sym: str = Depends(sym_path), user=Depends(get_current_user)):
     """Popular posts from all of X about one stock (last 24 hours), beyond the accounts we follow. Paid, cached 90
     minutes and capped per day: `state` says whether an empty list means "nobody posted"."""
     from api.services.catalyst import social_search
-    return social_search.popular(sym)
+    out = social_search.popular(sym)
+    return {**out, "posts": [_public(p) for p in out.get("posts") or []]}
 
 
 @router.get("/tape")
