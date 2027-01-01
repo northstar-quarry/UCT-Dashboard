@@ -91,3 +91,56 @@ describe('other flow keeps its cards and loses its per-print expansion', () => {
     expect(CODE).toContain('{otherClusters.map((cl,i)=>{')
   })
 })
+
+describe('the 2027-01-01 polish pass: one row, no drawing tools, a taller chart', () => {
+  it('other flow is ONE scrolling row, not a wrapping grid', () => {
+    expect(CODE).toContain('flexWrap:"nowrap", gap:6, overflowX:"auto"')
+    expect(CODE).not.toContain('display:"flex", flexWrap:"wrap", gap:6 }}')
+  })
+
+  it('its cards cannot be squashed by nowrap', () => {
+    // Without flexShrink:0 a nowrap row compresses every card until the
+    // strike and premium are unreadable -- it does NOT overflow and scroll.
+    expect(CODE).toContain('minWidth:120, flexShrink:0')
+  })
+
+  it('the ADDING/EXITING OI strip is gone', () => {
+    expect(CODE).not.toContain('const nonLive=chartData.filter(d=>!d.isLive)')
+    expect(CODE).not.toContain('delta>0?"ADDING":"EXITING"')
+  })
+
+  it('both halves of the chart row grew together, so the row still lines up', () => {
+    const n = CODE.split('flexDirection:"column", height:384 }}').length - 1
+    expect(n).toBe(2)
+    expect(CODE).not.toContain('flexDirection:"column", height:320 }}')
+  })
+
+  it('the panel carries the scoping hook the drawing-tool CSS needs', () => {
+    expect(CODE).toContain('className="of-cdetail"')
+  })
+})
+
+describe('the drawing-tool rule stays scoped and keeps its hook', () => {
+  const CSS = fs.readFileSync(path.resolve(__dirname, '../OptionsFlow.desk.css'), 'utf8')
+
+  it('hides the toolbar only inside the contract-detail panel', () => {
+    expect(CSS).toContain('.of-cdetail [data-chrome="chart-tools"] { display: none !important; }')
+  })
+
+  it('⛔ it is NEVER unscoped -- every other StockChart host keeps its tools', () => {
+    // Strip comments FIRST. The prose above the rule names the attribute too,
+    // and a line-filter that only skips lines starting with * or /* reds on the
+    // explanation instead of on an unscoped rule -- which is exactly what it
+    // did on the first run, and is the difference between a guard that reads
+    // CSS and one that reads a file that happens to contain CSS.
+    const rules = CSS.replace(/\/\*[\s\S]*?\*\//g, '')
+    const lines = rules.split('\n').filter(l => l.includes('data-chrome="chart-tools"'))
+    expect(lines.length).toBeGreaterThan(0)
+    for (const l of lines) expect(l).toContain('.of-cdetail')
+  })
+
+  it('control: the attribute it rides on is still ChartToolbar\'s own', () => {
+    const TB = fs.readFileSync(path.resolve(__dirname, '../../components/chart/ChartToolbar.jsx'), 'utf8')
+    expect(TB).toContain('data-chrome="chart-tools"')
+  })
+})

@@ -25,3 +25,28 @@
 }
 .of-mroot .of-live:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09) !important; color: #ffffff !important; }
 .of-mroot .of-live:disabled { opacity: 0.55; }
+
+/* ── Contract-detail panel: hide the chart's drawing tools ──────────────────
+   Ravi, 2027-01-01: "On the chart remove or hide the drawing tools."
+
+   Done here rather than in StockChart.jsx on purpose. That file is ~26k lines,
+   partner-owned, and mounts ChartToolbar THREE times; it has a `hiddenHost`
+   prop that already does exactly this, but it is wired to the mobile draw bar
+   and is not reachable from a host, so exposing it would mean threading a new
+   prop through StockChart -> StableStockChart -> ChartPane. The repo's standing
+   rule for this page is the opposite: ride an additive CSS layer on a stable
+   hook and never edit the partner file's internals.
+
+   `data-chrome="chart-tools"` is ChartToolbar's own root attribute (it names
+   itself chrome), so this is a documented surface, not a class-name guess.
+
+   ⭐ It costs no layout. `.toolbar` is position:absolute over the price pane,
+   so hiding it leaves NO gap to reclaim -- the chart got its extra height from
+   deleting the ADDING/EXITING OI strip instead.
+   ⚠️ StockChart keeps its 30px top inset (CHART_TOOLBAR_FOOTPRINT_PX) either
+   way, since that is an auto-scale inset and not the toolbar's own box. The
+   result is a little headroom above the candles, which is wanted, not a bug.
+
+   ⛔ Scoped to .of-cdetail. The Charts workspace and every other StockChart
+   host must keep their drawing tools. */
+.of-cdetail [data-chrome="chart-tools"] { display: none !important; }
