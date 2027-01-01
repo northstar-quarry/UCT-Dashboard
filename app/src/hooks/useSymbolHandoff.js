@@ -462,7 +462,7 @@ function _diagSlot(vtf, intraday, sess) {
  *  its commit, of what the first frame is built
  *  from and, when it is not the device copy, which rule refused it (data/deviceStore/diag.js). Read by no
  *  decision; a failure here never costs the switch. */
-function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
+function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null, member = null) {
   if (!DIAG) return
   try {
     const intraday = INTRADAY.has(String(tf))
@@ -524,8 +524,12 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     // shown without a wait; one that waited says it behind its `prep:` (notePrep)
     let vouched = null
     try { vouched = intraday && !left ? storePrefetch.vouchedBy?.(sym, vtf, { ...sess, ending: true }) ?? null : null } catch { vouched = null }
-    const hold = vouched && route !== 'prepare' ? `vouched:${vouched}` : null
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold, vouched, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, rt, join })
+    // (2027-01-01) 'listing-day': fewer rows than the view, shown because they begin on the listing day (prefetch.byListingDay)
+    let listed = false
+    try { listed = intraday && !left && storePrefetch.byListingDay?.(sym, vtf, { ...sess, need: routeView(tf, viewNeed(member, tf)).need }) === true } catch { listed = false }
+    const words = [vouched && `vouched:${vouched}`, listed && 'listing-day'].filter(Boolean).join('|')
+    const hold = route !== 'prepare' && words ? words : null
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold, words, vouched, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, rt, join })
     if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()
@@ -649,7 +653,7 @@ export function swapInPress(member, sym, tf, showExtended) {
   const sess = sessOf(showExtended, member, tf)
   if (decisionGateFor(sym, tf, sess, null, null, viewNeed(member, tf), member) !== null || !flipSwapApply(member, sym)) return false
   tellSwitch(sym)
-  const r = noteDeviceFor(sym, tf, sess, null, null, null)
+  const r = noteDeviceFor(sym, tf, sess, null, null, null, null, member)
   if (r) { r.shown = r.at; r.quiet = quietFor(sym, tf) }
   return true
 }
@@ -739,7 +743,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       showDecided: (sym) => {
         tellSwitch(sym)
         lastOutcomeRef.current = null   // the synchronous warm path, as the effect's same-tick commit records it
-        const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)
+        const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null, null, member)
         if (r) { r.shown = r.at; r.quiet = quietFor(sym, viewRef.current.tf) }   // (shown in the key's own task: its commit is its show)
       },
     }))
@@ -893,7 +897,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         if (noted || shown || genRef.current === gen) return
         noted = true
         const g = gateRef.current
-        notePrep(noteDeviceFor(requestedSym, tf, sess, 'left', pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow))
+        notePrep(noteDeviceFor(requestedSym, tf, sess, 'left', pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow, member))
       }
       // ⭐ (diagnostics, 2026-12-19) EVERY PREPARE NAMES WHY IT WAS ONE (`prep`, prepWhy: read when the route was decided), and a
       // record whose `hold` is otherwise empty carries it there as 'prep:<why>' (the field a sweep's probe already reads); a
@@ -901,7 +905,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const notePrep = (r) => {
         if (!r || prepNow == null) return
         r.prep = prepNow
-        if (r.hold == null) r.hold = `prep:${prepNow}${r.vouched ? `|vouched:${r.vouched}` : ''}`
+        if (r.hold == null) r.hold = `prep:${prepNow}${r.words ? `|${r.words}` : ''}`
       }
       // ⛔⛔ (2026-12-10: 1h charts shown as one candle) THE COPY THIS SWITCH DECIDED ON STAYS HELD UNTIL IT IS SHOWN. A chart ready at
       // once waits for its panes' columns and for the rest of its linked group, its rows pinned by nothing: a page over its
@@ -929,7 +933,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         if (noted) return
         noted = true
         const g = gateRef.current
-        rec = noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow) || null
+        rec = noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow, member) || null
         if (rec && holdNow && (lastOutcomeRef.current === 'hang' || lastOutcomeRef.current === 'chain')) rec.hold = holdNow()
         else if (rec && holdNow && released) rec.hold = `released:${holdNow() ?? 'covered'}`
         if (rec) rec.quiet = quiet ?? quietFor(requestedSym, tf)
