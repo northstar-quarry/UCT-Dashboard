@@ -13,6 +13,13 @@ from api.services import door_build_rules as rules
 from api.services import script_js_conversation as js
 
 
+@pytest.fixture(autouse=True)
+def _an_80_character_button(monkeypatch):
+    """(2026-12-31) a button holds 140 characters now; WHERE a longer choice is cut is the same rule at any length, and
+    these asks were measured at 80."""
+    monkeypatch.setattr(js.dconv, "CHOICE_MAX_CHARS", 80)
+
+
 def _lines(text):
     return {ln[2:] for ln in text.split("\n") if ln.startswith("- ")}
 

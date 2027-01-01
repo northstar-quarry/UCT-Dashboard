@@ -190,8 +190,9 @@ export function emptyPaneOf(meta, drawings = []) {
   const drawnIn = new Set((Array.isArray(drawings) ? drawings : []).map(({ props: p } = {}) => (p && p.force_overlay === true ? 'price' : p && p.own_pane === true ? 'own' : home)))
   const under = Object.values((meta && meta.outputs) || {}).some((o) => o && o.pane === 'under')
   for (const part of panePartsOf(def)) {
+    if (drawnIn.has(part)) continue
     // (2026-12-31) a strip at the foot of the price chart (`pane: 'under'`) is drawn on the price chart: nothing is empty
-    if (drawnIn.has(part) || (part === 'price' && home === 'price' && under)) continue
+    if (part === 'price' && home === 'price' && under) continue
     const d = partDefinition(def, part)
     if (!d.plots.some((p) => p && !p.hidden) && !(d.paints || []).length) return part
   }
