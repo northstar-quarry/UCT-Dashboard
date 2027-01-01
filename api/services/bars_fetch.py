@@ -6747,8 +6747,9 @@ def _joined(ticker: str, tf: str, got: list[dict], new: list[dict], last_ts: int
             return new
         whole = {"D": _fetch_daily, "W": _fetch_weekly, "M": _fetch_monthly}[tf](ticker, 60000, deep=True)
         # (Massive's read can fail the second time, and what comes back is then Yahoo's: `AddOnlyBar`s, or its newest bar
-        # alone. Only an answer that holds THIS day again, as Massive's, replaces the series.)
-        again = {int(b["t"].replace("-", "")) for b in whole if not isinstance(b, _sqlite.AddOnlyBar)}
+        # alone. Only an answer that holds THIS day again, as Massive's, replaces the series. One of Massive's own that lacks a
+        # day of the store's is Massive's all the same: it stays as it is stored, and the others come in.)
+        again = {int(b["t"].replace("-", "")) for b in whole if isinstance(b, _ShortOfDays) or not isinstance(b, _sqlite.AddOnlyBar)}
         return whole if int(r[0]) in again else []
     return new
 
@@ -7541,22 +7542,28 @@ def _first_period_partial_add_only(daily: list[dict], periods: list[dict], tf: s
     return periods
 
 
+class _ShortOfDays(_sqlite.AddOnlyBar):
+    """A week or month of the vendor's that lacks days the store has: add-only like Yahoo's unjoined ones, and not one of them (`_joined`)."""
+
+
 def _short_of_days_add_only(ticker: str, daily: list[dict], periods: list[dict], tf: str) -> list[dict]:
     """⛔ (2027-01-01) A W / M PERIOD OF A FETCH THAT LACKS DAYS THE STORE'S OWN DAILY HAS IS ADD-ONLY, wherever it stands.
 
     WHY. `_first_period_partial_add_only` holds back the FIRST period of a shallow fetch. Two ways led past it, and each put the last days of
-    a month over the whole month, until the next read turned it back:
+    a month over the whole month, until the next deep read turned it back:
       * the vendor has nothing for the years a stock had another symbol, and everything after them: QQQ's March 2011 stands in the MIDDLE
         of its answer and begins on the 23rd;
       * a deep fetch whose second source refused (`_fetch_daily_yf`: []) is the vendor's answer alone, and no rule looked at it.
 
     THE RULE. The store's daily, as it is served, has a day WITH TRADES in the period that the fetch has not, older than the fetch's newest
     day (the days after that are late, not missing): the period fills a key the store lacks and replaces nothing. A fetch with every day the
-    store knows writes as before: a restatement, a split's new scale, a listing's own first month. No daily in the store: nothing to judge by."""
+    store knows writes as before: a restatement, a split's new scale, a listing's own first month. No daily in the store: nothing to judge by.
+    One that is add-only already is not judged again: every stock older than the vendor's history has such a first month, and the whole daily
+    would be put into its served form for it on each fetch."""
     if not daily or not periods:
         return periods
     have = {str(b["t"])[:10].replace("-", "") for b in daily}
-    newest, keys = max(have), {str(p["t"])[:10].replace("-", "") for p in periods}
+    newest, keys = max(have), {str(p["t"])[:10].replace("-", "") for p in periods if not isinstance(p, _sqlite.AddOnlyBar)}
 
     def short(days) -> set:
         """The periods with one of these (YYYYMMDD, volume) the fetch has not."""
@@ -7573,7 +7580,7 @@ def _short_of_days_add_only(ticker: str, daily: list[dict], periods: list[dict],
         import logging as _log
         _log.getLogger(__name__).warning("[bars] %s %s: the store's daily cannot be read beside the fetch (%s)", ticker, tf, type(e).__name__)
         return periods
-    return [_sqlite.AddOnlyBar(p) if str(p["t"])[:10].replace("-", "") in lacking else p for p in periods]
+    return [_ShortOfDays(p) if str(p["t"])[:10].replace("-", "") in lacking else p for p in periods]
 
 
 #: every stored daily row of a ticker

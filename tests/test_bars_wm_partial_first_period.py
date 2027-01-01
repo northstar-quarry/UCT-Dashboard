@@ -213,3 +213,44 @@ def test_another_companys_days_under_the_ticker_are_not_missing(store, monkeypat
     _held("M", days, "Z", base=70.0)
     now, added = _fetched(monkeypatch, [d for d in days if d >= "2015-08-17"], F._fetch_monthly, "M", deep=True, t="Z")
     assert added == [] and now[20150801][0] < 20, "its own August, from its first day on"
+
+
+@pytest.mark.parametrize("fetch, tf, key", FIRST)
+def test_a_first_period_that_is_add_only_already_costs_nothing_more(store, monkeypatch, fetch, tf, key):
+    """A stock older than the vendor's history: its whole daily is not put into its served form for a period that replaces nothing anyway."""
+    whole, served = _held(tf), []
+    real = F._fmt_sqlite_bars
+    monkeypatch.setattr(F, "_fmt_sqlite_bars", lambda *a: served.append(a[1:]) or real(*a))
+    now, added = _fetched(monkeypatch, MASSIVE + [d for d in LONG if d > MASSIVE[-1]], fetch, tf)
+    assert added == [key] and now[key] == whole[key] and served == []
+    _fetched(monkeypatch, [d for d in HOLE if d >= "2003-09-10"], fetch, tf)
+    assert served == [("D", "AKAM")], "NON-VACUITY: a later period that lacks days is judged by it"
+
+
+@pytest.mark.parametrize("delta, tf, last, join, gone", [(F._delta_monthly, "M", 20040201, 20040101, "2004-01-20"),
+                                                         (F._delta_weekly, "W", 20040227, 20040220, "2004-02-18")])
+def test_a_split_reaches_a_chart_nobody_read_for_months_though_the_vendor_lacks_a_day(store, monkeypatch, delta, tf, last, join, gone):
+    """The row before the newest one held is on the old scale, so the series is read again whole (`_joined`). A day of that very period only the
+    store has: the period stays, and all the others come in. Before, nothing did, and the chart ended where it was."""
+    whole = _held(tf, base=40.0)
+    _shallow(monkeypatch, [d for d in LONG if d != gone])
+    monkeypatch.setattr(F, "_fetch_daily_yf", lambda *a, **k: [])
+    got = delta("AKAM", last)
+    assert [int(b["t"].replace("-", "")) for b in got if isinstance(b, S.AddOnlyBar)] == [join]
+    S.put_bars("AKAM", tf, got, date_tf=True)
+    now = _rows(tf)
+    assert now.keys() == whole.keys() and now[join] == whole[join] and all(now[k][0] < 20 < whole[k][0] for k in now if k != join)
+
+
+@pytest.mark.parametrize("delta, tf, last", [(F._delta_monthly, "M", 20040201), (F._delta_weekly, "W", 20040227)])
+def test_what_only_the_second_source_has_still_replaces_no_series(store, monkeypatch, delta, tf, last):
+    """The vendor answers the first time and not the second: what comes back is the other source's alone."""
+    _held(tf, base=40.0)
+    _shallow(monkeypatch, LONG)
+    monkeypatch.setattr(F, "_fetch_daily_yf", lambda *a, **k: [])
+    name = "_fetch_monthly" if tf == "M" else "_fetch_weekly"
+    real = getattr(F, name)
+    monkeypatch.setattr(F, name, lambda *a, **k: [S.AddOnlyBar(b) for b in real(*a, **k)])
+    assert delta("AKAM", last) == []
+    monkeypatch.setattr(F, name, real)
+    assert len(delta("AKAM", last)) == len(_rows(tf)), "NON-VACUITY: as the vendor's own it does"
