@@ -1219,6 +1219,23 @@ def _newest_returned_end(tf: str, rows) -> int | None:
 
 
 def _heal_intraday_tail(ticker_up: str, tf: str, last_ts: int, tail_only: bool = False) -> list:
+    """`_ask_intraday_tail`, and the note that this tail is being asked for (`_last_session_unasked` reads it)."""
+    now = _time.time()
+    with _completeness_lock:
+        note = _tail_asks.get((ticker_up, tf))
+        if note is None or now - note[0] >= _EXT_COMPLETENESS_COOLDOWN:
+            if len(_tail_asks) >= _COMPLETENESS_MAX_KEYS:
+                _tail_asks.clear()              # bounded; a cleared note costs one more ask
+            note = _tail_asks[(ticker_up, tf)] = [now, 0]
+        note[1] += 1
+    try:
+        return _ask_intraday_tail(ticker_up, tf, last_ts, tail_only)
+    finally:
+        with _completeness_lock:
+            note[1] -= 1
+
+
+def _ask_intraday_tail(ticker_up: str, tf: str, last_ts: int, tail_only: bool = False) -> list:
     """The ONE intraday tail repair: provider delta → persist → record verification.
 
     ⚠️ The check instant is taken BEFORE the provider call, so a bar that closes while
@@ -4387,6 +4404,25 @@ def _ext_completeness_heal_allowed(ticker: str, tf: str, last_ts: int) -> bool:
     return True
 
 
+#: (ticker, tf) -> [when its tail was asked for, how many of those asks still run] (`_heal_intraday_tail`).
+_tail_asks: dict[tuple, list] = {}
+
+
+def _last_session_unasked(ticker: str, tf: str, last_ts: int) -> bool:
+    """`_needs_fresh` off-hours, for a copy without the whole last session: has the provider still to be asked?
+    No, once it was asked after that session ended: the tail is `verified`, the name did not trade.
+    No, for `_EXT_COMPLETENESS_COOLDOWN` seconds after an ask that proved nothing (the provider failed).
+    ⭐ The pause is never for those who come WHILE the ask runs: they go on, and wait for that very ask (`_inflight`) instead of
+    being handed the old copy. One that outlives a request's wait is joined by nobody, and not repeated either."""
+    if intraday_tail_status(ticker, tf, last_ts)["tail_status"] != TAIL_STATUS_UNPROVEN:
+        return False
+    asked, running = _tail_asks.get((ticker.upper(), tf)) or (None, 0)
+    since = None if asked is None else _time.time() - asked
+    if since is None or since >= _EXT_COMPLETENESS_COOLDOWN:
+        return True
+    return running > 0 and since < min(_REQUEST_DEADLINE_SECONDS, _budget_cap())
+
+
 #: Seconds after a 5m boundary during which the live stream's proof may trail the new
 #: frontier by its final minute without a request-path provider heal (#1051 note).
 _LIVE_PROOF_BOUNDARY_GRACE_S = 60
@@ -4593,6 +4629,13 @@ def _needs_fresh(last_ts: int | None, tf: str, ticker: str | None = None) -> boo
                 and _ext_completeness_heal_allowed(ticker, tf, last_ts)):
             return True
         return False
+    # ⛔ THE WHOLE LAST SESSION IS MISSING, and the 30 h gate calls that fresh while the last candle is younger than 30 h: from
+    # 20:00 ET until at most 02:00 ET a chart's FIRST answer could end the evening before (2026-12-31, 21:15 ET: 5 of 30 thin
+    # names). By day, and from 04:00 ET on, such a copy is repaired before the answer. So it is here for a page's ask, opened or
+    # prepared ahead (`_budget_active`: an HTTP request), once per name (`_last_session_unasked`). In-process sweeps keep the gate.
+    if (ticker and _budget_active() and _os.environ.get("BARS_SESSION_COMPLETENESS", "1") == "1"
+            and _last_session_unasked(ticker, tf, last_ts)):
+        return True
     return age > 30 * 3600
 
 
