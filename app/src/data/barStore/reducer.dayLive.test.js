@@ -1,4 +1,4 @@
-// ⭐ (2027-01-01) A DAY, WEEK OR MONTH THAT RUNS: an answer older by `rev` than the stream's candle still knows more of its period (`uct.dayLive` = '1',
+// ⭐ (2027-01-01) A DAY, WEEK OR MONTH THAT RUNS: an answer older by `rev` than the stream's candle still knows more of its period (`uct.dayLive`, on by default,
 // reducer `_olderDay`): it widens the range and brings the larger volume; the price, the rev and the word of the stream stand.
 //   RL1 (red with the switch off) D, W and M: range and volume taken, price, rev and source kept; the next frame goes on from there
 //   RL2 an answer that counts less, or lies inside the range, changes nothing of it
@@ -13,9 +13,9 @@ const NOW = etUnix('2026-11-10', 612) * 1000 + 20_000                  // Tue 10
 const ctx = { nowMs: NOW, streamLive: true }
 const RUNS = { D: '2026-11-10', W: '2026-11-13', M: '2026-11-01' }, BEFORE = { D: '2026-11-09', W: '2026-11-06', M: '2026-10-01' }
 const TFS = Object.keys(RUNS)
-const put = (on) => { if (on) localStorage.setItem('uct.dayLive', '1'); else localStorage.removeItem('uct.dayLive'); __resetLiveSoonForTests() }
+const put = (on) => { if (on) localStorage.removeItem('uct.dayLive'); else localStorage.setItem('uct.dayLive', '0'); __resetLiveSoonForTests() }
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); put(true) })
-afterEach(() => { vi.useRealTimers(); put(false) })
+afterEach(() => { vi.useRealTimers(); put(true) })
 
 const bar = (t, o = {}) => ({ t, o: 100, h: 101, l: 99, c: 100.5, v: 500, ...o })
 const answer = (tf, dev) => ({ type: 'rest-full', payload: {

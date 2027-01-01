@@ -31,7 +31,7 @@
 // ⭐ (2027-01-01) ONLY THE SERVER OPENS A DAY. A minute of a day (week, month) the chart has no candle of is never folded; it moves the
 // chart's next question forward (`_oweDay`), which else comes up to five minutes later.
 //
-// ⭐ (2027-01-01, `uct.dayLive`, off by default) THE RUNNING DAY KEEPS UP. Two things held its candle back:
+// ⭐ (2027-01-01, `uct.dayLive`) THE RUNNING DAY KEEPS UP. Two things held its candle back:
 //   * COMING BACK. Left and opened again within seconds, a chart holds the newest candle the stream made; the server's answer was written
 //     before it and is refused as the older one. Then nothing was the base, and the candle stood still until the next answer. Now the candle
 //     the store holds of the running period is the base, whoever wrote it last.
