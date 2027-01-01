@@ -533,6 +533,9 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
         # report made BEFORE THE OPEN is known on its own session by the anchor reads (``ANCHOR_SERIES``)
         timing = (docs.get("more") or {}).get("timing") if isinstance(docs.get("more"), dict) else None
         hours = timing.get("hours") if isinstance(timing, dict) and isinstance(timing.get("hours"), dict) else None
+        if "revenue" in s and isinstance(earn, dict) and earn.get("rows") and not any("revenue" in r for r in earn["rows"]):
+            return finish(block, [], "UCT's copy of this symbol's earnings was gathered before revenue was kept with them; it "
+                                     "is gathered again within 12 hours")
         pts = report_points(s, earn, hours)
     else:
         pts = []
@@ -616,7 +619,26 @@ def insider_late(doc: Optional[dict]) -> bool:
 SCHEDULE_MAX_AGE_S = 36 * 3600
 #: series -> the report row's value. ``report_day`` / ``report_gap`` carry the report date's day number instead: the
 #: chart derives the days since it and the move across it from its own daily bars (`pineFinancial.js::deriveReportField`)
-REPORT_VALUES = {"report_eps_actual": "actual", "report_eps_estimate": "estimate"}
+REPORT_VALUES = {"report_eps_actual": "actual", "report_eps_estimate": "estimate",
+                 "report_revenue_actual": "revenue", "report_revenue_estimate": "revenueEstimate"}
+#: ⭐⭐⭐ (2027-01-01, drawing_set-004 of the h60 run) EVERY REPORT'S SURPRISE, in percent of what was expected: (reported,
+#: expected). ⚰️ UCT held each past report's revenue estimate and the chart could read none, so "label each report with its
+#: revenue surprise" was built on the screener's latest figure, which says nothing of the reports before it.
+REPORT_SURPRISES = {"report_eps_surprise": ("actual", "estimate"), "report_revenue_surprise": ("revenue", "revenueEstimate")}
+
+
+def surprise_pct(series: str, row: dict) -> Optional[float]:
+    """Percent above (or below) what was expected, or None: a side not held, nothing expected (0), or revenue so far from its
+    estimate that the two measure different things (`earnings_intel.SALES_SURPRISE_RANGE`, the earnings window's own rule)."""
+    got, want = (_num(row.get(k)) for k in REPORT_SURPRISES[series])
+    if got is None or want is None or want == 0:
+        return None
+    if series == "report_revenue_surprise":
+        from api.services.earnings_intel import SALES_SURPRISE_RANGE
+        lo, hi = SALES_SURPRISE_RANGE
+        if want < 0 or not lo <= got / want <= hi:
+            return None
+    return round((got - want) / abs(want) * 100.0, 4)
 _EPOCH = date(1970, 1, 1)
 #: ⭐⭐ (2026-12-08 h2h H12) The reads an earnings ANCHOR is drawn from (the days since a report). Their report is known
 #: on its OWN session when UCT's earnings calendar says it came before the open (``bmo``): it was public before that
@@ -666,7 +688,8 @@ def report_points(series: str, earn: Optional[dict], hours: Optional[dict] = Non
         kf = pf.known_from(t)
         if kf is None:
             continue
-        v = _num(r.get(REPORT_VALUES[series])) if series in REPORT_VALUES else float((d - _EPOCH).days)
+        v = (surprise_pct(series, r) if series in REPORT_SURPRISES else
+             _num(r.get(REPORT_VALUES[series])) if series in REPORT_VALUES else float((d - _EPOCH).days))
         out.append({"publicAt": int(t), "knownFrom": kf, "v": v, "periodEnd": d.isoformat(),
                     "method": "gap" if v is None else "direct", "staleFrom": None})
     if series in LATEST_ONLY and out:

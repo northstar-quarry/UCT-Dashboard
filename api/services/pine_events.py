@@ -177,7 +177,9 @@ def _fetch_earnings(sym: str) -> dict:
             if day >= today and _num(r.get("revenueActual")) is None:
                 upcoming.append({"date": day, "estimate": _num(r.get("epsEstimated"))})
             continue
-        rows.append({"date": str(r["date"])[:10], "actual": actual, "estimate": _num(r.get("epsEstimated"))})
+        # (2027-01-01) the same report's revenue and what was expected of it, which the vendor gives beside the EPS
+        rows.append({"date": str(r["date"])[:10], "actual": actual, "estimate": _num(r.get("epsEstimated")),
+                     "revenue": _num(r.get("revenueActual")), "revenueEstimate": _num(r.get("revenueEstimated"))})
     upcoming.sort(key=lambda x: x["date"])
     return {"rows": _dedupe(rows, "date"), "basis": "vendor (share basis measured by event_grade.py)",
             "scheduled": upcoming[0] if upcoming else None}

@@ -218,6 +218,8 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         "UCT_NEXT_EARNINGS_DAYS:D": "next_report_days", "UCT_NEXT_EARNINGS_DATE:D": "next_report_date",
         "UCT_NEXT_EARNINGS_SESSION:D": "next_report_session",
         "UCT_EARNINGS_EPS_ACTUAL:D": "report_eps_actual", "UCT_EARNINGS_EPS_ESTIMATE:D": "report_eps_estimate",
+        "UCT_EARNINGS_EPS_SURPRISE:D": "report_eps_surprise", "UCT_EARNINGS_REVENUE_ACTUAL:D": "report_revenue_actual",
+        "UCT_EARNINGS_REVENUE_ESTIMATE:D": "report_revenue_estimate", "UCT_EARNINGS_REVENUE_SURPRISE:D": "report_revenue_surprise",
         "UCT_EARNINGS_DAYS_SINCE:D": "report_day", "UCT_EARNINGS_GAP_PCT:D": "report_gap",
         "UCT_LATEST_EARNINGS_DAYS_SINCE:D": "latest_report_day",   # (2026-12-08 h2h H12) the latest report only
         # ⭐ E106 Part I2 (2026-11-30): tests/test_pine_financial_econ.py

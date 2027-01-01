@@ -3274,6 +3274,8 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
     from api.services import door_unfed_run            # (2026-12-31) reads it cannot supply: does the chart stop it?
     ran = _bounded(_verify_js, source, message, chart, bars, earlier)
     ran = door_unfed_run.with_stop(ran, source, chart) if bars is None else ran
+    from api.services import door_program_probe        # (2027-01-01) nor is it said before it ran on bars that hold what it waits for
+    ran = door_program_probe.with_stop(ran, source) if bars is None else ran
     return with_lints(door_saved_uses.without_assumed(ran, source), "js", source, message)
 
 

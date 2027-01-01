@@ -60,8 +60,8 @@
       "id": "SS7",
       "mutant": "a runtime document offers no symbol setting",
       "file": "app/src/components/chart/engine/memberDocumentProjection.js",
-      "from": "withScriptSettings(withSymbolSettings(",
-      "to": "withScriptSettings((",
+      "from": "traded(withSymbolSettings(",
+      "to": "traded((",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
       "expectRed": "is offered on load by its title"
     },

@@ -115,10 +115,33 @@ def test_the_vendor_read_keeps_the_earliest_report_scheduled_today_or_later(monk
         {"date": "2026-04-30", "epsActual": None, "epsEstimated": 1.7},
         {"date": "2026-01-29", "epsActual": None, "epsEstimated": 1.55},
         {"date": "2026-01-02", "epsActual": None, "epsEstimated": 1.5},      # past and unreported: not the next one
-        {"date": "2025-10-30", "epsActual": 1.4, "epsEstimated": 1.3}]))
+        {"date": "2025-10-30", "epsActual": 1.4, "epsEstimated": 1.3, "revenueActual": 57.0e9, "revenueEstimated": 54.9e9}]))
     got = pe._fetch_earnings("NVDA")
     assert got["scheduled"] == {"date": "2026-01-29", "estimate": 1.55}
-    assert got["rows"] == [{"date": "2025-10-30", "actual": 1.4, "estimate": 1.3}]
+    assert got["rows"] == [{"date": "2025-10-30", "actual": 1.4, "estimate": 1.3, "revenue": 57.0e9, "revenueEstimate": 54.9e9}]
+
+
+# ── (2027-01-01) every report's surprise, and its revenue ─────────────────────────────────────────────────────
+def _with(*rows):
+    days = ["2025-04-30", "2025-07-31", "2025-10-30"]
+    return {"state": "ok", "rows": [{"date": d, **r} for d, r in zip(days, rows)], "fetchedAt": NOW}
+
+
+def test_each_report_has_its_own_surprise_in_percent_of_what_was_expected():
+    earn = _with({"actual": 1.1, "estimate": 1.0, "revenue": 95.0, "revenueEstimate": 100.0},
+                 {"actual": -0.2, "estimate": -0.4, "revenue": 110.0, "revenueEstimate": 100.0},
+                 {"actual": 0.5, "estimate": 0.0, "revenue": 300.0, "revenueEstimate": 100.0})
+    eps, rev = (pu.report_points(s, earn) for s in ("report_eps_surprise", "report_revenue_surprise"))
+    assert [p["v"] for p in eps] == [10.0, 50.0, None]           # a smaller loss than feared is a beat; no estimate of 0
+    assert [p["v"] for p in rev] == [-5.0, 10.0, None]           # three times the estimate measures something else
+    assert eps[2]["method"] == "gap" and [p["knownFrom"] for p in rev] == ["2025-05-01", "2025-08-01", "2025-10-31"]
+    assert [p["v"] for p in pu.report_points("report_revenue_actual", earn)] == [95.0, 110.0, 300.0]
+
+
+def test_a_copy_gathered_before_revenue_was_kept_says_so_and_still_has_its_eps():
+    built = pf.build_fields({"company": None, "metrics": {}, "symbol": "NVDA", "uct": {"earnings": EARN}})
+    assert "gathered again within 12 hours" in built["UCT_EARNINGS_REVENUE_SURPRISE:D"]["why"]
+    assert built["UCT_EARNINGS_EPS_SURPRISE:D"]["state"] == "ok"
 
 
 # ── the vocabulary, derived from the catalog ────────────────────────────────────────────────────────────────────

@@ -921,6 +921,70 @@
           "disclosure": "the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report",
           "label": "EPS estimate"
         },
+        "UCT_EARNINGS_EPS_SURPRISE": {
+          "code": "WP",
+          "unit": "percent",
+          "periods": {
+            "D": "report_eps_surprise"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "each earnings report's EPS surprise, in percent of the consensus EPS estimate (above 0 a beat, below 0 a miss; a report with no estimate held, or an estimate of 0, is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report",
+          "label": "EPS surprise %"
+        },
+        "UCT_EARNINGS_REVENUE_ACTUAL": {
+          "code": "WA",
+          "unit": "usd",
+          "periods": {
+            "D": "report_revenue_actual"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "each earnings report's reported revenue as UCT's earnings data holds it, in the currency the company reports in, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report",
+          "label": "reported revenue"
+        },
+        "UCT_EARNINGS_REVENUE_ESTIMATE": {
+          "code": "WE",
+          "unit": "usd",
+          "periods": {
+            "D": "report_revenue_estimate"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the consensus revenue estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report",
+          "label": "revenue estimate"
+        },
+        "UCT_EARNINGS_REVENUE_SURPRISE": {
+          "code": "WS",
+          "unit": "percent",
+          "periods": {
+            "D": "report_revenue_surprise"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "each earnings report's revenue surprise, in percent of the consensus revenue estimate (above 0 a beat, below 0 a miss; a report with no estimate held, or one whose estimate measures something else, is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report",
+          "label": "revenue surprise %"
+        },
         "UCT_EARNINGS_DAYS_SINCE": {
           "code": "RD",
           "unit": "days",

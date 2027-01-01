@@ -108,7 +108,7 @@ def test_the_real_readers_orient_splits_and_drop_unreported_earnings(monkeypatch
     e = pe._fetch_earnings("X")["rows"]
     s = pe._fetch_splits("X")["rows"]
     d = pe._fetch_dividends("X")["rows"]
-    assert e == [{"date": "2024-05-22", "actual": 6.12, "estimate": 5.59}]
+    assert e == [{"date": "2024-05-22", "actual": 6.12, "estimate": 5.59, "revenue": None, "revenueEstimate": None}]
     assert s == [{"date": "2021-08-02", "numerator": 1.0, "denominator": 8.0},
                  {"date": "2024-06-10", "numerator": 10.0, "denominator": 1.0}]
     assert d[0]["gross"] == 0.77
@@ -294,7 +294,7 @@ def test_a_company_keeps_its_vendor_earnings_and_is_not_counted(real_earnings, m
     _profile(monkeypatch, {"is_etf": False, "is_fund": False, "name": "Apple Inc."})
     caplog.set_level("INFO", logger="pine_events")
     e = pe.refresh("AAPL", now=1_000)["families"]["earnings"]
-    assert e["rows"] == [{"date": "2005-02-15", "actual": 1.81, "estimate": None}] and "notReported" not in e
+    assert e["rows"] == [{"date": "2005-02-15", "actual": 1.81, "estimate": None, "revenue": None, "revenueEstimate": None}] and "notReported" not in e
     assert real_earnings == ["AAPL"]
     assert "NO fund answer" not in caplog.text
 

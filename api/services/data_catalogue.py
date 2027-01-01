@@ -105,7 +105,8 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     # archive (`screener_series.READS`): a reply saying UCT has no IV rank, no beat streak or no forward P/E is false
     ("IV rank and IV percentile", r"\biv[\s-]+(?:rank|percentile)|implied[\s-]+volatility[\s-]+(?:rank|percentile)",
      "SCR:IV_RANK"),
-    ("the earnings surprise", r"(?:earnings|eps)[\s-]+surprises?", "SCR:EPS_SURPRISE_LAST"),
+    ("the revenue surprise of each report", r"(?:revenue|sales)[\s-]+(?:surprises?|estimates?)", "EV-FWS-D0"),
+    ("the earnings surprise", r"(?:earnings|eps)[\s-]+surprises?", "EV-FWP-D0"),
     ("the earnings beat streak", r"beat[\s-]+streaks?|consecutive[\s-]+(?:earnings[\s-]+)?beats", "SCR:EPS_BEAT_STREAK"),
     ("insider buying clusters", r"insider[\s-]+(?:buying[\s-]+)?clusters?|cluster(?:ed)?[\s-]+insider[\s-]+buy",
      "SCR:INSIDER_CLUSTER_DAYS"),

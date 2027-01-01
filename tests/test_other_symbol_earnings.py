@@ -59,11 +59,11 @@ def test_which_reads_are_served_for_another_symbol_is_derived_from_the_catalog()
     fields = cat.families()["financial"]["fields"]
     served = {s["code"] for k, s in fields.items() if not k.startswith("_") and isinstance(s, dict)
               and isinstance(s.get("reportLag"), int) and s.get("derive") != "gap" and not s.get("current")}
-    assert served == {"RA", "RS", "RD"}
+    assert served == {"RA", "RS", "RD", "WP", "WA", "WE", "WS"}      # (2027-01-01) surprises and revenue
     data = dconv.formula_data_reads()
     marked = {t for t, r in dict.items(data) if r.get("otherSymbol") is True}
     assert marked == {t for t, r in dict.items(data) if r.get("family") == "financial" and t[4:6] in served}
-    assert len(marked) == 24
+    assert len(marked) == 56
     pattern = re.compile(dconv.other_symbol_reads_pattern())
     assert all(pattern.match(f"{t}@NVDA") for t in marked)
     assert not pattern.match("EV-FRG-D0@NVDA") and not pattern.match("EV-FRA-D0") and not pattern.match("NVDA")
