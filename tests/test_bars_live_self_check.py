@@ -213,6 +213,16 @@ def test_C6_the_vendor_has_one_half_and_the_stream_the_other(w, monkeypatch, ven
     assert bls.self_check_step()["healed"] == 1 and _stored("AAA") == _whole(w, "AAA")
 
 
+def test_C6_a_vendor_that_lacks_minutes_six_minutes_after_the_candle(w, monkeypatch):
+    """The second look, and one of its machines still has no more than the poor candle: what the stream sent counts here. (Not in a ticker's own
+    repair, which takes such a minute for taken back: test_bars_live_old_minutes.py, O8 and O9.)"""
+    _the_whole_candle(w)
+    _make_poor("AAA")
+    w.now, real = FFB + 346, w.fetch
+    monkeypatch.setattr(bls, "_fetch", lambda sym, mult, frm, to: [b for b in real(sym, mult, frm, to) if (b["t"] - B0) // 60 in (0, 1)])
+    assert bls.self_check_step()["healed"] == 1 and _stored("AAA") == _whole(w, "AAA")
+
+
 def test_C6_a_few_shares_more_do_not_keep_a_poor_candle(w):
     """It lacks the candle's high, and holds sixty shares neither the stream nor the vendor knows of: the settle's tolerance."""
     _the_whole_candle(w)
