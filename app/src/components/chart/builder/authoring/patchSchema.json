@@ -53,7 +53,7 @@
       "properties": {
         "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,24}$" },
         "text": { "type": "string", "minLength": 1, "maxLength": 300 },
-        "choices": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 80 } }
+        "choices": { "type": "array", "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 140 } }
       }
     },
     "createOutput": {

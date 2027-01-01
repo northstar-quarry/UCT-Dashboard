@@ -206,7 +206,7 @@ def test_a_big_ask_built_in_part_lists_what_the_program_names_nowhere():
     assert len(parts) == 7
     r = output_budget.next_parts({"reply": "Built the momentum set."}, {"source": BUILT, "not_built": []},
                                  lambda reply, line: f"{reply} {line}", BIG)
-    assert "Not added yet: " in r["reply"] and "keltner channel" in r["reply"] and "and 1 more" in r["reply"]
+    assert "Not added yet: " in r["reply"] and all(p in r["reply"] for p in parts)
     assert "supertrend" in r["next_step"]["message"]                             # the press carries every part
     # the writer's own list wins; a small ask is never read this way
     assert output_budget.next_parts({"reply": "x"}, {"source": BUILT, "later": ["OBV"]}, lambda a, b: f"{a} {b}",

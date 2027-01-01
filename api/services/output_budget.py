@@ -262,8 +262,9 @@ _STYLE_WORDS = re.compile(r"\b(?:thick\w*|thin\w*|bold\w*|wid(?:e|er|th)\w*|bigg
 _ORDER_WORDS = re.compile(r"\b(?:strong|weak|high|low|larg|small|bigg|new|old|earl|lat|great|few)est\b.{0,30}\b(?:first|last|"
                           r"(?:at|on|to)\s+(?:the\s+)?(?:top|bottom))\b|\b(?:best|worst|most|least)\b.{0,30}\b(?:first|last)\b|"
                           r"\b(?:ascending|descending|sorted|in\s+(?:that\s+)?order|(?:top|bottom)\s+to\s+(?:top|bottom))\b", re.I)
-#: the parts a line names before it says how many more (the press carries every one)
-UNBUILT_MAX = 6
+#: the parts a line names before it says how many more (the press carries every one). (2026-12-31) It was 6: a big ask
+#: answered in part told its member "and 6 more", which is not what was left out
+UNBUILT_MAX = 24
 
 
 #: a piece that ends on one of these stops mid-clause (the separator after it was a word of the sentence, not a list)

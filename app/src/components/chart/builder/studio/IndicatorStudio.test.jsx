@@ -115,6 +115,14 @@ describe('start screen (B)', () => {
 })
 
 describe('built: chips, flips and fire counts (C + A)', () => {
+  it('"Show it" moves the chart to the newest signal', async () => {
+    const onShowBar = vi.fn()
+    mount({ onShowBar })
+    await say(STEM)
+    fireEvent.click(screen.getByTestId('create-indicator-show-last'))
+    expect(onShowBar).toHaveBeenCalledTimes(1)
+    expect(bars().map((b) => b.time)).toContain(onShowBar.mock.calls[0][0])
+  })
   it('renders the flip as a gold-dot chip, the count on this chart, and the alternatives with their counts', async () => {
     mount()
     await say(STEM)
@@ -123,6 +131,7 @@ describe('built: chips, flips and fire counts (C + A)', () => {
     expect(flip.textContent).toBe('the lowest low of the last 10 bars')
     expect(screen.getByTestId('create-indicator-fire-count').dataset.count).toBe('7')
     expect(screen.getByTestId('create-indicator-fire-count').textContent).toBe('Happened 7 times in the last year')
+    expect(screen.queryByTestId('create-indicator-show-last'), 'no chart to move, no button').toBeNull()
     fireEvent.click(flip)
     const opts = screen.getAllByTestId('create-indicator-flip-option')
     expect(opts.map((o) => [o.dataset.current, o.querySelector('[data-testid="create-indicator-flip-count"]').textContent])).toEqual([

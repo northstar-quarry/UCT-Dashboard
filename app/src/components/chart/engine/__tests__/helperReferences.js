@@ -164,6 +164,14 @@ const monday = (day) => { const d = new Date(day); d.setUTCDate(d.getUTCDate() -
 const KEY = { D: (d) => d, W: monday, M: (d) => d.slice(0, 7), Q: (d) => `${d.slice(0, 4)}Q${Math.ceil(+d.slice(5, 7) / 3)}`, Y: (d) => d.slice(0, 4) }
 const periods = (S, unit) => S.session.map((s) => KEY[unit](s.day))
 const newPeriod = (S, unit) => { const k = periods(S, unit); return k.map((x, i) => i === 0 || x !== k[i - 1]) }
+// (2027-01-01) a VWAP from a month's, quarter's or year's start, on bars inside a day: the first bar starts one only when the
+// weekday before it is in another period (no program here declares the daily bars, so what came before the chart is not known)
+const sumPeriod = (S, unit) => newPeriod(S, unit).map((on, i) => {
+  if (i > 0 || unit === 'W' || S.session.length < 2 || S.session[0].day !== S.session[1].day) return on
+  let d = Date.parse(S.session[0].day) - 86400000
+  while ([0, 6].includes(new Date(d).getUTCDay())) d -= 86400000
+  return KEY[unit](new Date(d).toISOString().slice(0, 10)) !== KEY[unit](S.session[0].day)
+})
 
 // ── volume-weighted averages, since an event, levels
 function anchored(S, a, on) {                                                             // summed again from the restart on every bar
@@ -303,7 +311,11 @@ function structure(S, left, right) {
   return breaks(S, left, right).map(({ broke, hi, lo }) => { const was = trend; if (broke) trend = broke.up ? 1 : -1
     return { trend, bos: !!broke && was === trend, choch: !!broke && was === -trend, broke: broke ? broke.swing.price : null, swingHigh: hi ? hi.price : null, swingLow: lo ? lo.price : null } })
 }
-function orderBlocks(S, left, right, keep) {
+function orderBlocks(S, left, right, keep, minMove = 0) {
+  // the mean true range of the 14 bars ending on bar j, those with a high and a low
+  const range = (j) => { const tr = times(14, (k) => j - k).filter((q) => q >= 0 && S.high[q] !== null && S.low[q] !== null)
+    .map((q) => { const p = q > 0 ? S.close[q - 1] : null; return Math.max(S.high[q], p ?? -Infinity) - Math.min(S.low[q], p ?? Infinity) }); return tr.reduce((a, b) => a + b, 0) / tr.length }
+  const far = (up, j, c) => !minMove || (up ? c - S.high[j] : S.low[j] - c) >= minMove * range(j)
   let open = []; const at = breaksWhole(S, left, right)
   return times(S.n, (i) => {
     const c = S.close[i], h = S.high[i], l = S.low[i]; let created = null
@@ -311,7 +323,7 @@ function orderBlocks(S, left, right, keep) {
     open = open.filter((b) => (b.side === 'bull' ? c >= b.bottom : c <= b.top)).map((b) => ({ ...b, touched: b.touched || (b.side === 'bull' ? l <= b.top : h >= b.bottom) }))
     if (at[i]) {
       const a = at[i].up ? S.low : S.high, js = times(i - at[i].swing.index, (k) => i - 1 - k).filter((j) => a[j] !== null), ext = (at[i].up ? Math.min : Math.max)(...js.map((j) => a[j])), j = js.find((q) => a[q] === ext)
-      if (j !== undefined && S.high[j] !== null && S.low[j] !== null) { created = { side: at[i].up ? 'bull' : 'bear', top: S.high[j], bottom: S.low[j], bar: j, touched: false }; open = [{ ...created }, ...open].slice(0, keep) }
+      if (j !== undefined && S.high[j] !== null && S.low[j] !== null && far(at[i].up, j, c)) { created = { side: at[i].up ? 'bull' : 'bear', top: S.high[j], bottom: S.low[j], bar: j, touched: false }; open = [{ ...created }, ...open].slice(0, keep) }
     }
     return { created, open: open.map((b) => ({ ...b })) } })
 }
@@ -446,6 +458,7 @@ function baseFrom(S, P, e, wk, o) {                                             
 function bases(S, wk, opts) {
   const o = { flatWeeks: 5, flatDepth: 15, cupWeeks: 7, cupDepth: [12, 35], handleWeeks: 1, handleDepth: 12, priorGain: 20, priorWeeks: 26, maxWeeks: 40, ...opts }, most = Math.round(o.maxWeeks * wk)
   let cur = null, from = 0
+  const ended = []                                                                        // the bases a newer one took the place of, oldest first
   return times(S.n, (i) => {
     const e = i - 1, c = S.close[i]; let breakout = false
     if (e >= 1) {
@@ -455,16 +468,19 @@ function bases(S, wk, opts) {
       let found = null
       if (top !== undefined) for (const P of [top, ...tops.reverse()].filter((q) => q >= from).slice(0, 7)) if (!found) found = baseFrom(S, P, e, wk, o)
       if (found && cur && cur.status === 'forming' && cur.kind !== 'flat' && found.kind === 'flat' && found.start === cur.start) found = null
+      if (found && cur && found.start !== cur.start) ended.push({ kind: cur.kind, status: cur.status === 'forming' ? 'replaced' : cur.status, start: cur.start, end: cur.end, pivot: cur.pivot, depth: cur.depth,
+        length: cur.end - cur.start + 1, weeks: (cur.end - cur.start + 1) / wk, low: cur.low, lowIndex: cur.lowIndex, mid: cur.mid, breakoutBar: cur.breakoutBar })
       if (found) cur = { ...found, status: 'forming', end: e, breakoutBar: null }
       else if (cur && cur.status === 'forming') { if (e - cur.start + 1 > most || (S.close[e] !== null && S.close[e] < cur.low)) cur.status = 'failed'; else cur.end = e }
       if (cur && cur.status === 'forming' && c !== null) {
         if (c > cur.pivot) { cur.status = 'breakout'; cur.breakoutBar = i; from = i; breakout = true } else if (!found && c < cur.low) cur.status = 'failed'
       }
     }
-    if (!cur) return { kind: null, status: null, age: null, start: null, end: null, pivot: null, depth: null, length: null, weeks: null, low: null, lowIndex: null, mid: null, points: [], breakout: false, breakoutBar: null }
+    if (!cur) return { kind: null, status: null, age: null, start: null, end: null, pivot: null, depth: null, length: null, weeks: null, low: null, lowIndex: null, mid: null, points: [], breakout: false, breakoutBar: null, past: [] }
     const length = cur.end - cur.start + 1, tail = S.close[cur.end]
     const points = cur.kind === 'flat' ? [[cur.start, cur.pivot], [cur.end, cur.pivot], [cur.end, cur.low], [cur.start, cur.low]] : [...cur.shape, ...(tail !== null && cur.end > last(cur.shape)[0] ? [[cur.end, tail]] : [])]
-    return { kind: cur.kind, status: cur.status, age: cur.status === 'forming' ? 0 : i - cur.end, start: cur.start, end: cur.end, pivot: cur.pivot, depth: cur.depth, length, weeks: length / wk, low: cur.low, lowIndex: cur.lowIndex, mid: cur.mid, points, breakout, breakoutBar: cur.breakoutBar } })
+    return { kind: cur.kind, status: cur.status, age: cur.status === 'forming' ? 0 : i - cur.end, start: cur.start, end: cur.end, pivot: cur.pivot, depth: cur.depth, length, weeks: length / wk, low: cur.low, lowIndex: cur.lowIndex, mid: cur.mid, points, breakout, breakoutBar: cur.breakoutBar,
+      past: ended.slice(-20).reverse().map((b) => ({ ...b, age: i - b.end })) } })
 }
 
 // ── chart patterns off alternating swings
@@ -584,7 +600,7 @@ export const RECURSIVE = [
 
 const devAbs = (S) => 1e-7 * S.big                                                       // a deviation out of a difference of squares: half a double's digits
 export const EVENTS = [
-  asked('vwap', { '': (S) => vwap(S, S.hlc3, newPeriod(S, 'D')), ...Object.fromEntries(['W', 'M', 'Q', 'Y'].map((u) => [`'close', '${u}'`, (S) => vwap(S, S.close, newPeriod(S, u))])), "'x', 'ev'": (S) => vwap(S, S.x, fired(S.ev)), "'hlc3', 'never'": (S) => S.close.map(() => null) }),
+  asked('vwap', { '': (S) => vwap(S, S.hlc3, newPeriod(S, 'D')), ...Object.fromEntries(['W', 'M', 'Q', 'Y'].map((u) => [`'close', '${u}'`, (S) => vwap(S, S.close, sumPeriod(S, u))])), "'x', 'ev'": (S) => vwap(S, S.x, fired(S.ev)), "'hlc3', 'never'": (S) => S.close.map(() => null) }),
   asked('vwapBands', Object.fromEntries([["'hlc3', 'W', 2", 'hlc3', 'W', 2], ["'close', 'ev'", 'close', null, 1]].map(([k, s, u, m]) => [k, (S) => { const on = u ? newPeriod(S, u) : fired(S.ev), v = vwap(S, S[s], on), hi = vwapBand(S, S[s], on, m), lo = vwapBand(S, S[s], on, -m); return v.map((x, i) => ({ vwap: x, upper: hi[i], lower: lo[i] })) }])), devAbs),
   asked('avwap', { 0: (S) => vwap(S, S.hlc3, S.close.map((_, i) => i === 0)), "10, 'close'": (S) => vwap(S, S.close, S.close.map((_, i) => i === 10)) }),
   asked('cum', { "'volume'": (S) => since(S.close.map((_, i) => i === 0), S.volume, add), "'x'": (S) => since(S.close.map((_, i) => i === 0), S.x, add) }),
@@ -611,7 +627,7 @@ export const STRUCTURES = [
   asked('seasonality', { '': (S) => seasonality(S, 'month'), "'quarter'": (S) => seasonality(S, 'quarter'), "'weekday'": (S) => seasonality(S, 'weekday') }, () => 1e-8),
   asked('volumeProfile', { '': (S) => volumeProfile(S, 100, 24, 70), '20, 7, 50': (S) => volumeProfile(S, 20, 7, 50) }, () => 1e-9),
   asked('swings', { '': (S) => swingsBy(S, 5, 5).map((l) => l.slice().reverse().slice(0, 20)), '2, 1, 3': (S) => swingsBy(S, 2, 1).map((l) => l.slice().reverse().slice(0, 3)) }),
-  asked('structure', { '': (S) => structure(S, 5, 5), '2, 1': (S) => structure(S, 2, 1) }), asked('orderBlocks', { '': (S) => orderBlocks(S, 5, 5, 10), '2, 1, 3': (S) => orderBlocks(S, 2, 1, 3) }),
+  asked('structure', { '': (S) => structure(S, 5, 5), '2, 1': (S) => structure(S, 2, 1) }), asked('orderBlocks', { '3, 2, 6, 1.5': (S) => orderBlocks(S, 3, 2, 6, 1.5), '': (S) => orderBlocks(S, 5, 5, 10), '2, 1, 3': (S) => orderBlocks(S, 2, 1, 3) }),
   asked('fvg', { '': (S) => fvg(S, 0, 10), '0.5, 2': (S) => fvg(S, 0.5, 2) }, () => 1e-9),
   asked('divergence', { "'x'": (S) => divergence(S, S.x, DIV), "'x', { left: 2, right: 3, minBars: 1, maxBars: 30, on: 'osc' }": (S) => divergence(S, S.x, { left: 2, right: 3, minBars: 1, maxBars: 30, on: 'osc' }), "'g', { left: 2 }": (S) => divergence(S, S.g, { ...DIV, left: 2, right: 2 }) }),
   asked('chartPatterns', { '': (S) => chartPatterns(S, 5, 5, 3), '2, 2, 6': (S) => chartPatterns(S, 2, 2, 6) }, price),

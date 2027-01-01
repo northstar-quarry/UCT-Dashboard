@@ -394,6 +394,28 @@ describe('bar.trade: an exit at the open comes before a level the same bar reach
 // ⭐⭐ (2026-12-22, set x X034 "charge 0.1% commission per side and 0.2% slippage on every fill and show net and gross results
 // next to each other") the gross column came from a second book the script kept by hand, which measured the drawdown and the
 // average its own way, so the two columns did not describe the same trades. ONE book, both numbers.
+// ⭐⭐ (2027-01-01, strategy-014) a table's "max drawdown" read 8.5% beside an equity curve that fell 11%: it was read off closed
+// trades alone, so a fall a trade came back from was never in it
+describe('bar.trade: the drawdown is the equity curve\'s own', () => {
+  const CLOSES = [100, 100, 120, 90, 130, 130, 130], bars = CLOSES.map((c, i) => ({ t: 1700000000 + i * 86400, o: c, h: c + 1, l: c - 1, c, v: 1000 }))
+  const src = (exitAt) => `indicator({ pane: 'own', outputs: { dd: { type: 'value' }, eq: { type: 'line' } }, compute(bar) { const t = bar.trade
+    if (bar.index === 1) t.enter('long')
+    if (bar.index === ${exitAt}) t.exit()
+    const s = t.stats(); return { dd: s.maxDrawdownPct, eq: s.equity } } })`
+  it('⭐⭐ THE CASE: one winning trade that fell from 120 to 90 on the way drew down 25%, the curve\'s own fall', () => {
+    const r = runScript(Q, src(5), { bars }), eq = col(r, 'eq')
+    let peak = 0, dd = 0
+    for (const v of eq) { peak = Math.max(peak, v); dd = Math.max(dd, 100 * (1 - v / peak)) }
+    expect(dd).toBeCloseTo(25, 6)
+    expect(col(r, 'dd').at(-1)).toBeCloseTo(25, 6)
+    expect(col(r, 'dd')[4]).toBeNull()                       // no closed trade yet: as before
+  })
+  it('read on the last bar alone it is the same: the bars before are marked whether or not the script asked', () => {
+    const once = src(5).replace('const s = t.stats(); return { dd: s.maxDrawdownPct, eq: s.equity }', 'return { dd: bar.isLast ? t.stats().maxDrawdownPct : null, eq: null }')
+    expect(col(runScript(Q, once, { bars }), 'dd').at(-1)).toBeCloseTo(25, 6)
+  })
+})
+
 describe('bar.trade: net and gross from one book', () => {
   // the first describe's five trades (-5, +7, -5, +3, -1 before costs), and one still open at the last bar
   const KEYS = ['trades', 'winRate', 'avgPct', 'totalPct', 'profitFactor', 'maxDrawdownPct', 'bestPct', 'worstPct', 'avgBars', 'equity']
@@ -422,8 +444,10 @@ describe('bar.trade: net and gross from one book', () => {
     expect(col(r, 'one').filter((v) => v !== null)).toEqual(N.map(near))
     for (const [pre, xs] of [['g_', G], ['n_', N]]) {                       // by hand, the same way for both
       const up = xs.filter((x) => x > 0), sum = (a) => a.reduce((p, q) => p + q, 0)
+      // the equity at every close: the open long of bar 1 stands at 102 on bar 2, the one of bar 10 at 101 on bar 11
       let eq = 1, peak = 1, dd = 0
-      for (const x of xs) { eq *= 1 + x / 100; peak = Math.max(peak, eq); dd = Math.max(dd, 100 * (1 - eq / peak)) }
+      const at = (v) => { peak = Math.max(peak, v); dd = Math.max(dd, 100 * (1 - v / peak)) }
+      xs.forEach((x, k) => { if (k === 0) at(eq * 1.02); if (k === 4) at(eq * 1.01); eq *= 1 + x / 100; at(eq) })
       expect(last(r, `${pre}trades`)).toBe(5)
       expect(last(r, `${pre}winRate`)).toBe(40)
       expect(last(r, `${pre}avgPct`)).toBeCloseTo(sum(xs) / 5, 5)

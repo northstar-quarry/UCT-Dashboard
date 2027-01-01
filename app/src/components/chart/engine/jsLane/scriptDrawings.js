@@ -26,7 +26,7 @@ export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arro
 
 /** The panes an output may name (`prelude.js`'s `__PANES`). Equal to `paneParts.PANE_PARTS` (asserted in
  *  jsLaneMultiPane.test.js); not imported, so this module stays a leaf. */
-export const SCRIPT_PANES = Object.freeze(['price', 'own', 'own2', 'own3', 'own4'])
+export const SCRIPT_PANES = Object.freeze(['price', 'own', 'own2', 'own3', 'own4', 'under'])
 
 /** The decimals an output may declare: the settings panel's own choices (`presentation.PLOT_PRECISION_CHOICES`, held equal by a test). */
 const PLOT_DECIMALS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])
@@ -199,11 +199,13 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     const valueNames = (o.type === 'line' || !o.type || o.type === 'step' || (o.type === 'value' && o.legend === true)) ? outputNames(o.names) : null
     if (valueNames) base.legend = { ...(base.legend || {}), names: valueNames }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
+      // (2026-12-31, edit_followup-029) a histogram that names a width is drawn that wide
+      // (`pointInkPrimitive.js`, a pasted Pine histogram's own); one that names none fills its bar, as before
       // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
       // (2026-12-13) `style: 'circles'`: the chart's glyph-less markers plot, Pine's plot.style_circles (a dot per bar)
       // (2026-12-16, K025) coloured bar by bar too: each dot is a point of the series and carries its own colour
       const circles = o.type !== 'histogram' && o.lineStyle === 'circles'
-      const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width } : {}),
+      const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width, bars: 'width' } : {}),
         ...(Number.isFinite(o.base) ? { base: o.base } : {}) }
         : circles ? { style: 'markers', ...(o.width ? { width: o.width } : {}) }
           : { style: 'line', width: o.width || 2, ...(o.lineStyle && o.lineStyle !== 'circles' ? { lineStyle: o.lineStyle } : {}) }

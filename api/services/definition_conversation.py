@@ -340,7 +340,10 @@ CHOICE_MAX_CHARS = _choice_max_chars()
 #: back. So the room is a number the door keeps for the assistant and TELLS it each turn, and the door's phrase is
 #: whatever is left of the schema's limit: DERIVED from it, never a second number.
 ROOM_FOR_THE_ASSISTANTS_WORDS = 28
-BARS_PHRASE_MAX_CHARS = CHOICE_MAX_CHARS - ROOM_FOR_THE_ASSISTANTS_WORDS
+#: (2026-12-31) the schema's limit is 140 now and a tab opened before it takes 80 (`with_choices_this_tab_takes`): the
+#: phrase still fits the shorter one, so the two never disagree about what a choice must hold.
+OLDER_CHOICE_MAX = 80
+BARS_PHRASE_MAX_CHARS = min(CHOICE_MAX_CHARS, OLDER_CHOICE_MAX) - ROOM_FOR_THE_ASSISTANTS_WORDS
 #: the form the door can always write, when even the shortest time words would not fit
 BARS_PHRASE_LAST_RESORT = "these bars in place of days"
 
@@ -1171,6 +1174,7 @@ CALL_SECONDS: Mapping[str, Tuple[Tuple[float, float], Tuple[float, float]]] = {
     "js": ((17.0, 25.0), (38.0, 54.0)), "js_repair": ((15.0, 22.0), (26.0, 40.0)),
     "pine": ((12.0, 18.0), (28.0, 32.0)), "pine_repair": ((21.0, 25.0), (21.0, 25.0)),
     "compare": ((4.0, 5.0), (4.0, 5.0)),
+    "review": ((8.0, 13.0), (10.0, 15.0)),         # (2026-12-31) the local rig, `door_review`
 }
 #: is this turn building from a picture (`_with_script_lane`)? Its calls run longer.
 _PICTURE_TURN: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_picture_turn", default=False)
@@ -9769,8 +9773,9 @@ DAYS_CHART_NOTE = ("Built for this chart, whose bars are days: the previous day 
 
 #: ⭐ (2026-12-06, diag fc76b4b class X) what the member is told when a read that exists only once a day was built on a
 #: chart below a day: it was built with no word of it, and the intraday line looked flat or broken
-DAILY_ONLY_READ_NOTE = ("{name} exists only as a daily value: it updates once per day and holds the same value across "
-                        "the intraday bars of each session (each bar shows the last finished day).")
+#: what the sentence says, whatever the read's name (`door_reply_facts.daily_notes_true` finds it by these words)
+DAILY_ONLY_SAID = "is a once-a-day figure: each bar here shows the last finished day's value."
+DAILY_ONLY_READ_NOTE = "{name} " + DAILY_ONLY_SAID
 DAILY_ONLY_NOTES_MAX = 3
 
 
@@ -12787,6 +12792,27 @@ def _door_offer(pointer: Mapping[str, Any], revision: Any, view: Any, trace: Dic
             "not_understood": read.get("not_understood") or [],
             "unavailable": read.get("unavailable") or [],
             "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+#: (2026-12-31) a browser whose schema lets a choice be as long as this one's (`CHOICE_MAX_CHARS`); any other takes `OLDER_CHOICE_MAX`
+ACCEPTS_LONG_CHOICE = "choice.long"
+
+
+def with_choices_this_tab_takes(result: Any, accepts: Any) -> Any:
+    """``result`` with each question's choices inside what this browser's own validator accepts: a tab opened before the
+    longer choices (`ACCEPTS_LONG_CHOICE` not in ``accepts``) gets them at `OLDER_CHOICE_MAX`. Never raises."""
+    try:
+        env = result.get("envelope") if isinstance(result, Mapping) else None
+        qs = env.get("questions") if isinstance(env, Mapping) else None
+        if not qs or (isinstance(accepts, list) and ACCEPTS_LONG_CHOICE in accepts):
+            return result
+        from api.services.script_js_conversation import fit_choice
+        fitted = [{**q, "choices": list(dict.fromkeys(fit_choice(c, OLDER_CHOICE_MAX) for c in q["choices"]))}
+                  if isinstance(q, Mapping) and q.get("choices") else q for q in qs]
+        return {**result, "envelope": {**env, "questions": fitted}}
+    except Exception:                                      # noqa: BLE001
+        logger.exception("[converse] a question's choices could not be fitted")
+        return result
 
 
 def accepts_note_by(accepts: Any) -> bool:
@@ -16583,6 +16609,7 @@ ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_
 
 #: the JavaScript lane's step flags `routes_of` names when they fired (closed: a key is code, its value is never read out)
 JS_STEP_FLAGS = (
+    "review_repaired", "review_repair_worse",       # (2026-12-31) `door_review`
     "door_lines_cut", "door_line_said",            # (2026-12-23) `door_reply_lines.composed`
     "vague_new_build", "yes_no_offer", "shape", "shape_extra", "spec_repair", "verify_repaired", "rewrite_repaired",
     "crowded_marks_repaired", "crowded_marks_said", "crowded_marks_lost",   # (2026-12-23) `door_crowded_marks`
@@ -16996,6 +17023,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result = with_unserved_said(result, message)                   # ⭐⭐ a named series not served now: said by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
+    result = with_choices_this_tab_takes(result, accepts)              # (2026-12-31) and choices its validator accepts
     if door_value is None:
         result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
         # ⭐⭐ (2026-12-11, REPORT-1200 reply truth) the reply describes the FINAL build as drawn: no hidden repair, no

@@ -108,7 +108,7 @@ def test_a_choice_no_form_can_fit_is_left_for_the_schema_to_refuse():
 
 
 def test_a_choice_over_because_of_its_own_words_is_untouched():
-    long_own = "The band from this chart's own average true range, drawn around the session's opening price"
+    long_own = "The band from this chart's own average true range, drawn around the session's opening price and kept there until the next session opens, whatever the market does"
     given = asked(DAILY, long_own)
     assert len(long_own) > LIMIT
     after, n = dc.mend_choice_phrases(given, dc.bars_phrases(ONE, FIVE))

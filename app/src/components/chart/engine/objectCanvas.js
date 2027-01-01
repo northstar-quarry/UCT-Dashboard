@@ -1179,7 +1179,11 @@ export function paintObjects(ctx, state, m) {
     const by = by0 + lift
     if (lb.color) {
       ctx.fillStyle = lb.color
-      ctx.fillRect(bx, by, w, h)
+      if (lb.pill === true && typeof ctx.roundRect === 'function') {
+        ctx.beginPath()
+        ctx.roundRect(bx, by, w, h, Math.min(w, h) / 2)
+        ctx.fill()
+      } else ctx.fillRect(bx, by, w, h)
       // a body moved off its bar stays joined to it, across the gap the move opened: a body moved towards its price, or
       // over it, opened none (2026-12-22, Deepvue 76: the line ran on past the price, away from its label)
       if (lift !== 0 && anchor.dy !== 0) {

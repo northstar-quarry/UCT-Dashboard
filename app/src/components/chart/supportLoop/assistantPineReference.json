@@ -59,7 +59,9 @@
   "line",
   "label",
   "box",
-  "table"
+  "table",
+  "linefill",
+  "polyline"
  ],
  "drawing": {
   "line": [
@@ -810,6 +812,71 @@
     "params": [
      "id",
      "position"
+    ]
+   }
+  ],
+  "linefill": [
+   {
+    "name": "linefill.all",
+    "params": []
+   },
+   {
+    "name": "linefill.delete",
+    "params": [
+     "id"
+    ]
+   },
+   {
+    "name": "linefill.get_line1",
+    "params": [
+     "id"
+    ]
+   },
+   {
+    "name": "linefill.get_line2",
+    "params": [
+     "id"
+    ]
+   },
+   {
+    "name": "linefill.new",
+    "params": [
+     "line1",
+     "line2",
+     "color"
+    ]
+   },
+   {
+    "name": "linefill.set_color",
+    "params": [
+     "id",
+     "color"
+    ]
+   }
+  ],
+  "polyline": [
+   {
+    "name": "polyline.all",
+    "params": []
+   },
+   {
+    "name": "polyline.delete",
+    "params": [
+     "id"
+    ]
+   },
+   {
+    "name": "polyline.new",
+    "params": [
+     "points",
+     "curved",
+     "closed",
+     "xloc",
+     "line_color",
+     "fill_color",
+     "line_style",
+     "line_width",
+     "force_overlay"
     ]
    }
   ]
@@ -1707,6 +1774,19 @@
   "matrix.trace",
   "matrix.transpose"
  ],
+ "maps": [
+  "map.clear",
+  "map.contains",
+  "map.copy",
+  "map.get",
+  "map.keys",
+  "map.new",
+  "map.put",
+  "map.put_all",
+  "map.remove",
+  "map.size",
+  "map.values"
+ ],
  "colours": [
   "color.from_gradient",
   "color.new",
@@ -1844,6 +1924,11 @@
    "default": 50,
    "most": 500,
    "declare": "max_boxes_count"
+  },
+  "polyline": {
+   "default": 50,
+   "most": 100,
+   "declare": "max_polylines_count"
   }
  },
  "pitfalls": [

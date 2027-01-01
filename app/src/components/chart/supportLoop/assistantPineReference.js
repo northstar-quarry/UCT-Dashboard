@@ -53,7 +53,7 @@ const sorted = (xs) => [...new Set(xs)].sort()
 export const CLOSED_BAR_SCOPE = 'closed-bar-history'
 
 /** The drawing families a script may use, in a fixed order. `obj:<family>` must be admitted. */
-export const DRAWING_FAMILIES = Object.freeze(['line', 'label', 'box', 'table'])
+export const DRAWING_FAMILIES = Object.freeze(['line', 'label', 'box', 'table', 'linefill', 'polyline'])
 
 /** The states of a verdict that mean "this runs for a member with nothing withheld". */
 export const RUNS_STATES = Object.freeze(['runs', 'runs-with-notes'])
@@ -145,11 +145,12 @@ export function buildAssistantPineReference({ allowlist, doorNames, examples = [
     .map(([name, v]) => ({ name, call: v.probe }))
     .sort((a, b) => (a.name < b.name ? -1 : 1))
 
-  // ⛔ no `matrix.*` / `map.*` among the arrays: a matrix is listed apart, only while `collections:matrix` is admitted
-  // (engine 133); a map is admitted for a member's own script (engine 145) and not offered to the assistant
-  // (`pine_authoring.NOT_FOR_THE_ASSISTANT`), so none of its names is ever listed
+  // ⛔ no `matrix.*` / `map.*` among the arrays: each is listed apart, only while its own capability is admitted (a matrix
+  // since engine 133; a map since engine 145, offered to the assistant 2026-12-31: it told a member Pine maps were not
+  // available here while this engine ran them)
   const arrays = sorted(keysOf(ARRAY_FNS).filter((k) => (k.startsWith('array.') || k === 'str.split') && has('collections:array')))
   const matrices = sorted(keysOf(ARRAY_FNS).filter((k) => k.startsWith('matrix.') && has('collections:matrix')))
+  const maps = sorted(keysOf(ARRAY_FNS).filter((k) => k.startsWith('map.') && has('collections:map')))
   const text = sorted([...keysOf(TEXT_FNS), ...keysOf(RUN_TEXT_FNS).filter((k) => !k.includes('/'))])
 
   const outputs = sorted([...keysOf(outputCalls), 'fill'])
@@ -183,6 +184,7 @@ export function buildAssistantPineReference({ allowlist, doorNames, examples = [
     text,
     arrays,
     matrices,
+    maps,
     // ⛔ only names a script can CALL: CO-2 (#1984, engine 84) put an internal step in the table (`color comparable`,
     // `colours.js::COLOUR_COMPARABLE`, a name with a space), as `text` drops the run's internal `/` variants above
     colours: sorted(keysOf(COLOUR_FNS).filter((k) => !/\s/.test(k))),

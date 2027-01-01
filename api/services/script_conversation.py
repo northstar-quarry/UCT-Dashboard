@@ -57,8 +57,8 @@ MAX_SCRIPT_CALLS = 2
 NAMED_PINE_REPAIR = (
     "The member asked for this IN PINE, so do not decline it for a feature this document does not list: write it in "
     "Pine with what the document lists. A matrix is written as a Pine matrix (`matrix.new<float>(rows, columns, "
-    "value)` and the functions listed under MATRICES); a map is not in this document, so it is two arrays, keys and values, "
-    "kept in step (array.indexof on the keys finds a value); a type the member names is your own `type` with its "
+    "value)` and the functions listed under MATRICES); a map is a Pine map (`map.new<string, int>()` and the "
+    "functions listed under MAPS); a type the member names is your own `type` with its "
     "fields, when the document lists types, else parallel arrays. Say in `reply`, in one sentence, how the script holds "
     "what was named when it is not the named kind (\"the counts by weekday are kept as two arrays, days and counts\"). "
     "Answer `unsupported` again only if NO Pine script here can compute what was asked, naming the one part that "
@@ -778,7 +778,18 @@ def recent_turns_text(turns: Any) -> str:
     if not rows:
         return ""
     return ("\n\n<recent_turns>" + dc.escape_json([{"role": t["role"], "text": t["text"]} for t in rows])
-            + "</recent_turns> The conversation so far, oldest first: read the request in its light.")
+            + "</recent_turns> The conversation so far, oldest first: read the request in its light."
+            + (ANSWER_RULE if rows[-1]["role"] == "assistant" and "?" in rows[-1]["text"] else ""))
+
+
+#: ⭐⭐ (2026-12-31, ambiguous_clarify-003) asked for one kind of event, the member answered UCT's question with two conditions,
+#: and the build drew those two alone: the event they had asked for was nowhere in it
+ANSWER_RULE = (" The last assistant turn asked something, so this request may be its answer. An answer ADDS to what the member "
+               "first asked for and replaces none of it: build the thing first asked for, with the answer as its details (asked "
+               "for an EVENT, then told two conditions, it is that event on bars where both hold; when the answer does not "
+               "define the event itself, use its usual definition and say so). A few words that pick ONE reading of an unclear "
+               "ask (\"the ... one\") choose between readings of the SAME thing: when the build is already that reading, keep it "
+               "and say so, never add a second study beside it.")
 
 
 def edit_text(prior: Optional[Mapping[str, Any]], lane: str, version: str = "5") -> str:
@@ -1155,6 +1166,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     fallback = None                 # (review of #3762, H2) a valid edit sent back for keeping too little
     named_pine_repaired = False     # (2026-12-11) the one repair a declined Pine build the member named may cost
     verify_repaired = False         # ⭐⭐ (2026-12-07, self-verification) the one repair a check on real bars may cost
+    reviewed = False                # (2026-12-31) has this turn had its review (`door_review`)?
+    review_extra = 0                # ...and the one call past `MAX_SCRIPT_CALLS` the repair it starts may get
     spec_tried = None               # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
     verdicts: Dict[str, Any] = {}
     detected: Dict[str, Any] = {}                   # this turn's scripts, each read once by the capability detector
@@ -1360,7 +1373,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                         verified(pine))
 
     logged: Dict[str, int] = {}                     # (2026-12-12) the trace keys already there, for the repair log
-    while attempts < MAX_SCRIPT_CALLS:
+    while attempts < MAX_SCRIPT_CALLS + review_extra:
         if cancelled is not None and cancelled.is_set():
             return _refused("internal:timeout", **extra())
         # ⭐ THE CAPS ARE CONSULTED BEFORE EVERY SPEND, the shape repair included.
@@ -1527,8 +1540,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             # ⭐⭐ (2026-12-11, 600-idea dev set A, lane L "lane not honoured": lane_specific-003/-005/-006/-008) A MEMBER
             # WHO NAMES PINE GETS PINE WHEREVER THIS ENGINE CAN HOLD IT. "Build it in Pine with a matrix ..." and "use a
             # map in Pine ..." were declined here (the assistant's Pine document listed no matrix or map; it lists matrices since
-            # engine 133; maps run for a member's own pasted script since engine 145 and are not in it yet) and answered in
-            # JavaScript.
+            # engine 133 and maps since 2026-12-31) and answered in JavaScript.
             # One repair, inside this turn's call limit: the member named Pine, so build it with what the document
             # lists (`NAMED_PINE_REPAIR`); a second decline stands and is handed on as before.
             from api.services import data_catalogue
@@ -1704,6 +1716,34 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                                                   "content": door_self_verify.repair_note(verdict.facts,
                                                                                           list(verdict.findings),
                                                                                           lane="script")}]},
+                ]
+                continue
+        # ⭐⭐ (2026-12-31) THE REVIEW (`door_review`, DOOR_REVIEW), the JavaScript lane's rule: a finished script is read
+        # against the member's words once a turn; a fault of the build it is sure of gets one repair with this script as
+        # the fallback, and a repair that checks worse, or stops running, is not shipped
+        from api.services import door_review
+        if problem is None and review_extra and fallback is not None:
+            if door_review.repair_broke(verified(fallback[2]), verified(pine)):
+                trace["script"][door_review.WORSE] = True
+                return ship(*fallback)
+        elif problem is None and not reviewed and door_review.mode() != "off" and not picture and tool_use_id:
+            reviewed = True
+            read = door_review.review(message, pine, reply, verified(pine), turns=turns, chart=chart,
+                                      prior_source=(prior or {}).get("source"), user_id=user_id, market_date=market_date,
+                                      cap_usd=cap_usd, calls=calls, trace=trace["script"], lane="pine")
+            cost_usd += read["usd"]
+            tokens["input"] += read["input"]
+            tokens["output"] += read["output"]
+            wrong = door_review.of_build(read["faults"]) if door_review.mode() == "on" else []
+            if wrong and _dct.another_call_fits("pine_repair"):
+                review_extra = max(1, attempts + 1 - MAX_SCRIPT_CALLS)
+                fallback = (answer, reply, pine)
+                trace["script"][door_review.REPAIRED] = True
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": door_review.repair_note(wrong, "script")}]},
                 ]
                 continue
         if problem is None:

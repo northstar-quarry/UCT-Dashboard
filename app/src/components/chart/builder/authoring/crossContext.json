@@ -12,7 +12,7 @@
   "scriptTimeframes": ["W", "M", "D", "5", "10", "15", "30", "60", "120", "240"],
   "scriptReadFields": ["open", "high", "low", "close", "volume"],
   "scriptIntrabarMinutes": ["1", "5", "15", "30", "60"],
-  "scriptReadBackMax": 200,
+  "scriptReadBackMax": 260,
   "scriptReadAhead": 31,
   "scriptReadHelpers": {"sma": {"fn": "sma", "series": "src"}, "ema": {"fn": "ema", "series": "src"}, "rma": {"fn": "rma", "series": "src"},
     "wma": {"fn": "wma", "series": "src"}, "hma": {"fn": "hma", "series": "src"}, "rsi": {"fn": "rsi", "series": "src"},

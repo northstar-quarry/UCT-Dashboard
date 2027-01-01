@@ -33,6 +33,8 @@ import { latchRuntimePanePermission } from '../../../../lib/runtimePanePermissio
 import { latchRuntimeLists, latchRuntimeAdmission } from '../../engine/runtimeKill.js'
 import { isStrategyWindowDefinition } from '../../engine/strategyWindow.js'
 import { hostObjectReaderOpts, hostObjectRun } from '../../engine/hostObjects.js'
+import { computeFor } from '../../engine/nativeRegistry.js'
+import { carriesRunHalf, runHalfOf, runtimeObjectsOf } from '../../engine/runtime/runtimeObjects.js'
 import { toRenderState } from '../../engine/objectRenderState.js'
 import { drawnTexts } from '../../engine/objectTextContrast.js'
 import { memberPaneDefinition } from '../memberPane/memberPaneDefinition.js'
@@ -185,6 +187,23 @@ export function placedOf(def, bars, where, max, supply = {}) {
   }
 }
 
+/** ⭐⭐ (2026-12-31, lane_specific-005) THE DRAWINGS OF A SCRIPT WHOSE RUN HALF MAKES THEM (`compute.runtimeObjects`): its plots are
+ *  formulas, and the chart draws its tables and lines from the bar-by-bar run wherever that run is served here
+ *  (`nativeRegistry.withRunHalf`). ⚰️ This check read the host half's own loss note, so a table the member's chart draws in
+ *  full was told to them as "the chart does not draw all of this script's tables". `{live, rested}`, or null where the run
+ *  is not served (the host half stands, and its loss is true). `rested`: the run started at the symbol's listing. */
+function runHalfDrawings(def, bars, where, supply) {
+  if (!carriesRunHalf(def)) return null
+  const fromListing = chartReachesListing(where)
+  const cols = computeFor(checkedOf(def), bars, undefined,
+    headlessContextOf(def, { tf: where.tf, symbol: symbolOf(where), historyFromListing: fromListing, ...supply }))
+  const half = runHalfOf(cols), drawn = runtimeObjectsOf(cols)
+  if (!half || half.state !== 'served' || !drawn) return null
+  const live = { label: 0, line: 0, box: 0, table: 0, other: 0 }
+  for (const o of drawn.live) live[FAMILIES.includes(o && o.family) ? o.family : 'other'] += 1
+  return { live, rested: fromListing }
+}
+
 /** The drawing facts of a Pine script the chart door draws on the host lane, or null. Never throws. */
 export function drawingsOf(source, bars, where = {}, supply = {}) {
   try {
@@ -192,6 +211,8 @@ export function drawingsOf(source, bars, where = {}, supply = {}) {
     const def = definitionOnChart(pane, chartReachesListing(where))
     if (!def) return null
     const ops = def.objects && Array.isArray(def.objects.ops) ? def.objects.ops.length : 0
+    const run = runHalfDrawings(def, bars, where, supply)
+    if (run) return { lost: null, causes: [], ops: Math.max(ops, 1), live: run.live, texts: [], withheld: withheldOf(def), ...(run.rested ? { rested: true } : {}) }
     return {
       lost: drawingLossOf(pane),
       causes: causesOf(pane),
@@ -507,7 +528,7 @@ function answerOf(req) {
       const def = pane && pane.ok === true ? pane.definition : null
       drawings.placed = def ? placedOf(def, bars, where, max) : null
     }
-    return { ...out, drawings }
+    return { ...out, drawings, ...(drawings && drawings.rested ? { fromListing: true } : {}) }
   } catch {
     return out
   }

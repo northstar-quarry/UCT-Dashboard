@@ -34,7 +34,8 @@ def test_a_loop_over_70_days_is_answered_in_a_few_rounds():
 def test_the_days_ahead_are_the_same_field_and_nothing_else():
     assert ssl.read_ahead() == CROSS["scriptReadAhead"]
     assert ssl.with_reads_ahead(["|D|low|3"]) == ["|D|low|3"] + [f"|D|low|{4 + j}" for j in range(ssl.read_ahead())]
-    assert ssl.with_reads_ahead(["|D|close|199"]) == ["|D|close|199", "|D|close|200"]
+    last = ssl.read_back_max()
+    assert ssl.with_reads_ahead([f"|D|close|{last - 1}"]) == [f"|D|close|{last - 1}", f"|D|close|{last}"]
     # (2026-12-29) the newest finished period alone brings nothing with it; CONTROL: one asked beside it still does
     assert ssl.with_reads_ahead(["|D|close", "SPY|W|high"]) == ["|D|close", "SPY|W|high"]
     assert len(ssl.with_reads_ahead(["|D|close", "|D|close|1"])) == 2 + ssl.read_ahead()

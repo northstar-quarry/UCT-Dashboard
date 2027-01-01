@@ -222,6 +222,7 @@ def plain_read_name(name: Any) -> str:
     report" is "Calendar days since the report for the latest earnings report"."""
     text = re.sub(r",\s+as UCT knew it on each bar$", "", str(name or "").strip())
     text = re.sub(r",\s+(for|of|in|on)\s+", r" \1 ", text)
+    text = re.sub(r"^the latest daily\s+", "", text, flags=re.I)     # (2026-12-31) "the latest daily calendar days since ..."
     return text[:1].upper() + text[1:] if text[:1].islower() else text
 
 
@@ -230,9 +231,9 @@ def daily_notes_true(said: Any, source: Any, chart: Any) -> str:
     reads is taken out, and each note that stays names its read plainly (`plain_read_name`). Never raises."""
     text = str(said or "")
     try:
-        if not on(DAILY_ENV) or " exists only as a daily value" not in text:
-            return text
         from api.services import definition_conversation as dconv
+        if not on(DAILY_ENV) or dconv.DAILY_ONLY_SAID not in text:
+            return text
         from api.services import script_js_conversation as sjs
         for data_id in sjs.declared_data(source):
             for name in dconv.daily_only_names([data_id], chart):
