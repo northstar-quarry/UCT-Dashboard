@@ -1,0 +1,411 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2027-01-01) Create Indicator, understand and check: drawings a run makes are never called lost; another symbol is read k periods back; a table alone has no pane of its own; marks are large enough to see and keep their size; names a trader reads. Each rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "UC-1",
+   "mutant": "the self-check reads the half that lost the drawings",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "    if (run) return { lost: null,",
+   "to": "    if (false) return { lost: null,",
+   "rail": "cd app && npx vitest run src/components/chart/builder/doorVerify/doorVerifyDrawings.runHalf.test.js --maxWorkers=2",
+   "expectRed": "is counted as drawn"
+  },
+  {
+   "id": "UC-3",
+   "mutant": "the window says drawings are lost though the run drew them",
+   "file": "app/src/components/chart/builder/authoring/scriptAnswer.js",
+   "from": "if (drew && drew.drawingsFromRun === true) pasted",
+   "to": "if (false) pasted",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/scriptAnswer.runHalf.test.js --maxWorkers=2",
+   "expectRed": "it runs, nothing is lost"
+  },
+  {
+   "id": "UC-4",
+   "mutant": "the panel ignores the run",
+   "file": "app/src/components/chart/builder/PineEditorStatus.jsx",
+   "from": "status.lostDrawings && !(run && run.drawingsFromRun)",
+   "to": "status.lostDrawings",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/scriptAnswer.runHalf.test.js --maxWorkers=2",
+   "expectRed": "the panel under a pasted script"
+  },
+  {
+   "id": "UC-5",
+   "mutant": "a count back on another symbol is dropped",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "      if (f) return __readAt(k, f, src, ago);",
+   "to": "      if (f) return __readAt(k, f, src);",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneSymbolBack.test.js --maxWorkers=2",
+   "expectRed": "a year back on a 5 minute chart"
+  },
+  {
+   "id": "UC-6",
+   "mutant": "a count back with no timeframe reads this bar",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "try { __i = at - ago; return __readAt(k, f, src); }",
+   "to": "try { return __readAt(k, f, src); }",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneSymbolBack.test.js --maxWorkers=2",
+   "expectRed": "with no timeframe"
+  },
+  {
+   "id": "UC-7",
+   "mutant": "a count past the bound is not refused",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "ago < 0 || (f && ago > __READ_BACK_MAX)",
+   "to": "ago < 0",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneSymbolBack.test.js --maxWorkers=2",
+   "expectRed": "refused by name"
+  },
+  {
+   "id": "UC-8",
+   "mutant": "a table alone keeps an empty pane",
+   "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+   "from": "  return { ...meta, pane: 'price' }",
+   "to": "  return meta",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tableOnlyPane.test.js --maxWorkers=2",
+   "expectRed": "a table alone stands on the price chart"
+  },
+  {
+   "id": "UC-9",
+   "mutant": "a label beside the table loses its pane",
+   "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+   "from": "made.every((d) => d && d.kind === 'table')",
+   "to": "made.some((d) => d && d.kind === 'table')",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tableOnlyPane.test.js --maxWorkers=2",
+   "expectRed": "another drawing beside the table"
+  },
+  {
+   "id": "UC-10",
+   "mutant": "an edit that names no size resets it",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "row.marker ? row.marker.size : signalMarkerSize(op)",
+   "to": "signalMarkerSize(op)",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/markerSize.test.js --maxWorkers=2",
+   "expectRed": "keeps the one it had"
+  },
+  {
+   "id": "UC-11",
+   "mutant": "a new signal keeps the size nobody could see",
+   "file": "app/src/components/chart/builder/authoringIntent.js",
+   "from": "export const SIGNAL_MARKER_SIZE = 1.5",
+   "to": "export const SIGNAL_MARKER_SIZE = 1",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/markerSize.test.js --maxWorkers=2",
+   "expectRed": "half as large again"
+  },
+  {
+   "id": "UC-12",
+   "mutant": "a request is kept as a name",
+   "file": "app/src/components/chart/builder/authoring/readableName.js",
+   "from": " || ASKS.test(n)) return null",
+   "to": ") return null",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/readableName.test.js --maxWorkers=2",
+   "expectRed": "are not names"
+  },
+  {
+   "id": "UC-13",
+   "mutant": "a plain-words name longer than the machine one is kept",
+   "file": "app/src/components/chart/builder/authoring/readableName.js",
+   "from": "  return !!words && words.length < String(derivedName || '').trim().length\n",
+   "to": "  return !!words\n",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/readableName.test.js --maxWorkers=2",
+   "expectRed": "so does a shorter one"
+  },
+  {
+   "id": "UC-14",
+   "mutant": "the slower average is called the fast one",
+   "file": "app/src/components/chart/builder/authoring/panelNumbers.js",
+   "from": "sort((a, b) => a.value - b.value)",
+   "to": "sort((a, b) => b.value - a.value)",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/panelNumbersNames.test.js --maxWorkers=2",
+   "expectRed": "the fast and the slow one"
+  },
+  {
+   "id": "UC-15",
+   "mutant": "a unit conversion is offered as a setting",
+   "file": "app/src/components/chart/builder/authoring/panelNumbers.js",
+   "from": "if (plumbing(s, at) || isUnit(s, at, def)) continue",
+   "to": "if (plumbing(s, at)) continue",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/panelNumbersNames.test.js --maxWorkers=2",
+   "expectRed": "weeks into days"
+  },
+  {
+   "id": "UC-16",
+   "mutant": "a year that began before the chart is summed from its first bar (the shipped defect)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (t === 0 && !rth && beganEarlier(anchor)) s.late",
+   "to": "if (false) s.late",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePeriodBack.test.js",
+   "expectRed": "without them the line is blank"
+  },
+  {
+   "id": "UC-18",
+   "mutant": "a holiday before the first trading day reads as a missed day",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "&& day.slice(5) !== \"01-01\") missed++",
+   "to": "&& true) missed += 2",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePeriodBack.test.js",
+   "expectRed": "a holiday before it included"
+  },
+  {
+   "id": "UC-19",
+   "mutant": "the day the chart is on is summed twice",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (d >= day) break;\n      if (__PERIOD_KEYS[unit](d)",
+   "to": "if (d > day) break;\n      if (__PERIOD_KEYS[unit](d)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePeriodBack.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "UC-20",
+   "mutant": "the extreme of a window ignores where the window starts",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (m.s[mid] < lo) p = mid + 1; else q = mid;",
+   "to": "if (m.s[mid] < 0) p = mid + 1; else q = mid;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneExtremeAny.test.js",
+   "expectRed": "equals the walk"
+  },
+  {
+   "id": "UC-17",
+   "mutant": "the days before the chart are summed although the period's start is not held",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "return before ? r : null;",
+   "to": "return r;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePeriodBack.test.js",
+   "expectRed": "half a year is not the year"
+  },
+  {
+   "id": "UC-21",
+   "mutant": "the drawdown never marks the bars before",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (__i > 0 && (st.open || st.closed.length)) mark(__i - 1);",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTrade.test.js",
+   "expectRed": "the curve's own fall"
+  },
+  {
+   "id": "UC-22",
+   "mutant": "the gross drawdown forgets the marked bars",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "g.maxDrawdownPct = drawn(g.maxDrawdownPct, gdd, gpk, ge); ",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTrade.test.js",
+   "expectRed": "every measure of both"
+  },
+  {
+   "id": "UC-23",
+   "mutant": "a base a newer one took the place of is still forming",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "b.status === \"forming\" ? \"replaced\" : b.status",
+   "to": "b.status",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReferenceStructures.test.js",
+   "expectRed": "random 1"
+  },
+  {
+   "id": "UC-24",
+   "mutant": "a document without its source loses its sections",
+   "file": "app/src/components/chart/engine/pinePresentation.js",
+   "from": "  const rows = isObj(def.meta) && Array.isArray(def.meta.inputLayout) ? def.meta.inputLayout : []",
+   "to": "  const rows = []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/pinePresentation.test.js",
+   "expectRed": "each setting under the section"
+  },
+  {
+   "id": "UC-25",
+   "mutant": "a section named through a variable is not read",
+   "file": "app/src/components/chart/engine/pinePresentation.js",
+   "from": "words.get(String(v.name)) ?? null",
+   "to": "null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/pinePresentation.test.js",
+   "expectRed": "a section named through a variable"
+  },
+  {
+   "id": "UC-26",
+   "mutant": "a weekly read below a day goes back to the check's own minutes",
+   "file": "api/services/door_self_verify.py",
+   "from": "k[\"tf\"] in (\"W\", \"M\") and k[\"tf\"] in minute",
+   "to": "k[\"tf\"] in () and k[\"tf\"] in minute",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_self_check_market_reads.py",
+   "expectRed": "test_THE_FINDING_a_weekly_read_on_a_five_minute_chart"
+  },
+  {
+   "id": "UC-27",
+   "mutant": "the days the store does not hold yet are not added",
+   "file": "api/services/door_self_verify.py",
+   "from": "by_day.append(_days_through(read_history(sym, \"D\", confirm_cap(\"D\")), rows))",
+   "to": "by_day.append(read_history(sym, \"D\", confirm_cap(\"D\")))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_self_check_market_reads.py",
+   "expectRed": "test_THE_FINDING_a_weekly_read_on_a_five_minute_chart"
+  },
+  {
+   "id": "UC-28",
+   "mutant": "a state is judged on the newest bars alone",
+   "file": "api/services/door_self_verify.py",
+   "from": "            v.findings = v.findings + stuck\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_THE_FINDING_a_state_with_no_way_out"
+  },
+  {
+   "id": "UC-29",
+   "mutant": "a part moved to a place counts as taken away",
+   "file": "api/services/edit_preserve.py",
+   "from": "takes_away(_MOVED_TO_A_PLACE.sub(\" \", message))",
+   "to": "takes_away(message)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_edit_keeps_parts.py",
+   "expectRed": "test_THE_FINDING_a_part_moved_to_a_place"
+  },
+  {
+   "id": "UC-30",
+   "mutant": "a weak break makes a zone whatever strength is asked",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "(minMove === 0 || (up ? c - bh : bl - c) >= minMove * rangeTo(at))",
+   "to": "true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneStructure.test.js",
+   "expectRed": "none at 1.9"
+  },
+  {
+   "id": "UC-31",
+   "mutant": "the gone part stays in the name",
+   "file": "api/services/reply_claims.py",
+   "from": "_title_without(name.strip() or title, gone) or _title_of_drawn(drawn)",
+   "to": "_title_of_drawn(drawn)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_title_and_steps.py",
+   "expectRed": "test_THE_FINDING_a_dropped_line_leaves_the_title"
+  },
+  {
+   "id": "UC-32",
+   "mutant": "a part named without an article opens no removal rule",
+   "file": "api/services/door_build_rules.py",
+   "from": "(?!(?:it|below|under|from|in|to|of)\\b)[a-z0-9]\")",
+   "to": "(the|those|that|all|both)\\b\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_rule_gate.py",
+   "expectRed": "test_a_named_rule_is_handed_over_uncached[lose"
+  },
+  {
+   "id": "UC-33",
+   "mutant": "a pill label loses its shape on the way to the chart",
+   "file": "app/src/components/chart/engine/objectRenderState.js",
+   "from": "(p.pill === true ? { pill: true } : {})",
+   "to": "({})",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneLabelNudge.test.js",
+   "expectRed": "its corners half its height"
+  },
+  {
+   "id": "UC-34",
+   "mutant": "a data note shows the series' codes",
+   "file": "api/services/door_self_verify.py",
+   "from": "data_catalogue.short_words((held.get(t) or {}).get(\"words\")) or t for t",
+   "to": "t for t",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_self_verify.py",
+   "expectRed": "test_a_build_that_also_reads_a_longer_series_says_which_choice_is_short"
+  },
+  {
+   "id": "UC-35",
+   "mutant": "a settings layout takes a script past the size it can be saved at",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  return storedBytesOf(out) > storeCapOf(out) && storedBytesOf(def) <= storeCapOf(def) ? def : out",
+   "to": "  return out",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/pinePresentation.test.js",
+   "expectRed": "left off where it alone takes the document past"
+  },
+  {
+   "id": "UC-36",
+   "mutant": "a document that loses its run half loses its settings layout",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "docOut = withInputLayout(withoutRunHalf(definition, t), source)",
+   "to": "docOut = withoutRunHalf(definition, t)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalf.test.jsx",
+   "expectRed": "A6 CONTROL"
+  },
+  {
+   "id": "UC-37",
+   "mutant": "the newest mark is the first signal's, not the newest of all",
+   "file": "app/src/components/chart/builder/studio/fireCount.js",
+   "from": "if (f && f.lastBar != null && (!best || f.last > best.last)) best = f",
+   "to": "if (f && f.lastBar != null && !best) best = f",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/newestMark.test.jsx",
+   "expectRed": "is the newest of ALL its signals"
+  },
+  {
+   "id": "UC-38",
+   "mutant": "words in two boxes at one price lie on each other",
+   "file": "app/src/components/chart/engine/objectBoxText.js",
+   "from": "if (at) out[i] = { dx: at.x0 - t.x0, dy: at.y0 - t.y0 }",
+   "to": "if (at) out[i] = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/boxTextApart.test.js",
+   "expectRed": "are both read"
+  },
+  {
+   "id": "UC-39",
+   "mutant": "a Pine or ported script's box words move too",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "if (!state.boxTextInView || typeof ctx.measureText !== 'function') return null",
+   "to": "if (typeof ctx.measureText !== 'function') return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/boxTextApart.test.js",
+   "expectRed": "ported script's never move"
+  },
+  {
+   "id": "UC-40",
+   "mutant": "a table gone in the evening is not found",
+   "file": "api/services/door_after_hours.py",
+   "from": "later = (run(list(rows) + [extra]) or {}).get(\"drawings\")",
+   "to": "later = (run(list(rows)) or {}).get(\"drawings\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_after_hours.py",
+   "expectRed": "test_a_table_left_out_of_an_evening_bar_is_found"
+  },
+  {
+   "id": "UC-41",
+   "mutant": "an unsettled follow-up is a new build",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    prior = maybe\n",
+   "to": "                    prior = None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maybe_edit.py",
+   "expectRed": "test_A_CHANGE_KEEPS_EVERY_EDIT_CHECK"
+  },
+  {
+   "id": "UC-42",
+   "mutant": "the mark of a repair reaches the member",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if offered and isinstance(answer, dict):",
+   "to": "            if maybe and isinstance(answer, dict):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maybe_edit.py",
+   "expectRed": "test_A_REPAIR_THAT_SAYS_THE_MARK_AGAIN"
+  },
+  {
+   "id": "UC-43",
+   "mutant": "a value said to be in the legend is not put there",
+   "file": "api/services/door_legend_reading.py",
+   "from": "return _declared(source, keys) if keys and not _machine_named",
+   "to": "return None if keys and not _machine_named",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maybe_edit.py",
+   "expectRed": "test_a_value_said_to_be_in_the_legend_is_put_there"
+  },
+  {
+   "id": "UC-44",
+   "mutant": "an undo of two reads as an undo of one",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "...(back.said || !back.lines ? { said: line } : {})",
+   "to": "...(!back.lines ? { said: line } : {})",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/undoCounted.test.js",
+   "expectRed": "what the member reads says both changes"
+  },
+  {
+   "id": "UC-45",
+   "mutant": "the assistant's refusal is replaced by a canned one",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "/\\bdid not build that named indicator\\b/i",
+   "to": "/named indicator/i",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/plainWords.test.js",
+   "expectRed": "the assistant's own reason is said"
+  },
+  {
+   "id": "UC-46",
+   "mutant": "a name for every hour is dropped whole",
+   "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+   "from": "export const OUTPUT_NAMES_MAX = 300",
+   "to": "export const OUTPUT_NAMES_MAX = 12",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneValueNames.test.js",
+   "expectRed": "the bounds are the bounds"
+  }
+ ]
+}

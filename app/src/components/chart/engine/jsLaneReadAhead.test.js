@@ -93,7 +93,8 @@ describe('a loop over days that stops at its first missing value costs a few rou
     // ⭐ the newest finished period alone brings nothing with it; CONTROL: one asked beside it still does
     expect(withReadsAhead(['|D|close', 'SPY|W|high'])).toEqual(['|D|close', 'SPY|W|high'])
     expect(withReadsAhead(['|D|close', '|D|close|1'])).toHaveLength(2 + SCRIPT_READ_AHEAD)
-    expect(withReadsAhead(['|D|close|199'])).toEqual(['|D|close|199', '|D|close|200'])
+    const last = SCRIPT_READ_BACK_MAX
+    expect(withReadsAhead([`|D|close|${last - 1}`])).toEqual([`|D|close|${last - 1}`, `|D|close|${last}`])
     expect(withReadsAhead(['|D|sma(close,20)', '|5|close[]', '|D|close|now', '|D|close|raw'])).toEqual(['|D|sma(close,20)', '|5|close[]', '|D|close|now', '|D|close|raw'])
   })
 })

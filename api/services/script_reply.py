@@ -184,10 +184,12 @@ def reply_fast_on() -> bool:
 
 def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str, *, last_call_s: Any, user_id: Any,
                 market_date: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Optional[Dict[str, Any]] = None,
-                cap_chars: int = 600, tagged: bool = False) -> Dict[str, Any]:
+                cap_chars: int = 600, tagged: bool = False, raw: bool = False, effort: str = REPLY_CALL_EFFORT,
+                max_tokens: int = REPLY_CALL_MAX_TOKENS, timeout_s: float = REPLY_CALL_TIMEOUT_S) -> Dict[str, Any]:
     """The one reply-only `messages.create` both reply calls share (`model_reply`, `checked_reply`): room, spend caps,
     the turn's clock, the ledger. ``key`` names it in the trace and in ``calls``; ``tagged``: the answer is the text
-    between <reply> tags, and an answer without them is nothing said. Never raises."""
+    between <reply> tags, and an answer without them is nothing said; ``raw`` (`door_review`): the answer's text as it
+    came, never a reply. Never raises."""
     out: Dict[str, Any] = {"reply": "", "usd": 0.0, "input": 0, "output": 0}
     trace = trace if trace is not None else {}
     try:
@@ -204,23 +206,23 @@ def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str,
         from api.services.engine import _get_anthropic_client
         from api.services import definition_conversation as dconv
         left = dconv.turn_seconds_left()
-        timeout = REPLY_CALL_TIMEOUT_S if left is None else max(3.0, min(REPLY_CALL_TIMEOUT_S, left - 3.0))
+        timeout = timeout_s if left is None else max(3.0, min(timeout_s, left - 3.0))
         client = _get_anthropic_client()
 
         def send(**request: Any) -> Any:                # each ask is bounded by what the turn has left THEN
             now = dconv.turn_seconds_left()
-            bound = timeout if now is None else max(3.0, min(REPLY_CALL_TIMEOUT_S, now - 3.0))
+            bound = timeout if now is None else max(3.0, min(timeout_s, now - 3.0))
             return client.with_options(max_retries=0, timeout=bound).messages.create(**request)
-        effort = {"output_config": {"effort": REPLY_CALL_EFFORT}} if dc.door_effort_kwargs() else {}
+        effort_kw = {"output_config": {"effort": effort}} if dc.door_effort_kwargs() else {}
         import time
         started = time.monotonic()
         try:
             from api.services import door_call_shape   # a rejected request falls back to the model production ran before
             from api.services import door_speed        # (2026-12-25) fast mode like every door call; DOOR_REPLY_FAST=off
             sender = (lambda **r: door_speed.send(send, r)) if reply_fast_on() else send
-            msg = capped_call.call(lambda **r: door_call_shape.create(sender, r, dconv.turn_seconds_left), dict(model=dc.MODEL, max_tokens=REPLY_CALL_MAX_TOKENS, system=system,
-                                              messages=messages, **effort),
-                                   dconv.turn_seconds_left, cap=REPLY_CALL_MORE_TOKENS)
+            msg = capped_call.call(lambda **r: door_call_shape.create(sender, r, dconv.turn_seconds_left), dict(model=dc.MODEL, max_tokens=max_tokens, system=system,
+                                              messages=messages, **effort_kw),
+                                   dconv.turn_seconds_left, cap=max(REPLY_CALL_MORE_TOKENS, max_tokens))
         finally:
             dconv.note_call_seconds(time.monotonic() - started)
         usage = getattr(msg, "usage", None)
@@ -239,7 +241,7 @@ def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str,
         if tagged:
             inside = re.search(r"<reply>(.*?)</reply>", text, re.S)
             text, cut_off = (inside.group(1) if inside else ""), False
-        out.update({"reply": _clean(text, cap_chars, cut_off), "usd": spent, "input": ins, "output": outs})
+        out.update({"reply": text if raw else _clean(text, cap_chars, cut_off), "usd": spent, "input": ins, "output": outs})
         trace[key] = "said" if out["reply"] else "empty"
         return out
     except Exception as exc:                       # noqa: BLE001 -- the template is the answer

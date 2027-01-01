@@ -36,7 +36,7 @@ def turn():
 
 
 def test_the_table_covers_every_kind_and_a_percentile_is_never_under_its_median():
-    assert set(dc.CALL_SECONDS) == {"formula", "formula_repair", "js", "js_repair", "pine", "pine_repair", "compare"}
+    assert set(dc.CALL_SECONDS) == {"formula", "formula_repair", "js", "js_repair", "pine", "pine_repair", "compare", "review"}
     assert all(0 < p50 <= p75 < dc.TURN_CEILING_S for rows in dc.CALL_SECONDS.values() for p50, p75 in rows)
 
 

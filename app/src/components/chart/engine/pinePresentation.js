@@ -44,13 +44,22 @@ export function pineInputDeclarations(source) {
   const src = String(source || '')
   if (_declMemo.has(src)) return _declMemo.get(src)
   const out = []
+  // ⭐ (2027-01-01) `grp = "Lengths"` ... `group = grp`, the usual way to write it: text bound once at the top, by its name
+  // (null once a name is bound twice: which of them an input reads is not this reader's to say)
+  const words = new Map()
   try {
     const lexed = lexPine(src)
-    const visit = (list) => {
+    const visit = (list, top = true) => {
       for (const st of list || []) {
         const toks = st.header || []
         const eq = findTop(toks, (t) => isPunct(t, '='))
         const nameTok = eq > 0 ? boundName(toks, eq) : null
+        if (nameTok) {
+          const only = toks.length === eq + 2 && toks[eq + 1].kind === 'string' ? String(toks[eq + 1].value) : null
+          words.set(String(nameTok.value), words.has(String(nameTok.value)) || !top ? null : only)
+        }
+        const set = findTop(toks, (t) => isPunct(t, ':='))
+        if (set > 0 && boundName(toks, set)) words.set(String(boundName(toks, set).value), null)
         if (nameTok && toks[eq + 1] && toks[eq + 1].kind === 'ident' && INPUT_CALL(toks[eq + 1].value) && isPunct(toks[eq + 2], '(')) {
           let node = null
           try { node = parseWholeExpression(toks.slice(eq + 1)) } catch { node = null }
@@ -58,7 +67,8 @@ export function pineInputDeclarations(source) {
             const args = node.args || []
             const named = (n) => { const a = args.find((x) => x && x.name === n); return a ? a.value : undefined }
             const positional = args.filter((x) => x && !x.name)
-            const str = (v) => (v && v.type === 'string' ? String(v.value) : null)
+            const str = (v) => (v && v.type === 'string' ? String(v.value)
+              : v && v.type === 'name' ? words.get(String(v.name)) ?? null : null)
             const title = str(named('title')) ?? str(positional[1] && positional[1].value)
             const first = toks[eq + 3]
             const kind = node.name === 'input.bool' || (node.name === 'input' && first && first.kind === 'ident'
@@ -67,7 +77,7 @@ export function pineInputDeclarations(source) {
               inline: str(named('inline')), tooltip: str(named('tooltip')), kind })
           }
         }
-        if (st.sub && st.sub.length) visit(st.sub)
+        if (st.sub && st.sub.length) visit(st.sub, false)
       }
     }
     visit(blockStatements(lexed.tokens, lexed.indents, 0))
@@ -77,6 +87,29 @@ export function pineInputDeclarations(source) {
   }
   _declMemo.set(src, out)
   return out
+}
+
+const LAYOUT_TEXT_MAX = 200
+/**
+ * ⭐⭐ (2027-01-01, lane_specific-023: "settings appear in sections") a script translated whole into formulas keeps no source,
+ * so its sections were lost. This is what such a document carries instead (`meta.inputLayout`): one row per input, in source
+ * order, `{name, group?, inline?, tooltip?, kind?}`. null when no input names a section, a row or a tooltip (the form is the
+ * same without it), so no other document changes.
+ */
+export function inputLayoutOf(source) {
+  const decls = pineInputDeclarations(source)
+  if (!decls.some((d) => d.group || d.inline || d.tooltip)) return null
+  return decls.slice(0, 200).map((d) => ({ name: d.name,
+    ...Object.fromEntries(['group', 'inline', 'tooltip', 'kind'].filter((k) => d[k]).map((k) => [k, String(d[k]).slice(0, LAYOUT_TEXT_MAX)])) }))
+}
+/** The declarations the form reads: the document's own source, else the layout it carries. */
+function declarationsOf(def) {
+  const source = pineSourceOf(def)
+  if (source !== null) return pineInputDeclarations(source)
+  const rows = isObj(def.meta) && Array.isArray(def.meta.inputLayout) ? def.meta.inputLayout : []
+  const text = (v) => (typeof v === 'string' && v ? v : null)
+  return rows.filter((r) => isObj(r) && typeof r.name === 'string').map((r, index) => ({ name: r.name, index, title: null,
+    group: text(r.group), inline: text(r.inline), tooltip: text(r.tooltip), kind: r.kind === 'bool' ? 'bool' : null }))
 }
 
 const COLUMN_LABEL = /^out\d+$/
@@ -194,7 +227,7 @@ export function plotOwnTitlesOf(def) {
 export function pineFieldPresentation(def, drawnName = null) {
   if (!isObj(def) || !Array.isArray(def.inputs)) return EMPTY
   if (_presMemo.has(def)) return _presMemo.get(def)
-  const decls = pineInputDeclarations(pineSourceOf(def))
+  const decls = declarationsOf(def)
   if (!decls.length) { _presMemo.set(def, EMPTY); return EMPTY }
   const byName = new Map(decls.map((d) => [d.name, d]))
   const manifest = def.compute && isObj(def.compute.paramManifest) ? def.compute.paramManifest : {}

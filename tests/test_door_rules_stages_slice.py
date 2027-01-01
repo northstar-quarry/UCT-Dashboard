@@ -21,6 +21,8 @@ LANES = ("formula", "js", "script")
     ("ALL_HISTORY_RULE", ("RUNNING VALUE", "never a fixed lookback", "clamped to the longest it allows",
                           "never built so that it refuses")),
     ("SESSION_SETTING_RULE", ("SETTING", "input.session", "never minutes or a session written into the code")),
+    ("MARKET_HOURS_RULE", ("London 03:00 to 11:30", "inside BOTH windows", "never a third window typed in", "04:00 to 20:00",
+                           "no futures or currency bars")),
     ("VALUE_AT_EVENT_RULE", ("EVERY series it reads has values", "occurrence k needs k+1",
                              "from when the signal can fire")),
 ])

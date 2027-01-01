@@ -21,4 +21,9 @@ describe('Today layout rails (mobile-webkit-audit findings, 2026-12-20)', () => 
   test('on touch, with the hub on screen, the page ends with room to scroll the last card clear of it', () => {
     expect(block('@media (max-width: 1024px)')).toMatch(/html\[data-hub-engaged\]\)\s*\.page\s*\{\s*padding-bottom:\s*calc\(32px \+ 152px\)/)
   })
+  // iPad app, 2027-01-01: a short card (the Wire) left a black hole under itself beside a tall one (My alerts).
+  test('on touch, two abreast, both cards of a row end on one line; the desktop column keeps its own heights', () => {
+    expect(block('@media (max-width: 1024px)')).toMatch(/\.grid\s*\{\s*align-items:\s*stretch;?\s*\}/)
+    expect(block('@media (min-width: 641px)')).toMatch(/\.grid\s*\{[^}]*align-items:\s*start;?\s*\}/)
+  })
 })

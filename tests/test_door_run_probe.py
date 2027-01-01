@@ -73,8 +73,8 @@ def test_an_alert_whose_cross_is_already_past_its_trigger_is_said(source):
     v = checked(source, "alert me when the close reaches 100", ABOVE)
     assert v.ran and v.facts.get("alert_met") == {"up": True, "value": 110.0, "level": 100.0}
     line = dsv.line_for(v) or ""
-    assert ("UCT's check: this alert will not fire yet, because the number it watches is already at 110, above its "
-            "level of 100; it fires only after that number drops below 100 and climbs back to it.") in line
+    assert ("UCT's check: what this alert watches is already above its level (110 against 100), so it fires the next time "
+            "that drops below and crosses back above.") in line
     # the reply's own checks know the sentence as UCT's, by its lead
     from api.services import reply_claims
     assert reply_claims.DOOR_LINE.search(probe.alert_met_said(v.facts["alert_met"]))
@@ -86,7 +86,7 @@ def test_an_alert_whose_cross_is_already_past_its_trigger_is_said(source):
 @pytest.mark.parametrize("source", [HAND, HELPER])
 def test_CONTROL_a_cross_that_can_still_happen_says_nothing(source):
     v = checked(source, "alert me when the close reaches 100", BELOW)
-    assert v.ran and "alert_met" not in v.facts and "will not fire yet" not in (dsv.line_for(v) or "")
+    assert v.ran and "alert_met" not in v.facts and "already above its level" not in (dsv.line_for(v) or "")
 
 
 @pytest.mark.parametrize("source", [LEVEL_ONLY, EITHER])
@@ -126,7 +126,7 @@ def test_the_sentence_does_not_depend_on_how_long_the_check_has_taken(monkeypatc
     monkeypatch.setattr(probe, "PROBE_MAX_SPENT_S", -1.0)      # the clock has always run out
     v = checked(source, "alert me when the close reaches 100", ABOVE)
     assert v.facts.get("alert_met") == {"up": True, "value": 110.0, "level": 100.0}
-    assert "this alert will not fire yet" in dsv.line_for(v)
+    assert "already above its level" in dsv.line_for(v)
 
 
 #: a cross whose newest side is a call: the recorder would make the call a second time on the bar, so it does not ride
@@ -204,8 +204,7 @@ def test_a_cross_down_is_said_the_other_way_round():
     down = HAND.replace("prev < i.lvl && bar.close >= i.lvl", "prev > i.lvl && bar.close <= i.lvl")
     v = checked(down, "alert when the close drops to 100", bars([110.0] * 20 + [90.0] * 60))
     assert v.facts.get("alert_met") == {"up": False, "value": 90.0, "level": 100.0}
-    assert ("already at 90, below its level of 100; it fires only after that number rises above 100 and falls back "
-            "to it.") in dsv.line_for(v)
+    assert "already below its level (90 against 100), so it fires the next time that rises above and crosses back below." in dsv.line_for(v)
 
 
 def test_the_switch_turns_it_off(monkeypatch):
@@ -340,6 +339,6 @@ def test_a_cross_read_once_a_session_is_judged_by_the_newest_sessions_reading():
 
 
 def test_a_count_is_said_as_a_count_and_a_price_with_its_cents():
-    assert "already at 11, above its level of 5;" in probe.alert_met_said({"up": True, "value": 11.0, "level": 5.0})
+    assert "already above its level (11 against 5)" in probe.alert_met_said({"up": True, "value": 11.0, "level": 5.0})
     said = probe.alert_met_said({"up": True, "value": 75.3112, "level": 70.0})
-    assert "already at 75.31, above its level of 70; it fires only after that number drops below 70 " in said
+    assert "already above its level (75.31 against 70), so it fires the next time that drops below " in said

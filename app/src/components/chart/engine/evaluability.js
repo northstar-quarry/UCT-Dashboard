@@ -37,6 +37,7 @@
 // ⛔ NOTHING HERE READS AN INTENT, A LABEL OR A CLIENT-SUPPLIED TYPE. The type is
 // `outputType.js::outputTypeOf`'s, derived from the tree.
 
+import { unpackPath } from './ast/paramMarks.js'
 import { outputTypeOf, OUTPUT_TYPES, isTruthType } from './outputType'
 import { periodReadsRefusalFor, PERIOD_READS_GUARD } from './periodReads'
 import { chartScalarRefusal, CHART_SCALAR_GUARD } from './chartScalars'
@@ -118,9 +119,11 @@ const wholeBack = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1
  *  (`paramInputs.js::writeLiteral`'s two shapes). Twin of `alert_user_series._param_offset_ids`. */
 function paramOffsets(tree, compute) {
   const out = new Set()
-  const manifest = isObj(compute) ? compute.paramManifest : null
-  if (!isObj(manifest)) return out
-  for (const entry of Object.values(manifest)) {
+  const manifest = isObj(compute) && isObj(compute.paramManifest) ? compute.paramManifest : {}
+  // a shift WORKED OUT from a setting (`close[2 * len]`) moves with it too (`paramDerived.js`)
+  const places = isObj(compute) && isObj(compute.paramDerived) ? compute.paramDerived.places : null
+  const worked = { locators: Array.isArray(places) ? places.map((p) => ({ astPath: unpackPath(isObj(p) ? p.at : '') })) : null }
+  for (const entry of [...Object.values(manifest), worked]) {
     const locators = isObj(entry) ? entry.locators : null
     if (!Array.isArray(locators)) continue
     for (const loc of locators) {

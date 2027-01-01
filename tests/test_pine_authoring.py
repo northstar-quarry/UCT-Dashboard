@@ -86,11 +86,12 @@ def test_the_document_is_built_and_is_the_same_every_time():
     # 2026-12-10: 44.5k -> 45k (rule 5's var-seed sentence; rule 4's plot-title sentence, #4620)
     # 2026-12-23: 45k -> 46.5k for matrices (engine 133): the MATRICES names (~0.9k) and their words (~0.8k)
     # 2026-12-25: 46.5k -> 47k (engine 154: what a `ta.*` call in a block or a loop counts, and the names it newly serves)
-    assert 8_000 < len(doc) < 47_000
+    # 2026-12-31: 47k -> 49.5k for maps, line fills and polylines (names, words, their constants)
+    assert 8_000 < len(doc) < 49_500
     assert doc.startswith("You write ONE complete Pine Script indicator")
     for heading in ("LANGUAGE YOU MAY USE", "WHAT A SCRIPT CAN SHOW", "VALUE FUNCTIONS AND VARIABLES", "DRAWING: TABLE",
                     "DRAWING: LINE", "DRAWING: LABEL", "DRAWING: BOX", "DRAWING CONSTANTS", "LIMITS", "TEXT", "ARRAYS",
-                    "MATRICES", "COLOURS", "NEVER", "WORKED EXAMPLES"):
+                    "MATRICES", "MAPS", "COLOURS", "NEVER", "WORKED EXAMPLES"):
         assert f"## {heading}" in doc, heading
     assert "`table.new(" in doc and "`ta.sma`" in doc and "```pine" in doc
 
@@ -128,12 +129,12 @@ def test_a_drawing_family_is_printed_only_when_the_reference_admits_it():
     drawn = set(re.findall(r"`((?:line|label|box|table|linefill|polyline)\.[a-z_0-9]+)\(", doc))
     listed = {op["name"] for fam in REF["families"] for op in REF["drawing"][fam]}
     assert drawn <= listed | {"line.new", "label.new", "box.new", "table.new", "table.cell", "line.delete", "box.delete"}
-    assert not any(n.startswith(("linefill.", "polyline.")) for n in drawn)
+    assert {"linefill.new", "polyline.new"} <= drawn
     ref = copy.deepcopy(REF)
     ref["families"] = [f for f in ref["families"] if f != "table"]
     assert "## DRAWING: TABLE" not in pa.document(ref)
-    # (engine 133: `matrix.` left this list, offered under MATRICES; maps stay out)
-    for banned in ("map.new", "linefill.", "polyline.", "strategy.entry", "request.earnings", "request.financial"):
+    # (engine 133: `matrix.` left this list; maps, line fills and polylines did on 2026-12-31)
+    for banned in ("strategy.entry", "request.earnings", "request.financial"):
         assert banned not in doc, banned
 
 
@@ -302,11 +303,11 @@ def test_an_unreadable_file_is_no_reference(monkeypatch, tmp_path):
         pa.reference.cache_clear()
 
 
-# ═══ engine 133: matrices are offered to the assistant, maps are not ═════════════════════
+# ═══ matrices (engine 133), and maps, line fills and polylines (2026-12-31), are offered to the assistant ═════════════════════
 #
 # `collections:matrix` was admitted for a member's own script on 2026-12-22 (`pine_runtime_allowlist.json`, evidence
-# `docs/pine/evidence/2026-12-22-matrix-grids`) and held back from the assistant. `collections:map` is admitted for a
-# member's own script since engine 145 and is not offered to the assistant (`pa.NOT_FOR_THE_ASSISTANT`).
+# `docs/pine/evidence/2026-12-22-matrix-grids`) and held back from the assistant; so were maps, polylines (engine 145) and
+# line fills (engine 84) until a member was told Pine maps were not available here.
 
 #: a small matrix script of our own: a 2 x 3 grid of close-to-close changes, one cell a bar, read back into a plot and a table
 MATRIX_SCRIPT = """//@version=5
@@ -328,9 +329,30 @@ plot(counts.size(), "Days seen")
 """
 
 
-def test_matrices_are_offered_with_their_names_and_maps_are_not():
-    assert "collections:matrix" in REF["admitted"] and "collections:map" in REF["admitted"]
-    assert pa.not_offered("collections:map")                     # admitted for the member's own script, not offered
+LINEFILL_SCRIPT = """//@version=5
+indicator("Channel", overlay=true)
+hi = ta.highest(high, 20)
+lo = ta.lowest(low, 20)
+if barstate.islast
+    a = line.new(bar_index - 20, hi, bar_index, hi, color=color.teal)
+    b = line.new(bar_index - 20, lo, bar_index, lo, color=color.teal)
+    linefill.new(a, b, color.new(color.teal, 85))
+plot(hi - lo, "Width", display=display.data_window)
+"""
+POLYLINE_SCRIPT = """//@version=5
+indicator("Path", overlay=true)
+var pts = array.new<chart.point>()
+ph = ta.pivothigh(high, 5, 5)
+if not na(ph)
+    pts.push(chart.point.from_index(bar_index - 5, ph))
+if barstate.islast and pts.size() > 1
+    polyline.new(pts, line_color=color.purple, line_width=2)
+plot(pts.size(), "Pivots", display=display.data_window)
+"""
+
+
+def test_matrices_are_offered_with_their_names():
+    assert "collections:matrix" in REF["admitted"]
     assert "collections:matrix" not in pa.NOT_FOR_THE_ASSISTANT and not pa.not_offered("collections:matrix")
     assert REF["matrices"] and all(n.startswith("matrix.") for n in REF["matrices"])
     assert {"matrix.new", "matrix.get", "matrix.set", "matrix.rows", "matrix.columns", "matrix.avg"} <= set(REF["matrices"])
@@ -340,11 +362,22 @@ def test_matrices_are_offered_with_their_names_and_maps_are_not():
     words = pa.capability_words()["collections:matrix"]
     assert f"- {words}" in section(doc, "LANGUAGE YOU MAY USE")
     # what the run does not serve is named, so the writer does not use it
-    for stop in ("outside the matrix", "an `na` cell in arithmetic", "not symmetric", "`eigenvectors` past 2x2",
-                 "Maps (`map.*`) are not offered to you yet"):
+    for stop in ("outside the matrix", "an `na` cell in arithmetic", "not symmetric", "`eigenvectors` past 2x2"):
         assert stop in words, stop
-    # ⛔ no map name is handed over anywhere
-    assert "`map." not in doc.replace("Maps (`map.*`) are not offered to you yet", "")
+
+
+def test_maps_line_fills_and_polylines_are_offered_with_their_names():
+    """What the engine was graded to run is handed to the writer: a member who asked for a Pine map was told there are none."""
+    doc = pa.document()
+    for cap in ("collections:map", "obj:linefill", "obj:polyline"):
+        assert cap in REF["admitted"] and not pa.not_offered(cap)
+        assert f"- {pa.capability_words()[cap]}" in section(doc, "LANGUAGE YOU MAY USE")
+    assert {"map.new", "map.put", "map.get", "map.contains", "map.keys", "map.values", "map.size"} <= set(REF["maps"])
+    assert "`map.put`" in section(doc, "MAPS") and "`polyline.new(" in doc and "`linefill.new(" in doc
+    ref = copy.deepcopy(REF)                                     # CONTROL: none listed, none printed
+    ref["maps"] = []
+    ref["admitted"] = [c for c in ref["admitted"] if c != "collections:map"]
+    assert "## MAPS" not in pa.document(ref)
 
 
 def test_CONTROL_without_the_matrix_admission_nothing_about_matrices_is_printed():
@@ -371,10 +404,12 @@ def test_a_matrix_script_the_assistant_writes_passes_every_gate_the_door_runs(mo
     monkeypatch.setenv(runtime_definitions.CAPABILITY_DENY_ENV, "collections:matrix")
     held = runtime_definitions.script_answer_admission(MATRIX_SCRIPT, caps)
     assert held["admitted"] is False and "collections:matrix" in held["missing"], held
-    # (engine 145) a map script passes the gate too: maps run for a member's own script. The assistant is not offered
-    # them (`pa.NOT_FOR_THE_ASSISTANT`), so no map name is in its document (above)
+    # so do a map (engine 145), a line fill and a polyline of the kind the document now offers
     monkeypatch.delenv(runtime_definitions.CAPABILITY_DENY_ENV)
-    assert runtime_definitions.script_answer_admission(MAP_SCRIPT, pa.script_capabilities(MAP_SCRIPT))["admitted"] is True
+    for src, cap in ((MAP_SCRIPT, "collections:map"), (LINEFILL_SCRIPT, "obj:linefill"), (POLYLINE_SCRIPT, "obj:polyline")):
+        assert pa.script_problem(src) is None and pa.compile_problem(src) is None and pa.unconfirmed_calls(src) == [], cap
+        caps = pa.script_capabilities(src)
+        assert cap in caps and runtime_definitions.script_answer_admission(src, caps)["admitted"] is True, cap
 
 
 # ═══ 4. the server's first look at a script ══════════════════════════════

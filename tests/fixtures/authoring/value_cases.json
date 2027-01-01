@@ -15941,6 +15941,93 @@
     }
    },
    "provenance": "Recorded 2026-12-18 on the LOCAL door at master 3a1aaebb1f (the commit production served that day), driven by the development rig (`round300/round.py drive VC-cap10-b`, the subscription lane), NOT on production as a member: one sample, RIGHT by this case's own rule, 0 of 1,986 bars differing, and the detector reads `method-def` in the script. The words name Pine: the same words without it were answered in the JS lane (arm VC-cap10-a), which is a right answer that holds no method. Owner's ruling in session (2026-12-18): record it this way; a production sample as a member may replace it."
+  },
+  {
+   "id": "map-01",
+   "lane": "script",
+   "chart": "daily",
+   "words": "In Pine, in a pane under the chart, plot how many of the 250 bars before this one closed at the same whole dollar price as this bar, where a bar's whole dollar price is its close rounded down. Keep the counts in a map from the dollar price to its count",
+   "rule": {
+    "digest": "00230a688a0cccf9",
+    "history": [
+     {
+      "digest": "00230a688a0cccf9",
+      "reason": "written from the request's words before the answer was read"
+     }
+    ]
+   },
+   "needs": "a map (`map.new`): a count kept for each key",
+   "distinguishes": "a value on 1,750 of 2,000 bars (nothing before 250 earlier bars exist), above zero on 1,676 of them",
+   "recorded": {
+    "on": "2027-01-01",
+    "front": "65fb53c1d1",
+    "model": "claude-opus-5-5"
+   },
+   "answer": {
+    "turn": "script",
+    "script": {
+     "pine": "//@version=5\nindicator(\"Same whole-dollar closes, prior 250 bars\", overlay=false)\nn = input.int(250, \"Bars before this one\", minval=1, maxval=1000)\nvar m = map.new<int, int>()\nif not na(close[1])\n    k = math.floor(close[1])\n    m.put(k, nz(m.get(k)) + 1)\nif not na(close[n + 1])\n    k2 = math.floor(close[n + 1])\n    c = nz(m.get(k2)) - 1\n    if c > 0\n        m.put(k2, c)\n    else\n        m.remove(k2)\ncnt = bar_index >= n and not na(close) ? nz(m.get(math.floor(close))) : na\nplot(cnt, \"Same-dollar count\", color=color.blue, linewidth=2)"
+    }
+   },
+   "provenance": "Recorded 2027-01-01 on the LOCAL door at 65fb53c1d1 (the change that words this capability), driven by the development rig on the subscription lane, NOT on production as a member: one sample of these words, 0 of 1,750 bars differing, RIGHT by this case's own rule. Same footing as meth-01 (owner's ruling, 2026-12-18); a production sample as a member may replace it. An earlier wording asked for the count over the WHOLE chart; its one sample counted the last 500 bars instead and said so (a whole-chart total depends on where the chart starts, which the door does not build), so it was not right by that wording's rule and was not recorded. These words name the window, and their rule was written before their answer was read."
+  },
+  {
+   "id": "fill-01",
+   "lane": "script",
+   "chart": "daily",
+   "words": "In Pine, draw one line across the highest high of the last 20 bars and one line across the lowest low of the last 20 bars, both from the oldest of those 20 bars to the newest bar, and shade the space between the two lines with a linefill",
+   "rule": {
+    "digest": "330694aa7a11c587",
+    "history": [
+     {
+      "digest": "330694aa7a11c587",
+      "reason": "written from the request's words before the answer was read"
+     }
+    ]
+   },
+   "needs": "the space between two drawn lines shaded (`linefill.new`)",
+   "distinguishes": "two level lines, 108.6485 and 119.0546, from 2027-01-04 to the newest bar, and one fill that joins them",
+   "recorded": {
+    "on": "2027-01-01",
+    "front": "65fb53c1d1",
+    "model": "claude-opus-5-5"
+   },
+   "answer": {
+    "turn": "script",
+    "script": {
+     "pine": "//@version=5\nindicator(\"20-bar high/low range with fill\", overlay=true)\nn = input.int(20, \"Bars\", minval=2)\nhi = ta.highest(high, n)\nlo = ta.lowest(low, n)\nvar line lh = line.new(bar_index, high, bar_index, high, color=color.green, width=2)\nvar line ll = line.new(bar_index, low, bar_index, low, color=color.red, width=2)\nvar linefill f = linefill.new(lh, ll, color.new(color.blue, 85))\nif not na(hi) and not na(lo)\n    line.set_xy1(lh, bar_index - n + 1, hi)\n    line.set_xy2(lh, bar_index, hi)\n    line.set_xy1(ll, bar_index - n + 1, lo)\n    line.set_xy2(ll, bar_index, lo)\n"
+    }
+   },
+   "provenance": "Recorded 2027-01-01 on the LOCAL door at 65fb53c1d1 (the change that words this capability), driven by the development rig on the subscription lane, NOT on production as a member: one sample, RIGHT by this case's own rule. Same footing as meth-01 (owner's ruling, 2026-12-18); a production sample as a member may replace it."
+  },
+  {
+   "id": "poly-01",
+   "lane": "script",
+   "chart": "daily",
+   "words": "In Pine, draw one open polyline through the high of each of the last 30 bars, from the oldest to the newest, and nothing else",
+   "rule": {
+    "digest": "115e20743725537e",
+    "history": [
+     {
+      "digest": "115e20743725537e",
+      "reason": "written from the request's words before the answer was read"
+     }
+    ]
+   },
+   "needs": "one shape through a list of points (`polyline.new`)",
+   "distinguishes": "thirty points, 2026-12-21 to 2027-01-29, each at its bar's high; one shape, not closed",
+   "recorded": {
+    "on": "2027-01-01",
+    "front": "65fb53c1d1",
+    "model": "claude-opus-5-5"
+   },
+   "answer": {
+    "turn": "script",
+    "script": {
+     "pine": "//@version=5\nindicator(\"30-bar highs polyline\", overlay=true, max_polylines_count=1)\nn = input.int(30, \"Bars\", minval=2, maxval=500)\nvar polyline pl = na\nif bar_index >= n - 1\n    pts = array.new<chart.point>()\n    for i = n - 1 to 0\n        array.push(pts, chart.point.from_index(bar_index - i, high[i]))\n    polyline.delete(pl)\n    pl := polyline.new(pts, false, false, xloc.bar_index, color.blue, line_width=2)"
+    }
+   },
+   "provenance": "Recorded 2027-01-01 on the LOCAL door at 65fb53c1d1 (the change that words this capability), driven by the development rig on the subscription lane, NOT on production as a member: one sample, RIGHT by this case's own rule. Same footing as meth-01 (owner's ruling, 2026-12-18); a production sample as a member may replace it."
   }
  ],
  "thresholds": {

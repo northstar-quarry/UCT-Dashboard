@@ -191,7 +191,10 @@ export function runHere(pane, { bars, ctx, compute = computeFor } = {}) {
     notes.push('Some of its drawings are withheld on this chart.')
   }
 
-  return { ...sortFindings(found), notes }
+  // (2026-12-31) a formula document whose bar-by-bar half was served HERE: the chart draws the run's drawings, so what the
+  // other half could not carry is not lost (`verdictFrom`'s and the panel's "its drawings are not all drawn")
+  const half = carriesRunHalf(def) ? runHalfOf(cols) : null
+  return { ...sortFindings(found), notes, ...(half && half.state === 'served' ? { drawingsFromRun: true } : {}) }
 }
 
 /**

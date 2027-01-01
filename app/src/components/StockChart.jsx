@@ -17276,6 +17276,18 @@ function StockChartBody({
   // pre-market pan/crosshair stutter. Here a price move is a single applyOptions on
   // an existing price line: no teardown, no axis rebuild, no bar-array work.
   // (a function: `_onLiveTick` applies a new ext price through it between renders, the effect on a render)
+  /** The close the intraday Extended-hours tag stands at: the newest candle drawn of THIS ticker when it is an extended-hours one of the session the
+   *  tag names, live or (between two slots, at night, on a closed day) closed. Null where there is none (a name whose newest candle is a regular-hours
+   *  one, or last evening's while the tag says "Pre"): then the tag stands at the quote's extended price. */
+  const _tagClose = () => {
+    const rows = __heavy.committed.filteredBars, last = rows?.length ? rows[rows.length - 1] : null
+    const px = _ovTailCloseRef.current   // 24-hour view at night: the overnight candle's close
+      ?? (devOnScreen.sym() === sym ? devOnScreen.dev()?.close : null)
+      ?? (last && typeof last.t === 'number' && !isRthBar(last.t) && etDateOf(last.t) >= _extSess.anchorDate ? last.c : null)
+    return Number.isFinite(px) && px > 0 ? px : null
+  }
+  const _tagCloseRef = useRef(null)
+  useLayoutEffect(() => { _tagCloseRef.current = _tagClose })   // (the committed render's, as `_applySessionTagsRef` below)
   const _applySessionTags = (activeSessionTags) => {
     const series = candleSeriesRef.current
     if (!chartReady || !series) return
@@ -17292,7 +17304,7 @@ function StockChartBody({
     sessionTagsInRef.current = activeSessionTags
     const tags = (cs.showPriceLabels === false || lastBarOffRef.current) ? [] : (activeSessionTags || [])
     const opts = (t) => ({
-      price: t.price,
+      price: (sessionTagsIntraday && showExtended && t._sessionTag === 'ext' ? _tagClose() : null) ?? t.price,
       color: t.color || cs.textColor,
       lineWidth: t.lineWidth || 1,
       lineStyle: t.lineStyle ?? 2,
@@ -17320,13 +17332,10 @@ function StockChartBody({
     if (sessionTagRefs.current.length === tags.length) {
       tags.forEach((t, i) => {
         const o = opts(t)
-        // The INTRADAY Pre/Post chip's live price is owned by the rAF sync effect
-        // below ONLY in Extended-hours mode, where it's glued to the developing ext
-        // candle; skip price here so the two feeds don't fight + flicker. In REGULAR
-        // -hours mode there is no ext candle — the developing bar is the frozen RTH
-        // close — so the rAF is inert and the chip MUST track the seeded ext price
-        // here (else it would sit at yesterday's RTH close, not the pre/post price).
-        if (sessionTagsIntraday && t._sessionTag === 'ext' && showExtended) delete o.price
+        // ⛔ (2027-01-01) AN INTRADAY EXTENDED-HOURS TAG STANDS AT ITS CANDLE HERE TOO (`_tagClose`, the follower's own answer below, so
+        // the two never fight). Left out here, the line kept the PREVIOUS ticker's price for the first frame of a press, and for good
+        // where no live candle came; placed at the quote instead, it left the candle whenever the slot of the live one ended. In
+        // REGULAR-hours mode there is no extended candle and the follower is off: the tag tracks the quote's extended price.
         try { sessionTagRefs.current[i].applyOptions(o) } catch { /* series gone */ }
       })
       return
@@ -17336,8 +17345,9 @@ function StockChartBody({
     }
     sessionTagRefs.current = tags.map((t) => series.createPriceLine(opts(t)))
   }
+  // (`filteredBars`: a chart behind the shown one gets its ticker first and the candles later, and its follower sleeps)
   useEffect(() => { _applySessionTags(activeSessionTags) },
-    [chartReady, activeSessionTags, cs.textColor, sessionTagsIntraday, showExtended, cs.showPriceLabels, lastBarOff, extTagInline])  // eslint-disable-line react-hooks/exhaustive-deps
+    [chartReady, sym, filteredBars, activeSessionTags, cs.textColor, sessionTagsIntraday, showExtended, cs.showPriceLabels, lastBarOff, extTagInline])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ⭐ A PUBLISH BETWEEN RENDERS (2026-11-20, `useQuietRealtimePrices`): what it changes that this chart shows without a render.
   // The newest render's function, so it reads that render's settings; the quote is read fresh.
@@ -17375,16 +17385,13 @@ function StockChartBody({
   // price, so this loop must stay off.
   useEffect(() => {
     if (!sessionTagsIntraday || !showExtended) return
-    let lastPx = null
     // Adaptive, not every frame forever (see createAdaptiveFrameLoop): the candle's own
     // data-change event wakes it, so the chip still moves on the frame the candle does.
     const tick = () => {
       const line = sessionTagRefs.current?.[0]
-      const px = _ovTailCloseRef.current ?? devOnScreen.dev()?.close   // 24-hour view at night: the overnight candle's close
-      if (line && Number.isFinite(px) && px > 0 && px !== lastPx) {
-        lastPx = px
-        try { line.applyOptions({ price: px }) } catch { /* series gone */ }
-      }
+      const px = _tagCloseRef.current()
+      // (against the line's own price: the applier above may have placed it since)
+      try { if (line && px != null && px !== line.options().price) line.applyOptions({ price: px }) } catch { /* series gone */ }
       return String(px)
     }
     const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current) })
@@ -19249,11 +19256,12 @@ function StockChartBody({
 
   // ── Go to date (Alt+G): a tiny date box that scrolls the chart to a session ──
   const [dateJumpOpen, setDateJumpOpen] = useState(false)
-  const jumpToDate = useCallback((dateStr) => {
+  /** `at`: a session's 'YYYY-MM-DD', or an intraday bar's own time in seconds (the Create Indicator window's "Show it"). */
+  const jumpToDate = useCallback((at) => {
     const chart = chartRef.current
     const arr = canvasBarsRef.current || []
-    if (!chart || !arr.length || !dateStr) return
-    const target = new Date(dateStr + 'T12:00:00').getTime() / 1000
+    if (!chart || !arr.length || !at) return
+    const target = typeof at === 'number' ? at : new Date(at + 'T12:00:00').getTime() / 1000
     let bestIdx = 0, bestDiff = Infinity
     for (let i = 0; i < arr.length; i++) {
       const t = arr[i].t
@@ -26130,6 +26138,7 @@ function StockChartBody({
             /* ⭐ THE WINDOW THE USER SEES (Phase D Task 13) — the concierge's
                compute stage runs on these. Same array the chart is drawing. */
             bars={bars}
+            onShowBar={jumpToDate}
             engineChart={engineChart}
             activeTool={activeTool}
             setActiveTool={setActiveTool}
@@ -26302,6 +26311,7 @@ function StockChartBody({
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
               bars={bars}
+              onShowBar={jumpToDate}
               engineChart={engineChart}
               activeTool={activeTool}
               setActiveTool={setActiveTool}
@@ -26405,6 +26415,7 @@ function StockChartBody({
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
               bars={bars}
+              onShowBar={jumpToDate}
               engineChart={engineChart}
               activeTool={indexActiveTool}
               setActiveTool={setIndexActiveTool}

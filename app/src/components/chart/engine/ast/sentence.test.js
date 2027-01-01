@@ -3346,7 +3346,12 @@ describe('sentence.js is a pure function of (ast, inputs) — by AST over its ow
     // and no imports of its own, so the closure stays exactly as narrow as before.
     const expansions = scan(acorn.parse(readSource('callExpansions.js'), { ecmaVersion: 2023, sourceType: 'module' }))
     expect(expansions.findings, 'callExpansions.js reached something outside a pure derivation').toEqual([])
-    expect(expansions.imports).toEqual([])
+    // ⭐ engine 163 — one import: the marks that say which setting a length was worked out from. It is SCANNED too: no
+    // findings, no imports, so the closure still ends in pure derivations.
+    expect(expansions.imports).toEqual(['./paramMarks.js'])
+    const marks = scan(acorn.parse(readSource('paramMarks.js'), { ecmaVersion: 2023, sourceType: 'module' }))
+    expect(marks.findings, 'paramMarks.js reached something outside a pure derivation').toEqual([])
+    expect(marks.imports).toEqual([])
     // ⭐ door-deadline (2026-11-20) — `parse.js` ticks the member door's window (`doorDeadline.js`) from its tree walks,
     // and that module is SCANNED too: no findings, no imports. It reads no clock of its own (a window carries the clock
     // it was opened with), with no window open every tick is one null test, and inside one a tick can only STOP a walk

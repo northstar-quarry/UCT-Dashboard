@@ -124,8 +124,14 @@ def plain_code_words(text: Any, message: Any = "") -> Any:
     return out
 
 
+#: (2027-01-01, alerts-020: "SUM length 25" for a count over 25 bars) a short name that is a word, not an acronym
+_PLAIN_CALLS = {"sum": "window", "max": "highest", "min": "lowest", "avg": "average", "rma": "smoothing", "rank": "rank", "roc": "ROC"}
+
+
 def _call_words(name: str) -> str:
     """A call as a setting is named: an acronym upper-cased ("EMA"), a word as words ("percent rank")."""
+    if name in _PLAIN_CALLS:
+        return _PLAIN_CALLS[name]
     if len(name) <= 4:
         return name.upper()
     return re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower()
@@ -193,7 +199,7 @@ def settings_place(lane: Optional[str]) -> str:
     """WHERE the numbers of a build are changed. ⭐⭐ (2026-12-12, lane U and the audit) a script's inputs are in the chart's own
     settings panel; a number written INSIDE a formula is listed only in the Create Indicator window, and members looked for
     it in the chart's panel because UCT's sentence sent them there."""
-    return ("You can change these in Create Indicator, in this indicator's settings" if lane == "formula"
+    return ("You can change these in Create Indicator" if lane == "formula"
             else "You can change these in the indicator's settings")
 
 

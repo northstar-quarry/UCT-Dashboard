@@ -110,6 +110,11 @@ describe('the eye and the Settings row', () => {
 
 describe('the mask itself (styles/tokens.css) and the first paint (index.html)', () => {
   const css = read('styles', 'tokens.css').replace(/\/\*[\s\S]*?\*\//g, '')
+
+  it('a chart of the member\'s money is blurred without its colours: a green or a red bar gives the day away', () => {
+    const rule = /\[data-privacy="on"\] \[data-private-chart\] \{([^}]*)\}/.exec(css)?.[1] || ''
+    expect(rule).toMatch(/filter:[^;]*blur\(\d+px\)[^;]*grayscale\(1\)/)
+  })
   const rule = (sel) => {
     const at = css.indexOf(`${sel} {`)
     expect(at, sel).toBeGreaterThan(-1)

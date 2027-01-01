@@ -913,9 +913,10 @@
 rect[data-small] {
   opacity: 0.42 !important;
 }
+/* as wide as the widest symbol of five letters, so that the dates behind them stand in one line ("GOOGL" pushed its own 4px out) */
 .listName {
   display: inline-block;
-  min-width: 3.4em;
+  min-width: 3.8em;
 }
 .smallKey {
   margin: 0;

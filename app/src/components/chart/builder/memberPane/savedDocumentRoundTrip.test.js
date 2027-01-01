@@ -25,6 +25,7 @@ import { validateDefinition } from '../../engine/defSchema.js'
 import { installUserDefinitions, uninstallUserDefinition } from '../../engine/nativeRegistry.js'
 import { PINE_CALL_SHAPES, printFormula, __v6BoolHistoryForTests, __offsetSettingsForTests } from '../../engine/ast/pine.js'
 import { CALL_EXPANSIONS } from '../../engine/ast/callExpansions.js'
+import { __carriedSettingsForTests } from '../../engine/ast/paramMarks.js'
 import { supertrendTreesEngine56 } from '../../engine/ast/__fixtures__/supertrendTreesEngine56.js'
 
 const REPO = path.resolve(__dirname, '../../../../../..')
@@ -61,8 +62,17 @@ const withE3Undone = (fn) => {
   try { return fn() } finally { __offsetSettingsForTests(true) }
 }
 
-const build = (script, { e3 = false } = {}) => {
-  if (!e3 && Object.prototype.hasOwnProperty.call(E3_MOVED, script)) return withE3Undone(() => build(script, { e3: true }))
+/** ⭐⭐ ENGINE 163 — A SETTING MOVES EVERY LENGTH WORKED OUT FROM IT, so a document gains places (and `compute.paramDerived`).
+ *  Every rail below builds with that rule OFF and so holds each document to everything else exactly as before; the
+ *  ENGINE 163 describe at the end proves the rule-on document differs by added places alone. */
+const withEngine163Undone = (fn) => {
+  __carriedSettingsForTests(false)
+  try { return fn() } finally { __carriedSettingsForTests(true) }
+}
+
+const build = (script, opts = {}) => (opts.carried ? buildAsIs(script, opts) : withEngine163Undone(() => buildAsIs(script, opts)))
+const buildAsIs = (script, { e3 = false } = {}) => {
+  if (!e3 && Object.prototype.hasOwnProperty.call(E3_MOVED, script)) return withE3Undone(() => buildAsIs(script, { e3: true }))
   // ⭐ WITHOUT the enum knobs (`enumInputs: false`): an `input.string(…, options)`
   // the door now carries LIVE (`pine.js::enumCompare`) is a capability this document
   // never had — like a minted id, an append — and its trees read `kind == 1` where
@@ -664,4 +674,29 @@ describe('e98 E3 — the saved documents E3 moved, and the move is E3 alone', ()
     // and the rule is back on afterwards: a plain e3 build is today's document again
     expect(JSON.stringify(build(script, { e3: true }).definition.compute)).toBe(JSON.stringify(on.definition.compute))
   })
+})
+
+describe('ENGINE 163 — a saved document gains places a setting reaches, and nothing else', () => {
+  const at = (l) => JSON.stringify([l.treeIndex, l.astPath])
+  it('⛔⛔ every saved document: the same formulas, every setting kept with every place it had; only places are added', () => {
+    let gained = 0
+    for (const script of scripts) {
+      const off = build(script)
+      const on = build(script, { carried: true })
+      expect(on.ok, script).toBe(off.ok)
+      if (!on.ok) continue
+      const { paramManifest: was = {}, ...before } = off.definition.compute
+      const { paramManifest: now = {}, paramDerived, ...after } = on.definition.compute
+      expect(after, script).toEqual(before)
+      expect(on.definition.plots, script).toEqual(off.definition.plots)
+      for (const id of Object.keys(was)) {
+        expect(now[id], `${script} ${id}`).toBeTruthy()
+        const places = new Set(now[id].locators.map(at))
+        expect(was[id].locators.filter((l) => !places.has(at(l))), `${script} ${id}`).toEqual([])
+        gained += now[id].locators.length - was[id].locators.length
+      }
+      gained += paramDerived ? paramDerived.places.length : 0
+    }
+    expect(gained, 'NON-VACUITY: the rule reaches these documents').toBeGreaterThan(50)
+  }, 900000)
 })

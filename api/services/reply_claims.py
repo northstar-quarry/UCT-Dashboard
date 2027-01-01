@@ -663,6 +663,31 @@ def title_keeps_name(name: str, before: List[Dict[str, Any]], after_keys: "set[s
     return None
 
 
+_TITLE_JOINT = re.compile(r"(\s+\+\s+|\s*,\s+(?:and\s+)?|\s+&\s+|\s+and\s+)", re.I)
+
+
+def _title_without(title: str, gone: Sequence[Mapping[str, Any]]) -> str:
+    """(2027-01-01, multi_part-023: "CMF + A/D line" with the A/D line dropped was retitled "A/D average + CMF (scaled) + CMF
+    zero (scaled)") THE TITLE LESS THE PARTS THAT ARE GONE: each joined part all of whose words are a gone output's. "" when
+    the title is one part, no part is gone, or nothing would be left: the drawn outputs then name it."""
+    words = lambda s: set(re.findall(r"[a-z0-9%]+", str(s or "").lower()))  # noqa: E731
+    bits = _TITLE_JOINT.split(title)
+    parts, joints = bits[::2], bits[1::2]
+    lost = [words(o.get("label")) for o in gone]
+    keep = [i for i, p in enumerate(parts) if not any(words(p) and words(p) <= w for w in lost)]
+    if not keep or len(keep) == len(parts):
+        return ""
+    return "".join((joints[i - 1] if n else "") + parts[i] for n, i in enumerate(keep)).strip()
+
+
+def _title_of_drawn(drawn: Sequence[Mapping[str, Any]]) -> str:
+    """What is drawn, as a title: at most two lines of it (a guide, a band or a second reading of a named one is no part)."""
+    words = [set(re.findall(r"[a-z0-9%]+", str(o.get("label") or o.get("key") or "").lower())) for o in drawn]
+    named = [o for i, o in enumerate(drawn) if str(o.get("type") or "").lower() not in _JS_DERIVED_TYPES
+             and not any(words[j] and words[j] < words[i] for j in range(len(drawn)) if j != i)] or list(drawn)
+    return " + ".join(o["label"] or o["key"] for o in (named if len(named) <= 2 else named[:2]))
+
+
 def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str, *, message: Any = None,
                     earlier: Any = None, trace: Optional[Dict[str, Any]] = None) -> "tuple[str, str]":
     """``(source, name)`` of an edited JS program whose title follows the edit: (1) each number in the title and the name
@@ -698,7 +723,8 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str, 
             # an output the title named is gone (the turn replaced the subject): the title becomes what is drawn
             # (2026-12-30) a figure in the legend or a table is not drawn: it is no part of the name while a line is
             drawn = [o for o in after if str(o.get("type") or "line").lower() not in _JS_UNDRAWN_TYPES] or after
-            joined = " + ".join(o["label"] or o["key"] for o in drawn)
+            gone = [o for o in before if o["key"] not in after_keys]
+            joined = _title_without(name.strip() or title, gone) or _title_of_drawn(drawn)
         else:
             # every line it named is still drawn: a DERIVED new line keeps the title, a PEER line is appended to it
             kept = [o for o in after if o["key"] in before_keys]
@@ -1116,7 +1142,7 @@ DOOR_LINE = re.compile(
     r"It\s+draws\s+in\s+its\s+own\s+pane\b|Not\s+built\s+yet\b|What\s+it\s+draws\b|"
     # (2026-12-12) `door_self_verify.verified_line` / `data_start_line`, `pine_authoring.UNCHECKED_LINE`
     r"On\s+the\s+(?:last\s+\d+\s+\S+\s+bars|newest\s+bar),|UCT's\s+data\s+for\s+this\s+starts\b|Check\s+a\s+few\s+of\s+its\s+marks\b|"
-    r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings\s+removed\s+by\s+this\s+change\b|"
+    r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings?\s+removed\s+by\s+this\s+change\b|"
     r"It\s+is\s+calculated\s+on\s+up\s+to\s+the\s+newest\b|"            # (2026-12-19) `SPAN_LINE`, below
     r"UCT\s+holds\s+[^.]*,\s+so\s+(?:that|those)\s+\w+\s+can\s+be\s+added\b|"   # (2026-12-19, dev ask M024) `data_catalogue.CHOICE_LINE`
     r"It\s+draws\s+from\s+the\s+latest\s+earnings\s+report\s+only\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
@@ -2187,7 +2213,7 @@ def legend_claims(reply: Any, lane: Optional[str], built: Any) -> List[Dict[str,
 
 
 #: (2026-12-13) a sentence that places something in the legend
-_IN_LEGEND = re.compile(r"\b(?:in|on)\s+the\s+legend\b|\blegend\s+(?:shows?|reads?|lists?|gives?|carries)\b", re.I)
+_IN_LEGEND = re.compile(r"\b(?:in|on)\s+the\s+legend\b|\blegend\s+(?:(?:also|now|then)\s+)?(?:shows?|reads?|lists?|gives?|carries)\b", re.I)
 _LABEL_STOP = frozenset({"the", "and", "for", "with", "line", "value", "values", "days", "bars", "level", "count", "total",
                          "totals", "this", "that", "from"})
 

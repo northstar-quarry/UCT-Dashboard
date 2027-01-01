@@ -76,6 +76,16 @@
     padding: 10px 14px !important;
     min-height: var(--tap-min, 44px);
   }
+  /* Nine tabs are wider than a phone, and the strip was cut at the screen edge
+     mid-word ("Leaderboar") with nothing to say that it scrolls. Its right edge
+     fades, the same fade as the mode row's (.of-modes-wrap below); the empty
+     tail is the fade's width, so the LAST tab can scroll clear of it. (iOS app
+     punch list, 2027-01-01.) Additive: no inline style is overridden. */
+  .of-mroot .of-tabs {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .of-mroot .of-tabs::after { content: ""; flex: 0 0 28px; }
 
   /* Dense data tables read at 9px on desktop; nudge up for thumbs. */
   .of-mroot table { font-size: 11px !important; }
@@ -432,6 +442,8 @@
     padding: 0 10px;
   }
   .of-mroot .of-modes-wrap::-webkit-scrollbar { display: none; }
+  /* The fade's width as an empty tail: the last chip (GEX) scrolls clear of the fade, as the tab strip's last tab does. */
+  .of-mroot .of-modes-wrap::after { content: ""; flex: 0 0 28px; }
   .of-mroot .of-modes { flex: none; flex-wrap: nowrap !important; }
   .of-mroot .of-modes > button {
     flex: none;

@@ -87,6 +87,7 @@ const S = {
   spark: { color: 'var(--ut-gold, #dcbb5e)' },
   row: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
   button: { minHeight: 28, padding: '0 12px', background: 'rgba(248,247,243,.06)', color: '#ededed', border: 0, borderRadius: 7, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' },
+  choice: { minHeight: 28, padding: '5px 12px', background: 'rgba(248,247,243,.06)', color: '#ededed', border: 0, borderRadius: 7, fontSize: 12.5, fontWeight: 600, textAlign: 'left', cursor: 'pointer' },
   primary: { minHeight: 28, padding: '0 12px', background: 'rgba(248,247,243,.08)', color: '#f8f7f3', border: 0, borderRadius: 7, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' },
   flips: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 },
   card: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, textAlign: 'left', maxWidth: 240,
@@ -890,7 +891,7 @@ export default function ConverseBox({
       {!lastCards.length && lastQuestions && lastQuestions.some((q) => Array.isArray(q.choices) && q.choices.length) && (
         <div style={S.row} data-testid="converse-choices">
           {lastQuestions.flatMap((q) => (q.choices || []).map((c) => (
-            <button key={`${q.id}:${c}`} type="button" style={S.button} disabled={busy} onClick={() => send(c)}>{c}</button>
+            <button key={`${q.id}:${c}`} type="button" style={S.choice} disabled={busy} onClick={() => send(c)}>{c}</button>
           )))}
         </div>
       )}

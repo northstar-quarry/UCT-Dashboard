@@ -62,4 +62,12 @@ describe('a counted undo', () => {
     const { b, c } = three()
     expect(typedUndoTurn(c, 'undo', GATE).state.working).toBe(b.working)
   })
+  it('(2027-01-01) a script: what the member reads says both changes, not "the last change"', () => {
+    const js = (n, id) => ({ id, role: 'uct', kind: 'script-js', said: `Version ${n}.`, lines: [`Version ${n}.`],
+      jsScript: { name: 'Line', source: `indicator({ name: 'Line', outputs: { a: { type: 'line' } }, compute(bar) { return { a: ${n} } } })` } })
+    const out = localTurn(newAuthoringState(), 'Undo the last two changes', { gateCtx: GATE, transcript: [js(1, 1), js(2, 2), js(3, 3)] })
+    expect(out.entries[0].jsScript.source).toContain('a: 1')
+    expect(out.entries[0].said).toBe('Went back 2 changes.')
+    expect(out.entries[0].lines).toEqual(['Went back 2 changes.'])
+  })
 })

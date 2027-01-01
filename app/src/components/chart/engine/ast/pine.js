@@ -1096,6 +1096,7 @@ import * as VEC from './arrayVectors.js'
 import { seriesWindowOf, WINDOW_READ_MEMBERS, MAX_WINDOW_CAP, spanOf, windowWriterStatements } from './arrayWindows.js'
 import { ENUM_NA_SENTENCE, ENUM_NAMED_CALL_SENTENCE, ENUM_DROPS } from '../enumNaRule.js'
 import { OBJECT_ENUM_VALUES } from '../objectEnums.js'
+import { carryParam, countOf, keepParam, markLost, paramIdsOf, shiftNode } from './paramMarks.js'
 
 const TICKER_CALLS = new Set(['ticker.new', 'tickerid'])
 
@@ -2722,11 +2723,8 @@ function pivotAtConfirmation(name, args) {
   // Tagging the node too puts both uses under one parameter, and `paramEdit` moves
   // them atomically or refuses the edit (a shift must stay ≥ 1 bar). Non-enumerable,
   // so no tree, hash or persisted copy changes by a byte.
-  if (right.__uctParamId !== undefined) {
-    Object.defineProperty(shifted, '__uctParamId',
-      { value: right.__uctParamId, enumerable: false, configurable: true })
-  }
-  return shifted
+  // (a count worked out from an input rides the same way: `carryParam`)
+  return keepParam(shifted, right)
 }
 
 /** The sole argument of `year(timenow)` and its four siblings, resolved to an
@@ -3070,7 +3068,7 @@ export const BUILTIN_CALL_TREE = Object.freeze({
     const at = (k) => (k === 0 ? a[0] : { type: 'offset', value: k, args: [a[0]] })
     let num = at(0)
     for (let i = 1; i < len; i++) num = cOp('+', [num, cOp('*', [at(i), cNum(i + 1)])])
-    return cOp('/', [cOp('u-', [num]), cCall('sum', [a[0], n])])
+    return markLost(cOp('/', [cOp('u-', [num]), cCall('sum', [a[0], n])]), paramIdsOf(n))
   },
   // ⭐⭐ THE `timenow` CLOCK-FIELD IDENTITY FORMS (2026-09-20). Pine spells
   // five calendar values two ways: a bare global (`year`) reads THIS bar's
@@ -7649,6 +7647,12 @@ function withSettledChoices(node, depth = 0) {
 }
 
 function foldWindow(node) {
+  const out = foldWindowOnce(node)
+  // ⭐⭐ WHAT THE NUMBER WAS WORKED OUT FROM RIDES ON IT (`paramDerived.js`): `len` bare, or `len / 2`, or `len % 2 == 0 ? …`.
+  return out !== node && out && out.type === 'num' ? keepParam(out, node) : out
+}
+
+function foldWindowOnce(node) {
   const v = constantValueOf(node) ?? (node && (node.type === 'call' || (node.type === 'op' && node.name !== '?:')) ? constantValueOf(withSettledChoices(node)) : null)
   // ⭐⭐ (2026-12-21, rig P5755 pine_edit-D005) A TIMEFRAME CHOICE BETWEEN COMPUTED WHOLE NUMBERS. `ta.highest(high,
   // timeframe.isweekly ? wk : math.round(wk * 252 / 52))` (wk an input) cannot fold here: the selector is a clock
@@ -7691,10 +7695,9 @@ function foldWindow(node) {
   // reconstruct "what would `len` need to be" from a later edit to a folded
   // `7`). This check cannot accidentally widen eligibility beyond a bare,
   // direct pass-through.
-  if (node && typeof node === 'object' && node.__uctParamId !== undefined) {
-    Object.defineProperty(out, '__uctParamId',
-      { value: node.__uctParamId, enumerable: false, configurable: true })
-  }
+  // ⭐⭐ 2027-01-01 — AND A COMPUTED ONE SAYS WHAT IT WAS COMPUTED FROM, instead of staying unaddressed: `foldWindow` above
+  // hands both shapes to `carryParam`. ⚰️ "Correctly ineligible" was half true: `len` ALSO stood bare elsewhere in the same
+  // formula, so the setting was offered, and moving it moved one window of a Hull average and left the other two.
   return out
 }
 
@@ -7734,19 +7737,31 @@ const makesWhole = (n) => /^(int|(math\.)?(round|floor|ceil))$/.test(n.name) && 
  *  them. The fraction lives to the end: `p = len / 2`, `p * 2` is 9 bars of 9, and not 8. `len * 0.5` and a written `27.5`
  *  are floats, which Pine does not take as a length. ⛔ At least 1 bar for a length: `1 / 2` was not captured. */
 export function truncatedDivision(node, version, use, atLeast = 1) {
-  if (!(version >= 1 && version <= 6) || !FRACTION_LENGTH_CUT.has(use) || !node || (node.type !== 'op' && node.type !== 'call')) return null
+  const v = cutDivision(node, version, use) ? constantValueOf(node) : null
+  return v !== null && Math.trunc(v) >= atLeast ? carryParam(cNum(Math.trunc(v)), node, true) : null
+}
+
+/** A length that came out whole at the author's numbers (`20 / 2`) is cut at a member's (`9 / 2` is 4 bars) by the same rule, so
+ *  what it was worked out from is kept with the cut in it. `folded` is `node` folded; it is handed back with nothing to keep. */
+function cutLengthForm(folded, node, version, use) {
+  return folded !== node && folded && folded.type === 'num' && folded.__uctParamFrom !== undefined && cutDivision(node, version, use)
+    ? carryParam(cNum(folded.value), node, true) : folded
+}
+
+/** Is `node` one of the forms captured (above) as cut to its whole part? */
+function cutDivision(node, version, use) {
+  if (!(version >= 1 && version <= 6) || !FRACTION_LENGTH_CUT.has(use) || !node || (node.type !== 'op' && node.type !== 'call')) return false
   let divided = false
   const stack = [node]
   while (stack.length) {
     const x = stack.pop()
-    if (!x) return null
+    if (!x) return false
     if (x.type === 'op' ? ['+', '-', '*', '/'].includes(x.name) : x.type === 'call' && (x.name === 'max' || x.name === 'min')) {
       if (x.name === '/') divided = true
       for (const a of x.args || []) stack.push(a)
-    } else if (!Number.isInteger(constantValueOf(x))) return null
+    } else if (!Number.isInteger(constantValueOf(x))) return false
   }
-  const v = divided ? constantValueOf(node) : null
-  return v !== null && Math.trunc(v) >= atLeast ? cNum(Math.trunc(v)) : null
+  return divided
 }
 
 /** The extra half of a `pine:window` sentence, for the one case where the length
@@ -8042,10 +8057,11 @@ export function printFormula(node, parentBp = 0) {
  * `pine.offset.test.js` proves that end to end against a synthetic manifest, so
  * the day the real one lands this is a fact rather than a hope.
  */
-function barOffsetNode(child, n, table, tok, wrote) {
+function barOffsetNode(child, n, table, tok, wrote, count = null) {
   // `x[0]` is `x`, at every bar, under any representation. Emitting it needs no
   // node and no dependency.
-  if (n === 0) return child
+  // (a count that is a setting standing at 0 has no number in the tree to move, and says so)
+  if (n === 0) return count ? markLost(child, paramIdsOf(carryParam(cNum(0), count))) : child
 
   // ⭐ DISCOVERED FROM `NODE_TYPES`, WHICH `parse.js` EXPORTS AND ASSERTS BY
   // WALKING A PARSED TREE. Not a version check, not a feature flag and not a
@@ -8067,9 +8083,9 @@ function barOffsetNode(child, n, table, tok, wrote) {
     // (vendor harness, RDDT 1D 2026-09-28), and a plain `plot(h == h[1] ? 1 : 0)`
     // refused outright.
     if (child && child.type === 'offset' && Number.isInteger(child.value) && Array.isArray(child.args) && child.args.length === 1) {
-      return { type: 'offset', value: child.value + n, args: child.args }
+      return shiftNode(child.value + n, child.args[0], [countOf(child), count || cNum(n)])
     }
-    return { type: 'offset', value: n, args: [child] }
+    return shiftNode(n, child, [count])
   }
 
   throw new PineRefusal('pine:history-ref',
@@ -13522,7 +13538,7 @@ export class Resolver {
   resolve(node) {
     this.checkBudget(node && node.tok)
     switch (node.type) {
-      case 'number': return cNum(node.value)
+      case 'number': return node.folded ? carryParam(cNum(node.value), cOp('+', [node.folded, cNum(0)])) : cNum(node.value)
       case 'string':
         throw new PineRefusal('pine:text-value', REFUSALS['pine:text-value'], locate(node.tok))
       case 'colour':
@@ -13928,8 +13944,10 @@ export class Resolver {
           // object lane's own absolute-bar read, never by this node.
           if (folded.type !== 'num') {
             for (const n of declaredInputNames(folded)) this.windowBoundInputs.add(n)
-            folded = foldWindow(folded)
-            folded = truncatedDivision(folded, this.pineV1 ? 1 : this.pineVersion, 'offset', 0) || folded
+            const asked = folded
+            const version = this.pineV1 ? 1 : this.pineVersion
+            folded = cutLengthForm(foldWindow(asked), asked, version, 'offset')
+            folded = truncatedDivision(folded, version, 'offset', 0) || folded
           }
           if (folded.type !== 'num' || !Number.isInteger(folded.value)) {
             // ⭐⭐ C38 — A PER-BAR INDEX IS A READ, NOT A WINDOW (`historyReadOf`).
@@ -13969,6 +13987,7 @@ export class Resolver {
           // parse tree and each gets its own resolver; writing the folded value
           // back would leak one output's resolution into the next.
           node = { ...node, n: folded.value }
+          if (paramIdsOf(folded).size) node.count = folded
         }
         // ⭐ A STATE VARIABLE READING ITS OWN PAST INSIDE ITS OWN UPDATE. This is
         // the single most common `pine:state` refusal in the corpus —
@@ -13993,6 +14012,7 @@ export class Resolver {
           // first one, where the bare name is what it was declared with
           const written = lag === 0 && this.partialSelf && this.stateBuilds.length === this.partialSelf.depth
           const read = lag === 0 && !written ? { ...base } : { type: 'offset', value: lag, args: [base] }
+          if (node.count) markLost(read, paramIdsOf(node.count))
           if (!written) SELF_PAST_READS.set(read, node.n)
           return read
         }
@@ -14006,13 +14026,16 @@ export class Resolver {
         // from its slot and serves the rule (`pineRuntimeFrontend.js::v6BoolHistoryIr`).
         const histVersion = versionAt(node.tok, this.pineVersion)
         const plain = this.plainRecurrence(node, node.tok)
-        if (plain !== null) return plain
+        if (plain !== null) {
+          if (!node.count) return plain
+          return plain.type === 'offset' && plain.value === node.n ? shiftNode(node.n, plain.args[0], [node.count]) : markLost(plain, paramIdsOf(node.count))
+        }
         this.guardOffsetOfMutable(node)
         // ⭐ THE CHILD RESOLVES FIRST, so `ta.sma(close, 20)[2]` and `close[2]`
         // reach the seam the same way and nesting needs no special case.
         const child = this.resolve(node.arg)
         const wrote = node.arg.type === 'name' ? `${node.arg.name}[${node.n}]` : null
-        const past = barOffsetNode(child, node.n, this.table, node.tok, wrote)
+        const past = barOffsetNode(child, node.n, this.table, node.tok, wrote, node.count)
         return this.numberWritten(node.arg) ? past : v6BoolHistory(past, node.n, histVersion)
       }
       case 'name': return this.resolveName(node)
@@ -15170,7 +15193,11 @@ export class Resolver {
         && !this.shadowedByDefinition(name)) {
       const inner = this.resolve(node.args[0].value)
       const folded = foldWindow(inner)
-      if (folded && folded.type === 'num' && Number.isInteger(folded.value)) return folded
+      // ⭐ (2027-01-01) the fold writes a number, so the setting it came from is recorded as every window's is: the door then
+      // keeps it as a parameter of the formula. ⚰️ It was declared instead, as an input nothing read, and dropped: the Hull
+      // Suite's length had no setting at all.
+      const settled = (n) => { for (const name of declaredInputNames(inner)) this.windowBoundInputs.add(name); return n }
+      if (folded && folded.type === 'num' && Number.isInteger(folded.value)) return settled(folded)
       // A constant folds to its truncation here rather than riding `idiv` to
       // every bar — the same number, decided once. `foldScalar` (the one
       // evaluator a window length already uses) reaches `u-` and arithmetic
@@ -15178,7 +15205,7 @@ export class Resolver {
       // through to `idiv`.
       let constant = null
       try { constant = foldScalar(inner, {}) } catch { constant = null }
-      if (Number.isFinite(constant)) return cNum(Math.trunc(constant) + 0)
+      if (Number.isFinite(constant)) return settled(carryParam(cNum(Math.trunc(constant) + 0), inner, true))
       // ⭐ AN ARGUMENT THAT IS WHOLE (OR `na`) ON EVERY BAR IS ITS OWN `int`.
       // See `wholeValued`: the truncation is the identity there, so the tree is
       // left exactly as it was rather than wrapped in a no-op.
@@ -18881,7 +18908,7 @@ export class Resolver {
   windowOfOneChart(tree, arg) {
     if (tree.type === 'num' || !this.settledLength || !arg) return tree
     const n = this.settledLength(arg.value !== undefined ? arg.value : arg)
-    return n === null ? tree : cNum(n)
+    return n === null ? tree : carryParam(cNum(n), tree)
   }
 
   /** A `BUILTIN_SERIES_TREE` expansion, and the ONE place its lane is decided —
@@ -18984,10 +19011,12 @@ export class Resolver {
       if (a.value.type === 'number' || !divisionShaped(a.value) || this.mayDivide(a.value) < 2) return a
       let read
       try { read = this.resolve(a.value) } catch { return a }
-      const cut = truncatedDivision(foldWindow(read), version, bare, bare === 'linreg' && (a.name === 'offset' || i === 2) ? 0 : 1)
+      const folded = foldWindow(read)
+      const kept = cutLengthForm(folded, read, version, bare)
+      const cut = kept !== folded ? kept : truncatedDivision(folded, version, bare, bare === 'linreg' && (a.name === 'offset' || i === 2) ? 0 : 1)
       if (!cut) return a
       for (const n of declaredInputNames(read)) this.windowBoundInputs.add(n)
-      return { ...a, value: { type: 'number', value: cut.value, tok: a.value.tok || tok } }
+      return { ...a, value: { type: 'number', value: cut.value, tok: a.value.tok || tok, folded: cut } }
     })
   }
 
@@ -19942,8 +19971,9 @@ export class Resolver {
         // the same input is ALSO used elsewhere, honouring it there alone would
         // move half the formula. The caller refuses the whole input by name.
         for (const n of declaredInputNames(resolved)) this.windowBoundInputs.add(n)
-        resolved = foldWindow(resolved)
-        resolved = truncatedDivision(resolved, this.pineV1 ? 1 : this.pineVersion, key) || resolved
+        const version = this.pineV1 ? 1 : this.pineVersion
+        resolved = cutLengthForm(foldWindow(resolved), resolved, version, key)
+        resolved = truncatedDivision(resolved, version, key) || resolved
         // ⛔ A WINDOW MUST BE A LITERAL, AND THAT IS THE REPAINT LINTER'S RULE
         // RATHER THAN THIS MODULE'S TASTE. `lint.js::resolveDeclaration` returns
         // UNKNOWN for an `argK` that is not a `num` node, so a computed length
@@ -19952,7 +19982,7 @@ export class Resolver {
         // ⭐ ENGINE 153 — the run's lane is built for one chart: a length its parts settle there (`isintraday ? 60 / interval : 7`) is that number
         if (resolved.type !== 'num' && this.settledLength && !own(slot, 'series')) {
           const n = this.settledLength(args[slot.pine].value)
-          if (n !== null) resolved = cNum(n)
+          if (n !== null) resolved = carryParam(cNum(n), resolved)
         }
         if (resolved.type !== 'num' || !Number.isInteger(resolved.value)) {
           // ⭐⭐⭐ THE BIND-TIME ESCAPE, AND IT IS THE ONLY WAY LINE 233 EVER OPENS.
@@ -24112,14 +24142,21 @@ function switchAssignmentBindings(subjectToks, subStmts, env, firstTok) {
  *  `?:` answers `na` for an `na` test, so every condition that is not already a
  *  comparison (`cmp` answers 0 on `na`) is read through `nz`, which is exactly
  *  Pine's reading. ⛔ NARROW: no subject, every arm one line (`cond => expr`, no
- *  block beneath it), at most one bare arm and only as the last. */
-function subjectlessSwitchNode(subStmts, firstTok) {
+ *  block beneath it), at most one bare arm and only as the last.
+ *
+ *  ⭐⭐ (2026-12-31, pine_edit-014) `subjectToks`: the switch's subject, where it has one. `a := switch kind` / `"EMA" => …` is
+ *  `kind == "EMA" ? … `, the chain Pine defines it as. ⚰️ A moving average picked by a dropdown, written over a line the
+ *  script already had, had no formula form: it was drawn bar by bar from the listing, or refused on a chart without it. */
+function subjectlessSwitchNode(subStmts, firstTok, subjectToks = null) {
   const arms = (subStmts || []).filter((a) => a && a.header && a.header.length)
   if (!arms.length) return null
   const CMP = new Set(['<', '<=', '>', '>=', '==', '!='])
   const asCondition = (node) => (node && node.type === 'binary' && CMP.has(node.op)
     ? node
     : { type: 'call', name: 'nz', args: [{ name: null, value: node }], tok: node && node.tok })
+  const conditionOf = (toks, tok) => (subjectToks && subjectToks.length
+    ? { type: 'binary', op: '==', left: parseWholeExpression(subjectToks), right: parseWholeExpression(toks), tok }
+    : asCondition(parseWholeExpression(toks)))
   const parsed = []
   for (let k = 0; k < arms.length; k += 1) {
     const arm = arms[k]
@@ -24128,7 +24165,7 @@ function subjectlessSwitchNode(subStmts, firstTok) {
     if (at < 0 || at === arm.header.length - 1) return null
     if (at === 0 && k !== arms.length - 1) return null
     parsed.push({
-      cond: at === 0 ? null : asCondition(parseWholeExpression(arm.header.slice(0, at))),
+      cond: at === 0 ? null : conditionOf(arm.header.slice(0, at), arm.header[at]),
       value: parseWholeExpression(arm.header.slice(at + 1)),
       tok: arm.header[at],
     })
@@ -24569,7 +24606,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       // own), which is what lets a helper's `x := switch … => nz(x[1])` reach
       // H1's local recurrence. Any other shape falls through to the refusal below.
       const blockWord = op === ':=' && toks[mut + 1] && toks[mut + 1].kind === 'ident' ? toks[mut + 1].value : null
-      if (blockWord === 'if' || (blockWord === 'switch' && toks.length === mut + 2)) {
+      if (blockWord === 'if' || blockWord === 'switch') {
         let built = null
         let next = i + 1
         if (blockWord === 'if') {
@@ -24584,7 +24621,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
           built = folded.value
           next = folded.next
         } else {
-          const node = subjectlessSwitchNode(st.sub, toks[mut + 1])
+          const node = subjectlessSwitchNode(st.sub, toks[mut + 1], toks.slice(mut + 2))
           if (node) built = exprBinding(node, new Map(env), locate(nameTok))
         }
         if (built) {
@@ -34130,8 +34167,8 @@ function translatePineResult(source, opts = {}) {
           }
           continue
         }
-        if (blockWord === 'switch' && toks.length === mutAt + 2) {
-          const node = subjectlessSwitchNode(stmts[si - 1].sub, toks[mutAt + 1])
+        if (blockWord === 'switch') {
+          const node = subjectlessSwitchNode(stmts[si - 1].sub, toks[mutAt + 1], toks.slice(mutAt + 2))
           if (node) {
             env.set(nameTok.value, exprBinding(node, new Map(env), locate(nameTok)))
             ctx.consumed.add(toks[mutAt].index)

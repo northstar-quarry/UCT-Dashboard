@@ -122,6 +122,26 @@ def test_a_margin_above_the_whole_revenue_is_refused(column, field):
     assert ask("1.0") == 100.0 and ask("-45.8") == pytest.approx(-4580.0)
 
 
+OF_SALES = ["ps", "gross_margin", "op_margin", "net_margin", "ebitda_margin", "ebit_margin"]
+
+
+@pytest.mark.parametrize("column", OF_SALES)
+def test_sales_below_zero_make_no_margin(column):
+    """Abivax, 2026-12-30: a loss over sales of -$0.027 a share, a net margin of +17,489%, the highest of all companies of its size."""
+    spec = fb.RATIO_SPECS[column]
+    ask = lambda sales, v="0.4": fb.value_for(spec, {spec.field: v, **({} if sales is None else {"revenuePerShareTTM": sales})})
+    assert ask("-0.0268") is None and ask("-0.0268", "-0.4") is None
+    assert ask("0.0268") == ask(None) == pytest.approx(0.4 * spec.scale) and ask("0.01", "-45.8") == pytest.approx(-45.8 * spec.scale)
+    assert sorted(c for c, s in {**fb.RATIO_SPECS, **fb.KEY_METRIC_SPECS}.items() if s.of_sales) == sorted(OF_SALES)
+
+
+def test_an_enterprise_value_over_sales_below_zero_is_no_multiple():
+    """... -2,949 for Abivax, before every company in a list of the lowest. A company with more cash than it is worth stays."""
+    ask = lambda ev, v: fb.value_for(fb.KEY_METRIC_SPECS["ev_sales"], {"evToSalesTTM": v, "enterpriseValueTTM": ev})
+    assert ask("6.1e9", "-2948.9") is None and ask("-3.1e6", "5.6") is None
+    assert ask("6.1e9", "3.4") == 3.4 and ask("-3.1e6", "-0.4") == -0.4
+
+
 def test_roes_zeros_are_refused_because_four_ratios_share_one_balance_sheet():
     """🔴 THE NEAR-MISS THIS PASS ALMOST SHIPPED. `returnOnEquityTTM` is 0 on 6
     names, and `returnOnAssetsTTM`, `returnOnInvestedCapitalTTM` and

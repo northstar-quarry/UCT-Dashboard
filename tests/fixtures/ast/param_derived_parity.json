@@ -1,0 +1,2963 @@
+{
+ "_about": "Written by app/src/components/chart/engine/paramDerived.test.js (PARAM_DERIVED_PARITY_WRITE=1), read by tests/test_param_derived.py.",
+ "exprs": [
+  {
+   "expr": {
+    "type": "op",
+    "name": "/",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     },
+     {
+      "type": "num",
+      "value": 2
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0.5
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     3,
+     1.5
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     5,
+     2.5
+    ],
+    [
+     7.5,
+     3.75
+    ],
+    [
+     20,
+     10
+    ],
+    [
+     55,
+     27.5
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "op",
+    "name": "-",
+    "args": [
+     {
+      "type": "op",
+      "name": "*",
+      "args": [
+       {
+        "type": "series",
+        "name": "p"
+       },
+       {
+        "type": "num",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "type": "num",
+      "value": 1
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     3,
+     5
+    ],
+    [
+     4,
+     7
+    ],
+    [
+     5,
+     9
+    ],
+    [
+     7.5,
+     14
+    ],
+    [
+     20,
+     39
+    ],
+    [
+     55,
+     109
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "op",
+    "name": "u-",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     -1
+    ],
+    [
+     2,
+     -2
+    ],
+    [
+     3,
+     -3
+    ],
+    [
+     4,
+     -4
+    ],
+    [
+     5,
+     -5
+    ],
+    [
+     7.5,
+     -7.5
+    ],
+    [
+     20,
+     -20
+    ],
+    [
+     55,
+     -55
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "round",
+    "args": [
+     {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "series",
+        "name": "p"
+       },
+       {
+        "type": "num",
+        "value": 2
+       }
+      ]
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     5,
+     3
+    ],
+    [
+     7.5,
+     4
+    ],
+    [
+     20,
+     10
+    ],
+    [
+     55,
+     28
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "round",
+    "args": [
+     {
+      "type": "op",
+      "name": "u-",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "series",
+          "name": "p"
+         },
+         {
+          "type": "num",
+          "value": 2
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     -1
+    ],
+    [
+     2,
+     -1
+    ],
+    [
+     3,
+     -2
+    ],
+    [
+     4,
+     -2
+    ],
+    [
+     5,
+     -3
+    ],
+    [
+     7.5,
+     -4
+    ],
+    [
+     20,
+     -10
+    ],
+    [
+     55,
+     -28
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "floor",
+    "args": [
+     {
+      "type": "call",
+      "name": "sqrt",
+      "args": [
+       {
+        "type": "series",
+        "name": "p"
+       }
+      ]
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     7.5,
+     2
+    ],
+    [
+     20,
+     4
+    ],
+    [
+     55,
+     7
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "ceil",
+    "args": [
+     {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "series",
+        "name": "p"
+       },
+       {
+        "type": "num",
+        "value": 3
+       }
+      ]
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     7.5,
+     3
+    ],
+    [
+     20,
+     7
+    ],
+    [
+     55,
+     19
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "idiv",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     },
+     {
+      "type": "num",
+      "value": 2
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     7.5,
+     3
+    ],
+    [
+     20,
+     10
+    ],
+    [
+     55,
+     27
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "mod",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     },
+     {
+      "type": "num",
+      "value": 3
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     0
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     7.5,
+     1.5
+    ],
+    [
+     20,
+     2
+    ],
+    [
+     55,
+     1
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "abs",
+    "args": [
+     {
+      "type": "op",
+      "name": "-",
+      "args": [
+       {
+        "type": "num",
+        "value": 3
+       },
+       {
+        "type": "series",
+        "name": "p"
+       }
+      ]
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     3
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     3,
+     0
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     2
+    ],
+    [
+     7.5,
+     4.5
+    ],
+    [
+     20,
+     17
+    ],
+    [
+     55,
+     52
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "sign",
+    "args": [
+     {
+      "type": "op",
+      "name": "-",
+      "args": [
+       {
+        "type": "series",
+        "name": "p"
+       },
+       {
+        "type": "num",
+        "value": 4
+       }
+      ]
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ],
+    [
+     2,
+     -1
+    ],
+    [
+     3,
+     -1
+    ],
+    [
+     4,
+     0
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     7.5,
+     1
+    ],
+    [
+     20,
+     1
+    ],
+    [
+     55,
+     1
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "max",
+    "args": [
+     {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "series",
+        "name": "p"
+       },
+       {
+        "type": "num",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "type": "num",
+      "value": 2
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     2
+    ],
+    [
+     1,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     5,
+     2.5
+    ],
+    [
+     7.5,
+     3.75
+    ],
+    [
+     20,
+     10
+    ],
+    [
+     55,
+     27.5
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "min",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     },
+     {
+      "type": "num",
+      "value": 5
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     4,
+     4
+    ],
+    [
+     5,
+     5
+    ],
+    [
+     7.5,
+     5
+    ],
+    [
+     20,
+     5
+    ],
+    [
+     55,
+     5
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "op",
+    "name": "?:",
+    "args": [
+     {
+      "type": "op",
+      "name": "==",
+      "args": [
+       {
+        "type": "call",
+        "name": "mod",
+        "args": [
+         {
+          "type": "series",
+          "name": "p"
+         },
+         {
+          "type": "num",
+          "value": 2
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "type": "op",
+      "name": "+",
+      "args": [
+       {
+        "type": "series",
+        "name": "p"
+       },
+       {
+        "type": "num",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "type": "series",
+      "name": "p"
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     5,
+     5
+    ],
+    [
+     7.5,
+     7.5
+    ],
+    [
+     20,
+     21
+    ],
+    [
+     55,
+     55
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "op",
+    "name": "/",
+    "args": [
+     {
+      "type": "num",
+      "value": 6
+     },
+     {
+      "type": "series",
+      "name": "p"
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     null
+    ],
+    [
+     1,
+     6
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     1.5
+    ],
+    [
+     5,
+     1.2
+    ],
+    [
+     7.5,
+     0.8
+    ],
+    [
+     20,
+     0.3
+    ],
+    [
+     55,
+     0.10909090909090909
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "op",
+    "name": ">",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     },
+     {
+      "type": "num",
+      "value": 3
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     2,
+     0
+    ],
+    [
+     3,
+     0
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     7.5,
+     1
+    ],
+    [
+     20,
+     1
+    ],
+    [
+     55,
+     1
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "op",
+    "name": "<",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     },
+     {
+      "type": "num",
+      "value": 3
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     3,
+     0
+    ],
+    [
+     4,
+     0
+    ],
+    [
+     5,
+     0
+    ],
+    [
+     7.5,
+     0
+    ],
+    [
+     20,
+     0
+    ],
+    [
+     55,
+     0
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "op",
+    "name": ">=",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     },
+     {
+      "type": "num",
+      "value": 3
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     2,
+     0
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     7.5,
+     1
+    ],
+    [
+     20,
+     1
+    ],
+    [
+     55,
+     1
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "op",
+    "name": "<=",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     },
+     {
+      "type": "num",
+      "value": 3
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     4,
+     0
+    ],
+    [
+     5,
+     0
+    ],
+    [
+     7.5,
+     0
+    ],
+    [
+     20,
+     0
+    ],
+    [
+     55,
+     0
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "op",
+    "name": "!=",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     },
+     {
+      "type": "num",
+      "value": 3
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     3,
+     0
+    ],
+    [
+     4,
+     1
+    ],
+    [
+     5,
+     1
+    ],
+    [
+     7.5,
+     1
+    ],
+    [
+     20,
+     1
+    ],
+    [
+     55,
+     1
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "ln",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     null
+    ],
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     null
+    ],
+    [
+     7.5,
+     null
+    ],
+    [
+     20,
+     null
+    ],
+    [
+     55,
+     null
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "op",
+    "name": "&&",
+    "args": [
+     {
+      "type": "series",
+      "name": "p"
+     },
+     {
+      "type": "series",
+      "name": "p"
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     null
+    ],
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     null
+    ],
+    [
+     7.5,
+     null
+    ],
+    [
+     20,
+     null
+    ],
+    [
+     55,
+     null
+    ]
+   ]
+  },
+  {
+   "expr": {
+    "type": "call",
+    "name": "sqrt",
+    "args": [
+     {
+      "type": "op",
+      "name": "u-",
+      "args": [
+       {
+        "type": "series",
+        "name": "p"
+       }
+      ]
+     }
+    ]
+   },
+   "at": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     null
+    ],
+    [
+     2,
+     null
+    ],
+    [
+     3,
+     null
+    ],
+    [
+     4,
+     null
+    ],
+    [
+     5,
+     null
+    ],
+    [
+     7.5,
+     null
+    ],
+    [
+     20,
+     null
+    ],
+    [
+     55,
+     null
+    ]
+   ]
+  }
+ ],
+ "stored": {
+  "schemaVersion": 1,
+  "id": "u_de51de000001",
+  "version": 1,
+  "compute": {
+   "kind": "ast",
+   "fn": "sha256:f6d837f75d030c8791c77820381d7e98883f6527887b76c6ed2ab39fcf08d7cf",
+   "rev": 1,
+   "ast": {
+    "type": "op",
+    "name": "+",
+    "args": [
+     {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "call",
+        "name": "sum",
+        "args": [
+         {
+          "type": "series",
+          "name": "close"
+         },
+         {
+          "type": "num",
+          "value": 20
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 20
+       }
+      ]
+     },
+     {
+      "type": "op",
+      "name": "*",
+      "args": [
+       {
+        "type": "op",
+        "name": "-",
+        "args": [
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "num",
+            "value": 20
+           },
+           {
+            "type": "call",
+            "name": "wma",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "num",
+              "value": 20
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "sum",
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           },
+           {
+            "type": "num",
+            "value": 20
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 0.15
+       }
+      ]
+     }
+    ]
+   },
+   "source": "sum(close, 20) / 20 + (20 * wma(close, 20) - sum(close, 20)) * 0.15",
+   "paramManifest": {
+    "__uct_param_1001": {
+     "sourceName": "q",
+     "title": "Length",
+     "type": "int",
+     "default": 20,
+     "min": 1,
+     "max": null,
+     "step": null,
+     "options": null,
+     "locators": [
+      {
+       "treeIndex": "value",
+       "astPath": [
+        "args",
+        0,
+        "args",
+        0,
+        "args",
+        1
+       ]
+      },
+      {
+       "treeIndex": "value",
+       "astPath": [
+        "args",
+        0,
+        "args",
+        1
+       ]
+      },
+      {
+       "treeIndex": "value",
+       "astPath": [
+        "args",
+        1,
+        "args",
+        0,
+        "args",
+        0,
+        "args",
+        0
+       ]
+      },
+      {
+       "treeIndex": "value",
+       "astPath": [
+        "args",
+        1,
+        "args",
+        0,
+        "args",
+        0,
+        "args",
+        1,
+        "args",
+        1
+       ]
+      },
+      {
+       "treeIndex": "value",
+       "astPath": [
+        "args",
+        1,
+        "args",
+        0,
+        "args",
+        1,
+        "args",
+        1
+       ]
+      },
+      {
+       "treeIndex": "out2",
+       "astPath": [
+        "args",
+        0,
+        "args",
+        0,
+        "args",
+        1,
+        "args",
+        1
+       ]
+      }
+     ]
+    }
+   },
+   "paramDerived": {
+    "exprs": [
+     {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "num",
+          "value": 6
+         },
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "series",
+                "name": "__uct_param_1001"
+               },
+               {
+                "type": "num",
+                "value": 1
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 2
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "series",
+          "name": "__uct_param_1001"
+         },
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "series",
+            "name": "__uct_param_1001"
+           },
+           {
+            "type": "num",
+            "value": 1
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "call",
+      "name": "idiv",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "series",
+          "name": "__uct_param_1001"
+         },
+         {
+          "type": "num",
+          "value": 2
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "type": "call",
+      "name": "round",
+      "args": [
+       {
+        "type": "call",
+        "name": "sqrt",
+        "args": [
+         {
+          "type": "series",
+          "name": "__uct_param_1001"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "op",
+      "name": "*",
+      "args": [
+       {
+        "type": "num",
+        "value": 2
+       },
+       {
+        "type": "series",
+        "name": "__uct_param_1001"
+       }
+      ]
+     },
+     {
+      "type": "op",
+      "name": "*",
+      "args": [
+       {
+        "type": "series",
+        "name": "__uct_param_1001"
+       },
+       {
+        "type": "num",
+        "value": 3
+       }
+      ]
+     }
+    ],
+    "places": [
+     {
+      "treeIndex": "value",
+      "at": "1.1",
+      "e": 0
+     },
+     {
+      "treeIndex": "out2",
+      "at": "0.0.0.1.1",
+      "e": 1,
+      "whole": true
+     },
+     {
+      "treeIndex": "out2",
+      "at": "0.1",
+      "e": 2,
+      "whole": true
+     },
+     {
+      "treeIndex": "out2",
+      "at": "1.v",
+      "e": 3,
+      "whole": true
+     },
+     {
+      "treeIndex": "out3",
+      "at": "v",
+      "e": 4,
+      "whole": true
+     }
+    ],
+    "params": {
+     "__uct_param_1001": {
+      "sourceName": "q",
+      "title": "Length",
+      "type": "int",
+      "default": 20,
+      "min": 1,
+      "max": null,
+      "step": null,
+      "options": null
+     }
+    }
+   },
+   "trees": {
+    "value": {
+     "type": "op",
+     "name": "+",
+     "args": [
+      {
+       "type": "op",
+       "name": "/",
+       "args": [
+        {
+         "type": "call",
+         "name": "sum",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 20
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 20
+        }
+       ]
+      },
+      {
+       "type": "op",
+       "name": "*",
+       "args": [
+        {
+         "type": "op",
+         "name": "-",
+         "args": [
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "num",
+             "value": 20
+            },
+            {
+             "type": "call",
+             "name": "wma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 20
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "call",
+           "name": "sum",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "num",
+             "value": 20
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 0.15
+        }
+       ]
+      }
+     ]
+    },
+    "out2": {
+     "type": "op",
+     "name": "-",
+     "args": [
+      {
+       "type": "call",
+       "name": "wma",
+       "args": [
+        {
+         "type": "op",
+         "name": "-",
+         "args": [
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "num",
+             "value": 2
+            },
+            {
+             "type": "call",
+             "name": "wma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 10
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "call",
+           "name": "wma",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "num",
+             "value": 20
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 4
+        }
+       ]
+      },
+      {
+       "type": "offset",
+       "value": 40,
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        }
+       ]
+      }
+     ]
+    },
+    "out3": {
+     "type": "offset",
+     "value": 60,
+     "args": [
+      {
+       "type": "series",
+       "name": "close"
+      }
+     ]
+    }
+   },
+   "treesHash": "sha256:2f9fe1b23ffc433441fd22816499e107940d835b83f9ee0bfde58ffe8f73f608",
+   "scanPlot": "value",
+   "sources": {
+    "value": "sum(close, 20) / 20 + (20 * wma(close, 20) - sum(close, 20)) * 0.15",
+    "out2": "wma(2 * wma(close, 10) - wma(close, 20), 4) - close[40]",
+    "out3": "close[60]"
+   }
+  },
+  "meta": {
+   "name": "W",
+   "shortName": "W",
+   "category": "Custom",
+   "description": "((the sum of close over the last 20 bars) divided by 20) plus (((20 times (the 20-bar weighted average of close)) minus (the sum of close over the last 20 bars)) times 0.15)",
+   "tags": [
+    "custom"
+   ],
+   "tier": "premium",
+   "repaint": "non-repainting",
+   "freshness": "live",
+   "disclosures": [],
+   "requirementTags": [],
+   "recurrenceOrigin": "pine",
+   "pineVersion": 5,
+   "doorVersion": 2,
+   "naConditionFalse": true
+  },
+  "placement": {
+   "target": "pane",
+   "pane": {
+    "height": 0.25
+   }
+  },
+  "inputs": [
+   {
+    "key": "color",
+    "type": "color",
+    "label": "Color",
+    "default": "#2962FF"
+   },
+   {
+    "key": "lineWidth",
+    "type": "int",
+    "label": "Line width",
+    "default": 1,
+    "min": 1,
+    "max": 10,
+    "step": 1
+   },
+   {
+    "key": "out2Color",
+    "type": "color",
+    "label": "B colour",
+    "default": "#2962FF"
+   },
+   {
+    "key": "out2Width",
+    "type": "int",
+    "label": "B width",
+    "default": 1,
+    "min": 1,
+    "max": 10,
+    "step": 1
+   },
+   {
+    "key": "out3Color",
+    "type": "color",
+    "label": "C colour",
+    "default": "#2962FF"
+   },
+   {
+    "key": "out3Width",
+    "type": "int",
+    "label": "C width",
+    "default": 1,
+    "min": 1,
+    "max": 10,
+    "step": 1
+   }
+  ],
+  "plots": [
+   {
+    "key": "value",
+    "label": "A",
+    "style": "line",
+    "color": "$color",
+    "width": "$lineWidth",
+    "role": "primary",
+    "legend": {
+     "decimals": 2
+    }
+   },
+   {
+    "key": "out2",
+    "label": "B",
+    "style": "line",
+    "color": "$out2Color",
+    "width": "$out2Width",
+    "role": "secondary",
+    "legend": {
+     "decimals": 2
+    }
+   },
+   {
+    "key": "out3",
+    "label": "C",
+    "style": "line",
+    "color": "$out3Color",
+    "width": "$out3Width",
+    "role": "secondary",
+    "legend": {
+     "decimals": 2
+    }
+   }
+  ]
+ },
+ "key": "param1001",
+ "graph": {
+  "schemaVersion": 1,
+  "id": "u_de51de000001",
+  "version": 1,
+  "compute": {
+   "kind": "ast",
+   "fn": "sha256:f6d837f75d030c8791c77820381d7e98883f6527887b76c6ed2ab39fcf08d7cf",
+   "rev": 1,
+   "paramDerived": {
+    "exprs": [
+     {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "num",
+          "value": 6
+         },
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "series",
+                "name": "__uct_param_1001"
+               },
+               {
+                "type": "num",
+                "value": 1
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 2
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 0
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "series",
+          "name": "__uct_param_1001"
+         },
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "series",
+            "name": "__uct_param_1001"
+           },
+           {
+            "type": "num",
+            "value": 1
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "call",
+      "name": "idiv",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "series",
+          "name": "__uct_param_1001"
+         },
+         {
+          "type": "num",
+          "value": 2
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "type": "call",
+      "name": "round",
+      "args": [
+       {
+        "type": "call",
+        "name": "sqrt",
+        "args": [
+         {
+          "type": "series",
+          "name": "__uct_param_1001"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "op",
+      "name": "*",
+      "args": [
+       {
+        "type": "num",
+        "value": 2
+       },
+       {
+        "type": "series",
+        "name": "__uct_param_1001"
+       }
+      ]
+     },
+     {
+      "type": "op",
+      "name": "*",
+      "args": [
+       {
+        "type": "series",
+        "name": "__uct_param_1001"
+       },
+       {
+        "type": "num",
+        "value": 3
+       }
+      ]
+     }
+    ],
+    "places": [
+     {
+      "node": 3,
+      "e": 0
+     },
+     {
+      "node": 1,
+      "e": 1,
+      "whole": true
+     },
+     {
+      "node": 2,
+      "e": 2,
+      "whole": true
+     },
+     {
+      "node": 7,
+      "e": 3,
+      "whole": true
+     },
+     {
+      "node": 10,
+      "e": 4,
+      "whole": true
+     }
+    ],
+    "params": {
+     "__uct_param_1001": {
+      "sourceName": "q",
+      "title": "Length",
+      "type": "int",
+      "default": 20,
+      "min": 1,
+      "max": null,
+      "step": null,
+      "options": null
+     }
+    }
+   },
+   "treesHash": "sha256:2f9fe1b23ffc433441fd22816499e107940d835b83f9ee0bfde58ffe8f73f608",
+   "scanPlot": "value",
+   "graph": {
+    "graphVersion": 2,
+    "nodes": [
+     {
+      "type": "num",
+      "value": 2
+     },
+     {
+      "type": "num",
+      "value": 10
+     },
+     {
+      "type": "num",
+      "value": 4
+     },
+     {
+      "type": "num",
+      "value": 0.15
+     },
+     {
+      "type": "series",
+      "name": "close"
+     },
+     {
+      "type": "num",
+      "value": 20
+     },
+     {
+      "type": "call",
+      "name": "wma",
+      "args": [
+       4,
+       5
+      ]
+     },
+     {
+      "type": "offset",
+      "value": 40,
+      "args": [
+       4
+      ]
+     },
+     {
+      "type": "call",
+      "name": "wma",
+      "args": [
+       4,
+       1
+      ]
+     },
+     {
+      "type": "call",
+      "name": "sum",
+      "args": [
+       4,
+       5
+      ]
+     },
+     {
+      "type": "offset",
+      "value": 60,
+      "args": [
+       4
+      ]
+     },
+     {
+      "type": "op",
+      "name": "*",
+      "args": [
+       5,
+       6
+      ]
+     },
+     {
+      "type": "op",
+      "name": "*",
+      "args": [
+       0,
+       8
+      ]
+     },
+     {
+      "type": "op",
+      "name": "/",
+      "args": [
+       9,
+       5
+      ]
+     },
+     {
+      "type": "op",
+      "name": "-",
+      "args": [
+       12,
+       6
+      ]
+     },
+     {
+      "type": "op",
+      "name": "-",
+      "args": [
+       11,
+       9
+      ]
+     },
+     {
+      "type": "op",
+      "name": "*",
+      "args": [
+       15,
+       3
+      ]
+     },
+     {
+      "type": "call",
+      "name": "wma",
+      "args": [
+       14,
+       2
+      ]
+     },
+     {
+      "type": "op",
+      "name": "-",
+      "args": [
+       17,
+       7
+      ]
+     },
+     {
+      "type": "op",
+      "name": "+",
+      "args": [
+       13,
+       16
+      ]
+     }
+    ],
+    "outputRoots": {
+     "out2": 18,
+     "out3": 10,
+     "value": 19
+    },
+    "parameters": {
+     "__uct_param_1001": {
+      "sourceName": "q",
+      "title": "Length",
+      "type": "int",
+      "default": 20,
+      "min": 1,
+      "max": null,
+      "step": null,
+      "options": null,
+      "locators": [
+       {
+        "node": 5,
+        "path": [
+         "value"
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "meta": {
+   "name": "W",
+   "shortName": "W",
+   "category": "Custom",
+   "description": "((the sum of close over the last 20 bars) divided by 20) plus (((20 times (the 20-bar weighted average of close)) minus (the sum of close over the last 20 bars)) times 0.15)",
+   "tags": [
+    "custom"
+   ],
+   "tier": "premium",
+   "repaint": "non-repainting",
+   "freshness": "live",
+   "disclosures": [],
+   "requirementTags": [],
+   "recurrenceOrigin": "pine",
+   "pineVersion": 5,
+   "doorVersion": 2,
+   "naConditionFalse": true
+  },
+  "placement": {
+   "target": "pane",
+   "pane": {
+    "height": 0.25
+   }
+  },
+  "inputs": [
+   {
+    "key": "color",
+    "type": "color",
+    "label": "Color",
+    "default": "#2962FF"
+   },
+   {
+    "key": "lineWidth",
+    "type": "int",
+    "label": "Line width",
+    "default": 1,
+    "min": 1,
+    "max": 10,
+    "step": 1
+   },
+   {
+    "key": "out2Color",
+    "type": "color",
+    "label": "B colour",
+    "default": "#2962FF"
+   },
+   {
+    "key": "out2Width",
+    "type": "int",
+    "label": "B width",
+    "default": 1,
+    "min": 1,
+    "max": 10,
+    "step": 1
+   },
+   {
+    "key": "out3Color",
+    "type": "color",
+    "label": "C colour",
+    "default": "#2962FF"
+   },
+   {
+    "key": "out3Width",
+    "type": "int",
+    "label": "C width",
+    "default": 1,
+    "min": 1,
+    "max": 10,
+    "step": 1
+   }
+  ],
+  "plots": [
+   {
+    "key": "value",
+    "label": "A",
+    "style": "line",
+    "color": "$color",
+    "width": "$lineWidth",
+    "role": "primary",
+    "legend": {
+     "decimals": 2
+    }
+   },
+   {
+    "key": "out2",
+    "label": "B",
+    "style": "line",
+    "color": "$out2Color",
+    "width": "$out2Width",
+    "role": "secondary",
+    "legend": {
+     "decimals": 2
+    }
+   },
+   {
+    "key": "out3",
+    "label": "C",
+    "style": "line",
+    "color": "$out3Color",
+    "width": "$out3Width",
+    "role": "secondary",
+    "legend": {
+     "decimals": 2
+    }
+   }
+  ]
+ },
+ "cases": [
+  {
+   "v": 9,
+   "ast": {
+    "type": "op",
+    "name": "+",
+    "args": [
+     {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "call",
+        "name": "sum",
+        "args": [
+         {
+          "type": "series",
+          "name": "close"
+         },
+         {
+          "type": "num",
+          "value": 9
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 9
+       }
+      ]
+     },
+     {
+      "type": "op",
+      "name": "*",
+      "args": [
+       {
+        "type": "op",
+        "name": "-",
+        "args": [
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "num",
+            "value": 9
+           },
+           {
+            "type": "call",
+            "name": "wma",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "num",
+              "value": 9
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "sum",
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           },
+           {
+            "type": "num",
+            "value": 9
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 0.3333333333333333
+       }
+      ]
+     }
+    ]
+   },
+   "trees": {
+    "value": {
+     "type": "op",
+     "name": "+",
+     "args": [
+      {
+       "type": "op",
+       "name": "/",
+       "args": [
+        {
+         "type": "call",
+         "name": "sum",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 9
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 9
+        }
+       ]
+      },
+      {
+       "type": "op",
+       "name": "*",
+       "args": [
+        {
+         "type": "op",
+         "name": "-",
+         "args": [
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "num",
+             "value": 9
+            },
+            {
+             "type": "call",
+             "name": "wma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 9
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "call",
+           "name": "sum",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "num",
+             "value": 9
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 0.3333333333333333
+        }
+       ]
+      }
+     ]
+    },
+    "out2": {
+     "type": "op",
+     "name": "-",
+     "args": [
+      {
+       "type": "call",
+       "name": "wma",
+       "args": [
+        {
+         "type": "op",
+         "name": "-",
+         "args": [
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "num",
+             "value": 2
+            },
+            {
+             "type": "call",
+             "name": "wma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 4
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "call",
+           "name": "wma",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "num",
+             "value": 9
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 3
+        }
+       ]
+      },
+      {
+       "type": "offset",
+       "value": 18,
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        }
+       ]
+      }
+     ]
+    },
+    "out3": {
+     "type": "offset",
+     "value": 27,
+     "args": [
+      {
+       "type": "series",
+       "name": "close"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "v": 30,
+   "ast": {
+    "type": "op",
+    "name": "+",
+    "args": [
+     {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "call",
+        "name": "sum",
+        "args": [
+         {
+          "type": "series",
+          "name": "close"
+         },
+         {
+          "type": "num",
+          "value": 30
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 30
+       }
+      ]
+     },
+     {
+      "type": "op",
+      "name": "*",
+      "args": [
+       {
+        "type": "op",
+        "name": "-",
+        "args": [
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "num",
+            "value": 30
+           },
+           {
+            "type": "call",
+            "name": "wma",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "num",
+              "value": 30
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "sum",
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           },
+           {
+            "type": "num",
+            "value": 30
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 0.1
+       }
+      ]
+     }
+    ]
+   },
+   "trees": {
+    "value": {
+     "type": "op",
+     "name": "+",
+     "args": [
+      {
+       "type": "op",
+       "name": "/",
+       "args": [
+        {
+         "type": "call",
+         "name": "sum",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "num",
+           "value": 30
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 30
+        }
+       ]
+      },
+      {
+       "type": "op",
+       "name": "*",
+       "args": [
+        {
+         "type": "op",
+         "name": "-",
+         "args": [
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "num",
+             "value": 30
+            },
+            {
+             "type": "call",
+             "name": "wma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 30
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "call",
+           "name": "sum",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "num",
+             "value": 30
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 0.1
+        }
+       ]
+      }
+     ]
+    },
+    "out2": {
+     "type": "op",
+     "name": "-",
+     "args": [
+      {
+       "type": "call",
+       "name": "wma",
+       "args": [
+        {
+         "type": "op",
+         "name": "-",
+         "args": [
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "num",
+             "value": 2
+            },
+            {
+             "type": "call",
+             "name": "wma",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 15
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "call",
+           "name": "wma",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "num",
+             "value": 30
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "num",
+         "value": 5
+        }
+       ]
+      },
+      {
+       "type": "offset",
+       "value": 60,
+       "args": [
+        {
+         "type": "series",
+         "name": "close"
+        }
+       ]
+      }
+     ]
+    },
+    "out3": {
+     "type": "offset",
+     "value": 90,
+     "args": [
+      {
+       "type": "series",
+       "name": "close"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "v": 1,
+   "refused": "Length at 1 does not fit this script: a length worked out from it would not be a whole number of bars"
+  }
+ ]
+}

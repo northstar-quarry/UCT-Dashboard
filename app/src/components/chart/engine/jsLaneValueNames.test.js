@@ -116,9 +116,10 @@ describe('the plot carries the names an output declared', () => {
     }
   })
 
-  it('the bounds are the bounds: 12 names of 24 characters, keys as numbers or numeric text', () => {
-    const twelve = Object.fromEntries(Array.from({ length: OUTPUT_NAMES_MAX }, (_, i) => [i, `S${i}`]))
-    expect(Object.keys(outputNames(twelve))).toHaveLength(12)
+  it('the bounds are the bounds: a name for every 5 minutes of a day, of 24 characters, keys as numbers or numeric text', () => {
+    const most = Object.fromEntries(Array.from({ length: OUTPUT_NAMES_MAX }, (_, i) => [i, `S${i}`]))
+    expect(OUTPUT_NAMES_MAX).toBeGreaterThanOrEqual(288)
+    expect(Object.keys(outputNames(most))).toHaveLength(OUTPUT_NAMES_MAX)
     expect(outputNames({ 1: 'x'.repeat(OUTPUT_NAME_CHARS_MAX) })).toEqual({ 1: 'x'.repeat(24) })
     expect(outputNames({ '-1': ' Short ', 0: 'Flat', '01': 'Long' })).toEqual({ '-1': 'Short', 0: 'Flat', 1: 'Long' })
   })

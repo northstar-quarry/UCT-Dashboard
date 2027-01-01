@@ -144,6 +144,12 @@ export function intentReadback(def, intent, { ctx = {}, requestedKey = null } = 
 /** The marker / paint choices the SIGNAL intent offers — closed lists, the
  *  renderer's own (`defSchema.MARKER_SHAPES` / `MARKER_POSITIONS`). */
 export const SIGNAL_MARKER_DEFAULT = Object.freeze({ shape: 'arrowUp', position: 'belowBar' })
+/** ⭐⭐ (2026-12-31, alerts-004 / pine_edit-015) A NEW SIGNAL'S SIZE WHERE NONE WAS GIVEN. ⚰️ At the chart's own size 1 (12 px)
+ *  a triangle in the candles' own green could not be found on a year of daily bars. The shapes that point at a bar stand
+ *  half as large again; a dot, a square and a mark that carries words keep size 1. */
+export const SIGNAL_MARKER_SIZE = 1.5
+const POINTING = new Set(['triangleUp', 'triangleDown', 'arrowUp', 'arrowDown', 'diamond', 'flag'])
+export const signalMarkerSize = (op) => (POINTING.has(op.shape) && !op.text && op.textFrom === undefined ? SIGNAL_MARKER_SIZE : undefined)
 export const SIGNAL_PAINT_DEFAULTS = Object.freeze({ barcolor: '#26a69a', bgcolor: '#26a69a' })
 /** A background shade is drawn translucent so the candles stay readable. */
 export const SIGNAL_BG_OPACITY = 0.2

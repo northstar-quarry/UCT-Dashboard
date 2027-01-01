@@ -197,9 +197,9 @@ def test_the_instructions_state_the_limit_the_schema_holds():
 def test_the_module_does_not_start_when_the_guards_words_would_not_fit_a_choice():
     dc.require_room_in_a_choice(LIMIT)                                    # as it stands
     # the phrase's budget is DERIVED: what the schema's limit leaves once the assistant's room is kept
-    assert dc.BARS_PHRASE_MAX_CHARS == LIMIT - dc.ROOM_FOR_THE_ASSISTANTS_WORDS
+    assert dc.BARS_PHRASE_MAX_CHARS == min(LIMIT, dc.OLDER_CHOICE_MAX) - dc.ROOM_FOR_THE_ASSISTANTS_WORDS
     source = (ROOT / "api" / "services" / "definition_conversation.py").read_text(encoding="utf-8")
-    assert "BARS_PHRASE_MAX_CHARS = CHOICE_MAX_CHARS - ROOM_FOR_THE_ASSISTANTS_WORDS" in source
+    assert "BARS_PHRASE_MAX_CHARS = min(CHOICE_MAX_CHARS, OLDER_CHOICE_MAX) - ROOM_FOR_THE_ASSISTANTS_WORDS" in source
     least = len(dc.BARS_PHRASE_LAST_RESORT)
     dc.require_room_in_a_choice(dc.ROOM_FOR_THE_ASSISTANTS_WORDS + least)             # the smallest limit that still works
     with pytest.raises(RuntimeError, match="cannot both hold"):
@@ -318,5 +318,6 @@ def test_the_schema_says_what_a_change_to_one_of_its_limits_needs():
     said = SCHEMA["description"]
     for part in ("bundled into the page", "a tab still on the older bundle", "`accepts` handshake"):
         assert part in said, part
-    assert LIMIT == 80                                                    # and the limit itself did not move
+    # (2026-12-31) the limit moved to 140 through that handshake: a tab that does not say `choice.long` still gets 80
+    assert LIMIT == 140 and dc.OLDER_CHOICE_MAX == 80 and dc.ACCEPTS_LONG_CHOICE == "choice.long"
 

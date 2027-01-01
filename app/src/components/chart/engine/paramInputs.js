@@ -37,6 +37,7 @@
 // `tests/fixtures/ast/param_inputs_parity.json`, which both suites read.
 
 import { getTree, readAt, literalValueOf } from './paramLiteral.js'
+import { brokenDerived, derivedWrites, paramEntries } from './paramDerived.js'
 
 export const PARAM_ID_PREFIX = '__uct_param_'
 export const PARAM_INPUT_PREFIX = 'param'
@@ -66,23 +67,33 @@ export function attachedValue(def, entry) {
   return value
 }
 
+/** A parameter's value in the stored document: what its literals hold, or the author's own where every use of it is worked
+ *  out (`paramDerived.js`). */
+const paramValueOf = (def) => (id) => {
+  const entry = paramEntries(def)[id]
+  if (!isObj(entry)) return null
+  return Array.isArray(entry.locators) ? attachedValue(def, entry) : (typeof entry.default === 'number' ? entry.default : null)
+}
+
 const specsMemo = new WeakMap()
 
 /** The settings a definition's attached parameters become, in manifest order. */
 export function paramInputSpecs(def) {
   if (!isObj(def) || !isObj(def.compute) || def.compute.kind !== 'ast') return []
-  const manifest = def.compute.paramManifest
-  if (!isObj(manifest)) return []
+  const manifest = paramEntries(def)
+  if (!Object.keys(manifest).length) return []
   const hit = specsMemo.get(def)
   if (hit) return hit
+  // a length worked out from a setting that no longer holds what it says (edited by hand): that setting is not offered
+  const broken = brokenDerived(def, paramValueOf(def))
   // the author's own inputs (a projected `param<N>` is this function's own answer, not a collision)
   const taken = new Set((Array.isArray(def.inputs) ? def.inputs : []).filter((i) => i && !i.fromParam).map((i) => i && i.key))
   const out = []
   for (const [id, entry] of Object.entries(manifest)) {
-    if (!isObj(entry) || (entry.type !== 'int' && entry.type !== 'float')) continue
+    if (!isObj(entry) || entry.fixed === true || broken.has(id) || (entry.type !== 'int' && entry.type !== 'float')) continue
     const key = paramInputKey(id)
     if (!key || taken.has(key)) continue
-    const value = attachedValue(def, entry)
+    const value = paramValueOf(def)(id)
     if (value === null) continue
     if (entry.type === 'int' && !Number.isInteger(value)) continue
     const spec = { key, label: typeof entry.title === 'string' && entry.title ? entry.title : key, type: entry.type, default: value, fromParam: id }
@@ -131,6 +142,8 @@ function sameLiteralAt(a, b, path) {
 }
 
 function writeLiteral(node, path, value) {
+  // (the whole formula is the literal: `plot(level)`. ⚰️ It was written nowhere, and the line stayed at the author's number)
+  if (path.length === 0) return { ...node, value }
   const [head, ...rest] = path
   if (rest.length === 0) {
     if (typeof head === 'number') {
@@ -189,15 +202,24 @@ export function specializeParams(def, inputs) {
   // document whose `ast` is some other tree is never written blind.
   const scan = typeof compute.scanPlot === 'string' && isObj(trees) && trees[compute.scanPlot] !== undefined
     ? compute.scanPlot : null
-  for (const [spec, v] of moved) {
-    for (const loc of compute.paramManifest[spec.fromParam].locators) {
-      const path = Array.isArray(loc.astPath) ? loc.astPath : []
-      if (loc.treeIndex === null || loc.treeIndex === undefined) {
-        if (scan !== null && sameLiteralAt(trees[scan], ast, path)) trees[scan] = writeLiteral(trees[scan], path, v)
-        ast = writeLiteral(ast, path, v)
-      } else trees[loc.treeIndex] = writeLiteral(trees[loc.treeIndex], path, v)
+  const write = (loc, v) => {
+    const path = Array.isArray(loc.astPath) ? loc.astPath : []
+    if (loc.treeIndex === null || loc.treeIndex === undefined) {
+      if (scan !== null && sameLiteralAt(trees[scan], ast, path)) trees[scan] = writeLiteral(trees[scan], path, v)
+      ast = writeLiteral(ast, path, v)
+    } else {
+      // …and the other way round: the scan plot's own tree by name moves `ast` with it (a fresh translation names it so)
+      if (loc.treeIndex === scan && sameLiteralAt(ast, trees[scan], path)) ast = writeLiteral(ast, path, v)
+      trees[loc.treeIndex] = writeLiteral(trees[loc.treeIndex], path, v)
     }
   }
+  const entries = paramEntries(def)
+  const now = new Map(moved.map(([spec, v]) => [spec.fromParam, v]))
+  const stored = paramValueOf(def)
+  const writes = derivedWrites(def, now, (id) => (now.has(id) ? now.get(id) : stored(id)))
+  if (writes.refused) return { refused: `${moved.map(([s, v]) => `${s.label} at ${v}`).join(' and ')} does not fit this script: ${writes.refused}` }
+  for (const [spec, v] of moved) for (const loc of entries[spec.fromParam].locators || []) write(loc, v)
+  for (const w of writes) write(w, w.value)
   const out = { ...def, compute: { ...compute, ast, ...(trees ? { trees } : {}) } }
   // non-enumerable: which instance values this copy was specialised for (diagnostics)
   Object.defineProperty(out, 'paramValues', { value: Object.fromEntries(moved.map(([s, v]) => [s.key, v])), enumerable: false })
