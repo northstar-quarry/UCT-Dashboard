@@ -23,10 +23,14 @@
   border-bottom: 1px solid var(--widget-divider, var(--border, #26282c));
   font-family: var(--font-sans);
 }
-.line { flex: 1 1 160px; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.day { font-weight: 600; color: var(--widget-text-strong, #f8f7f3); }
+/* The day keeps its room; what stands behind it is one line high and may wrap, so a piece that does not fit goes to the
+   second line, which nobody sees: whole words or nothing, never "51 of 4,844 stoc…". */
+.line { flex: 1 1 160px; min-width: 0; display: flex; align-items: center; height: 22px; font-size: 12.5px; line-height: 22px; overflow: hidden; }
+.day { flex: 0 1 auto; min-width: 0; font-weight: 600; color: var(--widget-text-strong, #f8f7f3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.rest { flex: 1 1 0; min-width: 0; height: 22px; white-space: normal; overflow: hidden; }
+.rest::before { content: ''; display: inline-block; } /* something to stand before the first piece, so that it, too, can go */
 /* (owner 12-09) ‹ › walk the scan one trading day back / forward. Quiet glyph buttons in the theme's text colour. */
-.dayNav { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; vertical-align: middle; }
+.dayNav { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-right: 6px; }
 .dayStep {
   display: inline-flex;
   align-items: center;
