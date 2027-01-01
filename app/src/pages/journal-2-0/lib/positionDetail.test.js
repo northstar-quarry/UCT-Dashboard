@@ -82,6 +82,17 @@ describe('statsModel', () => {
     expect(by['52wk high']).toBe('$260.00')
   })
 
+  // Until 2027-01-01 "High today" was the day before's until the day's own bar came, at 9:31 and for a quiet stock much later.
+  it('the day is the price row\'s, the newest bar only where there is none', () => {
+    const day = (live) => statsModel(metrics, bars, live).filter((r) => /today|^Open$|^Volume$/.test(r.label)).map((r) => r.value)
+    const row = { price: 112, day_open: 108.5, day_high: 112.25, day_low: 108, volume: 310_000 }
+    expect(day(row)).toEqual(['$112.25', '$108.00', '$108.50', '310.00K'])
+    expect(day({ ...row, day_open: 0, day_high: 0, day_low: 0, volume: 0 })).toEqual(['—', '—', '—', '—'])      // 4:00 to 9:30: nothing yet
+    expect(day(null)).toEqual(['$111.00', '$103.00', '$104.00', '2.00M'])
+    expect(day({ price: 112 })).toEqual(['$111.00', '$103.00', '$104.00', '2.00M'])                            // a coin's row has no such fields
+    expect(statsModel(metrics, bars, row).find((r) => r.label === 'Average volume').value).toBe('1.50M')
+  })
+
   it('missing feeds render as dashes, never crash', () => {
     const rows = statsModel({}, [])
     expect(rows).toHaveLength(10)

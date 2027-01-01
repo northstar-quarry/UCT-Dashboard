@@ -76,6 +76,7 @@ export default function BrokerAccountHero({
   // True when the book was composed from the BROKER's own marks (closed session: useBrokerMarkPreference).
   preferBrokerMarks = false,
   full = false,
+  loading = false,          // the positions are still on their way
 }) {
   const [range, setRange] = useState(RANGES[0]) // default 1D (Robinhood default)
   const [scrub, setScrub] = useState(null)       // hovered/dragged data index
@@ -268,7 +269,7 @@ export default function BrokerAccountHero({
         // ⛔ A price that could not be read is said: drawn without it, the curve of today would be made up.
         isIntraday && failedSymbols.length > 0 ? <LoadFailed compact what={`today's prices of ${named(failedSymbols)}`} error onRetry={retryToday} />
           : !isIntraday && perfError ? <LoadFailed compact what="your account value in this period" error={perfError} onRetry={refreshPerf} />
-            : <p className={styles.none}>{isIntraday ? noLineToday(shares, positions) : 'No account values in this period yet.'}</p>
+            : <p className={styles.none}>{isIntraday ? (loading ? 'Loading your positions…' : noLineToday(shares, positions)) : 'No account values in this period yet.'}</p>
       )}
       {!model && isLoading && <div className={styles.toCome}><Waiting kind="chart" /></div>}
 

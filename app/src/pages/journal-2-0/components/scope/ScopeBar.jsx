@@ -18,6 +18,7 @@ import useTradingMode from '../../hooks/useTradingMode'
 import { BoardFiltersContext } from '../../lib/boardScope'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2Settings from '../../hooks/useJ2Settings'
+import useUsedTags from '../../hooks/useUsedTags'
 import { SCOPE_KEYS, scopeFilterCount, scopeFromSearchParams, scopeToSearchParams } from '../../../../lib/journal-2-0/scope'
 import Sheet from '../../../../components/mobile/Sheet'
 import { useIsTouch } from '../../../../hooks/useBreakpoint'
@@ -79,7 +80,7 @@ function TickList({ name, options, chosen, onToggle, empty, words = (o) => o }) 
 
 function PageScopeBar({ surface, dateApplies = true, resultCount = null, totalCount = null, lead = null }) {
   const { scope, setFacet, toggleMember, clearScope, apiParams } = useScope()
-  const { accountId, accounts, isLoading: accountsLoading } = useJ2SelectedAccount()
+  const { accountId, accounts, isLoading: accountsLoading, isAllAccounts } = useJ2SelectedAccount()
   const location = useLocation()
   const navType = useNavigationType()
   const { settings } = useJ2Settings()
@@ -98,8 +99,16 @@ function PageScopeBar({ surface, dateApplies = true, resultCount = null, totalCo
   }, [picked, scope.from, scope.to])
   const showDates = dateApplies && rangeValue === CUSTOM
 
-  const setups = useMemo(() => [...new Set([...(settings?.setups ?? []), ...scope.setups])], [settings, scope.setups])
-  const tags = useMemo(() => [...new Set([...(settings?.mistakeTags ?? []), ...(settings?.emotionTags ?? []), ...scope.tags])], [settings, scope.tags])
+  // The settings are one account's, with all of them the first one's: what was used on the others is asked for. (Until 2027-01-01 a member
+  // who kept their setups on a second account was told that they had none.)
+  const { data: usedSetups } = useUsedTags(isAllAccounts ? 'setup' : null)
+  const { data: usedMistakes } = useUsedTags(isAllAccounts ? 'mistake' : null)
+  const { data: usedFeelings } = useUsedTags(isAllAccounts ? 'emotion' : null)
+  const setups = useMemo(() => [...new Set([...(settings?.setups ?? []), ...(usedSetups ?? []), ...scope.setups])], [settings, usedSetups, scope.setups])
+  const tags = useMemo(
+    () => [...new Set([...(settings?.mistakeTags ?? []), ...(settings?.emotionTags ?? []), ...(usedMistakes ?? []), ...(usedFeelings ?? []), ...scope.tags])],
+    [settings, usedMistakes, usedFeelings, scope.tags],
+  )
   const on = scopeFilterCount(scope)
   // What the one button on a touch screen says.
   const dated = Boolean(scope.from || scope.to)

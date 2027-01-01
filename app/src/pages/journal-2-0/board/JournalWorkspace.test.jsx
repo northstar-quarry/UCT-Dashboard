@@ -246,6 +246,19 @@ describe('the Journal workspace', () => {
     expect(asked({ side: 'Short' }, [one('net-pnl'), { id: 'b-2', name: 'Insights', widgets: [{ id: 'w-2', type: 'insights-page', x: 0, y: 0, w: 12, h: 12 }] }]), 'that board has the filter already').toBe('')
   })
 
+  it('a picture can be taken of a board; the tab that is the Notebook\'s own page does not offer one that could only fail', () => {
+    const offered = (boards, url) => {
+      prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards }) }
+      draw(url, { page: <p>The Notebook</p>, section: url.includes('notebook') ? 'notebook' : undefined })
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      const found = screen.queryByRole('menuitem', { name: 'Picture of this board' }) !== null
+      cleanup()
+      return found
+    }
+    expect(offered([{ id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 4, h: 4 }] }], '/journal')).toBe(true)
+    expect(offered([boardFromPreset(PRESETS.find(p => p.id === 'notebook'), 'b-1', TYPES)], '/journal/notebook')).toBe(false)
+  })
+
   it('"Log a trade" of the first steps opens the menu of the bar\'s own button, under the one that was pressed', async () => {
     prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [
       { id: 'b-1', name: 'Today', preset: 'today', changed: true, widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }] }) }

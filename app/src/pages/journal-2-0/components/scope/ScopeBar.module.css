@@ -48,7 +48,7 @@
 .fieldRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 4px 12px; font-size: 13px; font-weight: 500; }
 .fieldRow .input { min-height: 40px; font-size: 16px; }
 .fieldRow .symbol { width: 130px; }
-.fieldRow .dates { flex: 1; }
+.fieldRow .dates { flex: 1; min-width: 0; }
 .fieldRow .dates .input { flex: 1; min-width: 0; }
 .clearAll { width: 100%; min-height: 44px; border: 0; border-radius: 7px; background: var(--set-soft); color: var(--set-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .clearAll:hover { background: var(--set-soft-hi); }

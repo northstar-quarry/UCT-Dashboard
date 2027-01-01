@@ -48,7 +48,7 @@ export default function HistorySection({ sym, trades, positions, choicesFor = nu
           const net = netOf(t)      // the figure the trade's own page and the trade log show
           const row = (
             <>
-              <span className={styles.tradeWhat}>{t.isOption ? t.symbol : t.side} <span data-private="short">{t.isOption ? `×${t.shares ?? 1}` : fmtShares(t.shares, isFractional(t))}</span> · {/* privacy: price; the count is marked */ money(t.entryPrice)} → {money(t.exitPrice)}</span>
+              <span className={styles.tradeWhat}>{t.isOption ? `${/^short/i.test(t.side) ? 'Short' : 'Long'} ${t.symbol}` : t.side} <span data-private="short">{t.isOption ? `×${t.shares ?? 1}` : fmtShares(t.shares, isFractional(t))}</span> · {/* privacy: price; the count is marked */ money(t.entryPrice)} → {money(t.exitPrice)}</span>
               <span className={styles.tradeWhen}>{[tradeDays(t), t.setup].filter(Boolean).join(' · ')}</span>
               <span className={styles.tradeEnd} data-private><Signed n={net}>{moneySigned(net)}</Signed></span>
             </>

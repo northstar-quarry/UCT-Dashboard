@@ -71,9 +71,14 @@ export function yourPositionModel(position, snap, netLiq, todayIso, preferBroker
  * metrics; `dailyBars` = /api/bars tf=D (today = last bar; avg volume =
  * mean over the window). Missing values render as em-dashes.
  */
-export function statsModel(metrics = {}, dailyBars = []) {
+export function statsModel(metrics = {}, dailyBars = [], live = null) {
   const bars = (dailyBars || []).filter((b) => b && Number.isFinite(b.v))
-  const today = bars.length ? bars[bars.length - 1] : null
+  const last = bars.length ? bars[bars.length - 1] : null
+  // The price row knows the session it shows: 0 is "nothing yet" there. The newest bar is the day before's until the day's own has come.
+  const some = (v) => (v > 0 ? v : null)
+  const today = live && Number.isFinite(live.price) && Number.isFinite(live.day_high)
+    ? { o: some(live.day_open), h: some(live.day_high), l: some(live.day_low), v: some(live.volume) }
+    : last
   const avgVol = bars.length
     ? bars.reduce((s, b) => s + b.v, 0) / bars.length
     : null

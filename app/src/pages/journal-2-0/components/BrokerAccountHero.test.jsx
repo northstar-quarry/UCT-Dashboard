@@ -273,6 +273,12 @@ describe('the chart alone', () => {
     expect(screen.queryByText('$13,500.00')).toBeNull()
   })
 
+  it('while the positions load it does not say that there are none', () => {
+    chart({ positions: [], loading: true })
+    expect(screen.getByText('Loading your positions…')).toBeInTheDocument()
+    expect(screen.queryByText(/you hold none/)).toBeNull()
+  })
+
   it('without a line of today it says why', () => {
     const held = [{ symbol: 'NVDA', side: 'Long', shares: 10, entryPrice: 100, source: 'broker' }]
     const { unmount } = chart({ positions: held })

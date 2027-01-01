@@ -152,7 +152,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
       <OpenBookStats aggregates={aggregates} noPrices={noPrices} stops={countStops(positions)} headline={headline} defaultSize={defaultSize} loading={waiting} chart={{ open: chartOpen, turn: turnChart }} />
       {headline && chartOpen && (
         <BrokerAccountHero account={account} aggregates={aggregates} liveSummary={live} isLive={isStreaming && live?.netLiq != null}
-          positions={held} options={heldOptions} prices={prices} optionMarketValue={optionMarketValue} preferBrokerMarks={preferBrokerMarks} />
+          positions={held} options={heldOptions} prices={prices} optionMarketValue={optionMarketValue} preferBrokerMarks={preferBrokerMarks} loading={waiting} />
       )}
 
       {waiting ? <HoldingsListSkeleton rows={view === 'list' ? 3 : 6} list={view === 'list'} />

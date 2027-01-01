@@ -218,8 +218,8 @@ export default function PositionDetailPage() {
     [symPositions, live, accountSize, todayIso, preferBrokerMarks],
   )
   const stats = useMemo(
-    () => statsModel(snapshot?.metrics, barsData?.bars),
-    [snapshot, barsData],
+    () => statsModel(snapshot?.metrics, barsData?.bars, live),
+    [snapshot, barsData, live],
   )
   const analyst = useMemo(() => analystModel(grades), [grades])
 
