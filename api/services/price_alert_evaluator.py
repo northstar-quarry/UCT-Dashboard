@@ -233,7 +233,11 @@ def coin_row(pair: str, q: dict | None, now: float | None = None) -> dict | None
             return None
         if traded is not None and (time.time() if now is None else now) - float(traded) > COIN_TRADED_S:
             return None
-        return {"price": price, "prev_close": q.get("prev_close"), "coin": True}
+        # `source`: whose price it is, as the quote itself says (the key and the value of the pair's /api/live-prices
+        # row). It rides to the alert's phone notification, which owes CoinGecko its credit beside a price of theirs
+        # (`push_media.price_credit`). A quote that names no source adds no key: the row it always was.
+        return {"price": price, "prev_close": q.get("prev_close"), "coin": True,
+                **({"source": q["source"]} if q.get("source") else {})}
     except (TypeError, ValueError):
         return None
 
@@ -471,8 +475,10 @@ def run_coin_cycle(fetch_prices, now: float) -> dict:
         _coin_stats["ran"] += 1
         if rows:
             reports: list = []
+            whose = {s: r["source"] for s, r in rows.items() if r.get("source")}       # (a ratio's row names none)
             fired = check_alerts_against_prices({s: r["price"] for s, r in rows.items()}, reports=reports,
-                                                prev_closes={s: prev_close_of(r) for s, r in rows.items()})
+                                                prev_closes={s: prev_close_of(r) for s, r in rows.items()},
+                                                **({"sources": whose} if whose else {}))
             report["triggered"] = len(fired)
             _coin_stats["triggered"] += len(fired)
             bad = [r for r in reports if r.get("channels_failed")]
