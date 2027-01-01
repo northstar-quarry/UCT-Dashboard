@@ -14,7 +14,9 @@ otherwise, REST checks only (the frontier is then the last session's final bucke
 
 ONE CYCLE: ~20 tickers (liquid + thin) × 1/5/15/30/60rth/60eth/D through ``/api/bars`` on the
 public edge, plus (market phases) one v=2 SSE sample whose closed buckets are compared with the
-REST rows. Per (check, tf) the failing tickers are folded into one observation and handed to
+REST rows. Every finished 5/15/30/60 candle is held against its own minutes out of the same
+answers (``checks.check_own_minutes``: no request more). Per (check, tf) the failing tickers are
+folded into one observation and handed to
 ``alerting.step`` (N consecutive failing cycles open, M passing cycles resolve).
 
 Kill switch: ``CHART_MONITOR_ENABLED=0``. Manual run (prints no prices):
@@ -101,7 +103,9 @@ def closed_bucket_age(now: float, tf: str, session: Optional[str]) -> Optional[f
 
 #: checks whose per-ticker FAIL folds into the (check, tf) alert key
 PAIR_CHECKS = ("http", "tail_status", "freshness", "ohlc", "dup_sorted", "grid", "rth_gaps_today",
-               "rth_gaps_prev", "missing_days", "forming")
+               "rth_gaps_prev", "missing_days", "forming", "own_minutes")
+#: the check whose alert names the candle too: ``TSLA (12-31 12:20)``
+OWN_MINUTES = "own_minutes"
 
 
 #: ⭐ ONE OR TWO TICKERS LATE FOR TEN MINUTES IS NOT AN OUTAGE (2026-12-22). In 48 h ``freshness|15 1/20 ONON`` and its
@@ -185,10 +189,11 @@ def enabled() -> bool:
 
 def check_series(http: Http, sym: str, label: str, tf: str, session: Optional[str], now: int,
                  thin: bool, grace: int, sleep: Callable[[float], None] = time.sleep,
-                 deadline: Optional[float] = None) -> dict:
+                 deadline: Optional[float] = None, minutes: Optional[list] = None) -> dict:
     """Probe one (sym, series) and run every per-response check. Returns
-    {sym, label, ms, clean, transport_error, desc, edge, checks{name: Verdict}} — no prices.
-    ``deadline`` (monotonic) bounds the retries of this probe."""
+    {sym, label, ms, clean, transport_error, desc, edge, checks{name: Verdict}} — no prices, but
+    for the 1m series' own ``bars`` (the caller takes them out: they are ``minutes`` for this ticker's
+    longer series). ``deadline`` (monotonic) bounds the retries of this probe."""
     q = f"/api/bars/{sym}?tf={tf}&bars={BARS_N[tf]}" + (f"&session={session}" if session else "")
     r = http.get_json(q, deadline=deadline)
     res = {"sym": sym, "label": label, "thin": thin, "ms": r["ms"], "status": r["status"],
@@ -263,6 +268,10 @@ def check_series(http: Http, sym: str, label: str, tf: str, session: Optional[st
     ck["rth_gaps_prev"] = C.check_rth_gaps(now, tf, ints, C.prev_trading_day(sday), session=sess,
                                            thin=thin, grace=grace)
     ck["missing_days"] = C.check_missing_days(now, ints, thin=thin, grace=grace)
+    if tf == "1":
+        res["bars"] = bars
+    elif minutes:
+        ck[OWN_MINUTES] = C.check_own_minutes(now, tf, bars, minutes, session=sess, thin=thin)
     return res
 
 
@@ -301,8 +310,12 @@ def judge_landed(http: Http, results: list[dict], cfg: "Config", mono_deadline: 
             continue
         if wait:
             sleep(wait)
-        results[i] = check_series(http, r["sym"], r["label"], tf, sess, int(now_fn()), r["thin"], cfg.grace_s,
-                                  sleep=sleep, deadline=mono_deadline)
+        again = check_series(http, r["sym"], r["label"], tf, sess, int(now_fn()), r["thin"], cfg.grace_s,
+                             sleep=sleep, deadline=mono_deadline)
+        again.pop("bars", None)
+        if OWN_MINUTES in r["checks"]:       # (judged with this cycle's minutes: a failing ticker must not drop out of it)
+            again["checks"].setdefault(OWN_MINUTES, r["checks"][OWN_MINUTES])
+        results[i] = again
 
 
 def fold_pair_results(results: list[dict]) -> dict:
@@ -318,7 +331,7 @@ def fold_pair_results(results: list[dict]) -> dict:
             s = seen.setdefault(k, {"fail": [], "n": 0})
             s["n"] += 1
             if v.status == C.FAIL:
-                s["fail"].append(r["sym"])
+                s["fail"].append(f"{r['sym']} ({v.detail})" if name == OWN_MINUTES else r["sym"])
     out = {}
     for k, s in seen.items():
         bad = sorted(set(s["fail"]))
@@ -412,6 +425,7 @@ def run_cycle(http: Http, cfg: Config, labels: C.LabelWindow, now_fn: Callable[[
     consecutive_transport, abort = 0, None
     for sym in tuple(cfg.liquid) + tuple(cfg.thin):
         thin = sym in cfg.thin
+        minutes = None                       # this ticker's 1m bars of this cycle (SERIES asks them first)
         for lab, tf, sess in SERIES:
             if abort is None:
                 if now_fn() - t0 >= cfg.cycle_deadline_s or time.monotonic() >= mono_deadline:
@@ -425,7 +439,8 @@ def run_cycle(http: Http, cfg: Config, labels: C.LabelWindow, now_fn: Callable[[
                 continue
             n = int(now_fn())
             r = check_series(http, sym, lab, tf, sess, n, thin, cfg.grace_s, sleep=sleep,
-                             deadline=mono_deadline)
+                             deadline=mono_deadline, minutes=minutes)
+            minutes = r.pop("bars", None) or minutes
             results.append(r)
             consecutive_transport = consecutive_transport + 1 if r.get("transport_error") else 0
             # ⛔ latency only from clean answers: a timeout-then-retry is not a member latency

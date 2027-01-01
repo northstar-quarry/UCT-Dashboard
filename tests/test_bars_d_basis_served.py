@@ -8,7 +8,9 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from api.services import bars_corrections, bars_fetch as bf, bars_d_basis_repair as db, bars_d_basis_served as ds, bars_rebuild
-from api.services import bars_regrain as rg, bars_sqlite as bs, bars_vendor_check as vc, ffseed, ffseed_served as door
+from api.services import bars_gap_sweep, bars_regrain as rg, bars_sqlite as bs, bars_vendor_check as vc, ffseed
+from api.services import ffseed_daily_start as dstart
+from api.services import ffseed_served as door, split_auto
 from tests.test_bars_d_basis_repair import held, put
 from tests.test_history_rev_corrections import store  # noqa: F401 -- fixture
 
@@ -37,6 +39,8 @@ def seed(sym="OLDX", **other):
 def env(store, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(store))
     monkeypatch.setenv(ds.ENV, "1")
+    monkeypatch.setenv("BARS_DROP_NO_TRADE_FILLERS", "1")               # as on both servers
+    monkeypatch.setattr(bars_gap_sweep, "main_symbols", frozenset)      # (the order of the names has its own test)
     monkeypatch.setattr(vc, "_must_stop", lambda now: False)
     monkeypatch.setattr(rg, "_split_pending", lambda: set())
     monkeypatch.setattr(bars_rebuild, "active", lambda t: False)
@@ -224,7 +228,7 @@ def test_a_night_cut_between_two_parts_is_announced_from_its_first_day(env, part
 
 
 def test_a_row_that_changed_under_the_write_is_shown_and_asked_again(env):
-    seed()
+    was = seed()
 
     def moved_meanwhile(sym):
         put("OLDX", [(STRETCH[3], (1.0, 1.0, 1.0, 1.0, 1))])
@@ -232,8 +236,11 @@ def test_a_row_that_changed_under_the_write_is_shown_and_asked_again(env):
     v = {t: r[:4] for t, r in SERVED.items()}
     out = ds.run(20261230, clock=lambda: datetime(2026, 12, 30, 21, 0), served=moved_meanwhile, sleep=lambda s: None,
                  vendor=lambda *a: v)
-    assert (out["raced"], out["written"], out["rows"]) == (1, len(STRETCH) - 1, len(STRETCH))
-    assert run()["raced"] == 0 and held("OLDX") == SERVED
+    # (2027-01-01) its one row is on no scale anybody knows: the others do not stay without it
+    assert (out["raced"], out["written"], out["refused"]["OLDX"][0]) == (1, 0, "went-back")
+    assert held("OLDX") == {**was, STRETCH[3]: (1.0, 1.0, 1.0, 1.0, 1)}
+    out = run()
+    assert (out["raced"], out["written"]) == (0, len(STRETCH)) and held("OLDX") == SERVED
     assert run() is None
 
 
@@ -379,3 +386,294 @@ def test_the_worker_runs_it_before_the_older_repair_and_its_packs():
     src = inspect.getsource(ffseed._nightly)
     mine = src.index("bars_d_basis_served.before_build(asof)")
     assert mine < src.index("bars_d_basis_repair.before_build(asof)") < src.index("import ffseed_intraday as intraday")
+
+
+# ---- the days nobody traded (2027-01-01) ------------------------------------------------------------------------------
+
+BESIDE = [DAYS[1], DAYS[32]]                                       # right before the stretch and right after it
+IDLE = [STRETCH[7], STRETCH[8], STRETCH[-4], *BESIDE]              # two in a row in the flat part, one in the ramp
+TRADED = {t: r for t, r in SERVED.items() if t not in IDLE}        # what members are served: no such day
+IN_STRETCH = [t for t in STRETCH if t in TRADED]
+SHUT = (20250619, 20250704)                                        # holidays in DAYS: no chart draws a bar on them either
+THIN = [STRETCH[0], STRETCH[-1], len(IN_STRETCH), *ENTRY[3:]]
+
+
+def flat(close):
+    return (close, close, close, close, 0)
+
+
+def thin_stock(env, **other):
+    """A stock nobody traded on some days: the vendor wrote volume 0 and the close before them, on the scale of that time."""
+    env.setattr(ds, "listed", lambda: {"OLDX": THIN})
+    quote = {DAYS[1]: round(SERVED[DAYS[0]][3] * 0.0035, 4), DAYS[32]: scaled(STRETCH[-1], RAMP[STRETCH[-1]])[3],
+             STRETCH[7]: scaled(STRETCH[6], 0.0035)[3], STRETCH[8]: scaled(STRETCH[6], 0.0035)[3],
+             STRETCH[-4]: scaled(STRETCH[-5], RAMP[STRETCH[-5]])[3]}
+    return seed(**{**{f"d{t}": flat(c) for t, c in quote.items()}, **other})
+
+
+#: each takes the served close before it
+MENDED = {**TRADED, DAYS[1]: flat(SERVED[DAYS[0]][3]), STRETCH[7]: flat(SERVED[STRETCH[6]][3]),
+          STRETCH[8]: flat(SERVED[STRETCH[6]][3]), STRETCH[-4]: flat(SERVED[STRETCH[-5]][3]), DAYS[32]: flat(SERVED[STRETCH[-1]][3])}
+
+
+def test_the_days_nobody_traded_move_with_their_neighbours_and_undo_holds_them(env):
+    was = thin_stock(env)
+    out = run(served=dict(TRADED))
+    assert out["tickers"] == {"ok": 1} and out["refused"] == {}
+    assert (out["rows"], out["quiet"], out["unseen"], out["written"]) == (len(IN_STRETCH), 5, 0, len(IN_STRETCH) + 5)
+    assert held("OLDX") == MENDED
+    drawn = dstart._drawn("OLDX", {t: (t, *r) for t, r in held("OLDX").items()})
+    assert {t: r[3] for t, r in drawn.items()} == {t: r[3] for t, r in TRADED.items() if t not in SHUT}     # a chart: no other
+    env.setenv(ds.ENV, "undo")
+    assert run()["written"] == len(IN_STRETCH) + 5 and held("OLDX") == was
+
+
+def test_a_day_nobody_traded_that_is_on_the_right_scale_is_not_written(env):
+    thin_stock(env, **{f"d{STRETCH[8]}": flat(round(SERVED[STRETCH[6]][3] * 1.004, 4)), f"d{DAYS[1]}": flat(20.8)})
+    out = run(served=dict(TRADED))
+    assert out["tickers"] == {"ok": 1} and out["quiet"] == 3
+    assert held("OLDX")[STRETCH[8]] == flat(round(SERVED[STRETCH[6]][3] * 1.004, 4)) and held("OLDX")[DAYS[1]] == flat(20.8)
+
+
+def test_days_a_chart_of_this_store_draws_still_hold_the_ticker_back(env):
+    """The rule is about rows no chart shows. With the filler rule off this store's chart shows them: they would stay old."""
+    env.setenv("BARS_DROP_NO_TRADE_FILLERS", "0")
+    was = thin_stock(env)
+    assert run(served=dict(TRADED))["refused"] == {"OLDX": ["lacks", {"lacks": 3}]} and held("OLDX") == was
+    env.setenv("BARS_DROP_NO_TRADE_FILLERS", "1")
+    t = STRETCH[9]                                                     # (and with it on: a day somebody did trade)
+    env.setattr(ds, "listed", lambda: {"OLDX": THIN, "NEWX": THIN})
+    assert run(served={d: r for d, r in TRADED.items() if d != t})["refused"]["OLDX"] == ["lacks", {"lacks": 1}]
+    assert held("OLDX") == was
+
+
+def test_any_other_row_no_chart_draws_is_left_alone_and_counted(env):
+    broken = (0.07, 0.08, 0.06, 0.0, 12)                               # a close of zero: no chart draws the bar
+    thin_stock(env, **{f"d{STRETCH[7]}": broken})
+    out = run(served=dict(TRADED))
+    assert out["tickers"] == {"ok": 1} and (out["quiet"], out["unseen"]) == (4, 1) and held("OLDX")[STRETCH[7]] == broken
+
+
+def test_a_day_bars_api_has_trades_for_takes_its_bar(env):
+    """Here the vendor wrote "nobody traded", there another one had the day's trades. The reviewed number did not count such
+    days (no chart of this store drew them)."""
+    env.setattr(ds, "listed", lambda: {"OLDX": [*ENTRY[:2], 20, *ENTRY[3:]]})
+    seed(**{f"d{t}": flat(0.07) for t in STRETCH[3:13]})
+    out = run()
+    assert out["tickers"] == {"ok": 1} and (out["rows"], out["quiet"]) == (30, 0) and held("OLDX") == SERVED
+
+
+def test_a_thin_ticker_cut_in_the_middle_is_finished_the_next_night(env):
+    """The reviewed number is of sessions a chart drew: the days nobody traded that were written before the cut do not count."""
+    many = {t: flat(0.07) for t in STRETCH[1:13]}
+    env.setattr(ds, "listed", lambda: {"OLDX": [*ENTRY[:2], 18, *ENTRY[3:]]})
+    was = seed(**{f"d{t}": r for t, r in many.items()})
+    served = {t: r for t, r in SERVED.items() if t not in many}
+    first = [(t, was[t], served.get(t) or flat(SERVED[STRETCH[0]][3])) for t in STRETCH[:16]]
+    db.apply_symbol("OLDX", first)
+    out = run(served=served)
+    assert out["tickers"] == {"ok": 1} and out["written"] == 14
+    assert held("OLDX") == {**served, **{t: flat(SERVED[STRETCH[0]][3]) for t in many}}
+
+
+# ---- written is not proven ------------------------------------------------------------------------------------------------
+
+def _chart_with(env, change):
+    """A chart of the NEW rows that `change` bends; the chart of the old ones as it is."""
+    real = dstart._drawn
+
+    def drawn(sym, rows):
+        out = real(sym, rows)
+        if rows[STRETCH[0]][4] > 1:                                    # the stretch on the served scale
+            change(out)
+        return out
+    env.setattr(dstart, "_drawn", drawn)
+
+
+def _bend(t):
+    return lambda out: out.__setitem__(t, (*(x * 1.02 for x in out[t][:4]), out[t][4]))
+
+
+@pytest.mark.parametrize("change,counted", [
+    (_bend(STRETCH[5]), [1, 0, 0]), (_bend(DAYS[-5]), [0, 1, 0]), (lambda out: out.pop(DAYS[-5]), [0, 0, 1]),
+    (lambda out: out.update({20250526: (30.0, 31.0, 29.0, 30.0, 5)}), [1, 0, 0])],
+    ids=["the stretch", "elsewhere", "a session lost", "a day nobody is served"])
+def test_a_chart_that_would_still_be_wrong_refuses_before_a_row_is_written(env, change, counted):
+    was = seed()
+    _chart_with(env, change)
+    out = run()
+    assert out["refused"]["OLDX"][0] == "chart" and out["refused"]["OLDX"][1]["chart"][1] == counted
+    assert out["written"] == 0 and held("OLDX") == was
+    assert bs._conn().execute("SELECT COUNT(*) FROM sqlite_master WHERE name='d_basis_undo'").fetchone()[0] == 0
+    assert run() is None                                               # a verdict
+
+
+def test_sessions_elsewhere_that_were_wrong_before_do_not_hold_it_back(env):
+    seed()
+    real = dstart._drawn
+    env.setattr(dstart, "_drawn", lambda s, rows: {**real(s, rows), DAYS[-5]: (1.0, 1.0, 1.0, 1.0, 1)})       # both charts
+    assert run()["tickers"] == {"ok": 1} and held("OLDX") == SERVED
+
+
+def _spoil(env, t, row=(9.0, 9.0, 9.0, 9.0, 9)):
+    """Right after the write one row of the ticker is another one."""
+    real = db.apply_symbol
+
+    def write(sym, rows, at_ms=None):
+        out = real(sym, rows, at_ms=at_ms)
+        put(sym, [(t, row)])
+        return out
+    env.setattr(db, "apply_symbol", write)
+
+
+@pytest.mark.parametrize("thin", [False, True], ids=["plain", "with days nobody traded"])
+def test_a_ticker_that_is_not_proven_after_the_write_goes_back_in_the_same_pass(env, thin):
+    was = thin_stock(env) if thin else seed()
+    t, n = STRETCH[3], len(IN_STRETCH) + 5 if thin else len(STRETCH)
+    _spoil(env, t)
+    told, real = [], bs.bump_series_revs
+    env.setattr(bs, "bump_series_revs", lambda *a, **k: told.append(k.get("changed_from")) or real(*a, **k))
+    out = run(served=dict(TRADED)) if thin else run()
+    why, facts = out["refused"]["OLDX"]
+    assert why == "went-back" and facts["after"][1][0] == 1 and (facts["written"], facts["back"]) == (n, n - 1)
+    assert held("OLDX") == {**was, t: (9.0, 9.0, 9.0, 9.0, 9)}         # every row of ours; the one that is not ours stays
+    assert out["written"] == 0 and out["rows"] == 0 and out["tickers"] == {"went-back": 1}
+    # (the write, the other row, the way back) a device that read meanwhile reads again, from the first row that went back
+    assert len(told) == 3 and told[2] == told[0] == (DAYS[1] if thin else STRETCH[0])
+    assert db._load(ds.STATE_FILE)["told"] == []
+    assert ds._written_before("OLDX", STRETCH[0], STRETCH[-1]) == 0    # the log says so too: nothing of ours stands
+    assert run() is None                                               # written once and taken back: not night after night
+
+
+def test_a_ledger_session_that_is_not_as_planned_sends_it_back(env):
+    """Its price is not judged against the served one (the correction need not fit), so it must be the planned row itself."""
+    t = STRETCH[20]
+    env.setattr(bars_corrections, "entries_for", lambda *a: {db._iso(t): {}})
+    was = seed()
+    _spoil(env, t)
+    out = run()
+    assert out["refused"]["OLDX"][0] == "went-back" and out["refused"]["OLDX"][1]["after"][1] == [0, 0, 0]
+    assert held("OLDX") == {**was, t: (9.0, 9.0, 9.0, 9.0, 9)}
+
+
+@pytest.mark.parametrize("batch", [8, 2000])
+def test_a_write_that_breaks_off_goes_back_and_is_asked_again(env, batch):
+    was = seed()
+    env.setattr(db, "BATCH", batch)
+    rev, calls, real = bs.series_meta("OLDX", "D")["history_rev"], [], bs.bump_series_revs
+
+    def third_fails(*a, **k):
+        calls.append(1)
+        if len(calls) == (3 if batch == 8 else 1):
+            raise RuntimeError("disk")
+        return real(*a, **k)
+    with env.context() as m:
+        m.setattr(bs, "bump_series_revs", third_fails)
+        out = run()
+    assert out["refused"]["OLDX"][0] == "failed" and out["refused"]["OLDX"][1]["back"] == (16 if batch == 8 else 0)
+    assert held("OLDX") == was and out["written"] == 0
+    assert (bs.series_meta("OLDX", "D")["history_rev"] != rev) == (batch == 8)
+    assert run()["written"] == len(STRETCH) and held("OLDX") == SERVED
+
+
+def test_the_rows_of_a_night_cut_in_the_middle_go_back_too_those_of_a_whole_stretch_stay(env):
+    was = seed()
+    db.apply_symbol("OLDX", [(t, was[t], SERVED[t]) for t in STRETCH[:20]], at_ms=1000)
+    with env.context() as m:
+        _spoil(m, DAYS[40])                                            # (a session elsewhere)
+        out = run()
+    assert out["refused"]["OLDX"][1]["back"] == len(STRETCH) and held("OLDX") == {**was, DAYS[40]: (9.0, 9.0, 9.0, 9.0, 9)}
+    put("OLDX", [(DAYS[40], SERVED[DAYS[40]])])
+    env.setattr(ds, "listed", lambda: {"OLDX": ENTRY, "NEWX": ENTRY})
+    assert run()["written"] == len(STRETCH)                            # a whole stretch, and told
+    old = {t: was[t] for t in STRETCH[:3]}
+    put("OLDX", sorted(old.items()))                                   # three rows old again, and a new list
+    env.setattr(ds, "listed", lambda: {"OLDX": ENTRY, "OTHX": ENTRY})
+    _spoil(env, DAYS[40])
+    out = run()
+    assert out["refused"]["OLDX"][1]["back"] == 3
+    assert held("OLDX") == {**SERVED, **old, DAYS[40]: (9.0, 9.0, 9.0, 9.0, 9)}
+
+
+def test_going_back_gives_an_older_repairs_log_its_row_again(env):
+    was, t = seed(), STRETCH[4]
+    c = bs._conn()
+    with bs._WRITE_LOCK:
+        c.execute(bf._WM_UNDO_DDL)
+        c.execute("INSERT INTO wm_rewrite_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
+                  ("OLDX", "D", 1, t, 1.0, 2.0, 0.5, 1.5, 7, *was[t]))
+        c.commit()
+    seen, real = [], db._stored
+    env.setattr(db, "_stored", lambda s: seen.append(tuple(c.execute("SELECT o2, h2, l2, c2, v2 FROM wm_rewrite_undo")
+                                                             .fetchone())) or real(s))
+    _spoil(env, STRETCH[3])
+    assert run()["refused"]["OLDX"][0] == "went-back"
+    assert SERVED[t] in seen                                           # (control) the write had carried it
+    assert tuple(c.execute("SELECT o2, h2, l2, c2, v2 FROM wm_rewrite_undo").fetchone()) == was[t]
+
+
+# ---- who is asked first, and what ends the night ----------------------------------------------------------------------------
+
+def test_the_split_names_first_then_the_main_list_by_money_then_the_others(env):
+    def money(sym, v):
+        put(sym, [(t, (*SERVED[t][:4], v)) for t in DAYS])
+    for sym, v in {"VRAX": 1, "AEI": 5, "MSML": 10, "MBIG": 900, "WBIG": 5000, "WSML": 20, "GONE": 9999}.items():
+        money(sym, v)
+    env.setattr(bars_gap_sweep, "main_symbols", lambda: frozenset(["MSML", "MBIG", "GONE"]))
+    names = ["WSML", "VRAX", "GONE", "MSML", "WBIG", "AEI", "MBIG", "NONE"]
+    assert ds._order(names, {"GONE"}) == ["AEI", "VRAX", "MBIG", "MSML", "WBIG", "WSML", "NONE", "GONE"]
+    env.setattr(bars_gap_sweep, "main_symbols", frozenset)             # (what it answers when the list cannot be read)
+    assert ds._order(names, set()) == ["AEI", "VRAX", "GONE", "WBIG", "MBIG", "WSML", "MSML", "NONE"]
+    assert set(ds.FIRST) <= set(json.loads(ds.LIST_FILE.read_text(encoding="utf-8"))["tickers"]) and len(ds.FIRST) == 12
+
+
+def _splits(env, busy, **status):
+    """The split pass is at work whenever `busy()` says so, and the hours are over for nothing else."""
+    env.setattr(split_auto, "_status", {"running": False, "loop": False, "ended": None, **status})
+    env.setattr(split_auto, "pending", lambda now: busy())
+    env.setattr(vc, "_must_stop", lambda now: busy())
+
+
+@pytest.mark.parametrize("status", [{"running": True}, {"loop": True}])
+def test_the_split_pass_is_waited_for_and_ends_nothing(env, status):
+    names = ["AAA", "BBB", "CCC"]
+    env.setattr(ds, "listed", lambda: {s: ENTRY for s in names})
+    for s in names:
+        seed(s)
+    reads, pauses = [], []
+    _splits(env, lambda: len(reads) == 1 and pauses.count(ds.WAIT_STEP_S) < 3, **status)     # it comes by after the first name
+    v = {t: r[:4] for t, r in SERVED.items() if t >= FIRST_VENDOR}
+    out = ds.run(20261230, clock=lambda: datetime(2026, 12, 30, 21, 0), served=lambda s: reads.append(s) or dict(SERVED),
+                 vendor=lambda sym, lo, hi: v, sleep=pauses.append)
+    assert out["ended"] == "done" and out["tickers"] == {"ok": 3} and out["waited"] == 15.0
+
+
+def test_the_wait_for_the_split_pass_has_an_end_and_nothing_else_is_waited_for(env):
+    seed()
+    pauses = []
+    _splits(env, lambda: True, running=True)
+    how = dict(clock=lambda: datetime(2026, 12, 30, 21, 0), sleep=pauses.append)
+    assert ds.before_build(date(2026, 12, 30), **how) is None and sum(pauses) == ds.WAIT_S == 120.0
+    out = ds.run(20261230, served=lambda s: 1 / 0, vendor=lambda *a: 1 / 0, **how)
+    assert out["ended"] == "out of time" and out["waited"] == 120.0 and out["tickers"] == {}
+    pauses.clear()
+    _splits(env, lambda: True)                                         # the hours are over: no split pass in sight
+    assert ds.before_build(date(2026, 12, 30), **how) is None and pauses == []
+
+
+def test_before_build_waits_too_and_both_waits_are_one(env):
+    pauses, got = [], {}
+    _splits(env, lambda: len(pauses) < 4, running=True)
+    env.setattr(ds, "run", lambda night, **k: got.update(k, night=night) or "ran")
+    assert ds.before_build(date(2026, 12, 30), clock=lambda: datetime(2026, 12, 30, 21, 0), sleep=pauses.append) == "ran"
+    assert got["spent"] == {"waited": 20.0} and got["night"] == 20261230 and got["sleep"] is not None
+
+
+def test_the_vendor_is_asked_again_after_the_split_pass(env):
+    seed()
+    asked, pauses = [], []
+    _splits(env, lambda: len(asked) == 1 and pauses.count(ds.WAIT_STEP_S) < 2, running=True)
+    v = {t: r[:4] for t, r in SERVED.items() if t >= FIRST_VENDOR}
+    out = ds.run(20261230, clock=lambda: datetime(2026, 12, 30, 21, 0), served=lambda s: dict(SERVED), sleep=pauses.append,
+                 vendor=lambda *a: asked.append(1) or (v if len(asked) > 1 else None))
+    assert out["tickers"] == {"ok": 1} and out["waited"] == 10.0

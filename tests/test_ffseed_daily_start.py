@@ -13,6 +13,17 @@ FFSEED_DAILY_START): the worker's dailies held against the first day bars-api st
   R3 the store did not take every day: all of them are out again
   R4 bars-api's own close moves by more than x2 at the join: joined and named with the factor; a ticker of STEPS is refused
      until its rows are mended, wherever in the added days its step is
+  H1 a long copy whose older rows a gap hides is asked about: joined where those rows are bars-api's own, refused and left as
+     it is where they are another company's
+  H2 the start compared is the day a chart starts on, for every gap around the two sizes a chart cuts at; a series without
+     such a gap is not read as a chart
+  H3 a start hidden in both stores is asked about once
+  W1 the split pass is waited for, before the first ticker or between two, WAIT_S in all; what else closes the night ends it
+  N1 a ticker a round without writing would join keeps its place in the list; only a refused one goes last
+  G1 "1" judges every ticker before it writes a row, then asks those to join again
+  G2 over one of the limits, or a round that did not get to its end: no row, no mark, the log says why; what an earlier night
+     at "1" found stands
+  G3 both rounds share the night's time
   U1 no answer, no statement, an old statement: nothing written, no new mark; three silent tickers in a row end the night
   U2 the time budget ends the pass; what is left is counted and asked the next night
   C1 a write cut between two slices leaves no hole, and the next night finishes it
@@ -29,6 +40,7 @@ import inspect
 import json
 import os
 from datetime import date, datetime
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -36,6 +48,7 @@ import pytest
 from api.routers import bars as router
 from api.services import bars_rebuild, bars_sanitize, bars_series_start, bars_sqlite as bs, data_sync, ffseed
 from api.services import ffseed_daily_start as ds, ffseed_format as fmt, ffseed_preopen, ffseed_wm_exceptions as wx, wm_served
+from api.services import bars_d_basis_served as door, bars_night_fill, split_auto
 from tests.test_ffseed_wm import WED, _resample, _sessions_through, store  # noqa: F401 -- fixture
 
 BUILD = "20261119T0130Z"
@@ -100,10 +113,12 @@ def api(store, monkeypatch, tmp_path):  # noqa: F811
     return Api()
 
 
-def _night(api, how="on", symbols=None, **k):
+def _night(api, how="on", symbols=None, go=None, **k):
+    """One round, or with `go=ds.night` both, as the nightly build runs them at "1"."""
     api.asked.clear()
-    return ds.run(WED, how, symbols=sorted({*api, *api.first}) if symbols is None else symbols, get=api.get_bytes,
-                  served=api.read, clock=lambda: NIGHT, sleep=lambda s: None, **k)
+    k = {"get": api.get_bytes, "served": api.read, "clock": lambda: NIGHT, "sleep": lambda s: None, **k,
+         "symbols": sorted({*api, *api.first}) if symbols is None else symbols}
+    return go(WED, **k) if go else ds.run(WED, how, **k)
 
 
 def _pack(*syms):
@@ -301,6 +316,199 @@ def test_R4_a_big_move_at_the_join_is_named_and_a_faulty_step_waits_until_it_is_
     assert res["found"] == {"joined": 1} and res["names"][moves] == [] and _rows("GPUS") == _daily(DAYS)
 
 
+def test_H1_older_rows_hidden_behind_a_gap_do_not_hide_the_ticker(api):
+    """QQQ: its own days under another name. MS: another company's. Both reach as far back as bars-api's, so the first row
+    stored says nothing is missing; 700 rows, so no copy of them is short."""
+    foreign = {**_daily(DAYS[:40], 7), **_daily(DAYS[200:])}
+    _put("QQQ", _daily(DAYS[:3] + DAYS[200:]))
+    _put("MS", foreign)
+    api["QQQ"] = api["MS"] = _daily(DAYS)
+    for s in ("QQQ", "MS"):
+        assert bs.get_first_ts(s, "D") == DAYS[0] and not ds.short(s), "NON-VACUITY: neither rule of before asks about it"
+    assert _pack("QQQ", "MS")[0] == {"QQQ": (True, DAYS[200]), "MS": (True, DAYS[200])}, "CONTROL: whole, and too late"
+    res = _night(api)
+    assert res["found"] == {"joined": 1, "row": 1} and api.asked == ["MS", "QQQ"]
+    assert sorted(res["names"]["asked, and a long gap hides older rows here"]) == ["MS", "QQQ"]
+    assert _rows("QQQ") == _daily(DAYS) and _rows("MS") == foreign
+    assert _pack("QQQ", "MS")[0] == {"QQQ": (True, DAYS[0]), "MS": (True, DAYS[200])} and _marks() == {"QQQ": True, "MS": None}
+    res = _night(api)
+    assert api.asked == ["MS"] and res["names"]["asked, and a long gap hides older rows here"] == ["MS"]
+
+
+@pytest.mark.parametrize("days, k, hides", [(20, 5, False), (21, 5, True), (22, 5, True), (22, 1, False), (149, 1, False),
+                                            (150, 1, True)])
+def test_H2_the_start_compared_is_the_day_a_chart_starts_on(api, monkeypatch, days, k, hides):
+    on = {datetime.strptime(str(d), "%Y%m%d").date().toordinal(): d for d in DAYS}
+    pairs = [(AT[on[n - days]], AT[d]) for n, d in on.items() if n - days in on and AT[on[n - days]] >= 2]
+    pairs = pairs[:260]                                  # a year of resume days: every month's end, and the year's
+    assert len(pairs) == 260
+    for n, (i, j) in enumerate(pairs):
+        s = f"T{n}"
+        _put(s, {**_daily(DAYS[i - 2:i + 1], k), **_daily(DAYS[j:j + 3])})
+        assert ds._start(s) == min(ds._drawn(s, ds._stored(s))) == DAYS[j if hides else i - 2], (s, DAYS[i], DAYS[j])
+    _put("KO", _daily(DAYS))
+    monkeypatch.setattr(ds, "_drawn", lambda *a: 1 / 0)
+    assert (ds._start("KO"), ds._start("GONE")) == (DAYS[0], None), "a series without a gap is not read as a chart"
+
+
+def test_H3_a_start_hidden_in_both_stores_is_asked_about_once(api):
+    _put("KO", _daily(DAYS[:3] + DAYS[200:]))
+    api["KO"], api.first["KO"] = _daily(DAYS[200:]), DAYS[0]           # bars-api states its first row, hidden there too
+    assert _night(api)["found"] == {"same": 1} and _marks() == {"KO": True}
+    assert _night(api)["asked"] == 0
+
+
+class Split(dict):
+    """`split_auto._status`: the split pass comes by once bars-api was asked `at` tickers (each time, with `again`) and is at
+    work, or due, for `lasts` seconds of the sleeps this pass waits in."""
+
+    def __init__(self, api, kind, at, lasts, again=False):
+        super().__init__(loop=True, running=False)
+        self.api, self.kind, self.at, self.lasts, self.again, self.left, self.slept = api, kind, at, lasts, again, lasts, []
+
+    def busy(self):
+        if self.again and len(self.api.asked) > self.at:
+            self.at, self.left = len(self.api.asked), self.lasts
+        return len(self.api.asked) >= self.at and self.left > 0
+
+    def get(self, key, other=None):
+        return self.busy() if key == self.kind else super().get(key, other)
+
+    def sleep(self, s):
+        self.slept.append(s)
+        assert len(self.slept) < 200, "the wait has no end"
+        if s != ds.GAP_S:
+            self.left -= s
+
+
+@pytest.mark.parametrize("kind", ["running", "due"])
+def test_W1_the_split_pass_is_waited_for_and_nothing_else(api, monkeypatch, kind):
+    for s in "ABCDE":
+        _put(s, _daily(DAYS[-300:]))
+        api[s] = _daily(DAYS[-300:])
+
+    def night(at, lasts, again=False):
+        ds._save({})
+        split = Split(api, kind, at, lasts, again)
+        monkeypatch.setattr(split_auto, "_status", split)
+        monkeypatch.setattr(split_auto, "pending", lambda now: kind == "due" and split.busy())
+        return _night(api, "dry", sleep=split.sleep)
+    for at in (0, 2):                                    # when the pass begins, and between two tickers
+        res = night(at, 15)
+        assert (res["ended"], res["found"], res["waited"]) == ("done", {"same": 5}, 15.0), at
+    res = night(2, 10_000)
+    assert (res["ended"], res["left"], res["waited"], api.asked) == ("tonight's time is spent", 3, ds.WAIT_S, ["A", "B"])
+    assert night(0, 10_000)["ended"] == "outside the night's hours" and api.asked == []
+    res = night(1, 50, again=True)                       # it comes by after every ticker: 50, 50, and 20 are left
+    assert (res["left"], res["waited"], api.asked) == (2, ds.WAIT_S, ["A", "B", "C"]), "the wait is the night's, not a ticker's"
+    monkeypatch.setitem(bars_night_fill._state, "running", True)
+    res = night(0, 15)
+    assert res["ended"] == "outside the night's hours" and api.asked == [], "the night fill is no split pass"
+
+
+def test_W2_what_else_closes_the_night_ends_the_pass_at_once(api, monkeypatch):
+    for s in ("A", "B"):
+        _put(s, _daily(DAYS[-300:]))
+        api[s] = _daily(DAYS[-300:])
+    monkeypatch.setattr(bars_night_fill, "_state", Split(api, "running", 1, 15))
+    res = _night(api, "dry")
+    assert (res["left"], res["waited"], api.asked) == (1, 0.0, ["A"])
+
+
+def test_N1_a_ticker_to_join_keeps_its_place_and_only_a_refused_one_goes_last(api):
+    for s, k in (("AREF", 0.5), ("JOIN", 1), ("ZNEW", 1)):
+        _put(s, _daily(DAYS[200:], k))
+        api[s] = _daily(DAYS)
+    assert _night(api, "dry", symbols=["AREF", "JOIN"])["found"] == {"join": 1, "seam": 1}
+    assert _night(api)["found"] == {"joined": 2, "seam": 1} and api.asked == ["JOIN", "ZNEW", "AREF"]
+
+
+def _four(api):
+    """KO and QQQ to join, SNDK starts where bars-api's answer does, WM is on another scale."""
+    for s, days, k in (("KO", DAYS[200:], 1), ("QQQ", DAYS[100:], 1), ("SNDK", DAYS[-300:], 1), ("WM", DAYS[200:], 0.5)):
+        _put(s, _daily(days, k))
+        api[s] = _daily(DAYS[-300:] if s == "SNDK" else DAYS)
+    return {s: _rows(s) for s in api}
+
+
+def test_G1_every_ticker_is_judged_before_a_row_is_written(api, caplog):
+    before, at_each_read = _four(api), []
+
+    def read(sym):
+        at_each_read.append({s: _rows(s) for s in api} == before)
+        return api.read(sym)
+    with caplog.at_level("WARNING"):
+        res = _night(api, go=ds.night, served=read)
+    assert api.asked == ["KO", "QQQ", "WM", "SNDK", "KO", "QQQ"] and at_each_read == [True] * 5 + [False]
+    assert (res["mode"], res["found"], res["asked"], res["rows"]) == ("on", {"joined": 2}, 2, 300)
+    assert "(judge) join 2: KO,QQQ" in caplog.text and "(judge) seam 1: WM" in caplog.text
+    assert "(on) joined 2: KO,QQQ" in caplog.text and "NOTHING IS WRITTEN" not in caplog.text
+    assert _rows("KO") == _rows("QQQ") == _daily(DAYS) and _rows("WM") == before["WM"]
+    assert _marks() == {"KO": True, "QQQ": True, "SNDK": True, "WM": None} and ds._load()["mode"] == "on"
+    assert _pack("KO", "SNDK")[0] == {"KO": (True, DAYS[0]), "SNDK": (True, DAYS[-300])}
+    res = _night(api, go=ds.night)
+    assert api.asked == ["WM"] and res["asked"] == 0 and len(_marks()) == 4, "nothing to join: what is known stays known"
+
+
+@pytest.mark.parametrize("limit, value, why", [
+    ("JOIN_MOST", 1, "to join 2, at most 1"), ("JOIN_MOST", 2, None),
+    ("REFUSED_MOST", 0, "refused 1, at most 0"), ("REFUSED_MOST", 1, None),
+    ("UNREAD_MOST", 0, "unread 1, at most 0"), ("UNREAD_MOST", 1, None),
+    ("failed", 1, "failed 1, at most 0"), ("BUDGET_S", 0.0, "the round ended \"tonight's time is spent\""),
+])
+def test_G2_outside_the_limits_the_build_is_the_one_without_the_switch(api, monkeypatch, caplog, limit, value, why):
+    before = _four(api)
+    if limit == "UNREAD_MOST":
+        api["GONE"] = None
+        api.first["GONE"] = DAYS[0]
+        _put("GONE", _daily(DAYS[200:]))
+    if limit == "failed":
+        monkeypatch.setattr(ds, "plan", lambda s, server, real=ds.plan: 1 / 0 if s == "WM" else real(s, server))
+    else:
+        monkeypatch.setattr(ds, limit, value)
+    monkeypatch.setenv("FFSEED_DAILY_START", "0")
+    without = _pack(*before)
+    monkeypatch.setenv("FFSEED_DAILY_START", "1")
+    if limit != "BUDGET_S":
+        _night(api, "dry")                               # Thursday's night, and what it found
+        assert _marks()["SNDK"] is True and ds._load()["mode"] == "dry"
+    with caplog.at_level("WARNING"):
+        res = _night(api, go=ds.night)
+    if why is None:
+        assert res["found"] == {"joined": 2} and _rows("KO") == _daily(DAYS) and "NOTHING IS WRITTEN" not in caplog.text
+        return
+    assert res["written"] is False and f"NOTHING IS WRITTEN: {why}" in caplog.text
+    assert {s: _rows(s) for s in before} == before and ds._load() == {}
+    got = _pack(*before)
+    assert got[0] == without[0] and got[0]["SNDK"] == (False, DAYS[-300]), "no mark is taken, of this round or a dry one"
+
+
+def test_G2b_what_an_earlier_night_found_stands_when_a_later_one_writes_nothing(api, monkeypatch):
+    _four(api)
+    assert _night(api, go=ds.night)["found"] == {"joined": 2}
+    held = ds._load()
+    for s in ("IVV", "MGM"):
+        _put(s, _daily(DAYS[200:]))
+        api[s] = _daily(DAYS)
+    monkeypatch.setattr(ds, "JOIN_MOST", 1)
+    assert _night(api, go=ds.night)["written"] is False and ds._load() == held
+    assert min(_rows("IVV")) == DAYS[200] and _pack("SNDK")[0] == {"SNDK": (True, DAYS[-300])}
+    api.asof = date(2026, 11, 7)                         # no statement: the same
+    assert _night(api, go=ds.night)["ended"] == "no statement" and ds._load() == held
+
+
+def test_G3_both_rounds_share_the_nights_time(api, monkeypatch):
+    names = ["ZZQA", "ZZQB", "ZZQC", "ZZQD"]             # (no real ticker: B took over another company's symbol and is cut)
+    for s in names:
+        _put(s, _daily(DAYS[200:]))
+        api[s] = _daily(DAYS)
+    monkeypatch.setattr(ds, "time", SimpleNamespace(monotonic=lambda: float(len(api.asked)), time=ds.time.time))
+    monkeypatch.setattr(ds, "BUDGET_S", 5.0)
+    res = _night(api, go=ds.night)
+    assert api.asked == [*names, "ZZQA"] and (res["found"], res["left"]) == ({"joined": 1}, 3)
+    assert min(_rows("ZZQA")) == DAYS[0] and min(_rows("ZZQB")) == DAYS[200] and _marks()["ZZQA"] is True
+
+
 def test_U1_no_answer_and_no_statement_change_nothing(api, monkeypatch):
     for s in ("A", "B", "C", "D", "E"):
         _put(s, _daily(DAYS[-300:]))
@@ -416,10 +624,16 @@ def test_O1_dry_and_off_write_nothing_and_the_pass_never_raises(api, monkeypatch
     with caplog.at_level("WARNING"):
         res = ds.before_build(WED, now=NIGHT.replace(hour=15))
     assert res["ended"] == "outside the night's hours" and _rows("QQQ") == before, "never in the day's hours"
-    assert "NOT RUN (mode on) at 15:45 ET" in caplog.text
+    assert "NOT RUN (mode judge) at 15:45 ET" in caplog.text
+    monkeypatch.setattr(data_sync, "get_bytes", api.get_bytes)
+    monkeypatch.setattr(door, "served_days", api.read)
+    monkeypatch.setattr(ffseed, "fill_universe", lambda: ["QQQ"])
+    monkeypatch.setattr(ffseed, "universe", lambda: ["QQQ"])
+    assert ds.before_build(WED, now=NIGHT)["found"] == {"joined": 1} and api.asked == ["QQQ", "QQQ"]
+    assert _rows("QQQ") == _daily(DAYS) and ds.undo()["removed"] == 200
     ran = []
     monkeypatch.setattr(ds, "run", lambda asof, how, **k: ran.append(how) or {"ok": 1})
-    for value, want in (("0", []), ("", []), ("on", []), ("dry", ["dry"]), ("1", ["on"]), ("undo", ["undo"])):
+    for value, want in (("0", []), ("", []), ("on", []), ("dry", ["dry"]), ("1", ["judge"]), ("undo", ["undo"])):
         monkeypatch.setenv("FFSEED_DAILY_START", value)
         ran.clear()
         ds.before_build(WED, now=NIGHT)

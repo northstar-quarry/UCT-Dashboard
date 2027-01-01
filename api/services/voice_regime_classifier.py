@@ -210,10 +210,10 @@ def _classify(signals: dict) -> tuple[str, float, list[str]]:
     if nh or nl:
         if nh > nl * 3 and nh > 30:
             votes["bull_trend"] += 1.5
-            reasons.append(f"{int(nh)} new highs vs {int(nl)} lows")
+            reasons.append(f"{int(nh)} new highs vs {int(nl)} {'low' if int(nl) == 1 else 'lows'}")
         elif nl > nh * 3 and nl > 30:
             votes["bear_trend"] += 1.5
-            reasons.append(f"{int(nl)} new lows vs {int(nh)} highs")
+            reasons.append(f"{int(nl)} new lows vs {int(nh)} {'high' if int(nh) == 1 else 'highs'}")
         elif abs(nh - nl) < 10:
             votes["chop"] += 1.0
         if nh > nl and nh > 0 and pct50 is not None and pct50 < 50:
@@ -333,4 +333,4 @@ def build_regime_prompt_line() -> str:
         r = get_current_regime()
     except Exception:
         return ""
-    return f"CURRENT MARKET REGIME: {r['label']} ({int(r['confidence'] * 100)}% confidence). {' '.join(r['reasons'][:3])}"
+    return f"CURRENT MARKET REGIME: {r['label']} ({int(r['confidence'] * 100)}% confidence). {'; '.join(r['reasons'][:3])}"

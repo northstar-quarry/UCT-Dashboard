@@ -56,7 +56,7 @@ describe('TickerPopup header day change uses the text inks', () => {
   })
 
   it('the header span the rules name is the one that prints the day change (the wire)', () => {
-    expect(JSX).toMatch(/className=\{`\$\{styles\.modalChange\} \$\{liveData\.change_pct >= 0 \? styles\.modalChangeUp : styles\.modalChangeDown\}`\}/)
+    expect(JSX).toMatch(/className=\{`\$\{styles\.modalChange\} \$\{pct >= 0 \? styles\.modalChangeUp : styles\.modalChangeDown\}`\}/)
     // the header has no surface of its own: the text sits on the popup's
     expect(allDeclared(CSS, '.modalHeader', 'background')).toEqual([])
     expect(MODAL_BG).toBe('var(--bg-surface)')

@@ -51,6 +51,11 @@ const SRC = path.join(APP, 'src')
 /** What must never be on the entry's static closure. */
 const FORBIDDEN_PREFIX = 'components/chart/engine/'
 
+/** One file of that folder is no part of the engine: what tells a coin by its letters alone. It lives there because the
+ *  engine's worker reads it, `lib/pairShape.js` hands it to the rest of the page, and since 2027-01-01 the price line of the
+ *  ticker popup asks it too (`lib/quoteSession.js`). It brings nothing along as long as it imports nothing: pinned below. */
+const NOT_THE_ENGINE = 'components/chart/engine/coinSymbol.js'
+
 const CODE_EXT = ['.js', '.jsx', '.mjs']
 const rel = (abs) => path.relative(SRC, abs).split(path.sep).join('/')
 const P = Parser.extend(jsx())
@@ -115,7 +120,7 @@ function chainTo(parent, target) {
 }
 
 function engineHits(parent) {
-  return [...parent.keys()].filter((f) => rel(f).startsWith(FORBIDDEN_PREFIX))
+  return [...parent.keys()].filter((f) => rel(f).startsWith(FORBIDDEN_PREFIX) && rel(f) !== NOT_THE_ENGINE)
 }
 
 /** The entry is READ OFF index.html (the module script Vite bundles), not typed. */
@@ -159,6 +164,13 @@ describe('⛔ the entry chunk does not statically reach the chart engine', () =>
     expect(hits.length, `the entry chunk statically reaches the chart engine (${hits.length} modules):\n${report}\n`
       + 'Make the edge nearest the always-mounted shell a dynamic import() — see '
       + 'components/journalCaptureLoader.js.').toBe(0)
+  })
+
+  it('⛔ the one file of the engine\'s folder that may be on it imports nothing and stays a few lines', () => {
+    expect(importsOf(at(NOT_THE_ENGINE))).toEqual({ statics: [], dynamics: [] })
+    expect(fs.statSync(at(NOT_THE_ENGINE)).size).toBeLessThan(2000)
+    // it is really on the way from the page's own reader, so the exception is not a dead name
+    expect(staticClosure(at('lib/pairShape.js')).has(at(NOT_THE_ENGINE))).toBe(true)
   })
 
   it('🧪 CONTROL: the same walker DOES reach the engine along a chain that is still static', () => {
