@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom'
 import useSheetHistory from './mobile/useSheetHistory'
 import useRealtimePrices from '../hooks/useRealtimePrices'
 import useMarketOpen from '../hooks/useMarketOpen'
-import { headerQuote } from '../lib/quoteSession'
+import { rowQuote } from '../lib/quoteSession'
 import UIcon from './ui/UIcon'
 import { useDarkPoolBars } from './chart/useDarkPoolBars'
 import { setVoicePageHint } from '../context/VoiceContext'
@@ -851,11 +851,11 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
   )
 }
 
-/** The price and the day's change beside the symbol. While the market is not open: the last close with its own change
- *  (lib/quoteSession.js headerQuote); the after-hours move stands in the chart's own header below. A component of its own,
- *  so that only an open popup follows the market clock and not every ticker on the page. */
+/** The price and the day's change beside the symbol. After the close: the last close with its own change; before the open:
+ *  the pre-market price with its move (lib/quoteSession.js rowQuote). The after-hours move stands in the chart's own header
+ *  below. A component of its own, so that only an open popup follows the market clock and not every ticker on the page. */
 function PopupQuote({ sym, row }) {
-  const quote = headerQuote(row, useMarketOpen(), sym)
+  const quote = rowQuote(row, useMarketOpen(), sym)
   const pct = quote.change_pct
   return (
     <>

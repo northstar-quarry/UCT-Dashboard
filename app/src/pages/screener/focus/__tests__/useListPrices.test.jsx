@@ -19,19 +19,19 @@ vi.mock('../../shell/ScannerShell', () => ({ default: () => <div data-testid="ta
 vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} }))
 vi.mock('../../../../utils/prefetchBars', () => ({ prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {} }))
 import FocusScreener from '../FocusScreener'
-import { oneMoment } from '../livePrice'
+import { livePriceOf, oneMoment } from '../livePrice'
 import useListPrices from '../useListPrices'
 
 // As the two feeds were merged on 2027-01-01, 02:17 New York: closed at 6.11 (-23.91%), last traded at 6.48 in the evening.
 const EVENING_QUOTE = { price: 6.48, change_pct: -23.9103, change: -1.92, day_close: 6.11, rth_close: 6.11, prev_close: 8.03, prev_change_pct: 0,
   ext_price: 6.48, ext_session: 'post_market', market_session: 'post_market' }
-// The next morning before the open: the day's own close is not there yet, `prev_close` is the close above.
+// The next morning before the open: the day so far is the pre-market's, `prev_close` is the close above.
 const MORNING_QUOTE = { price: 6.9, change_pct: 12.93, change: 0.79, day_close: 6.9, rth_close: 6.11, prev_close: 6.11, prev_change: -1.92, prev_change_pct: -23.9103,
   ext_price: 6.9, ext_session: 'pre_market', market_session: 'pre_market' }
 
 describe('oneMoment', () => {
   test('after hours and at night: the regular close with its own change, never the evening trade beside it', () => {
-    for (const market of [EVENING, NIGHT]) {
+    for (const market of [EVENING, NIGHT, MORNING]) {
       const q = oneMoment({ ONCY: EVENING_QUOTE }, market).ONCY
       expect(q.price).toBe(6.11)
       expect(q.change_pct).toBeCloseTo(-23.9103, 3)
@@ -39,13 +39,25 @@ describe('oneMoment', () => {
       expect(q.ext_price).toBe(6.48)   // the after-hours price keeps its own place
     }
   })
-  test('before the open: the last close with that session\'s change', () => {
-    const q = oneMoment({ ONCY: MORNING_QUOTE }, MORNING).ONCY
-    expect([q.price, q.change_pct, q.change]).toEqual([6.11, -23.9103, -1.92])
+  test('before the open nothing is touched: the pre-market price stands with its own move, for the morning\'s movers', () => {
+    const live = { ONCY: MORNING_QUOTE }
+    expect(oneMoment(live, MORNING)).toBe(live)
+    // one row that still carries the evening is put right, the others stay the same objects
+    const mixed = oneMoment({ ONCY: MORNING_QUOTE, MU: EVENING_QUOTE }, MORNING)
+    expect(mixed.ONCY).toBe(MORNING_QUOTE)
+    expect(mixed.MU.price).toBe(6.11)
   })
-  test('a close whose own change is not known yet stands without a change', () => {
-    const q = oneMoment({ ONCY: { ...MORNING_QUOTE, prev_change: null, prev_change_pct: null } }, MORNING).ONCY
+  test('a holiday\'s morning, which the server takes for a weekday: the last close, not a pre-market', () => {
+    const stands = { ...EVENING_QUOTE, rth_close: 8.03, market_session: 'pre_market', ext_session: 'pre_market', prev_change: 0 }
+    expect(oneMoment({ ONCY: stands }, NIGHT).ONCY).toMatchObject({ price: 6.11 })
+    expect(oneMoment({ ONCY: stands }, NIGHT).ONCY.change_pct).toBeCloseTo(-23.9103, 3)
+    // the vendor has begun the next, empty day: the close is the previous day's, and its change is not known (a 0)
+    const begun = { ...stands, day_close: null, prev_close: 6.11, prev_change_pct: 0 }
+    const q = oneMoment({ ONCY: begun }, NIGHT).ONCY
     expect([q.price, q.change_pct, q.change]).toEqual([6.11, null, null])
+    // the row's own stored change belongs to that same close; to another price it does not
+    expect(livePriceOf({ price: 6.1099, chg_pct_1d: -23.91, vol_ratio: 2 }, q)).toEqual({ price: 6.11, chg: -23.91, live: true })
+    expect(livePriceOf({ price: 8.03, chg_pct_1d: 4.2, vol_ratio: 2 }, q)).toEqual({ price: 6.11, chg: null, live: true })
   })
   test('while the market is open, without a clock, and for a quote that names no close, nothing is touched', () => {
     const live = { ONCY: EVENING_QUOTE }
@@ -93,6 +105,13 @@ describe('the page', () => {
     const pane = within(screen.getByTestId('focus-chart-pane'))
     expect(pane.queryAllByText(/6\.48/)).toHaveLength(0)
     expect(pane.queryAllByText(/6\.11/).length).toBeGreaterThan(0)
+  }, 10000)
+  test('before the open the row and the chart\'s header keep the pre-market price and its move', async () => {
+    now.prices = { ONCY: MORNING_QUOTE }; now.market = MORNING
+    const row = await mount()
+    expect(row.getByText(/6\.90/)).toBeTruthy()
+    expect(row.getByText(/12\.9/)).toBeTruthy()
+    expect(within(screen.getByTestId('focus-chart-pane')).queryAllByText(/6\.90/).length).toBeGreaterThan(0)
   }, 10000)
   test('in the session the live trade and its change stand there', async () => {
     now.prices = {}; now.market = OPEN

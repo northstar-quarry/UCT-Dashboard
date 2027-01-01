@@ -1,6 +1,6 @@
 // The popup's price and percent belong together at any hour. Until 2027-01-01, outside the regular session, it showed the
 // last after-hours trade beside the change of the close (SPY "$722.47 -0.85%": it closed at 723.41). The rule is
-// lib/quoteSession.js headerQuote; the row goes through the real merge and the session is the real market clock's.
+// lib/quoteSession.js rowQuote; the row goes through the real merge and the session is the real market clock's.
 import { renderWithProviders, screen, fireEvent, cleanup } from '../test-utils'
 import { vi, test, expect, beforeEach, afterAll } from 'vitest'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -39,6 +39,14 @@ test('after hours and on a holiday: the close with its own percent, not the last
   expect(prices.NVDA.price).toBe(181.8)
   expect(await header('2026-12-22T22:30:00Z', prices)).toEqual(['$180.00', '+1.12%'])
   expect(await header('2026-12-25T17:00:00Z', prices)).toEqual(['$180.00', '+1.12%'])
+})
+
+test('before the open: the pre-market price with its own move, as the row carries it', async () => {
+  const row = { price: 182.7, change: 2.7, change_pct: 1.5, prev_close: 180, rth_close: 180, day_close: 182.7, prev_change: 2,
+    prev_change_pct: 1.1236, ext_price: 182.7, ext_session: 'pre_market', ext_fresh: true, market_session: 'pre_market' }
+  expect(await header('2026-12-23T12:15:00Z', traded(row, 182.7))).toEqual(['$182.70', '+1.50%'])
+  // the server says "pre-market" on a holiday too: the market clock knows better, and the last close stands
+  expect(await header('2026-12-25T12:15:00Z', traded({ ...row, day_close: null }, 182.7))).toEqual(['$180.00', '+1.12%'])
 })
 
 test('a change that is not known is not written at all', async () => {

@@ -1,6 +1,6 @@
 // The quote header's session line (top-tier audit #8): which session, and that session's own price and change.
 import { describe, it, expect } from 'vitest'
-import { headerQuote, quoteSessionLine, SESSION_LABELS } from './quoteSession'
+import { headerQuote, quoteSessionLine, rowQuote, SESSION_LABELS } from './quoteSession'
 import { mergeLiveQuote } from './liveQuoteMerge'
 import { composeQuote } from './ratioQuote'
 import { parseRatio } from './ratioSymbol'
@@ -102,6 +102,11 @@ describe('headerQuote: the big line of a header', () => {
     expect(said(traded(stands, 181.8), CLOSED)).toEqual(CLOSE)
   })
 
+  it('an exact 0 in the previous session\'s change is "not known": the close alone, never 0.00%', () => {
+    const begun = { ...DAY, ...NONE, change: 1.8, change_pct: 1, prev_close: 180, day_close: null, market_session: 'regular', prev_change: 0, prev_change_pct: 0 }
+    expect(said(traded(begun, 181.8), CLOSED)).toEqual([180, null, null])
+  })
+
   it('a ratio: its legs\' closes', () => {
     const leg = (close, prev, px) => traded({ ...DAY, price: close, change: close - prev, change_pct: 0, prev_close: prev, rth_close: close, day_close: close }, px)
     const row = composeQuote(parseRatio('QQQ/SPY'), [leg(600, 592, 606), leg(400, 400, 400)])
@@ -111,6 +116,17 @@ describe('headerQuote: the big line of a header', () => {
   it('a close that is not known: the price alone; a previous close that is not known: the close alone', () => {
     expect(said(traded({ ...DAY, rth_close: null, day_close: null, prev_close: 0 }, 181.8), POST)).toEqual([181.8, null, null])
     expect(said(traded({ ...DAY, change: 0, change_pct: 0, prev_close: 0 }, 181.8), POST)).toEqual([180, null, null])
+  })
+
+  it('rowQuote, for a list\'s row and the popup: before the open the row itself, at every other hour the header\'s answer', () => {
+    const early = traded({ ...PM, price: 177.3, change: -2.7, change_pct: -1.5, day_close: 177.3, prev_change: 2, prev_change_pct: 1.1236 }, 177.3)
+    expect(rowQuote(early, PRE, 'NVDA')).toBe(early)
+    expect(rowQuote(early, CLOSED, 'NVDA')).toEqual(headerQuote(early, CLOSED, 'NVDA'))   // a holiday's morning
+    const late = traded(DAY, 181.8)
+    for (const market of [POST, CLOSED, PRE]) expect(rowQuote(late, market, 'NVDA')).toEqual(headerQuote(late, market, 'NVDA'))
+    expect(rowQuote(late, POST, 'NVDA').price).toBe(180)
+    expect(rowQuote(late, OPEN, 'NVDA')).toBe(late)
+    expect(rowQuote(undefined, PRE, 'NVDA')).toBeUndefined()
   })
 
   it('CONTROL: while the market is open, for a coin and without a clock it is the row itself', () => {

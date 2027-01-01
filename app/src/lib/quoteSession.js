@@ -40,7 +40,8 @@ export const SESSION_LABELS = Object.freeze({
  *   the day has closed: its close (`rth_close`; on a weekend, a holiday and after an early close the row names it
  *     `day_close` only) against the close before it;
  *   it has none yet (before the open, when the vendor's day already carries pre-market trades, or once the vendor has
- *     begun its next day): the previous close, with that session's own change;
+ *     begun its next day): the previous close, with that session's own change (an exact 0 there is what the server writes
+ *     while it does not know the close before: no change, never "0.00%");
  *   no close known: the price without a change, never beside another price's.
  *   market: useMarketOpen()'s { isOpen, isPremarket, isExtended }.
  */
@@ -49,8 +50,22 @@ export function headerQuote(row, market, sym = '') {
   const pre = row.market_session === 'pre_market'   // (such a row's `rth_close` is the previous close)
   const own = pre ? (market.isPremarket ? null : known(row.day_close)) : known(row.rth_close) ?? known(row.day_close)
   const prev = known(row.prev_close)
-  if (own == null) return prev == null ? { price: row.price } : { price: prev, change: row.prev_change, change_pct: row.prev_change_pct }
+  if (own == null) {
+    if (prev == null) return { price: row.price }
+    return known(row.prev_change) == null ? { price: prev } : { price: prev, change: row.prev_change, change_pct: row.prev_change_pct }
+  }
   return prev == null ? { price: own } : { price: own, change: own - prev, change_pct: ((own - prev) / Math.abs(prev)) * 100 }
+}
+
+/**
+ * The same for a place with no line of its own for the pre-market: a row of a list, the phone's stock sheet, the ticker
+ * popup. Before the open the row stays as it is, the pre-market price with its move from the last close: the server works
+ * that change out from the morning's own trades, so the two belong together, and who looks for the morning's movers finds
+ * them there. It was the evening and the night that were mixed up. A row that says pre-market while the market clock does
+ * not (a holiday, which the server takes for a weekday) is the last close like any other.
+ */
+export function rowQuote(row, market, sym = '') {
+  return market?.isPremarket && row?.market_session === 'pre_market' ? row : headerQuote(row, market, sym)
 }
 
 /**
