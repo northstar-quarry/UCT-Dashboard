@@ -26,6 +26,7 @@ writers that use raw SQL.
 | Stream ingest `_ingest_once` | bars_live_store.py:716, 1439/1447 | 1, 5 | live, including late rebuilds |
 | Settle `_settle_one` + `_settle_rederive` | bars_live_store.py:2756, 2803 | 1, 5; 15/30/60 | 30 min after the extended close |
 | Premarket re-heal `_reheal_write` | bars_live_store.py:3745/3757 | 1, 5 | 04:30 / 06:00 / 09:00 ET |
+| Self-check `_heal5` (2027-01-01; writes only with `BARS_LIVE_SELF_CHECK=1`) | bars_live_store.py | 5; 15/30/60 derived | 46 s after each 5m candle's end: a candle that lacks something of its own minutes |
 | Request-path heals and fetches | bars_fetch.py:438, 1185, 1461, 3881, 4690, 6720, 7879/7900/8087 | all | on read |
 | Vendor check / own wicks / late volume | bars_vendor_check.py:221, bars_own_wicks.py, bars_late_volume.py | 1-60 | settle loop, at night |
 | Pack reconcile self-correction `_correct_bars_api` | pack_reconcile.py:559/575 | 5-60 | 21:30-04:00 ET, `PACK_RECONCILE=1` |

@@ -1422,16 +1422,19 @@ def _begin_epoch_locked(epoch: int, ffb: Optional[int]) -> None:
     _backfill_wakeup.set()
 
 
+def _of_minutes(mins: dict) -> tuple:
+    """(o, h, l, c, v) of one candle out of its minutes, {minute_s: (o, h, l, c, v)}."""
+    ordered = [mins[t] for t in sorted(mins)]
+    return (ordered[0][0], max(r[1] for r in ordered), min(r[2] for r in ordered), ordered[-1][3],
+            sum(r[4] for r in ordered))
+
+
 def b0_row(sym: str, b0: int) -> Optional[tuple]:
     """The boundary bucket from its minutes: the stream's minute wins over the provider's."""
     mins = dict(_b0_provider.get(sym) or {})
     mins.update(_b0_stream.get(sym) or {})
     mins = {t: r for t, r in mins.items() if b0 <= t < b0 + BUCKET_S}
-    if not mins:
-        return None
-    ordered = [mins[t] for t in sorted(mins)]
-    return (sym, b0, ordered[0][0], max(r[1] for r in ordered), min(r[2] for r in ordered),
-            ordered[-1][3], sum(r[4] for r in ordered))
+    return (sym, b0) + _of_minutes(mins) if mins else None
 
 
 def _write_b0(syms: Iterable[str], epoch) -> int:
@@ -1637,6 +1640,166 @@ def _names_refused(fn) -> bool:
             _NAMES_REFUSED.clear()
         _NAMES_REFUSED[fn] = hit
     return hit
+
+
+# ── SELF-CHECK: no finished 5m candle stays poorer than its own minutes ───────────────────────────────────────
+#: ⭐ (2026-12-31, 12:20 ET) For eleven names, the ones looked at most, the store kept a 5m candle with two of its five
+#: minutes for the rest of the session. That way in is closed (`_boundary_over`). This looks at the RESULT, whatever the
+#: way in: SELF_CHECK_AFTER_S after a candle ended, every covered ticker's stored row is held against the minutes the
+#: stream sent of it (`_recent1`), and once more with the next candle (a repair may have written it only since). A candle
+#: holds all its minutes, so however FEW of them this process knows, each says something (`_poorer`), and a minute it does
+#: not know is never a false alarm. One that is poorer is put together again from its minutes (`_heal5`). Nothing else
+#: mends it on the same day: the late repairs and the re-heal leave the last 15 minutes alone, the settle comes at night.
+SELF_CHECK_AFTER_S = 45.0
+#: A push writes its candles a moment after its minutes: one that looks poorer is looked at again before anything is done.
+SELF_CHECK_AGAIN_S = 4.0
+#: A look puts at most this many together again, the members' own list first, and begins none after this many seconds: each
+#: costs one vendor call, and more of them is not single candles but something larger. The line says how many there were.
+SELF_CHECK_MAX = 200
+SELF_CHECK_MAX_S = 200.0
+_self_chk = {"looks": 0, "candles": 0, "poorer": 0, "healed": 0, "left": 0, "failed": 0, "last": None}
+
+
+def self_check_mode() -> str:
+    """BARS_LIVE_SELF_CHECK: '1' looks and mends; 'dry' (the default) looks, judges and says it, and writes nothing; '0'
+    does not look."""
+    v = (os.environ.get("BARS_LIVE_SELF_CHECK") or "").strip().lower()
+    return v if v in ("0", "1") else "dry"
+
+
+def _minutes_of(ts: int, only=None) -> dict:
+    """{sym: {minute_s: (o, h, l, c, v)}}: what the stream sent of the candle at `ts`, for covered tickers (of `only`)."""
+    with _lock:                                     # (held for the copies alone: a minute is ~10k tickers)
+        slots = [(m, dict(s_) if only is None else {k: s_[k] for k in only if k in s_})
+                 for m in range(ts, ts + BUCKET_S, MINUTE_S) for s_ in (_recent1.get(m) or {},)]
+    out: dict = {}
+    for m, slot in slots:
+        for sym, row in slot.items():
+            if sym in _covered5:
+                out.setdefault(sym, {})[m] = row
+    return out
+
+
+def _poorer(r, ts: int, mins: dict) -> str:
+    """What the stored candle `r` (ts, o, h, l, c, v) at `ts` lacks of these minutes of it: some of "ohlcv", "-" where there
+    is no candle, "" for nothing. None of its minutes is higher than its high or lower than its low, and they do not add up
+    to more than its volume (the settle's tolerance); its FIRST minute opens where it opens and its LAST one closes where it
+    closes, which is asked only of the minutes that are the first and the last: of a thin name, or with a gap in the
+    stream, the last one known is not where it ends."""
+    from api.services.bars_fetch import same_price
+    if r is None or None in r[1:5]:
+        return "-"
+    o, h, l, c, v = _of_minutes(mins)
+    return "".join(k for k, lacks in (
+        ("o", ts in mins and not same_price(o, r[1])),
+        ("h", h > r[2] and not same_price(h, r[2])),
+        ("l", l < r[3] and not same_price(l, r[3])),
+        ("c", ts + BUCKET_S - MINUTE_S in mins and not same_price(c, r[4])),
+        ("v", v - int(r[5] or 0) > max(SETTLE_VOL_REL * v, SETTLE_VOL_ABS))) if lacks)
+
+
+def _poorer_at(ts: int, only=None) -> tuple[int, dict]:
+    """(how many candles at `ts` were looked at, {sym: what its stored one lacks})."""
+    from api.services import bars_sqlite
+    mins = _minutes_of(ts, only)
+    syms, stored = sorted(mins), {}
+    conn = bars_sqlite._conn()
+    for i in range(0, len(syms), M1_SAME_CHUNK):
+        part = syms[i:i + M1_SAME_CHUNK]
+        for r in conn.execute("SELECT ticker, ts, o, h, l, c, v FROM ohlcv WHERE tf='5' AND "
+                              f"ticker IN ({','.join('?' * len(part))}) AND ts=?", (*part, int(ts))):
+            stored[r[0]] = r[1:]
+    found = ((s_, _poorer(stored.get(s_), ts, mins[s_])) for s_ in syms)
+    return len(syms), {s_: lacks for s_, lacks in found if lacks}
+
+
+def _heal5(sym: str, ts: int, write: bool = True) -> str:
+    """`sym`'s candle at `ts` put together again as a boundary candle is (`b0_row`): from its minutes, the vendor's and, in
+    their place, the stream's own. "healed"; or "left", where the stored candle stands: the vendor's minutes give that very
+    one (the stream sent a price the vendor has taken back since), or the new one would lack something the stored one has
+    (the vendor does not answer with all its minutes yet; the next look finds it again). `write` False: judge only."""
+    from api.services import reseal_backfill as rb
+    got = {int(m["t"]): (float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]), int(m["v"] or 0))
+           for m in _fetch(sym, 1, ts * 1000, (ts + BUCKET_S) * 1000 - 1) if ts <= int(m["t"]) < ts + BUCKET_S}
+    stored = _stored_rows(sym, "5", ts, ts + BUCKET_S)
+    old, own, written = stored.get(ts), _minutes_of(ts, (sym,)).get(sym), None
+    if not own:
+        return "left"                               # a new socket meanwhile: its own repair has this ticker
+    if old is not None and None not in old[1:5]:
+        if own.keys() <= got.keys() and not _material(dict(zip("ohlcv", _of_minutes(got))), old):
+            return "left"
+        # (the stored candle as one early minute of the new one: its high, low and volume count, not where it closes)
+        if _poorer((ts, *_of_minutes({**got, **own})), ts + MINUTE_S, {ts: old[1:]}):
+            return "left"
+    if write:
+        rb._log_changes(sym, "5", stored, [ts], "self-check")
+        while own and own != written:               # (a minute that came while this wrote: its push may have written first)
+            if not _write_rows("5", [(sym, ts) + _of_minutes({**got, **own})]):
+                return "failed"                     # the store refuses it: an impossible candle
+            own, written = _minutes_of(ts, (sym,)).get(sym), own
+        if _derived_stale_for(sym, ts):
+            _rederive_rewritten(sym, ts)
+    return "healed"
+
+
+def _self_check_at(ts: int, mode: str, until: float) -> dict:
+    """The candles at `ts`: looked at, the poorer ones a second time, and mended (until `until`, monotonic)."""
+    n, bad = _poorer_at(ts)
+    if bad:
+        time.sleep(SELF_CHECK_AGAIN_S)
+        bad = _poorer_at(ts, bad)[1]
+    out = {"candles": n, "poorer": len(bad), "healed": 0, "left": 0, "failed": 0}
+    if not bad:
+        return out
+    members = set(_clean_syms((_json_load("live_1m_seed_members.json", {}) or {}).get("symbols")))
+    order, why = sorted(bad, key=lambda s_: (s_ not in members, s_)), ""
+    for sym in order[:SELF_CHECK_MAX]:
+        if _now_mono() > until:
+            break
+        try:
+            _settle_take()
+            what = _heal5(sym, ts, write=mode == "1")
+        except Exception as e:  # noqa: BLE001 - one candle's failure never stops the others
+            from api.services.log_redaction import redact
+            what, why = "failed", why or f" ({redact(str(e))})"
+        out[what] += 1
+    _log.warning("[bars-live] self-check: of %d candles of %s ET %d lacked something of their own minutes: %d %s, %d left, "
+                 "%d failed%s: %s%s", n, datetime.fromtimestamp(ts, _ET).strftime("%H:%M"), len(bad), out["healed"],
+                 "put together again" if mode == "1" else "to put together again (dry: nothing written)", out["left"],
+                 out["failed"], why, ", ".join(f"{s_} {bad[s_]}" for s_ in order[:12]), " ..." if len(order) > 12 else "")
+    return out
+
+
+def self_check_step() -> Optional[dict]:
+    """One look at the two candles that ended last. None: switched off, or no minutes flow."""
+    mode = self_check_mode()
+    if mode == "0" or not (enabled() and enabled1() and stream_alive()):
+        return None
+    end = int(_now_wall() - SELF_CHECK_AFTER_S) // BUCKET_S * BUCKET_S
+    until, total = _now_mono() + SELF_CHECK_MAX_S, {}
+    for ts in (end - BUCKET_S, end - 2 * BUCKET_S):
+        for k, x in _self_check_at(ts, mode, until).items():
+            total[k] = total.get(k, 0) + x
+    _self_chk.update({k: _self_chk[k] + x for k, x in total.items()}, looks=_self_chk["looks"] + 1, last=end)
+    if end % 3600 == 0:                             # (a check that finds nothing is otherwise silent: this line says it ran)
+        _log.info("[bars-live] self-check (%s), since the start: %d candles in %d looks, %d lacked something, %d put together "
+                  "again, %d left, %d failed", mode, *(_self_chk[k] for k in ("candles", "looks", "poorer", "healed", "left",
+                                                                             "failed")))
+    return total
+
+
+def _self_check_wait(now: float) -> float:
+    """Seconds from `now` until a candle has been over for SELF_CHECK_AFTER_S (and one more: a sleep may end early)."""
+    return BUCKET_S - (now - SELF_CHECK_AFTER_S) % BUCKET_S + 1.0
+
+
+def _self_check_loop() -> None:
+    while True:
+        time.sleep(_self_check_wait(_now_wall()))
+        try:
+            self_check_step()
+        except Exception as e:  # noqa: BLE001 - the next candle is looked at whatever happened to this one
+            _log.warning("[bars-live] self-check failed: %s", e)
 
 
 # ── backfill (fills the reconnect gap and any missing history) ────────────────
@@ -4438,6 +4601,8 @@ def start() -> None:
     if enabled1():
         threading.Thread(target=_cpu_pin.bg(_m1_loop), daemon=True, name="bars-live-1m").start()
         threading.Thread(target=_cpu_pin.bg(_seed1_loop), daemon=True, name="bars-live-1m-seed").start()
+        if self_check_mode() != "0":
+            threading.Thread(target=_cpu_pin.bg(_self_check_loop), daemon=True, name="bars-live-self-check").start()
     try:
         _load_settle_marker()
     except Exception as e:  # noqa: BLE001
@@ -4488,6 +4653,7 @@ def status() -> dict:
         s["checkpoint"] = {k: v for k, v in _ckpt.items() if k != "last_mono"}
         s["late_rows"] = _late["rows"]
         s["late_minute_fix"] = dict(_late_fix, pending=len(_late_q))
+        s["self_check"] = dict(_self_chk, mode=self_check_mode())
         s["late_rows_past_s"] = {tf: dict(h) for tf, h in _late_past.items()}
         s["proof_refused_tickers"] = _late["refused_tickers"]
         s["proof_unnamed_batches"] = _late["unnamed_batches"]
@@ -4594,6 +4760,7 @@ def _reset_for_tests() -> None:
         _late.update(rows=0, refused_tickers=0, unnamed_batches=0)
         for _k in _late_fix:
             _late_fix[_k] = 0
+        _self_chk.update(looks=0, candles=0, poorer=0, healed=0, left=0, failed=0, last=None)
         for _h in _late_past.values():
             for _k in _h:
                 _h[_k] = 0
