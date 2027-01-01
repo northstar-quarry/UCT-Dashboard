@@ -118,7 +118,7 @@ async function page(at, { swap = false, live = {} } = {}) {
     await wait(100)
     return { ...seen(at()), chart: buffer.at[at()] }
   }
-  return { shows, behind, press: (sym) => act(async () => { want = sym; h.rerender(<Board want={want} n={n} />) }), again: () => act(async () => { h.rerender(<Board want={want} n={++n} />) }) }
+  return { seen, shows, behind, press: (sym) => act(async () => { want = sym; h.rerender(<Board want={want} n={n} />) }), again: () => act(async () => { h.rerender(<Board want={want} n={++n} />) }) }
 }
 
 describe('PT the orange tag after a ticker change, 1h with extended hours', () => {
@@ -163,5 +163,14 @@ describe('PT the orange tag after a ticker change, 1h with extended hours', () =
     Q.of = { ...Q.of, AAA: quote(10.33) }
     await w.again()
     await w.shows('AAA', 10.33)
+  }, 120_000)
+
+  it('PT5 with a live candle a new extended price does not take the tag off it, not even until the next frame', async () => {
+    const w = await page(TRADING, { live: { AAA: 10.5 } })
+    await w.shows('AAA', 10.5)
+    Q.of = { ...Q.of, AAA: quote(10.33) }
+    await w.again()
+    expect(w.seen()).toEqual({ sym: 'AAA', tag: [10.5] })
+    await w.shows('AAA', 10.5)
   }, 120_000)
 })
