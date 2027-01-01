@@ -22,7 +22,6 @@ import { resolveCashtags } from '../../../lib/tickerResolver'
 import { failureDetail, readSuccessBody } from '../../../lib/responseBody'
 import { OWNER_KEY } from '../../../lib/persistence/memberOwner'
 import { useReloadHold } from '../../../lib/useReloadHold'
-import { holdReload } from '../../../lib/reloadHolds'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
 
 // TERM-087: the editable-object card (and, behind it, the builder) load only when
@@ -634,7 +633,8 @@ export default function AiSearchWidget({
   const label = thread[thread.length - 1]?.q ? `"${String(thread[thread.length - 1].q).slice(0, 32)}"` : 'AI answer'
   useWidgetDoor(() => ({ capture: () => (chrome && !readOnly && thread.length > 0 ? { kind: 'aisearch', capture: buildAiSearchCapture(), label } : null) }))
   const [loading, setLoading] = useState(false)
-  useReloadHold(loading, 'an answer being written')      // (a finished one holds until it is stored: `persistTimerRef`)
+  // lib/quietReload.js: an answer being written, or standing here, goes with the page (what is stored of it opens on the AI Search page only)
+  useReloadHold(loading || (!readOnly && thread.length > 0), 'an answer in the AI search')
   const [error, setError] = useState(null)
   const [limitMsg, setLimitMsg] = useState(null)
   const [phase, setPhase] = useState(0)
@@ -1072,7 +1072,6 @@ export default function AiSearchWidget({
     // tag exists so those conversations survive a refresh too).
     if ((!chrome && !scopeSym && !surface) || readOnly || thread.length === 0 || !askedRef.current) return undefined
     if (persistTimerRef.current) clearTimeout(persistTimerRef.current)
-    const stored = holdReload('an answer not stored yet')
     persistTimerRef.current = setTimeout(() => {
       try {
         fetch('/api/ai-search/threads', {
@@ -1086,10 +1085,10 @@ export default function AiSearchWidget({
               personal: !!e.personal,
             })),
           }),
-        }).then((r) => { if (r.ok) stored() }).catch(() => {})     // (not stored: it is in this page only)
-      } catch { stored() }
+        }).catch(() => {})
+      } catch { /* noop */ }
     }, 800)
-    return () => { if (persistTimerRef.current) clearTimeout(persistTimerRef.current); stored() }
+    return () => { if (persistTimerRef.current) clearTimeout(persistTimerRef.current) }
   }, [thread, chrome, readOnly, scopeSym, surface])
 
   // Register with the workspace AI bus so a chart's "AI search" action runs here,

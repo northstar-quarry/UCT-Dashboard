@@ -107,47 +107,33 @@ describe('AiSearchWidget', () => {
     expect(screen.queryByText(/retained de-identified/i)).toBeNull()
   })
 
-  it('the page does not reload itself while an answer is written (lib/quietReload.js)', async () => {
+  it('the page does not reload itself while an answer is written, or stands here: the board comes back without it (lib/quietReload.js)', async () => {
     const s = controllableSseStream()
     global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: s.stream })
-    render(<AiSearchWidget />)
+    const { unmount } = render(<AiSearchWidget />)
     expect(reloadHolds()).toEqual([])
     const box = screen.getByLabelText('Ask anything about the markets')
     fireEvent.change(box, { target: { value: 'am i overexposed' } })
     fireEvent.keyDown(box, { key: 'Enter' })
     s.push({ type: 'meta', personal: true })
     await screen.findByText(/your positions/i)
-    expect(reloadHolds()).toEqual(['an answer being written'])
+    expect(reloadHolds()).toEqual(['an answer in the AI search'])
     s.push({ type: 'final', personal: true, answer: 'Up 4% today.', citations: [] })
     s.close()
     await screen.findByText(/Up 4% today/)
-    let stored
-    global.fetch = vi.fn(() => new Promise((f) => { stored = f }))         // then it is stored, a moment later
-    await waitFor(() => expect(reloadHolds()).toEqual(['an answer not stored yet']))
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200 })    // then it is stored, a moment later
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/ai-search/threads', expect.anything()), { timeout: 3000 })
-    expect(reloadHolds()).toEqual(['an answer not stored yet'])
-    stored({ ok: true })
-    await waitFor(() => expect(reloadHolds()).toEqual([]))
+    await new Promise((r) => { setTimeout(r, 20) })
+    expect(reloadHolds()).toEqual(['an answer in the AI search'])
+    unmount()
+    expect(reloadHolds()).toEqual([])
   })
 
-  it.each([['refused', async () => ({ ok: false, status: 503 })], ['not reached', async () => { throw new TypeError('Failed to fetch') }]])(
-    'an answer that could not be stored (%s) is in this page only: it holds until the widget goes', async (_, answer) => {
-      const s = controllableSseStream()
-      global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: s.stream })
-      const { unmount } = render(<AiSearchWidget />)
-      const box = screen.getByLabelText('Ask anything about the markets')
-      fireEvent.change(box, { target: { value: 'what moved today' } })
-      fireEvent.keyDown(box, { key: 'Enter' })
-      global.fetch = vi.fn(answer)
-      s.push({ type: 'final', answer: 'Semis led.', citations: [] })
-      s.close()
-      await screen.findByText(/Semis led/)
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/ai-search/threads', expect.anything()), { timeout: 3000 })
-      await new Promise((r) => { setTimeout(r, 20) })
-      expect(reloadHolds()).toEqual(['an answer not stored yet'])
-      unmount()
-      expect(reloadHolds()).toEqual([])
-    })
+  it('an old answer shown to read only holds nothing: what shows it keeps it', () => {
+    render(<AiSearchWidget chrome={false} readOnly initialThread={[{ id: 1, q: 'what moved', answer: 'Semis led.', citations: [] }]} />)
+    expect(screen.getByText(/Semis led/)).toBeTruthy()
+    expect(reloadHolds()).toEqual([])
+  })
 
   it('429 shows the friendly limit notice, not the red error', async () => {
     mockFetchOnce(429, { detail: "You've hit today's research limit — it resets at midnight ET." })

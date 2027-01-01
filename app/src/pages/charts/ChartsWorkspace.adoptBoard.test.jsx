@@ -189,7 +189,14 @@ describe('the board holds the keys it seeded once', () => {
       await press('multichart-grid')
       expect(answers(), 'one cell of the grid maximized').toBe(false)
       shown.unmount()
+      mockPrefs = { ...mockPrefs, multichart_state: JSON.stringify({ mode: 'grid', layout: '1x1', cells: [{ id: 'g1', sym: 'TSLA', tf: '5' }], page: { src: { kind: 'theme', id: 't1', name: 'Chips' }, at: 1 } }) }
+      shown = render(page())
+      expect(answers(), 'the grid flips through a list').toBe(false)
+      shown.unmount()
       sessionStorage.removeItem(view)
+      shown = render(page())
+      expect(answers(), 'the same grid, behind the workspace').toBe(true)
+      shown.unmount()
       mqMatches = true                                                       // the phone: which of its pages is open is kept nowhere
       shown = render(page())
       expect(answers(), 'the phone').toBe(false)

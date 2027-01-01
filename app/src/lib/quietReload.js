@@ -18,9 +18,10 @@
 //      that register by hand), no dialog or modal is open, no text is being typed into a focused field, no <video> or
 //      <audio> is playing, no pop-out window is open (a reload closes it) and this page is not a Terminal pop-out child
 //      (lib/reloadGuard.shouldDeferReload), and the alerts can still RING afterwards (`keepsSound`: Chrome, Edge and the
-//      desktop app; in any other browser the toast stays). AND THE PAGE WOULD COME BACK AS IT IS, which only the charts
-//      board can say of itself (`boardInFront`, `boardsAsShown`): any other page in front may hold what is kept nowhere (the
-//      Screener: the stock picked in the list), and so may the board (a maximized chart, the phone's open page).
+//      desktop app; in any other browser the toast stays). AND THE PAGE WOULD COME BACK WITH THE SAME CHARTS, which only the
+//      charts board can say of itself (`boardInFront`, `boardsAsShown`): any other page in front may hold what is kept nowhere
+//      (the Screener: the stock picked in the list), and so may the board (a maximized chart, the phone's open page, a grid
+//      that flips through a list). What only falls back to its default (a panel's period, an opened headline) does not count.
 //      The board, its linked tickers and the grid are stored once for a member, and the last window that saved them wins:
 //      where the stored ones are not those on the screen, the reload would bring others here (owner decision D1: the chart
 //      never moves by itself). Such a page waits, and the toast stays. AND NO WINDOW WOULD COME FORWARD (`appInFront`): the
@@ -66,7 +67,7 @@ import { isDesktopApp } from './desktopBridge'
 import { inRegularSession } from '../data/deviceStore/fresh'
 import { serverNow } from './serverClock'
 import { captureViewDates, seedRestoredViewDates } from './restoredView'
-import { onPress, PRESS, PRESS_OR_TYPE } from './pressClock'
+import { lastPress, onPress, PRESS, PRESS_OR_TYPE } from './pressClock'
 import { BEGAN_AT, OWN_RELOAD_KEY } from './ownReload'
 
 /** A page moves by itself only once it has been open this long: at most one such reload in that time. */
@@ -99,9 +100,9 @@ export const BOARD_KEYS = ['charts_workspace_layout', 'charts_active_template', 
 export const keepsSound = (nav = globalThis.navigator) => !!nav && 'userAgentData' in nav
 /** Is this the page the member has in front of them, as far as the desktop app goes? (A browser takes no window to the front for a page.)
  *  ⛔ The focus alone does not say so: the shell gives it to a page that loads in the tray too, and the word "hidden" may come before anybody
- *  here listens. Where somebody has pressed something since the load, its window was in front, and putting it away took the focus. */
-export const appInFront = () => !isDesktopApp()
-  || (isAppVisible() && document.hasFocus() && navigator.userActivation?.hasBeenActive === true)
+ *  here listens. Where somebody has pressed something in this page, its window was in front, and putting it away took the focus. (⛔ Not the
+ *  engine's own word for it, `userActivation.hasBeenActive`: that is carried over a load which the page itself began.) */
+export const appInFront = () => !isDesktopApp() || (isAppVisible() && document.hasFocus() && lastPress(PRESS_OR_TYPE) > 0)
 /** sessionStorage: what the reload puts back (scroll positions) and which build it reloaded toward. */
 export const RESTORE_KEY = 'uct.quietReload.restore'
 export const LAST_KEY = OWN_RELOAD_KEY
@@ -141,7 +142,7 @@ const TEXT_INPUT = /^(text|search|email|url|tel|number|password|date|time|dateti
  * @param {number} s.openMs            how long this page has been open (`openFor`)
  * @param {boolean} s.sound            its alerts can still ring after the reload (`keepsSound`)
  * @param {boolean} s.front            no window would come forward by it (`appInFront`)
- * @param {boolean} s.known            a charts board is in front, and all it shows is stored (`boardInFront`)
+ * @param {boolean} s.known            a charts board is in front, and would come back with the same charts (`boardInFront`)
  * @param {boolean|null} s.allowed     the server's switch (true: on; anything else: off). Asked LAST, by the caller.
  * @param {boolean} s.board            the page would come back with the board it shows (`boardsAsShown`). Asked last too.
  */
@@ -165,7 +166,7 @@ export function decide(s) {
   return { go: true }
 }
 
-/** Is a charts board in front here, and all it shows stored somewhere? (pages/charts/ChartsWorkspace.jsx: it takes its `asShown` away
+/** Is a charts board in front here that shows no chart which is kept nowhere? (pages/charts/ChartsWorkspace.jsx: it takes its `asShown` away
  *  otherwise. A board that lost its element, and so its voice, counts as none.) */
 export const boardInFront = () => { const boards = openBoards(); return boards.length > 0 && boards.every((b) => b.asShown) }
 

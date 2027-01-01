@@ -4064,8 +4064,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     && new URLSearchParams(window.location.search).has('gridspike')
   const gridMode = mc.state.mode === 'grid' || gridSpikeRequested
   // (2027-01-01) before this page reloads itself (lib/quietReload.js): would the stored board come back as it is on the screen? Only the
-  // board in front answers, and only while it shows nothing that is kept nowhere: a maximized chart, the phone's open page.
-  const allStored = !(boardHidden || awayLive || isMobile || maxWidgetId != null || mc.maxId != null)
+  // board in front answers, and only while it shows nothing that is kept nowhere: a maximized chart, the phone's open page. A grid that flips
+  // through a list does not either: the page that comes back asks for the list and its order anew, and may fill it with other charts.
+  const allStored = !(boardHidden || awayLive || isMobile || maxWidgetId != null || mc.maxId != null || (gridMode && mc.state.page))
   useEffect(() => {
     const h = seedHolderRef.current
     if (!allStored) return undefined

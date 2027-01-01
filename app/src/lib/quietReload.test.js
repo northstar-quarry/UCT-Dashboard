@@ -47,6 +47,7 @@ import {
 } from './quietReload'
 import { setDeskHidden, __resetDeskVisibility } from './deskVisibility'
 import { emitWorkspaceConflict, __resetWorkspaceConflictsForTests } from './workspaceConflict'
+import { __resetPressClockForTests } from './pressClock'
 import {
   holdReload, addReloadCheck, reloadHolds, __resetReloadHoldsForTests, watchFieldInput, markFieldsSaved, fieldOf,
 } from './reloadHolds'
@@ -600,6 +601,7 @@ describe('A armed', () => {
 
   it('A13 the desktop app goes only while its window is in front (its shell focuses every page it has loaded, in the tray too); a browser\'s page need not be', async () => {
     const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    __resetPressClockForTests()
     try {
       expect((await armed({ front: undefined }).ctl.check()).go).toBe(true)
       window.uctDesktop = { bridgeVersion: 1, capabilities: [] }
@@ -608,9 +610,11 @@ describe('A armed', () => {
       expect(await why()).toBe('the desktop app is not in front')
       focus.mockReturnValue(true)                                          // loaded in the tray, and focused there
       expect(await why()).toBe('the desktop app is not in front')
-      navigator.userActivation = { hasBeenActive: false }
+      navigator.userActivation = { hasBeenActive: true }                   // (the engine's word of the page before it, carried over a reload)
       expect(await why()).toBe('the desktop app is not in front')
-      navigator.userActivation = { hasBeenActive: true }                   // somebody has used this page,
+      document.body.dispatchEvent(new Event('wheel', { bubbles: true }))   // a window that is not in front is scrolled too
+      expect(await why()).toBe('the desktop app is not in front')
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))      // somebody has used this page,
       setDeskHidden(true)                                                  // and every window of the app was put away since
       expect(await why()).toBe('the desktop app is not in front')
       expect(w.health).not.toHaveBeenCalled()
@@ -620,7 +624,7 @@ describe('A armed', () => {
       expect(w.health).not.toHaveBeenCalled()
       focus.mockReturnValue(true)
       expect((await ctl.check()).go).toBe(true)
-    } finally { focus.mockRestore(); delete window.uctDesktop; delete navigator.userActivation; __resetDeskVisibility() }
+    } finally { focus.mockRestore(); delete window.uctDesktop; delete navigator.userActivation; __resetDeskVisibility(); __resetPressClockForTests() }
   })
 
   it('A14 a page that is not known to come back as it is asks the server nothing, and goes once it is', async () => {
@@ -846,7 +850,8 @@ describe('W wired', () => {
       '../components/video/videoStore.js': "addReloadCheck(() => (state.mode !== 'closed' ? 'a Desk video open' : null))",
       '../hooks/useRealtimeSession.js': "addReloadCheck(() => (pcRef.current ? 'a live voice conversation' : null))",
       // #7040's review: an answer being written, and what is kept in memory only (each store's own test shows when it holds)
-      '../pages/charts/widgets/AiSearchWidget.jsx': "useReloadHold(loading, 'an answer being written')",
+      '../pages/charts/widgets/AiSearchWidget.jsx': "useReloadHold(loading || (!readOnly && thread.length > 0), 'an answer in the AI search')",
+      '../pages/charts/widgets/ScanBuilder.jsx': "useReloadHold(true, 'a scan being built')",
       '../pages/journal-2-0/components/notebook/AskPanel.jsx': "useReloadHold(status === 'asking' || status === 'done', 'an answer in the notebook')",
       '../pages/journal-2-0/components/notebook/WritingHelpPanel.jsx': "useReloadHold(status === 'writing' || status === 'ready', 'a draft in the notebook')",
       '../pages/journal-2-0/hooks/useOutliving.js': "'words or an answer in the journal'",
