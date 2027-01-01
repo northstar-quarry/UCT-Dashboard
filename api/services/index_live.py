@@ -14,13 +14,15 @@ WHAT
   * `fold` lays them on a chart's candles:
       - a candle Yahoo has finished is Yahoo's, untouched: every one but its newest, and that one too once Yahoo was asked late
         enough after its end (`LATE_S`);
-      - Yahoo's newest may lack its last seconds or minutes: the live prices widen its high and low and close it, if they go on
-        without a gap from where Yahoo's end. Its close is theirs only while Yahoo's is the older one (`BEHIND_S`). One that is over
-        and that neither Yahoo's copy nor the prices have whole is left out: a piece of a candle never stands as a finished one;
+      - Yahoo's newest may lack its last seconds or minutes: the live prices widen its high and low and close it. Its close is theirs
+        only while Yahoo's is the older one (`BEHIND_S`). A gap between Yahoo's part and theirs costs the running candle a wick at the
+        most; one that is over must be whole without a gap, or no candle stands behind it: a piece never stands as a finished one;
       - a later one is made of the minutes alone, and only if they cover it from its start without a gap. The first one they do
         not cover ends the chart, as it did before this.
       - "without a gap": a price within `MAX_AGE_S` of where they begin and of a candle's end, and no pause over `PAUSE_S` between two.
         ⛔ One number for both let a candle that was shown live go back to Yahoo's price, a quarter of an hour old, after 21 seconds.
+      - the chart never ends earlier than without all this: what is laid on, is laid on that answer. And while prices come the page
+        asks again at once (`POLL_MS`), also where there is nothing to lay on yet: it would stand still for half a minute.
     Yahoo's own candle takes the place of each as soon as it is sent: a page asks for its last hours again every time.
 
 ⛔ BETTER NO LIVE PRICE THAN A WRONG ONE
@@ -33,8 +35,8 @@ WHAT
   * No candle starts after the close, and the day's own candle (D, W, M) is not touched.
 
 THE SWITCH, `INDEX_LIVE_PRICE_ENABLED` (read per call; the thread starts with the server): unset or 0 = off, nobody asks and every
-answer is the one from before; `watch` = asked, kept, compared and logged, shown to nobody; 1 = on. In the session, without a restart:
-a file `_live.off` beside the prices' own (`_path`) takes them off every chart with the next turn, and its removal brings them back.
+answer is the one from before; `watch` = asked, kept, compared and logged, shown to nobody; 1 = on. Without a restart: a file
+`_live.off` beside the prices' own (`_path`) takes them off every chart at once, and its removal brings them back.
 """
 from __future__ import annotations
 
@@ -60,8 +62,9 @@ ASK_TIMEOUT_S = 4
 #: A price older than this, by FMP's own time of it, is not kept. Further than this from a candle's start or end its first or last
 #: price is not where the candle begins or ends...
 MAX_AGE_S = 20.0
-#: ...but of VIX, which is worked out every 15 seconds and may stand still for a turn.
-GAP_S = {"^VIX": 35.0}
+#: ...but of those worked out every 15 seconds, which may stand still for a turn: VIX, SPX (12-31: 5 to 18 s old) and, until `watch`
+#: has shown its rhythm, the Dow.
+GAP_S = {"^VIX": 35.0, "^GSPC": 35.0, "^DJI": 35.0}
 #: A longer pause between two prices is a gap in the candle, and a chart whose newest price is older asks at its usual pace.
 PAUSE_S = 60.0
 #: How far behind Yahoo's candles are at the most (measured 2026-12-30: RUT and VIX 15 minutes, the others up to 66 s). What it was
@@ -127,20 +130,22 @@ def record(sym: str, price, at, received: float) -> bool:
     age = None if t is None else received - t
     if p is None or p <= 0 or t is None:
         return _refused(sym, "without a price or a time", age)
-    if not -2 <= age <= MAX_AGE_S:
-        return _refused(sym, "too old" if age > 0 else "from the future", age)
     session = session_of(t)
-    if session is None or not session[0] <= t < session[1]:
-        return _refused(sym, "outside the session", age)
     p, minute = round(p, 2), int(t) - int(t) % 60
     with _lock:
-        rows = _minutes.setdefault(sym, [])
+        rows = _minutes.get(sym) or []
         last = rows[-1] if rows else None
+        before, was = (last[0] + last[6], last[4]) if last else (0.0, 0.0)
+        if (t, p) == (before, was):                   # (first: it grows old while the index stands still, and is no lost price)
+            return _refused(sym, "said already", age)
+        if not -2 <= age <= MAX_AGE_S:
+            return _refused(sym, "too old" if age > 0 else "from the future", age)
+        if session is None or not session[0] <= t < session[1]:
+            return _refused(sym, "outside the session", age)
         pause = 0.0
         if last is not None:
-            before, was = last[0] + last[6], last[4]
-            if t < before or (t == before and p == was):
-                return _refused(sym, "older than the last" if t < before else "said already", age)
+            if t < before:
+                return _refused(sym, "older than the last", age)
             pause, far = t - before, JUMP.get(sym, JUMP_OTHERS)
             held = _waiting.get(sym)
             if pause <= 60 and abs(p / was - 1) > far and (held is None or abs(p / held - 1) > far):
@@ -151,8 +156,7 @@ def record(sym: str, price, at, received: float) -> bool:
             last[2:5] = max(last[2], p), min(last[3], p), p
             last[6] = round(t - minute, 1)
         else:
-            rows.append([minute, p, p, p, p, round(t - minute, 1), round(t - minute, 1)])
-            del rows[:-KEEP_MINUTES]
+            _minutes[sym] = [*rows, [minute, p, p, p, p, round(t - minute, 1), round(t - minute, 1)]][-KEEP_MINUTES:]
         seen = _seen.setdefault(sym, {})
         if last is None or last[0] < session[0]:
             pause, seen["first"] = 0.0, t - session[0]
@@ -173,9 +177,8 @@ def _covered(mine: List[list], start: float, most: float) -> bool:
 
 
 def held(sym: str) -> List[list]:
-    """The newest minutes of `sym`, oldest first, for a chart; [] while its price is not proven (`check`), or switched off (`_off`)."""
-    if not _state["asking"]:
-        _read()
+    """The newest minutes of `sym`, oldest first, for a chart; [] while its price is not proven (`check`), or taken off (`_look`)."""
+    _look()
     with _lock:
         return [list(m) for m in _minutes.get(sym) or ()] if sym in _proven and not _state["off"] else []
 
@@ -192,10 +195,9 @@ def _joins(t, tf: str, opens: int) -> bool:
 
 
 def fold(name: str, tf: str, series: list, saved_at, now: float) -> Optional[dict]:
-    """The live minutes laid on `series`, the candles of index `name` as Yahoo sent them at `saved_at`: {"bars", "from": the first
-    candle they changed or made, "at": the time of the newest price in it, "live": is that price the current one}. "from" None: nothing
-    to lay on, and Yahoo's newest candle, which is over, left out: only a piece of it is known. None: the answer is the one from before.
-    `series` itself is not changed."""
+    """The live minutes laid on `series`, the candles of index `name` as Yahoo sent them at `saved_at`: {"bars", "says": what the answer
+    says of them: the first candle they changed or made, the time of the newest price in them, how soon to ask again}. None: the answer
+    is the one from before. `series` itself is not changed."""
     step = index_bars._INTRADAY_STEP_S.get(tf)
     session = session_of(now) if series and step and mode() == "on" else None
     if session is None or now >= session[1] + AFTER_CLOSE_S:
@@ -208,30 +210,35 @@ def fold(name: str, tf: str, series: list, saved_at, now: float) -> Optional[dic
     if not minutes or (start - opens) % step or (newest["t"] < opens and not _joins(newest["t"], tf, opens)):
         return None
     gap, late = GAP_S.get(sym, MAX_AGE_S), LATE_S.get(sym, LATE_OTHERS_S)
-    out, first, at = list(series), None, 0.0
+    out, first, at = list(index_bars._settled_partial_withheld(series, tf, saved_at, now)), None, 0.0      # the answer from before
     while start <= minutes[-1][0]:                    # (`record` takes no price from the close on)
         end = min(start + step, closes)
         mine = [m for m in minutes if start <= m[0] < end]
         until = mine[-1][0] + mine[-1][6] if mine else 0.0
         made = {"o": mine[0][1] / divisor, "h": max(m[2] for m in mine) / divisor, "l": min(m[3] for m in mine) / divisor,
                 "c": mine[-1][4] / divisor} if mine else None
-        if start == newest["t"]:
-            known = max(float(start), saved - late)       # Yahoo's part reaches at least this far
-            whole = _covered([m for m in mine if m[0] + m[6] >= known], known, gap if known == start else PAUSE_S)
-            if saved - late < end <= now and not (whole and end - until <= gap):
-                return {"bars": out[:-1], "from": None, "at": None, "live": False}      # its end may be neither in Yahoo's copy nor in the prices
-            if whole:                                 # (never in a copy asked for after its end and Yahoo's delay: that one is final)
-                # (prices that stopped before Yahoo was asked may be older than Yahoo's last one)
-                close = made["c"] if until >= min(saved - BEHIND_S.get(sym, BEHIND_OTHERS_S), end) else newest["c"]
-                out[-1] = {**newest, "h": max(newest["h"], made["h"]), "l": min(newest["l"], made["l"]), "c": close}
-                first, at = start, until
-        else:
-            if not _covered(mine, start, gap) or (end <= now and end - until > gap):
+        if start != newest["t"]:
+            # (the first: a candle from before the open is withheld, and none stands behind a hole)
+            if len(out) < len(series) or not _covered(mine, start, gap) or (end <= now and end - until > gap):
                 break
             out.append({"t": start, **made, "v": 0})
             first, at = start if first is None else first, until
+        elif saved - late < end:                      # (asked for after its end and Yahoo's delay, it is final)
+            known = max(float(start), saved - late)   # Yahoo's part reaches at least this far
+            new = [m for m in mine if m[0] + m[6] >= known]
+            whole = end > now or (_covered(new, known, gap if known == start else PAUSE_S) and end - until <= gap)
+            if new and (whole or saved >= end):       # (a copy from before its end and no prices up to it: it stays withheld)
+                # (prices that stopped before Yahoo was asked may be older than Yahoo's last one)
+                close = made["c"] if until >= min(saved - BEHIND_S.get(sym, BEHIND_OTHERS_S), end) else newest["c"]
+                out[len(series) - 1:] = [{**newest, "h": max(newest["h"], made["h"]), "l": min(newest["l"], made["l"]), "c": close}]
+                first, at = start, until
+            if not whole:                             # over, and its end may be neither in Yahoo's copy nor in the prices
+                break
         start += step
-    return None if first is None else {"bars": out, "from": first, "at": at, "live": now < closes and now - at <= PAUSE_S}
+    says = {} if first is None else {"live_source": SOURCE, "live_as_of": at, "provisional_from": first}
+    if now < closes and now - minutes[-1][0] - minutes[-1][6] <= PAUSE_S:
+        says["live_poll_ms"] = POLL_MS
+    return {"bars": out, "says": says}
 
 
 # ── has the price proven itself ──────────────────────────────────────────────
@@ -243,7 +250,7 @@ def check(now: float) -> None:
     that away from it, prices a candle or three too old as much as it or more, on a quiet day and on a wild one. Too few candles of this
     session: as it was, also over a restart and a night, unless these few say no already (a feed that went wrong overnight is off the
     charts with the day's first finished candle). Few are judged against the larger of a candle's move and its range: one alone may
-    end where the one before it did."""
+    end where the one before it did. The step over the night is nobody's move: with it in the sum a feed four minutes late passed."""
     session = session_of(now)
     if session is None:
         return
@@ -255,11 +262,15 @@ def check(now: float) -> None:
         with _lock:
             minutes = [list(m) for m in _minutes.get(sym) or () if m[0] >= session[0]]
         gap, pairs = GAP_S.get(sym, MAX_AGE_S), []
-        yahoo = entry["series"][-100:-1]
-        for before, b in zip(yahoo, yahoo[1:]):         # (before the day's first one: the last of the session before)
+        yahoo, newest = entry["series"][-100:-1], entry["series"][-1]["t"]
+        if newest >= session[0]:                        # how late is Yahoo? The age of its newest candle when it was asked, for `_say`
+            old, seen = float(entry.get("saved_at") or 0) - newest, _seen.setdefault(sym, {})
+            seen["copy"] = min(old, *seen.get("copy", (old,))), max(old, *seen.get("copy", (old,)))
+        for before, b in zip(yahoo, yahoo[1:]):
             mine = [m for m in minutes if b["t"] <= m[0] < b["t"] + 300]
             if _covered(mine, b["t"], gap) and b["t"] + 300 - mine[-1][0] - mine[-1][6] <= gap:
-                pairs.append((abs(mine[-1][4] / divisor - b["c"]), abs(b["c"] - before["c"]), b["c"], b["h"] - b["l"]))
+                came = before["c"] if before["t"] >= session[0] else b["o"]
+                pairs.append((abs(mine[-1][4] / divisor - b["c"]), abs(b["c"] - came), b["c"], b["h"] - b["l"]))
         pairs = pairs[-PROOF_MOST:]
         few = len(pairs) < PROOF_LEAST
         if not pairs or few and sym not in _proven:
@@ -283,7 +294,7 @@ def _path(name: str = "_live.json") -> str:
 def _save() -> None:
     try:
         with _lock:
-            data = json.dumps({"minutes": _minutes, "proven": sorted(_proven), "off": _state["off"]}, separators=(",", ":"))
+            data = json.dumps({"minutes": _minutes, "proven": sorted(_proven)}, separators=(",", ":"))
         os.makedirs(index_bars._DISK_DIR, exist_ok=True)
         tmp = f"{_path()}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -293,12 +304,18 @@ def _save() -> None:
         logger.warning("[index_live] not written: %s", type(e).__name__)
 
 
-def _read() -> None:
-    """The file, if it is a new one (looked at most twice a second)."""
+def _look() -> None:
+    """At most twice a second, in every process: has somebody put the file `_live.off` beside the prices', or taken it away; and, where
+    nobody asks, the prices' own, if it is a new one."""
     now = time.monotonic()
     if now - _state["looked"] < 0.5:
         return
-    _state["looked"] = now
+    _state["looked"], off = now, os.path.exists(_path("_live.off"))
+    if off != _state["off"]:
+        _state["off"] = off
+        logger.warning("[index_live] %s", "off: the file _live.off is there" if off else "on again: the file _live.off is gone")
+    if _state["asking"]:
+        return
     try:
         stamp = os.stat(_path()).st_mtime_ns
         if stamp == _state["read"]:
@@ -311,7 +328,6 @@ def _read() -> None:
             _minutes.update({s: rows for s, rows in data["minutes"].items() if s in ASKED})
             _proven.clear()
             _proven.update(data["proven"])
-            _state["off"] = bool(data.get("off"))
     except FileNotFoundError:
         pass
     except Exception as e:  # noqa: BLE001 - what was read last stands
@@ -320,7 +336,7 @@ def _read() -> None:
 
 # ── the thread ───────────────────────────────────────────────────────────────
 
-_COUNTS = ("age", "kept", "ages", "oldest", "pause", "long", "first")
+_COUNTS = ("age", "kept", "ages", "oldest", "pause", "long", "first", "copy")
 
 
 def _say(now: float) -> None:
@@ -337,26 +353,19 @@ def _say(now: float) -> None:
             said += [f"{k} {x}" for k, x in seen.items() if k not in _COUNTS]
             if "age" in seen:
                 said.append(f"the newest {seen['age']:.0f} s old")
+            if "copy" in seen:
+                said.append("Yahoo's newest 5m candle {:.0f} to {:.0f} s old when it was asked".format(*seen["copy"]))
             said.append("shown" if s in _proven and mode() == "on" and not _state["off"] else "proven" if s in _proven else "not proven")
             parts.append(f"{s} {', '.join(said)}")
         _seen.clear()
     _state["said"] = now
-    logger.info("[index_live] %s", "; ".join(parts))
-
-
-def _off() -> None:
-    """Somebody has put the file `_live.off` beside the prices', or taken it away: every process reads it in the prices' own."""
-    off = os.path.exists(_path("_live.off"))
-    if off != _state["off"]:
-        _state["off"] = off
-        _save()
-        logger.warning("[index_live] %s", "off: the file _live.off is there" if off else "on again: the file _live.off is gone")
+    logger.info("[index_live] %s%s", "off by the file _live.off: " if _state["off"] else "", "; ".join(parts))
 
 
 def _turn(now: float) -> float:
     """Ask once while the session runs. The seconds until the next turn."""
     session = session_of(now)
-    _off()
+    _look()
     if session is None or not session[0] <= now < session[1]:
         if _seen:
             _say(now)                                 # the day's last line
@@ -398,7 +407,7 @@ def start() -> None:
     """Start the thread, once, where the index store is kept warm: one process of a server."""
     if mode() == "off" or _state["asking"]:
         return
-    _read()
+    _look()
     _state["asking"] = True
     threading.Thread(target=_cpu_pin.bg(_loop), name="index-live", daemon=True).start()
     logger.info("[index_live] asking FMP for %s in the session (%s)", ", ".join(ASKED), mode())

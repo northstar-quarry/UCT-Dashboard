@@ -2125,9 +2125,8 @@ def fetch_index_bars(ticker: str, tf: str = "D", bars: int = 600,
             extra = {}
     else:
         extra = {}
-    if live and live["from"] is not None:
-        extra = {**extra, "live_source": index_live.SOURCE, "live_as_of": live["at"], "provisional_from": live["from"],
-                 **({"live_poll_ms": index_live.POLL_MS} if live["live"] else {})}
+    if live:
+        extra = {**extra, **live["says"]}
     return {"ticker": ticker, "tf": tf, "bars": out, **extra,
             **_freshness(sym, tf, tier, info.get("saved_at"))}
 
