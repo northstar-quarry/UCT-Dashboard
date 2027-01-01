@@ -3275,6 +3275,17 @@
       ]
     },
     {
+      "key": "uct.dayOpens",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "The new day's candle asked for soon after the open, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
+      ]
+    },
+    {
       "key": "uct.debug.layoutShift",
       "store": "localStorage",
       "scope": "device-local",

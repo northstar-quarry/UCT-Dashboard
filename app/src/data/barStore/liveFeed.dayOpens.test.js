@@ -17,6 +17,7 @@
 //   N13 the switch ('uct.dayOpens' = '0'), and the one it rides on: as before
 //   N14 a chart that stands for days asks anew for each of them
 //   N15 the live feed alone: a chart that left asks nothing, and where nothing is missing nothing is planned
+//   N16 a price that came before the first minute opened the day by itself (review of #7119): asked for all the same
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createRegistry } from './registry'
@@ -58,9 +59,9 @@ function server({ has = OPEN + 5, rows = ROWS, tf = 'D', sym = 'ZZDAY' } = {}) {
 let hidden = false, seenAgain = null, stores = []
 function world(srv, { opened = OPEN - 90, sym = 'ZZDAY', tf = 'D', session = 'rth', hiddenLayer = false } = {}) {
   vi.setSystemTime(opened * 1000)
-  const stream = fakeStream()
+  const stream = fakeStream(), prices = fakePrices()
   const store = createBarStore({
-    stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true, history: null, device: null, io,
+    stream, candle: fakeCandle(), prices, pushEnabled: () => true, history: null, device: null, io,
     request: async () => { await new Promise((r) => setTimeout(r, 60)); return srv.answer() },
     isHidden: () => hidden, onVisible: (fn) => { seenAgain = fn; return () => {} }, idle: (fn) => fn(),
   })
@@ -70,7 +71,7 @@ function world(srv, { opened = OPEN - 90, sym = 'ZZDAY', tf = 'D', session = 'rt
   /** The running minute of a trade now, as the stream sends it. */
   const trade = (t = now()) => { const m = Math.floor(t / 60) * 60; stream.emit(sym, '1', { sym, tf: '1', t_s: m, bar: { t: m * 1000, o: 10.8, h: 12, l: 10.7, c: 11.5, v: 500, final: false, trade_ts: t * 1000 }, rev: Date.now() }) }
   const newest = () => { const s = store.getSnapshot(key); return s.developing?.t ?? s.bars.at(-1)?.t }
-  return { store, stream, key, off, trade, newest, close: () => store.getSnapshot(key).developing?.c }
+  return { store, stream, prices, key, off, trade, newest, close: () => store.getSnapshot(key).developing?.c }
 }
 /** On until `to` (unix s), with a trade every second from `from` on (null: none). */
 async function until(w, to, from = null) { while (now() < to) { await run(1000); if (from != null && now() >= from && now() <= to) w.trade() } }
@@ -187,6 +188,23 @@ describe('a chart on screen while a new day opens', () => {
     expect(w.newest()).toBe(label('2026-12-31'))
     expect(since(srv, OPEN)).toEqual([])
   })
+  it.each(['D', 'W', 'M'])('N16 %s: the first price came before the first minute and made a candle of its own: the server\'s is asked for and takes over', async (tf) => {
+    const srv = server({ tf }), w = world(srv, { tf })
+    await until(w, OPEN)
+    w.stream.st.delivering = false                                  // (no trade for minutes: the stream counts as silent)
+    await run(100)
+    w.prices.set('ZZDAY', 10.85, { trade_ts: now() * 1000 })
+    expect(w.store.getSnapshot(w.key).developing).toMatchObject({ t: label(ROWS[tf].today), o: 10.85, c: 10.85, src: 'tick' })
+    w.stream.st.delivering = true
+    await run(100)
+    w.trade()
+    await until(w, OPEN + 30, OPEN)
+    const at = since(srv, OPEN)
+    expect(at.length).toBe(1)
+    expect(at[0]).toBeGreaterThanOrEqual(8); expect(at[0]).toBeLessThanOrEqual(24)
+    expect(w.store.getSnapshot(w.key).developing).toMatchObject({ o: 10.8, h: 12, l: 10.7, c: 11.5 })
+  })
+
   it('N10 an index has no trades here: nothing is asked for it', async () => {
     const srv = server({ has: Infinity, sym: 'SPX' }), w = world(srv, { sym: 'SPX' })
     await until(w, OPEN + 200)

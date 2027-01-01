@@ -427,8 +427,12 @@ export function createLiveFeed({
     if (o.timer != null || !dayOpensOn() || !isRthBar(t) || pairCandidate(p.sym) || !isTradingDay(etDateOf(t))) return
     const day = periodOf(p.tf, t)
     if (o.day !== day) { o.day = day; o.n = 0 }
-    // (no rows yet: the chart's own first answer is on its way)
-    const lacks = () => { const s = registry.peek(key); return (s?.developing?.t ?? s?.bars?.at(-1)?.t) < day && onScreen(key) }
+    // ⛔ A candle one price opened is not the day's (review of #7119: the first price before the first minute left a flat one standing until the next
+    // turn): the newest row the server gave decides, as in `_place`. (No rows yet: the chart's own first answer is on its way.)
+    const lacks = () => {
+      const s = registry.peek(key), d = s?.developing
+      return (d && d.src !== DEV_SRC.TICK && !d.provisional ? d : s?.bars?.at(-1))?.t < day && onScreen(key)
+    }
     if (o.n >= NEW_DAY_ASK_MS.length || !lacks()) return
     const [least, more] = NEW_DAY_ASK_MS[o.n]
     o.timer = setTimer(() => {
