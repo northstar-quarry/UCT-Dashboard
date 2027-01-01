@@ -300,7 +300,9 @@ describe('a date press: the pure half', () => {
     // wider than the axis holds (12 px: 119 bars): the frame clamped at its right edge, and no other
     const clamp = (toRight) => dated(KEY, { plotWidthPx: 12, frame: { fromRight: toRight + 12 / MIN_BAR_SPACING - 1, toRight, locked: false } })
     expect([399.5, 420].map((t) => db.dateViewParity(meta(), clamp(t), A))).toEqual(['ok', 'view-frame'])
-    expect(db.dateViewParity(meta(), dated(KEY, { plotWidthPx: 12 }), A), 'not clamped where the jump would be').toBe('view-frame')
+    expect(db.dateViewParity(meta(), dated(KEY, { plotWidthPx: 12 }), A), 'stated in full, the cut to the axis comes with the draw').toBe('ok')
+    expect(db.dateViewParity(meta(), dated(KEY, { plotWidthPx: 12, rows: 500 }), A), '...and then it needs the rows of the full width').toBe('view-short')
+    expect(db.dateViewParity(meta(), dated(KEY, { plotWidthPx: 12, frame: { fromRight: 399.5 + 140, toRight: 399.5, locked: false } }), A), 'neither in full nor cut').toBe('view-frame')
     expect(db.dateViewParity(null, dated(), A)).toBe('view-unknown')
     expect(db.rowsAtDate(dated())).toBe(5000 - 400)
     expect(db.rowsAtDate(meta())).toBe(0)

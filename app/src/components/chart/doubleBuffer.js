@@ -559,19 +559,20 @@ export const ANCHOR_PRESENT = 'present'
  * lockFrameOnAxis), and its rows hold the date and reach the frame's left edge. ⛔ Never a neighbouring day: a date that is not
  * equal refuses, and so does one before the chart's first candle (`anchorEarliest`: its oldest bars, with a note). 'view-short' is
  * the last answer: everything but the rows left of the view matched.
- * `anchorUndrawn` (StockChart getDateMeta): the hidden chart has stated exactly this frame and the library has not drawn since. It
- * applies a range at its next draw, so until then the chart still READS at the old one; the first picture it draws is the
- * date's (StockChart.dateSwap.test.jsx R5). Every other part is asked as always.
+ * The library applies a range at its next draw. Until then the chart reads at the frame it STATED, in full (StockChart `_viewNow`):
+ * a wide view is not yet cut to the axis, whose width is still the last ticker's. Or, where no full pass ran (another date on
+ * the same rows), at the old frame, with `anchorUndrawn` (getDateMeta): exactly this frame is stated and not drawn. Either way the
+ * first picture it draws is the date's (StockChart.dateSwap.test.jsx R5, R6). Every other part is asked as always.
  */
 export function dateViewParity(front, shadow, want) {
   const b = viewBlocked(front) || viewBlocked(shadow)
   if (b) return b
   if (!want || !want.date || !(want.width > 0) || !sameAnchor(want, shadow.anchor ?? null)) return 'view-anchor'
   if (!shadow.anchorFrame || shadow.anchorEarliest) return 'view-anchor'
-  const af = lockFrameOnAxis(shadow.anchorFrame, shadow.plotWidthPx)
-  const undrawn = shadow.anchorUndrawn === true
-  if (!undrawn && (!near(shadow.frame.fromRight, af.fromRight) || !near(shadow.frame.toRight, af.toRight))) return 'view-frame'
-  return shortOf(undrawn ? { rows: shadow.rows, frame: af } : shadow) ? 'view-short' : 'ok'
+  const at = (f) => near(shadow.frame.fromRight, f.fromRight) && near(shadow.frame.toRight, f.toRight)
+  const stated = shadow.anchorUndrawn === true || at(shadow.anchorFrame)
+  if (!stated && !at(lockFrameOnAxis(shadow.anchorFrame, shadow.plotWidthPx))) return 'view-frame'
+  return shortOf(stated ? { rows: shadow.rows, frame: shadow.anchorFrame } : shadow) ? 'view-short' : 'ok'
 }
 /** The rows a chart at a date holds at or before it (its getDateMeta: the date's last bar is half a bar inside the right edge). */
 export const rowsAtDate = (m) => (m && m.anchorFrame && Number.isFinite(m.rows) ? Math.round(m.rows - 0.5 - m.anchorFrame.toRight) : 0)
