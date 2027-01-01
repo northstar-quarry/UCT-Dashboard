@@ -425,16 +425,19 @@ def _size_after(ticker, day, session, bars):
 
 def _size_before(ticker, day, bars, older=False):
     """A company's market value on the last night kept before `day` (YYYY-MM-DD) that had one of its own count
-    (`listed_share.early`) at the price of that time, moved by its price since (`size_since`); with `older` on the one before that.
-    Never raises: without it the size is the source's, as it was.
+    (`listed_share.early`) at the price of that time, moved by its price since (`size_since`); with `older` on the oldest such
+    night of the `NIGHTS_BEFORE`, and None where there is only one. Never raises: without it the size is the source's, as it was.
 
     ⚰️ The night before a split is built on the morning of the split's day. The bars have it in by then and the count has not, so the
     size is still the one of the day before (`_market_cap`). Measured from there SES AI's count of 2026-12-31 was 4% off its count
     of before the split, which is no proof, and it stood at $2.3 billion instead of $114 million; SL Science at $1.8 billion and nine
-    smaller ones likewise. Such a night speaks only where there is no other."""
+    smaller ones likewise. Such a night speaks only where there is no other.
+
+    ⚰️ The oldest, not the next one: the source took FULC's 1 for 30 of 2026-12-15 in two nights early. With no count printed the one
+    would have borne out the other, and the right size of $297 million would have become $10 million."""
     try:
         from . import asof_archive, listed_share
-        first, after_it = int(day.replace("-", "")), None
+        first, then, after_it = int(day.replace("-", "")), [], None
         for session in sorted((s for s in asof_archive.kept_sessions() if s < first), reverse=True)[:NIGHTS_BEFORE]:
             night = asof_archive.load(session)
             cap, price, printed = (night.value(c, ticker) for c in ("market_cap", "price", "shares_outstanding")) if night else (None,) * 3
@@ -443,11 +446,13 @@ def _size_before(ticker, day, bars, older=False):
                 continue
             if price and close and listed_share.UNMOVED[0] <= close / price <= listed_share.UNMOVED[1]:
                 after_it = after_it or (session, cap)
-            elif older:
-                older = False
-            else:
-                return size_since((session, cap), bars)
-        return size_since(after_it, bars)
+                continue
+            then.append((session, cap))
+            if not older:
+                break
+        if older:
+            return size_since(then[-1], bars) if len(then) > 1 else None
+        return size_since(then[0] if then else after_it, bars)
     except Exception as e:  # noqa: BLE001
         log.warning("[screener] %s: the nights before its split are unreadable: %s: %s", ticker, type(e).__name__, e)
     return None
@@ -2939,7 +2944,8 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
                     (bulk_row or {}).get(listed_share.CARRIER),
                     lambda: [s for s in splits() if int(s[0].replace("-", "")) <= newest],
                     lambda day: _size_before(T, day, bars),
-                    lambda day: _size_before(T, day, bars, older=True) or _size_after(T, day, newest, bars))
+                    lambda day: _size_before(T, day, bars, older=True),
+                    lambda day: _size_after(T, day, newest, bars))
                 if cap != fundamentals["market_cap"]:
                     fundamentals["market_cap"] = cap
                     told = sources.setdefault("massive_market_cap", {})

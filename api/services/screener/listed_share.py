@@ -240,7 +240,8 @@ def brought_up(late: dict, bars) -> Optional[float]:
     return since if _within(since, HALF_TO_DOUBLE) else None
 
 
-def counted(sym: str, market_cap: float, price: float, shares: Optional[float], raw: Optional[dict], splits, before, also=None) -> float:
+def counted(sym: str, market_cap: float, price: float, shares: Optional[float], raw: Optional[dict], splits, before,
+            older=None, after=None) -> float:
     """The company's market value, put right where the source's count of its shares is not one.
 
     The source counts every share class, so it is usually the one to believe where it says more than the "Shares
@@ -252,8 +253,8 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
         then the one of the night before the split, to the share, and the source goes back to it on nights after it had the
         new one (Trident at $661 million, the night after one at $10 million). `splits()`: this stock's declared ones that
         took effect, [(day, new shares for one old)]; `before(day)`: its value on the last night before, moved by its price
-        since; `also(day)`: the same of another night, an older one or the first since, which has to agree where no count is
-        printed (small foreign companies: 707 Cayman at $36 million, the night after one at $2.6 million).
+        since; `older(day)` and `after(day)`: the same of an older night before it and of the first night since, for a second
+        word (`_others`).
         ⛔ Not by the printed count, which is the empty company's for months after a merger with one: Remix, counted right at
         $93 million, would be worth $16 million.
       * the listed class twice, as filed now and as filed before: Columbia Banking at $14.4 billion instead of $7.1 billion.
@@ -276,7 +277,7 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
     for _, ratio in since:
         factor *= ratio
         if was and market_cap * factor >= LEAST_WORTH and _within(market_cap * factor / was, UNMOVED) \
-                and _nearer(market_cap, factor, shares * price if shares else also and also(since[0][0])):
+                and all(_nearer(market_cap, factor, then) for then in _others(since[0][0], shares and shares * price, older, after)):
             return market_cap * factor
     if not shares:
         return market_cap
@@ -295,12 +296,22 @@ def as_printed(sym: str, shares: Optional[float], price: float) -> Optional[floa
     return shares * price if shares and shares > 0 and sym not in NOTES else None
 
 
+def _others(day: str, printed: Optional[float], older, after) -> list:
+    """What else tells the count of before the split of `day` from the one of after it, each as a value of the company tonight.
+    All of them have to agree:
+      * the printed count at tonight's price (`printed`). A count under it has taken a reverse split in already, perhaps before
+        its day, and Ocean Power had sold so many shares ten days after its 1 for 6.6 that the old count was the better one.
+      * an older night before the split: it had the old count still when the last ones had the new one too early. Beside a printed
+        count that is a sixth of the company's nothing else tells.
+      * where there is neither, the first night since: it has the size of the day before (`snapshot_builder._market_cap`) or the
+        new count (707 Cayman at $36 million, the night after one at $2.6 million: no count is printed for it)."""
+    then = older and older(day)
+    words = [w for w in (printed, then) if w]
+    return words or [after and after(day)]
+
+
 def _nearer(market_cap: float, factor: float, then: Optional[float]) -> bool:
-    """Whether a witness is nearer to tonight's value with a split taken in than to the value as it came. The printed count at
-    tonight's price: a count under it has taken a reverse split in already, perhaps before its day, and Ocean Power had sold so
-    many shares ten days after its 1 for 6.6 that the old count was the better one. Or another night: an older one before the
-    split, which had the old count when the last one had the new one too early, or the first since, which still has the size of
-    the day before (`snapshot_builder._market_cap`) or the new count."""
+    """Whether `then` is nearer to tonight's value with a split taken in than to the value as it came; not without it."""
     return bool(then) and _off(market_cap * factor / then) < _off(market_cap / then)
 
 

@@ -647,12 +647,26 @@ def test_a_count_with_none_printed_beside_it_needs_two_nights(night, since, righ
         return since and since * M * 3.36
 
     for printed in (None, 0.0):
-        got = ls.counted("JEM", 10.7 * M * 3.36, 3.36, printed, {}, lambda: splits, lambda day: night and night * M * 3.36, after)
+        got = ls.counted("JEM", 10.7 * M * 3.36, 3.36, printed, {}, lambda: splits, lambda day: night and night * M * 3.36, after=after)
         assert got == pytest.approx(right * M * 3.36, rel=1e-3)
     assert set(asked) <= {"2026-12-28"}
     # with a printed count the night since is not asked
-    assert ls.counted("JEM", 10.7 * M * 3.36, 3.36, 0.5 * M, {}, lambda: splits, lambda day: 0.4504 * M * 3.36, None) == pytest.approx(0.4504 * M * 3.36, rel=1e-3)
+    assert ls.counted("JEM", 10.7 * M * 3.36, 3.36, 0.5 * M, {}, lambda: splits, lambda day: 0.4504 * M * 3.36, after=lambda day: 1 / 0) == pytest.approx(0.4504 * M * 3.36, rel=1e-3)
     assert ls.counted("JEM", 10.7 * M * 3.36, 3.36, None, {}, lambda: splits, lambda day: 0.4504 * M * 3.36) == 10.7 * M * 3.36
+
+
+@pytest.mark.parametrize("printed, older, right", [
+    (None, 0.44, 0.4504), (None, 10.5, 10.7),                  # an older night before the split: alone it is enough, and the night since is not asked
+    (0.5, 0.44, 0.4504), (0.5, None, 0.4504),
+    (0.5, 10.5, 10.7),                                         # the last night had the new count early, and the printed one is no count of this company
+    (6.0, 0.44, 10.7)])                                        # many shares sold since: the old count is the better one
+def test_an_older_night_before_the_split_has_to_agree(printed, older, right):
+    """FULC, 1 for 30 on December 15, 2026: the source had the new count two nights early, $9.9 million for a company of $297 million, and
+    the right size after it. Measured from such a night that one looks like a size that has not taken the split in."""
+    splits, asked = [("2026-12-28", 1 / 23.76)], []
+    got = ls.counted("JEM", 10.7 * M * 3.36, 3.36, printed and printed * M, {}, lambda: splits, lambda day: 0.4504 * M * 3.36,
+                     lambda day: asked.append(day) or (older and older * M * 3.36), lambda day: 1 / 0)
+    assert got == pytest.approx(right * M * 3.36, rel=1e-3) and asked == ["2026-12-28"]
 
 
 def _payouts(monkeypatch, special=(), splits=()):

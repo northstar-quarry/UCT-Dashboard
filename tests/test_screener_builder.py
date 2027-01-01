@@ -677,7 +677,8 @@ def test_a_company_the_size_source_does_not_know_tonight_keeps_its_share_count(t
     ("the splits cannot be read", 250.0), ("a split that is no split", 250.0), ("no night before it", 250.0),
     ("the night before had the new count already", 250.0),
     ("the night before had the new price already", 25.0), ("only a night with the new price is kept", 25.0),
-    ("only a night with the new price is kept, and the size of the day before", 250.0),
+    ("only a night with the new price is kept, and the size of the day before", 250.0), ("only nights with the new price are kept", 25.0),
+    ("the source was early and the printed count is off", 250.0), ("a night known to be early is no older word", 250.0),
     ("too old a night had it", 250.0), ("the nights cannot be read", 250.0), ("that night has no close here", 250.0)])
 def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatch, why, expected):
     """🔴 Magic Empire stood at $11 million on 2026-12-17 and at $780 million on the 18th, after 1 for 100 (`listed_share.counted`).
@@ -716,7 +717,11 @@ def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatc
         nights.update({before: (20.0, 8.0, 10.0 * M_), older[0]: (200.0, 8.0, 10.0 * M_)})
     elif "the new price" in why:                                                   # at 80 already, which is that night's close here
         nights.update({before: (18.0 if "before had" in why or "day before" in why else 20.0, 80.0, 2.5 * M_)})
-        nights.update({older[0]: (20.0, 8.0, 2.5 * M_)} if "before had" in why else {})
+        nights.update({older[0]: (20.0, 8.0, 2.5 * M_)} if "before had" in why else {older[0]: (18.0, 80.0, 2.5 * M_)} if "nights with" in why else {})
+    elif why == "the source was early and the printed count is off":                # 2.5 million shares tonight are right; a tenth of them is printed
+        nights.update({before: (200.0, 80.0, 2.4 * M_), older[0]: (20.0, 8.0, 2.4 * M_), older[1]: (200.0, 8.0, 2.4 * M_)})
+    elif why == "a night known to be early is no older word":
+        nights.update({before: (20.0, 8.0, 2.4 * M_), older[0]: (200.0, 8.0, 2.4 * M_), older[1]: (20.0, 8.0, 25.0 * M_)})
 
     def load(session):
         opened.append(session)
@@ -745,13 +750,15 @@ def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatc
     assert (receipt["sources"].get("massive_market_cap") or {}).get("counted_again", 0) == (2 if expected == 25.0 else 0)
     # one request for the whole night, and none where no count is in doubt; of the nights only those before the split
     assert len(asked) == (0 if why in ("a fund", "the row is stale") else 1)
-    assert opened == 2 * {"a split it has not taken in": [before], "only an older night had it": [before, older[0]],
-                          "too old a night had it": [before, *older[:b.NIGHTS_BEFORE - 1]], "the nights cannot be read": [before],
-                          "that night has no close here": [19990104],
+    five = [before, *older[:b.NIGHTS_BEFORE - 1]]                                   # and where the last one fits, all of them for an older word
+    assert opened == 2 * {"a split it has not taken in": [before, *five], "only an older night had it": [before, older[0], *five],
+                          "too old a night had it": five, "the nights cannot be read": [before], "that night has no close here": [19990104],
                           "the night before had the new count already": [before, older[0]],
-                          "the night before had the new price already": [before, older[0]],
-                          "only a night with the new price is kept": [before, *older[:b.NIGHTS_BEFORE - 1]],
-                          "only a night with the new price is kept, and the size of the day before": [before, *older[:b.NIGHTS_BEFORE - 1]]}.get(why, [])
+                          "the night before had the new price already": [before, older[0], *five],
+                          "only a night with the new price is kept": five + five, "only nights with the new price are kept": five + five,
+                          "only a night with the new price is kept, and the size of the day before": five,
+                          "the source was early and the printed count is off": [before, older[0], *five],
+                          "a night known to be early is no older word": [before, *five]}.get(why, [])
     for first, last in asked:
         assert last <= (datetime.date.today() + datetime.timedelta(days=b.SPLITS_AHEAD)).isoformat()
         assert (datetime.date.fromisoformat(last) - datetime.date.fromisoformat(first)).days == b.SPLIT_DAYS + b.SPLITS_AHEAD
@@ -824,11 +831,14 @@ def test_the_size_goes_with_a_price_that_more_than_doubled(tmp_path, monkeypatch
                                            ("the night since had the old one, at a tenth of the price", 125.0),
                                            ("a late night only", 125.0), ("the nights cannot be read", 125.0),
                                            ("two nights before had the old count", 12.5), ("two nights before, and a night since with the old one", 12.5),
-                                           ("the last of two nights before had the new count", 125.0)])
+                                           ("the last of two nights before had the new count", 125.0),
+                                           ("the last two of three nights before had the new count", 125.0),
+                                           ("two nights before, and three new shares for two", 187.5)])
 def test_a_company_without_a_printed_count_does_not_grow_by_a_split_either(tmp_path, monkeypatch, why, expected):
     """🔴 707 Cayman stood at $2.6 million on 2026-12-29 and at $36 million on the 30th: the source had gone back to its count from before
     the split, and no count is printed for it. 🔴 Zenta stood at $79 million instead of $6.6 million on the day of its 1 for 12: no night
-    since had told, and every later one would have repeated the first."""
+    since had told, and every later one would have repeated the first. ⛔ And FULC, right at $297 million, must not become $10 million
+    because the source had its new count two nights early."""
     monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "s8.db"))
     import api.services.screener.snapshot_db as sdb
     import api.services.screener.snapshot_builder as b
@@ -847,30 +857,33 @@ def test_a_company_without_a_printed_count_does_not_grow_by_a_split_either(tmp_p
         empty = [int(bars[-k]["t"]) for k in range(8, 8 - b.NIGHTS_BEFORE, -1)]
         nights.update(dict.fromkeys(empty, 0.0))
         split = empty[0]
-    elif "two nights before" in why:
-        earlier = int(bars[-10]["t"])
-        nights = {tonight: 125.0, before: 12.5, earlier: 125.0 if "the last of" in why else 12.5}
-        nights.update({split: 100.0} if "a night since" in why else {})
+    elif "nights before" in why:
+        earlier = [int(bars[-k]["t"]) for k in ((10, 11) if "of three" in why else (10,))]
+        nights = {tonight: 125.0, before: 12.5, **dict.fromkeys(earlier, 12.5)}
+        nights.update({earlier[-1]: 125.0} if "the last" in why else {split: 100.0} if "a night since" in why else {})
+        if "for two" in why:                                                         # 1.25 million shares at $150 before, 1.875 million at $100 since
+            nights = {tonight: 125.0, split: 100.0, before: 187.5, **dict.fromkeys(earlier, 187.5)}
+    old, new, then = (2, 3, 150.0) if "for two" in why else (10, 1, 1.0)
     opened = []
 
     def load(session):
         opened.append(session)
         if why == "the nights cannot be read" and session != before:
             raise OSError("bucket down")
-        return asof_archive.Session(asof_archive.encode_session(session, {"AAA": {"market_cap": nights[session] * M_ or None, "price": 1.0}}, "nightly"))
+        return asof_archive.Session(asof_archive.encode_session(session, {"AAA": {"market_cap": nights[session] * M_ or None, "price": then}}, "nightly"))
 
     monkeypatch.setattr(asof_archive, "load", load)
     monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(nights))
     _stub_run_build_readers(monkeypatch, b, ["AAA"], bars, {})
     monkeypatch.setattr(b, "settled_session", lambda: None)
     monkeypatch.setattr(rca, "fetch_confirmed_splits", lambda first, last: [
-        {"ticker": "AAA", "execution_date": f"{str(split)[:4]}-{str(split)[4:6]}-{str(split)[6:]}", "split_from": 10, "split_to": 1}])
+        {"ticker": "AAA", "execution_date": f"{str(split)[:4]}-{str(split)[4:6]}-{str(split)[6:]}", "split_from": old, "split_to": new}])
     monkeypatch.setattr(b, "_security_types", lambda: {"AAA": "Stock"})
     monkeypatch.setattr(b, "_read_fundamentals", lambda t, price=None, failures=None: {"market_cap": 125.0 * M_})
     receipt = b.run_build(max_tickers=1)
     assert receipt["errors"] == 0 and sdb.get_row("AAA")["market_cap"] == pytest.approx(expected * M_)
     # the night before the split, an older one for a second word, and where there is none the first night since
-    assert opened == ([before, before, earlier] if "two nights before" in why else
+    assert opened == ([before, before, *earlier] if "nights before" in why else
                       [before, before, *(empty or ([] if why == "no night since" else [split]))])
 
 
