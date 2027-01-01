@@ -9,7 +9,8 @@
 //   R2 a candle that only the file has, after the last regular trade of a closed day: the copy joins at the first look. CONTROL: refused
 //   R3 what stays as it was: the file's pre- and post-market rows, and the device mark of the copy's rows; a candle below the copy's first one,
 //      after its stamp or build, of the lake, of the live feed, of a saved answer; a 15m chart
-//   R4 a daily copy the build vouches for keeps that word when the file lands (it was taken away)
+//   R4 a daily copy the build vouches for keeps that word when the file lands (it was taken away); one that starts later than the file keeps its saved
+//      time, by which the chart's daily gate judges today's candle (R1: so does every daily copy; CONTROL: it became the file's, and the gate refused)
 //   R5 a name without a copy on the device, and a browser without the device's store, draw the file as before, field for field
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
@@ -96,7 +97,9 @@ async function typed(tf, { at, first = 'copy', saved = fileOf(tf), copy = copyOf
   if (live) h.send(ACTION.PUSH_BAR, live)
   await hydrate()
   if (!there) { there = true; await warm() }
-  return { ...h, pf, again: async () => { inMemory = mem; await hydrate() }, copy: copy && plain(copy.rows, tf), shows: () => pf.peekDisplayable(SYM, tf, { showExtended: false }) }
+  return { ...h, pf, again: async () => { inMemory = mem; await hydrate() }, copy: copy && plain(copy.rows, tf), stamp: copy?.savedAt, shows: () => pf.peekDisplayable(SYM, tf, { showExtended: false }),
+    /** (daily) the saved time the chart's gate judges the copy by, and whether it refuses it. */
+    gate: () => [h.store.persist.savedAtOf(h.key), pf.dailyCopyRefused(SYM, tf)] }
 }
 
 const MOMENTS = [["New Year's Day, 09:44", et('2027-01-01', 9, 44)], ['the Saturday, 12:00', et('2027-01-02', 12)], ['the Monday, 03:30', et(MON, 3, 30)], ['09:42', et(MON, 9, 42, 20)], ['11:02', et(MON, 11, 2, 20)],
@@ -108,8 +111,10 @@ describe.each(TFS)('R1 %s', (tf) => {
       const h = await typed(tf, { at, first, mem, on }), say = `${first} first, ${mem ? 'memory' : 'disk'}, ${on}`
       expect(h.copy.length > 5 && h.shows(), say).toBe(true)
       if (on === true) expect(h.drawn(), `${say}: at the press`).toEqual(h.copy)
-      const running = h.s().developing != null
+      const running = h.s().developing != null, gate = h.gate()
       await h.again()
+      if (tf === 'D' && on === true) expect([gate[0], h.gate()], `${say}: the saved time`).toEqual([h.stamp, gate])
+      if (tf === 'D' && on !== true && running && mem) expect(h.gate(), `CONTROL ${say}: the saved time`).toEqual([et(NYE, 23) * 1000, true])
       if (on === true) {
         expect([h.drawn(), h.shows()], `${say}: once more`).toEqual([h.copy, true])
         expect(h.request.mock.calls.length, say).toBe(0)
@@ -204,6 +209,24 @@ it('R4 a daily copy that the build vouches for keeps that word when the file lan
     expect(h.s().deviceDayOk, 'NON-VACUITY').toBe(NYE)
     h.send(ACTION.MEM_HIT, { bars: fileOf('D') })
     expect(h.s().deviceDayOk ?? null, String(on)).toBe(on ? NYE : null)
+  }
+})
+
+it('R4 ...and one that starts later than the file: the file\'s older days stay, the newest candle and the saved time are the copy\'s', async () => {
+  for (const first of FIRST) for (const mem of [false, true]) {
+    const h = await typed('D', { at: et(MON, 11, 2, 20), first, mem, copy: copyOf(et(MON, 11, 2, 20), 'D', { from: dayT('2026-12-29') }) }), gate = h.gate()
+    await h.again()
+    expect(h.drawn(), `${first} first, ${mem}`).toEqual([...plain(fileOf('D'), 'D').filter((b) => b[0] < dayT('2026-12-29')), ...h.copy])
+    expect([gate, h.gate()]).toEqual([[h.stamp, false], [h.stamp, false]])
+  }
+})
+
+it('R4 CONTROL: a file that ends a day after the copy gives the key its newest candle, and its saved time', async () => {
+  const at = et('2027-01-02', 12), c = copyOf(at, 'D'), copy = { ...c, rows: c.rows.slice(0, -1), n: c.n - 1, through: dayT(NYE), savedAt: dayT(NYE) * 1000, builtAt: et(NYE, 3) * 1000, lastT: dayT(WED) }
+  for (const mem of [false, true]) {
+    const h = await typed('D', { at, copy, mem })
+    await h.again()
+    expect([h.bars().at(-1).t, h.gate()[0]], String(mem)).toEqual([dayT(NYE), et(NYE, 23) * 1000])
   }
 })
 

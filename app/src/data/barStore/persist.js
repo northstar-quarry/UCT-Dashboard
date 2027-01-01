@@ -1143,6 +1143,14 @@ export function createPersist({
     if (got) { _deviceHit(key, p, gen, got, ownDev); return }
     Promise.resolve().then(() => _devRead(p, tf, urgent)).then((g) => _deviceHit(key, p, gen, g, ownDev)).catch(() => {})
   }
+  /** (2027-01-02, `uct.press.deviceRegular`) Did the device's daily copy keep its newest candle when a saved copy landed on it (the nightly file's rows, none of
+   *  them taken in its span: reducer `deviceUntil`)? Then the key's saved time stays the copy's: the file's is older than today's candle, and the
+   *  chart's daily gate refused the very picture it was showing (`_deviceAgain`'s blank chart). `was`: the entry before the landing. */
+  const _copyKept = (key, p, was) => {
+    if (p.tf !== 'D' || !was || was.restSeen || was.deviceRows !== true || was.deviceUntil == null) return false
+    const s = registry.peek(key)
+    return !!s && !s.restSeen && s.deviceRows === true && _devEq(s.developing ?? s.bars[s.bars.length - 1], was.developing ?? was.bars[was.bars.length - 1])
+  }
   /** key → {first, last} of the deep-history segment last written / read (bounded). */
   const hist = new Map()
   const _noteHist = (key, rows) => {
@@ -1366,6 +1374,7 @@ export function createPersist({
     const m = read !== undefined ? read : IO.memPeekEntry(p.sym, p.cacheTf)
     let olderThanDevice = false
     if (m?.bars?.length) {
+      const was0 = registry.peek(key)
       // ⭐ (2026-11-25, next-row key task) A COPY THAT PROVABLY CHANGES NOTHING IS NOT DECODED. A chart's switch onto a
       // row the list warmed (the entry holds the server's answer) re-reads this record in the switch's own task
       // (index.js _start: the first subscriber hydrates), and there it can only add rows older than everything held.
@@ -1396,7 +1405,7 @@ export function createPersist({
           }
         }
       }
-      if (!olderThanDevice) _noteSaved(key, m.savedAt, m.meta?.serverStamped)
+      if (!olderThanDevice && !_copyKept(key, p, was0)) _noteSaved(key, m.savedAt, m.meta?.serverStamped)
     }
     // (after a mem record too: one that makes no claim, the pack's rows promoted from IndexedDB, is joined)
     if (_devKey(p) && _deviceMay(registry.peek(key))) {
@@ -1592,7 +1601,7 @@ export function createPersist({
         // promoted, the synchronous readers read it, and after an eviction the next visit painted it before the device's
         if (!m?.bars?.length && !olderThanBuild && !disputed) {
           try { IO.memPutMonotonic(p.sym, p.cacheTf, e.bars, { savedAt: e.savedAt ?? null, meta: e.meta ?? null }) } catch { /* derived */ }
-          if (!overWm) _noteSaved(key, e.savedAt, e.meta?.serverStamped)
+          if (!overWm && !_copyKept(key, p, held0)) _noteSaved(key, e.savedAt, e.meta?.serverStamped)
         }
         // the device copy held the key and this saved copy joined it: the key stays the device's (_deviceAgain)
         if (deviceHeld && !disputed) _deviceAgain(key, p, gen, held0.developing, urgent, again)
