@@ -629,6 +629,27 @@ def test_R3_how_far_the_vendor_is_may_not_be_known(w, monkeypatch, known):
     assert _ask_again(w, B0 + 165) == {"read": 2, "found": 2, "failed": 0}
 
 
+def test_R8_the_vendor_does_not_answer_the_repair_at_all(w, monkeypatch):
+    """Nothing is written and nothing noted: every candle stays as it is, and the ticker stays open, so a chart asks by itself
+    as before. The next pass, a minute later, repairs it."""
+    _feed_until(w, 4)
+    w.connect(FFB + 3, new_process=False)
+    w.pushes()
+
+    def fetch(*a):
+        raise RuntimeError("503")
+    with monkeypatch.context() as m:
+        m.setattr(bls, "_fetch", fetch)
+        bls._backfill_pass()
+        with pytest.raises(RuntimeError):
+            bls._repair1_one("AAA", bls._state["epoch_ms"])
+    assert bls._state["backfill_failed"] == len(w.bars) and not bls._covered5 and not bls._covered1 and bls._again_at == {}
+    assert {s: _stored(s) for s in NAMES} == {s: _whole(w, s) for s in NAMES} and _stored("AAA", M1, "1") == MINUTES[1]
+    w.now = FFB + 66
+    bls._backfill_pass()
+    assert bls._covered5 == set(w.bars) and {s: _stored(s) for s in NAMES} == {s: _whole(w, s) for s in NAMES}
+
+
 def test_R8_the_vendor_fails_at_the_second_asking(w, monkeypatch):
     _minute_1_is_lost(w)
     down = [True]

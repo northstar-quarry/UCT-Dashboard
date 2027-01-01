@@ -296,6 +296,20 @@ def test_C10_when_it_does_not_look(w, monkeypatch):
     assert bls.self_check_step()["poorer"] == 0
 
 
+def test_C10_a_night_or_a_holiday(w, caplog):
+    """The pushes go on, but nobody sends a minute: no candle is looked at, whatever the store holds, and nothing is said."""
+    _the_whole_candle(w)
+    _make_poor("AAA")
+    for k in range(8):                                            # the hours after: a push with nothing in it, and a look
+        w.now = FFB + 4 * 3600 + 300 * k + 46
+        w.pushes()
+        with caplog.at_level(logging.INFO, logger=bls._log.name):
+            caplog.clear()
+            assert bls.stream_alive() and bls.self_check_step() == {"candles": 0, "poorer": 0, "healed": 0, "left": 0, "failed": 0}
+            assert "lacked something of their own" not in caplog.text
+    assert w.calls == [] and _stored("AAA") == POOR
+
+
 def test_C11_many_at_once(w, monkeypatch, caplog):
     many = ["M%02d" % i for i in range(6)]
     for s in many:
