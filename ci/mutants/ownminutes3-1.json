@@ -1,0 +1,30 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "OM16",
+   "mutant": "the bars of a 1m series asked again stay",
+   "file": "api/services/chart_monitor/runner.py",
+   "from": "        again.pop(\"bars\", None)\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM17",
+   "mutant": "the 1m bars stay",
+   "file": "api/services/chart_monitor/runner.py",
+   "from": "            minutes = r.pop(\"bars\", None) or minutes\n",
+   "to": "            minutes = r.get(\"bars\") or minutes\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM0",
+   "mutant": "CONTROL: only a comment is changed, this one must survive",
+   "file": "api/services/chart_monitor/runner.py",
+   "from": "#: the check whose alert names the candle too:",
+   "to": "#: the check whose alert also names the candle:",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  }
+ ]
+}
