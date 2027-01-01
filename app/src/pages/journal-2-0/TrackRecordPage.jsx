@@ -31,18 +31,21 @@ const share = (v, opts) => (v == null ? '—' : percent(v, { dp: 1, ...opts }))
 
 const COLUMNS = [
   { key: 'symbol', label: 'Symbol', cell: (t) => t.symbol },
-  { key: 'net', label: 'Net P&L', main: true, money: true, cell: (t) => moneySigned(t.netPnl), sign: (t) => t.netPnl },
+  { key: 'net', label: 'Net P&L', main: true, money: true, cell: (t) => (t.netPnl == null ? '—' : moneySigned(t.netPnl)), sign: (t) => t.netPnl },
   { key: 'side', label: 'Side', cell: (t) => t.side || '—' },
   { key: 'day', label: 'Closed', cell: (t) => dateWord(t.date) },
   { key: 'r', label: 'R', cell: (t) => (t.rMultiple == null ? '—' : rMultiple(t.rMultiple)) },
 ]
 
-/** "236 closed share trades on 198 days. 180 of them came from a connected broker." The server leaves option trades out of this page. */
-function madeOf({ tradeCount: n = 0, tradingDays: days, brokerTradeCount: fromBroker = 0 }) {
-  const trades = `${plural(n, 'closed share trade')}${days ? ` on ${plural(days, 'day')}` : ''}.`
+/** "248 closed trades on 198 days, 12 of them option trades. 180 of them came from a connected broker." A page that its member shared as
+ *  one of share trades says "236 closed share trades": the server leaves the others out (public_profile.py). */
+function madeOf({ tradeCount: n = 0, tradingDays: days, brokerTradeCount: fromBroker = 0, optionTradeCount: options = 0 }, both) {
+  const some = both && options > 0
+  const kinds = !some ? '' : options >= n ? (n === 1 ? ', an option trade' : ', all of them option trades') : `, ${options} of them ${options === 1 ? 'an option trade' : 'option trades'}`
+  const trades = `${plural(n, both ? 'closed trade' : 'closed share trade')}${days ? ` on ${plural(days, 'day')}` : ''}${kinds}.`
   if (!n || !fromBroker) return trades
   if (fromBroker >= n) return `${trades} ${n === 1 ? 'It' : 'All of them'} came from a connected broker.`
-  return `${trades} ${fromBroker} of them came from a connected broker.`
+  return `${trades} ${fromBroker} of ${some ? `the ${n}` : 'them'} came from a connected broker.`
 }
 
 export default function TrackRecordPage() {
@@ -62,7 +65,7 @@ function TrackRecord({ name, data }) {
   return (
     <div className={styles.column}>
       <h1 className={`${page.title} ${styles.title}`}>{name}</h1>
-      <p className={styles.sub}>Track record. {madeOf(s)}</p>
+      <p className={styles.sub}>Track record. {madeOf(s, data.optionsCounted === true)}</p>
       <div className={styles.card}>
         <Part>
           <Figures>

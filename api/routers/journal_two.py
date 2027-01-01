@@ -4916,17 +4916,28 @@ def get_track_record_link(user: dict = Depends(get_current_user)) -> dict[str, A
 
 
 @router.post("/track-record-link")
-def create_track_record_link(user: dict = Depends(get_current_user)) -> dict[str, Any]:
-    """Mint (or ROTATE — old link dies) the caller's public track-record token."""
+def create_track_record_link(options: bool = False, user: dict = Depends(get_current_user)) -> dict[str, Any]:
+    """Mint (or ROTATE — old link dies) the caller's public track-record token. `options`: a first link counts finished option
+    trades too; a new link for a page that is there keeps what the page counts."""
     from api.services.journal_two import public_profile
-    return public_profile.create_or_rotate(user["id"])
+    return public_profile.create_or_rotate(user["id"], options=options)
+
+
+@router.patch("/track-record-link")
+def change_track_record_link(options: bool, user: dict = Depends(get_current_user)) -> dict[str, Any]:
+    """Count the caller's finished option trades on their public page, or leave them out. The link stays as it is."""
+    from api.services.journal_two import public_profile
+    out = public_profile.set_options(user["id"], options)
+    if out is None:
+        raise HTTPException(status_code=404, detail="There is no public link")
+    return out
 
 
 @router.delete("/track-record-link")
 def revoke_track_record_link(user: dict = Depends(get_current_user)) -> dict[str, Any]:
     from api.services.journal_two import public_profile
     public_profile.revoke(user["id"])
-    return {"enabled": False, "token": None, "createdAt": None}
+    return public_profile.NO_LINK
 
 
 @router.get("/public/track-record/{token}")

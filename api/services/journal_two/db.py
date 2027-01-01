@@ -1553,10 +1553,13 @@ END;
 -- Public track-record share (2026-08-22): one row per user; the token IS
 -- the credential (same posture as note/screener shares). Revoke = row
 -- delete; rotate = new token. Payload assembly lives in public_profile.py.
+-- options: 1 = finished option trades count on the page. 0 for every link made before 2027-01-01: its
+-- member published a page that said it holds share trades alone, and only they can add the others.
 CREATE TABLE IF NOT EXISTS j2_public_profiles (
     user_id     TEXT PRIMARY KEY,
     token       TEXT NOT NULL UNIQUE,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    options     INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS j2_note_shares (
@@ -1848,6 +1851,8 @@ CREATE TABLE IF NOT EXISTS j2_broker_live_checks (
 
 
 _PHASE_2_ALTERS = [
+    # Do finished option trades count on the member's public track record? (the CREATE says why 0)
+    "ALTER TABLE j2_public_profiles ADD COLUMN options INTEGER NOT NULL DEFAULT 0",
     # Add nullable account_id to positions + trades.
     # Stamped with the user's Default account during lazy migration.
     "ALTER TABLE j2_positions ADD COLUMN account_id TEXT",
