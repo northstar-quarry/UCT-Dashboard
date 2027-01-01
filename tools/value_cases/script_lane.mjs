@@ -183,6 +183,11 @@ function runOne({ id, source, chart, edge }) {
       drawn.labels = (state.labels || []).map((l) => ({ text: l.text == null ? '' : String(l.text), x: l.x, y: num(l.y) }))
       drawn.lines = (state.lines || []).map((l) => ({ x1: l.x1, y1: num(l.y1), x2: l.x2, y2: num(l.y2), extend: l.extend ?? null }))
       drawn.boxes = (state.boxes || []).map((b) => ({ left: b.left, right: b.right, top: num(b.top), bottom: num(b.bottom), extend: b.extend ?? null }))
+      // (2027-01-01) the two drawn kinds the cases could not read: a polyline's points, and the two lines a fill joins.
+      // Present only when the script draws one, so every other output is unchanged.
+      const end = (id) => { const l = (state.lines || []).find((x) => x.id === id); return l ? { x1: l.x1, y1: num(l.y1), x2: l.x2, y2: num(l.y2) } : null }
+      if ((state.polylines || []).length) drawn.polylines = state.polylines.map((p) => ({ closed: p.closed === true, points: (p.points || []).map((q) => ({ x: q.x, y: num(q.y) })) }))
+      if ((state.fills || []).length) drawn.fills = state.fills.map((f) => ({ a: end(f.a), b: end(f.b), color: f.color ?? null }))
     }
   } catch (e) {
     drawn.error = String(e && e.message).slice(0, 300)

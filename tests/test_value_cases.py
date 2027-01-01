@@ -62,7 +62,7 @@ def test_the_fixture_is_whole():
     assert {c["lane"] for c in CASES} <= {"formula", "wall", "script"}
     for case in CASES:
         assert case["words"].strip() and len(case["words"]) > 12, case["id"]
-        assert case["recorded"]["on"][:4] == "2026", case["id"]
+        assert case["recorded"]["on"][:4] >= "2026", case["id"]      # (2027-01-01) the record began in 2026
         assert ("rule" in case) == (case["lane"] in ("formula", "script")) and ("wall" in case) == (case["lane"] == "wall"), case["id"]
         # a case may be recorded WRONG: a known defect of the door, named, never silently passed
         assert case.get("recorded_verdict", "wrong" if "defect" in case else None) in (None, "wrong"), case["id"]
