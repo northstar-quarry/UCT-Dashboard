@@ -189,7 +189,8 @@ export function emptyPaneOf(meta, drawings = []) {
   const home = homePartOf(def)
   const drawnIn = new Set((Array.isArray(drawings) ? drawings : []).map(({ props: p } = {}) => (p && p.force_overlay === true ? 'price' : p && p.own_pane === true ? 'own' : home)))
   for (const part of panePartsOf(def)) {
-    if (drawnIn.has(part)) continue
+    // (2026-12-31) a program that draws only under the candles leaves no empty pane: the price chart is there without it
+    if (drawnIn.has(part) || (part === 'price' && home === 'price')) continue
     const d = partDefinition(def, part)
     if (!d.plots.some((p) => p && !p.hidden) && !(d.paints || []).length) return part
   }

@@ -26,7 +26,7 @@ export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arro
 
 /** The panes an output may name (`prelude.js`'s `__PANES`). Equal to `paneParts.PANE_PARTS` (asserted in
  *  jsLaneMultiPane.test.js); not imported, so this module stays a leaf. */
-export const SCRIPT_PANES = Object.freeze(['price', 'own', 'own2', 'own3', 'own4'])
+export const SCRIPT_PANES = Object.freeze(['price', 'own', 'own2', 'own3', 'own4', 'under'])
 
 /** The decimals an output may declare: the settings panel's own choices (`presentation.PLOT_PRECISION_CHOICES`, held equal by a test). */
 const PLOT_DECIMALS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])

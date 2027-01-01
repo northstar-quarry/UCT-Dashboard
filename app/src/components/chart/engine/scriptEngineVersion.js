@@ -1068,7 +1068,9 @@
  *  ⭐⭐ SERVED, refused before: calendar periods on requested bars, and when they end (`time_close("M")`); the last bar of a requested day; helpers that end on the
  *  names they unpack, on a `var` line or on a loop; loops limited by a helper; a script's own names `barsAgo`, `change`, `max`; Heikin-Ashi inside a request; a
  *  clock's arguments by name; `US10Y`, `US02Y` and `TVC:US03MY`, read as the Treasury's own daily yields and said so. */
-export const SCRIPT_ENGINE_VERSION = 161
+/** 162 = A LINE WRITTEN OVER BY A DROPDOWN IS A FORMULA. ⭐⭐ SERVED as a formula, drawn bar by bar or refused before: `x := switch subject`, each arm one line, is the
+ *  chain of comparisons Pine defines it as (`x = switch subject` already was). Rail: h2BlockReassign.test.js. */
+export const SCRIPT_ENGINE_VERSION = 162
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

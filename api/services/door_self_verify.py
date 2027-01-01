@@ -2046,7 +2046,7 @@ def edit_keeps_colours(verdict: "Verdict", prior_source: Any) -> "Verdict":
 
 #: ⭐⭐ (2026-12-12, plan V1) ONE INDICATOR, MANY PANES: the panes an output may name (`outputs.<k>.pane`); an output that
 #: names none draws in the indicator's own (`meta.pane`). The chart draws each pane as its own part (`paneParts.js`).
-PANES = ("price", "own", "own2", "own3", "own4")
+PANES = ("price", "own", "own2", "own3", "own4", "under")
 
 
 def _home_pane(meta: Mapping[str, Any]) -> str:
@@ -3260,8 +3260,10 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
     """`_verify_js`, with the build's lint findings (`with_lints`). ``earlier``: the member's earlier words in this
     conversation, where a number they named may live (`held_member_level`)."""
     from api.services import door_saved_uses
-    return with_lints(door_saved_uses.without_assumed(_bounded(_verify_js, source, message, chart, bars, earlier), source),
-                      "js", source, message)
+    from api.services import door_unfed_run            # (2026-12-31) reads it cannot supply: does the chart stop it?
+    ran = _bounded(_verify_js, source, message, chart, bars, earlier)
+    ran = door_unfed_run.with_stop(ran, source, chart) if bars is None else ran
+    return with_lints(door_saved_uses.without_assumed(ran, source), "js", source, message)
 
 
 def js_daily_supply(sym: str, tf: str) -> Any:
@@ -3446,10 +3448,21 @@ def _with_minute_reads(upper: Any, sym: str, tf: str, syms: List[str], tfs: List
 
         def read(key: str) -> Dict[str, Any]:
             k = ssl.parse_read_key(key)
+            if k and not k["sym"] and k["tf"] in minute and k.get("raw"):
+                # (2026-12-31) the daily bars' own arrays: a column of the last finished day was handed in their place
+                sent = daily_supply(None, sym, [sym], rows)
+                days = (sent.get("dailyBars") or {}).get(sym) or []
+                if not days:
+                    raise LookupError(f"no daily bars of {sym} are held")
+                return {"v": ssl.daily_raw_column(k["field"], days, [dict(b) for b in rows], tf, sent.get("dailyNewestFinal") is True)}
             if k and not k["sym"] and k["tf"] in minute and not k.get("intrabars"):
                 if key not in held:
-                    got = engine(rows, [ssl.read_tree("", k["tf"], k["field"], k["back"])])
-                    held[key] = got[0] if got else None
+                    # (2026-12-31) reads further back come a block at a time: one engine run each was 15 s for twenty
+                    at = k["back"] - (k["back"] - 1) % _READS_PER_RUN if k["back"] > 0 and not k.get("inside") else None
+                    backs = list(range(at, at + _READS_PER_RUN)) if at else [k["back"]]
+                    got = engine(rows, [ssl.read_tree("", k["tf"], k["field"], n, k.get("inside") is True) for n in backs])
+                    held.update({f"|{k['tf']}|{k['field']}|{n}": col for n, col in zip(backs, got or [])} if at else {})
+                    held.setdefault(key, got[0] if got and not at else None)
                 if held[key] is None:
                     return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not answered here"}
                 return {"v": held[key]}
@@ -3467,7 +3480,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     """⭐⭐ (2026-12-30) `_js_reads_supply`, and beside it each of the member's saved indicators the program uses (``uses``),
     computed on the same bars (`door_saved_uses.supply`). None when either cannot be supplied here."""
     from api.services import door_saved_uses
-    reads = _js_reads_supply(source, sym, tf)
+    from api.services import door_unfed_run            # (2026-12-31) a daily figure, held through an intraday chart's days
+    reads = _js_reads_supply(source, sym, tf) or door_unfed_run.daily_held(source, sym, tf)
     mine = door_saved_uses.supply(source, sym, tf) if reads is not None else None
     if mine is None or not door_saved_uses.probe_keys(source):
         return reads if mine is not None else None
@@ -3555,7 +3569,8 @@ def _js_reads_supply(source: str, sym: str, tf: str) -> Optional[Any]:
         out: Dict[str, Any] = {}
         # (2026-12-22) a monthly read on a weekly chart is computed on the days inside each week, as the chart computes it
         days = lambda s: read_history(s or sym, "D", len(rows) * _DAYS_PER["W"] + 40)   # noqa: E731
-        reads = aus._script_reads_supply(definition, read_fns, list(rows), tf, days=days) if read_fns else None
+        reads = aus._script_reads_supply(definition, read_fns, list(rows), tf, days=days,
+                                         sym=sym if str(tf).isdigit() and "D" in tfs else None) if read_fns else None
         if reads:
             out["reads"] = reads
         if data_fns:

@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { computeFor, columnErrors } from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane } from './scriptColumns'
-import { scriptIntrabarSupplyFor } from './dailyReadSupply.js'
+import { dailyReadSupplyFor, scriptIntrabarSupplyFor } from './dailyReadSupply.js'
 import { frameKey } from './mtfProjection.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
 import './jsLane/install.js'
@@ -118,6 +118,51 @@ describe('bar.ta.periodReturn(unit, k): the true period on every chart', () => {
       if (prior) expect(x[i], b.t).toBeCloseTo((b.c / prior.c - 1) * 100, 6)
       else expect(x[i]).toBeNull()
     })
+  })
+})
+
+describe('bar.ta.periodReturn on an intraday chart that opens with a few weeks', () => {
+  // (2026-12-31) three bars a session (New York 10:00, 13:00, 15:55) over the last 15 sessions; the daily bars hold the year
+  const SESSIONS = DAYS.slice(-15), at = (t, hhmm) => Date.parse(`${t}T${hhmm}:00-04:00`) / 1000
+  const INTRA = SESSIONS.flatMap((t, j) => ['10:00', '13:00', '15:55'].map((h, q) => { const c = 100 + j + q / 10; return { t: at(t, h), o: c, h: c + 1, l: c - 1, c, v: 10 } }))
+  const day = (i) => SESSIONS[Math.floor(i / 3)]
+  const go = (source, keys, timeframes = ['D'], bars = INTRA) => {
+    const d = def(source, keys, timeframes)
+    const c = computeFor(d, bars, {}, { tf: '5', sym: 'AAPL', symbol: { ticker: 'AAPL', exchange: 'NASDAQ' }, newestBarIsForming: false, exchangeOf: () => null,
+      extended: true, ...(timeframes.length ? { dailyFrame: dailyReadSupplyFor(d, FRAMES(DAILY), 'AAPL', '5', {}).frame } : {}) })
+    expect(columnErrors(c)).toEqual({})
+    return Object.fromEntries(keys.map((k) => [k, vals(c[k])]))
+  }
+  it('⭐⭐ THE CASE: every period is measured from the daily closes before the bar, by hand, on every bar', () => {
+    const r = go(SRC, CALLS.map(name))
+    let counted = 0
+    INTRA.forEach((b, i) => {
+      for (const [u, k] of CALLS) {
+        const before = DAYS.filter((t) => t < day(i)), keys = [...new Set([...before, day(i)].map(KEY[u]))], n = keys.indexOf(KEY[u](day(i))) - k
+        const end = (key) => { const g = before.filter((t) => KEY[u](t) === key); return g.length ? CLOSE[g[g.length - 1]] : null }
+        const a = n >= 1 ? end(keys[n - 1]) : null, z = n < 1 ? null : k === 0 ? b.c : end(keys[n])
+        const got = r[name([u, k])][i]
+        if (a === null || z === null) expect(got, `${i} ${u}${k}`).toBeNull()
+        else { expect(got, `${i} ${u}${k}`).toBeCloseTo((z / a - 1) * 100, 6); counted += 1 }
+      }
+    })
+    expect(counted).toBeGreaterThan(INTRA.length * 5)
+  })
+  it('without k, a year the chart does not hold is read off the days when they are declared, and is blank when they are not', () => {
+    const src = (tfs) => `indicator({ timeframes: ${tfs}, outputs: { y: {}, w: {} }, compute(bar) { return { y: bar.ta.periodReturn('Y'), w: bar.ta.periodReturn('W') } } })`
+    const last = INTRA.length - 1, with_ = go(src("['D']"), ['y', 'w'])
+    resetScriptColumns()
+    const without = go(src('[]'), ['y', 'w'], [])
+    const lastOf2019 = CLOSE[DAYS.filter((t) => t < '2020').pop()]
+    expect(with_.y[last]).toBeCloseTo((INTRA[last].c / lastOf2019 - 1) * 100, 6)
+    expect(without.y[last]).toBeNull()
+    expect(with_.w[last]).toBe(without.w[last])          // a week the chart holds is answered as it was
+  })
+  it('no bar reads ahead: a shorter chart gives the same values', () => {
+    const keys = CALLS.map(name), whole = go(SRC, keys)
+    resetScriptColumns()
+    const part = go(SRC, keys, ['D'], INTRA.slice(0, 20))
+    for (const k of keys) expect(part[k]).toEqual(whole[k].slice(0, 20))
   })
 })
 

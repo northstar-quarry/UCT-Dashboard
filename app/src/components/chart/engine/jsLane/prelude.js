@@ -191,7 +191,9 @@ function __markerSize(v) {
   return typeof v === "number" && isFinite(v) && v >= 0.25 && v <= 4 ? v : null;
 }
 // (2026-12-12, plan V1) the pane an output or a drawing may name: the price chart, the indicator's own pane, or a further own pane
-var __PANES = ["price", "own", "own2", "own3", "own4"];
+// (2026-12-31) "under": the foot of the price chart, on a hidden scale of its own, as volume bars stand there
+var __PANES = ["price", "own", "own2", "own3", "own4", "under"];
+var __UNDER_TYPES = ["line", "step", "area", "histogram", "hline", "fill", "marker", "value"];
 function __paneOf(od, home) { return od && od.pane !== undefined ? od.pane : home; }
 function __checkOutputs(outs, inputs, home) {
   var keys = Object.keys(outs);
@@ -205,6 +207,7 @@ function __checkOutputs(outs, inputs, home) {
       if (["line", "step", "histogram", "area", "marker"].indexOf(t) < 0) __refuse("script:output", who + ".showWhen is for a line, step, histogram, area or marker; this output is a " + t);
     }
     if (od.pane !== undefined && __PANES.indexOf(od.pane) < 0) __refuse("script:output", who + ".pane is one of " + __PANES.join(", ") + " (the pane it draws in), not " + JSON.stringify(od.pane));
+    if (od.pane === "under" && __UNDER_TYPES.indexOf(t) < 0) __refuse("script:output", who + ": pane: 'under' stands a " + __UNDER_TYPES.join(", ") + " at the foot of the price chart; a " + t + " draws in 'price'");
     // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
     if (od.barColor === true || t === "fill" || t === "background" || t === "barcolor") __colour(od.color, who + ".color");
     __colour(od.colorUp, who + ".colorUp"); __colour(od.colorDown, who + ".colorDown");
@@ -2106,6 +2109,8 @@ var __ta = {
     // the prior period's LAST close: its last bar that has one (a bar with no close is walked past, never read as 0)
     var e = m.ends[__i], c0 = __at("close", __i), c1 = null;
     while (e >= 0 && c1 === null) { c1 = __at("close", e); e -= 1; }
+    // (2026-12-31) an intraday chart that starts after the period did, with the daily bars declared: from those
+    if (c1 === null && __readsSupplied !== null && __tfs.indexOf("D") >= 0 && __dvResolution().isintraday) return __periodOnDays(unit, 0);
     return c0 === null || c1 === null || c1 === 0 ? null : (c0 / c1 - 1) * 100;
   }
 };
@@ -2144,6 +2149,7 @@ function __periodBack(unit, k) {
   if (typeof k !== "number" || Math.floor(k) !== k || k < 0) throw new Error(who + ": k counts periods back, a whole number: 1 for the last finished one, 0 for the one this bar is in");
   __tfOf("D", who);
   if (__readsSupplied === null) return null;
+  if (__dvResolution().isintraday) return __periodOnDays(unit, k);
   var noOf = __PERIOD_NOS[unit], m = __memo["__periodEnds|" + unit];
   if (!m) m = __memo["__periodEnds|" + unit] = { i: -1, end: Object.create(null) };
   for (; m.i < __i; m.i++) {
@@ -2154,6 +2160,23 @@ function __periodBack(unit, k) {
   var day = __ownClose(__i)[0];
   if (day === null) return null;
   var at = noOf(day) - k, b = m.end[at], a = m.end[at - 1];
+  return typeof a !== "number" || typeof b !== "number" || a === 0 ? null : (b / a - 1) * 100;
+}
+// ⭐⭐ (2026-12-31, multi_timeframe-029: a performance table on a 5-minute chart, year to date "n/a") THE SAME ON AN INTRADAY
+// CHART, off the daily bars: the chart itself opens with a few weeks of minutes. A period ends on its last day BEFORE the
+// bar's own, and the one the bar is in ends, so far, on the bar's close.
+function __periodOnDays(unit, k) {
+  var tm = __readCol("", "D", "time", "raw"), cl = __readCol("", "D", "close", "raw"), noOf = __PERIOD_NOS[unit];
+  var s = __sessionAt ? __sessionAt(__i) : null, now = __at("close", __i);
+  if (!s || now === null) return null;
+  var m = __memo["__periodDays|" + unit];
+  if (!m) m = __memo["__periodDays|" + unit] = { at: 0, end: Object.create(null) };
+  for (; m.at < tm.length; m.at++) {
+    var d = __isoDay(tm[m.at]);
+    if (d !== null && d >= s.day) break;
+    if (d !== null) m.end[noOf(d)] = __num(cl[m.at]);
+  }
+  var no = noOf(s.day) - k, b = k === 0 ? now : m.end[no], a = m.end[no - 1];
   return typeof a !== "number" || typeof b !== "number" || a === 0 ? null : (b / a - 1) * 100;
 }
 // a helper's own derived series, filled for every bar up to the current one (pure in j)

@@ -104,7 +104,9 @@ ANOTHER SYMBOL ON THE CANDLES is on another price scale (an ETF at 70 beside a s
 
 ONE OUTPUT CAN NAME ITS OWN PANE, so ONE indicator builds a request that needs both (TradingView's `force_overlay`):
 `pane: 'price'` on an output draws it on the candles, `pane: 'own'` in the indicator's pane below, and `'own2'`,
-`'own3'`, `'own4'` in further panes below. A drawing takes the same option: `bar.label(id, x, y, text, { pane: 'price' })`
+`'own3'`, `'own4'` in further panes below. `pane: 'under'` stands a histogram, line, step or area at the FOOT OF THE PRICE
+CHART, under the candles, on a hidden scale of its own, as volume bars stand there ("columns at the bottom of the price
+pane", "volume under the candles", "an RSI line along the bottom of the chart"); the candles' scale does not move. Never `'price'` for numbers that are not prices. A drawing takes the same option: `bar.label(id, x, y, text, { pane: 'price' })`
 puts it on the candles (`'price'` or `'own'` for a drawing). An oscillator with its crossovers marked on the candles:
 
 ```javascript
