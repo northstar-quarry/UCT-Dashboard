@@ -87,7 +87,7 @@ def run_job(job: dict, progress=lambda p: None) -> dict:
             fit = asof_scan.passing_on(rules, session, statics, avail)
             if fit is None:
                 return None
-            return ([t for t in fit if t in only] if only is not None else fit), list(sess.tickers)
+            return ([t for t in fit if t in only] if only is not None else fit), list(asof_scan.stocks(sess))
         ph = job.get("phases")
         phase = setup_history_calc.PhaseMap(ph["episodes"], ph.get("first"), ph.get("last")).phase if ph else (lambda d: None)
         with ThreadPoolExecutor(AHEAD) as pool_of:

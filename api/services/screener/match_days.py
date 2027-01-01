@@ -36,8 +36,8 @@ log = logging.getLogger(__name__)
 #: A day whose copy could not be read is a gap for this long, then asked again.
 AGAIN_S = 600.0
 #: Part of every key: a change to how a day is counted counts them all again.
-VERSION = 6                 # 2 (12-29): foreign companies' money as `asof_money` corrects it; 3: every past size; 4, 5: a lost night's;
-                            # 6 (12-30): a fund's size on a rebuilt day
+VERSION = 7                 # 2 (12-29): foreign companies' money as `asof_money` corrects it; 3: every past size; 4, 5: a lost night's;
+                            # 6 (12-30): a fund's size on a rebuilt day; 7 (01-01): a renamed company once (`asof_scan.stocks`)
 #: How far back a member may look, in sessions: a month, a quarter, half a year, a year.
 LOOKS = (21, 63, 126, 252)
 #: Names kept for each day and side. The counts are always whole.
@@ -361,7 +361,7 @@ def _found(ask: dict, session, avail: list):
     held = asof_archive.load(session)
     if held is None:
         return None, 0, False
-    got = asof_scan.passing_on(ask, session, _statics(ask), avail, asof_scan._closes), len(held.tickers), held.copy_of >= published
+    got = asof_scan.passing_on(ask, session, _statics(ask), avail, asof_scan._closes), len(asof_scan.stocks(held, asof_scan._closes)), held.copy_of >= published
     if got[2]:
         _SETS[k] = got
         while len(_SETS) > 4 * CHUNK:
