@@ -173,13 +173,15 @@ def test_move_my_stop_by_voice(conn, side, had, asked, first, now):  # noqa: F81
     assert (p["stopPrice"], p["raiseToBreakeven"], p["breakevenStop"]) == (first, now is not None, now)
 
 
-def test_move_a_raised_stop_by_voice(conn):  # noqa: F811
-    """One that was raised before moves on from there, also back below the entry; the first one is not touched."""
+@pytest.mark.parametrize("had", (95.0, 0.0), ids=("with a first one", "without"))
+def test_move_a_raised_stop_by_voice(conn, had):  # noqa: F811
+    """One that was raised before moves on from there, also back below the entry; the first one is not touched, and none is put there where
+    there was none: it would be written down while the raised one went on counting."""
     acc = add_account(conn, UID)
-    pid = add_position(conn, UID, symbol="NVDA", entry=100.0, stop=95.0, account=acc)
+    pid = add_position(conn, UID, symbol="NVDA", entry=100.0, stop=had, account=acc)
     for asked in (100.0, 106.0, 98.0):
         assert voice_write_tools.confirm_update_position({"user_id": UID, "symbol": "NVDA", "field": "stop_price", "value": asked})["ok"]
         p = positions.get_position(UID, pid, conn=conn)
-        assert (p["stopPrice"], p["raiseToBreakeven"], p["breakevenStop"]) == (95.0, True, asked)
+        assert (p["stopPrice"], p["raiseToBreakeven"], p["breakevenStop"]) == (had, True, asked)
     assert voice_write_tools.confirm_update_position({"user_id": UID, "symbol": "NVDA", "field": "notes", "value": "watch 110"})["ok"]
     assert positions.get_position(UID, pid, conn=conn)["notes"] == "watch 110"
