@@ -12,6 +12,10 @@
 //   K5 (the charts long at rest) one of two equally wide charts changes: the other still holds the column
 //   K6 a frame already asked for when the column is set anew does not put the old width back
 //   K7 CONTROL a share made anew for the new ticker, as before: every chart renders, and the widths end the same
+// ...and STANDING STILL while somebody looks (`still`, 2027-01-01: 12 of 168 swapped presses moved 21 to 134 ms after their picture):
+//   K8 CONTROL the lasting share as it was: a ticker as wide as another's leaves, and the new picture is drawn, then moved
+//   K9 standing still: no chart is told a width, and no picture moves
+//   K10 ...and settled, without one frame of the browser's, every column is what these three need
 import { memo, useMemo } from 'react'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
@@ -81,10 +85,11 @@ beforeEach(async () => {
   const Cell = memo(function Cell({ sym }) {
     return <M.StockChart sym={sym} tf="5" backgroundWarm={false} forceExtendedHours={false} keepPresentOnSymbolChange carryDragPlacement={false} />
   })
-  Board = function Board({ syms, kept }) {
+  Board = function Board({ syms, kept, still }) {
     const sig = kept ? 'one' : syms.join()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` is when the grid makes one
-    const share = useMemo(() => (kept ? M.createKeptAxisShare() : M.createAxisShare()), [sig, kept])
+    const share = useMemo(() => (kept ? M.createKeptAxisShare({ still }) : M.createAxisShare()), [sig, kept, still])
+    S.share = share
     return <M.AxisFitContext.Provider value><M.AxisShareContext.Provider value={share}>{syms.map((s, i) => <Cell key={i} sym={s} />)}</M.AxisShareContext.Provider></M.AxisFitContext.Provider>
   }
 }, 90_000)
@@ -98,8 +103,8 @@ const priceOf = (i) => { const c = [...S.live.values()].filter((x) => x.kind ===
 const near = (i, sym) => { const p = priceOf(i); return p != null && Math.abs(p / PRICE[sym] - 1) < 0.05 }
 
 /** A board of charts up and at rest. `S.told[i]`: every width the library was given for chart i since. */
-async function open(syms, { kept = true, rest = 1200 } = {}) {
-  const view = render(<Board syms={syms} kept={kept} />)
+async function open(syms, { kept = true, still = false, rest = 1200 } = {}) {
+  const view = render(<Board syms={syms} kept={kept} still={still} />)
   expect(await until(() => charts().length === syms.length && syms.every((s, i) => near(i, s)), 20_000), `up: ${syms}`).toBe(true)
   await wait(rest)
   S.told = syms.map(() => [])
@@ -109,7 +114,7 @@ async function open(syms, { kept = true, rest = 1200 } = {}) {
   })
   S.renders.length = 0; S.ink.clear()
   return {
-    async to(next, meanwhile = null) { await act(async () => { meanwhile?.(); view.rerender(<Board syms={next} kept={kept} />) }); expect(await until(() => next.every((s, i) => near(i, s)), 10_000), `shows ${next}`).toBe(true); await wait(1200) },
+    async to(next, meanwhile = null) { await act(async () => { meanwhile?.(); view.rerender(<Board syms={next} kept={kept} still={still} />) }); expect(await until(() => next.every((s, i) => near(i, s)), 10_000), `shows ${next}`).toBe(true); await wait(1200) },
     close: () => { view.unmount() },
   }
 }
@@ -197,5 +202,62 @@ describe('three charts with one price-axis width', () => {
     expect(drew(), 'every one of them drawn').toEqual([true, true, true])
     expect(S.told[0]).toContain(0)
     expect(widths()).toEqual(was)
+  }, 120_000)
+})
+
+/** The widths each chart was drawn at, one entry a change, from the press on: looked at in every frame, behind the library's own. */
+function watchWidths() {
+  const seen = charts().map(() => [])
+  let on = true
+  const look = () => {
+    if (!on) return
+    charts().forEach((c, i) => { const w = c.priceScale('right').width(); if (seen[i].at(-1) !== w) seen[i].push(w) })
+    requestAnimationFrame(look)
+  }
+  requestAnimationFrame(look)
+  return () => { on = false; return seen }
+}
+
+describe('the column while somebody looks', () => {
+  const FROM = ['WIDEA', 'LOWA', 'WIDEB'], TO = ['LOWC', 'LOWA', 'WIDEB']   // (two as wide: one leaves, and the other needs the column as it is)
+
+  it('K8 CONTROL the lasting share as it was: the new picture moves, and so does every other', async () => {
+    const b = await open(FROM, { rest: LONG })
+    const [w] = widths()
+    const stop = watchWidths()
+    await b.to(TO)
+    const seen = stop()
+    expect(S.told.map((t) => t[0]), 'every column was set to nothing').toEqual([0, 0, 0])
+    expect(seen[0].length, `the new ticker's own picture: ${seen[0]}`).toBeGreaterThan(1)
+    expect(Math.min(...seen[0])).toBeLessThan(w)
+    expect(widths(), 'and back').toEqual([w, w, w])
+  }, 120_000)
+
+  it('K9 standing still: no column is touched, no picture moves', async () => {
+    for (const to of [TO, ['LOWC', 'LOWA', 'LOWB']]) {   // (the second: nobody left needs it as wide)
+      const b = await open(to === TO ? FROM : ['WIDEA', 'LOWA', 'LOWB'], { still: true, rest: LONG })
+      const [w] = widths()
+      const stop = watchWidths()
+      await b.to(to)
+      expect(stop()).toEqual([[w], [w], [w]])
+      expect(S.told).toEqual([[], [], []])
+      expect(rendered()).toEqual(['LOWC'])
+      b.close()
+    }
+  }, 120_000)
+
+  it('K10 settled with no frame of the browser: every column is what these three need', async () => {
+    const want = await widthOf(['LOWC', 'LOWA', 'MIDA'])
+    const b = await open(['WIDEA', 'LOWA', 'MIDA'], { still: true })
+    const [w] = widths()
+    await b.to(['LOWC', 'LOWA', 'MIDA'])
+    expect([want < w, widths()], 'NON-VACUITY').toEqual([true, [w, w, w]])
+    const frames = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(() => 0)
+    try { act(() => { S.share.settle() }) } finally { frames.mockRestore() }
+    expect(S.share.get()).toBe(want)
+    expect(S.told.map((t) => t.at(-1)), 'every chart is given it').toEqual([want, want, want])
+    await wait(200)
+    expect(widths()).toEqual([want, want, want])
+    expect(rendered()).toEqual(['LOWC'])
   }, 120_000)
 })

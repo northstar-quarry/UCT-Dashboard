@@ -43,20 +43,41 @@ export function createAxisShare() {
  * The column is as wide as the widest chart asked for. A chart no wider than the column is drawn at the column's width, so it can
  * only say when it needs MORE. So the column shrinks as it always did, by asking everybody afresh, and that is needed only when
  * the chart that set the width shows another ticker or is gone.
+ *
+ * ⚡ (2027-01-01, pressSwitch `uct.grid.axisStill`) `still`: ...AND NOT WHILE ANYBODY LOOKS. Asked afresh, every chart is drawn at its
+ * own width first and at the widest one's a frame later: the press that took the widest ticker off the grid moved its own new
+ * picture, and the other cells' too. The column now stands as it is, and narrows when the page is in the background (`settle`).
  */
-export function createKeptAxisShare() {
+export function createKeptAxisShare({ still = false } = {}) {
   const subs = new Set()
   let max = 0
   let widest = null   // the chart that set `max`
+  let due = false     // it is gone, and the column may be wider than anybody needs
   const tell = (again) => { for (const f of [...subs]) { try { f(max, again) } catch { /* one chart's failure never stops the rest */ } } }
-  const left = (id) => { if (id === widest) { max = 0; widest = null; tell(true) } }
+  const left = (id) => {
+    if (id !== widest) return
+    widest = null
+    if (still) due = true
+    else { max = 0; tell(true) }
+  }
   return {
-    report(id, w) { if (Number.isFinite(w) && w > max) { max = Math.ceil(w); widest = id; tell(false) } },
+    report(id, w) { if (Number.isFinite(w) && w > max) { max = Math.ceil(w); widest = id; due = false; tell(false) } },
     /** The chart shows another ticker: what it asked for before no longer counts. */
     changed: left,
     drop: left,
     get: () => max,
-    /** `f(width, again)`: draw at `width`; `again`: and say anew what your own labels need. */
-    subscribe(f) { subs.add(f); return () => { subs.delete(f) } },
+    /** Nobody sees the grid: the column takes the width its charts need now, all in this call. */
+    settle() { if (due) { due = false; max = 0; tell('now') } },
+    /** `f(width, again)`: draw at `width`; `again`: and say anew what your own labels need ('now': before you return). */
+    subscribe(f) { subs.add(f); return () => { subs.delete(f); if (still && !subs.size) { max = 0; widest = null; due = false } } },
   }
+}
+
+/** Settle the grid's column once the page has been in the background for a second. Returns the stop. */
+export function settleWhenHidden(share) {
+  const hidden = () => document.visibilityState === 'hidden'
+  let t = 0
+  const look = () => { clearTimeout(t); if (hidden()) t = setTimeout(() => { if (hidden()) share.settle?.() }, 1000) }
+  document.addEventListener('visibilitychange', look)
+  return () => { clearTimeout(t); document.removeEventListener('visibilitychange', look) }
 }

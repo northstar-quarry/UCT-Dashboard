@@ -51,8 +51,8 @@ import GroupChip from './GroupChip'
 import PageBar from './PageBar'
 import usePager from './usePager'
 import { useLayerBoard } from '../../../components/chart/boardVisibility'
-import { AxisShareContext, createAxisShare, createKeptAxisShare } from '../../../components/chart/axisFitContext'
-import { gridAxisKeepOn } from '../../../components/chart/pressSwitch'
+import { AxisShareContext, createAxisShare, createKeptAxisShare, settleWhenHidden } from '../../../components/chart/axisFitContext'
+import { gridAxisKeepOn, gridAxisStillOn } from '../../../components/chart/pressSwitch'
 import { humanizeGroupId } from './groupLabel'
 import { GRID_BOARD_KEY } from './gridAgentAdapter'
 import { createRangeSyncBus } from './rangeSyncBus'
@@ -111,10 +111,11 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // ⚡ (2026-12-30) the grid's ONE hidden chart, lent to the cell the keyboard is in (gridTypedLayer; null: its switch is off, or not on this
   // device). Only with the lasting share: a flip that made a new one would render every chart.
   const [typedLayer] = useState(() => (spikeActive || !axisKept ? null : createGridLayer(layerVis)))
-  // (on the page for a measurement: which of the two this grid opened with)
-  const opened = { 'data-axis-kept': axisKept ? '' : undefined, 'data-typed-layer': typedLayer ? '' : undefined }
+  // (on the page for a measurement: which of them this grid opened with)
+  const opened = { 'data-axis-kept': axisKept ? '' : undefined, 'data-axis-still': axisKept && gridAxisStillOn() ? '' : undefined, 'data-typed-layer': typedLayer ? '' : undefined }
   const axisSig = axisKept ? state.layout : `${state.layout}|${cells.map(c => c.sym || '').join(',')}`
-  const axisShare = useMemo(() => (axisKept ? createKeptAxisShare() : createAxisShare()), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
+  const axisShare = useMemo(() => (axisKept ? createKeptAxisShare({ still: gridAxisStillOn() }) : createAxisShare()), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => settleWhenHidden(axisShare), [axisShare])
   const pinSet = useMemo(() => new Set(pagingOn ? pager.pins : []), [pagingOn, pager.pins])
   const onTogglePinFns = useMemo(
     () => cells.map((_, i) => () => mc.togglePin(i)),
