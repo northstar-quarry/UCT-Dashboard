@@ -24,7 +24,8 @@
   O19 the vendor's 5m candle closes at a price none of its minutes has: that alone does not have the whole candle asked for again
   O20 a print reported 20 s after its minute's end, then a new socket: the vendor's answer, less than 45 s after that end and so no last
       word, lacks nothing of what was sent and has that print. It is taken, in the 5m and in the 1m candle
-  O21 control: the vendor's bar has more volume, but not the minute's last trades yet (another close): what was sent stays
+  O21 control: the vendor's bar has more volume, but not the minute's last trades yet (another close): what was sent stays, also where
+      those trades are no high and no low, so that the close alone tells
   O22 O16 with a minute that is pushed while the 1m repair writes: nothing of before the gap comes back with it
   O23 control: the vendor's bar closes the same and lacks shares that were sent: what was sent stays
 Made-up trades and prices. Of the first six O1, O2, O4 and O5 are red without the cure, O3 and O6 are green with and without it."""
@@ -449,8 +450,9 @@ def test_O19_a_close_of_its_own_is_no_sign_of_a_late_machine(w, monkeypatch):
     assert _stored(B0 - 300) == w.bar(B0 - 300, 300, B0 + 60) and _stored(B0 - 300)[3] == 99.6
 
 
-def _a_late_print(w, monkeypatch, rest=(), shares=5000):
-    """5,000 shares at 12:20:31, reported at 12:21:20, after the socket's bar. `rest`: trades the vendor's REST shows only from 12:22:10 on."""
+def _a_late_print(w, monkeypatch, rest=(), shares=5000, at=()):
+    """5,000 shares at 12:20:31, reported at 12:21:20, after the socket's bar. `rest`: trades the vendor's REST shows only from 12:22:10
+    on, `at`: their prices, if not the rising ones."""
     def bar(lo, secs, x, asked=False):
         t = [(a, p, n) for a, p, n in w.trades if lo <= a < lo + secs and a <= x and not (a == B0 + 31.5 and x < B0 + 80)
              and not (asked and a in rest and x < B0 + 130)]
@@ -466,6 +468,7 @@ def _a_late_print(w, monkeypatch, rest=(), shares=5000):
     w.bar = bar
     monkeypatch.setattr(bls, "_fetch", fetch)
     _rising(w, B0 - 900, B0 + 600)
+    w.trades = [(a, dict(zip(rest, at)).get(a, p), n) for a, p, n in w.trades]
     w.trades = sorted([*w.trades, *([(B0 + 31.5, 100.06, shares)] if shares else [])])
     w.connect(B0 - 890)
     w.repair(B0 - 885, one=True)
@@ -486,8 +489,11 @@ def test_O20_a_late_print_the_vendor_has_by_then_is_taken(w, monkeypatch):
     assert _stored(B0) == w.bar(B0, 300, B0 + 900)
 
 
-def test_O21_a_bar_without_the_minutes_last_trades_is_not(w, monkeypatch):
-    sent = _a_late_print(w, monkeypatch, rest=(B0 + 50, B0 + 55))
+@pytest.mark.parametrize("at", [(), (100.03, 100.04)], ids=["the last trade is the high", "only the close tells"])
+def test_O21_a_bar_without_the_minutes_last_trades_is_not(w, monkeypatch, at):
+    sent = _a_late_print(w, monkeypatch, rest=(B0 + 50, B0 + 55), at=at)
+    early = w.bar(B0, 60, B0 + 92, asked=True)
+    assert early[4] == 6000 and early[3] != sent[3] and (early[:3] == sent[:3]) is bool(at), "NON-VACUITY"
     assert w.bar(B0, 60, B0 + 92)[4] == 6200 and _stored(B0, "1") == sent
     for k in range(1, 5):
         w.sent(B0 + 60 * k)
