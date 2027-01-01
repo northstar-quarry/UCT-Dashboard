@@ -56,7 +56,7 @@ import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, deviceCopyOfLastNight, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { pressDayMarkOn, pressDeviceRegularOn, pressDeviceSpanOn, pressDeviceWordOn, pressLeftWorkOn, pressListingDayOn, pressPriceDisputeOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
+import { pressDayMarkOn, pressDeviceRegularOn, pressDeviceSavedOn, pressDeviceSpanOn, pressDeviceWordOn, pressLeftWorkOn, pressListingDayOn, pressPriceDisputeOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -589,8 +589,8 @@ export function createPersist({
   const WM_RELEASE_MS = 60_000
   const _devEq = (a, b) => !!a && !!b && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
   /** Does the device's copy `got` decide about its own span (reducer `own_span`)? One of both sessions: `uct.press.deviceSpan`. One of regular hours:
-   *  `uct.press.deviceRegular`, where the nightly files write rows (5m, 1h, D). */
-  const _ownSpan = (got, p) => (got.eth === true ? pressDeviceSpanOn() : _FILE_TFS.has(String(p.tf)) && pressDeviceRegularOn())
+   *  `uct.press.deviceRegular`, where the nightly files write rows (5m, 1h, D); the other timeframes of a day: `uct.press.deviceSaved`. */
+  const _ownSpan = (got, p) => (got.eth === true ? pressDeviceSpanOn() : _FILE_TFS.has(String(p.tf)) ? pressDeviceRegularOn() : isIntradayTf(p.tf) && pressDeviceSavedOn())
   /** The rows of `before` that `got` is asked about: without the intraday ones only the nightly file has in the copy's span (reducer `withoutFileAlone`). */
   function _heldFor(before, got, p) {
     if (before.developing || !isIntradayTf(p.tf) || !namesNoAnswer(before) || !_ownSpan(got, p)) return before.bars
@@ -884,7 +884,8 @@ export function createPersist({
   }
   /** (2026-12-23) key → when the pack of the device copy the entry holds was BUILT (epoch ms, deviceStore/source.js
    *  `builtAt`), or null: what `_savedBeforeBuild` holds a saved W / M copy to. Written once a whole copy is the entry's
-   *  (`_deviceHit`: every W / M copy says `wholeFrom`), and read only while the entry still holds the device's rows. */
+   *  (`_deviceHit`: every W / M copy says `wholeFrom`), and read only while the entry still holds the device's rows.
+   *  (2027-01-02, `uct.press.deviceSaved`) ...and of every other copy: `_beforeBuild`. */
   const devBuilt = new Map()
   const _skewKnown = () => { try { return skewKnown() === true } catch { return false } }
   /** The margin a saved copy's stamp is held to: SAVE_BUILD_MARGIN_MS when its record was stamped on the server's clock */
@@ -920,6 +921,10 @@ export function createPersist({
   const _olderThanBuild = (at, built, server) => Number.isFinite(at) && at + _marginOf(server) < built
   const _savedBeforeBuild = (key, held, at, tf, server) => (tf === 'W' || tf === 'M') && !!held && held.deviceRows === true
     && !held.restSeen && _olderThanBuild(at, devBuilt.get(key), server)
+  /** (2027-01-02, `uct.press.deviceSaved`) ...AND THE SAME OF AN INTRADAY OR DAILY COPY, told to the reducer (`before_build`): there the saved copy may reach
+   *  further back than the device's, so it still lands, but brings nothing into the span the device's speaks for (`_applyLocal` `aged`; a W / M copy names none). */
+  const _beforeBuild = (key, held, at, server) => (!!held && held.deviceRows === true && !held.restSeen && pressDeviceSavedOn()
+    && _olderThanBuild(at, devBuilt.get(key), server) ? { before_build: true } : null)
   /** ...and the other order (2026-12-23): a device W / M copy whose pack was built after the saved copy the entry holds was
    *  written (`savedAt` of the key: the saved copy's, read before the device copy's stamps are noted) supersedes it like
    *  one built after the saved copy's history (reducer `_deviceOverSaved` 'built', told by the payload's `built_after_save`). */
@@ -1066,9 +1071,9 @@ export function createPersist({
       if (was.saved) _noteSaved(key, was.savedAt, was.server); else { savedAt.delete(key); savedServer.delete(key) }
       _noteRth(key, was.rth)
       if (wholeEarly) _noteWhole(key, wholeWas)
-    } else if (Number.isFinite(got.wholeFrom)) {
-      _noteBuilt(key, got.builtAt)
-      _noteWhole(key, got.wholeFrom)
+    } else {
+      if (Number.isFinite(got.wholeFrom) || pressDeviceSavedOn()) _noteBuilt(key, got.builtAt)
+      if (Number.isFinite(got.wholeFrom)) _noteWhole(key, got.wholeFrom)
     }
     return after !== before
   }
@@ -1396,7 +1401,7 @@ export function createPersist({
           else {
             const decoded = ahead?.m === m && ahead.payload && _sameSession(key, ahead.payload) ? ahead.payload : decodeEntry(key, m)
             const was = trail ? registry.peek(key) : null
-            registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair, ..._disputeOf(key) } })
+            registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair, ..._beforeBuild(key, held, m.savedAt, m.meta?.serverStamped), ..._disputeOf(key) } })
             _noteReplaced(key, was, 'mem', decoded)
             const n = _memAppliedOf(key, m) + 1
             _memApplied.delete(key)
@@ -1588,7 +1593,7 @@ export function createPersist({
           && (!(tail.history_rev > held0.historyRev) || _wmEndsBefore(tail, held0, p.tf)))
           || olderThanBuild
         if (!overWm || (held0.deviceRows === true && _apart(key, held0, tail.bars, p.tf))) {
-          registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: { ..._addsNothingEmpty(key, tail), ..._disputeOf(key) } })
+          registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: { ..._addsNothingEmpty(key, tail), ..._beforeBuild(key, held0, e.savedAt, e.meta?.serverStamped), ..._disputeOf(key) } })
           _noteReplaced(key, held0, 'idb', tail)
         }
         // (`_disputeOf`) neither copy holds the key now: this one goes to no other reader, and the device's is not offered again

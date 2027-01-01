@@ -2160,6 +2160,13 @@ function _applyLocal(state, action, ctx, source) {
   // ... and one of the same history but an OLDER series_rev is an older snapshot: it may only
   // add deeper rows (never its seals, never its tail).
   const olderCopy = !state.restSeen && rev != null && state.seriesRev != null && rev < state.seriesRev
+  // ⭐⭐ (2027-01-02, `uct.press.deviceSaved`: persist `before_build`) AN ANSWER THIS BROWSER SAVED BEFORE THE PACK OF THE DEVICE'S COPY WAS BUILT IS AN
+  // OLDER LOOK AT THE SERVER THAN THE COPY (persist `_savedBeforeBuild` says so of W / M since 2026-12-23). Its rows carry the answer's `rev` and the
+  // copy's none, so wherever the two share a candle the saved one won: a candle the server had corrected since came back on screen until the
+  // answer. In the span the copy speaks for (`deviceUntil`) it brings nothing: no candle, no other values of one, no seal, no hole. Its older rows
+  // join where the candles the two share prove one basis; where they do not, it is refused: it never takes the copy's place.
+  const aged = p.before_build === true && !_bulk(source) && !state.restSeen && state.deviceRows === true && state.deviceUntil != null
+    && (state.bars.length > 0 || state.developing != null)
   let { working, extra } = _localIngest(state, p, source)
   _ingestSource = source   // (the counters' source: pack, idb, lake, device, mem)
   let rows
@@ -2207,6 +2214,7 @@ function _applyLocal(state, action, ctx, source) {
     if (held.length && !heldBasisProof(held)) return state
     joinProven = source === 'device' && (!held.length || superseded || basisVerdict(rows, held) === 'same')
   }
+  if (aged && basisVerdict(rows, state.bars.length ? state.bars : [state.developing]) !== 'same') return state
   // ⭐ ...and the other order: a SAVED copy landing after the lake (2026-11-18: the open's lake load
   // waits for the cache read at most HYDRATE_WAIT_MS, prefetch _lakeLoad). The lake's rows carry no
   // stamp, so the saved copy's own stamp proves nothing about them: it joins them only when its rows
@@ -2262,7 +2270,8 @@ function _applyLocal(state, action, ctx, source) {
     ? p.sealed_spans : null
   let spans = state.sealedSpans
   if (seals) {
-    for (const sp of seals) if (Array.isArray(sp)) spans = addSpan(spans, Number(sp[0]), Number(sp[1]))
+    // (`aged`: cut where the copy begins, as `_supersededFrom` cuts them in the other order)
+    for (const sp of seals) if (Array.isArray(sp) && !(aged && Number(sp[0]) >= state.deviceFrom)) spans = addSpan(spans, Number(sp[0]), aged ? Math.min(Number(sp[1]), state.deviceFrom) : Number(sp[1]))
     const sealedSt = { ...working, sealedSpans: spans }
     for (const r of rows) if (_inSpans(sealedSt, r.t)) { r.src = 'rest'; r._sealed = true }
   }
@@ -2298,9 +2307,10 @@ function _applyLocal(state, action, ctx, source) {
   if (span && namesNoAnswer(state)) {
     const held = withoutFileAlone(working.bars, rows, span, working, rth)
     if (held !== working.bars) working = { ...working, bars: Object.freeze(held) }
-  } else if (!_bulk(source) && state.deviceRows && state.deviceUntil != null && rev == null && ck == null && hist == null && ab == null) {
+  } else if (!_bulk(source) && state.deviceRows && state.deviceUntil != null && (aged || (rev == null && ck == null && hist == null && ab == null))) {
     // ...and the file's rows that land on the copy, from the disk or once more from memory as the chart subscribes, bring nothing into its span:
-    // no candle and no other values of one (a7263: with a running candle the copy is not joined again, and the answer changed them back)
+    // no candle and no other values of one (a7263: with a running candle the copy is not joined again, and the answer changed them back).
+    // `aged`: nor does a saved answer that is older than the copy
     // (the device mark first, `dv`: a bucket the file holds as well is not the device's alone, whatever becomes of the file's row)
     if (rth && sharedSessionKey(state.key)) working = { ...working, bars: _heldNotDeviceAlone(working.bars, rows) }
     rows = rows.filter((b) => !(b.t >= state.deviceFrom && bucketEnd(b.t, working) <= state.deviceUntil && (!rth || isRthBar(b.t))))
@@ -2417,7 +2427,7 @@ function _applyLocal(state, action, ctx, source) {
   // An interior HOLE in the copy (barsIDB `_intradayGapStart`, reported by persist as
   // `repair_from` = the bar before it) that no restored seal explains (a sealed absence is the
   // server's): remembered, so finalize's rule asks for a full read when a delta could not reach it.
-  const holeIn = numOrNull(p.repair_from)
+  const holeIn = aged && numOrNull(p.repair_from) >= state.deviceFrom ? null : numOrNull(p.repair_from)   // (`aged`: of its rows in the span none came in)
   // (`_stretchKnown`: a stretch the device's copy of both sessions fills, or knows to be empty, is no hole)
   const localHoleFrom = known ? null : (holeIn != null && !_absenceSealed(spans, bars, holeIn))
     ? Math.min(state.localHoleFrom ?? Infinity, holeIn) : state.localHoleFrom
@@ -2425,7 +2435,9 @@ function _applyLocal(state, action, ctx, source) {
   // (persist `day_ok`; status.deviceDayProvenOf). ⛔ It speaks for the device's rows alone: not of an entry whose newest row is
   // another copy's (a saved one may end on a day the server has dropped since), and any other local copy that lands takes
   // it away; the device's next copy says it again. The field is only on an entry that was ever named.
-  const dayOk = source === 'device' && !dev && bars.length > 0 && bars[bars.length - 1].t === lastRow.t && typeof p.day_ok === 'string' ? p.day_ok : null
+  // (`aged`: what landed lies below the copy, and its newest row is still the entry's: so is its word)
+  const dayOk = source === 'device' && !dev && bars.length > 0 && bars[bars.length - 1].t === lastRow.t && typeof p.day_ok === 'string' ? p.day_ok
+    : aged && bars.length > 0 && bars[bars.length - 1] === state.bars[state.bars.length - 1] ? state.deviceDayOk ?? null : null
   // A persisted contract (hydrate ∘ persist = base, S8) restores its claims.
   const C = numOrNull(p.complete_through ?? p.completeThrough)
   return finalize(state, {

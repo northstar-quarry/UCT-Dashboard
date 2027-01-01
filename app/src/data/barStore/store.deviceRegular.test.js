@@ -26,7 +26,7 @@ import { setViewShowExtended } from '../../utils/viewSession'
 import { _resetExtHours } from '../deviceStore/extHours'
 import { __resetChartSpeedForTests } from '../../lib/chartSpeed'
 import { isRthBar } from '../../components/chart/barTime'
-import { __setPressDeviceRegularForTests } from '../../components/chart/pressSwitch'
+import { __setPressDeviceRegularForTests, __setPressDeviceSavedForTests } from '../../components/chart/pressSwitch'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -61,7 +61,7 @@ beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); _resetExtHours({ on: false, account: false }); setViewShowExtended(false) })
 afterEach(() => {
   for (const s of open.splice(0)) s.dispose()
-  vi.useRealTimers(); _resetExtHours(); __setPressDeviceRegularForTests(null)
+  vi.useRealTimers(); _resetExtHours(); __setPressDeviceRegularForTests(null); __setPressDeviceSavedForTests(null)
   document.cookie = `${KILL}=; Max-Age=0; path=/`; __resetChartSpeedForTests()
 })
 
@@ -191,8 +191,8 @@ describe('R3 what stays as it was', () => {
       expect(fileFirst[1] === null ? [odd] : [odd, by], `${name}, the other order`).toEqual(fileFirst[1] === null ? [fileFirst[0]] : fileFirst)
     }
   })
-  it('a 15m chart: no nightly file is written for it, the copy says nothing', async () => {
-    vi.setSystemTime(at * 1000); switchTo(true)
+  it('a 15m chart: no nightly file is written for it, the copy says nothing (but to an older saved answer: store.deviceSaved.test.js, its switch off here)', async () => {
+    vi.setSystemTime(at * 1000); switchTo(true); __setPressDeviceSavedForTests(false)
     const c = { rows: rowsOf(until(et(MON, 11)), '15', { rth: true }), through: et(MON, 11), savedAt: et(MON, 11) * 1000, builtAt: BUILT * 1000, formingT: null }
     const h = shelf('15', { of: (slot) => (slot === '15' ? { ...c, n: c.rows.length } : null) })
     createPrefetch({ store: h.store, tickerMeta: () => {}, extended: () => false }).deviceWarm(SYM, '15', { showExtended: false }); await vi.advanceTimersByTimeAsync(20)

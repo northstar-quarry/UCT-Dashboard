@@ -86,6 +86,10 @@
 //   ...AND SO DOES ITS COPY OF REGULAR HOURS   localStorage 'uct.press.deviceRegular'   (no build variable)
 //     (2027-01-02) The same for the charts of regular hours (5m, 1h, D). With a running candle the nightly file's values stood in place of the
 //     copy's from the moment the chart subscribed until the server's answer changed them back.
+//   ...ALSO AGAINST AN ANSWER SAVED ON AN EARLIER VISIT   localStorage 'uct.press.deviceSaved'   (no build variable)
+//     (2027-01-02) A name opened before has its answer of that day in this browser. Where the server has corrected a candle since, and the copy, built
+//     after the save, has it right, the old candle came back on screen until the answer, and the daily chart of a name that did not trade on
+//     the last day went empty. As the weekly charts do since 2026-12-23: the younger of the two looks at the server counts.
 //   WHILE NO SESSION RUNS, NO CHART WAITS FOR A CANDLE THAT CANNOT EXIST   localStorage 'uct.press.offHours'   (no build variable)
 //     (2026-12-31) In the first minutes after midnight in New York the clock took yesterday's 23:xx for the newest finished candle, so every
 //     copy counted as short and a timeframe press waited for the server (utils/marketSession expectedLatestCompletedBar). And a device copy
@@ -508,6 +512,24 @@ export function pressDeviceRegularOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressDeviceRegularForTests(v) { _deviceRegular = v === null || v === undefined ? null : !!v }
+
+export const PRESS_DEVICE_SAVED_KEY = 'uct.press.deviceSaved'
+
+function _storedDeviceSaved() {
+  try { return globalThis.localStorage?.getItem(PRESS_DEVICE_SAVED_KEY) ?? null } catch { return null }
+}
+
+let _deviceSaved = null
+/** Does the device's intraday or daily copy keep its own candles where an answer this browser saved before the copy's pack was built lands on it
+ *  (data/barStore/persist `_beforeBuild`)? Yes, unless the browser turned it off; never under the server's kill (lib/chartSpeed
+ *  chartSpeedKilled), over a browser's own '1'. */
+export function pressDeviceSavedOn() {
+  if (chartSpeedKilled()) return false
+  if (_deviceSaved === null) _deviceSaved = resolvePressSwitchOn({ stored: _storedDeviceSaved() })
+  return _deviceSaved
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDeviceSavedForTests(v) { _deviceSaved = v === null || v === undefined ? null : !!v }
 
 export const PRESS_REFUSED_COPY_KEY = 'uct.press.refusedCopy'
 
