@@ -627,18 +627,24 @@ REPORT_VALUES = {"report_eps_actual": "actual", "report_eps_estimate": "estimate
 REPORT_SURPRISES = {"report_eps_surprise": ("actual", "estimate"), "report_revenue_surprise": ("revenue", "revenueEstimate")}
 
 
+#: `earnings_intel.SALES_SURPRISE_RANGE`, the earnings window's own rule, held here so that the bars service, which reads this
+#: module, never loads the earnings window's (`tests/test_pine_financial_earnings_events.py` holds the two equal)
+REVENUE_SURPRISE_RANGE = (0.6, 1.67)
+
+
 def surprise_pct(series: str, row: dict) -> Optional[float]:
     """Percent above (or below) what was expected, or None: a side not held, nothing expected (0), or revenue so far from its
-    estimate that the two measure different things (`earnings_intel.SALES_SURPRISE_RANGE`, the earnings window's own rule)."""
+    estimate that the two measure different things (`REVENUE_SURPRISE_RANGE`)."""
     got, want = (_num(row.get(k)) for k in REPORT_SURPRISES[series])
     if got is None or want is None or want == 0:
         return None
     if series == "report_revenue_surprise":
-        from api.services.earnings_intel import SALES_SURPRISE_RANGE
-        lo, hi = SALES_SURPRISE_RANGE
+        lo, hi = REVENUE_SURPRISE_RANGE
         if want < 0 or not lo <= got / want <= hi:
             return None
     return round((got - want) / abs(want) * 100.0, 4)
+
+
 _EPOCH = date(1970, 1, 1)
 #: ⭐⭐ (2026-12-08 h2h H12) The reads an earnings ANCHOR is drawn from (the days since a report). Their report is known
 #: on its OWN session when UCT's earnings calendar says it came before the open (``bmo``): it was public before that

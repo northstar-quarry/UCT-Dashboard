@@ -274,3 +274,8 @@ def test_a_turn_below_a_day_is_told_the_daily_reads_and_how_to_read_them():
     told = {r["ticker"] for r in notes.get("data_reads_inside", [])}
     assert "EV-FED-T0" in told
     assert not any(dc.formula_data_reads()[t].get("current") for t in told)   # a current level is never offered here
+
+
+def test_the_revenue_surprise_limit_is_the_earnings_windows_own():
+    from api.services import earnings_intel, pine_financial_uct
+    assert pine_financial_uct.REVENUE_SURPRISE_RANGE == earnings_intel.SALES_SURPRISE_RANGE

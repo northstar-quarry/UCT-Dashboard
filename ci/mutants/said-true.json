@@ -27,6 +27,15 @@
    "to": "",
    "rail": "python -m pytest tests/test_door_program_probe.py -q -p no:cacheprovider",
    "expectRed": "test_THE_LINE_a_build_that_ran_here_is_said_to_run"
+  },
+  {
+   "id": "ST-4",
+   "mutant": "the copy is looked up twice, and the second look may find none",
+   "file": "api/services/breadth_exchange_authority.py",
+   "from": "    v = _view() if mode() == \"v1\" and X.lower() in UNIVERSES else None\n    if v is None:\n        return None\n",
+   "to": "    if not serves(X.lower()):\n        return None\n    v = _view()\n",
+   "rail": "python -m pytest tests/test_breadth_exch_authority.py -q -p no:cacheprovider",
+   "expectRed": "test_a_copy_replaced_while_it_is_read"
   }
  ]
 }

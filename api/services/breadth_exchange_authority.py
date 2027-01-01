@@ -514,9 +514,11 @@ def derived(series_id: str) -> Optional[dict]:
     X, _, kind = sid.partition(":")
     if X not in ("NYSE", "NASDAQ") or kind not in DERIVED_KINDS:
         return None
-    if not serves(X.lower()):
+    # (2027-01-01) ONE look at the installed copy: between asking whether it serves and reading it, a copy being replaced
+    # answered None and the read failed with a TypeError instead of "not serving"
+    v = _view() if mode() == "v1" and X.lower() in UNIVERSES else None
+    if v is None:
         return None
-    v = _view()
     k = ("derived", v["pointer_sha256"], sid)
     hit = _MEMO.get(k)
     if hit is None:
