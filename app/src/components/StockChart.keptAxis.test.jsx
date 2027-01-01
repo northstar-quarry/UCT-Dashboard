@@ -49,7 +49,7 @@ const until = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 
 
 // the tickers, by the digits their prices take: the axis is as wide as its longest label
 const PRICE = { WIDEA: 482_000, WIDEB: 733_000, MIDA: 5200, LOWA: 80, LOWB: 61, LOWC: 45, LOWD: 72, BUSY: 52 }
-const VOLUME = { BUSY: 7_200_000 }   // (the crosshair's label on its volume scale is longer than any label drawn there)
+const VOLUME = { BUSY: 720_000_000 }   // (the room kept for the crosshair's label on its volume scale, "818.18M", is more than any label drawn here needs)
 function rows(base, v = 1000) {
   const out = []
   let i = 0
