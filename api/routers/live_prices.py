@@ -463,8 +463,9 @@ def _unroll_overnight(ticker: str, day: dict, prev_day: dict, last_map: dict, pr
     close = _f(prev_day.get("c"))
     if not close or close <= 0:
         return None
-    settled = last_map.get(ticker)
-    prior = prior_map.get(ticker)
+    name = to_polygon_symbol(ticker)      # the maps carry the vendor's names: BRK.B for our BRK-B
+    settled = last_map.get(name)
+    prior = prior_map.get(name)
     if not settled or abs(settled - close) / close >= 0.001 or not prior or prior <= 0:
         return None
     return dict(prev_day), {"c": prior}
@@ -488,9 +489,10 @@ def _last_session_row(ticker: str, t: dict, last_map: dict, prior_map: dict) -> 
     # multi-session move mislabelled as a one-day change.
     prior = None
     close_at = None
-    settled = last_map.get(ticker)
+    name = to_polygon_symbol(ticker)      # the maps carry the vendor's names: BRK.B for our BRK-B
+    settled = last_map.get(name)
     if settled and abs(settled - close) / close < 0.001:
-        prior = prior_map.get(ticker)
+        prior = prior_map.get(name)
         # Wave 4: the same agreement proves WHICH session this close is -- the one the
         # grouped walk dated -- so the row can say "at the 4:00 PM ET close" (a half-day's
         # 1:00 PM). A disagreeing or still-warming map leaves it None.
@@ -787,7 +789,7 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
             # The PREVIOUS regular session's change (prevDay.c vs the close before it).
             # The header shows this as the "original" regular-hours number during
             # pre-market/overnight, when today's regular session hasn't happened yet.
-            **(_prev_session_change(prev_day, _prior_map.get(ticker)) if not _unrolled
+            **(_prev_session_change(prev_day, _prior_map.get(to_polygon_symbol(ticker))) if not _unrolled
                else {"prev_change": None, "prev_change_pct": None}),
         }
 
