@@ -406,6 +406,9 @@ export function flipDecision(want, report, barsNow, view) {
   // refuses on 'tf' below). Not in change-date mode: an intraday replay reads a window per timeframe, its switch has its
   // own warm (prefetchReplayTimeframes), and a hidden chart is never proved against it here.
   if (want.press === 'tf' && want.cutoff) return { flip: false, why: 'tf-replay' }
+  // (2027-01-01, `uct.press.dateSwap`) THE DATE-PRESS FORM (`want.press === 'date'`): the same symbol and timeframe at the date
+  // typed. Never in change-date mode, never to the present (its frame is another rule's).
+  if (want.press === 'date' && (want.cutoff || !want.anchor)) return { flip: false, why: 'date-replay' }
   // (owner, 2026-11-27; it was F6's refusal of any replay) change-date mode: the hidden chart drew under the front's
   // cutoff, or it shows other bars than the switch would (StockChart cuts every bar after it; intraday reads its window)
   if ((want.cutoff || null) !== (report.cutoff || null)) return { flip: false, why: 'cutoff' }
@@ -545,6 +548,27 @@ export function viewParity(front, shadow, ctx = {}) {
   if (shortOf(shadow)) return 'view-short'
   return 'ok'
 }
+/** (`uct.press.dateSwap`) What `useDoubleBuffer` holds a layer at while the widget stands at a date and the layer at none: the
+ *  chart a date press hid, left as it was drawn. */
+export const ANCHOR_PRESENT = 'present'
+/**
+ * (2027-01-01, `uct.press.dateSwap`) 'ok' when the hidden chart shows what the front would show after Enter on `want` ({date, width}:
+ * what the date box sets, dateBoxNav anchorFor). The front is still where it was, so only what overrides a frame is asked of it
+ * (a hand-set price scale, a running replay). The hidden chart holds that very date at that very width, sits at the frame the
+ * date gives its own rows, and its rows hold the date and reach the frame's left edge. ⛔ Never a neighbouring day: a date that
+ * is not equal refuses, and so does one before the chart's first candle (`anchorEarliest`: its oldest bars, with a note).
+ */
+export function dateViewParity(front, shadow, want) {
+  const b = viewBlocked(front) || viewBlocked(shadow)
+  if (b) return b
+  if (!want || !want.date || !(want.width > 0) || !sameAnchor(want, shadow.anchor ?? null)) return 'view-anchor'
+  const af = shadow.anchorFrame
+  if (!af || shadow.anchorEarliest) return 'view-short'
+  if (!near(shadow.frame.fromRight, af.fromRight) || !near(shadow.frame.toRight, af.toRight)) return 'view-frame'
+  return shortOf(shadow) ? 'view-short' : 'ok'
+}
+/** The rows a chart at a date holds at or before it (its getDateMeta: the date's last bar is half a bar inside the right edge). */
+export const rowsAtDate = (m) => (m && m.anchorFrame && Number.isFinite(m.rows) ? Math.round(m.rows - 0.5 - m.anchorFrame.toRight) : 0)
 /** The right-margin fraction of a plot `plotWidthPx` wide (chart/rightMargin.js lastCandlePos), or null. */
 function gapFracOf(plotWidthPx) {
   if (!Number.isFinite(plotWidthPx) || plotWidthPx <= 0) return null
