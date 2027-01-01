@@ -49,8 +49,9 @@ The file is written whole beside the old one and then takes its place. A ticker 
 reached, no answer) keeps what an earlier one wrote for it; one it did settle has the newest word, also when that is nothing.
 A server whose own old candles are mended later makes the kept ones old: then a build with `1` again.
 
-⛔ THE ONE WRITER keeps off these copies (`one_writer.server_names`): it never gives bars-api this worker's rows of a ticker
-the list names, in the build that used it (`1` or `keep`) nor for the days in which the next build differs from it.
+⛔ THE ONE WRITER keeps off these copies in the list's days (`one_writer.listed_names`): it never gives bars-api this
+worker's rows of a ticker the list names, in the build that used it (`1` or `keep`) nor for the days in which the next build
+differs from it. A session after the list's last day is this worker's in the pack too, and goes over like any other ticker's.
 
 WAY BACK: FFSEED_SERVER_CANDLES=0 (or no list): the next build is the worker's own rows, as before this module. Nothing in
 the store has changed.
@@ -138,6 +139,11 @@ def _load(path: str) -> dict:
 def names(key: str) -> FrozenSet[str]:
     """The tickers the list names for the pack `key` (`ext/60`); none for a pack of the main list."""
     return frozenset(_load(PATH)["tfs"].get(served.tf_of(key)) or ()) if served.is_ext(key) else frozenset()
+
+
+def list_end() -> int:
+    """The instant the list's last day ends (New York): no candle from there on comes from the server through this step."""
+    return _load(PATH)["end"]
 
 
 # ---- one copy ------------------------------------------------------------------------------------------------
