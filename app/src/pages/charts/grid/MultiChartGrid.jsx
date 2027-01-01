@@ -51,7 +51,7 @@ import GroupChip from './GroupChip'
 import PageBar from './PageBar'
 import usePager from './usePager'
 import { useLayerBoard } from '../../../components/chart/boardVisibility'
-import { AxisShareContext, createAxisShare, createKeptAxisShare, settleWhenHidden } from '../../../components/chart/axisFitContext'
+import { AxisShareContext, createAxisShare, createKeptAxisShare, settleQuietly } from '../../../components/chart/axisFitContext'
 import { gridAxisKeepOn, gridAxisStillOn } from '../../../components/chart/pressSwitch'
 import { humanizeGroupId } from './groupLabel'
 import { GRID_BOARD_KEY } from './gridAgentAdapter'
@@ -115,7 +115,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const opened = { 'data-axis-kept': axisKept ? '' : undefined, 'data-axis-still': axisKept && gridAxisStillOn() ? '' : undefined, 'data-typed-layer': typedLayer ? '' : undefined }
   const axisSig = axisKept ? state.layout : `${state.layout}|${cells.map(c => c.sym || '').join(',')}`
   const axisShare = useMemo(() => (axisKept ? createKeptAxisShare({ still: gridAxisStillOn() }) : createAxisShare()), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => settleWhenHidden(axisShare), [axisShare])
+  useEffect(() => settleQuietly(axisShare), [axisShare])
   const pinSet = useMemo(() => new Set(pagingOn ? pager.pins : []), [pagingOn, pager.pins])
   const onTogglePinFns = useMemo(
     () => cells.map((_, i) => () => mc.togglePin(i)),

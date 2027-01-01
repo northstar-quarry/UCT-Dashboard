@@ -90,9 +90,9 @@
 //     again for every ticker, which rendered and redrew all its charts. Read when the grid opens.
 //     ⭐ ON FOR EVERYONE since 2026-12-31, with the early fit's ways back: '0' in the key, VITE_GRID_AXIS_KEEP=0, the server's kill.
 //   THE GRID'S COLUMN STANDS STILL WHILE SOMEBODY LOOKS   localStorage 'uct.grid.axisStill'   (no build variable)
-//     (2027-01-01) When the widest ticker leaves the Multi Chart grid, the lasting share's column keeps its width and narrows while the
-//     page is in the background: asked afresh at the press, it moved the new picture. On for everyone; '0' turns it off in this
-//     browser, and the server's kill in every one. Read when the grid opens.
+//     (2027-01-01) When the widest ticker leaves the Multi Chart grid, the lasting share's column keeps its width and narrows at a
+//     quiet moment (20 s without input, or the page in the background): asked afresh at the press, it moved the new picture. On for
+//     everyone; '0' turns it off in this browser, and the server's kill in every one. Read when the grid opens.
 //   THE TICKER TYPED INTO A GRID'S CELL IS DRAWN BEFORE ENTER   localStorage 'uct.grid.typedLayer'   build VITE_GRID_TYPED_LAYER
 //     (2026-12-30) The Multi Chart cell with the keyboard holds the grid's one hidden chart (charts/grid/gridTypedLayer), as a linked
 //     board's hidden charts do: Enter shows it when the double buffer's own proofs allow. Only with the lasting axis share above on.

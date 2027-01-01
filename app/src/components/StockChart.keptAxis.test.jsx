@@ -16,6 +16,7 @@
 //   K8 CONTROL the lasting share as it was: a ticker as wide as another's leaves, and the new picture is drawn, then moved
 //   K9 standing still: no chart is told a width, and no picture moves
 //   K10 ...and settled, without one frame of the browser's, every column is what these three need
+//   K11 settled in front of somebody: one step, in the same frame for all, and none when less would be won than asked
 import { memo, useMemo } from 'react'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
@@ -259,5 +260,26 @@ describe('the column while somebody looks', () => {
     await wait(200)
     expect(widths()).toEqual([want, want, want])
     expect(rendered()).toEqual(['LOWC'])
+  }, 120_000)
+
+  it('K11 settled in front of somebody: one step for all, or none', async () => {
+    const b = await open(['WIDEA', 'LOWA', 'MIDA'], { still: true })
+    const [w] = widths()
+    await b.to(['LOWC', 'LOWA', 'MIDA'])
+    await wait(LONG)
+    const frames = []   // (every chart's width in each frame, behind the library's own drawing)
+    let on = true
+    const look = () => { if (on) { frames.push(widths().join()); requestAnimationFrame(look) } }
+    await act(async () => { requestAnimationFrame(look); await new Promise((r) => setTimeout(r, 100)); S.share.settle(4); await new Promise((r) => setTimeout(r, 1000)) })
+    on = false
+    const steps = frames.filter((f, i) => f !== frames[i - 1]), [want] = widths()
+    expect(want).toBeLessThan(w - 3)
+    expect(steps).toEqual([[w, w, w].join(), [want, want, want].join()])
+    b.close()
+    const c = await open(['WIDEA', 'LOWA', 'MIDA'], { still: true })
+    await c.to(['LOWC', 'LOWA', 'MIDA'])
+    const stop = watchWidths()
+    await act(async () => { S.share.settle(w - want + 1); await new Promise((r) => setTimeout(r, 1000)) })
+    expect([stop(), widths()]).toEqual([[[w], [w], [w]], [w, w, w]])
   }, 120_000)
 })

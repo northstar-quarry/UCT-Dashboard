@@ -1,4 +1,5 @@
 import { createContext } from 'react'
+import { PRESS, PRESS_OR_TYPE, onPress } from '../../lib/pressClock'
 
 // Owner 2026-12-23: on the /charts board (Workspace and Multi Chart) the price axis hugs its labels — no fixed 76 px
 // column with empty space right of the prices. The column sizes to the labels the chart actually shows (the library's
@@ -46,7 +47,7 @@ export function createAxisShare() {
  *
  * ⚡ (2027-01-01, pressSwitch `uct.grid.axisStill`) `still`: ...AND NOT WHILE ANYBODY LOOKS. Asked afresh, every chart is drawn at its
  * own width first and at the widest one's a frame later: the press that took the widest ticker off the grid moved its own new
- * picture, and the other cells' too. The column now stands as it is, and narrows when the page is in the background (`settle`).
+ * picture, and the other cells' too. The column now stands as it is, and narrows at a quiet moment (`settleQuietly`).
  */
 export function createKeptAxisShare({ still = false } = {}) {
   const subs = new Set()
@@ -66,18 +67,38 @@ export function createKeptAxisShare({ still = false } = {}) {
     changed: left,
     drop: left,
     get: () => max,
-    /** Nobody sees the grid: the column takes the width its charts need now, all in this call. */
-    settle() { if (due) { due = false; max = 0; tell('now') } },
+    /** The column takes the width its charts need now, all in this call (so in one frame); as it was, when that wins less than `least` px. */
+    settle(least = 1) {
+      if (!due) return
+      const was = max
+      due = false; max = 0; tell('now')
+      if (was - max < least) { max = was; tell(false) }
+    },
     /** `f(width, again)`: draw at `width`; `again`: and say anew what your own labels need ('now': before you return). */
     subscribe(f) { subs.add(f); return () => { subs.delete(f); if (still && !subs.size) { max = 0; widest = null; due = false } } },
   }
 }
 
-/** Settle the grid's column once the page has been in the background for a second. Returns the stop. */
-export function settleWhenHidden(share) {
+const QUIET_MS = 20_000
+/**
+ * Settle the grid's column when no picture is being looked for: the page a second in the background, or no key, press, wheel or
+ * pointer move for 20 s, no button down, no text standing in a search (its ticker is being prepared). Returns the stop.
+ */
+export function settleQuietly(share) {
+  if (!share.settle) return undefined
   const hidden = () => document.visibilityState === 'hidden'
-  let t = 0
-  const look = () => { clearTimeout(t); if (hidden()) t = setTimeout(() => { if (hidden()) share.settle?.() }, 1000) }
-  document.addEventListener('visibilitychange', look)
-  return () => { clearTimeout(t); document.removeEventListener('visibilitychange', look) }
+  let t = 0, last = 0, down = false
+  const wait = () => { clearTimeout(t); t = setTimeout(rest, hidden() ? 1000 : Math.max(0, last + QUIET_MS - Date.now())) }
+  const rest = () => {
+    if (hidden()) share.settle()
+    else if (Date.now() < last + QUIET_MS) wait()
+    else if (down || document.activeElement?.value || globalThis.navigator?.scheduling?.isInputPending?.()) { last = Date.now(); wait() }
+    else share.settle(4)
+  }
+  const point = (e) => { last = Date.now(); down = e.buttons > 0 }   // (the timer finds it)
+  const offPress = onPress((e) => { last = Date.now(); if (e.type === 'pointerdown') down = true; wait() }, [...PRESS, ...PRESS_OR_TYPE])
+  const POINT = ['pointermove', 'pointerup', 'pointercancel']
+  for (const ev of POINT) window.addEventListener(ev, point, { capture: true, passive: true })
+  document.addEventListener('visibilitychange', wait)
+  return () => { clearTimeout(t); offPress(); for (const ev of POINT) window.removeEventListener(ev, point, { capture: true }); document.removeEventListener('visibilitychange', wait) }
 }

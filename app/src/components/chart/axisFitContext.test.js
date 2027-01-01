@@ -12,9 +12,10 @@
 //   B3 `settle` with nothing to narrow tells nobody, also after a wider ticker took the column over
 //   B4 a wider ticker widens it as ever
 //   B5 the last chart gone, the next ones start from nothing
-//   B6 it settles a second after the page went to the background, if it is still there, and never again once it is let go
+//   B6 settle(4) leaves it alone when less than 4 px would be won
+// ...and THE QUIET MOMENT it settles at (`settleQuietly`): C1 to C7, each named by its own line
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { createKeptAxisShare, settleWhenHidden } from './axisFitContext'
+import { createKeptAxisShare, settleQuietly } from './axisFitContext'
 
 function chart(share, labels) {
   const id = {}
@@ -138,27 +139,112 @@ describe('a share that stands still while somebody looks', () => {
     }
   })
 
-  it('B6 a second in the background settles it; a look back sooner, or the stop, does not', () => {
+  it('B6 `settle(4)`: under 4 px it stays as it was, and is not tried again', () => {
+    for (const [left, then] of [[61, 64], [60, 60]]) {
+      const { share, cs } = stillBoard(left, 64, 44)
+      cs[1].shows(40)
+      share.settle(4)
+      expect([share.get(), ...cs.map((c) => c.width())], `${left} of 64`).toEqual([then, then, then, then])
+      forget(cs)
+      share.settle(4)
+      expect(cs.map((c) => c.told)).toEqual([[], [], []])
+    }
+  })
+})
+
+describe('the quiet moment', () => {
+  const at = (v) => vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(v)
+  const go = (v) => { at(v); document.dispatchEvent(new Event('visibilitychange')) }
+  const ev = (type, buttons = 0) => window.dispatchEvent(Object.assign(new Event(type), { buttons }))
+  const pass = (ms) => vi.advanceTimersByTime(ms)
+  let stop
+  /** a board whose widest ticker left in the press just made; the others need 52 */
+  const pressed = (key = 'keydown') => {
     vi.useFakeTimers()
-    const at = vi.spyOn(document, 'visibilityState', 'get')
-    const go = (v) => { at.mockReturnValue(v); document.dispatchEvent(new Event('visibilitychange')) }
-    const { share, cs } = stillBoard(52, 64, 44)
-    const stop = settleWhenHidden(share)
-    cs[1].shows(40)
-    go('hidden'); vi.advanceTimersByTime(900); go('visible'); vi.advanceTimersByTime(5000)
-    expect(share.get(), 'back within the second').toBe(64)
-    go('hidden'); vi.advanceTimersByTime(900)
+    const b = stillBoard(52, 64, 44)
+    stop = settleQuietly(b.share)
+    ev(key); b.cs[1].shows(40)
+    forget(b.cs)
+    return b
+  }
+  afterEach(() => { stop?.(); stop = null; document.body.innerHTML = ''; delete navigator.scheduling; vi.useRealTimers(); vi.restoreAllMocks() })
+
+  it('C1 no narrowing 19 s after the last press, one at 21 s, and only that one', () => {
+    const { share, cs } = pressed()
+    pass(19_000)
+    expect([share.get(), cs.map((c) => c.told)]).toEqual([64, [[], [], []]])
+    pass(2000)
+    expect([share.get(), ...cs.map((c) => c.width())]).toEqual([52, 52, 52, 52])
+    forget(cs)
+    pass(120_000)
+    expect(cs.map((c) => c.told)).toEqual([[], [], []])
+  })
+
+  it.each(['keydown', 'pointerdown', 'wheel', 'input', 'pointermove', 'pointerup'])('C2 %s at 19 s: another 20 s', (type) => {
+    const { share } = pressed()
+    pass(19_000); ev(type); if (type === 'pointerdown') ev('pointerup')
+    pass(19_000)
     expect(share.get()).toBe(64)
-    vi.advanceTimersByTime(200)
+    pass(2000)
+    expect(share.get()).toBe(52)
+  })
+
+  it('C3 none during a press that starts at 20 s: made before the clock looks, or still waiting for the page', () => {
+    const { share } = pressed()
+    pass(19_999); ev('keydown'); pass(5000)
+    expect(share.get(), 'made').toBe(64)
+    let waiting = true
+    Object.defineProperty(navigator, 'scheduling', { configurable: true, value: { isInputPending: () => waiting } })
+    pass(15_001)
+    expect(share.get(), 'waiting').toBe(64)
+    waiting = false
+    ev('keydown'); pass(19_000)
+    expect(share.get()).toBe(64)
+    pass(2000)
+    expect(share.get(), 'the hands rest').toBe(52)
+  })
+
+  it('C4 none while a button is down, or while a search holds text', () => {
+    const { share } = pressed()
+    ev('pointerdown'); pass(65_000)
+    expect(share.get(), 'down and still').toBe(64)
+    ev('pointermove', 1); pass(65_000)
+    expect(share.get(), 'dragged').toBe(64)
+    document.body.innerHTML = '<input value="TSL">'; document.querySelector('input').focus()
+    ev('pointerup'); pass(65_000)
+    expect(share.get(), 'typed, not entered').toBe(64)
+    document.querySelector('input').value = ''
+    pass(21_000)
+    expect(share.get()).toBe(52)
+  })
+
+  it('C5 less than 4 px: the column stays, looked at or not tried again; in the background any pixel counts', () => {
+    const { share, cs } = pressed()
+    cs[0].shows(61); pass(21_000)
+    expect(share.get()).toBe(64)
+    share.report(cs[2], 70); cs[1].off(); share.drop(cs[2])
+    go('hidden'); pass(1100)
+    expect(share.get(), 'background').toBe(61)
+  })
+
+  it('C6 a second in the background settles it; a look back sooner, or the stop, does not', () => {
+    const { share, cs } = pressed()
+    go('hidden'); pass(900); go('visible'); pass(5000)
+    expect(share.get(), 'back within the second').toBe(64)
+    go('hidden'); pass(900)
+    expect(share.get()).toBe(64)
+    pass(200)
     expect(share.get(), 'in the background').toBe(52)
     go('visible'); cs[0].shows(40)
-    go('hidden'); stop(); vi.advanceTimersByTime(5000)
-    go('visible'); go('hidden'); vi.advanceTimersByTime(5000)
+    ev('keydown'); stop(); pass(60_000)
+    go('hidden'); ev('keydown'); pass(60_000)
     expect(share.get(), 'let go').toBe(52)
-    // (a share made anew for each ticker has nothing to settle)
-    const other = settleWhenHidden({ get: () => 7 })
-    go('visible'); go('hidden')
-    expect(() => vi.advanceTimersByTime(5000)).not.toThrow()
-    other()
+  })
+
+  it('C7 a share made anew for each ticker has nothing to settle: no clock is started', () => {
+    vi.useFakeTimers()
+    const listen = vi.spyOn(window, 'addEventListener')
+    expect(settleQuietly({ get: () => 7 })).toBeUndefined()
+    expect([listen.mock.calls.length, vi.getTimerCount()]).toEqual([0, 0])
   })
 })
