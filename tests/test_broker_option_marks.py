@@ -165,11 +165,12 @@ def test_route_is_mounted():
 
 # ── real-time snapshot path (preferred over daily aggs) ─────────────────────
 
-def _snap(*, bid=0, ask=0, mid=0, day_close=0, prev_close=0, last_trade=0):
+def _snap(*, bid=0, ask=0, mid=0, day_close=0, prev_close=0, last_trade=0, traded=None):
+    at = int(datetime(*traded, tzinfo=om._ET).timestamp()) * 10**9 if traded else None
     return {
         "last_quote": {"bid": bid, "ask": ask, "midpoint": mid},
-        "day": {"close": day_close, "previous_close": prev_close},
-        "last_trade": {"price": last_trade},
+        "day": {"close": day_close, "previous_close": prev_close, "last_updated": at},
+        "last_trade": {"price": last_trade, "sip_timestamp": at},
     }
 
 
@@ -240,7 +241,8 @@ def _at(env, monkeypatch, when, *, trades, snap, quotes=None):
 
 
 # As the vendor sent it on 2027-01-01, a holiday, at 12:42 New York: the contract's next day has begun there.
-NVDA = {"2026-12-29": 8.99, "2026-12-30": 7.00, "2026-12-31": 5.70}
+NVDA_BEFORE = {"2026-12-29": 8.99, "2026-12-30": 7.00}
+NVDA = {**NVDA_BEFORE, "2026-12-31": 5.70}
 TURNED = dict(bid=5.65, ask=5.75, mid=5.70, day_close=5.70, prev_close=5.70)
 NIGHTS = [(2026, 12, 31, 18, 0), (2026, 12, 31, 23, 30), (2027, 1, 1, 3, 59), (2027, 1, 1, 12, 42), (2027, 1, 2, 12, 0), (2027, 1, 3, 21, 0),
           (2027, 1, 4, 3, 59)]
@@ -269,7 +271,8 @@ def test_the_riddle_of_august_2026_is_solved_as_the_broker_had_it(env, monkeypat
 
 # A call that had not traded since December 24.
 GME, BOOK = {"2026-12-23": 4.37, "2026-12-24": 4.55}, {"2026-12-30": (3.45, 4.75), "2026-12-31": (3.75, 4.30)}
-QUOTED, EMPTY = dict(bid=3.75, ask=4.30, mid=4.025, day_close=4.55, prev_close=4.55), dict(day_close=4.55, prev_close=4.55)
+EMPTY = dict(day_close=4.55, prev_close=4.55, traded=(2026, 12, 24, 9, 30))
+QUOTED = dict(EMPTY, bid=3.75, ask=4.30, mid=4.025)
 
 
 @pytest.mark.parametrize("when", [(2026, 12, 31, 15, 0), *NIGHTS])
@@ -289,8 +292,9 @@ def test_before_the_open_an_emptied_book_has_made_nothing_yet(env, monkeypatch):
     assert values == (402.5, 402.5)
 
 
-def test_while_options_trade_last_nights_quote_is_no_price_of_now(env, monkeypatch):
-    values, _ = _at(env, monkeypatch, (2026, 12, 31, 15, 0), trades={**NVDA, "2026-12-31": 0.03}, quotes=BOOK, snap=dict(ask=0.05, day_close=0.03))
+@pytest.mark.parametrize("trades", [{**NVDA, "2026-12-31": 0.03}, NVDA_BEFORE, {}], ids=["", "the bar of today is not there yet", "the bars do not answer"])
+def test_nobody_bids_then_a_trade_of_today_counts_and_not_last_nights_quote(env, monkeypatch, trades):
+    values, _ = _at(env, monkeypatch, (2026, 12, 31, 15, 0), trades=trades, snap=dict(ask=0.05, day_close=0.03, prev_close=7.0, traded=(2026, 12, 31, 10, 0)))
     assert values == (700.0, 3.0)
 
 
@@ -346,7 +350,7 @@ def test_a_quote_of_ten_past_four_is_not_the_last_one_yet(env, monkeypatch):
     """Options on index funds trade until 16:15."""
     clock = [1_000_000.0]
     monkeypatch.setattr(om.time, "time", lambda: clock[0])
-    at = dict(trades=NVDA, snap=dict(ask=5.0, day_close=5.7, prev_close=7.0))
+    at = dict(trades=NVDA, snap=dict(ask=5.0, day_close=5.7, prev_close=7.0, traded=(2026, 12, 31, 16, 2)))
     assert _at(env, monkeypatch, (2026, 12, 31, 16, 10), quotes={"2026-12-31": (5.0, 5.2)}, **at)[0] == (700.0, 510.0)
     clock[0] += 3600
     assert _at(env, monkeypatch, (2026, 12, 31, 17, 10), quotes={"2026-12-31": (5.4, 5.6)}, **at)[0] == (700.0, 550.0)

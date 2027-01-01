@@ -172,8 +172,10 @@ def _close_before(occ: str, shown: date, today_et: date) -> float | None:
     return _keep(key, traded[-1][1] if traded else None, False)
 
 
-def _traded_in(occ: str, session: date, today_et: date) -> bool:
-    return any(_bar_date(b) >= session for b in _bars_for(occ, today_et=today_et))
+def _traded_since(snap: dict, session: date) -> bool:
+    """Is the snapshot's last trade one of that session? (The daily bars would say it up to a minute late.)"""
+    at = _f((snap.get("last_trade") or {}).get("sip_timestamp")) or _f((snap.get("day") or {}).get("last_updated"))
+    return bool(at) and datetime.fromtimestamp(at / 1e9, tz=_ET).date() >= session
 
 
 def _bar_date(bar: dict) -> date:
@@ -288,7 +290,7 @@ def get_option_marks(user_id: str, account_id: str | None = None,
                 # Overnight the book is empty: the option is worth what it was quoted at last, as in the evening. For one that runs out
                 # worthless nobody bids by day either: then its last trade counts, if it is one of the session shown.
                 # ⛔ Never an older one. Against last night's quote a trade of ten days before made +$137 "today" out of nothing.
-                mark = (_last_quote(occ, over) if over else None) or (mark if _traded_in(occ, shown, today_et) else before) or mark
+                mark = (_last_quote(occ, over) if over else None) or (mark if _traded_since(snap, shown) else before) or mark
             # Once the session is over, the vendor's own previous_close may be that session's.
             prev = before or (None if over else prev)
         else:
