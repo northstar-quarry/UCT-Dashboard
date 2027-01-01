@@ -10,6 +10,8 @@
 //      did change under it, the catch-up did run after the swap, and the whole-array rules call the layer 'stale'
 //   C2 a chart the normal switch draws from the server's rows alone holds the same rows in every series
 //   C3 CONTROL one regular bar of the server's answer differs: the rule refuses, and the recorder sees the difference
+//   C5 (2027-01-01, `uct.press.softVolume`) volumes of the store a share or two apart in bars off screen that nothing reads: no canvas call
+//      differs between the swap and its catch-up, and afterwards the chart holds the store's volumes
 //   C4 what a chart says it reads (`rowsBack` in its report): a number on that board; null in the extended view, with a
 //      script or a server study, a comparison, a custom header stat, Heikin Ashi, and with the switch off
 // All prices are synthetic.
@@ -83,6 +85,7 @@ async function load({ on = true } = {}) {
     vis: await import('./chart/boardVisibility'),
     LayerPaintContext: (await import('./chart/layerPaint')).LayerPaintContext,
     db: await import('./chart/doubleBuffer'),
+    sw: await import('./chart/pressSwitch'),
     barsNowFor: (await import('./chart/useDoubleBuffer')).barsNowFor,
   }))
   expect(M.__barStore, 'NON-VACUITY: the chart reads the bar store').toBe(true)
@@ -188,6 +191,35 @@ describe('the real chart, swapped to on the same picture', () => {
     })
     await settle(() => x.reports.at(-1).bars.length === WHOLE.length, 'the re-render')
     expect(M.rec.drawingOf(S.chart), 'the recorder cannot see a moved bar').not.toEqual(before)
+  }, 90_000)
+
+  it('C5 volumes a share or two apart, far off screen: nothing moves, and the store\'s volumes come after the paint', async () => {
+    const settings = { ...BOARD, volume: { maPeriod: 50, hvcEnabled: true } }, props = { markVolumeExtremes: true }
+    const M = await load()
+    const x = await hiddenLayer(M, { settings, props })
+    const report = x.reports.at(-1)
+    const free = 200 + 4 + report.rowsBack
+    expect(report.rowsBack, 'the yearly volume high is read').toBeGreaterThanOrEqual(252)
+    expect(free, 'NON-VACUITY: some of the rows compared are free').toBeLessThan(590)
+    const apart = new Map(DEVICE.slice(0, -free).filter((b) => b.v >= 2000).map((b, i) => [b.t, b.v + (i % 2 ? 1 : 2)]))
+    const server = WHOLE.map((b) => (apart.has(b.t) ? { ...b, v: apart.get(b.t) } : b))
+    const volumes = () => [...S.live.values()].filter((y) => y.chart === S.chart).map((y) => y.s.data()).filter((d) => d.length && d.every((p) => p.value === undefined || Number.isInteger(p.value)) && d.at(-1).value === DEVICE.at(-1).v)
+    let atSwap = null
+    act(() => {
+      M.land(M.ACTION.REST_FULL, answer(server))
+      M.sw.__setPressSoftVolumeForTests(false)
+      expect(decide(M, report), 'its switch off').toEqual({ flip: false, why: 'stale', same: 'volume' })
+      M.sw.__setPressSoftVolumeForTests(null)
+      expect(decide(M, report)).toEqual({ flip: true, why: 'flip', byContent: true, tail: true, same: true })
+      x.vis.showsCurrent = 'tail'
+      try { x.vis.flip('visible') } finally { x.vis.showsCurrent = false }
+      atSwap = { canvas: M.rec.drawingOf(S.chart), vol: volumes().map((d) => d.map((p) => p.value)) }
+    })
+    await settle(() => x.reports.at(-1).bars.length === WHOLE.length, 'the catch-up after the paint')
+    expect(atSwap.canvas.length, 'NON-VACUITY: the recorder saw a chart').toBeGreaterThan(1500)
+    expect(M.rec.drawingOf(S.chart), 'the picture moved after the swap').toEqual(atSwap.canvas)
+    expect(atSwap.vol, 'the volume bars, as the device had them').toEqual([DEVICE.map((b) => b.v)])
+    expect(volumes().map((d) => d.map((p) => p.value)), '...and as the store has them').toEqual([DEVICE.map((b) => apart.get(b.t) ?? b.v)])
   }, 90_000)
 
   it('C4 what a chart says it reads', async () => {

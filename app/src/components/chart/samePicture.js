@@ -62,6 +62,14 @@
 // ⛔ A VOLUME IS EXACT, AS A PRICE IS. An allowance for closed bars the server restates by a hair was built and taken out
 // (2026-12-29, the review of #6772): of 109 recorded refusals 3 differed in volumes alone, by 0.002%, 0.105% and 0.392%, so
 // 0.1% would have kept one of them, and it was the one place where the later re-render could move a drawn bar.
+// ⚡ (2027-01-01, pressSwitch `uct.press.softVolume`) ...BUT FOR A FEW SHARES IN A BAR NOBODY SEES AND NOTHING READS. The history files
+// a chart's older rows come from count a bar's volume a share or two apart from the device's copy. In the regular-hours view a
+// volume may differ by SOFT_SHARES in a row that is
+//   left of the view (and its edge) by more than any study reads back (`rowsBack`: the volume average, the 52-week high and the
+//     session's VWAP are in it), so no number on screen is made from it, and
+//   older than every bar a drawing stands on (an anchored VWAP adds up the volumes from its own bar on).
+// Its time and prices are exact as ever, a thin bar's volume too, and the gold bar has to be the same one on both sides. The store's
+// volume comes with the re-render after the paint, off screen.
 //
 // COST: the walk stops at the rows the picture needs (`max`: the view, two sessions, the studies' reach; then a drawing's first
 // bar), whatever the arrays hold, and a pair is walked once: remembered by the arrays' identity (doubleBuffer `_eqMemo`'s
@@ -71,7 +79,7 @@ import { isRthBar, toChartTime } from './barTime'
 import { offGrid } from './offGridBars'
 import { sessionRows } from './historyLookback'
 import { VIEW_LOOKBACK_ROWS } from './paintLog'
-import { pressSamePictureOn, pressSamePictureWideOn } from './pressSwitch'
+import { pressSamePictureOn, pressSamePictureWideOn, pressSoftVolumeOn } from './pressSwitch'
 
 /** The longest array asked about (doubleBuffer BARS_EQUAL_MAX): a longer one is refused. */
 export const SAME_PICTURE_MAX = 60_000
@@ -84,6 +92,12 @@ const DATE_TFS = new Set(['D', 'W', 'M'])
 /** Bars beyond the view's width that its left edge draws from: the one it cuts, the one a line comes in from, that one's previous
  *  close, and the half bar by which two views may differ (doubleBuffer viewParity). */
 export const EDGE_ROWS = 4
+/** How many shares a volume may differ by in a row that is off screen and read by nothing. Measured 2027-01-01, a month of hour bars of
+ *  1,011 popular names, the device's copy against the history files: of 148,724 with equal prices 57,728 differ by one or two shares,
+ *  454 by three or four, and 12,003 by more (other trades counted: another bar). Only where both volumes are 1,000 times that or more:
+ *  one unbroken scroll or zoom back right after the press reaches such a row before the store's volume does, and in a thin bar two
+ *  shares are a column's height (the review of #7133). */
+export const SOFT_SHARES = 2
 
 const _memo = new WeakMap()   // now -> WeakMap(drawn -> walk)
 const _stats = { let: 0, refused: 0, walks: 0, memo: 0 }
@@ -114,20 +128,23 @@ function _loudBefore(rows, from, v, every) {
   return false
 }
 
-function _walk(now, drawn, tf, max, from, every, forming) {
+function _walk(now, drawn, tf, max, from, every, forming, soft) {
   let i = now.length - 1
   let j = drawn.length - 1
   let n = 0
-  let top = -1   // the highest volume among the equal rows
+  let top = -1, was = -1   // the highest volume among the equal rows, on either side (not the same once one differs by a few shares)
+  let at = -1, atWas = -1   // ...and its row, the earliest of equals
   let prev = Infinity
   let live = null   // the forming bar, when the two sides differ in it: the larger of its two volumes
+  let met = false   // a bar whose volume alone differs was met: only then do `soft` and `from` decide anything
   const dated = DATE_TFS.has(tf)
   const is = dated ? 'string' : 'number'
   const end = (why) => {
     // would the gold bar (the highest volume held, the earliest of equals: chartDerived highestVolumeBar) stand among the
     // equal rows on one side and be older than them on the other?
-    const gold = n > 0 && (_loudBefore(now, i, top, every) !== _loudBefore(drawn, j, top, every) || (live !== null && !(live < top)))
-    return { n, end: why, gold, since: prev }
+    const older = n > 0 && _loudBefore(now, i, top, every)
+    const gold = n > 0 && (older !== _loudBefore(drawn, j, was, every) || (!older && at !== atWas) || (live !== null && !(live < top)))
+    return { met, w: { n, end: why, gold, since: prev } }
   }
   for (;;) {
     if (n >= max && (prev <= from || n >= DRAWING_ROWS)) return end('enough')
@@ -139,32 +156,36 @@ function _walk(now, drawn, tf, max, from, every, forming) {
     if (x !== y) {
       if (x.t !== y.t) return end(!dated && (offGrid(x.t, tf) || offGrid(y.t, tf)) ? 'offgrid' : 'missing')
       const no = x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o ? 'price' : x.v !== y.v ? 'volume' : null
-      if (no) { if (!(forming && n === 0)) return end(no); live = Math.max(x.v, y.v) }
+      if (no && forming && n === 0) live = Math.max(x.v, y.v)
+      else if (no) {
+        if (no === 'volume') met = true
+        if (!(no === 'volume' && n >= soft && x.t < from && Math.min(x.v, y.v) >= 1000 * SOFT_SHARES && Math.abs(x.v - y.v) <= SOFT_SHARES)) return end(no)
+      }
     }
     if (!dated && offGrid(x.t, tf)) return end('offgrid')
     if (n > 0 && !(x.t < prev)) return end('order')
     prev = x.t
-    if (x.v > top && !(live !== null && n === 0)) top = x.v
+    if (!(live !== null && n === 0)) { if (x.v >= top) { top = x.v; at = n } if (y.v >= was) { was = y.v; atWas = n } }
     n += 1; i -= 1; j -= 1
   }
 }
 
 /** Both arrays from the newest row back, as a chart draws them (regular hours; `every`: the extended view, every row; `forming`:
- *  the newest bar is still trading, and may differ): `n` equal drawn rows, and what ended the
+ *  the newest bar is still trading, and may differ; `soft`: from this row back a volume may differ by SOFT_SHARES): `n` equal drawn rows, and what ended the
  *  walk: 'whole' (both ran out: every drawn row equal), 'older' (one holds older rows), 'enough' (`max` rows are equal, and
  *  those back to the time `from`; the rest is not compared), or the difference met at row
  *  n + 1 ('missing', 'price', 'volume', 'offgrid', 'order', 'row'). `since`: the time of the oldest equal row. `gold`: see
  *  above. Remembered per pair. */
-export function samePictureWalk(now, drawn, tf, max = Infinity, from = Infinity, { every = false, forming = false } = {}) {
+export function samePictureWalk(now, drawn, tf, max = Infinity, from = Infinity, { every = false, forming = false, soft = Infinity } = {}) {
   let m = _memo.get(now)
   const mode = (every ? 1 : 0) + (forming ? 2 : 0)
   const held = m ? m.get(drawn) : undefined
-  const known = held && held.mode === mode ? held.w : undefined
+  const known = held && held.mode === mode && (!held.met || (held.soft === soft && held.from === from)) ? held.w : undefined
   if (known !== undefined && (known.end !== 'enough' || (known.n >= max && (known.since <= from || known.n >= DRAWING_ROWS)))) { _stats.memo += 1; return known }
   _stats.walks += 1
-  const w = _walk(now, drawn, String(tf), max, from, every, forming)
+  const { met, w } = _walk(now, drawn, String(tf), max, from, every, forming, soft)
   if (!m) { m = new WeakMap(); _memo.set(now, m) }
-  m.set(drawn, { mode, w })
+  m.set(drawn, { mode, met, soft, from, w })
   return w
 }
 
@@ -247,7 +268,7 @@ export function samePictureRefusal(report, now, need, seen = null) {
   const view = span ?? need - VIEW_LOOKBACK_ROWS
   const cover = Math.max(span ?? need, 2 * (sessionRows(tf, every ? 'extended' : 'rth') || 0))
   const from = typeof report.drawingsFrom === 'function' ? report.drawingsFrom() : dated ? '' : -Infinity   // (a chart that does not say: every row)
-  const mode = { every, forming: every && tf !== 'W' && tf !== 'M' && !!seen?.forming }
+  const mode = { every, forming: every && tf !== 'W' && tf !== 'M' && !!seen?.forming, soft: !every && pressSoftVolumeOn() ? view + EDGE_ROWS + report.rowsBack : Infinity }
   let max = Math.max(cover, report.rowsBack + view)
   let w = samePictureWalk(now, drawn, tf, max, from, mode)
   if (w.end === 'whole') { if (!(w.n > 0)) return 'bars' }
