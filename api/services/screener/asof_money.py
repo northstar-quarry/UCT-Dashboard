@@ -59,7 +59,9 @@ CURRENCY, SHARES, RECEIPT, LARGE, FUND, PRICE, SHELL = FACTS = ("_currency", "_s
 PER_SHARE = frozenset({"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps"})
 SIZED = ("market_cap", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield")
 OF_THE_COUNT = frozenset({"ps", "pb", "p_fcf", "p_ocf", "fcf_yield", "shares_outstanding"}) | PER_SHARE - {"eps_ttm"}
-FILED = PER_SHARE | (OF_THE_COUNT - {"shares_outstanding"}) | {"pe_ttm", "earnings_yield", "dividend_yield"}
+#: What rests on a filing for each share, or on their number. ⛔ Not the dividend yield: that is dollars paid on the share that is
+#: listed over its price (`asof_dividends`), whatever the company reports in and however many shares it counts.
+FILED = PER_SHARE | (OF_THE_COUNT - {"shares_outstanding"}) | {"pe_ttm", "earnings_yield"}
 PRINTED = PER_SHARE | {"enterprise_value", "working_capital"}
 MONEY = FILED | OF_THE_COUNT | PRINTED | {"market_cap"}
 
@@ -660,7 +662,7 @@ def believable(size: float, traded, price, close, known: dict) -> bool:
 def own_security(row: dict, count) -> None:
     """A rebuilt row of a company's note or preferred share, in place. The filings count and pay the company's common share, so
     nothing that rests on one is this security's; its value is that day's price times its own `count`, where one is known."""
-    for c in OF_THE_COUNT | FILED | {"market_cap"}:
+    for c in OF_THE_COUNT | FILED | {"market_cap", "dividend_yield"}:
         row.pop(c, None)
     if count and row.get("price"):
         row["market_cap"] = row["price"] * count
@@ -763,7 +765,7 @@ def just_listed(row: dict, close, count) -> None:
 def _times(row: dict, by: dict) -> None:
     """... in place, but for what is filed for each share: it was so for the shares of that report."""
     for c, x in by.items():
-        if c not in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield") and row.get(c) is not None:
+        if c not in ("eps_ttm", "pe_ttm", "earnings_yield") and row.get(c) is not None:
             row[c] *= x
 
 
@@ -929,7 +931,7 @@ def _by(size: float = 1.0, shares: float = 1.0) -> dict:
     """What a day's figures are multiplied by: the company is `size` times what was held, its shares `shares` times as many."""
     return {**dict.fromkeys(("market_cap", "ps", "pb", "p_fcf", "p_ocf"), size), "fcf_yield": 1.0 / size,
             **dict.fromkeys(("shares_outstanding", "pe_ttm"), shares),
-            **dict.fromkeys(PER_SHARE | {"earnings_yield", "dividend_yield"}, 1.0 / shares)}
+            **dict.fromkeys(PER_SHARE | {"earnings_yield"}, 1.0 / shares)}
 
 
 def correction(ticker: str, session: int, value, price, count, ps, close, known: dict, splits) -> "dict | None":
@@ -961,7 +963,9 @@ def correction(ticker: str, session: int, value, price, count, ps, close, known:
     if own and _near(UNCOUNTED.get(ticker, 0.0) * value, close * known[SHARES], 1.3):
         return _by(size=UNCOUNTED[ticker], shares=UNCOUNTED[ticker])
     if own or RECEIPT in known:
-        right = recounted(ticker, value, closes, known, own, ps)
+        # few shares are few, not thousands, where a merger of shares came later (Seanergy's 2.8 million of August 2019)
+        merged = any(ratio < 1.0 and day > session for day, ratio in splits or ())
+        right = recounted(ticker, value, closes, known, own, None if merged else ps)
         return right and {**dict.fromkeys(OF_THE_COUNT | FILED if RECEIPT in known else OF_THE_COUNT), "market_cap": right / value}
     small, later = filed / value, [*_products(splits or (), session), UNCOUNTED.get(ticker, 1.0)]
     for ratio in later:

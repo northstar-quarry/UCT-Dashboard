@@ -1,4 +1,5 @@
-"""A print that adds no shares sets no price outside the regular session (2026-12-31: false candles at 19:00 ET).
+"""What a print may not do outside the regular session: set a price without adding shares, and make a candle's wick and volume with
+a block done earlier (the second part, below). First: a print that adds no shares sets no price (2026-12-31: false candles at 19:00 ET).
 
 At 19:00 ET the listing market reports a NYSE name's official close once more (condition 38, Corrected Consolidated
 Close). The live feed opened a candle with it although nobody traded: BHP, BCS and KO showed a flat one at the official
@@ -188,6 +189,59 @@ def test_the_exchanges_own_close_report_is_handled_as_before():
 def test_the_filter_switched_off_filters_nothing(monkeypatch):
     monkeypatch.setattr(tc, "FILTER_ENABLED", False)
     assert bbm.print_counts([38], REPORT) == (True, True, True)
+    assert bbm.print_counts([12, 22], _at(17, 5)) == (True, True, True)
+
+
+# ── A block done at the close and reported after it (12 and 22, 2026-12-31): made-up names and prices ──
+EVENING = _at(17, 5)
+LATE = [12, 22]
+
+
+@pytest.mark.parametrize("conditions", [[12, 22], [22, 12], (12, 22), [13, 22], [12, 14, 22, 41]])
+@pytest.mark.parametrize("t", [_at(16, 0), EVENING, _at(19, 59), _at(8, 0) - 11 * 60 * MIN, _at(9, 29)], ids=["16:00", "17:05", "19:59", "the evening before", "09:29"])
+def test_a_late_block_counts_for_nothing_outside_the_session(conditions, t):
+    """By the table it would move high / low and the volume."""
+    assert tc.classify3(conditions, ts_ms=t) == (True, False, True)
+    assert bbm.print_counts(conditions, t) is bbm.IGNORED
+
+
+@pytest.mark.parametrize("conditions", [[22], [12, 22], [13, 22], [22, 37]])
+def test_inside_the_session_the_table_decides(conditions):
+    for t in (_at(9, 30), IN_SESSION, _at(15, 59) + 59_999):
+        assert bbm.print_counts(conditions, t) == tc.classify3(conditions, ts_ms=t) != bbm.IGNORED
+
+
+@pytest.mark.parametrize("conditions", [[22], [12], [13], [2, 12], [12, 37], [12, 14, 41], [5, 12], ["12", "22"], "22", None, []])
+def test_a_trade_that_is_not_both_counts_as_the_table_says(conditions):
+    assert bbm.print_counts(conditions, EVENING) == tc.classify3(conditions, ts_ms=EVENING) != bbm.IGNORED
+
+
+def test_alone_in_its_minute_a_late_block_opens_no_candle():
+    f = _Feed("ZZLATE")
+    f.trade(EVENING - 3 * MIN, 50.10, 200, [12])
+    before = f.state()
+    f.sent.clear()
+    f.trade(EVENING + 4_000, 49.20, 600_000, LATE)
+    assert f.sent == [] and f.state() == before, "no candle, no volume, and the feed's clock stands"
+
+
+@pytest.mark.parametrize("place", [0, 1, 2, 3])
+def test_among_real_trades_a_late_block_makes_no_wick_and_adds_no_volume(place):
+    prints = [(EVENING + 5_000, 50.00, 100, [12]), (EVENING + 20_000, 50.04, 400, [12, 14, 41]), (EVENING + 40_000, 50.02, 7, [12, 37])]
+    prints.insert(place, (EVENING + [250, 10_000, 30_000, 50_000][place], 49.20, 600_000, LATE))
+    f = _Feed("ZZLATE")
+    for p in prints:
+        f.trade(*p)
+    assert f.bars("1") == [(EVENING, 50.00, 50.04, 50.00, 50.04, 507)]
+    assert f.bars("5") == [(EVENING, 50.00, 50.04, 50.00, 50.04, 507)]
+    assert not [m for m in f.sent if "49.2" in json.dumps(m, default=str)], "a chart was told of it"
+
+
+def test_a_late_block_on_the_tape_a_first_look_reads_is_left_out_too():
+    f = _seeded([(T0 + MIN + 1_000, 90.00, 600_000, LATE), (T0 + MIN + 4_000, 94.25, 40, [12])])
+    assert f.bars("1") == [(T0 + MIN, 94.25, 94.30, 94.25, 94.30, 50)]
+    f = _seeded([(T0 + 2_000, 90.00, 600_000, LATE)], tape_from=T0)
+    assert f.bars("30") == [(T0, 94.30, 94.30, 94.30, 94.30, 10)]
 
 
 def test_the_second_candle_feed_follows_the_same_rule(monkeypatch):
@@ -202,9 +256,10 @@ def test_the_second_candle_feed_follows_the_same_rule(monkeypatch):
         assert realtime_candle.get_current("KO", "1") is None
         realtime_candle_feed.on_trade("KO", {"t": T0 + 5_000, "p": 94.25, "s": 40, "c": [12]})
         realtime_candle_feed.on_trade("KO", {"t": T0 + 9_000, "p": 94.11, "s": 8_831_741, "c": [38]})
+        realtime_candle_feed.on_trade("KO", {"t": T0 + 9_500, "p": 90.00, "s": 600_000, "c": LATE})
         bar = realtime_candle.get_current("KO", "1")
         assert [bar[k] for k in "ohlcv"] == [94.25, 94.25, 94.25, 94.25, 40]
-        assert realtime_candle_feed.status()["massive_applied"] == 1, "one trade was taken in; neither report was"
+        assert realtime_candle_feed.status()["massive_applied"] == 1, "one trade was taken in; no report was"
     finally:
         realtime_candle_feed._reset()
         realtime_candle._reset()

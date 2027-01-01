@@ -96,7 +96,8 @@ def blanks(row):
     return {c for c, v in row.items() if v is None}
 
 
-PRICED = {"eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield", "book_value_ps",
+#: ⛔ Not the dividend yield: dollars paid on the listed share over its price (`asof_dividends`), whatever the company reports in and counts.
+PRICED = {"eps_ttm", "pe_ttm", "earnings_yield", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield", "book_value_ps",
           "cash_ps", "revenue_ps", "fcf_ps"}
 
 
@@ -337,7 +338,7 @@ def told(ticker, session, value, price, count, known, splits=(), close=None, ps=
 
 
 SIZED = {"market_cap", "ps", "pb", "p_fcf", "p_ocf"}
-EACH = {"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps", "earnings_yield", "dividend_yield"}
+EACH = {"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps", "earnings_yield"}
 
 
 def test_m8_a_value_far_under_the_filings_count_goes_onto_it():
@@ -918,7 +919,7 @@ def test_m20_a_size_is_set_against_the_reports():
     times = asof_money.reported("BCE", 20250916, []) / 312.82e6
     assert times == pytest.approx(2.97, abs=0.01) and all(got[c] == pytest.approx(times) for c in SIZED | {"shares_outstanding"}) and got["fcf_yield"] == pytest.approx(1 / times)
     assert got["book_value_ps"] == got["revenue_ps"] == got["cash_ps"] == got["fcf_ps"] == pytest.approx(1 / times)
-    assert {got[c] for c in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield")} == {1.0}      # filed for each share as they are
+    assert {got[c] for c in ("eps_ttm", "pe_ttm", "earnings_yield")} == {1.0} and "dividend_yield" not in got      # filed for each share as they are
     # the dataset's size beside a right number of shares: only what rests on the size
     got = told("BCE", 20250916, 23.30 * 312.82, 23.30, 932.5, known)
     assert {c for c, by in got.items() if by != 1.0} == SIZED | {"fcf_yield"} and got["market_cap"] == pytest.approx(times)
@@ -1349,6 +1350,9 @@ def test_m27_the_file_of_covers():
     # each side of the day on which a ticker went over to another company, and a company under its former ticker
     ("IR", 20181005, 199, []), ("CZR", 20160110, 46.79, []), ("CZR", 20181124, 77.39, []), ("CZR", 20200704, 98.53, []), ("WES", 20160117, 218.9, []), ("ACH", 20080216, 42.23, []),
     ("ACH", 20180807, 62.11, []), ("ACH", 20261218, 2.564, []),
+    # days under a former ticker that had no size, or one off the covers (Cree, ZAIS Financial, Ambac, Westport, Glowpoint, Ritter, Communications Systems)
+    ("WOLF", 20101014, 108.46, []), ("RC", 20130301, 7.971, []), ("OSG", 20160701, 45.08, []), ("AETR", 20161101, 110.11, []), ("TWAV", 20150302, 37.77, []), ("FFR", 20161101, 10.73, []),
+    ("SUNE", 20160301, 8.761, []), ("AVX", 20210802, 14.98, []), ("FIEE", 20210811, 45.83, []), ("RIOT", 20120713, 7.7165, []), ("MF", 20240912, 27.0, []),
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
     assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)
@@ -1373,7 +1377,7 @@ def test_m24_a_shells_founders_hold_a_part_of_it():
     on = lambda count, by=None, known=known: told("GPAC", 20250916, 10.1 * (by or count), 10.1, count, known)
     got = on(30)
     assert all(got[c] == pytest.approx(1.25) for c in SIZED | {"shares_outstanding"}) and got["fcf_yield"] == got["book_value_ps"] == pytest.approx(0.8)
-    assert {got[c] for c in ("eps_ttm", "pe_ttm", "dividend_yield")} == {1.0}
+    assert {got[c] for c in ("eps_ttm", "pe_ttm")} == {1.0} and "dividend_yield" not in got
     assert on(37.5) is None is on(32) and on(60) is None                  # whole; as good as whole; before some gave theirs back
     assert on(25.1)["market_cap"] == pytest.approx(37.5 / 25.1) and on(24.9) is None      # it has sold others since
     assert on(30, known=stock(10.2, 37.5)) is None and on(30, by=31) is None              # no shell; a size of another source
@@ -1616,6 +1620,10 @@ def test_m11_a_count_filed_in_thousands():
     assert got["market_cap"] == 1000.0 and got["ps"] is None and "pe_ttm" not in got
     assert told("FCEL", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), ps=0.9) is None      # a thousandth of today's shares, before it sold the rest
     assert told("X", 20160615, 53.5, 52.39, 1.022, stock(32, 11_470), ps=0.0027) is None
+    # where a merger of shares came later few are few, with much sold for each (Seanergy's 2.8 million of August 2019)
+    few = lambda splits: told("SHIP", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), splits, ps=0.0027)
+    assert few([(20200630, 0.0625)]) is None and few([(20180102, 2.0), (20200630, 0.0625)]) is None
+    assert few([(20160615, 0.1)])["market_cap"] == few([(20180102, 2.0)])["market_cap"] == few(None)["market_cap"] == 1000.0
     # and a hundred times too many (Total in June 2019) are no thousand
     assert told("X", 20190614, 12_870_000, 52.0, 247_500, stock(80, 2330))["market_cap"] == 1 / 100
 
