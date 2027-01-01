@@ -1204,13 +1204,17 @@ function _regularCopy(state, p, source) {
   if (source === 'device') return p.eth !== true
   return (source === 'idb' || source === 'mem') && p.ext_whole !== true
 }
+/** ⛔ For one evening (2026-12-31) the weeks of these six indexes were dated on Sundays; the right ones have a key of their own (bar_contract `_SERIES_VERSION`).
+ *  A copy saved without any key (utils/prefetchBars, before a page's first chart has loaded) may hold those Sundays: merged, every week stood twice. */
+const REKEYED_WEEKS = /^b2:(SPX|NDX|RUT|DJX|XSP|XND):W:/
 /** Does answer `p` name ANOTHER row series than `state` holds: another cache_key or adj_basis (`ckChanged`, `ckWhy`),
  *  or a risen history_rev (`histRose`)? The ONE test applyRest resets on and `answerReplacesHistory` reads. */
 function _identityChange(state, p) {
   const inCk = p.cache_key ?? null
   const inHist = numOrNull(p.history_rev)
   const inAdj = _stampOf(p)
-  const ckDiff = inCk != null && state.cacheKey != null && inCk !== state.cacheKey
+  // ⛔ (2026-12-31) ...AND HELD ROWS THAT NAME NO SERIES, UNDER THE SIX WEEKLY INDEX SERIES MADE ANEW (`REKEYED_WEEKS`) ONLY
+  const ckDiff = inCk != null && (state.cacheKey != null ? inCk !== state.cacheKey : REKEYED_WEEKS.test(inCk) && state.bars.length > 0)
   const ckChanged = ckDiff || (inAdj != null && state.adjBasis != null && inAdj !== state.adjBasis)
   return { ckChanged, ckWhy: ckDiff ? 'cache_key' : 'adj_basis', histRose: inHist != null && state.historyRev != null && inHist > state.historyRev,
     histFell: _unprovenRevFell(state, inHist) }
