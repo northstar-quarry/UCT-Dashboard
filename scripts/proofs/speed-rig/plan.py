@@ -165,7 +165,8 @@ def live_passes() -> list[dict]:
     # machine, on the first name given (stay_open.mjs; read by stay_read.mjs): the live price and every minute's volume at the connection's end
     out.append({"name": "LIVE-stay", "args": ["--minutes=20"], "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": []})
     # (2027-01-01) THE NEW DAY'S CANDLE on charts that stood open since before 9:30 (day_watch.mjs): Monday 2027-01-04, and three minutes of it as a trial
-    for what, when, first in (("day", "--until=2027-01-04T14:52:00Z", "--first=2027-01-04T14:31:30Z"), ("daytry", "--minutes=3", "")):
+    for what, when, first in (("day", "--until=2027-01-04T14:52:00Z", "--first=2027-01-04T14:31:30Z"), ("daytry", "--minutes=3", ""),
+                              ("holiday", "--until=2027-01-01T14:38:00Z", "")):          # (a day off: no candle may come)
         for show, ls in (("stand", ""), ("grid", ""), ("away", ""), ("away-on", "--ls=uct.dayLive=1")):
             out.append({"name": f"LIVE-stay-{what}-{show}", "args": [x for x in (f"--show={show.split('-')[0]}", when, first if show.startswith("away") else "", ls) if x],
                         "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": [], "tool": "day_watch.mjs"})
