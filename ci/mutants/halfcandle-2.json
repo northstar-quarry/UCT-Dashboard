@@ -1,0 +1,70 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "HC2",
+   "mutant": "never taken over",
+   "file": "api/services/bars_live_store.py",
+   "from": "            if same and _boundary_over(r):\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC4",
+   "mutant": "a push right after the end counts",
+   "file": "api/services/bars_live_store.py",
+   "from": "B0_OVER_S = 60.0\n",
+   "to": "B0_OVER_S = 0.0\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC6",
+   "mutant": "a resync at any time",
+   "file": "api/services/bars_live_store.py",
+   "from": "                    missed = missed and _now_wall() < r[\"first_full_bucket_ms\"] / 1000.0 - RESYNC_SPARE_S\n",
+   "to": "                    missed = missed and True\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC8",
+   "mutant": "a resync even when nothing was acknowledged",
+   "file": "api/services/bars_live_store.py",
+   "from": "                    missed = missed and _now_wall() < r[\"first_full_bucket_ms\"] / 1000.0 - RESYNC_SPARE_S\n",
+   "to": "                    missed = _now_wall() < r[\"first_full_bucket_ms\"] / 1000.0 - RESYNC_SPARE_S\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC10",
+   "mutant": "a process that took over starts to count again",
+   "file": "api/services/bars_live_store.py",
+   "from": "    _state[\"past_b0\"] = 2                       # (`_boundary_over`: known, whatever this process is saved with first)\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC12",
+   "mutant": "the saved count is not read",
+   "file": "api/services/bars_live_store.py",
+   "from": "                     \"b0_over\": bool(body.get(\"b0_over\")),\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC14",
+   "mutant": "a minute of the bucket itself is proof",
+   "file": "api/services/bars_live_store.py",
+   "from": "    return bool(r.get(\"b0_over\")) or int(r.get(\"watermark_ms\") or 0) >= int(r[\"first_full_bucket_ms\"])\n",
+   "to": "    return bool(r.get(\"b0_over\")) or int(r.get(\"watermark_ms\") or 0) >= int(r[\"first_full_bucket_ms\"]) - 300_000\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC16",
+   "mutant": "pushes are not counted",
+   "file": "api/services/bars_live_store.py",
+   "from": "                _state[\"past_b0\"] += 1\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  }
+ ]
+}

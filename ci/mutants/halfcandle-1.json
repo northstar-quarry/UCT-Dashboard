@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "HC1",
+   "mutant": "the old rule: the same socket is always taken over",
+   "file": "api/services/bars_live_store.py",
+   "from": "            if same and _boundary_over(r):\n",
+   "to": "            if same:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC3",
+   "mutant": "one push is proof enough",
+   "file": "api/services/bars_live_store.py",
+   "from": "            \"b0_over\": _state[\"past_b0\"] >= 2,\n",
+   "to": "            \"b0_over\": _state[\"past_b0\"] >= 1,\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC5",
+   "mutant": "a resync up to the last second",
+   "file": "api/services/bars_live_store.py",
+   "from": "RESYNC_SPARE_S = 20.0\n",
+   "to": "RESYNC_SPARE_S = 0.0\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC7",
+   "mutant": "never a resync",
+   "file": "api/services/bars_live_store.py",
+   "from": "                    missed = missed and _now_wall() < r[\"first_full_bucket_ms\"] / 1000.0 - RESYNC_SPARE_S\n",
+   "to": "                    missed = False\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC9",
+   "mutant": "the count lives on into the next epoch",
+   "file": "api/services/bars_live_store.py",
+   "from": "    _state[\"past_b0\"] = 0\n    _covered5.clear()\n",
+   "to": "    _covered5.clear()\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC11",
+   "mutant": "the count is not saved",
+   "file": "api/services/bars_live_store.py",
+   "from": "            \"b0_over\": _state[\"past_b0\"] >= 2,\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC13",
+   "mutant": "a minute of a later bucket is no proof",
+   "file": "api/services/bars_live_store.py",
+   "from": "    return bool(r.get(\"b0_over\")) or int(r.get(\"watermark_ms\") or 0) >= int(r[\"first_full_bucket_ms\"])\n",
+   "to": "    return bool(r.get(\"b0_over\"))\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC15",
+   "mutant": "without any minute so far: all days again",
+   "file": "api/services/bars_live_store.py",
+   "from": "    wm = r.get(\"watermark_ms\") or (r.get(\"first_full_bucket_ms\") or 0) - BUCKET_S * 1000\n    if wm <= 0:\n",
+   "to": "    wm = r.get(\"watermark_ms\")\n    if not wm:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  },
+  {
+   "id": "HC17",
+   "mutant": "the gaps of the taken-over names are forgotten",
+   "file": "api/services/bars_live_store.py",
+   "from": "                if r is not None:\n                    _gaps_from_restored_locked(r)\n",
+   "to": "                if r is not None and not same:\n                    _gaps_from_restored_locked(r)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_bars_live_half_candle.py tests/test_bars_live_store.py tests/test_bars_live_1m.py tests/test_bars_live_ckpt_off_push.py"
+  }
+ ]
+}
