@@ -34,11 +34,14 @@ afterAll(() => clock.restore())
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
 
-// sixty sessions of trades every ten minutes, 04:00 to 19:50, at each name's own price (AAA about 10, QQ about 110)
+// sixty sessions of trades every ten minutes, 04:00 to 19:50, at each name's own price (AAA about 10, QQ about 110, ...)
 const DAYS = []
 for (let ms = Date.UTC(2026, 10, 20); DAYS.length < 60; ms -= 86_400_000) { const d = new Date(ms); if (d.getUTCDay() % 6) DAYS.unshift(d.toISOString().slice(0, 10)) }
 const TRADES = DAYS.flatMap((d) => steady(et(d, 4, 0), et(d, 19, 50), 10))
-const MARKET = { AAA: TRADES, QQ: TRADES.map(([t, p]) => [t, p + 100]) }
+const ABOVE = { AAA: 0, QQ: 100, MM: 25, ZZ: 50, KK: 75 }
+const MARKET = Object.fromEntries(Object.entries(ABOVE).map(([n, d]) => [n, TRADES.map(([t, p]) => [t, p + d])]))
+const nameAt = (px) => Object.keys(ABOVE).find((n) => Math.abs(px - 10 - ABOVE[n]) < 5)
+const own = (n) => ABOVE[n] + 10.21   // its last extended price
 const EXT = '#f5a623'
 const quote = (px) => ({ price: px - 1, ext_session: 'post', ext_price: px })
 const CLOSED = [20, 30]
@@ -49,7 +52,7 @@ async function page(at, { swap = false, live = {} } = {}) {
   localStorage.clear()
   clock.retarget(iso(et(FRI, ...at, 30)))
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
-  Q.of = { AAA: quote(10.21), QQ: quote(110.21) }
+  Q.of = Object.fromEntries(Object.keys(ABOVE).map((n) => [n, quote(own(n))]))
   vi.stubGlobal('requestIdleCallback', (cb) => setTimeout(() => cb({ timeRemaining: () => 10, didTimeout: false }), 5))
   vi.stubGlobal('cancelIdleCallback', (h) => clearTimeout(h))
   vi.stubGlobal('fetch', vi.fn(async (url) => {
@@ -66,6 +69,7 @@ async function page(at, { swap = false, live = {} } = {}) {
     useDoubleBuffer: (await import('./chart/useDoubleBuffer')).useDoubleBuffer,
     vis: await import('./chart/boardVisibility'),
     LayerPaintContext: (await import('./chart/layerPaint')).LayerPaintContext,
+    neighbors: await import('./chart/neighborFrames'),
     noteMemberView: (await import('./chart/paintLog')).noteMemberView,
   }))
   installRecordingCanvas()
@@ -89,13 +93,13 @@ async function page(at, { swap = false, live = {} } = {}) {
     )))}</>
   }
   if (swap) M.noteMemberView(member, 80, { tf: '60' })
-  /** The chart on screen: the ticker its candles are of, and the price its orange line stands at. */
-  const seen = () => {
-    const ch = S.charts[swap ? buffer.at[buffer.v?.front] : S.charts.length - 1]
+  /** A chart (the one on screen): the ticker its candles are of, and the price its orange line stands at. */
+  const seen = (i = buffer.v?.front) => {
+    const ch = S.charts[swap ? buffer.at[i] : S.charts.length - 1]
     const candles = ch && [...S.live.values()].find((x) => x.chart === ch && x.kind === 'candle')?.s
     const last = candles?.data().at(-1)
     if (!last) return null
-    return { sym: last.close > 60 ? 'QQ' : 'AAA', tag: candles.priceLines().filter((l) => l.options().color === EXT).map((l) => l.options().price) }
+    return { sym: nameAt(last.close), tag: candles.priceLines().filter((l) => l.options().color === EXT).map((l) => l.options().price) }
   }
   const Board = swap ? Swapping : Pane
   let want = 'AAA', n = 0
@@ -106,15 +110,36 @@ async function page(at, { swap = false, live = {} } = {}) {
     await wait(300)
     expect(seen(), 'and it stays there').toEqual({ sym, tag: [tag] })
   }
-  return { shows, charts: () => S.charts.length, press: (sym) => act(async () => { want = sym; h.rerender(<Board want={want} n={n} />) }), again: () => act(async () => { h.rerender(<Board want={want} n={++n} />) }) }
+  /** The page expects `sym` next: a chart behind the shown one draws it. */
+  const behind = async (sym) => {
+    await act(async () => { M.neighbors.publishScanNeighbors(want, [sym], []) })
+    const at = () => [0, 1, 2].find((i) => i !== buffer.v.front && buffer.v.syms[i] === sym && seen(i)?.sym === sym)
+    await vi.waitFor(async () => { await wait(20); expect(at(), `${sym} behind the shown chart`).not.toBe(undefined) }, { timeout: 20_000, interval: 20 })
+    await wait(100)
+    return { ...seen(at()), chart: buffer.at[at()] }
+  }
+  return { shows, behind, press: (sym) => act(async () => { want = sym; h.rerender(<Board want={want} n={n} />) }), again: () => act(async () => { h.rerender(<Board want={want} n={++n} />) }) }
 }
 
 describe('PT the orange tag after a ticker change, 1h with extended hours', () => {
-  it.each([['one chart', false], ['the chart behind the shown one', true]])('PT1 the market closed (%s): each ticker at its own last extended price', async (_, swap) => {
-    const w = await page(CLOSED, { swap })
+  it('PT1 the market closed: each ticker at its own last extended price', async () => {
+    const w = await page(CLOSED)
     await w.shows('AAA', 10.21)
-    for (const [sym, tag] of [['QQ', 110.21], ['AAA', 10.21], ['QQ', 110.21]]) { await w.press(sym); await w.shows(sym, tag) }
-    if (swap) expect(w.charts(), 'NON-VACUITY: two charts took turns').toBeGreaterThan(1)
+    for (const sym of ['QQ', 'AAA', 'QQ']) { await w.press(sym); await w.shows(sym, own(sym)) }
+  }, 120_000)
+
+  it('PT1b the same on the charts behind the shown one, before and after they are shown', async () => {
+    const w = await page(CLOSED, { swap: true })
+    await w.shows('AAA', 10.21)
+    const used = []
+    for (const sym of ['QQ', 'MM', 'ZZ', 'KK', 'AAA', 'QQ']) {
+      const { chart, ...b } = await w.behind(sym)
+      used.push(chart)
+      expect(b, 'behind').toEqual({ sym, tag: [own(sym)] })
+      await w.press(sym)
+      await w.shows(sym, own(sym))
+    }
+    expect(used.length - new Set(used).size, 'NON-VACUITY: charts that had shown another ticker were used again').toBeGreaterThan(1)
   }, 120_000)
 
   it('PT2 in post-market the tag stands at the live candle of its own ticker', async () => {
