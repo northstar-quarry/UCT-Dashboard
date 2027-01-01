@@ -20,14 +20,15 @@ vi.mock('./barStoreSwitch', () => ({ BARSTORE: true }))
 vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { const t = setTimeout(fn, 1); return () => clearTimeout(t) } }))   // after the press, as on a page
 const painted = vi.hoisted(() => [])
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: (...a) => { painted.push(a) } }))
-const S = vi.hoisted(() => ({ pending: false, hold: null }))
-vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => S.pending, deepUnavailable: () => false, lakePending: () => true, historyComplete: () => false, deviceHold: () => S.hold, savedHold: () => null }))
+const S = vi.hoisted(() => ({ pending: false, hold: null, whole: false }))
+vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => S.pending, deepUnavailable: () => false, lakePending: () => true, historyComplete: () => S.whole, deviceHold: () => S.hold, savedHold: () => null }))
 
 const { useDoubleBuffer, planRetarget, withOverlay, overlayWrite, anchorOfKey, layerAnchorOf, takeHold, reportNamesRow, reportOfLeftRow, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
 const fr = await import('./flipReady')
+const { MIN_BAR_SPACING } = await import('./zoomOutLimit')
 const { __resetTfHabitForTests } = await import('./tfHabit')
 
 const DATE = '2026-10-15'
@@ -67,9 +68,9 @@ const log = () => db.doubleBufferStats().log
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('requestIdleCallback', undefined)
-  painted.length = 0; bars.clear(); S.pending = false; S.hold = null; member = { m: 1 }
+  painted.length = 0; bars.clear(); S.pending = false; S.hold = null; S.whole = false; member = { m: 1 }
   for (const s of ['AAA', 'BBB', 'CCC']) for (const tf of ['60', 'D', 'W']) fresh(s, tf)
-  __setDoubleBufferBarsSourceForTests((k) => bars.get(k) ?? null)
+  __setDoubleBufferBarsSourceForTests((k) => bars.get(k.replace(/@to=\d+$/, '')) ?? null)   // (an intraday chart's window at a date: the same rows here)
   panes = [0, 1].map(() => { const p = { m: meta(), focus: vi.fn(), viewDo: vi.fn() }; p.getDateMeta = () => p.m; return p })
   nf.__setNeighborFramesForTests(true); nf.__resetScanForTests()
   db.__resetDoubleBufferStatsForTests(); db.__setDoubleBufferForTests(true)
@@ -158,7 +159,7 @@ describe('a date press may swap', () => {
     expect([now(h).syms, now(h).anchs], 'then the next ticker').toEqual([['AAA', 'BBB'], [null, null]])
     expect(log(), 'decided once').toHaveLength(1)
   })
-  refused('the date is before the first candle', () => { panes[1].m = dated(KEY, { anchorEarliest: true }) }, 'view-short')
+  refused('the date is before the first candle', () => { S.whole = true; panes[1].m = dated(KEY, { anchorEarliest: true }) }, 'view-anchor')
   refused('the chart is off the frame its date gives', () => { panes[1].m = dated(KEY, { frame: { fromRight: 300, toRight: 140, locked: false } }) }, 'view-frame')
   refused('the chart holds another width', () => { panes[1].m = dated(`${DATE}|90`) }, 'view-anchor')
   refused('the chart holds the day before', () => { panes[1].m = dated('2026-10-14|160') }, 'view-anchor')
@@ -168,6 +169,26 @@ describe('a date press may swap', () => {
   refused('its rows do not reach the left edge', () => { panes[1].m = dated(KEY, { rows: 400 + 100 }) }, 'view-short')
   refused('a hand-set price scale on the chart shown', () => { panes[0].m = meta({ priceAuto: false }) }, 'view-price')
   refused('its device copy may not be shown yet', () => { S.hold = 'behind' }, 'device-hold')
+
+  it('B1 CONTROL a daily chart of a young name, its whole history drawn and short of the view, swaps; an intraday window does not', async () => {
+    for (const [tf, front] of [['D', 1], ['60', 0]]) {
+      const h = await typed({ tf, tfBar: [tf] })
+      S.whole = true
+      panes[1].m = dated(KEY, { rows: 400 + 100 })
+      go(h, { anchor: KEY, dateDraft: null })
+      expect([tf, now(h).front, log().at(-1).why]).toEqual([tf, front, front ? 'flip' : 'view-short'])
+      h.unmount(); S.whole = false
+    }
+  })
+
+  it('B1 CONTROL a view wider than the chart\'s own axis holds: at the frame the library clamps it to, it swaps', async () => {
+    const h = await typed()
+    const most = 90 / MIN_BAR_SPACING - 1, K = `${DATE}|${most + 40}`
+    go(h, { dateDraft: K }); await settle(h)
+    panes[1].m = dated(K, { plotWidthPx: 90, frame: { fromRight: 399.5 + most, toRight: 399.5, locked: false } })
+    go(h, { anchor: K, dateDraft: null })
+    expect([now(h).front, log().at(-1).why]).toEqual([1, 'flip'])
+  })
 
   it('B1 CONTROL the same short rows with nothing older to come swap', async () => {
     const h = await typed()
@@ -258,8 +279,12 @@ describe('a date press: the pure half', () => {
   it('D1 dateViewParity: that date, that width, at the frame it gives', () => {
     expect(db.dateViewParity(meta(), dated(), A)).toBe('ok')
     expect(db.dateViewParity(dated('2026-09-01|90'), dated(), A), 'the front may stand anywhere').toBe('ok')
-    for (const [m, want, why] of [[meta(), A, 'view-anchor'], [dated(), null, 'view-anchor'], [dated(), { date: DATE, width: 0 }, 'view-anchor'], [dated(KEY, { anchorFrame: null }), A, 'view-short'],
+    for (const [m, want, why] of [[meta(), A, 'view-anchor'], [dated(), null, 'view-anchor'], [dated(), { date: DATE, width: 0 }, 'view-anchor'], [dated(KEY, { anchorFrame: null }), A, 'view-anchor'],
       [dated(KEY, { replay: { on: true } }), A, 'replay'], [dated(KEY, { rows: 500 }), A, 'view-short']]) expect(db.dateViewParity(meta(), m, want)).toBe(why)
+    // wider than the axis holds (12 px: 119 bars): the frame clamped at its right edge, and no other
+    const clamp = (toRight) => dated(KEY, { plotWidthPx: 12, frame: { fromRight: toRight + 12 / MIN_BAR_SPACING - 1, toRight, locked: false } })
+    expect([399.5, 420].map((t) => db.dateViewParity(meta(), clamp(t), A))).toEqual(['ok', 'view-frame'])
+    expect(db.dateViewParity(meta(), dated(KEY, { plotWidthPx: 12 }), A), 'not clamped where the jump would be').toBe('view-frame')
     expect(db.dateViewParity(null, dated(), A)).toBe('view-unknown')
     expect(db.rowsAtDate(dated())).toBe(5000 - 400)
     expect(db.rowsAtDate(meta())).toBe(0)

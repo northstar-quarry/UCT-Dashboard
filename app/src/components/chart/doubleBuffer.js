@@ -555,15 +555,17 @@ export const ANCHOR_PRESENT = 'present'
  * (2027-01-01, `uct.press.dateSwap`) 'ok' when the hidden chart shows what the front would show after Enter on `want` ({date, width}:
  * what the date box sets, dateBoxNav anchorFor). The front is still where it was, so only what overrides a frame is asked of it
  * (a hand-set price scale, a running replay). The hidden chart holds that very date at that very width, sits at the frame the
- * date gives its own rows, and its rows hold the date and reach the frame's left edge. ⛔ Never a neighbouring day: a date that
- * is not equal refuses, and so does one before the chart's first candle (`anchorEarliest`: its oldest bars, with a note).
+ * date gives its own rows (on its own axis: a view wider than that axis holds is clamped there, as the jump's own draw clamps it:
+ * lockFrameOnAxis), and its rows hold the date and reach the frame's left edge. ⛔ Never a neighbouring day: a date that is not
+ * equal refuses, and so does one before the chart's first candle (`anchorEarliest`: its oldest bars, with a note). 'view-short' is
+ * the last answer: everything but the rows left of the view matched.
  */
 export function dateViewParity(front, shadow, want) {
   const b = viewBlocked(front) || viewBlocked(shadow)
   if (b) return b
   if (!want || !want.date || !(want.width > 0) || !sameAnchor(want, shadow.anchor ?? null)) return 'view-anchor'
-  const af = shadow.anchorFrame
-  if (!af || shadow.anchorEarliest) return 'view-short'
+  if (!shadow.anchorFrame || shadow.anchorEarliest) return 'view-anchor'
+  const af = lockFrameOnAxis(shadow.anchorFrame, shadow.plotWidthPx)
   if (!near(shadow.frame.fromRight, af.fromRight) || !near(shadow.frame.toRight, af.toRight)) return 'view-frame'
   return shortOf(shadow) ? 'view-short' : 'ok'
 }

@@ -529,9 +529,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // there means every other part matched (doubleBuffer.test.js pins that order).
     // ⛔ (#3033) never for a timeframe press: a timeframe press is framed by its own rules (tfViewParity), and a hidden
     // chart short of its frame at another timeframe is not what the switch would draw (useDoubleBuffer.tfFlip T5e)
-    if (!d.flip && d.why === 'view-short' && report && !tfPress && !anch && !cut && BARSTORE) {
+    // (2027-01-01, `uct.press.dateSwap`) ...and a date press of a D/W/M chart: it reads the same rows at a date as at the present, so
+    // the same proofs speak for it, and dateViewParity answers 'view-short' last too. Intraday reads a window there: refused.
+    if (!d.flip && d.why === 'view-short' && report && !tfPress && (!anch || (datePress && /^[DWM]$/.test(String(report.tf)))) && !cut && BARSTORE) {
       try {
-        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext }) || wholeWithoutJoin(report)) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
+        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext }) || wholeWithoutJoin(datePress ? { ...report, anchor: null } : report)) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
       } catch { /* the refusal stands */ }
     }
     // ⭐⭐ (2026-11-27, review of #2934: a typed cold ticker flipped to a shadow painted from a short page, and the deep

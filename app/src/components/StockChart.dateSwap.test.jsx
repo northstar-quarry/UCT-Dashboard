@@ -4,7 +4,7 @@
 // StockChart.viewDatePaint): what it drew last, the candle at its right edge, and the double buffer's own proof.
 //   R1 a trading day, a Sunday, a holiday, a half day and the Saturday after it (5m), a date after a name's last candle: the same
 //      frame, that day's or the last earlier candle at the right edge, and the proof says 'ok'
-//   R2 ⛔ a date before the first candle: the earliest candles on both roads, and the proof refuses it ('view-short')
+//   R2 ⛔ a date before the first candle: the earliest candles on both roads, and the proof refuses it ('view-anchor')
 //   R3 the date typed again as another day: the chart reports the new day on the same candles, and its frame is that day's
 //   R4 ⛔ a chart at the day before is not proved for the day typed, whatever candle both end at
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -207,7 +207,7 @@ describe('the real chart, hidden at a typed date and gone to it', () => {
     const f = await road(false, 'D', ['2004-08-02'])
     expect(round(h.out[0].drawn)).toEqual(round(f.out[0].drawn))
     expect(h.out[0].meta.anchorEarliest).toBe(true)
-    expect(dateViewParity(f.before, h.out[0].meta, { date: '2004-08-02', width: W })).toBe('view-short')
+    expect(dateViewParity(f.before, h.out[0].meta, { date: '2004-08-02', width: W })).toBe('view-anchor')
     expect(rowsThrough(ROWS.D.AAA, '2004-08-02')).toBe(0)
   })
 
