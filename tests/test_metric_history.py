@@ -317,7 +317,7 @@ def test_a_split_no_filing_had_counted(sizes):
     got = [v / 100e6 for v in _drawn("market_cap", "SNDK")]
     assert got[:13] == [1150] * 13 and got[13:] == pytest.approx([1138, 1136, 1138], rel=0.011)      # what the dataset gave stands
     assert _drawn("pe_ttm", "SNDK") == pytest.approx([3.0 * n * 8 / 1138 for n in FILES["SNDK"][:-1]] + [3.0], rel=1e-4)
-    assert _drawn("dividend_yield", "SNDK") == pytest.approx([2.0 * 1138 / n / 8 for n in FILES["SNDK"][:-1]] + [2.0], rel=1e-4)
+    assert _drawn("dividend_yield", "SNDK") == pytest.approx([2.0 * 1138 / n for n in FILES["SNDK"]], rel=1e-4)     # what was paid for a share: as it was
 
 
 def test_a_receipt_is_put_right_day_by_day(store, monkeypatch):
