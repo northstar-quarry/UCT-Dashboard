@@ -403,7 +403,7 @@ export function shownStatus(status) {
   if (says && run && run.state === RUN.RAN && run.waiting && run.waiting.length) {
     return { headline: WAITING_HEADLINE, state: SHOWN_STATE.WAITS_FOR_THE_BAR, run }
   }
-  if (says && status.lostDrawings) return { headline: LOST_DRAWINGS_HEADLINE, state: SHOWN_STATE.DRAWINGS_LOST, run }
+  if (says && status.lostDrawings && !(run && run.drawingsFromRun)) return { headline: LOST_DRAWINGS_HEADLINE, state: SHOWN_STATE.DRAWINGS_LOST, run }
   if (says && run && run.state === RUN.PENDING) return { headline: CHECKING_HEADLINE, state: PANEL_STATE.CHECKING, run }
   return { headline: status.headline, state: status.state, run }
 }
