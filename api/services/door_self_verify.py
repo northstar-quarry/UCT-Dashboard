@@ -3413,6 +3413,26 @@ def _without_timeframes(source: str, codes: Sequence[str]) -> str:
     return source
 
 
+def _days_through(days: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """The daily bars, through the last session the chart's minute bars ``rows`` hold: a chart's own daily bars include today,
+    the store's may end a session or more before (today is not finished). Each later session is its minutes' own day."""
+    out = [dict(b) for b in days]
+    newest = session_date(out, -1) if out else None
+    if newest is None:
+        return out
+    for i, b in enumerate(rows):
+        day = session_date(rows, i)
+        if day is None or day <= newest:
+            continue
+        key = int(day.strftime("%Y%m%d"))
+        if out[-1]["t"] != key:
+            out.append({"t": key, "o": b.get("o"), "h": b.get("h"), "l": b.get("l"), "c": b.get("c"), "v": b.get("v") or 0})
+            continue
+        last = out[-1]
+        last.update(h=max(last["h"], b["h"]), l=min(last["l"], b["l"]), c=b["c"], v=(last["v"] or 0) + (b.get("v") or 0))
+    return out
+
+
 def _with_minute_reads(upper: Any, sym: str, tf: str, syms: List[str], tfs: List[str], minute: List[str]) -> Any:
     """⭐⭐ (2026-12-19; 5 of the 26 checks skipped in the master readings of 2026-12-18: `timeframes: ['60']` on an
     intraday chart) A HIGHER INTRADAY TIMEFRAME IS READ AS THE CHART READS IT. The server's own lane does not resample
@@ -3441,10 +3461,12 @@ def _with_minute_reads(upper: Any, sym: str, tf: str, syms: List[str], tfs: List
         inner = (out.get("reads") or {}).get("read")
         if not dve.available():
             raise der.NotSupplied("no engine for a higher intraday timeframe")
-        first = engine(rows, [ssl.read_tree("", t, field) for _k, t, field in plan]) if rows else [[] for _ in plan]
+        by_day: List[List[Dict[str, Any]]] = []                 # the symbol's daily bars, read once a run
+        ahead = [p for p in plan if p[1] not in ("W", "M")]      # a week's or month's read is the daily bars', below
+        first = engine(rows, [ssl.read_tree("", t, field) for _k, t, field in ahead]) if rows and ahead else [[] for _ in ahead]
         if first is None:
             raise der.NotSupplied(f"{','.join(minute)} on a {tf} chart")
-        held = {key: col for (key, _t, _f), col in zip(plan, first)}
+        held = {key: col for (key, _t, _f), col in zip(ahead, first)}
 
         def read(key: str) -> Dict[str, Any]:
             k = ssl.parse_read_key(key)
@@ -3455,6 +3477,21 @@ def _with_minute_reads(upper: Any, sym: str, tf: str, syms: List[str], tfs: List
                 if not days:
                     raise LookupError(f"no daily bars of {sym} are held")
                 return {"v": ssl.daily_raw_column(k["field"], days, [dict(b) for b in rows], tf, sent.get("dailyNewestFinal") is True)}
+            if k and not k["sym"] and k["tf"] in ("W", "M") and k["tf"] in minute and not (k.get("intrabars") or k.get("inside")):
+                # ⭐⭐ (2027-01-01, multi_timeframe-025: "with `Average timeframe` set to W it draws nothing", said of a
+                # right 40-week average) A WEEK OR MONTH BELOW A DAY IS READ OFF THE SYMBOL'S DAILY BARS, as the chart
+                # reads it (`scriptColumns.js::weeksOnDays`). Resampled from the check's own few sessions of minutes, no
+                # week had finished, so every such read was empty here and full on the chart.
+                if key not in held:
+                    if not by_day:
+                        by_day.append(_days_through(read_history(sym, "D", confirm_cap("D")), rows))
+                    days, final = by_day[0], False          # the newest of them is the chart's own day, still open
+                    if len(days) < 30:
+                        raise der.NotSupplied(f"no daily bars of {sym} for its {k['tf']} reads")
+                    chart = [dict(b) for b in rows]
+                    held[key] = (ssl.period_starts(k["tf"], k["back"], chart, tf, {"bars": days, "newestFinal": final}) if k.get("start")
+                                 else ssl.weeks_on_days(k["tf"], k["field"], k["back"], days, chart, tf, final))
+                return {"v": held[key]}
             if k and not k["sym"] and k["tf"] in minute and not k.get("intrabars"):
                 if key not in held:
                     # (2026-12-31) reads further back come a block at a time: one engine run each was 15 s for twenty

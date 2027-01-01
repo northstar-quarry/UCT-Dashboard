@@ -217,6 +217,42 @@
    "to": "null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/pinePresentation.test.js",
    "expectRed": "a section named through a variable"
+  },
+  {
+   "id": "UC-26",
+   "mutant": "a weekly read below a day goes back to the check's own minutes",
+   "file": "api/services/door_self_verify.py",
+   "from": "k[\"tf\"] in (\"W\", \"M\") and k[\"tf\"] in minute",
+   "to": "k[\"tf\"] in () and k[\"tf\"] in minute",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_self_check_market_reads.py",
+   "expectRed": "test_THE_FINDING_a_weekly_read_on_a_five_minute_chart"
+  },
+  {
+   "id": "UC-27",
+   "mutant": "the days the store does not hold yet are not added",
+   "file": "api/services/door_self_verify.py",
+   "from": "by_day.append(_days_through(read_history(sym, \"D\", confirm_cap(\"D\")), rows))",
+   "to": "by_day.append(read_history(sym, \"D\", confirm_cap(\"D\")))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_self_check_market_reads.py",
+   "expectRed": "test_THE_FINDING_a_weekly_read_on_a_five_minute_chart"
+  },
+  {
+   "id": "UC-28",
+   "mutant": "a state is judged on the newest bars alone",
+   "file": "api/services/door_self_verify.py",
+   "from": "            v.findings = v.findings + stuck\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+   "expectRed": "test_THE_FINDING_a_state_with_no_way_out"
+  },
+  {
+   "id": "UC-29",
+   "mutant": "a part moved to a place counts as taken away",
+   "file": "api/services/edit_preserve.py",
+   "from": "takes_away(_MOVED_TO_A_PLACE.sub(\" \", message))",
+   "to": "takes_away(message)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_edit_keeps_parts.py",
+   "expectRed": "test_THE_FINDING_a_part_moved_to_a_place"
   }
  ]
 }
