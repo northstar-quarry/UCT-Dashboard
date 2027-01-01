@@ -74,6 +74,8 @@ SEAM_MAX_OFF = 0.10               # FMP vs the store's first value for the same 
 NEAR = 4                          # a quarter is filled where the nearest four both know agree (SEAM_MAX_OFF), all but one
 SAME_END_DAYS = 10                # the same quarter: two sources end it some days apart (a 52-week year)
 LATE_S = 45 * 86400               # the store's number for a quarter comes this long after FMP's at most, else FMP's until then
+A_PART = 2.0                      # FMP's sales of a quarter this much over the store's (three times them): the store has a part of them
+MOSTLY_PARTS = 0.2                # ... in this many of the quarters both know: FMP's alone
 SAME_ASSETS = 0.02                # total assets this near are of one company, whatever number it files under
 GOES_OVER = 2.0                   # ... and within this factor from one registration number's last quarter to the next one's first
 HOLE_DAYS = 200                   # with no more than this between them (a half-year's filer has 184)
@@ -123,6 +125,8 @@ SERIES = {
 #: series whose values are fractions near zero (compared against an absolute floor at the seam)
 FRACTION_SERIES = {"revenue_growth_yoy_q", "eps_growth_yoy_q", "gross_margin_ttm", "operating_margin_ttm",
                    "net_margin_ttm", "roe_ttm", "roa_ttm"}
+#: what the store works out from its sales
+OF_SALES = ("revenue_ttm", "net_margin_ttm", "revenue_growth_yoy_q")
 #: the anchor primitive whose newest period a series describes (metrics.METRICS' second element)
 ANCHOR = {"revenue_ttm": "revenue", "net_income_ttm": "net_income", "eps_diluted_ttm": "eps_diluted",
           "operating_cash_flow_ttm": "operating_cash_flow", "fcf_ttm": "fcf",
@@ -560,6 +564,28 @@ def for_ticker(doc: Optional[dict], sec_metrics: dict, sec_cik, want=None, recei
     return out
 
 
+def whole_sales(sec_metrics: dict, doc: dict) -> dict:
+    """The store's series without sales that are only a part of the company's, for FMP's to take their place.
+
+    A part: FMP's for the same quarter are A_PART over them, and half of such quarters or more have the same profit in both (in
+    another currency, or of another company, none has). In MOSTLY_PARTS of the quarters: none of the store's sales stay, nor the net
+    margin and the growth it made of them. In fewer: those quarters go, and `between` fills them.
+
+    ⚰️ 2027-01-01: since 2018 a bank's filing names the fees it earns from contracts, and the store took those for its sales:
+    with some landlords and lenders 255 companies. Regions stood at 148 times sales with a net margin of 2,003% in June 2020, Huntington at 21 times in June 2026."""
+    theirs = series(doc, {"revenue_ttm", "net_income_ttm"}) if (sec_metrics or {}).get("revenue_ttm") else {}
+    sales, profit = (dict(_pairs(s, sec_metrics.get(s) or (), [p for p in theirs.get(s) or () if p[1] and (p[1] > 0 or s != "revenue_ttm")]))
+                     for s in ("revenue_ttm", "net_income_ttm"))
+    parts = [end for end, off in sales.items() if A_PART < off < float("inf")]                # none at all: a company without sales
+    same = [profit[end] <= SEAM_MAX_OFF for end in parts if end in profit]
+    if not same or 2 * sum(same) < len(same):
+        return sec_metrics
+    if len(parts) >= MOSTLY_PARTS * len(sales):
+        return {s: pts for s, pts in sec_metrics.items() if s not in OF_SALES}
+    stays = lambda p: not any(abs((_day(p[2]) - end).days) <= SAME_END_DAYS for end in parts)
+    return {**sec_metrics, **{s: [p for p in sec_metrics[s] if stays(p)] for s in OF_SALES if s in sec_metrics}}
+
+
 def splice(sec_metrics: dict, fmp_series: dict, cutoff: Optional[float] = None) -> dict:
     """Per series: FMP points STRICTLY BEFORE the store's first point of that series, then the store's points
     unchanged. A series the store lacks takes every FMP point (before `cutoff` when one is given). The store's
@@ -633,6 +659,11 @@ def merged(ticker: str, sec_metrics: dict, sec_cik, base: Optional[str], want=No
     doc = load(base, ticker)
     if doc is None:
         return sec_metrics
+    whole = of_the_company(doc, sec_cik, sec_metrics) if sec_metrics else None
+    if whole and (sales := whole_sales(sec_metrics, whole)) is not sec_metrics:
+        sec_metrics = sales
+        if receipt is not None:
+            receipt["sales"] = receipt.get("sales", 0) + 1
     fmp = for_ticker(doc, sec_metrics, sec_cik, want, receipt)
     if want and PAID in want and (listed := payments(doc)):
         sec_metrics = {**(sec_metrics or {}), PAID: listed}
@@ -642,7 +673,6 @@ def merged(ticker: str, sec_metrics: dict, sec_cik, base: Optional[str], want=No
     out = splice(sec_metrics, fmp)
     if receipt is not None and fmp:
         receipt["spliced"] = receipt.get("spliced", 0) + 1
-    whole = of_the_company(doc, sec_cik, sec_metrics) if sec_metrics else None
     for s, pts in series(whole, want).items() if whole else ():
         have = (sec_metrics or {}).get(s)
         if have and s != "shares_outstanding":                            # ⛔ its numbers of shares stay beside (BESIDE)

@@ -204,6 +204,17 @@ def on_chart(ticker: str, bars: list, days: Optional[dict] = None) -> list:
         return bars
 
 
+def rows_on_chart(ticker: str, rows: list, n: int, upto: int) -> list:
+    """`on_chart` for the store's own rows, the newest `n` up to the session `upto` (oldest first: t, o, h, l, c, v), with the
+    days the store lacks among them."""
+    ticker = str(ticker).upper()
+    days = kept_days({ticker: rows[0][0] if len(rows) >= n else 0}).get(ticker)
+    if not days:
+        return rows
+    bars = on_chart(ticker, [dict(zip("tohlcv", row)) for row in rows], days)
+    return [tuple(bar[c] for c in "tohlcv") for bar in bars if bar["t"] <= upto][-n:]
+
+
 def high(ticker: str, bars: list) -> Optional[float]:
     """The highest price of the whole chart that ends in these daily bars. None where it is not known, or where the chart's
     close beside it is not ours of that day: a split since it was asked, or bars of another company."""

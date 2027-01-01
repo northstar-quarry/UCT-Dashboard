@@ -24,6 +24,7 @@ Every query here returns its whole answer in ONE step (an INSERT…SELECT over j
 """
 from __future__ import annotations
 
+import bisect
 import datetime
 import json
 import logging
@@ -158,6 +159,24 @@ def _bars_upto(ticker: str, session: int) -> list:
     return [b for b in served_daily(ticker) if b["t"] <= s][-DEEP_BARS:]
 
 
+def _tops(bars: list) -> tuple:
+    """(the days of a chart, its highest price up to each of them), for `technicals.ath_fields`: tonight's list measures the
+    all-time high on the WHOLE chart (`chart_prices.high`), a row is made of the newest DEEP_BARS. By those alone, twenty years,
+    Cisco stood at its all-time high in August 2021, 29% under that of March 2000."""
+    from . import technicals
+    days, tops = [], []
+    for b in technicals.usable_bars(bars):
+        days.append(int(b["t"]))
+        tops.append(max(b["h"], tops[-1]) if tops else b["h"])
+    return days, tops
+
+
+def _top_at(tops: tuple, session: int):
+    """The highest price of `_tops`' chart up to this day; None: no bar yet."""
+    i = bisect.bisect_right(tops[0], int(session))
+    return tops[1][i - 1] if i else None
+
+
 def _cache_flags_in_worker(snapshot_builder) -> None:
     """In a worker PROCESS only: read the build's feature flags once instead of once per row (each read
     went to storage — ~11 ms a row). Never in the web process, where the nightly build shares the module."""
@@ -205,15 +224,16 @@ def _build_chunk(session: int, tickers: list, statics: dict) -> dict:
     out = {}
     for t in tickers:
         try:
-            bars = _bars_upto(t, session)
+            chart = [b for b in served_daily(t) if b["t"] <= int(session)]
+            bars = chart[-DEEP_BARS:]
             if not bars or int(bars[-1]["t"]) != int(session):
                 continue
             st = statics.get(t) or {}
             row = snapshot_builder.build_row(t, bars[-ROW_WINDOW:], None, {"ipo_date": st.get("ipo_date")},
                                              spy_bars=spy, rsp_bars=rsp, spy_closes=spy_closes)
             try:
-                # the all-time high reads the WHOLE stored history (the window above would miss an old peak)
-                row.update(technicals.ath_fields(technicals.usable_bars(bars), ipo_date=st.get("ipo_date")) or {})
+                # the all-time high reads the WHOLE chart (the window above would miss an old peak)
+                row.update(technicals.ath_fields(bars, ipo_date=st.get("ipo_date"), chart_high=_top_at(_tops(chart), session)) or {})
             except Exception:                                          # noqa: BLE001
                 for k in ("dist_ath_pct", "new_ath"):
                     row[k] = None
@@ -767,7 +787,8 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict, held: dict = N
     for t in tickers:
         try:
             # the chart's own daily series (served_daily), not the raw store: same listing, same lineage
-            allbars = [b for b in (read or served_daily)(t) if b["t"] <= last][-(DEEP_BARS + len(sessions) + 10):]
+            chart = [b for b in (read or served_daily)(t) if b["t"] <= last]
+            allbars, tops = chart[-(DEEP_BARS + len(sessions) + 10):], _tops(chart)
         except Exception:                                              # noqa: BLE001
             continue
         asof_remember.stock(allbars)
@@ -800,7 +821,7 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict, held: dict = N
                 except Exception:                                      # noqa: BLE001
                     log.debug("[asof] second-layer columns failed for %s @ %s", t, s, exc_info=True)
                 try:
-                    row.update(technicals.ath_fields(bars, ipo_date=st.get("ipo_date")) or {})
+                    row.update(technicals.ath_fields(bars, ipo_date=st.get("ipo_date"), chart_high=_top_at(tops, s)) or {})
                 except Exception:                                      # noqa: BLE001
                     row["dist_ath_pct"] = row["new_ath"] = None
                 clean = {k: v for k, v in row.items() if v is not None and k not in TODAY_ONLY}
