@@ -201,7 +201,7 @@ describe('the real chart, swapped to on the same picture', () => {
     const free = 200 + 4 + report.rowsBack
     expect(report.rowsBack, 'the yearly volume high is read').toBeGreaterThanOrEqual(252)
     expect(free, 'NON-VACUITY: some of the rows compared are free').toBeLessThan(590)
-    const apart = new Map(DEVICE.slice(0, -free).map((b, i) => [b.t, b.v + (i % 2 ? 1 : 2)]))
+    const apart = new Map(DEVICE.slice(0, -free).filter((b) => b.v >= 2000).map((b, i) => [b.t, b.v + (i % 2 ? 1 : 2)]))
     const server = WHOLE.map((b) => (apart.has(b.t) ? { ...b, v: apart.get(b.t) } : b))
     const volumes = () => [...S.live.values()].filter((y) => y.chart === S.chart).map((y) => y.s.data()).filter((d) => d.length && d.every((p) => p.value === undefined || Number.isInteger(p.value)) && d.at(-1).value === DEVICE.at(-1).v)
     let atSwap = null

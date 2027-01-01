@@ -353,8 +353,9 @@ describe('the same picture from other rows', () => {
     for (const x of [3, -3]) expect(no(plus(FREE, x)), `${x} shares`).toBe('volume')
     for (const v of [0, null, undefined, NaN]) expect(no(at(NOW, back(FREE), { v })), String(v)).toBe('volume')
     expect(no(at(at(NOW, back(500), { v: 1 }), back(FREE), { v: 1 }), {}), 'another bar altogether').toBe('volume')
-    const thin = at(DRAWN, back(FREE, DRAWN), { v: 2 })
-    for (const [v, is] of [[1, null], [4, null], [0, 'volume'], [null, 'volume']]) expect(samePictureRefusal(rep(thin), at(NOW, back(FREE), { v }), 600), `2 shares against ${v}`).toBe(is)
+    // a thin bar: two shares are a column's height there, seen by who scrolls back before the answer comes. 2,000 shares on both sides, or refused
+    for (const [drawn, v, is] of [[2000, 2001, null], [2002, 2000, null], [2000, 1999, 'volume'], [1999, 2000, 'volume'], [1999, 2001, 'volume'], [2, 1, 'volume'], [2, 0, 'volume'], [2, null, 'volume']])
+      expect(samePictureRefusal(rep(at(DRAWN, back(FREE, DRAWN), { v: drawn })), at(NOW, back(FREE), { v }), 600), `${drawn} shares against ${v}`).toBe(is)
     expect(no(at(plus(FREE, 1), back(FREE), { h: 60.01 })), 'a price beside it').toBe('price')
     expect(no(Object.freeze(DRAWN.map((b, i) => (i < DRAWN.length - FREE ? { ...b, v: b.v + 1 } : b)))), 'every row older than that').toBe(null)
     // what is read or seen reaches further: so does the strict part

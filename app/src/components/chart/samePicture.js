@@ -68,8 +68,8 @@
 //   left of the view (and its edge) by more than any study reads back (`rowsBack`: the volume average, the 52-week high and the
 //     session's VWAP are in it), so no number on screen is made from it, and
 //   older than every bar a drawing stands on (an anchored VWAP adds up the volumes from its own bar on).
-// Its time and prices are exact as ever, and the gold bar has to be the same one on both sides. The store's volume comes with the
-// re-render after the paint, off screen.
+// Its time and prices are exact as ever, a thin bar's volume too, and the gold bar has to be the same one on both sides. The store's
+// volume comes with the re-render after the paint, off screen.
 //
 // COST: the walk stops at the rows the picture needs (`max`: the view, two sessions, the studies' reach; then a drawing's first
 // bar), whatever the arrays hold, and a pair is walked once: remembered by the arrays' identity (doubleBuffer `_eqMemo`'s
@@ -93,8 +93,10 @@ const DATE_TFS = new Set(['D', 'W', 'M'])
  *  close, and the half bar by which two views may differ (doubleBuffer viewParity). */
 export const EDGE_ROWS = 4
 /** How many shares a volume may differ by in a row that is off screen and read by nothing. Measured 2027-01-01, a month of hour bars of
- *  156 busy names, the device's copy against the history files: of 22,222 with equal prices 6,792 differ by one or two shares, 9 by
- *  three or four, and 1,014 by more (other trades counted: another bar). */
+ *  1,011 popular names, the device's copy against the history files: of 148,724 with equal prices 57,728 differ by one or two shares,
+ *  454 by three or four, and 12,003 by more (other trades counted: another bar). Only where both volumes are 1,000 times that or more:
+ *  one unbroken scroll or zoom back right after the press reaches such a row before the store's volume does, and in a thin bar two
+ *  shares are a column's height (the review of #7133). */
 export const SOFT_SHARES = 2
 
 const _memo = new WeakMap()   // now -> WeakMap(drawn -> walk)
@@ -157,7 +159,7 @@ function _walk(now, drawn, tf, max, from, every, forming, soft) {
       if (no && forming && n === 0) live = Math.max(x.v, y.v)
       else if (no) {
         if (no === 'volume') met = true
-        if (!(no === 'volume' && n >= soft && x.t < from && Math.min(x.v, y.v) > 0 && Math.abs(x.v - y.v) <= SOFT_SHARES)) return end(no)
+        if (!(no === 'volume' && n >= soft && x.t < from && Math.min(x.v, y.v) >= 1000 * SOFT_SHARES && Math.abs(x.v - y.v) <= SOFT_SHARES)) return end(no)
       }
     }
     if (!dated && offGrid(x.t, tf)) return end('offgrid')
