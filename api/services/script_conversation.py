@@ -1155,6 +1155,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     fallback = None                 # (review of #3762, H2) a valid edit sent back for keeping too little
     named_pine_repaired = False     # (2026-12-11) the one repair a declined Pine build the member named may cost
     verify_repaired = False         # ⭐⭐ (2026-12-07, self-verification) the one repair a check on real bars may cost
+    reviewed = False                # (2026-12-31) has this turn had its review (`door_review`)?
+    review_extra = 0                # ...and the one call past `MAX_SCRIPT_CALLS` the repair it starts may get
     spec_tried = None               # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
     verdicts: Dict[str, Any] = {}
     detected: Dict[str, Any] = {}                   # this turn's scripts, each read once by the capability detector
@@ -1360,7 +1362,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                         verified(pine))
 
     logged: Dict[str, int] = {}                     # (2026-12-12) the trace keys already there, for the repair log
-    while attempts < MAX_SCRIPT_CALLS:
+    while attempts < MAX_SCRIPT_CALLS + review_extra:
         if cancelled is not None and cancelled.is_set():
             return _refused("internal:timeout", **extra())
         # ⭐ THE CAPS ARE CONSULTED BEFORE EVERY SPEND, the shape repair included.
@@ -1704,6 +1706,34 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                                                   "content": door_self_verify.repair_note(verdict.facts,
                                                                                           list(verdict.findings),
                                                                                           lane="script")}]},
+                ]
+                continue
+        # ⭐⭐ (2026-12-31) THE REVIEW (`door_review`, DOOR_REVIEW), the JavaScript lane's rule: a finished script is read
+        # against the member's words once a turn; a fault of the build it is sure of gets one repair with this script as
+        # the fallback, and a repair that checks worse, or stops running, is not shipped
+        from api.services import door_review
+        if problem is None and review_extra and fallback is not None:
+            if door_review.repair_broke(verified(fallback[2]), verified(pine)):
+                trace["script"][door_review.WORSE] = True
+                return ship(*fallback)
+        elif problem is None and not reviewed and door_review.mode() != "off" and not picture and tool_use_id:
+            reviewed = True
+            read = door_review.review(message, pine, reply, verified(pine), turns=turns, chart=chart,
+                                      prior_source=(prior or {}).get("source"), user_id=user_id, market_date=market_date,
+                                      cap_usd=cap_usd, calls=calls, trace=trace["script"], lane="pine")
+            cost_usd += read["usd"]
+            tokens["input"] += read["input"]
+            tokens["output"] += read["output"]
+            wrong = door_review.of_build(read["faults"]) if door_review.mode() == "on" else []
+            if wrong and _dct.another_call_fits("pine_repair"):
+                review_extra = max(1, attempts + 1 - MAX_SCRIPT_CALLS)
+                fallback = (answer, reply, pine)
+                trace["script"][door_review.REPAIRED] = True
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": door_review.repair_note(wrong, "script")}]},
                 ]
                 continue
         if problem is None:

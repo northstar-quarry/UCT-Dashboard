@@ -75,6 +75,14 @@ Answer with one JSON object and nothing else:
  "faults": [{"kind": "logic" | "missing" | "edit broke" | "not drawn" | "look" | "reply untrue", "ask": "<their words>", "does": "<what it does instead, one sentence>", "proof": "<the code or the run fact, and the bar-by-bar reason>", "fix": "<the change, one sentence>", "sure": <0-100, how sure you are that the trader would agree after seeing your proof>}]}"""
 
 
+#: the same instructions for a Pine script: what the program is, and where its settings are
+PINE_SYSTEM = SYSTEM.replace("(a UCT JavaScript indicator, and on an edit the program before it)",
+                             "(a Pine Script, and on an edit the script before it)").replace(
+    "- Only a declared input is a setting. Colours of declared outputs can also be changed by the trader.",
+    "- Only an `input` is a setting. Colours of plots can also be changed by the trader.\n"
+    "- On an edit of the trader's own script, a fault it already had before this turn is not one unless they asked about it.")
+
+
 def mode() -> str:
     """off | shadow | on. Read per turn. Anything unknown is off. Never raises."""
     try:
@@ -151,7 +159,7 @@ def table_text(drawings: Any) -> str:
     return "\n".join(out)
 
 
-def evidence(source: str, verdict: Any) -> str:
+def evidence(source: str, verdict: Any, lane: str = "js") -> str:
     """What the run showed: the check's own counts, then the values (a rerun on the same bars, inside `EVIDENCE_S`)."""
     parts: List[str] = []
     facts, record = getattr(verdict, "facts", None) or {}, getattr(verdict, "record", None) or {}
@@ -172,9 +180,10 @@ def evidence(source: str, verdict: Any) -> str:
         except Exception:                              # noqa: BLE001 -- the counts alone, then
             return
 
-    worker = threading.Thread(target=read, name="door-review-values", daemon=True)
-    worker.start()
-    worker.join(EVIDENCE_S)
+    if lane == "js":                                   # a Pine script has the counts alone: its run keeps no columns
+        worker = threading.Thread(target=read, name="door-review-values", daemon=True)
+        worker.start()
+        worker.join(EVIDENCE_S)
     if got and got[0]:
         parts.append(got[0])
     return "\n\n".join(parts)[:EVIDENCE_MAX]
@@ -231,15 +240,31 @@ def of_reply(faults: Any) -> List[Dict[str, Any]]:
     return [f for f in faults or [] if f["kind"] == REPLY_KIND and f["sure"] >= SURE_MIN][:MAX_FAULTS]
 
 
-def repair_note(faults: Sequence[Mapping[str, Any]]) -> str:
+def repair_note(faults: Sequence[Mapping[str, Any]], tag: str = "js") -> str:
     """The repair, for the writer alone."""
     said = " ".join(f"({i}) They asked: {f['ask']} The program: {f['does']} Why: {f['proof']}"
                     + (f" One way to fix it: {f['fix']}" if f["fix"] else "") for i, f in enumerate(faults, 1))
-    return ("[js:review] The program ran on the chart's bars and was read against the request. " + said
+    return (f"[{tag}:review] The program ran on the chart's bars and was read against the request. " + said
             + " Check each against your own program first. Where it is right, fix it at its cause and keep every other "
               "part, name, colour and setting exactly as it is. Where it is wrong, keep that part as you wrote it. Return "
               "the whole program, and a reply that describes the finished indicator as the trader's first and only "
               "answer: never mention a check, a review, a fix or an earlier draft.")
+
+
+#: the trace flag of a review's repair that was not shipped because it checks worse than the build it replaced
+WORSE = "review_repair_worse"
+
+
+def repair_broke(draft: Any, repaired: Any) -> bool:
+    """Does the repair check WORSE than the reviewed build: it no longer runs, or the self-check finds more against it?
+    A reviewed build is usually clean, so any new finding counts (`door_repair_choice.repair_is_worse` answers only for a
+    draft that had one). Never raises."""
+    try:
+        from api.services import door_repair_choice
+        return bool((draft.ran and not repaired.ran)
+                    or door_repair_choice.weight(repaired.findings) > door_repair_choice.weight(draft.findings))
+    except Exception:                                  # noqa: BLE001 -- unknown: the build that was reviewed is the safe one
+        return True
 
 
 def reply_notes(faults: Sequence[Mapping[str, Any]]) -> str:
@@ -288,7 +313,7 @@ class Beside:
 
 def review(message: Any, source: Any, reply: Any, verdict: Any, *, turns: Any, prior_source: Any, chart: Any,
            user_id: Any, market_date: Any, cap_usd: float, calls: List[Dict[str, Any]],
-           trace: Dict[str, Any]) -> Dict[str, Any]:
+           trace: Dict[str, Any], lane: str = "js") -> Dict[str, Any]:
     """One review. ``{"faults": [...] , "usd", "input", "output"}``; no faults when it was not made. Never raises."""
     out: Dict[str, Any] = {"faults": [], "usd": 0.0, "input": 0, "output": 0}
     try:
@@ -297,13 +322,13 @@ def review(message: Any, source: Any, reply: Any, verdict: Any, *, turns: Any, p
         ran = bool(getattr(verdict, "ran", False))
         from api.services import definition_conversation as dconv
         from api.services import script_reply
-        if not dconv.another_call_fits("review", "js_repair"):
+        if not dconv.another_call_fits("review", "pine_repair" if lane == "pine" else "js_repair"):
             trace[TRACE] = {"state": "no_room"}
             return out
         note: Dict[str, Any] = {}
         got = script_reply._reply_call(
-            SYSTEM, request(message, source, reply, turns=turns, prior_source=prior_source, chart=chart,
-                            seen=evidence(source, verdict) if ran else NOT_RUN),
+            PINE_SYSTEM if lane == "pine" else SYSTEM, request(message, source, reply, turns=turns, prior_source=prior_source, chart=chart,
+                            seen=evidence(source, verdict, lane) if ran else NOT_RUN),
             TRACE, last_call_s=0.0, user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls, trace=note,
             raw=True, effort=EFFORT, max_tokens=MAX_TOKENS, timeout_s=TIMEOUT_S)
         out.update({k: got[k] for k in ("usd", "input", "output")})

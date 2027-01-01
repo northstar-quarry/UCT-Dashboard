@@ -14,6 +14,7 @@ from api.services import door_repair_keeps as rk
 from api.services import door_review as rv
 from api.services import door_self_verify as sv
 from api.services import script_js_conversation as sjs
+from api.services import script_conversation as sc
 from api.services import script_reply
 from api.services.catalyst import cost_guard
 
@@ -154,6 +155,17 @@ def test_IN_THE_TURN_a_repair_that_breaks_drops_a_part_or_changes_nothing_leaves
     assert out["script"]["source"] == SRC and len(turn["messages"]) == 2
 
 
+def test_IN_THE_TURN_a_repair_that_checks_worse_than_the_clean_build_it_replaces_is_not_shipped(turn, monkeypatch):
+    """The reviewed build has nothing against it, so one new finding is enough."""
+    clean = sv.Verdict(ran=True, record={}, facts={"sym": "AAPL", "tf": "D"})
+    worse = sv.Verdict(ran=True, record={}, facts={"sym": "AAPL", "tf": "D"}, findings=[sv.Finding("never-fires", "hit", "`Hit` never fires")])
+    for now in (worse, sv.Verdict(ran=False, skipped="error")):
+        monkeypatch.setattr(sv, "verify_js", lambda source, *a, _n=now, **k: _n if source == FIXED else clean)
+        out = turn["go"](SRC, FIXED, review=[_says(FAULT)])
+        assert out["script"]["source"] == SRC and turn["trace"]["js"][rv.WORSE] is True
+    assert rv.repair_broke(clean, None) and not rv.repair_broke(clean, clean) and not rv.repair_broke(worse, clean)
+
+
 def test_IN_THE_TURN_a_clean_review_an_unsure_one_or_an_unreadable_one_ships_the_build(turn):
     for said, state in ((_says(), "read"), (_says({**FAULT, "sure": rv.SURE_MIN - 1}), "read"), ("no idea", "unread")):
         out = turn["go"](SRC, review=[said])
@@ -239,3 +251,76 @@ def test_IN_THE_TURN_a_build_that_did_not_run_is_read_from_its_code_and_needs_a_
     out = turn["go"](SRC, review=[_says({**FAULT, "sure": rv.SURE_UNRUN - 1})])
     assert out["script"]["source"] == SRC and rv.NOT_RUN in turn["asked"][0][1][0]["content"] and len(turn["messages"]) == 1
     assert turn["go"](SRC, FIXED, review=[_says({**FAULT, "sure": rv.SURE_UNRUN})])["script"]["source"] == FIXED
+
+
+# ── the Pine lane's turn ────────────────────────────────
+PINE = '//@version=5\nindicator("B", overlay=true)\nplotshape(close > open, title="Buy")\n'
+PINE_FIXED = PINE.replace("close > open", "close > close[1]")
+
+
+@pytest.fixture
+def pine(monkeypatch):
+    seen = {"messages": [], "answers": [], "reviews": [], "systems": [], "asked": [], "verdicts": {}}
+    clean = sv.Verdict(ran=True, record={"outputs": {"buy": {"fired": 6}}}, facts={"sym": "AAPL", "tf": "D"})
+
+    def write(messages):
+        seen["messages"].append(messages)
+        block = SimpleNamespace(type="tool_use", name=sc.TOOL_NAME, input=seen["answers"].pop(0), id="toolu_1")
+        usage = SimpleNamespace(input_tokens=10, output_tokens=20, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+        return SimpleNamespace(content=[block], usage=usage), 10, 20
+
+    def reply_call(system, messages, key, **k):
+        if key != rv.TRACE:
+            return {"reply": "", "usd": 0.0, "input": 0, "output": 0}
+        seen["systems"].append(system)
+        seen["asked"].append(messages[0]["content"])
+        k["trace"][key] = "said"
+        return {"reply": seen["reviews"].pop(0), "usd": 0.01, "input": 5, "output": 6}
+    monkeypatch.setenv(rv.ENV, "on")
+    monkeypatch.setattr(sc, "_call_model", write)
+    monkeypatch.setattr(script_reply, "_reply_call", reply_call)
+    monkeypatch.setattr(cost_guard, "may_member_spend", lambda d: True)
+    monkeypatch.setattr(cost_guard, "record", lambda *a, **k: 0.001)
+    monkeypatch.setattr(dc, "spend_for", lambda u, d: 0.0)
+    monkeypatch.setattr(dc, "_record_spend", lambda *a, **k: None)
+    monkeypatch.setattr(dc, "forced_tool_choice_unsupported", lambda: False)
+    monkeypatch.setattr(sv, "verify_pine", lambda source, *a, **k: seen["verdicts"].get(source, clean))
+
+    def go(*scripts, review=()):
+        seen["answers"] += [{"disposition": "script", "name": "B", "pine": p, "reply": "It marks each up bar."} for p in scripts]
+        seen["reviews"] += list(review)
+        seen["trace"] = {}
+        return sc.script_turn("mark each bar that closes above the one before", user_id="u1", chart={"sym": "AAPL", "tf": "D"},
+                              cap_usd=3.0, calls=[], revision=0, contract="uct.authoring.patch/1", trace=seen["trace"])
+    seen["go"] = go
+    return seen
+
+
+def test_THE_PINE_TURN_a_sure_fault_gets_one_repair_read_as_a_pine_script(pine):
+    out = pine["go"](PINE, PINE_FIXED, review=[_says(FAULT)])
+    assert out["script"]["pine"] == PINE_FIXED and len(pine["messages"]) == 2 and len(pine["asked"]) == 1
+    assert "[script:review]" in pine["messages"][1][-1]["content"][0]["content"] and out["cost_usd"] >= 0.01
+    assert pine["systems"] == [rv.PINE_SYSTEM] and "a Pine Script" in rv.PINE_SYSTEM and "JavaScript" not in rv.PINE_SYSTEM
+    assert "had before this turn" in rv.PINE_SYSTEM and '"fired": 6' in pine["asked"][0]
+    assert pine["trace"]["script"][rv.REPAIRED] is True
+
+
+def test_THE_PINE_TURN_a_clean_review_ships_the_script_and_a_worse_repair_ships_the_draft(pine):
+    assert pine["go"](PINE, review=[_says()])["script"]["pine"] == PINE and len(pine["messages"]) == 1
+    pine["verdicts"][PINE_FIXED] = sv.Verdict(ran=True, record={}, facts={"sym": "AAPL", "tf": "D"},
+                                              findings=[sv.Finding("never-fires", "buy", "`Buy` never fires")])
+    assert pine["go"](PINE, PINE_FIXED, review=[_says(FAULT)])["script"]["pine"] == PINE
+    assert pine["trace"]["script"][rv.WORSE] is True
+
+
+def test_THE_PINE_TURN_a_script_already_repaired_once_still_gets_the_reviews_repair(pine):
+    first = PINE.replace("close > open", "close > 1e9")
+    pine["verdicts"][first] = sv.Verdict(ran=True, record={}, facts={"sym": "AAPL", "tf": "D"},
+                                         findings=[sv.Finding("never-fires", "buy", "`Buy` never fires")])
+    out = pine["go"](first, PINE, PINE_FIXED, review=[_says(FAULT)])
+    assert len(pine["messages"]) == 3 and out["script"]["pine"] == PINE_FIXED
+
+
+def test_THE_PINE_TURN_off_makes_no_call(pine, monkeypatch):
+    monkeypatch.setenv(rv.ENV, "off")
+    assert pine["go"](PINE)["script"]["pine"] == PINE and pine["asked"] == []

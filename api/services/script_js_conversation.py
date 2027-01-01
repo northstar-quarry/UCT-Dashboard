@@ -3560,6 +3560,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         verified(fallback[2]).findings, verdict.findings)):
                     trace["js"]["verify_repair_worse"] = list(door_repair_choice.codes_said(verdict.findings))
                     return ship(*fallback)
+                # (2026-12-31) the repair a review started, over a build the self-check had nothing against
+                if (reviewed and trace["js"].get(door_review.REPAIRED) and fallback is not None
+                        and fallback[0] is reviewed[0] and door_review.repair_broke(verified(fallback[2]), verdict)):
+                    trace["js"][door_review.WORSE] = True
+                    return ship(*fallback)
                 # ⭐⭐ (2026-12-24, `door_threw`) a repair that stops with an error never ships over a draft that ran
                 if fallback is not None and door_threw.keeps_draft(verified(fallback[2]), verdict):
                     trace["js"]["threw_kept_draft"] = True

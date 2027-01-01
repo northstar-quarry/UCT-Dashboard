@@ -82,6 +82,42 @@
    "to": "if True",
    "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"did_not_run\"",
    "expectRed": "failed"
+  },
+  {
+   "id": "RV-10",
+   "mutant": "a repair with a new finding against it ships over a clean build",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    trace[\"js\"][door_review.WORSE] = True\n                    return ship(*fallback)\n",
+   "to": "                    trace[\"js\"][door_review.WORSE] = True\n",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"checks_worse\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RV-11",
+   "mutant": "a Pine repair that checks worse ships",
+   "file": "api/services/script_conversation.py",
+   "from": "                trace[\"script\"][door_review.WORSE] = True\n                return ship(*fallback)\n",
+   "to": "                trace[\"script\"][door_review.WORSE] = True\n",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"worse_repair_ships_the_draft\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RV-12",
+   "mutant": "a Pine script already repaired once gets no review repair",
+   "file": "api/services/script_conversation.py",
+   "from": "review_extra = max(1, attempts + 1 - MAX_SCRIPT_CALLS)",
+   "to": "review_extra = 0",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"THE_PINE_TURN_a_script_already\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RV-13",
+   "mutant": "an unreadable comparison ships the repair",
+   "file": "api/services/door_review.py",
+   "from": "        return True\n\n\ndef reply_notes",
+   "to": "        return False\n\n\ndef reply_notes",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"checks_worse\"",
+   "expectRed": "failed"
   }
  ]
 }
