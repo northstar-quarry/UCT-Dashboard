@@ -15,6 +15,7 @@ import { useMemo, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { vi, beforeEach, afterEach, test, expect } from 'vitest'
 import { WorkspaceContext } from '../WorkspaceContext'
+import { WidgetChromeContext } from '../widgetChromeContext'
 
 vi.mock('../../../utils/barsMemCache', () => ({ memPeek: () => null, memHas: () => false, memPut: () => {} }))
 vi.mock('../../../utils/barsIDB', () => ({ idbGet: vi.fn(async () => undefined) }))
@@ -94,6 +95,8 @@ const weekdays = (from, seed) => {
 }
 const ROWS = { AAA: weekdays('2000-01-03', 10), BBB: weekdays('2000-01-03', 20), CCC: weekdays('2000-01-03', 30) }
 const S0 = Object.freeze({ chartType: 'candles', extendedHoursShading: false, preset: 'custom', header: { timeframes: ['D'] } })
+// (the charts board's own header, as the members have it)
+const CHROME = Object.freeze({ left: <span>dot</span>, right: <span>controls</span>, dragHandleClass: 'charts-widget-drag-handle' })
 function Wrap() {
   const [store] = useState(() => createGroupSymsStore({ A: 'AAA', B: null, C: null, D: null }))
   const value = useMemo(() => ({
@@ -102,7 +105,7 @@ function Wrap() {
     aiSearchBus: { subscribe: () => () => {}, request: () => false }, activeChartRef: { current: null }, replayCutoff: null,
   }), [store])
   const opts = useMemo(() => ({ tf: 'D', settings: S0 }), [])
-  return <MemoryRouter><WorkspaceContext.Provider value={value}><ChartWidget color="A" opts={opts} /></WorkspaceContext.Provider></MemoryRouter>
+  return <MemoryRouter><WorkspaceContext.Provider value={value}><WidgetChromeContext.Provider value={CHROME}><ChartWidget color="A" opts={opts} /></WidgetChromeContext.Provider></WorkspaceContext.Provider></MemoryRouter>
 }
 const settle = async (ms = 400) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 /** the candles are looked for after the paint, the hidden chart takes the date in a task after that render: a render each */
