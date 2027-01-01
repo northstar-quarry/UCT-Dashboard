@@ -8,17 +8,27 @@ never learns a provider exists.
 ⚠️ THE CORE GUARANTEE: this route reads our own SQLite store and makes ZERO
 external provider requests. Ingestion is scheduled and global; user count does
 not move provider request volume.
+
+⛔ Posts from X never go to the iPhone, iPad or Android app (api/services/x_posts.py,
+a plain rule: no switch). The store's rows of class `social` are the posts. Each
+member route here holds the request and asks the rule once; for a phone app the
+feed is read without that class (a full page of the news, never a page with holes),
+the related coverage leaves the posts out, and the summary counts the news alone.
+Ordinary news is untouched, and a browser and the desktop app are answered exactly
+as before. tests/test_x_posts_routes.py holds each route, both ways.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from api.middleware.auth_middleware import (
     get_current_user_with_plan, is_paid_user, require_admin)
+from api.services import x_posts
 from api.services.news import sources as news_sources
 from api.services.news import store
 
@@ -85,6 +95,38 @@ def _shape(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _is_post(row: dict[str, Any]) -> bool:
+    """Is this stored story a post from X? Its class says so (`social` is the posts' class and only
+    theirs); its provider is the second lock, for a post filed under another class."""
+    return (row.get("source_class") == x_posts.NEWS_CLASS_OF_POSTS
+            or row.get("provider") in ("x", "twitter"))
+
+
+def _summary_without_posts(sym: str) -> dict[str, Any]:
+    """`summary`'s answer for a phone app: the store's own two questions (`counts_for`, `newest_published`)
+    asked without the posts. Those two count the posts and take no class list, so a phone app would be sent
+    a count and a time that include them.
+
+    Read here and not added to the store: `api/services/news/store.py` is on bars-api's watch list
+    (railway.bars.json), and a change to it restarts the chart server."""
+    classes = x_posts.NEWS_CLASSES_NO_POSTS
+    store._ensure_init()                              # noqa: SLF001
+    with contextlib.closing(store._connect()) as c:   # noqa: SLF001
+        n = c.execute(
+            "SELECT COUNT(*) n, SUM(i.sentiment='bullish') b, SUM(i.sentiment='bearish') s "
+            "FROM news_items i JOIN news_tickers t ON t.news_id=i.id "
+            "WHERE t.ticker=? AND t.relevance='direct' AND i.reject_reason='' "
+            "AND i.is_primary=1 "
+            "AND i.source_class IN (%s)" % ",".join("?" for _ in classes),
+            (sym, *classes)).fetchone()
+        m = c.execute(
+            "SELECT MAX(i.published_at) m FROM news_items i "
+            "JOIN news_tickers t ON t.news_id=i.id WHERE t.ticker=? AND i.source_class<>?",
+            (sym, x_posts.NEWS_CLASS_OF_POSTS)).fetchone()
+    return {"total": int(n["n"] or 0), "bullish": int(n["b"] or 0), "bearish": int(n["s"] or 0),
+            "newest": (m["m"] if m and m["m"] else "") or ""}
+
+
 @router.get("/{symbol}")
 def company_news(
     symbol: str,
@@ -94,6 +136,7 @@ def company_news(
     q: str = Query("", description="full-text search over stored history"),
     category: str = Query("", description="comma-separated categories"),
     source_class: str = Query("", description="comma-separated source classes"),
+    request: Request = None,
     _user: dict = Depends(require_member),
 ) -> dict[str, Any]:
     """One company's feed: reverse chronological, cursor-paginated, from our DB."""
@@ -110,15 +153,26 @@ def company_news(
     cats = [c.strip().lower() for c in (category or "").split(",") if c.strip()]
     classes = [c.strip().lower() for c in (source_class or "").split(",") if c.strip()]
 
+    # ⛔ A phone app is never sent a post from X (module text). Its read names every class but the
+    # posts' (the ones it asked for, or all the feed shows), so the store sends a full page of the
+    # rest; a post that came anyway is dropped below. A browser: the very call it was.
+    posts = x_posts.x_posts_allowed(request)
+    if not posts:
+        classes = [c for c in (classes or x_posts.NEWS_CLASSES_NO_POSTS)
+                   if c != x_posts.NEWS_CLASS_OF_POSTS]
+
     try:
-        page = store.feed(sym, limit=limit, cursor=cursor, sentiment=sent,
-                          categories=cats, source_classes=classes,
-                          query=(q or "").strip())
+        if posts or classes:
+            page = store.feed(sym, limit=limit, cursor=cursor, sentiment=sent,
+                              categories=cats, source_classes=classes,
+                              query=(q or "").strip())
+        else:       # a phone app asked for the posts alone: an empty page, and the store is not read
+            page = {"items": [], "next_cursor": None, "has_more": False}
     except Exception as e:                            # noqa: BLE001
         _log.exception("company-news feed failed for %s", sym)
         raise HTTPException(status_code=503, detail="news unavailable") from e
 
-    items = [_shape(r) for r in page["items"]]
+    items = [_shape(r) for r in page["items"] if posts or not _is_post(r)]
     return {
         "symbol": sym,
         "items": items,
@@ -131,7 +185,7 @@ def company_news(
 
 
 @router.get("/{symbol}/related/{news_id}")
-def related_coverage(symbol: str, news_id: int,
+def related_coverage(symbol: str, news_id: int, request: Request = None,
                      _user: dict = Depends(require_member)) -> dict[str, Any]:
     """Other outlets that covered the same event — for the expanded row."""
     sym = (symbol or "").upper().strip()
@@ -147,7 +201,10 @@ def related_coverage(symbol: str, news_id: int,
                 r = c.execute("SELECT event_key FROM news_items WHERE id=?",
                               (int(news_id),)).fetchone()
                 key = r["event_key"] if r else ""
-        return {"items": store.related_for_event(key, int(news_id)) if key else []}
+        rows = store.related_for_event(key, int(news_id)) if key else []
+        if not x_posts.x_posts_allowed(request):      # a phone app: the other OUTLETS, never a post
+            rows = [r for r in rows if not _is_post(r)]
+        return {"items": rows}
     except HTTPException:
         raise
     except Exception:                                 # noqa: BLE001
@@ -155,12 +212,14 @@ def related_coverage(symbol: str, news_id: int,
 
 
 @router.get("/{symbol}/summary")
-def summary(symbol: str,
+def summary(symbol: str, request: Request = None,
             _user: dict = Depends(require_member)) -> dict[str, Any]:
     sym = (symbol or "").upper().strip()
     if not sym:
         raise HTTPException(status_code=400, detail="bad symbol")
     try:
+        if not x_posts.x_posts_allowed(request):      # a phone app: not even a count of posts
+            return {"symbol": sym, **_summary_without_posts(sym)}
         return {"symbol": sym, **store.counts_for(sym),
                 "newest": store.newest_published(sym)}
     except Exception:                                 # noqa: BLE001

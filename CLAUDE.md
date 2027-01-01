@@ -237,6 +237,10 @@ members at the next deploy. That makes the phone a release target for EVERY chan
    `False` leaves the posts out (UCT Agent's `/api/agent/data`, AI Search's ask, stream and deep report, and
    Compass's tool list and tool calls: `X_POSTS_ONLY_TOOLS` / `X_POSTS_AMONG_TOOLS` in `api/services/voice_tools.py`).
    `tests/test_x_posts_server.py` and `tests/test_x_posts_compass.py` hold each read, and refuse a switch there too.
+   **And for the routes that carry the posts themselves** (`/api/tweets/*`, and the post rows of `/api/company-news/*`
+   and `/api/news-catalysts/*`): a phone app gets the route's normal shape, empty of posts, never an error, and the
+   posts store is not read for it. `tests/test_x_posts_routes.py` holds each route both ways and fails by name on a
+   route in those three files that does not ask the rule.
 
 ## Project Overview
 

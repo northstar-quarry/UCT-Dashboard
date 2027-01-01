@@ -13,13 +13,20 @@ merge and the ranking are the product; the underlying headlines are not what a
 member comes here for. `/api/catalysts/*` (Stock Catalysts) is deliberately NOT
 gated — see `api/routers/catalysts.py` — because that one renders on the free
 Morning Wire page. This one does not: its consumers are research/chart surfaces.
+
+⛔ Posts from X never go to the iPhone, iPad or Android app (api/services/x_posts.py, a
+plain rule: no switch). The feed's `breaking` events are posts. The route holds the
+request, asks the rule once and passes the answer down: a phone app's feed has the
+catalysts and the earnings and no post, and the posts store is not read for it. A browser
+and the desktop app make the very call they made. tests/test_x_posts_routes.py holds it.
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api.middleware.auth_middleware import (
     get_current_user_with_plan, is_paid_user, require_admin,
 )
 from api.services.news_catalysts import service as news_service
+from api.services.x_posts import x_posts_allowed
 
 router = APIRouter(tags=["news-catalysts"])
 
@@ -36,12 +43,18 @@ def require_paid(user: dict = Depends(get_current_user_with_plan)) -> dict:
 
 
 @router.get("/api/news-catalysts/{sym}")
-def news_catalysts_endpoint(sym: str, generate: bool = True, _user: dict = Depends(require_paid)):
+def news_catalysts_endpoint(sym: str, generate: bool = True, request: Request = None,
+                            _user: dict = Depends(require_paid)):
     # `?generate=0` is a peek (news_service.feed): the screener's per-row strip uses it.
-    return news_service.feed(sym, generate=generate)
+    # A phone app is told `x_posts=False`; every other caller makes the call it always made.
+    posts_kw = {} if x_posts_allowed(request) else {"x_posts": False}
+    return news_service.feed(sym, generate=generate, **posts_kw)
 
 
 @router.get("/api/news-catalysts/{sym}/debug")
-def news_catalysts_debug(sym: str, _admin: dict = Depends(require_admin)):
+def news_catalysts_debug(sym: str, request: Request = None, _admin: dict = Depends(require_admin)):
     """Admin-only: live (uncached) web-catalyst search result for diagnosing coverage."""
-    return news_service.debug_web(sym)
+    out = news_service.debug_web(sym)
+    if not x_posts_allowed(request):      # the breaking items are posts from X: an admin in a phone app gets none
+        out = {**out, "breaking_items": []}
+    return out
