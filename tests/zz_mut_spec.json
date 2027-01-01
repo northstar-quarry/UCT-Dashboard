@@ -1,0 +1,222 @@
+[
+ {
+  "name": "control: a word in a comment",
+  "file": "api/services/bars_live_store.py",
+  "old": "two minutes of one candle, at once: each leaves",
+  "new": "two minutes of one candle, together: each leaves",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": true
+ },
+ {
+  "name": "the one that ends last is forgotten too",
+  "file": "api/services/bars_live_store.py",
+  "old": "again = what == \"failed\" or left_to_it and not _others_noted_locked(*k)",
+  "new": "again = what == \"failed\"",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "both stay noted",
+  "file": "api/services/bars_live_store.py",
+  "old": "or left_to_it and not _others_noted_locked(*k)",
+  "new": "or left_to_it",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "noted for ever",
+  "file": "api/services/bars_live_store.py",
+  "old": "if not again or now + READ_AGAIN_RETRY_S >= k[1] + RECENT1_S:",
+  "new": "if not again:",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "the boundary candle is never left to another",
+  "file": "api/services/bars_live_store.py",
+  "old": "left = bool(unread) and not wrote",
+  "new": "left = False",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "the boundary candle is left to nobody",
+  "file": "api/services/bars_live_store.py",
+  "old": "left = bool(unread) and not wrote",
+  "new": "left = not wrote",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "the candle before is never left to another",
+  "file": "api/services/bars_live_store.py",
+  "old": "asked, wrote, left = asked or mins is None, what == \"healed\", what == \"short\"",
+  "new": "asked, wrote, left = asked or mins is None, what == \"healed\", False",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "a minute finds itself among the others",
+  "file": "api/services/bars_live_store.py",
+  "old": "if x != m and (sym, x) in _again_at]",
+  "new": "if (sym, x) in _again_at]",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "the vendor's own candle is not looked at",
+  "file": "api/services/bars_live_store.py",
+  "old": "behind = {t for t in late if (b := theirs.get(t)) and (not known[t] or _has_more(",
+  "new": "behind = {t for t in () if (b := theirs.get(t)) and (not known[t] or _has_more(",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "every candle is taken for one from a machine behind",
+  "file": "api/services/bars_live_store.py",
+  "old": "_has_more(\n        (t, b[\"o\"], b[\"h\"], b[\"l\"], b[\"c\"], b[\"v\"]), t, known[t]))}",
+  "new": "True)}",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "nothing known of it is not looked at",
+  "file": "api/services/bars_live_store.py",
+  "old": "(not known[t] or _has_more(",
+  "new": "(known[t] and _has_more(",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "what was known from the socket before stays",
+  "file": "api/services/bars_live_store.py",
+  "old": "        for t in behind:\n            _again_mins.pop((sym, t), None)\n",
+  "new": "        pass\n",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "what is known is handed on all the same",
+  "file": "api/services/bars_live_store.py",
+  "old": "_note_unread(sym, m, None if t in behind else known.get(t))",
+  "new": "_note_unread(sym, m, known.get(t))",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "nothing that is known is handed on",
+  "file": "api/services/bars_live_store.py",
+  "old": "_note_unread(sym, m, None if t in behind else known.get(t))",
+  "new": "_note_unread(sym, m, None)",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "the old socket's minutes are all written",
+  "file": "api/services/bars_live_store.py",
+  "old": "if frm is None or before is None or r[1] >= frm or r[1] > before]",
+  "new": "]",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "only what was asked for is written",
+  "file": "api/services/bars_live_store.py",
+  "old": "if frm is None or before is None or r[1] >= frm or r[1] > before]",
+  "new": "if frm is None or before is None or r[1] >= frm]",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "none of the old socket's is written",
+  "file": "api/services/bars_live_store.py",
+  "old": "if frm is None or before is None or r[1] >= frm or r[1] > before]",
+  "new": "if frm is None or before is None or r[1] > before]",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "where it began is not kept",
+  "file": "api/services/bars_live_store.py",
+  "old": "            _asked1_from[sym] = 0 if frm is None else frm\n",
+  "new": "",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "found later, all of it is written again",
+  "file": "api/services/bars_live_store.py",
+  "old": "                return 0\n            rows = _rows1_to_write_locked(sym)\n",
+  "new": "                return 0\n            rows = _recent_rows1_locked(sym)\n",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "the range begins at the running minute",
+  "file": "api/services/bars_live_store.py",
+  "old": "        frm = min(frm, now_min - MINUTE_S)\n        bars = _fetch(sym, 1, frm * 1000, end_ms)",
+  "new": "        bars = _fetch(sym, 1, min(frm, now_min - MINUTE_S) * 1000, end_ms)",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "the 1m loop is not woken",
+  "file": "api/services/bars_live_store.py",
+  "old": "                _m1_wakeup.set()                    # (or it waits",
+  "new": "                pass                                # (or it waits",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ },
+ {
+  "name": "a close of its own counts too",
+  "file": "api/services/bars_live_store.py",
+  "old": "_has_more(\n        (t, b[\"o\"], b[\"h\"], b[\"l\"], b[\"c\"], b[\"v\"]), t, known[t]))}",
+  "new": "_has_more(\n        (t, b[\"o\"], b[\"h\"], b[\"l\"], b[\"c\"], b[\"v\"]), t, known[t], [m for m in unread if t <= m < t + BUCKET_S]))}",
+  "tests": [
+   "tests/test_bars_live_read_again.py"
+  ],
+  "survives": false
+ }
+]
