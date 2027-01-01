@@ -138,6 +138,15 @@ export const ERROR_RETRY_MAX_MS = 30_000
  *  the key counts as answered with the error: meanwhile a display holding for the key's answer keeps waiting (inside its
  *  hang guard) instead of committing a lake / device copy without its tail as current. */
 export const RATE_LIMIT_HOLD_ROUNDS = 3
+/** ⭐ (2026-12-31) THE SERVER IS AWAY, which says nothing about the chart. A release restarts the chart server (2 to 17 s, three
+ *  times in that day's session), and a line drops: the ask comes back from the gateway (502, 504, 52x, 530) or not at all. A chart
+ *  with nothing to show said "Failed to load chart for TSLA" at the first of these, and asked again after 1.5, 3, 6, 12 s, so it
+ *  stood empty for up to twice the outage. For this long in a row it now keeps its loading state and asks every ~AWAY_RETRY_MS; past
+ *  it, it is the error it always was. ⛔ Only a chart with NO rows: one that has some shows them at once, as before. */
+export const AWAY_HOLD_MS = 20_000
+export const AWAY_RETRY_MS = 1500
+/** Did nobody answer (never the server's own word on this chart: a 4xx, a 500, a 503)? */
+export const serverAway = (e) => e?.status == null || e.status === 502 || e.status === 504 || (e.status >= 520 && e.status <= 530)
 /** The server's "nothing older than this bar" for a key is not asked again for this long (`olderDone`). */
 export const OLDER_DONE_MS = 10 * 60_000
 /** ...for at most this many (key, oldest bar) notes (the oldest note goes first). */
@@ -488,7 +497,7 @@ export function createNetwork({
   /** A `steady` moment as a time, on `now`'s clock as it is known now. */
   const _timeOf = (at) => (typeof at === 'number' ? now() - (steady() - at) : null)
   /** (2026-12-08, diagnostics) key -> how its last tail request ended: 'answered' | 'refused:<gen|history_rev|foreign>' |
-   *  'needs-full:<why>' | 'aborted' | 'timed-out' | 'evicted' | 'error:<status>' | 'limited' | 'warm-shed' | 'no-data' |
+   *  'needs-full:<why>' | 'aborted' | 'timed-out' | 'evicted' | 'error:<status>' | 'limited' | 'away' | 'warm-shed' | 'no-data' |
    *  'bad-answer:<error>' | 'threw' (bounded, oldest out; read by nothing that decides): `tailEnd` */
   const tailEnds = new Map()
   /** (2026-12-10) intraday key -> the first row the server holds, as its last FULL answer stated it (`held_from`,
@@ -2459,6 +2468,11 @@ export function createNetwork({
           // (review of #3012, LOW) a rate-limited FULL read is still to come: `fullDue` stays until its repeat settles
           return { error: true, limited: true, retryAfterMs: e?.retryAfterMs ?? null }
         }
+        // (AWAY_HOLD_MS) nobody answered a chart that has nothing to show: not its error yet
+        if (kind === 'tail' && r.refs > 0 && serverAway(e) && !registry.peek(r.key)?.bars?.length) {
+          r.awaySince ??= steady()
+          if (steady() - r.awaySince < AWAY_HOLD_MS) return { error: true, limited: true, away: true }
+        }
         fullFailed()   // (F1) the full read settled (failed): nothing more is coming from it
         // (review of #3012, LOW) the rounds end with the error: the key's next ask starts a fresh count
         limitRounds.delete(r.key)
@@ -2488,6 +2502,7 @@ export function createNetwork({
       // (2026-12-14) ...and a beside delta left unapplied (`notAnswer`, `_besideDelta`) is no answer of this life at all
       if (kind === 'tail' && !out?.notAnswer) {
         limitRounds.delete(r.key)
+        r.awaySince = null
         const was = r.filling || fillRounds.has(r.key)   // (the record may be a new one: a one-shot's is collected)
         r.filling = json?.filling === true
         // ⛔ (2026-11-30, BCSF D -> 1m: a kept copy 2 minutes behind painted on a press) WHEN the tail last answered, not only
@@ -2541,7 +2556,7 @@ export function createNetwork({
     if (kind === 'tail') {
       promise.then((res) => {
         if (res?.aborted) _noteEnd(r.key, res.timedOut ? 'timed-out' : res.evicted ? 'evicted' : 'aborted')
-        else if (res?.warmShed || res?.limited) _noteEnd(r.key, res.limited ? 'limited' : 'warm-shed')
+        else if (res?.warmShed || res?.limited) _noteEnd(r.key, res.away ? 'away' : res.limited ? 'limited' : 'warm-shed')
       }, () => _noteEnd(r.key, 'threw'))
     }
     return promise
@@ -2802,6 +2817,7 @@ export function createNetwork({
     const s = registry.getSnapshot(r.key)
     const p = parseKey(r.key)
     if (res?.noData) return NO_DATA_POLL_MS
+    if (res?.away) return AWAY_RETRY_MS * (0.75 + Math.random() / 2)   // (at random: a whole release's charts never ask in one moment)
     if (res?.error) {
       r.errors++
       const backoff = Math.min(ERROR_RETRY_MAX_MS, ERROR_RETRY_MS * 2 ** Math.min(r.errors - 1, 8))
