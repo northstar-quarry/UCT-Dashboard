@@ -91,6 +91,8 @@ export function createWidgetChoices(count = 2) {
       for (const s of l.slots) if (!Object.is(s.value, want.get(s.name))) return s.name
       return l.hands.size ? 'in-hand' : i !== front && layers[front].open > 0 ? 'open-panel' : null
     },
+    /** Does layer `i` hold something of the ticker and timeframe it shows (a tool, a first point set, a selected drawing)? */
+    holds(i) { return !!layers[i]?.hands.size },
     /** Layer `i` is the one shown (told at every swap): the one it hid drops what belongs to the ticker it showed. */
     shown(i) {
       if (i === front) return
