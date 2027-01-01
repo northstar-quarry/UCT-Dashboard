@@ -91,18 +91,20 @@ afterEach(() => {
 })
 
 const plain = (bars, tf) => bars.map((b) => [normT(b.t, tf), b.o, b.h, b.l, b.c, b.v])
-function shelf(c, { of = () => null, record = null, mem = () => null, device = true } = {}) {
+const later = (ms, v) => new Promise((resolve) => setTimeout(() => resolve(v()), ms))
+/** `ms`: how long a read of the device and one of the IndexedDB take. A copy read once stays in the device's recent-read cache (`peek`). */
+function shelf(c, { of = () => null, record = null, mem = () => null, device = true, ms = [3, 8] } = {}) {
   _resetExtHours({ on: !!c.ext, account: !!c.ext }); setViewShowExtended(!!c.ext)
-  const key = keyOf({ sym: SYM, tf: c.tf, session: c.ext ? 'eth' : 'rth' }), request = vi.fn(() => new Promise(() => {}))
+  const key = keyOf({ sym: SYM, tf: c.tf, session: c.ext ? 'eth' : 'rth' }), request = vi.fn(() => new Promise(() => {})), read = { copy: false, saved: 0 }
   const store = createBarStore({
-    request, device: device ? { peek: (s, slot) => of(slot), read: async (s, slot) => of(slot) } : null, history: null,
-    io: { memPeekEntry: mem, idbGet: async (s, t) => (t === parseKey(key).cacheTf ? record : null), idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
+    request, device: device ? { peek: (s, slot) => (read.copy ? of(slot) : null), read: (s, slot) => later(ms[0], () => { const got = of(slot); if (got) read.copy = true; return got }) } : null, history: null,
+    io: { memPeekEntry: mem, idbGet: (s, t) => later(ms[1], () => { read.saved++; return t === parseKey(key).cacheTf ? record : null }), idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
     stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
   })
   open.push(store)
   const send = (type, payload, event) => store.registry.dispatch(key, { type, key, gen: store.registry.getSnapshot(key).gen, ...(event ? { event: { sym: SYM, ...event } } : { payload: { sym: SYM, ...payload } }) })
   const all = () => { const s = store.peek(key); return s ? [...s.bars, ...(s.developing ? [s.developing] : [])] : [] }
-  return { store, key, request, send, s: () => store.peek(key), bars: all, rows: () => plain(all(), c.tf), drawn: () => plain(all().filter((b) => c.tf === 'D' || c.ext || isRthBar(b.t)), c.tf) }
+  return { store, key, request, read, send, s: () => store.peek(key), bars: all, rows: () => plain(all(), c.tf), drawn: () => plain(all().filter((b) => c.tf === 'D' || c.ext || isRthBar(b.t)), c.tf) }
 }
 const SAVES = new Map()
 /** What this browser saved on an earlier visit: the answer, taken by a store and written as the store writes it. */
@@ -123,19 +125,20 @@ const switchTo = (on) => {
   document.cookie = on === 'killed' ? `${KILL}=0; path=/` : `${KILL}=; Max-Age=0; path=/`
   __resetChartSpeedForTests()
 }
-/** A name typed on chart `c`: the device's copy (`copy` null: none) and the saved answer both land in the page before Enter. */
+/** A name typed on chart `c`: the device's copy (`copy` null: none) and the saved answer are both read, `first` first, and land in the page before Enter.
+ *  `again`: once more, as the chart subscribes, from the page's memory (`mem`) or from the disk. */
 async function typed(c, { at, first = 'copy', saved = savedOf(c), copy = copyOf(c, at), on = true, mem = false, live = null, device = true }) {
   vi.setSystemTime(at * 1000); switchTo(on)
-  let there = first === 'copy', inMemory = false, now = copy
-  const h = shelf(c, { record: saved, device, of: (slot) => (there && slot === slotOf(c) ? now : null), mem: () => (inMemory ? saved : null) })
+  let inMemory = false, now = copy
+  const h = shelf(c, { record: saved, device, of: (slot) => (slot === slotOf(c) ? now : null), mem: () => (inMemory ? saved : null), ms: first === 'copy' ? [3, 8] : [12, 3] })
   const pf = createPrefetch({ store: h.store, tickerMeta: () => {}, extended: () => !!c.ext })
-  const warm = async () => { pf.deviceWarm(SYM, c.tf, { showExtended: !!c.ext }); await vi.advanceTimersByTimeAsync(20) }
-  const hydrate = async () => { await h.store.persist.hydrate(h.key); await vi.advanceTimersByTimeAsync(100) }
-  if (there) await warm()
+  pf.deviceWarm(SYM, c.tf, { showExtended: !!c.ext })
+  await vi.advanceTimersByTimeAsync(5)
+  if (copy && device) expect([h.s().source, h.read.copy, h.read.saved], 'NON-VACUITY: the first of the two is in').toEqual(first === 'copy' ? ['device', true, 0] : ['idb', false, 1])
   if (live) h.send(ACTION.PUSH_BAR, live)
-  await hydrate()
-  if (!there) { there = true; await warm() }
-  return { ...h, pf, again: async () => { inMemory = mem; await hydrate() }, copy: copy && plain(copy.rows, c.tf), stamp: copy?.savedAt, shows: () => pf.peekDisplayable(SYM, c.tf, { showExtended: !!c.ext }),
+  await vi.advanceTimersByTimeAsync(150)
+  expect([h.read.copy, h.read.saved > 0], 'NON-VACUITY: both were read').toEqual([!!copy && device, true])
+  return { ...h, pf, again: async () => { inMemory = mem; const done = h.store.persist.hydrate(h.key); await vi.advanceTimersByTimeAsync(150); await done }, copy: copy && plain(copy.rows, c.tf), stamp: copy?.savedAt, shows: () => pf.peekDisplayable(SYM, c.tf, { showExtended: !!c.ext }),
     /** The device's copy moves on to `next`, and the page takes it (true: the entry moved). */
     move: async (next) => { now = next; const moved = await h.store.persist.refreshDevice(h.key, { urgent: true }); await vi.advanceTimersByTimeAsync(20); return moved },
     /** (daily) the saved time the chart's gate judges the copy by, and whether it refuses it. */
@@ -169,12 +172,12 @@ describe.each(Object.keys(CHARTS))('A1 %s', (name) => {
 describe('A2 a name that did not trade on the last day, the daily chart on the Saturday', () => {
   const c = CHARTS.D, trades = TRADES.filter(([t]) => t < et(NYE, 4) || t > et(MON, 0))
   it.each(FIRST)('the %s first', async (first) => {
-    for (const mem of [false, true]) for (const on of [true, false]) {
-      const h = await typed(c, { at: SAT, first, mem, on, saved: savedOf(c, { trades }), copy: copyOf(c, SAT, { trades, more: { dayOk: NYE, wholeFrom: dayT(DAYS[0]) } }) })
+    for (const from of [dayT(DAYS[0]), dayT('2026-12-23')]) for (const mem of [false, true]) for (const on of [true, false]) {          // (the saved answer as old as the copy, and older)
+      const h = await typed(c, { at: SAT, first, mem, on, saved: savedOf(c, { trades }), copy: copyOf(c, SAT, { trades, from, more: { dayOk: NYE, wholeFrom: from } }) })
       await h.again()
-      const say = `${first} first, ${mem}, ${on}`
+      const say = `${first} first, ${from}, ${mem}, ${on}`
       expect(h.s().bars.at(-1).t, say).toBe(dayT(WED))
-      if (on) expect([h.s().deviceDayOk, h.pf.dailyCopyRefused(SYM, 'D'), h.drawn()], say).toEqual([NYE, false, h.copy])
+      if (on) expect([h.s().deviceDayOk, h.pf.dailyCopyRefused(SYM, 'D'), h.drawn().filter((b) => b[0] >= from), h.drawn()[0][0]], say).toEqual([NYE, false, h.copy, dayT(DAYS[0])])
       else if (mem) expect([h.s().deviceDayOk ?? null, h.pf.dailyCopyRefused(SYM, 'D')], `CONTROL ${say}`).toEqual([null, true])
     }
   })
@@ -194,7 +197,7 @@ describe.each(Object.keys(CHARTS))('A3 the saved answer reaches further back: %s
         expect(s.sealedSpans.map(([a, b]) => [a, b]), `${say}: the seals`).toEqual([[first0[0][0], h.copy[0][0]]])
         expect((deltaStartFor(s) ?? 0) <= h.copy[0][0], `${say}: the next request asks for all of the copy's span`).toBe(true)
       }
-      entries.push(JSON.stringify([h.rows(), s.cacheKey, s.historyRev, s.seriesRev, s.sealedSpans, s.deviceFrom, s.deviceUntil]))
+      entries.push(JSON.stringify([h.rows(), s.cacheKey, s.historyRev, s.seriesRev, s.sealedSpans, s.localHoleFrom ?? null, s.deviceFrom, s.deviceUntil]))
     }
     expect(new Set(entries).size, 'one entry, whatever came first').toBe(1)
     const off = await typed(c, { at: OPEN, mem: true, copy: copyOf(c, OPEN, { from }), on: false })

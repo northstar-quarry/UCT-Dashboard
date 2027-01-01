@@ -922,9 +922,9 @@ export function createPersist({
   const _savedBeforeBuild = (key, held, at, tf, server) => (tf === 'W' || tf === 'M') && !!held && held.deviceRows === true
     && !held.restSeen && _olderThanBuild(at, devBuilt.get(key), server)
   /** (2027-01-02, `uct.press.deviceSaved`) ...AND THE SAME OF AN INTRADAY OR DAILY COPY, told to the reducer (`before_build`): there the saved copy may reach
-   *  further back than the device's, so it still lands, but brings nothing into the span the device's speaks for (`_applyLocal` `aged`). */
-  const _beforeBuild = (key, held, at, tf, server) => (tf !== 'W' && tf !== 'M' && !!held && held.deviceRows === true && !held.restSeen
-    && pressDeviceSavedOn() && _olderThanBuild(at, devBuilt.get(key), server) ? { before_build: true } : null)
+   *  further back than the device's, so it still lands, but brings nothing into the span the device's speaks for (`_applyLocal` `aged`; a W / M copy names none). */
+  const _beforeBuild = (key, held, at, server) => (!!held && held.deviceRows === true && !held.restSeen && pressDeviceSavedOn()
+    && _olderThanBuild(at, devBuilt.get(key), server) ? { before_build: true } : null)
   /** ...and the other order (2026-12-23): a device W / M copy whose pack was built after the saved copy the entry holds was
    *  written (`savedAt` of the key: the saved copy's, read before the device copy's stamps are noted) supersedes it like
    *  one built after the saved copy's history (reducer `_deviceOverSaved` 'built', told by the payload's `built_after_save`). */
@@ -1401,7 +1401,7 @@ export function createPersist({
           else {
             const decoded = ahead?.m === m && ahead.payload && _sameSession(key, ahead.payload) ? ahead.payload : decodeEntry(key, m)
             const was = trail ? registry.peek(key) : null
-            registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair, ..._beforeBuild(key, held, m.savedAt, p.tf, m.meta?.serverStamped), ..._disputeOf(key) } })
+            registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair, ..._beforeBuild(key, held, m.savedAt, m.meta?.serverStamped), ..._disputeOf(key) } })
             _noteReplaced(key, was, 'mem', decoded)
             const n = _memAppliedOf(key, m) + 1
             _memApplied.delete(key)
@@ -1593,7 +1593,7 @@ export function createPersist({
           && (!(tail.history_rev > held0.historyRev) || _wmEndsBefore(tail, held0, p.tf)))
           || olderThanBuild
         if (!overWm || (held0.deviceRows === true && _apart(key, held0, tail.bars, p.tf))) {
-          registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: { ..._addsNothingEmpty(key, tail), ..._beforeBuild(key, held0, e.savedAt, p.tf, e.meta?.serverStamped), ..._disputeOf(key) } })
+          registry.dispatch(key, { type: ACTION.IDB_HIT, key, gen, payload: { ..._addsNothingEmpty(key, tail), ..._beforeBuild(key, held0, e.savedAt, e.meta?.serverStamped), ..._disputeOf(key) } })
           _noteReplaced(key, held0, 'idb', tail)
         }
         // (`_disputeOf`) neither copy holds the key now: this one goes to no other reader, and the device's is not offered again

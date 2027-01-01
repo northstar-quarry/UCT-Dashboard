@@ -146,7 +146,7 @@ const AFTER = BUILT + 3600e3            // 12-22 08:54Z: after it
 describe('a saved W / M copy and the device copy whose pack was built after it', () => {
   it('S1 the mem door: a copy saved before the build lands on the device\'s copy, the device\'s week stands', () => {
     const r = memAfterDevice({ savedAt: BEFORE })
-    expect([r.s.source, weekV(r.s)]).toEqual(['device', GOOD_V])
+    expect([r.s.source, weekV(r.s), r.s.deviceUntil ?? null], '(a week's copy names no span: the daily's and the intraday's rule)').toEqual(['device', GOOD_V, null])
     expect(r.seen.includes(OLD_V), 'never told, not even for a moment (the other order would put it back)').toBe(false)
     expect(r.persist.savedAtOf(r.K), 'the key keeps the device copy\'s saved time').toBe(THROUGH * 1000)
   })
