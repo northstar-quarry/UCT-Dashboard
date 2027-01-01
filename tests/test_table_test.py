@@ -237,7 +237,7 @@ def test_the_child_reads_the_archive_and_the_bars_and_writes_the_answer(tmp_path
     from api.services import bars_sqlite, table_test_worker as w
     from api.services.screener import asof_archive, asof_scan
     days, fits, closes = many(n_weeks=36)
-    closes["TWIN"] = [float(i + 1) for i in range(len(days))]             # a company's old ticker: not one of "every stock"
+    closes["TWIN"] = [2.0 ** i for i in range(len(days))]                # a company's old ticker: not one of "every stock" that day
     db = tmp_path / "bars.db"
     with sqlite3.connect(db) as c:
         c.execute("CREATE TABLE ohlcv (ticker TEXT, tf TEXT, ts INTEGER, c REAL, PRIMARY KEY (ticker, tf, ts))")
@@ -253,7 +253,7 @@ def test_the_child_reads_the_archive_and_the_bars_and_writes_the_answer(tmp_path
     src.write_text(json.dumps(job), encoding="utf-8")
     assert w.child(str(src), str(out)) == 0
     got = json.loads(out.read_text(encoding="utf-8"))
-    assert got["signals"] == 72 and got["all"][0]["avg"] == 4.0
+    assert got["signals"] == 72 and got["all"][0]["avg"] == 4.0 and got["all"][0]["base"] < 0.2
     assert capsys.readouterr().out.startswith("P 0.0")
     src.write_text(json.dumps({**job, "only": ["S1X0"]}), encoding="utf-8")
     assert w.child(str(src), str(out)) == 0 and json.loads(out.read_text(encoding="utf-8"))["signals"] == 1

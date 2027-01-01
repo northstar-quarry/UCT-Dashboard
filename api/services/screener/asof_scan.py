@@ -504,15 +504,13 @@ def stocks(sess, closes=None) -> list:
     ticker's first weeks: then its row is the one that opens on a chart and says what came next."""
     held = sess.stocks = getattr(sess, "stocks", None) or {}
     if (closes is None) not in held:
-        on, gone = set(sess.tickers), set()
+        on = set(sess.tickers)
         twice = [(t, old) for t, old in _renamed() if t in on and old in on and _one_stock(sess, t, old)]
         charted = {t for t, _ in closes(sorted({t for pair in twice for t in pair}), [sess.session])} if closes and twice else ()
 
         def knows(t):
             return t in charted, sess.value("rs_rank", t) is not None
-        for t, old in twice:
-            if gone.isdisjoint((t, old)):
-                gone.add(t if knows(old) > knows(t) else old)
+        gone = {t if knows(old) > knows(t) else old for t, old in twice}
         held[closes is None] = [t for t in sess.tickers if t not in gone]
     return held[closes is None]
 

@@ -388,11 +388,18 @@ def test_a13d_the_row_that_knows_more_stays(former):
     assert asof_scan.stocks(_a_day(day), closes("OMH", "OMSW")) == ["OMSW", "ZZZ"]
     assert asof_scan.stocks(_a_day(day), closes()) == ["OMSW", "ZZZ"]
     assert asked == [(["OMH", "OMSW"], [20241127])] * 3
+    # the chart before the rank, which most old rows have
+    assert asof_scan.stocks(_a_day({"OMSW": _ROW, "OMH": fresh}), closes("OMH")) == ["OMH"]
+    assert asof_scan.stocks(_a_day({"OMSW": fresh, "OMH": _ROW}), closes("OMSW")) == ["OMSW"]
     # one copy of a day answers many scans, with and without a bars store
     one = _a_day(day)
     assert asof_scan.stocks(one) == ["OMSW", "ZZZ"] and asof_scan.stocks(one, closes("OMH")) == ["OMH", "ZZZ"]
     asked.clear()
     assert asof_scan.stocks(one, closes("OMH")) == ["OMH", "ZZZ"] and asof_scan.stocks(one) == ["OMSW", "ZZZ"] and not asked
+    assert asof_scan.stocks(_a_day({"OMH": _ROW, "ZZZ": _ROW}), closes("ZZZ")) == ["OMH", "ZZZ"] and not asked      # nobody twice: nothing to ask
+    # of three tickers of one company one stays too
+    former({"SKYD": [["VIAC", 20191205, 20220216], ["PSKY", 20250807, 20261005]]})
+    assert asof_scan.stocks(_a_day({"PSKY": _ROW, "SKYD": _ROW, "VIAC": _ROW}, day=20200615), closes("PSKY")) == ["PSKY"]
 
 
 def test_a13e_the_list_of_former_tickers_never_hides_a_company_altogether():
