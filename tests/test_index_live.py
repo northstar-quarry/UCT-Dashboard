@@ -358,6 +358,43 @@ def test_L5_a_pause_in_a_1m_chart(v, stop, on, last):
     assert answer["bars"][-1]["t"] == at(WED, last) and answer["live_poll_ms"] == 2000, "and the page asks again at once"
 
 
+@pytest.mark.parametrize("first, pause, is_it", [(20, 60, True), (0, 45, True), (21, 60, False), (20, 61, False)])
+def test_L5_begun_in_time_and_without_a_long_pause(first, pause, is_it):
+    """`first`: seconds from a candle's start to its first price. `pause`: the longest between two."""
+    start, p = at(WED, "10:20"), (1.0, 1.0, 1.0, 1.0)
+    assert index_live._covered([[start, *p, first, 50.0], [start + 60, *p, pause - 10, 59.0]], start, 20.0) is is_it
+    assert not index_live._covered([], start, 20.0)
+
+
+@pytest.mark.parametrize("asked, spans, shown", [
+    ((24, 0), [((22, 45), (25, 20))], True),                       # Yahoo's part reaches 10:22 at the least: a pause of 45 seconds
+    ((21, 0), [((20, 45), (25, 20))], False),                      # it may end with the candle's first second, and our first price is from 45 s later
+    ((21, 0), [((20, 2), (21, 0)), ((24, 50), (25, 20))], False),  # nobody knows what was in between
+])
+def test_L5_a_candle_that_is_over_is_shown_where_nothing_of_it_is_missing(v, asked, spans, shown):
+    """NDX at 10:25:20, its candle of 10:20. Yahoo has answered nothing since `asked` (the minute and second after 10)."""
+    when = lambda m: at(WED, f"10:{m[0]}", m[1])
+    feed(v, "^NDX", at(WED, "09:29"), at(WED, "10:20") - 1)
+    v.now = when(asked)
+    index_bars._refresh("NDX", "5")
+    for since, until in spans:
+        feed(v, "^NDX", when(since), when(until))
+    v.now, v.silent = at(WED, "10:25", 20), True
+    bars = index_bars.fetch_index_bars("NDX", "5", 5000)["bars"]
+    assert [b["t"] for b in bars[-2:]] == ([at(WED, "10:20"), at(WED, "10:25")] if shown else [at(WED, "10:10"), at(WED, "10:15")])
+    assert not shown or bars[-2]["c"] == price("^NDX", at(WED, "10:24", 59))
+
+
+@pytest.mark.parametrize("sym", index_live.ASKED)
+def test_L5_an_index_worked_out_every_fifteen_seconds_may_leave_out_a_turn(v, sym):
+    """The prices of :10, :25, :40 and :55, without the one of 10:25:10. SPX, VIX and the Dow are known to come like that, NDX and RUT are not."""
+    name = next(n for n, (s, _d) in index_bars.INDEX_MAP.items() if s == sym)
+    for t in (*range(at(WED, "09:30", 10), at(WED, "10:25"), 15), at(WED, "10:25", 25)):
+        assert index_live.record(sym, price(sym, t), t, t + 2)
+    v.now = at(WED, "10:25", 27)
+    assert ask(v, name, "5")["bars"][-1]["t"] == at(WED, "10:20" if sym in ("^NDX", "^RUT") else "10:25")
+
+
 def test_L5_prices_that_stopped_before_yahoo_was_asked(v):
     feed(v, "^GSPC", at(WED, "09:31"), at(WED, "10:27"))
     v.now = at(WED, "10:27", 45)
@@ -365,6 +402,16 @@ def test_L5_prices_that_stopped_before_yahoo_was_asked(v):
     newest = cache.get("idxbars_SPX_5")["series"][-1]
     assert newest["t"] == at(WED, "10:25") and answer["live_as_of"] == last
     assert answer["bars"][-1]["c"] == newest["c"] != price("^GSPC", last), "Yahoo's last price is the newer one"
+
+
+def test_L5_prices_from_before_what_yahoo_has_for_certain(v):
+    """The last one is of 10:25:30, Yahoo was asked at 10:29:30: none of them belongs on its candle any more."""
+    feed(v, "^GSPC", at(WED, "09:31"), at(WED, "10:25", 31))
+    v.now = at(WED, "10:29", 30)
+    index_bars._refresh("SPX", "5")
+    copy = cache.get("idxbars_SPX_5")
+    laid = index_live.fold("SPX", "5", copy["series"], copy["saved_at"], v.now)
+    assert laid == {"bars": copy["series"], "says": {}}
 
 
 @pytest.mark.parametrize("tf", ["1", "5"])
@@ -572,6 +619,19 @@ def test_L9_a_candle_without_its_end_is_not_judged(v):
     assert all(prove(v, "^GSPC", at(WED, "10:00"), at(WED, "11:00"), lambda s, t: price(s, t) if t % 300 < 60 else None))
 
 
+def test_L9_the_first_candles_of_a_day_that_end_where_they_began(v, monkeypatch):
+    """Up ten points and back within each five minutes. The prices are 15 seconds older than they say: 1.6 points at a candle's end, and its close did
+    not move at all. One or two such candles do not take the index off the charts."""
+    def path(sym, t):
+        return round(BASE[sym] + 10 * math.sin(math.pi * (t % 300) / 300), 2)
+
+    monkeypatch.setitem(globals(), "price", path)
+    candle.cache_clear()
+    said = prove(v, "^GSPC", at(WED, "09:30"), at(WED, "09:46"), lambda sym, t: path(sym, t - 15))
+    candle.cache_clear()
+    assert all(said)
+
+
 def test_L9_a_market_that_stands_still_and_too_little_to_judge(v, monkeypatch):
     index_live._proven.clear()
     monkeypatch.setitem(globals(), "price", lambda sym, t: BASE[sym])
@@ -591,6 +651,15 @@ def test_L9_a_market_that_stands_still_and_too_little_to_judge(v, monkeypatch):
 
 
 # ── L10 ──────────────────────────────────────────────────────────────────────
+def test_L10_who_asks_goes_by_what_it_holds_not_by_its_file(v):
+    """A price that came since the file was written is not lost to it."""
+    feed(v, "^RUT", v.now - 600, v.now - 60)
+    index_live._save()
+    feed(v, "^RUT", v.now - 59, v.now)
+    v.now += 1
+    assert index_live.held("^RUT")[-1][0] == at(WED, "10:59") and index_live.held("^RUT")[-1][6] == 59.0
+
+
 def test_L10_another_process_and_a_restart(v, monkeypatch, tmp_path, caplog):
     feed(v, "^RUT", v.now - 2400, v.now)
     here = ask(v, "RUT", "5")
@@ -875,6 +944,39 @@ def test_L14_the_last_close_of_the_day_is_yahoos(v, rising, monkeypatch, name, t
     assert index_bars.fetch_index_bars(name, tf, 5000)["bars"][-1]["c"] == final
 
 
+def test_L14_the_days_last_candle_is_yahoos_alone_once_it_is_final(v, rising):
+    """A price 60 points too high at 15:59:45 is on it until Yahoo was asked two minutes after the bell."""
+    close, wrong = closes(WED), at(WED, "15:59", 45)
+    feed(v, "^GSPC", close - 3500, wrong - 1)
+    assert index_live.record("^GSPC", rising("^GSPC", wrong) + 60, wrong, wrong + 1)
+    feed(v, "^GSPC", wrong + 2, close)
+    for v.now, its_own in ((close + 100, False), (close + 130, True)):
+        index_bars._refresh("SPX", "5")
+        bars = index_bars.fetch_index_bars("SPX", "5", 5000)["bars"]
+        assert (bars == cache.get("idxbars_SPX_5")["series"]) is its_own, v.now - close
+
+
+def test_L14_prices_with_a_gap_do_not_close_yahoos_candle(v, rising, monkeypatch):
+    """The candle of 10:20. Yahoo is asked 50 seconds after its end, later than usual, and has it up to 10:24:44. Our prices stopped at 10:22."""
+    monkeypatch.setitem(LATE, "^GSPC", 66)
+    feed(v, "^GSPC", at(WED, "09:31"), at(WED, "10:22"))
+    v.now = at(WED, "10:25", 50)
+    index_bars._refresh("SPX", "5")
+    last = index_bars.fetch_index_bars("SPX", "5", 5000)["bars"][-1]
+    assert (last["t"], last["c"]) == (at(WED, "10:20"), rising("^GSPC", at(WED, "10:24", 44)))
+
+
+def test_L14_the_last_hour_of_the_day_ends_at_the_bell(v, rising):
+    """It has 30 minutes. Our prices stopped at 15:55, Yahoo was read last at 15:57 and answers nothing now: after the bell its candle waits, as
+    with the switch off, and is not shown as if it were still running."""
+    feed(v, "^GSPC", at(WED, "15:00"), at(WED, "15:55"))
+    v.now = at(WED, "15:57")
+    index_bars._refresh("SPX", "60")
+    assert ask(v, "SPX", "60")["bars"][-1]["t"] == at(WED, "15:30"), "NON-VACUITY"
+    v.now, v.silent = at(WED, "16:03"), True
+    assert ask(v, "SPX", "60")["bars"][-1]["t"] == at(WED, "14:30")
+
+
 def said_every_fifteen(now):
     """The time of SPX's newest price that can be read at `now`: one at :09, :24, :39 and :54, each readable 5.3 s later."""
     return (int(now - 5.3) - 9) // 15 * 15 + 9
@@ -956,12 +1058,12 @@ def test_L16_watch_says_what_it_refused(v, monkeypatch, caplog):
     monkeypatch.setattr(fmp_client, "get_index_quotes", lambda *a, **k: SimpleNamespace(
         value=[{"symbol": s, "price": BASE[s] * row["price"], "timestamp": int(v.now) - row["ago"]} for s in index_live.ASKED]))
     with caplog.at_level(logging.INFO, logger=index_live.__name__):
-        for s, row["price"], row["ago"] in ((0, 1.0, 25), (2, 1.0, 5), (4, 1.0, 7), (6, 1.0, 9), (8, 1.3, 5), (10, 1.0, -5), (34, 1.0, 1), (1804, 0, 1)):
+        for s, row["price"], row["ago"] in ((0, 1.0, 25), (2, 1.0, 5), (4, 1.0, 7), (6, 1.0, 9), (8, 1.3, 5), (10, 1.0, -5), (34, 1.0, 1), (40, 1.0, 1), (1804, 0, 1)):
             v.now = at(WED, "11:00", s)
             index_live._turn(v.now)
     assert [m for m in caplog.messages if "prices" in m][-1].startswith(
-        "[index_live] ^GSPC 2 prices, 3.0 s old (oldest 5.0), longest pause 36 s (1 over 35), the day's first 5397 s after the open, said already 2, "
-        "far from the last 1, from the future 1, without a price or a time 1, the newest 1 s old, proven; ^NDX 2 prices"), caplog.text
+        "[index_live] ^GSPC 3 prices, 2.3 s old (oldest 5.0), longest pause 36 s (1 over 35), the day's first 5397 s after the open, said already 2, "
+        "far from the last 1, from the future 1, without a price or a time 1, the newest 1 s old, proven; ^NDX 3 prices"), caplog.text
     assert "too old 1, the newest 25 s old, proven; ^NDX 0 prices, too old 1" in caplog.messages[0]
     caplog.clear()
     with caplog.at_level(logging.INFO, logger=index_live.__name__):
