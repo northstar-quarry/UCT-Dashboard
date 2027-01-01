@@ -74,13 +74,16 @@ def test_an_unsupported_turn_records_its_DEMAND_CATEGORY_not_its_words(store, co
     assert SECRET not in raw_dump()
 
 
-# ⭐ PHASE 5: another symbol and a HIGHER timeframe are authorable now, so the
-# pre-flight's one remaining refusal is an AMBIGUOUS spelling (2026-12-12, #4943: a named timeframe reaches the model).
-@pytest.mark.parametrize("message,category", [
-    # (2026-12-04) SPX is a served index read now (INDEX:SPX), so it goes to the model; DJI is still ambiguous and unserved
-    ("Plot DJI's RSI 14", "other_symbol"),
-])
-def test_a_PREFLIGHT_refusal_is_its_own_class_and_names_its_category(store, conv, message, category):
+@pytest.fixture
+def caught(monkeypatch):
+    """A refusal made before the model. ⭐⭐ (2027-01-01) no message meets one today (a market's letters were the last: "Plot DJI's RSI
+    14" is read by the assistant now), and the class a future one is counted under is held here."""
+    from api.services import conversation_preflight as cp
+    monkeypatch.setattr(cp, "check", lambda *_a, **_k: {"gate": cp.GATE_SYMBOL_AMBIGUOUS, "reason": "Not served.", "detail": "DJI"})
+
+
+@pytest.mark.parametrize("message,category", [("Plot DJI's RSI 14", "other_symbol")])
+def test_a_PREFLIGHT_refusal_is_its_own_class_and_names_its_category(store, conv, caught, message, category):
     r = conv.converse(message, user_id="u1", view=empty_view(0), chart={"sym": "XRPN", "tf": "1D"})
     assert r["ok"] is False and r.get("preflight") is True
     (_, p), = rows("converse_turn")
@@ -185,7 +188,7 @@ def test_every_turn_is_stamped_with_what_produced_it(store, conv, model):
     assert p["engine"] == user_definitions.SCRIPT_ENGINE_VERSION
 
 
-def test_a_refusal_before_the_model_is_stamped_too(store, conv):
+def test_a_refusal_before_the_model_is_stamped_too(store, conv, caught):
     conv.converse("Plot DJI's RSI 14", user_id="u1", view=empty_view(0),
                   chart={"sym": "XRPN", "tf": "1D"})
     (_, p), = rows("converse_turn")

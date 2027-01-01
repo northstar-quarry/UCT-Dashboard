@@ -7,7 +7,7 @@ import { applyPatch, openAuthoringState, newAuthoringState, undo } from './index
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { settingsOf, settingsCount, settingPatch, settingRefusal, runningValueOwns, fixedZero, CAPTION_MAX } from './derivedSettings'
+import { settingsOf, settingsCount, settingPatch, settingRefusal, runningValueOwns, fixedZero, clockNumber, searchBound, CAPTION_MAX } from './derivedSettings'
 import { settingTurn } from './authoringSession'
 import { compactView } from './compactView'
 
@@ -253,14 +253,24 @@ describe('⭐ (2026-12-01) a zero that spells or guards "no value" is not a sett
     expect(settingsOf(build([['d', 'dpo(close, 21) > 0 ? 1 : 2']])).map((x) => x.value).sort((a, b) => a - b)).toEqual([0, 21])
   })
 
-  it('the door and this window agree, case by case, on which zeros are fixed', () => {
+  it('⭐⭐ a time of day is one setting, said as a time: never the minutes in an hour or the 9:30 open', () => {
+    const first = settingsOf(build([['a', 'hour * 60 + minute - 570 < 15 && close > open']]))
+    expect(first.map((x) => [x.caption, x.value])).toEqual([['Minutes after the open', 15]])
+    expect(settingsOf(build([['a', 'hour * 60 + minute >= 900']])).map((x) => [x.caption, x.value]))
+      .toEqual([['Time of day in minutes (15:00)', 900]])
+    // CONTROL: a 60 and a 570 that are not the clock's stay settings
+    expect(settingsOf(build([['a', 'sma(close, 60) > 570']])).map((x) => x.value).sort((a, b) => a - b)).toEqual([60, 570])
+  })
+
+  it('the door and this window agree, case by case, on which numbers are fixed', () => {
     const here = path.dirname(fileURLToPath(import.meta.url))
     const doc = JSON.parse(fs.readFileSync(path.resolve(here, '../../../../../../tests/fixtures/authoring/fixed_zeros.json'), 'utf8'))
+    const whyFixed = (t, p) => fixedZero(t, p) || clockNumber(t, p) || (searchBound(t, p) ? 'search-bound' : null)
     let fixed = 0
     let other = 0
     for (const c of doc.cases) {
-      for (const p of c.fixed) { expect(fixedZero(c.tree, p.path), `${c.name} ${p.path.join('.')}`).toBe(p.why); fixed += 1 }
-      for (const p of c.other) { expect(fixedZero(c.tree, p), `${c.name} ${p.join('.')} is ordinary`).toBe(null); other += 1 }
+      for (const p of c.fixed) { expect(whyFixed(c.tree, p.path), `${c.name} ${p.path.join('.')}`).toBe(p.why); fixed += 1 }
+      for (const p of c.other) { expect(whyFixed(c.tree, p), `${c.name} ${p.join('.')} is ordinary`).toBe(null); other += 1 }
     }
     expect(fixed).toBeGreaterThan(20)            // NON-VACUITY: both answers occur, many times
     expect(other).toBeGreaterThan(20)

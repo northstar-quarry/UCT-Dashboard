@@ -15,6 +15,7 @@ from __future__ import annotations
 import pytest
 
 from api.services import conversation_preflight as cp
+from api.services import data_registry
 
 
 @pytest.mark.parametrize("message,chart", [
@@ -37,16 +38,24 @@ def test_THE_CASE_inside_week_on_a_weekly_chart_reaches_the_model():
     assert cp.check("Mark the daily bars where the weekly chart printed an inside week", {"sym": "QQQ", "tf": "W"}) is None
 
 
-def test_KEEP_an_ambiguous_index_spelling_is_still_refused():
-    """The refusal of something nothing can settle stays: XSP names an index option product and a ticker."""
-    got = cp.check("use XSP", {"sym": "AAPL", "tf": "D"})
-    assert got is not None and got["gate"] == cp.GATE_SYMBOL_AMBIGUOUS
-    assert "XSP" in got["reason"]
+@pytest.mark.parametrize("words", ["use XSP", "RS vs DJI", "the NYSE TICK under the chart", "GOLD against SILVER"])
+def test_a_market_name_reaches_the_model_told_what_it_is_here(words):
+    """(2027-01-01) It was refused before any reading, with no way on: now the assistant is told the nearest UCT reads."""
+    assert cp.check(words, {"sym": "AAPL", "tf": "D"}) is None
+    names = data_registry.market_names_in(words)
+    assert names and all("The nearest UCT reads is" in data_registry.market_name_rule(n) for n in names)
 
 
-def test_KEEP_an_ambiguous_spelling_with_a_lower_timeframe_is_still_the_symbol_refusal():
-    got = cp.check("use XSP on the 5 minute bars", {"sym": "AAPL", "tf": "D"})
-    assert got is not None and got["gate"] == cp.GATE_SYMBOL_AMBIGUOUS
+def test_every_market_name_has_its_rule_or_is_read_under_its_own_letters():
+    for t in cp.cross_context()["ambiguousBare"]:
+        # ("ADD" is a word first, "ADD a 20 EMA", and UCT's advance-decline read under its own name)
+        assert t == "ADD" or data_registry.market_name_rule(t) or cp.served_index_read(t), t
+    # CONTROL: a ticker, a plain word and a lower-case one are no market's name
+    assert data_registry.market_names_in("AAPL on a gold background, tick by tick, and SPX") == []
+
+
+def test_a_market_name_with_a_lower_timeframe_reaches_the_model_too():
+    assert cp.check("use XSP on the 5 minute bars", {"sym": "AAPL", "tf": "D"}) is None
 
 
 def test_the_shared_case_table_holds_no_timeframe_refusal():

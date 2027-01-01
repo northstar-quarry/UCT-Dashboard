@@ -21,11 +21,8 @@ describe('pre-flight — the SAME verdicts the server gives (shared case table)'
     // ⭐ PHASE 5: another symbol reaches the model now; an AMBIGUOUS spelling is the
     // symbol refusal left in the browser, and a LOWER timeframe the timeframe one.
     expect(preflight('compare AAPL with SPY', { sym: 'XRPN', tf: 'D' })).toBeNull()
-    // (2026-12-02, owner ruling: VIX is the CBOE:VIX read now, so the ambiguous spelling here is XSP: SPX is INDEX:SPX since lane D1)
-    const r = preflight('use XSP', { sym: 'AAPL', tf: 'D' })
-    expect(r.gate).toBe('unsupported:symbol-ambiguous')
-    expect(r.reason).toMatch(/XSP/)
-    expect(r.reason).not.toMatch(/unsupported:|\bsym\b|node|\{/)
+    // ⭐⭐ (2027-01-01) a market's letters reach the model too, which is told what they are here ("RS vs DJI" was a dead end)
+    for (const t of ['use XSP', 'RS vs DJI', "Only when TRIN's close is below 1"]) expect(preflight(t, { sym: 'AAPL', tf: 'D' })).toBeNull()
     // ⭐⭐ (2026-12-11, lane L) this pinned the word-matched LOWER-timeframe refusal, which was the bug: it answered
     // servable asks ("mark daily bars where the weekly chart made an inside week" on a weekly chart) with no model call.
     // A named timeframe reaches the model now; the post-call scope gates bound what is built.

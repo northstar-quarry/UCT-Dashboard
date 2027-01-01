@@ -28,5 +28,11 @@ def test_a_multiple_the_formula_reads_passes_and_an_existing_setting_is_not_judg
     dc.check_unwired_inputs(env([{"op": "set_input", "input": {"key": "mult", "label": "Multiple", "default": 3}}]), view)
 
 
+def test_the_writer_is_told_the_draft_was_never_seen():
+    """(2027-01-01, alerts-027) the repaired reply told the member a number "is no longer a setting" of a draft they never saw."""
+    import inspect
+    assert "The member never saw this draft" in inspect.getsource(dc.check_unwired_inputs)
+
+
 def test_the_gate_has_a_member_sentence():
     assert "envelope:input-unwired" in dc.REFUSALS

@@ -573,8 +573,8 @@
         "sym": "AAPL",
         "tf": "D"
       },
-      "gate": "unsupported:symbol-ambiguous",
-      "p5": "an index/commodity spelling -- refused by name (lane D1: SPX is a read, INDEX:SPX; XSP is SPX over 10, no read)"
+      "gate": null,
+      "p5": "(2027-01-01) a market name: reaches the model with what it is here (data_registry.market_name_rule)"
     },
     {
       "message": "use SPX",
@@ -600,8 +600,8 @@
         "sym": "AAPL",
         "tf": "D"
       },
-      "gate": "unsupported:symbol-ambiguous",
-      "p5": "an index/commodity spelling -- refused by name"
+      "gate": null,
+      "p5": "(2027-01-01) a market name: reaches the model with what it is here"
     },
     {
       "message": "Show the daily EMA 20 on this chart",

@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest'
 import HOOK_SRC from '../studio/useIndicatorConversation.js?raw'
 import SESSION_SRC from './authoringSession.js?raw'
 import { newAuthoringState } from './index'
-import { localTurn, modelTurn, undoTurn, hasSomethingToKeep, previewDefinitionOf, NOTHING_CHANGED } from './authoringSession'
+import { localTurn, modelTurn, undoTurn, hasSomethingToKeep, previewDefinitionOf } from './authoringSession'
 import { STUDIO_PREVIEW_DEF_ID } from '../studio/chartPreview'
 import CASES from './preflightCases.json'
 
@@ -30,12 +30,9 @@ describe('the dock runs the shared pipeline (source rails)', () => {
 })
 
 describe('the moved steps behave as the hook did', () => {
-  it('a pre-flighted other-symbol request is answered locally, nothing changes', () => {
-    const c = CASES.cases.find((x) => x.gate)
-    const out = localTurn(newAuthoringState(), c.message, { sym: c.chart.sym, tf: c.chart.tf })
-    expect(out).toMatchObject({ ok: false, state: null, changed: false })
-    expect(out.entries[0]).toMatchObject({ kind: 'unsupported', preflight: true, gate: c.gate })
-    expect(out.entries[0].lines.at(-1)).toBe(NOTHING_CHANGED)
+  it('⭐⭐ (2027-01-01) no request in the shared table is refused here: a market name ("use XSP") is the model\'s to read', () => {
+    expect(CASES.cases.some((c) => /XSP/.test(c.message))).toBe(true)
+    for (const c of CASES.cases) expect(localTurn(newAuthoringState(), c.message, { sym: c.chart && c.chart.sym, tf: c.chart && c.chart.tf }), c.message).toBeNull()
   })
   it('an ordinary request is not local (the model is asked)', () => {
     expect(localTurn(newAuthoringState(), 'Add a 20 EMA.', { sym: 'AAPL', tf: 'D' })).toBeNull()

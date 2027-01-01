@@ -228,10 +228,19 @@ _COUNT_SAID = re.compile(r"\ball\s+(\d+|" + "|".join(_NUMBER_WORDS) + r")\s+(?:o
                          r"(?:\w+\s+)?(?:conditions|rules|checks|criteria|requirements|tests)\b", re.I)
 
 
+#: conditions gathered some other way than a chain of `and`: a list asked whether all hold, or a score counted up
+_GATHERED = re.compile(r"\.\s*(?:filter|every|some|reduce)\s*\(|\barray\.(?:every|some|sum)\b|\bscore\b|"
+                       r"(?:\+=|\+)\s*\(?[^;\n]{0,80}\?\s*1(?:\.0)?\s*:\s*0\b", re.I)
+
+
 def _most_conditions(code: str) -> int:
     """The most conditions the program ever requires together: every `and` / `&&` of it composed into one chain (a
-    variable built of a chain and used in another counts its whole). 0 when it joins none. Quoted text joins nothing."""
+    variable built of a chain and used in another counts its whole). 0 when it joins none. Quoted text joins nothing.
+    ⭐⭐ (2027-01-01, edit_followup-009 of a fresh run) 0 too when it gathers them another way: seven rules in a list, all asked to
+    hold, were counted as the four `&&` beside them, and the reply's own true first sentence was taken out."""
     text = re.sub(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`[^`]*`", '""', code)
+    if _GATHERED.search(text):
+        return 0
     joins = len(re.findall(r"&&|\band\b", text))
     return joins + 1 if joins else 0
 
@@ -361,6 +370,20 @@ def cut_carryover(text: Any) -> Any:
             joined = first[0].upper() + first[1:] + "".join(sep + x for sep, x in rest[1:])
             kept.append(joined if joined.endswith((".", "!", "?")) else joined + ".")
     return " ".join(kept)
+
+
+#: (2027-01-01, stats_table-003 of a fresh run) "Only about a year of daily bars is loaded here": nothing the writer is given says how
+#: long the history in hand is, and the chart held five years
+_LOADED_LENGTH = re.compile(r"\b(?:only|just)\s+(?:about\s+|around\s+|roughly\s+|some\s+)?(?:an?|one|two|three|\d+)\s+(?:\w+\s+)?"
+                            r"(?:years?|months?|weeks?|days?|bars?|sessions?)\b[^.;]{0,50}\b(?:is|are)\s+(?:loaded|in\s+hand|held)\b", re.I)
+
+
+def cut_loaded_length(text: Any) -> Any:
+    """``text`` without a sentence that states how much history the chart has loaded: the writer is never told, so it is a guess.
+    A build's own window ("counts only the last year of bars") is not that claim and stays."""
+    if not isinstance(text, str) or not _LOADED_LENGTH.search(text):
+        return text
+    return " ".join(s.strip() for s in _sentences(text) if not _LOADED_LENGTH.search(s))
 
 
 def repair_note(claims: List[Dict[str, str]]) -> str:
@@ -759,6 +782,34 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str, 
     return source, name
 
 
+_LAST_BAR_ONLY = re.compile(r"\bif\s*\(\s*!\s*\w+\s*\.\s*isLast\s*(?:\|\|[^{};]*)?\)\s*(?:\{\s*)?return\b")
+_LAST_BAR_BLOCK = re.compile(r"\bif\s*\(\s*\w+\s*\.\s*isLast\s*(?:&&[^{};|]*)?\)\s*\{")
+
+
+def _block_end(text: str, open_at: int) -> int:
+    """Where the brace block opened at ``open_at`` closes (the end of the text when it does not)."""
+    depth = 0
+    for i in range(open_at, len(text)):
+        depth += (text[i] == "{") - (text[i] == "}")
+        if depth == 0:
+            return i
+    return len(text)
+
+
+def _every_bar_text(text: str) -> str:
+    """⭐⭐ (2027-01-01, session_seasonal-005 of a fresh run: a table written once, on the newest bar, was said to take 339,300,000
+    steps) ``text`` without what runs on the newest bar alone: the block of ``if (bar.isLast) {...}``, and what follows a
+    ``if (!bar.isLast) return`` of `compute`'s own body."""
+    for m in reversed(list(_LAST_BAR_BLOCK.finditer(text))):
+        text = text[:m.end()] + text[_block_end(text, m.end() - 1):]
+    body_at = re.search(r"\bcompute\s*\([^)]*\)\s*\{", text)
+    for m in _LAST_BAR_ONLY.finditer(text, body_at.end()) if body_at else ():
+        between = text[body_at.end():m.start()]
+        if between.count("{") == between.count("}"):         # compute's own statement, not one inside a loop or a helper
+            return text[:m.start()]
+    return text
+
+
 def js_loop_iterations(source: Any) -> int:
     """The largest estimated loop iterations per bar of a nest of ``for`` loops whose bounds the program writes (a
     number, an input's default through ``bar.input.x``, or a ``const``), nesting read off the braces."""
@@ -767,7 +818,7 @@ def js_loop_iterations(source: Any) -> int:
     known: Dict[str, float] = {k: float(v) for k, v in js_defaults(source).items()}
     for k, v in _JS_CONST.findall(source):
         known.setdefault(k, float(v))
-    text = re.sub(r"\bbar\.input\.", "", re.sub(r"//[^\n]*", "", source))
+    text = re.sub(r"\bbar\.input\.", "", _every_bar_text(re.sub(r"//[^\n]*", "", source)))
     worst, depth, stack = 0.0, 0, []              # stack: (brace depth the loop's body opened at, iterations)
     i = 0
     while i < len(text):

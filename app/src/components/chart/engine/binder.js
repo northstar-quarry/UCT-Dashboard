@@ -3026,7 +3026,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const intra = frame ? null : scriptIntrabarSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {})
       if (intra && intra.pending) continue
       // ⭐⭐ (2026-12-31) and its minutes inside each bar (`bar.intrabars('5', ...)`), the same wait
-      const inner = frame ? null : scriptMinuteSupply(def, lowerTf, ctx.tf)
+      const inner = frame ? null : scriptMinuteSupply(def, lowerTf, ctx.tf, inst.inputs)
       if (inner && inner.pending) continue
       const dailySig = (daily && daily.frame ? `|day:${daily.sig}` : '') + (intra ? `|ib:${intra.sig}` : '') + (inner ? `|min:${inner.sig}` : '')
       // ⭐ U2b — what the compute reads BEYOND bars and inputs that can change under

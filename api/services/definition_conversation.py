@@ -1106,6 +1106,12 @@ _ALERT_ASK = re.compile(
     r"|\b(?:set(?:\s+up)?|create|add|with|fire|trigger|send|give)\s+(?:me\s+)?(?:an?\s+)?alerts?\b", re.I)
 
 
+#: (2027-01-01) a part no built-in holds: something marked or shaded on it, an alert, or several lengths of it at once
+_MORE_THAN_BUILT_IN = re.compile(
+    r"\b(?:mark|flag|highlight|shade|alert|arrow|triangle|label|dot)s?\b.{0,80}\b(?:when|where|if|on|under|over|above|below|cross\w*|drop\w*)\b"
+    r"|\b\d{1,3}\s*(?:,\s*(?:and\s+)?|and\s+|/\s*)\d{1,3}\b(?=.{0,30}\b(?:day|bar|period|week)s?\b)", re.I)
+
+
 def one_js_lane() -> bool:
     """Is the one-JavaScript-lane door on? On unless `DOOR_ONE_LANE` is off / 0 / false / no. Read per turn. Never
     raises (on)."""
@@ -8332,7 +8338,8 @@ def check_unwired_inputs(envelope: Mapping[str, Any], view: Any) -> None:
             f"the setting {k} is declared but no formula reads it, so moving it would change nothing. A LENGTH or a window "
             "is never a declared setting: every number written in the formula is already a setting the member can change, "
             f"so drop {k} and keep the number in the formula. Declare a setting only for a threshold or a multiple the "
-            "formula then reads by name.")
+            "formula then reads by name. The member never saw this draft: `reply` describes the build alone, never that a "
+            "number is now, no longer or instead of a setting.")
 
 
 _ADJUSTABLE_WORDS = re.compile(
@@ -8410,16 +8417,76 @@ def fixed_zero(tree: Any, segs: Sequence[Any]) -> Optional[str]:
     return None
 
 
+#: an engine search bound, never a member's number (`derivedSettings.js::SEARCH_BOUNDS`): the window `valuewhen` takes
+_SEARCH_BOUNDS = {"valuewhen": 2}
+_OPEN_MINUTE = 570
+
+
+def _args2(node: Any, kind: str, name: str) -> Optional[List[Any]]:
+    args = node.get("args") if isinstance(node, Mapping) and node.get("type") == kind and node.get("name") == name else None
+    return args if isinstance(args, list) and len(args) == 2 else None
+
+
+def _number_is(node: Any, value: float) -> bool:
+    return isinstance(node, Mapping) and node.get("type") == "num" and node.get("value") == value
+
+
+def _series_is(node: Any, name: str) -> bool:
+    return isinstance(node, Mapping) and node.get("type") == "series" and node.get("name") == name
+
+
+def _hour_minutes(node: Any) -> bool:
+    a = _args2(node, "op", "*")
+    return bool(a) and any(_series_is(x, "hour") and _number_is(y, 60) for x, y in (a, a[::-1]))
+
+
+def _minute_of_day(node: Any) -> bool:
+    a = _args2(node, "op", "+")
+    return bool(a) and any(_hour_minutes(x) and _series_is(y, "minute") for x, y in (a, a[::-1]))
+
+
+def clock_number(tree: Any, segs: Sequence[Any]) -> Optional[str]:
+    """⭐⭐ (2027-01-01) Is the number at ``segs`` the clock's own arithmetic (``'hour'``: the 60 of ``hour * 60 + minute``;
+    ``'open'``: the 570 taken off it, the 9:30 open)? Neither is a setting (`derivedSettings.js::clockNumber`);
+    ``tests/fixtures/authoring/fixed_zeros.json`` holds the two equal, case by case."""
+    node, parent = tree, None
+    for seg in segs:
+        args = node.get("args") if isinstance(node, Mapping) else None
+        if not isinstance(args, list) or not isinstance(seg, int) or not 0 <= seg < len(args):
+            return None
+        node, parent = args[seg], node
+    if _number_is(node, 60) and _hour_minutes(parent):
+        return "hour"
+    a = _args2(parent, "op", "-")
+    return "open" if a and node is a[1] and _number_is(node, _OPEN_MINUTE) and _minute_of_day(a[0]) else None
+
+
+def search_bound(tree: Any, segs: Sequence[Any]) -> bool:
+    """Is the number at ``segs`` the search bound of the call that holds it (`derivedSettings.js::searchBound`)? ⚰️ (2027-01-01,
+    alerts-014) the settings never showed `valuewhen`'s window, and a reply calling "the 300-bar look-back" adjustable passed."""
+    if not segs:
+        return False
+    node = tree
+    for seg in list(segs)[:-1]:
+        args = node.get("args") if isinstance(node, Mapping) else None
+        if not isinstance(args, list) or not isinstance(seg, int) or not 0 <= seg < len(args):
+            return False
+        node = args[seg]
+    return isinstance(node, Mapping) and node.get("type") == "call" and _SEARCH_BOUNDS.get(node.get("name")) == list(segs)[-1]
+
+
 def _settable_numbers(trees: List[Any]) -> List[float]:
     """Every literal a member sees as a setting: a number in a tree (a ``num`` node, or an offset's bars back) that no
-    running value owns (``running_value_owns``) and that is not a zero spelling or guarding "no value" (``fixed_zero``)."""
+    running value owns (``running_value_owns``) and that is not a zero spelling or guarding "no value" (``fixed_zero``), the
+    clock's own (``clock_number``) or an engine search bound (``search_bound``)."""
     out: List[float] = []
 
     def go(node: Any, segs: List[Any], root_tree: Any) -> None:
         if not isinstance(node, Mapping):
             return
         if node.get("type") == "num" and isinstance(node.get("value"), (int, float)) and not isinstance(node.get("value"), bool):
-            if not running_value_owns(root_tree, segs) and not fixed_zero(root_tree, segs):
+            if (not running_value_owns(root_tree, segs) and not fixed_zero(root_tree, segs)
+                    and not clock_number(root_tree, segs) and not search_bound(root_tree, segs)):
                 out.append(float(node["value"]))
         if node.get("type") == "offset" and isinstance(node.get("value"), (int, float)):
             out.append(float(node["value"]))
@@ -17619,6 +17686,13 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
     # wins over a ticker of the same letters (ruling 2026-11-18, `by_acronym`), for an alias as for an acronym.
     if other_sym and other_sym.upper() in library_words(understanding.get("terms")):
         other_sym = None
+    # ⭐⭐ (2027-01-01) a market's letters no price bars answer to (DJI, TICK, GOLD): what it is here and the nearest read,
+    # never another symbol whose substitution is checked
+    from api.services import data_registry
+    market_names = data_registry.market_names_in(message)
+    if market_names:
+        notes["market_names"] = [{"wrote": t, "rule": data_registry.market_name_rule(t)} for t in market_names[:4]]
+        other_sym = None if other_sym in market_names else other_sym
     if other_sym:
         notes["other_symbols"] = [{"symbol": other_sym, "rule": OTHER_SYMBOL_RULE}]
     if index_reads:
@@ -19670,6 +19744,13 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # (review of #3886, B2) the model decides only what the door's readers did not settle: a part they SAW beyond
             # the built-in is built, with no built-in facts and no `use_built_in` honoured
             decide = None if beyond else named_built_in
+            # (2027-01-01) a build beyond the built-in (a part its readers saw, a mark or an alert on it, several lengths at
+            # once) is a program like any other unasked one: JavaScript first
+            if (beyond or _MORE_THAN_BUILT_IN.search(words)) and js_open and one_js_lane() and not asks_for_pine(words) and another_call_fits():
+                trace["beyond_to_js"] = True
+                written = js()
+                if (written.get("ok") and not says_formula_only(written)) or out_of_time(written) or not another_call_fits():
+                    return written
             return built_in_or_build(handed_on(script(built_in=decide)), decide)
         # ⭐⭐ (2026-12-01, capability sweep S194 / S195) a measure the formula lane holds a recipe for (a put/call ratio,
         # the market cap, P/S) is built there first, even where the catalogue calls it a method: the script turn could
@@ -19697,8 +19778,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # ⭐⭐ (2026-12-04, capability matrix A0766) A UCT SERIES BY NAME IS THE JAVASCRIPT LANE'S FIRST: a Pine script
             # cannot read it (it labelled the chart's own closes under the series' name). The JavaScript build stands;
             # when it does not build, the Pine turn below runs exactly as before.
-            if js_open and names_a_uct_series(words) and another_call_fits():
-                trace["uct_series_to_js"] = True
+            # ⭐⭐ (2027-01-01, event_memory-018 and volatility_regime-002 of a fresh run) AND SO IS EVERY SUCH ASK THAT NAMES NO
+            # PINE, under the one JavaScript lane: an alert ("alert when price closes above the base's pivot") or a measure the
+            # formula lane holds is kept from that lane's first try (`one_lane_formula_reason`), and when it needed a program the
+            # member got Pine nobody asked for, written without the helpers and the worked examples (`bar.ta.bases`)
+            to_js = ("uct_series_to_js" if names_a_uct_series(words)
+                     else "state_to_js" if one_js_lane() and not asks_for_pine(words) else None)
+            if js_open and to_js and another_call_fits():
+                trace[to_js] = True
                 written = js()
                 if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
@@ -21742,6 +21829,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                     trace["mended"] = ",".join(x for x in (trace.get("mended"), MEND_PICTURE_NUMBERS) if x)
             # ⭐⭐ (2026-12-04 verify) an unasked rename is taken out and the edit ships (`mend_output_renames`); the
             # gate after it holds only a patch that was nothing but such a rename
+            from api.services import door_added_condition       # (2027-01-01) an added yes/no is never a 0-to-1 line on the candles
+            envelope, looked = door_added_condition.mended(envelope, view)
+            if looked:
+                logger.info("[converse] mended added-condition on attempt=%d", attempts)
+                trace["mended"] = ",".join(x for x in (trace.get("mended"), "added-condition") if x)
             envelope, renames_kept = mend_output_renames(envelope, message, view, turns)
             if renames_kept:
                 logger.info("[converse] mended %s on attempt=%d", MEND_RENAME_UNREQUESTED, attempts)
@@ -21949,6 +22041,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             # ⭐⭐ (2026-12-10, house gallery round 3) the rule the reply states is the rule built: "green at or above 1.0"
             # over `> 1`, "all nine conditions" over a chain of eight. UCT corrects the reply in its own sentence, as the
             # Pine lane does (`reply_claims.formula_claims`, the BOUNDARY and COUNT claims every lane reads).
+            cut = reply_claims.cut_loaded_length(reply)
+            if cut and cut != reply:
+                reply = cut
+                envelope = {**envelope, "reply": reply}
             if isinstance(view, Mapping) and view.get("empty"):   # (2026-12-10, drawing_set-018) nothing built before
                 cut = reply_claims.cut_carryover(reply)
                 if cut and cut != reply:

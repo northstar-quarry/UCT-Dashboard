@@ -138,7 +138,7 @@ def call_fits(last_call_s: Any) -> bool:
 def _clean(text: Any, cap: int, cut_off: bool = False) -> str:
     """The reply as said: prose only, at most ``cap`` characters. ``cut_off``: the answer stopped at the token cap, so
     its last sentence is unfinished and is left out; nothing finished is nothing said."""
-    out = re.sub(r"\s+", " ", str(text or "")).strip().strip('"').strip()
+    out = re.sub(r"\s+", " ", reply_voice.list_said(str(text or ""))).strip().strip('"').strip()   # (a list is a sentence)
     if cut_off:
         said = reply_voice.sentences(out)
         while said and said[-1].strip()[-1:] not in ".!?":
