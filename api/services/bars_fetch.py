@@ -7542,6 +7542,17 @@ def _first_period_partial_add_only(daily: list[dict], periods: list[dict], tf: s
     return periods
 
 
+def _second_source_only_adds(daily: list[dict], periods: list[dict]) -> list[dict]:
+    """⛔ (2027-01-01) THE WEEKS AND MONTHS OF A WHOLE FETCH THE VENDOR ANSWERED NOTHING TO ONLY FILL WHAT THE STORE LACKS; the newest may move.
+
+    WHY. "Nothing" is how an error reads too (`get_agg_bars`). The daily is then Yahoo's whole history, unjoined, and its days say so
+    (`_fill_daily_tail_with_yf`: `AddOnlyBar`s, all but the newest). The resample made ordinary periods of them: one refused call, and Yahoo's
+    weeks and months stood in the place of all the stored ones, on Yahoo's scale, until the next read. (The deep fetch: `_add_only_periods`.)"""
+    if not daily or not isinstance(daily[0], _sqlite.AddOnlyBar):
+        return periods
+    return [_sqlite.AddOnlyBar(p) for p in periods[:-1]] + periods[-1:]
+
+
 class _ShortOfDays(_sqlite.AddOnlyBar):
     """A week or month of the vendor's that lacks days the store has: add-only like Yahoo's unjoined ones, and not one of them (`_joined`)."""
 
@@ -7628,7 +7639,8 @@ def _fetch_weekly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
     lookback = min(max_bars * 8, 10950)
     from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
     daily = _fill_daily_tail_with_yf(ticker, _massive_raw_to_iso(get_agg_bars(ticker.upper(), from_date, to_date), ticker))
-    return _short_of_days_add_only(ticker, daily, _first_period_partial_add_only(daily, _resample_weekly_iso(daily), "W"), "W")[-max_bars:]
+    weekly = _second_source_only_adds(daily, _resample_weekly_iso(daily))
+    return _short_of_days_add_only(ticker, daily, _first_period_partial_add_only(daily, weekly, "W"), "W")[-max_bars:]
 
 
 def _resample_monthly(daily_bars: list[dict]) -> list[dict]:
@@ -7672,7 +7684,8 @@ def _fetch_monthly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]
     lookback = min(max_bars * 35, 10950)  # ~35 calendar days per month
     from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
     daily = _fill_daily_tail_with_yf(ticker, _massive_raw_to_iso(get_agg_bars(ticker.upper(), from_date, to_date), ticker))
-    return _short_of_days_add_only(ticker, daily, _first_period_partial_add_only(daily, _resample_monthly_iso(daily), "M"), "M")[-max_bars:]
+    monthly = _second_source_only_adds(daily, _resample_monthly_iso(daily))
+    return _short_of_days_add_only(ticker, daily, _first_period_partial_add_only(daily, monthly, "M"), "M")[-max_bars:]
 
 
 def _bar_volume(bar: dict) -> float:

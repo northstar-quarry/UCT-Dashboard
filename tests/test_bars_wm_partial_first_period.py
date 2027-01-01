@@ -125,6 +125,7 @@ def _without(start, end):
     return [d for d in LONG if not start <= d <= end]
 
 
+FILL = F._fill_daily_tail_with_yf
 HOLE = _without("2003-12-01", "2003-12-15")            # the vendor's answer: nothing for two weeks and a day, everything before and after
 
 
@@ -254,3 +255,20 @@ def test_what_only_the_second_source_has_still_replaces_no_series(store, monkeyp
     assert delta("AKAM", last) == []
     monkeypatch.setattr(F, name, real)
     assert len(delta("AKAM", last)) == len(_rows(tf)), "NON-VACUITY: as the vendor's own it does"
+
+
+@pytest.mark.parametrize("fetch, tf, key", LATER)
+def test_a_call_the_vendor_refused_puts_no_second_source_over_the_stored_ones(store, monkeypatch, fetch, tf, key):
+    """`get_agg_bars` answers [] to an error too. What is left is Yahoo's whole history, here on another scale: it fills the period that is
+    missing, and only the newest one may move, as the newest day may."""
+    whole = _held(tf, base=40.0)
+    c = S._conn()
+    c.execute("DELETE FROM ohlcv WHERE ticker = 'AKAM' AND tf = ? AND ts = ?", (tf, key))
+    c.commit()
+    _shallow(monkeypatch, [])
+    monkeypatch.setattr(F, "_fill_daily_tail_with_yf", FILL)
+    monkeypatch.setattr(F, "_fetch_daily_yf", lambda *a, **k: _bars(LONG))
+    S.put_bars("AKAM", tf, fetch("AKAM", 600), date_tf=True)
+    now, newest = _rows(tf), max(whole)
+    assert now.keys() == whole.keys() and now[key][0] < 20 and now[newest][0] < 20, "NON-VACUITY: its answer was written"
+    assert all(now[k] == whole[k] for k in whole if k not in (key, newest))
