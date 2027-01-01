@@ -393,6 +393,7 @@ BESIDE = [DAYS[1], DAYS[32]]                                       # right befor
 IDLE = [STRETCH[7], STRETCH[8], STRETCH[-4], *BESIDE]              # two in a row in the flat part, one in the ramp
 TRADED = {t: r for t, r in SERVED.items() if t not in IDLE}        # what members are served: no such day
 IN_STRETCH = [t for t in STRETCH if t in TRADED]
+SHUT = (20250619, 20250704)                                        # holidays in DAYS: no chart draws a bar on them either
 THIN = [STRETCH[0], STRETCH[-1], len(IN_STRETCH), *ENTRY[3:]]
 
 
@@ -421,7 +422,7 @@ def test_the_days_nobody_traded_move_with_their_neighbours_and_undo_holds_them(e
     assert (out["rows"], out["quiet"], out["unseen"], out["written"]) == (len(IN_STRETCH), 5, 0, len(IN_STRETCH) + 5)
     assert held("OLDX") == MENDED
     drawn = dstart._drawn("OLDX", {t: (t, *r) for t, r in held("OLDX").items()})
-    assert {t: r[3] for t, r in drawn.items()} == {t: r[3] for t, r in TRADED.items()}       # a chart: the served days alone
+    assert {t: r[3] for t, r in drawn.items()} == {t: r[3] for t, r in TRADED.items() if t not in SHUT}     # a chart: no other
     env.setenv(ds.ENV, "undo")
     assert run()["written"] == len(IN_STRETCH) + 5 and held("OLDX") == was
 
@@ -493,7 +494,7 @@ def _bend(t):
 
 
 @pytest.mark.parametrize("change,counted", [
-    (_bend(STRETCH[5]), [1, 0, 0]), (_bend(DAYS[-4]), [0, 1, 0]), (lambda out: out.pop(DAYS[-4]), [0, 0, 1]),
+    (_bend(STRETCH[5]), [1, 0, 0]), (_bend(DAYS[-5]), [0, 1, 0]), (lambda out: out.pop(DAYS[-5]), [0, 0, 1]),
     (lambda out: out.update({20250526: (30.0, 31.0, 29.0, 30.0, 5)}), [1, 0, 0])],
     ids=["the stretch", "elsewhere", "a session lost", "a day nobody is served"])
 def test_a_chart_that_would_still_be_wrong_refuses_before_a_row_is_written(env, change, counted):
@@ -509,7 +510,7 @@ def test_a_chart_that_would_still_be_wrong_refuses_before_a_row_is_written(env, 
 def test_sessions_elsewhere_that_were_wrong_before_do_not_hold_it_back(env):
     seed()
     real = dstart._drawn
-    env.setattr(dstart, "_drawn", lambda s, rows: {**real(s, rows), DAYS[-4]: (1.0, 1.0, 1.0, 1.0, 1)})       # both charts
+    env.setattr(dstart, "_drawn", lambda s, rows: {**real(s, rows), DAYS[-5]: (1.0, 1.0, 1.0, 1.0, 1)})       # both charts
     assert run()["tickers"] == {"ok": 1} and held("OLDX") == SERVED
 
 
