@@ -21,9 +21,9 @@
 // soon, not at its next five-minute turn (liveFeed `_oweDay`). ON by default; per browser: localStorage 'uct.dayOpens' = '0', from the next
 // page load. It rides on the first too.
 //
-// ⭐ (2027-01-01) AND A FIFTH, OFF BY DEFAULT: the running candle of a daily, weekly or monthly chart goes on from what the page holds, and
-// takes what a later answer knows more of (liveFeed header, "THE RUNNING DAY KEEPS UP"). Per browser: localStorage 'uct.dayLive' = '1', from the
-// next page load. It rides on the first too.
+// ⭐ (2027-01-01) AND A FIFTH: the running candle of a daily, weekly or monthly chart goes on from what the page holds, and
+// takes what a later answer knows more of (liveFeed header, "THE RUNNING DAY KEEPS UP"). ON by default since 2027-01-05; per browser:
+// localStorage 'uct.dayLive' = '0', from the next page load. It rides on the first too.
 import { chartSpeedKilled, cookieKillsChartSpeed } from '../../lib/chartSpeed'
 
 export const LIVE_SOON_KEY = 'uct.liveSoon'
@@ -74,7 +74,7 @@ export function dayOpensOn() {
 let _dayLive = null  // and for the fifth
 /** Does the running candle of a D / W / M chart keep up with its day? Never throws. */
 export function dayLiveOn() {
-  if (_dayLive === null) { try { _dayLive = globalThis.localStorage?.getItem(DAY_LIVE_KEY) === '1' } catch { _dayLive = false } }
+  if (_dayLive === null) { try { _dayLive = globalThis.localStorage?.getItem(DAY_LIVE_KEY) !== '0' } catch { _dayLive = true } }
   return _dayLive && liveSoonOn()
 }
 

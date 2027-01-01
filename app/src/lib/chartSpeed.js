@@ -12,7 +12,7 @@
 //                          as it is, so a closed candle it lacks is never drawn over; it rides on `uct.liveSoon`)
 //   • `uct.dayOpens`       (data/barStore/liveSoonSwitch.js, ON by default, 2027-01-01: a D / W / M chart that hears its ticker trade on a
 //                          day it has no candle of asks for it soon, not at its next five-minute turn; it rides on `uct.liveSoon`)
-//   • `uct.dayLive`        (the same file and day, OFF by default, '1' = on: the running candle of a D / W / M chart goes on from what the page
+//   • `uct.dayLive`        (the same file and day, ON by default since 2027-01-05: the running candle of a D / W / M chart goes on from what the page
 //                          holds after a quick return, and takes the range and the volume a later answer knows more of)
 //   • `uct.drawnRows`      (data/barStore/drawnRows.js, 2026-12-30: a regular-hours chart's first read names the rows its view
 //                          draws; off by default)
