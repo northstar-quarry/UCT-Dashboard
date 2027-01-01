@@ -119,6 +119,54 @@ test('the check sees the rules that restyled the whole page, and passes their ne
   ]) expect(universalSiblings(fine), fine).toEqual([])
 })
 
+// The same with a tag at the end (`.place > div + div`, `.found dl + :is(div, p)`): the set then says "every div below", and a
+// removed child of <body> restyles each div of the page (1,003 of 5,000 in the count above). Divs and spans are most of a page;
+// an `li + li` or `tr + tr` reaches only the lists and tables.
+const MANY = /^(?:div|span)\b/i
+/** The selectors that restyle every div or span of a parent whenever any node is added or removed. */
+export function manySiblings(css) {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const bad = []
+  for (const m of text.matchAll(/([^{};]+)\{/g)) {
+    if (m[1].trim().startsWith('@')) continue
+    for (const whole of cut(m[1], ',')) {
+      const p = parts(whole.trim())
+      const last = p[p.length - 1] || ''
+      const ends = [last, ...inBrackets(last).flatMap((list) => cut(list, ','))].map((s) => s.trim())
+      const nameless = p.some((c, i) => (c === '+' || c === '~') && i > 0 && !named(p[i - 1]))
+      if (nameless && !named(last) && ends.some((s) => MANY.test(s))) bad.push(whole.trim().replace(/\s+/g, ' '))
+    }
+  }
+  return bad
+}
+
+// Still there on 2027-01-02, each on a page of its own, with other elements between the two: to be written anew by whoever works there.
+const KNOWN = [
+  'pages/OptionsFlow.mobile.css: .of-mroot h1 + span',
+  'pages/journal-2-0/components/CoachWriting.module.css: .found dl + :is(div, p, ul)',
+  'pages/journal-2-0/components/notebook/widgetBuilder/WidgetBuilderSheet.module.css: .sections .section :is(div, label) + :is(div, label)',
+  'pages/journal-2-0/components/trust/SyncTrustCenter.module.css: .facts > span + span::before',
+]
+
+test('the check sees a sibling rule from a bare tag to every div or span, and passes its new form', () => {
+  expect(manySiblings('.place > div + div { x: 1 }\n.meta > span + span::before { y: 2 }')).toEqual(['.place > div + div', '.meta > span + span::before'])
+  expect(manySiblings('.found dl + :is(div, p, ul) { x: 1 }')).toHaveLength(1)
+  for (const fine of [
+    '.place > div:not(:first-of-type) { x: 1 }', '.meta > :not(:first-child)::before { x: 1 }', '.list li + li { x: 1 }',
+    '.row + div { x: 1 }', '.head h2 + .more { x: 1 }', '.a > div { x: 1 }', '.list li + li .name { x: 1 }',
+  ]) expect(manySiblings(fine), fine).toEqual([])
+  // (what stands between the sign and the end does not help: every span below is restyled)
+  expect(manySiblings('.list li + li.open span { x: 1 }')).toHaveLength(1)
+})
+
+test('no new sibling rule from a bare tag to every div or span', () => {
+  const found = []
+  for (const f of cssFiles(ROOT)) {
+    for (const s of manySiblings(fs.readFileSync(f, 'utf8'))) found.push(`${path.relative(ROOT, f).replace(/\\/g, '/')}: ${s}`)
+  }
+  expect(found.filter((x) => !KNOWN.includes(x)), 'write `:not(:first-child)` or `:not(:first-of-type)` instead').toEqual([])
+})
+
 test('no stylesheet in the app has a sibling rule from any element to any element', () => {
   const found = []
   const files = cssFiles(ROOT)
