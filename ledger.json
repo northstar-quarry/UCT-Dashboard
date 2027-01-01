@@ -51015,6 +51015,63 @@
     "COST",
     "PFE"
    ]
+  },
+  {
+   "id": "cloud/53061500787-1/LIVE-m5h1-click-ext",
+   "at": "2027-01-01T00:28:38+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "SPY",
+    "QQQ",
+    "IWM",
+    "AVGO",
+    "COIN",
+    "HOOD",
+    "MRVL",
+    "ORCL",
+    "CRM",
+    "UBER",
+    "NFLX",
+    "JPM",
+    "LLY",
+    "COST",
+    "PFE"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "AMZN",
+    "MSFT",
+    "GOOGL",
+    "PLTR",
+    "SPY",
+    "QQQ",
+    "IWM",
+    "AVGO",
+    "COIN",
+    "HOOD",
+    "MRVL",
+    "ORCL",
+    "CRM",
+    "UBER",
+    "NFLX",
+    "JPM",
+    "LLY",
+    "COST",
+    "PFE"
+   ]
   }
  ]
 }
