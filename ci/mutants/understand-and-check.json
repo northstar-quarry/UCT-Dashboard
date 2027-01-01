@@ -172,6 +172,51 @@
    "to": "return r;",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePeriodBack.test.js",
    "expectRed": "half a year is not the year"
+  },
+  {
+   "id": "UC-21",
+   "mutant": "the drawdown never marks the bars before",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (__i > 0 && (st.open || st.closed.length)) mark(__i - 1);",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTrade.test.js",
+   "expectRed": "the curve's own fall"
+  },
+  {
+   "id": "UC-22",
+   "mutant": "the gross drawdown forgets the marked bars",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "g.maxDrawdownPct = drawn(g.maxDrawdownPct, gdd, gpk, ge); ",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTrade.test.js",
+   "expectRed": "every measure of both"
+  },
+  {
+   "id": "UC-23",
+   "mutant": "a base a newer one took the place of is still forming",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "b.status === \"forming\" ? \"replaced\" : b.status",
+   "to": "b.status",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReferenceStructures.test.js",
+   "expectRed": "random 1"
+  },
+  {
+   "id": "UC-24",
+   "mutant": "a document without its source loses its sections",
+   "file": "app/src/components/chart/engine/pinePresentation.js",
+   "from": "  const rows = isObj(def.meta) && Array.isArray(def.meta.inputLayout) ? def.meta.inputLayout : []",
+   "to": "  const rows = []",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/pinePresentation.test.js",
+   "expectRed": "each setting under the section"
+  },
+  {
+   "id": "UC-25",
+   "mutant": "a section named through a variable is not read",
+   "file": "app/src/components/chart/engine/pinePresentation.js",
+   "from": "words.get(String(v.name)) ?? null",
+   "to": "null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/pinePresentation.test.js",
+   "expectRed": "a section named through a variable"
   }
  ]
 }

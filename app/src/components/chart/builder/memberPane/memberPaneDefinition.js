@@ -107,6 +107,7 @@ import { randomNotesFor } from '../../engine/ast/pineBuiltinSources'
 import { CALC_BARS_REQUEST_GUARD, calcBarsRequestSentence } from '../../engine/calcBarsWindow.js'
 import { intradayHtfAdmitted } from '../../engine/intradayHtfGate.js'
 import { pointInkFieldsOf } from '../../engine/pointInkPrimitive.js'
+import { inputLayoutOf, pineSourceOf } from '../../engine/pinePresentation.js'
 
 // ─── ⭐⭐ SERVE OR REFUSE BY NAME (owner ruling 2026-11-17, delegated): A STRATEGY DRAWN WITHOUT ITS BACKTEST ─────
 //
@@ -675,7 +676,15 @@ export function memberPaneDefinition(args = {}) {
   // its document on the instruction limits and the translator's step budget, never on how fast this machine is: every
   // runtime clock inside the call stands still (`withMemberDoorClock`), and a translation whose own window tripped
   // answers the whole script by name (`pine.js::tripWindow`).
-  return doorAnswer(withDoorDeadline(budgetMs, () => withMemberDoorClock(() => memberPaneDefinitionWithin(args)), doorClockForTests), budgetMs)
+  return withInputLayout(doorAnswer(withDoorDeadline(budgetMs, () => withMemberDoorClock(() => memberPaneDefinitionWithin(args)), doorClockForTests), budgetMs), args.source)
+}
+
+/** ⭐ The script's own sections, rows and tooltips for its settings (`pinePresentation.inputLayoutOf`), for a document that
+ *  keeps no source to read them from. Every other answer is returned as it is. */
+function withInputLayout(answer, source) {
+  const def = answer && answer.ok ? answer.definition : null
+  const layout = def && pineSourceOf(def) === null ? inputLayoutOf(source) : null
+  return layout ? { ...answer, definition: { ...def, meta: { ...(def.meta || {}), inputLayout: layout } } } : answer
 }
 
 function memberPaneDefinitionWithin({ source, id, name, translation = null, enumInputs = true, routeHostPartial = true } = {}) {
