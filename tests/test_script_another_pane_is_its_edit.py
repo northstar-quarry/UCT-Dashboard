@@ -1,11 +1,12 @@
-"""SOMETHING NEW IN ITS OWN PANE, ASKED OF A SCRIPT, IS A SECOND INDICATOR (2026-12-04, capability matrix Set H HD026).
+"""SOMETHING NEW IN ITS OWN PANE, ASKED OF A SCRIPT, IS PART OF THAT SCRIPT (2027-01-01, long_conversation-015).
 
-With a JavaScript indicator as the working script, "also add the VIX in its own pane" was answered "an indicator draws
-everything in one pane, so this script cannot also give the VIX a separate pane", with two ways forward and neither
-taken. One indicator draws in one pane: the door writes the new one as an indicator of its own (no prior script), says
-so, and the working script is not rewritten. "move it to its own pane" stays an edit of the script. No paid calls.
+One output can name its own pane, so "plot a stochastic in its own pane" on a JavaScript indicator is an edit of it. Until today the
+door wrote it apart, as a second indicator (2026-12-04, from before an output could name a pane), and said "one indicator
+draws in one place": the writer had built both in one, and the next change to the bands drew without it. No paid calls.
 """
 from __future__ import annotations
+
+import pytest
 
 from api.services import definition_conversation as dc
 from api.services import script_js_conversation as sjs
@@ -24,13 +25,14 @@ def js_writes(name, reply):
               usage=_B(input_tokens=900, output_tokens=400))
 
 
-def test_THE_CASE_the_vix_is_written_as_an_indicator_of_its_own(conv, clean_env, model, lane):
-    client = model([js_writes("VIX", "Draws the VIX close in its own pane.")])
-    r = conv.converse("also add the VIX in its own pane", user_id="u1", view=empty_view(0), chart=DAILY, admin=True,
-                      accepts=ACCEPTS_JS, script=WORKING)
+@pytest.mark.parametrize("words", ["also add the VIX in its own pane", "plot a stochastic in its own pane", "plot the MACD in a new pane"])
+def test_THE_CASE_a_new_pane_is_an_edit_of_the_working_script(conv, clean_env, model, lane, words):
+    client = model([js_writes("Advancing issues", "Added it in a pane of its own.")])
+    r = conv.converse(words, user_id="u1", view=empty_view(0), chart=DAILY, admin=True, accepts=ACCEPTS_JS, script=WORKING)
     assert r["ok"] is True and r["turn"] == "js", (r.get("gate"), r.get("reason"))
-    assert dc.SECOND_INDICATOR_LINE in r["reply"]
-    assert "the advancing issues indicator" not in str(client.calls[0]["messages"])   # written fresh, not as an edit
+    assert "the advancing issues indicator" in str(client.calls[0]["messages"])       # the working script is edited
+    assert dc.SECOND_INDICATOR_LINE not in r["reply"]
+    assert not r["script"].get("companion")
 
 
 def test_CONTROL_moving_the_script_itself_is_still_an_edit_of_it(conv, clean_env, model, lane):

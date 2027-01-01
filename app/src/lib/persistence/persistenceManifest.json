@@ -4753,6 +4753,17 @@
       ]
     },
     {
+      "key": "uct.press.dateSwap",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.press.dayMark",
       "store": "localStorage",
       "scope": "device-local",
@@ -4863,6 +4874,50 @@
       ]
     },
     {
+      "key": "uct.press.deviceWord",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.deviceSpan",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.deviceRegular",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.deviceSaved",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.press.offHours",
       "store": "localStorage",
       "scope": "device-local",
@@ -4897,6 +4952,17 @@
     },
     {
       "key": "uct.press.refusedCopy",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.rowAfter",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",
@@ -5014,6 +5080,17 @@
       "label": "Chart date jump rollout switch",
       "files": [
         "app/src/data/barStore/network.js"
+      ]
+    },
+    {
+      "key": "uct.barStore.dateKeep",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart date jump keep-rows switch",
+      "files": [
+        "app/src/components/chart/dateWarm.js"
       ]
     },
     {

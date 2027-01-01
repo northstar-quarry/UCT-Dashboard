@@ -12,6 +12,7 @@ import { Link } from 'react-router-dom'
 import Sparkline from '../../../components/Sparkline'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import { DESC, ariaSortFor, nextSort } from '../../../lib/presentation/dataGrid'
+import useShownSession from '../../../hooks/useShownSession'
 import { money, percent, shares as fmtShares } from '../../../lib/journal-2-0'
 import useHoldingsSparklines from '../hooks/useHoldingsSparklines'
 import useThesisChips from '../hooks/useThesisChips'
@@ -54,7 +55,7 @@ const SOON = 5
 
 export default function HoldingsList({ positions = NONE, optionStrategies = NONE, prices = null, optionMarks = null, preferBrokerMarks = false, accountNames = null, choicesFor = null, here = false }) {
   const [sort, setSort] = useState(loadSort)
-  const todayIso = useMemo(() => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), [])
+  const todayIso = useShownSession()
   const rows = useMemo(
     () => sortRows(buildEquityRows(positions, prices, todayIso, preferBrokerMarks), sort.key, sort.dir),
     [positions, prices, todayIso, sort, preferBrokerMarks],

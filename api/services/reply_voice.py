@@ -193,6 +193,35 @@ _SWAPS: Tuple[Tuple["re.Pattern[str]", str], ...] = (
 )
 
 
+_LIST_ROW = re.compile(r"^\s*(?:[-*\u2022]|\d{1,2}[.)])\s+(.+?)\s*$")
+
+
+def list_said(text: Any) -> Any:
+    """⭐⭐ (2027-01-01) A LIST IN A REPLY IS SAID AS A SENTENCE. The window shows a reply as running text, so "The rules are:" and seven
+    rows read "- close above the 150 - the 150 above the 200 ... high Each bar is judged". Its rows are joined by semicolons and
+    closed by a full stop; a reply with no list is returned as it came."""
+    if not isinstance(text, str) or "\n" not in text:
+        return text
+    out: List[str] = []
+    rows: List[str] = []
+
+    def close() -> None:
+        if rows:
+            said = "; ".join(r.rstrip(" .;,") for r in rows) + "."
+            out.append(f"{out.pop()} {said}" if out and out[-1].rstrip().endswith(":") else said)
+            rows.clear()
+
+    for line in text.split("\n"):
+        m = _LIST_ROW.match(line)
+        if m:
+            rows.append(m.group(1))
+        elif line.strip():
+            close()
+            out.append(line)
+    close()
+    return "\n".join(out)
+
+
 def plain_words(text: Any, message: Any = "") -> Any:
     """The reply with the commonest internal words swapped for a trader's (a word the member used is left alone)."""
     if not isinstance(text, str) or not text:

@@ -3643,7 +3643,7 @@
   "tests/test_screener_wave5_schema.py": 58,
   "tests/test_screener_wave5_wiring.py": 193,
   "tests/test_script_admission_window_contract.py": 33,
-  "tests/test_script_another_pane_is_a_second_indicator.py": 206,
+  "tests/test_script_another_pane_is_its_edit.py": 206,
   "tests/test_script_answer_admission.py": 891,
   "tests/test_script_conversation.py": 3980,
   "tests/test_script_definitions.py": 221,

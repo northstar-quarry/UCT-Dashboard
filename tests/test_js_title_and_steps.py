@@ -96,6 +96,23 @@ def test_a_short_loop_or_none_says_nothing():
     assert rc.js_loop_iterations(EMA) == 0 and rc.js_step_line(EMA) == ""
 
 
+def test_work_done_on_the_newest_bar_alone_is_not_counted_on_every_bar():
+    """(2027-01-01) a table worked out once was said to take 339 million steps."""
+    once = LOOPS.replace("  compute(bar) {\n", "  compute(bar) {\n    if (!bar.isLast) return { poc: null }\n")
+    assert rc.js_loop_iterations(once) == 0 and rc.js_step_line(once) == ""
+    block = LOOPS.replace("    for (let i = 0; i < bar.input.lookback", "    if (bar.isLast) {\n    for (let i = 0; i < bar.input.lookback") \
+                 .replace("    return { poc: null }", "    }\n    return { poc: null }")
+    assert rc.js_loop_iterations(block) == 0
+    # CONTROL: a guard inside a loop, a guard that is not the newest bar's, and work before the guard still count
+    inside = LOOPS.replace("bar.input.rows; r++) { }", "bar.input.rows; r++) { if (!bar.isLast) return { poc: 1 } }")
+    assert rc.js_loop_iterations(inside) == 500 * 24
+    assert rc.js_loop_iterations(once.replace("!bar.isLast", "!bar.isFirst")) == 500 * 24
+    some = once.replace("if (!bar.isLast) return { poc: null }", "if (bar.input.rows > 9) { if (!bar.isLast) return { poc: null } }")
+    assert rc.js_loop_iterations(some) == 500 * 24                      # a guard only some settings reach
+    assert rc.js_loop_iterations(LOOPS.replace("    return { poc: null }", "    if (!bar.isLast) return { poc: null }\n    return { poc: 1 }")) == 500 * 24
+    assert rc.js_loop_iterations(once.replace("!bar.isLast", "!bar.isLast && bar.index > 9")) == 500 * 24
+
+
 def test_sibling_loops_do_not_multiply():
     sib = LOOPS.replace("for (let r = 0; r < bar.input.rows; r++) { }\n    }", "}\n    for (let r = 0; r < bar.input.rows; r++) { }")
     assert rc.js_loop_iterations(sib) == 500

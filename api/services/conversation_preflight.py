@@ -409,9 +409,6 @@ def check(message: Any, chart: Any = None) -> Optional[Dict[str, Any]]:
     refusal: ``{gate, reason, detail}`` -- never AST names, ids or codes in ``reason``."""
     if not isinstance(message, str) or not message.strip():
         return None
-    chart = chart if isinstance(chart, Mapping) else {}
-    chart_sym = _norm_sym(chart.get("sym"))
-    copy = rules()["copy"]
 
     # ⭐ P3: a QUESTION is never intercepted -- about another symbol or another
     # timeframe alike ("What does RSI on SPY look like?", "Tell me which period
@@ -420,12 +417,11 @@ def check(message: Any, chart: Any = None) -> Optional[Dict[str, Any]]:
     if is_question(message):
         return None
 
-    # ⭐ PHASE 5: another symbol is AUTHORABLE (``sym``) and goes to the model --
-    # unless its spelling also names an index / commodity, which nothing can settle.
-    other = _other_symbol(message, chart_sym)
-    if other and other in set(cross_context()["ambiguousBare"]) and served_index_read(other) is None:
-        return {"gate": GATE_SYMBOL_AMBIGUOUS, "detail": other,
-                "reason": copy[GATE_SYMBOL_AMBIGUOUS].format(symbol=other)}
+    # ⭐⭐ (2027-01-01, impossible_refuse-027 of a fresh run) NO MARKET NAME IS REFUSED HERE. "RS vs DJI", "use TRIN" and any ask
+    # with the letters TICK or GOLD ended on "which instrument they mean can't be settled here", with no model call and no way
+    # on, where UCT reads the Dow, the Arms index and a gold fund. The assistant is told what each name is here and the
+    # nearest it can read (`data_registry.market_name_rule`); a BUILT tree that reads the letters themselves is still
+    # refused (`GATE_SYMBOL_AMBIGUOUS`, in the envelope check and the browser's applyPatch).
 
     # ⭐⭐ (2026-12-11, lane L) NO TIMEFRAME IS REFUSED HERE. A word-matched "lower than the chart" / "off the
     # calculation ladder" refusal answered asks the door can serve ("Mark daily bars where the weekly chart made an

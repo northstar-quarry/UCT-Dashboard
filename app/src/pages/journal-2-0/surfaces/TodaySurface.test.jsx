@@ -100,7 +100,7 @@ vi.mock('../../../hooks/useRealtimePrices', () => ({
 
 // heavy leaf children → stubs so tests are about routing, not the components
 vi.mock('../components/BrokerAccountHero', () => ({
-  default: ({ optionMarketValue }) => <div data-testid="broker-hero" data-options={optionMarketValue} />,
+  default: ({ options, optionMarketValue }) => <div data-testid="broker-hero" data-options={optionMarketValue} data-held={options?.map((s) => s.id).join()} />,
 }))
 vi.mock('../components/EODRecap', () => ({
   default: () => <div data-testid="eod-recap" />,
@@ -216,6 +216,7 @@ describe('TodaySurface — session leads (concrete account with data)', () => {
     optionStrategies = [{ id: 'o1', source: 'broker', brokerCurrentValue: 300 }, { id: 'o2', source: 'moved', brokerCurrentValue: 5000 }]
     renderToday()
     expect(screen.getByTestId('broker-hero')).toHaveAttribute('data-options', '300')
+    expect(screen.getByTestId('broker-hero')).toHaveAttribute('data-held', 'o1,o2')      // its line of the day sorts them out itself
   })
 
   it('post-close → the EOD recap lead renders with a Generate CTA when no recap', () => {

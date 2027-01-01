@@ -130,18 +130,26 @@ async function page(at, { swap = false, live: trading = {}, late = {}, day = FRI
     return { ...seen(at()), chart: buffer.at[at()] }
   }
   /** The slot of the live candle ends (the stream's final), and the clock stands at `then`: no live candle until the next trade. */
-  const slotEnds = async (sym, then, c = live(sym)) => {
+  const slotEnds = async (sym, then) => {
     const r = M.index.getBarStore().registry, keys = r.keys().filter((k) => k.includes(sym) && r.peek(k)?.developing)
     expect(keys.length, 'NON-VACUITY: a live candle').toBeGreaterThan(0)
     clock.retarget(iso(et(FRI, ...then)))
-    await act(async () => { for (const key of keys) { r.dispatch(key, { type: M.types.ACTION.PUSH_FINAL, key, event: { sym, bar: { t: et(FRI, at[0]) * 1000, o: c, h: c, l: c, c, v: 120 }, rev: Date.now() } }) } })
+    await act(async () => { for (const key of keys) { const c = live(sym); r.dispatch(key, { type: M.types.ACTION.PUSH_FINAL, key, event: { sym, bar: { t: et(FRI, at[0]) * 1000, o: c, h: c, l: c, c, v: 120 }, rev: Date.now() } }) } })
     await wait(200)
     for (const key of keys) expect(r.peek(key).developing, 'NON-VACUITY: closed').toBe(null)
   }
+  /** A trade: the live candle moves, and nothing else on the chart does. */
+  const trade = async (sym, c) => {
+    const r = M.index.getBarStore().registry, keys = r.keys().filter((k) => k.includes(sym) && r.peek(k)?.developing)
+    expect(keys.length, 'NON-VACUITY: a live candle').toBeGreaterThan(0)
+    await act(async () => { for (const key of keys) r.dispatch(key, { type: M.types.ACTION.PUSH_BAR, key, event: { sym, bar: { t: et(FRI, at[0]) * 1000, o: live(sym), h: Math.max(c, live(sym)), l: Math.min(c, live(sym)), c, v: 140 }, rev: Date.now() + 1000 } }) })
+  }
+  /** Every orange line in the library, whatever candles are there. */
+  const lines = () => [...S.live.values()].filter((x) => x.kind === 'candle').flatMap((x) => x.s.priceLines()).filter((l) => l.options().color === EXT).map((l) => l.options().price)
   const press = (sym) => act(async () => { want = sym; h.rerender(<Board want={want} n={n} />) })
   /** ...and what the chart holds at the end of the press's own task, before any frame */
   const pressAtOnce = (sym) => { want = sym; act(() => { h.rerender(<Board want={want} n={n} />) }); return tagOf() }
-  return { seen, tagOf, shows, behind, slotEnds, press, pressAtOnce, again: () => act(async () => { h.rerender(<Board want={want} n={++n} />) }) }
+  return { seen, tagOf, lines, trade, shows, behind, slotEnds, press, pressAtOnce, again: () => act(async () => { h.rerender(<Board want={want} n={++n} />) }) }
 }
 
 const ALL = Object.fromEntries(['AAA', 'QQ', 'MM', 'ZZ', 'KK'].map((n) => [n, live(n)]))
@@ -216,6 +224,7 @@ describe('PT the orange tag after a ticker change, 1h with extended hours', () =
     await w.shows('AAA', live('AAA'))
     await w.press('RR')
     expect(w.seen()?.sym, 'NON-VACUITY: its candles are not there yet').not.toBe('RR')
+    expect(w.lines(), 'while it waits').toEqual([own('RR')])
     await w.shows('RR', own('RR'))
   }, 120_000)
 
@@ -229,7 +238,7 @@ describe('PT the orange tag after a ticker change, 1h with extended hours', () =
   it('PT9 the candle moves and nothing else on the chart does: the tag goes along', async () => {
     const w = await page(TRADING, { live: ALL })
     await w.shows('AAA', live('AAA'))
-    await w.slotEnds('AAA', [18, 0, 20], 10.61)
+    await w.trade('AAA', 10.61)
     await w.shows('AAA', 10.61)
   }, 120_000)
 })

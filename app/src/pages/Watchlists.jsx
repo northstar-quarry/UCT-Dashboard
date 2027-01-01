@@ -37,6 +37,7 @@ import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useRowPress } from '../components/chart/useRowPress'
+import { pressRowAfterOn } from '../components/chart/pressSwitch'
 import { rowsBeside } from '../components/chart/useRowAsk'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 
@@ -816,7 +817,7 @@ const WatchRow = React.memo(function WatchRow({
     if (key === 'rsexit') {
       if (isGroup) return <span key="rsexit" className={styles.metaCell} />
       const b = rsExitBadge(rsExitLast ? { last: rsExitLast, bars_ago: rsExitAgo } : null)
-      if (!b.recent) return <span key="rsexit" className={styles.metaCell} title={b.title} style={{ opacity: 0.4 }}>—</span>
+      if (!b.recent) return <span key="rsexit" className={styles.textCell} title={b.title} style={{ opacity: 0.4 }}>—</span>
       return (
         <span key="rsexit" className={`${styles.textCell} ${styles.rsExitCell}`} title={b.title} data-rs-exit={b.tone}>
           <span className={`${styles.rsExitDot} ${styles['rsExit_' + b.tone]}`} aria-hidden="true" />
@@ -1164,6 +1165,7 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
   const followSelection = (scrollToSym) => {
     if (!scrollToSym) { scrolledForRef.current = null; return }
     if (scrolledForRef.current === scrollToSym) return   // already snapped to it — allow free scroll
+    if (noScrollRef?.current && noScrollRef.current !== scrollToSym) noScrollRef.current = null   // (a click the selection has left again before this ran)
     // ⚡ (2026-12-03, the owner's board: an S&P 500 list beside the Sunday Scans list he walks, 85-92% of arrows <= 40 ms
     // without it against 22-30% with it) A LIST THAT IS NOT THE ACTIVE ONE (`follow` false) MARKS THE SELECTION AND DOES
     // NOT SCROLL TO IT: each arrow in the other list re-centred this one on a far row, drew a new window of rows and
@@ -2584,6 +2586,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const pageRef = useRef(null)
   const scrollSelectedIntoView = (selectedSym) => {
     if (!selectedSym || !pageRef.current) return
+    if (clickNudgeRef.current !== selectedSym) clickNudgeRef.current = null   // (as above)
     // Only the active widget scrolls — otherwise all 4 watchlists force a synchronous
     // reflow on every selection change (the big cost when scanning up / wrapping).
     if (!isActiveWidget()) return
@@ -3724,28 +3727,31 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const fullMin = COL_FULL_MINW[key] ?? (sc ? Math.round(sc.label.length * 6.6 + 20) : 0)
     return colWidth(key) >= fullMin ? full : abbr
   }
+  const isTextCol = (key) => SHARE_TEXT_COLS.has(key) || !!FACT_COLUMNS[key]?.text || !!scanColumns?.[key]?.text
   const renderHeaderCell = (key) => {
     if (key === 'flag') return (
       <span key="flag" className={styles.hFlag} {...headerDragProps('flag')} />
     )
     const active = colSort?.key === key
     const label = labelFor(key)
+    const full = scanColumns?.[key]?.label || COL_LABELS[key]?.[0]
     return (
       <span
         key={key}
         className={`${key === 'sym' ? styles.hSym : styles.hCol}${active ? ' ' + styles.hSortActive : ''}`}
         data-col-key={key}
+        data-text={isTextCol(key) ? '' : undefined}
         onClick={() => handleColSort(key)}
         role="button"
         tabIndex={0}
         aria-label={`Sort by ${label}`}
-        title={key === 'rvol' ? RVOL_TOOLTIP : undefined}
+        title={key === 'rvol' ? RVOL_TOOLTIP : scanColumns?.[key] || full !== label ? full : undefined}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleColSort(key) }
         }}
         {...headerDragProps(key)}
         data-sort-dir={active ? colSort.dir : undefined}
-      >{label}{active && <span className={styles.hSortArrow} aria-hidden="true">{colSort.dir === 'asc' ? '▲' : '▼'}</span>}</span>
+      ><span className={styles.hLabel}>{label}</span>{active && <span className={styles.hSortArrow} aria-hidden="true">{colSort.dir === 'asc' ? '▲' : '▼'}</span>}</span>
     )
   }
   const columnHeader = (
@@ -3819,7 +3825,15 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     clickCame()   // (first: a press's pre-render still waiting is dropped, whether or not the switch has committed yet)
     clickSelectRef.current = sym
     clickNudgeRef.current = sym
-    setSelectedSym(sym)
+    // ⚡ (2027-01-01) THE ROW IS MARKED RIGHT AFTER THE CHARTS' PICTURE, AS AN ARROW KEY'S IS (the transition in the keydown above). Picked
+    // outright, the two rows were rendered and painted, and their fades begun, in the frame that shows the charts. The store holds the pick
+    // at once (`selection.get()`, what the next key steps from); only the drawing of it waits. Only beside the /charts board (a store host): a
+    // host that renders this list for the symbol draws both in one pass, as before. Switch: pressSwitch.js pressRowAfterOn.
+    // ⛔ A transition waits behind everything else a busy page does (measured: the mark 294 and 1,748 ms after the charts while other programs
+    // had the PC), so past the picture's own frame who still waits for it renders outright (`catchUp`; usually nobody does). In `flushSync`:
+    // React never lets a plain update of a timer interrupt a transition that is under way (react-dom getNextLanes).
+    if (hubStore && pressRowAfterOn()) { startTransition(() => { setSelectedSym(sym) }); afterPaint(() => flushSync(() => selection.catchUp())) }
+    else setSelectedSym(sym)
     rowStateRef.current.setHubSym(sym)
     try {
       const flat = rowStateRef.current.visibleSymsFlat || []
@@ -3830,7 +3844,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         symbol: sym,
       }))
     } catch { /* a review is a convenience; the chart is not */ }
-  }, [clickCame])
+  }, [clickCame, hubStore, selection])   // (the host's store and the list's own are one object each for the list's life)
   const onRowFlag = useCallback((sym) => rowStateRef.current.toggleFlag(sym), [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
@@ -3995,7 +4009,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       note: all.length > SHARE_MAX_ROWS ? `First ${SHARE_MAX_ROWS} of ${all.length}` : null,
       columns: orderedKeys.map((key, index) => ({
         key, index, label: labelFor(key), sort: colSort?.key === key ? colSort.dir : null,
-        kind: key === 'sym' ? 'sym' : SHARE_TEXT_COLS.has(key) || FACT_COLUMNS[key]?.text || scanColumns?.[key]?.text ? 'text' : 'num',
+        kind: key === 'sym' ? 'sym' : isTextCol(key) ? 'text' : 'num',
       })).filter(c => c.key !== 'flag' && c.key !== 'attention' && !scanColumns?.[c.key]?.shareHidden),   // the member's own dollars stay out of a picture
       cleanup: () => setShareRows(null),
     }

@@ -5716,7 +5716,7 @@
       "field": "eps_surprise_last",
       "period": null,
       "venue": "bars",
-      "words": "the earnings surprise of the newest report, in percent (EPS surprise: reported EPS against the consensus), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "words": "the earnings surprise of the newest report only, in percent (EV-FWP-D0 is every past report's; EPS surprise: reported EPS against the consensus), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -6354,7 +6354,7 @@
       "field": "sales_surprise_last",
       "period": null,
       "venue": "bars",
-      "words": "the revenue surprise in percent of the newest earnings report: reported revenue against the analyst consensus (sales surprise, revenue beat), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "words": "the revenue surprise in percent of the newest earnings report only (EV-FWS-D0 is every past report's): reported revenue against the analyst consensus (sales surprise, revenue beat), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]

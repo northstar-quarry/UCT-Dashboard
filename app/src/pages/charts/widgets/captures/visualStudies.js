@@ -9,6 +9,7 @@ import { computeMeasures, forwardReturn, HORIZONS as LAB_HORIZONS, measureLabel,
 import { analoguesTabKey, fmtShare, fmtSigned, headlineFor, HORIZONS, toneOf, yearOf } from '../../../breadth/analogues/analoguesFormat'
 import { isLiveRowUsable, formatLiveClock } from '../../../../hooks/useLiveBreadth'
 import { barsUrlOf } from '../../../../data/barStore/barsUrl'
+import { isTradingDay } from '../../../../lib/marketClock/sessionCalendar'
 import { todayET } from '../../../breadth/sessionDates'
 import { chgDirection, INDEX_LABELS, rowsFromSnapshot } from '../indexesModel'
 import { packDot } from './visualDots'
@@ -144,7 +145,7 @@ export function buildIndexTiles(snapshot, bars, now = Date.now()) {
   const rows = rowsFromSnapshot(snapshot, [])
   if (!rows.length) return null
   const at = et(now)
-  const early = at.min >= 240 && at.min < OPEN + 5 && ![0, 6].includes(new Date(`${at.day}T12:00:00`).getDay())
+  const early = at.min >= 240 && at.min < OPEN + 5 && isTradingDay(at.day)
   const session = (sym) => (bars?.[sym] || []).map((b) => ({ ...et(b.t * 1000), c: b.c })).filter((b) => b.min >= OPEN && b.min < CLOSE)
   const day = early ? at.day : session('SPY').pop()?.day || at.day
   return {

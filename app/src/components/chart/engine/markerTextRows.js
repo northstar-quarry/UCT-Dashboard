@@ -6,6 +6,9 @@
 // one already written stands one row further from its bar instead, at most `MAX_ROWS_OUT` rows out.
 // ⛔ A text that overlaps nothing is written exactly where it was. Nothing is hidden, shortened or moved sideways, and the
 // mark itself never moves.
+// ⭐⭐ (2027-01-01, state_machine-013 of a fresh run: "EXP" and "BLD" printed on each other) ...NOR ON ANOTHER OUTPUT'S OF THE SAME
+// INDICATOR (`createTextLedgers`), and a mark that IS a word (`char: 'BLD'`) is such a text. An output gives way to those
+// placed before it in its program, never the other way round, so the rows hold still from one paint to the next.
 // ⛔ Only the marks one output draws through the chart's own glyphs (`markerPrimitive.js::paintGlyphMarkers`): the
 // library's four shapes write their own text. `door_self_verify.check_labels_overlap` counts the same way.
 // Pure: a width and a place in, a distance out.
@@ -20,24 +23,54 @@ const SIDE_GAP = 2
  *  in bar order). Paint stays one short scan per mark however many there are. */
 const KEPT = 48
 const TEXT_H = 11
+/** ...and the most of one output's that the outputs after it are checked against. */
+const SHARED = 300
 
-export function createTextRows() {
-  const placed = []
+/** The texts of one indicator's outputs in one pane: `seat(key)` is one output's place in that row of outputs. */
+export function createTextLedgers() {
+  const held = new Map()
+  let n = 0
   return {
+    seat(key) {
+      const me = n++
+      if (!held.has(key)) held.set(key, new Map())
+      const of = held.get(key)
+      return {
+        before: () => { const out = []; for (const [k, placed] of of) if (k < me) out.push(...placed); return out },
+        keep: (placed) => { of.set(me, placed) },
+        leave: () => { of.delete(me) },
+      }
+    },
+  }
+}
+
+/** @param before  texts that stand already, which these give way to */
+export function createTextRows(before = []) {
+  const placed = []
+  const all = []
+  return {
+    /** Every text placed here (the newest `SHARED` of them), for the outputs after this one. */
+    placed: all,
     /** How far the text moves away from its bar (down the screen under a bar, up above one).
-     *  @param width  the text's width   @param x its centre   @param base its y: its top under a bar, its bottom above one */
-    offset(width, x, base, under) {
+     *  @param width  the text's width   @param x its centre   @param base its y: its top under a bar, its bottom above one
+     *  @param tall   its height (a mark that is a word is drawn larger than the words beside one) */
+    offset(width, x, base, under, tall = TEXT_H) {
       if (!(width > 0) || !Number.isFinite(x) || !Number.isFinite(base)) return 0
       const x0 = x - width / 2 - SIDE_GAP / 2
       const x1 = x + width / 2 + SIDE_GAP / 2
-      const at = (rows) => { const y0 = under ? base + rows * TEXT_ROW_PX : base - rows * TEXT_ROW_PX - TEXT_H; return { x0, x1, y0, y1: y0 + TEXT_H } }
-      const free = (b) => !placed.some((p) => p.x0 < b.x1 && p.x1 > b.x0 && p.y0 < b.y1 && p.y1 > b.y0)
+      const row = tall + TEXT_ROW_PX - TEXT_H
+      const at = (rows) => { const y0 = under ? base + rows * row : base - rows * row - tall; return { x0, x1, y0, y1: y0 + tall } }
+      const meets = (b) => (p) => p.x0 < b.x1 && p.x1 > b.x0 && p.y0 < b.y1 && p.y1 > b.y0
+      const free = (b) => !placed.some(meets(b)) && !before.some(meets(b))
       let rows = 0
       while (rows <= MAX_ROWS_OUT && !free(at(rows))) rows += 1
       if (rows > MAX_ROWS_OUT) rows = 0
-      placed.push(at(rows))
+      const took = at(rows)
+      placed.push(took)
+      all.push(took)
+      if (all.length > SHARED) all.shift()
       if (placed.length > KEPT) placed.shift()
-      return rows ? (under ? 1 : -1) * rows * TEXT_ROW_PX : 0
+      return rows ? (under ? 1 : -1) * rows * row : 0
     },
   }
 }

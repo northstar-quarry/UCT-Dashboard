@@ -26,6 +26,7 @@ import useSWR from '../../hooks/useMobileSWR'
 import TileCard from '../TileCard'
 import useRealtimePrices from '../../hooks/useRealtimePrices'
 import { useMarkPreferenceContext } from '../../hooks/useBrokerMarkPreference'
+import useShownSession from '../../hooks/useShownSession'
 import useJ2BrokerPerformance from '../../pages/journal-2-0/hooks/useJ2BrokerPerformance'
 import {
   portfolioAggregates,
@@ -33,6 +34,7 @@ import {
   positionRiskDollar,
   realStop,
   brokerLiveSummary,
+  todayReferenceFor,
   effectiveBrokerCash,
   preferBrokerMarks,
   money,
@@ -86,19 +88,16 @@ const SWR_OPTS = {
 }
 
 /**
- * Today's $ change for an equity position, derived from the live snapshot.
- * prevClose = price / (1 + change_pct/100); today = (price - prevClose) × shares,
- * sign-flipped for shorts. Returns null when the live snapshot is incomplete.
+ * Today's change of an equity position, { dollar, pct }, from the price its "Today" starts at in the
+ * Journal too (todayReferenceFor): the fill when it was opened in the session shown (`sessionIso`),
+ * else the close before. Null while the live snapshot is incomplete.
  */
-export function positionTodayDollar(p, live) {
-  if (!live || live.price == null || live.change_pct == null) return null
-  const price = Number(live.price)
-  const pct = Number(live.change_pct)
-  if (!Number.isFinite(price) || !Number.isFinite(pct)) return null
-  const prevClose = price / (1 + pct / 100)
-  if (!Number.isFinite(prevClose)) return null
+export function positionToday(p, live, sessionIso) {
+  const price = Number(live?.price ?? NaN)
+  const from = Number(todayReferenceFor(p, live, sessionIso) ?? NaN)
+  if (!Number.isFinite(price) || !(from > 0)) return null
   const sgn = p.side === 'Short' ? -1 : 1
-  return (price - prevClose) * p.shares * sgn
+  return { dollar: (price - from) * p.shares * sgn, pct: sgn * (price / from - 1) * 100 }
 }
 
 /**
@@ -188,10 +187,7 @@ export default function JournalSnapshotTile({ showEquityCurve = false, period = 
   // tile and the Open Positions hero compute it identically from the shared
   // price feed, so they agree. Cash null (fresh broker) ⇒ netLiq null ⇒
   // headline falls back to brokerBase.
-  const etToday = useMemo(
-    () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
-    [],
-  )
+  const etToday = useShownSession()
   // Per-account effective cash (fill-derived brokerCashLive when present) —
   // pairing LIVE position values with sync-stale cash double-counts every
   // intraday buy (the 2026-08-26 hero incident); the tile shares the fix.
@@ -220,13 +216,13 @@ export default function JournalSnapshotTile({ showEquityCurve = false, period = 
     let s = 0
     let any = false
     for (const p of positions) {
-      const t = positionTodayDollar(p, prices[p.symbol])
+      const t = positionToday(p, prices[p.symbol], etToday)?.dollar
       if (t == null) continue
       s += t
       any = true
     }
     return any ? s : null
-  }, [positions, prices])
+  }, [positions, prices, etToday])
 
   // ── ZONE C · OPEN RISK ────────────────────────────────────────────────────
   //
@@ -383,10 +379,9 @@ export default function JournalSnapshotTile({ showEquityCurve = false, period = 
         // Live tick price when available; else the broker's last-synced mark
         // (broker accounts only) so rows show a real price + P&L after hours.
         const price = live?.price ?? (Number.isFinite(p.brokerPrice) ? p.brokerPrice : null)
-        const today = positionTodayDollar(p, live)
-        const todayPct = live?.change_pct == null
-          ? null
-          : (p.side === 'Short' ? -1 : 1) * Number(live.change_pct)
+        const day = positionToday(p, live, etToday)
+        const today = day ? day.dollar : null
+        const todayPct = day ? day.pct : null
         const open = price == null ? null : positionPnlDollar(p, price)
         // ⭐ THE SAME PREDICATE THE AGGREGATE USES. The row and the total
         // disagreeing about one position is the defect this replaced.
@@ -395,7 +390,7 @@ export default function JournalSnapshotTile({ showEquityCurve = false, period = 
         return { kind: 'equity', key: `e-${p.id}`, p, price, today, todayPct, open, stop, risk }
       })
       .sort((a, b) => (Math.abs(b.today ?? -1) - Math.abs(a.today ?? -1)))
-  }, [positions, prices])
+  }, [positions, prices, etToday])
 
   // Option rows, soonest expiry first.
   const optionRows = useMemo(() => {

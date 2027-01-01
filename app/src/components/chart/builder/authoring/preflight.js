@@ -2,9 +2,9 @@
 //
 // ─── SLICE 2 — THE BROWSER'S COPY OF THE CONVERSATION PRE-FLIGHT ─────────────
 //
-// An other-symbol spelling that also names an index / commodity is unsupported in
-// conversational authoring however it is phrased (another TIMEFRAME is not refused here since 2026-12-11). Caught here, the member gets
-// the answer at once and no request leaves the browser (no model call, no cost).
+// What is answered in the browser, with no model call. Nothing is today: another TIMEFRAME has reached the model since 2026-12-11, and a
+// market's own letters ("RS vs DJI") since 2027-01-01. What stays is the reading of a message both sides share: is it a question,
+// and which other symbol does it name.
 //
 // ⛔ A LATENCY / COST SHORTCUT, NOT A BOUNDARY. The server runs the SAME rules
 // (`api/services/conversation_preflight.py`, authoritative) on every turn, and
@@ -14,25 +14,12 @@
 // ⛔ CONSERVATIVE: see the server module's docstring. Ambiguous → the model.
 
 import RULES from './preflightRules.json'
-import CROSS from './crossContext.json'
-import DATA_READS_UCT from '../../engine/ast/formulaDataReadsUct.json'
 import TABLE from '../../engine/ast/closedTable.json'
 
 export const GATE_SYMBOL = 'unsupported:other-symbol'
 export const GATE_TIMEFRAME = 'unsupported:other-timeframe'
 /** ⭐ PHASE 5 — an other-symbol spelling that also names an index / commodity. */
 export const GATE_SYMBOL_AMBIGUOUS = 'unsupported:symbol-ambiguous'
-
-const AMBIGUOUS = new Set(CROSS.ambiguousBare)
-/** ⭐⭐ (2026-12-02, owner ruling) a bare spelling the formula vocabulary serves as Cboe's own read (`VIX` is
- *  `CBOE:VIX`, spot, the VIX chart's own bars; `VVIX`, `VXN`) is a READ the request names, not an ambiguous ticker: it
- *  goes to the assistant. The server's preflight holds the same rule (`conversation_preflight.served_index_read`). */
-// ⭐⭐ (2026-12-01, lane D1) and the cash indexes (`INDEX:SPX` ...), and DXY (FRED's broad dollar index), as the server's
-// `conversation_preflight.served_index_read` reads them
-const SERVED_INDEX_READS = new Set([...(DATA_READS_UCT.reads || [])
-  .map((r) => String((r && r.ticker) || '').toUpperCase())
-  .filter((t) => t.startsWith('CBOE:') || t.startsWith('INDEX:')).map((t) => t.slice(t.indexOf(':') + 1)),
-  ...((DATA_READS_UCT.reads || []).some((r) => r && r.ticker === 'FRED:DTWEXBGS') ? ['DXY'] : [])])
 
 const NOT_TICKERS = new Set([
   ...RULES.notTickers.map((w) => w.toUpperCase()),
@@ -170,26 +157,14 @@ export function otherSymbolNamed(message, chart = null) {
 }
 
 /**
- * @param {string} message
- * @param {{sym?: string, tf?: string}|null} chart
+ * What the browser answers itself: `{gate, reason, detail}`, or null to ask the assistant. Null for every message today, and the
+ * callers keep the door open for one that is not.
  * @returns {null | {gate: string, reason: string, detail: string}}
  */
-export function preflight(message, chart = null) {
-  if (typeof message !== 'string' || !message.trim()) return null
-  const c = chart && typeof chart === 'object' ? chart : {}
-  const chartSym = normSym(c.sym)
-
-  // ⭐ P3: a QUESTION is never intercepted — about another symbol or another
-  // timeframe alike. Only the model can answer it (the server refuses a CHANGE
-  // that comes back for a question naming another ticker).
-  if (isQuestion(message)) return null
-
-  // ⭐ PHASE 5: another symbol is AUTHORABLE (`sym`) — unless its spelling is ambiguous.
-  const other = otherSymbol(message, chartSym)
-  if (other && AMBIGUOUS.has(other) && !SERVED_INDEX_READS.has(other)) {
-    return { gate: GATE_SYMBOL_AMBIGUOUS, detail: other,
-      reason: RULES.copy[GATE_SYMBOL_AMBIGUOUS].replaceAll('{symbol}', other) }
-  }
+export function preflight() {
+  // ⭐⭐ (2027-01-01) NO MARKET NAME IS REFUSED HERE either ("RS vs DJI", "the NYSE TICK"): the assistant is told what the
+  // name is at UCT and the nearest thing it can read (the server's `conversation_preflight.check` says the same). A built
+  // formula that reads the letters themselves is still refused by `applyPatch`.
   // ⭐⭐ (2026-12-11, lane L) NO TIMEFRAME IS REFUSED HERE (the server's `conversation_preflight.check` holds the
   // same): a word-matched "lower than the chart" / "off the ladder" refusal answered servable asks with no model call.
   // The model reads a named timeframe; the post-call gates (applyPatch, the server's scope check) bound what is built.

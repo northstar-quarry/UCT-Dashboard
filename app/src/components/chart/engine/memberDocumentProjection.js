@@ -12,6 +12,7 @@
 //   * a run half's own settings: the inputs only its drawings read (`runHalfInputs.withRunHalfInputs`);
 //   * a runtime document's timeframe inputs (`runtime/runtimeInputs.withTimeframeInputs`, engine 77, #1831);
 //   * and its symbol inputs (`runtime/runtimeInputs.withSymbolSettings`);
+//   * what a strategy trades with: capital, order size, costs (`runtime/strategyProperties.withStrategySettings`);
 //   * a setting of the script the formulas could not carry (`scriptSettings.withScriptSettings`);
 //   * ⭐ (owner, 2026-11-27) a UCT house copy's values for a NEW instance (`meta.createInputs`), the owner's
 //     TradingView settings for Fred RS (`house/houseNames.withHouseCreateInputs`): the declared defaults, the
@@ -24,9 +25,12 @@ import { withRunHalfInputs } from './runHalfInputs.js'
 import { withSymbolInputs } from './symbolInputs.js'
 import { withScriptSettings } from './scriptSettings.js'
 import { withTimeframeInputs, withSymbolSettings } from './runtime/runtimeInputs.js'
+import { withStrategySettings } from './runtime/strategyProperties.js'
+import { strategyBrokerEnabled } from './strategyBrokerGate.js'
 import { withHouseCreateInputs } from '../house/houseNames.js'
 
 /** The stored document migrated to today's shape, with its load-time settings declared. */
 export function projectMemberDocument(def) {
-  return withHouseCreateInputs(withScriptSettings(withSymbolSettings(withTimeframeInputs(withRunHalfInputs(withSymbolInputs(withParamInputs(migrateMemberDocument(def))))))))
+  const traded = strategyBrokerEnabled() ? withStrategySettings : (d) => d
+  return withHouseCreateInputs(withScriptSettings(traded(withSymbolSettings(withTimeframeInputs(withRunHalfInputs(withSymbolInputs(withParamInputs(migrateMemberDocument(def)))))))))
 }

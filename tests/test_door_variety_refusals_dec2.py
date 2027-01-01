@@ -204,7 +204,7 @@ DIVERGENCE = """indicator({
     bar.set('rsi', r)
     const pl = bar.past('low', bar.input.pivotLen)
     if (pl === null) return { bull: false, pivot: false }
-    bar.line('d' + bar.index, bar.index - 10, pl, bar.index, pl, { color: '#26a69a', style: 'dashed' })
+    bar.line('d' + bar.index, Math.max(0, bar.index - 10), pl, bar.index, pl, { color: '#26a69a', style: 'dashed' })
     return { bull: false, pivot: true }
   },
 })

@@ -76,6 +76,7 @@ def tried(monkeypatch):
             seen.append((dict(inputs), len(rows)))
         return real(source, rows, inputs=inputs, **kw)
     monkeypatch.setattr(ssl, "run", counted)
+    monkeypatch.setenv("DOOR_PROGRAM_PROBE", "0")     # its own run with the settings turned is tests/test_door_program_probe.py's
     return seen
 
 

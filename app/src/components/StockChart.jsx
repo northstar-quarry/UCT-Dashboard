@@ -19,6 +19,7 @@ import { historyLookbackOf, rowStudyBack } from './chart/historyLookback'
 import { pressSamePictureOn, pressSamePictureWideOn } from './chart/pressSwitch'
 import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
+import { reportsBigMemory } from './chart/doubleBuffer'
 import { useWidgetChoice, useStoredMoved, useLayerHand, useLayerOpen } from './chart/widgetChoices'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel, etDateOf } from './chart/barTime'
@@ -13128,6 +13129,7 @@ function StockChartBody({
   // load cannot re-pin stale indices.
   const anchorRangeRef = useRef(null)   // latest computed {from,to} — re-asserts read THIS, never a captured local
   const anchorFramedRef = useRef(null)  // `${sym}_${tf}:${barsLen}:${anchorIdx}` the burst has already fired for
+  const anchorStatedRef = useRef(null)  // the date box's range as last stated, until the library has drawn it (getDateMeta `anchorUndrawn`)
 
   const scheduleAnchorReassert = () => {
     const c = anchorCfgRef.current
@@ -13194,6 +13196,11 @@ function StockChartBody({
     if (c.anchorWidth > 0) { try { chart.window?.placeFor?.(from, to) } catch { /* the window's own */ } }
     try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { _noteFrame(where, 'threw'); return false }
     _noteFrame(where, 'framed', { from, to })
+    if (c.anchorWidth > 0 && layerPaint && reportsBigMemory()) {
+      // (the library asked for its frame when the range was set, before this one: cleared once it has drawn)
+      const st = anchorStatedRef.current = { from, to }
+      requestAnimationFrame(() => { if (anchorStatedRef.current === st) anchorStatedRef.current = null })
+    }
     scheduleAnchorReassert()
     return true
   }
@@ -19052,7 +19059,9 @@ function StockChartBody({
       try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
       try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
       // ('now': nobody sees the grid and no frame comes, so the library is made to draw, and measure, here)
-      if (again === 'now') { try { chart.takeScreenshot() } catch { /* nothing drawn yet */ } say() }
+      // ⛔ (`includeCrosshair`, 2027-01-01) a screenshot without it hides the crosshair while it draws, and the library then leaves the room of
+      // the crosshair's own label out of the width: the column narrowed a label too far and widened again in the next frame.
+      if (again === 'now') { try { chart.takeScreenshot(false, true) } catch { /* nothing drawn yet */ } say() }
       else if (again) watch()
     }
     applyW(axisShare.get())
@@ -23258,7 +23267,9 @@ function StockChartBody({
         const c = anchorCfgRef.current
         if (!(c?.anchorWidth > 0) || !c.anchorDate || c.anchorIdx < 0) return { anchor: null, anchorFrame: null, anchorEarliest: false }
         const to = c.anchorIdx + 0.5, from = to - c.anchorWidth, lastIdx = bars.length - 1
-        return { anchor: { date: c.anchorDate, width: c.anchorWidth }, anchorFrame: { fromRight: lastIdx - from, toRight: lastIdx - to }, anchorEarliest: !!c.anchorEarliest }
+        return { anchor: { date: c.anchorDate, width: c.anchorWidth }, anchorFrame: { fromRight: lastIdx - from, toRight: lastIdx - to }, anchorEarliest: !!c.anchorEarliest,
+          // (`uct.press.dateSwap`) exactly this range is stated, the view is the anchor's, and the library has not drawn it yet
+          anchorUndrawn: anchorOwnsFrame() && anchorStatedRef.current?.from === from && anchorStatedRef.current.to === to }
       })(),
       replayLock: replayCutoffRef.current && replayViewLockedRef.current && replayLockedViewRef.current ? { ...replayLockedViewRef.current } : null,
       // UCT Agent's zoom refusal: how far the + / - zoom can still go (the time scale's bar-spacing clamp); null = unreadable

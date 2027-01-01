@@ -540,3 +540,12 @@ def test_the_scale_joins_a_drawing_by_the_charts_own_arithmetic():
     assert "list.sort((a, b) => a.near - b.near || a.far - b.far)" in js
     import inspect
     assert "if not grows or span * SCALE_INNER / (hi - lo) >= CANDLES_KEEP:" in inspect.getsource(div.price_band)
+
+
+def test_a_label_in_the_pane_below_is_in_view_whatever_its_number():
+    """(2027-01-01, multi_part-030) "-3.87%" written in the pane below was called "below the prices on screen"."""
+    meta, last = {"pane": "price", "outputs": {"v": {"type": "value"}}}, len(ROWS) - 1
+    put = lambda **own: [r for r in div.placed([{"kind": "label", "props": {"x": last, "y": -3.87, "text": "x", **own}}])]   # noqa: E731
+    at = lambda rows: div.fact("D", ROWS, meta, {}, {"count": len(rows), div.STAND: rows})    # noqa: E731
+    assert at(put(own_pane=True)) is None
+    assert at(put())["why"]                                                          # CONTROL: on the candles it is off the prices

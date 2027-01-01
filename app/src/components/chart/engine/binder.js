@@ -48,6 +48,7 @@
 // for placement is exactly the drift Task 6 exists to prevent.
 
 import { labelSpacingOn } from './objectLabelSpread.js'
+import { createTextLedgers } from './markerTextRows.js'
 import { withNumbers } from './numberSettings.js'
 import {
   planBindings,
@@ -77,7 +78,7 @@ import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
 import { markersFor, createMarkerLayer, marks as marksBar } from './markerPrimitive'
 import { markerTextFormatOf } from './markerValueText'
-import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
+import { MILLIONS_FORMAT, isRowOfDots, readsInMillions, smallDecimalsOf, smallFormatOf } from './memberReadings.js'
 import { createGlowPrimitive } from './glowPrimitive'
 import { createPointInkPrimitive, inkBaseOf, pointInkOf } from './pointInkPrimitive'
 import { aheadBarsOf, bandAhead, columnTo, createAheadPrimitive, timesAhead } from './aheadOfNewest'
@@ -1657,6 +1658,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
 
   /** instanceId → the live object layer for that indicator, if it draws any. */
   const objectLayers = new Map()
+  /** Where the words of one indicator's marks stand, so its outputs keep off each other's (`markerTextRows.js`). */
+  const textLedgers = createTextLedgers()
   /** ⭐ (e85) instanceId → the pane (`{def, pane}`) whose SERVED run-half picture its layer holds: a pending run of
    *  that same pane keeps the layer as it stands (`syncObjects`). Any other drawing of the layer forgets it. */
   const runHalfServed = new Map()
@@ -3026,7 +3029,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const intra = frame ? null : scriptIntrabarSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {})
       if (intra && intra.pending) continue
       // ⭐⭐ (2026-12-31) and its minutes inside each bar (`bar.intrabars('5', ...)`), the same wait
-      const inner = frame ? null : scriptMinuteSupply(def, lowerTf, ctx.tf)
+      const inner = frame ? null : scriptMinuteSupply(def, lowerTf, ctx.tf, inst.inputs)
       if (inner && inner.pending) continue
       const dailySig = (daily && daily.frame ? `|day:${daily.sig}` : '') + (intra ? `|ib:${intra.sig}` : '') + (inner ? `|min:${inner.sig}` : '')
       // ⭐ U2b — what the compute reads BEYOND bars and inputs that can change under
@@ -3597,6 +3600,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           || (magnitude ? VOLUME_AXIS_FORMAT : null)
           || (_onCandleAxis && ctx.mainPriceFormat)
           || (readsInMillions(b.def, b.plot, columns.get(b.key), paneIndex === _priceIdx) ? MILLIONS_FORMAT : null)
+          // (a pasted Pine script's decimals are TradingView's to say)
+          || (isPineDocument(b.def) ? null : smallFormatOf(b.def, b.plot, columns.get(b.key), paneIndex === _priceIdx))
           // ⭐ (2026-12-30) with no format given (the axis on Auto) it is still the PRICE's axis: a header value in percent or
           // whole numbers printed the candles' own scale as "780.00%" and "729". Its own text (legend, header) is untouched.
           || (_onCandleAxis ? CANDLE_AXIS_FORMAT : null),
@@ -3616,7 +3621,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (options.lineStyle && isPineDocument(b.def)) options = { ...options, lineStyle: tvLineStyle(options.lineStyle) }
       // (2026-12-22) a mark at a price of its own is no value the indicator has now, so it writes no axis tag
       const ownPrice = standsAtOwnPrice(b.plot, placementValue, _priceIdx) && !!columns.get(bindingKey(b.instanceId, b.plot.marker.at))
-      if (options.lastValueVisible === true && (ownPrice || newestBarEmpty(b, columns.get(b.key), bars.length))) {
+      const rowOfDots = !isPineDocument(b.def) && isRowOfDots(b.def, b.plot, columns.get(b.key))
+      if (options.lastValueVisible === true && (ownPrice || rowOfDots || newestBarEmpty(b, columns.get(b.key), bars.length))) {
         options = { ...options, lastValueVisible: false }
       }
 
@@ -3710,7 +3716,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         }
       }
 
-      prepared.push({ b, bi, paneIndex, scaleId, scaleOptions, series, guideHandles, options, ownPrice })
+      prepared.push({ b, bi, paneIndex, scaleId, scaleOptions, series, guideHandles, options, ownPrice, rowOfDots })
     }
     // ⭐ ROW 41 — the series each binding landed on, by its index in `bind`, so an
     // event glyph can find the sibling line it rides (`eventGlyphHosts`).
@@ -3998,7 +4004,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             // (2026-12-21) a sibling host can be blank on a marked bar: its natives there are drawn by the glyph primitive
             const inTurn = isPineMark(markerSpec)
             markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => (inTurn ? series : markerHost).attachPrimitive(prim),
-              { inTurn, strandable: markerHost === siblingHost && siblingHost !== null,
+              { inTurn, seat: textLedgers.seat(`${b.instanceId}|${attempt(() => markerHost.getPane().paneIndex()).value ?? ''}`), strandable: markerHost === siblingHost && siblingHost !== null,
                 // (2026-12-22, flag-top) a top row's flag under the legend's ink drops below it (`legendInk.js`)
                 legendInk: ctx.legendInk && typeof ctx.legendInk.linesIn === 'function' ? ctx.legendInk : null })
             // the host it rides, and whether it outlives the plot's own series
@@ -4218,6 +4224,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         scaleId,
         // …its values are read in millions, in the legend as on the axis (`memberReadings.js`)
         ...(p.options.priceFormat === MILLIONS_FORMAT ? { millions: true } : {}),
+        ...(p.rowOfDots ? { rowOfDots: true } : {}),
+        ...(smallDecimalsOf(p.options.priceFormat) ? { smallDecimals: p.options.priceFormat.precision } : {}),
         // The crosshair legend's developing-bar fallback — see `lastPointValue`.
         // Carried on the BINDING because that is the only place the column and
         // the series are both in hand; `readout.js` is pure and gets no other

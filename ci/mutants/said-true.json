@@ -1,0 +1,41 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "ST-1",
+   "mutant": "a build that ran on sample bars is handed to the member to check",
+   "file": "api/services/door_program_probe.py",
+   "from": "            if ran and not v.ran:\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_door_program_probe.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_LINE_a_build_that_ran_here_is_said_to_run"
+  },
+  {
+   "id": "ST-2",
+   "mutant": "a line about what the symbol has none of is replaced too",
+   "file": "api/services/door_program_probe.py",
+   "from": "(?:, so check that it draws)?|, so check that it looks right)\\.$\")",
+   "to": "(?:, so check that it draws)?|, so check that it looks right|.*)\\.$\")",
+   "rail": "python -m pytest tests/test_door_program_probe.py -q -p no:cacheprovider",
+   "expectRed": "test_a_line_about_what_the_symbol_has_none_of_stands"
+  },
+  {
+   "id": "ST-3",
+   "mutant": "the new line reads as the model's own claim",
+   "file": "api/services/door_reply_lines.py",
+   "from": "\"UCT's check ran this on sample bars\", ",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_program_probe.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_LINE_a_build_that_ran_here_is_said_to_run"
+  },
+  {
+   "id": "ST-4",
+   "mutant": "the copy is looked up twice, and the second look may find none",
+   "file": "api/services/breadth_exchange_authority.py",
+   "from": "    v = _view() if mode() == \"v1\" and X.lower() in UNIVERSES else None\n    if v is None:\n        return None\n",
+   "to": "    if not serves(X.lower()):\n        return None\n    v = _view()\n",
+   "rail": "python -m pytest tests/test_breadth_exch_authority.py -q -p no:cacheprovider",
+   "expectRed": "test_a_copy_replaced_while_it_is_read"
+  }
+ ]
+}

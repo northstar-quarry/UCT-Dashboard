@@ -101,16 +101,35 @@ describe('the 2027-01-01 polish pass: one row, no drawing tools, a taller chart'
   it('its cards cannot be squashed by nowrap', () => {
     // Without flexShrink:0 a nowrap row compresses every card until the
     // strike and premium are unreadable -- it does NOT overflow and scroll.
-    expect(CODE).toContain('minWidth:92, flex:"1 0 auto", flexShrink:0')
+    expect(CODE).toContain('minWidth:104, flex:"1 0 auto", flexShrink:0')
   })
 
-  it('the cap is 8, which the panel width can actually hold', () => {
-    // 868px usable (min(900,96vw) less 32px padding) / (92 + 4) = 9 is the
-    // ceiling; 8 leaves a margin. A cap above 9 silently reintroduces the
-    // horizontal scroll this change removed.
+  it('the cap is what the panel width can actually hold, derived not typed', () => {
+    // 868px usable (min(900,96vw) less its 32px padding). Recomputed from the
+    // card's OWN minWidth and the row's OWN gap, so widening a card without
+    // lowering the cap reds here instead of silently scrolling again.
     const m = CODE.match(/const OTHER_MAX = (\d+);/)
     expect(m).toBeTruthy()
-    expect(Number(m[1])).toBeLessThanOrEqual(9)
+    const cap = Number(m[1])
+    const w = Number(CODE.match(/minWidth:(\d+), flex:"1 0 auto"/)[1])
+    const gap = Number(CODE.match(/flexWrap:"nowrap", gap:(\d+)/)[1])
+    expect(cap * w + (cap - 1) * gap).toBeLessThanOrEqual(868)
+  })
+
+  it('⛔⛔ the cards never drop below the 10px design-system type floor', () => {
+    // This is the one that actually failed in CI. 9px text fit nine cards and
+    // passed every other assertion in this file, then broke
+    // flowPalette.tokens.test.js, which reads --text-xs from tokens.css. The
+    // type floor sets the card width and the card width sets the cap, in that
+    // order -- so pin it HERE too, where the cards are specified, rather than
+    // relying on a rail in another file to catch it after the fact.
+    const cardRegion = CODE.slice(
+      CODE.indexOf('{otherClusters.map((cl,i)=>{'),
+      CODE.indexOf('{otherHidden > 0 && ('))
+    expect(cardRegion.length).toBeGreaterThan(200)
+    const sizes = [...cardRegion.matchAll(/fontSize:\s*(\d+)(?![\d.])/g)].map(m => Number(m[1]))
+    expect(sizes.length).toBeGreaterThan(0)
+    expect(sizes.filter(n => n < 10)).toEqual([])
   })
 
   it('the cap is APPLIED, not just declared', () => {

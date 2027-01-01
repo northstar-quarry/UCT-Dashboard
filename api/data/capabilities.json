@@ -935,7 +935,7 @@
    "earnings": 2,
    "econ": 30,
    "econ_fred": 68,
-   "financial": 250,
+   "financial": 283,
    "fred": 38,
    "index": 4,
    "mi_breadth": 56,
@@ -949,7 +949,7 @@
    "uct_universe_symbol": 13,
    "uct_volume_breadth": 4
   },
-  "reads_total": 932,
+  "reads_total": 965,
   "breadth": [
    {
     "id": "ADD",
@@ -1543,7 +1543,7 @@
   "fundamentals_events": {
    "dividends": 1,
    "earnings": 2,
-   "financial": 250,
+   "financial": 283,
    "splits": 2,
    "uct_screener_symbol": 94,
    "uct_universe_symbol": 13
@@ -1657,6 +1657,15 @@
     "words": "\\btranscripts?\\b|\\bearnings[\\s-]+calls?\\b|\\bconference\\s+calls?\\b",
     "reads": [
      "EV-FCL-D0"
+    ],
+    "source": "formula_data_reads"
+   },
+   {
+    "id": "listing_day",
+    "what": "the day a stock first traded (its IPO), as the days since it on each bar",
+    "words": "\\bipo(?:'?s|ed)?\\b|\\bwent\\s+public\\b|\\b(?:listing|first\\s+trading)\\s+(?:date|day)\\b",
+    "reads": [
+     "EV-FID-D0"
     ],
     "source": "formula_data_reads"
    },

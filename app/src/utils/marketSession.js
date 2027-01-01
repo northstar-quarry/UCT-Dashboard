@@ -121,6 +121,19 @@ export function expectedLatestDailySessionET(nowMs = serverNow()) {
 }
 
 /**
+ * The session the price rows are about ('YYYY-MM-DD'): today from 4:00 New York on a trading day, otherwise the last one
+ * before it (after midnight, at a weekend, on a holiday). The server's rows turn at the same minute (massive._detect_session), except
+ * that of a stock without a trade yet: it stays the session before's, and says so (calculations.js `notTradedYet`).
+ */
+export function shownSessionET(nowMs = serverNow()) {
+  const d = new Date(etWallDate(nowMs))
+  if (d.getHours() < 4 || _isNonTradingDayET(d)) {
+    do { d.setDate(d.getDate() - 1) } while (_isNonTradingDayET(d))
+  }
+  return _isoOfET(d)
+}
+
+/**
  * True when a DAILY series' newest-bar date (ISO 'YYYY-MM-DD' string) is older
  * than the most recent CLOSED expected session — i.e. it's missing a session that
  * has already finished. A series ending at the last closed session while today is

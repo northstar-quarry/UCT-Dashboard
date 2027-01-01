@@ -29,6 +29,7 @@ import datetime
 import json
 import logging
 import sqlite3
+from functools import lru_cache
 
 log = logging.getLogger(__name__)
 
@@ -459,6 +460,61 @@ def evaluate(spec: dict, rows: dict) -> list:
     return json.loads(raw) if raw else []
 
 
+@lru_cache(maxsize=1)
+def _renamed() -> tuple:
+    """((a company's ticker, one it had before), ...) of `asof_traded.former`. Where each names the other (a ticker that was
+    given up goes on for a while with the new one's prices: BBBY, and NXH since August 2026), the one used last is the company's."""
+    from . import asof_traded
+    until = {}
+    for t, runs in asof_traded.former().items():
+        for old, _, last in runs:
+            until[t, old] = max(last, until.get((t, old), 0))
+    return tuple(sorted(pair for pair, last in until.items() if until.get(pair[::-1], last + 1) > last))
+
+
+def _then(ticker: str, session: int) -> str:
+    """The ticker that day of the company that has this one today."""
+    from . import asof_traded
+    return next((old for old, first, last in asof_traded.former().get(ticker, ()) if first <= session <= last), ticker)
+
+
+def _one_stock(sess, t: str, old: str) -> bool:
+    """Do these two rows, of a company's ticker and of one it had before, show the same stock that day? They do where the company had one
+    ticker then, and where the price, the move and the money traded are the same: the vendors go on with the old ticker for some
+    weeks after a change, and have the whole history of CBS and Paramount under PSKY and under SKYD.
+
+    ⛔ A PRICE THAT AGREES IS NOT ENOUGH: GOOGL was GOOG until April 2014, and the two share classes have stood within 1% of each other
+    since. By the price alone GOOG went from 3,978 days, UA from 2,091. These limits take no two companies for one on any day since 2006."""
+    price, was = sess.value("price", t), sess.value("price", old)
+    if not price or not was:
+        return False
+    if _then(t, sess.session) == _then(old, sess.session):
+        return abs(price / was - 1) < 0.01                          # told with different care: LAB $0.7875, TRLN $0.79
+    move, moved = sess.value("chg_pct_1d", t), sess.value("chg_pct_1d", old)
+    money, had = sess.value("dollar_vol_1d", t), sess.value("dollar_vol_1d", old)
+    return (abs(price / was - 1) < 0.0002 and move is not None and moved is not None and abs(move - moved) < 0.015
+            and bool(money and had) and abs(money / had - 1) < 0.05)
+
+
+def stocks(sess, closes=None) -> list:
+    """The tickers of an archived session, each company ONCE. One that changed its ticker has a row under today's on every day it
+    traded, and another under the old ticker where that is still on the list or is another company's by now (BN and BAM, TT and
+    IR): 19 companies a day in the middle of 2006 to 2026, 35 at most (2027-01-01). Today's ticker stays, unless the old one
+    alone has that day on its chart (`closes`: `_closes`, where there is a bars store) or alone has the day's rank, as in a new
+    ticker's first weeks: then its row is the one that opens on a chart and says what came next."""
+    held = sess.stocks = getattr(sess, "stocks", None) or {}
+    if (closes is None) not in held:
+        on = set(sess.tickers)
+        twice = [(t, old) for t, old in _renamed() if t in on and old in on and _one_stock(sess, t, old)]
+        charted = {t for t, _ in closes(sorted({t for pair in twice for t in pair}), [sess.session])} if closes and twice else ()
+
+        def knows(t):
+            return t in charted, sess.value("rs_rank", t) is not None
+        gone = {t if knows(old) > knows(t) else old for t, old in twice}
+        held[closes is None] = [t for t in sess.tickers if t not in gone]
+    return held[closes is None]
+
+
 def history_columns(sess) -> set:
     """What a session can answer: its own columns plus today's static classification."""
     from . import asof_columns
@@ -474,7 +530,7 @@ def _rows_for(spec: dict, session: int, sess, statics: dict, avail, calendar_upt
     money = asof_money.of(sess) if need & asof_money.MONEY else sess
     held = {c: money if c in asof_money.MONEY & money.columns else sess for c in need & sess.columns}
     rows = {}
-    for t in sess.tickers:
+    for t in stocks(sess, closes):
         r = {}
         st = statics.get(t) or {}
         for c in need:
@@ -553,7 +609,7 @@ def run(spec: dict, requested) -> dict:
     entry = entry_session(session)
     receipt = {
         "requested": ymd_text(req), "session": ymd_text(session), "market_closed": session != req,
-        "universe": len(sess.tickers), "source": sess.source,
+        "universe": len(stocks(sess, _closes)), "source": sess.source,
         "entry": ymd_text(entry), "entry_rule": ENTRY_RULE,
         "notes": [
             f"Screened on {ymd_text(session)}'s data (published the next morning), entered at {ymd_text(entry)}'s "
@@ -562,7 +618,7 @@ def run(spec: dict, requested) -> dict:
             "shows them split-adjusted, like the chart.",
             "Fundamentals are what SEC filings had made public by that day's close." if sess.source == "backfill" else "As the screener measured it that night.",
             STATICS_NOTE,
-            "Only stocks still listed today are included.",
+            "Only stocks still listed today are included. A company that changed its ticker is listed once, normally under its current one.",
         ],
     }
     if sess.source == "backfill" and sess.version < EVERY_NAME:

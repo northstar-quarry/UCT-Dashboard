@@ -187,6 +187,65 @@ def breadth_read_sentence(ticker: Any) -> str:
     return "UCT serves %s as its own daily count with bar.data('%s') (daily charts)." % (t, rid) if rid else ""
 
 
+#: ⭐⭐ (2027-01-01) the market names whose letters no price bars answer to (`crossContext.json::ambiguousBare`) that the index
+#: rows above do not hold: what they are here, and the nearest thing UCT reads. (None: there is none to build with.)
+_MARKET_NAMES = {
+    "GOLD": ("the gold price itself is not served", "GLD, the gold fund, which follows it"),
+    "SILVER": ("the silver price itself is not served", "SLV, the silver fund, which follows it"),
+    "USOIL": ("US crude oil's own price is not served", "USO, the US oil fund, which follows it"),
+    "UKOIL": ("Brent crude's own price is not served", "BNO, the Brent oil fund, which follows it"),
+    "TICK": ("the exchange TICK (stocks trading up less stocks trading down, second by second) is not served on any timeframe",
+             "ADD, NYSE advancing less declining issues, once a day"),
+    "ADVN": ("it is NYSE advancing issues", "the data read ADVN.NY, once a day"),
+    "DECN": ("it is NYSE declining issues", "the data read DECL.NY, once a day"),
+    "TRIN": ("it is the Arms index", "the data read VOL:TRIN, once a day"),
+    "UVOL": ("it is NYSE up volume", "the data read NYSE:UVOL, once a day"),
+    "DVOL": ("it is NYSE down volume", "the data read NYSE:DVOL, once a day"),
+    "XSP": ("it is the S&P 500 index divided by 10", "the data read INDEX:SPX divided by 10, once a day, or SPY on any timeframe"),
+    "XND": ("it is the Nasdaq-100 index divided by 100", "the data read INDEX:NDX divided by 100, once a day, or QQQ on any timeframe"),
+}
+
+
+def market_name_rule(name: Any) -> Optional[str]:
+    """What the assistant is told when a member writes a market's letters that no price bars answer to ("RS vs DJI", "the NYSE
+    TICK"): what it is here, the nearest thing it can read, and to say so. None for any other name. Never raises."""
+    t = str(name or "").strip().upper()
+    try:
+        if t not in set(cross_context()["ambiguousBare"]):
+            return None
+        row = index_row(t) if t not in _MARKET_NAMES else None
+        if row:
+            near = [f"the data read {row['dataRead']}, once a day"] if row.get("dataRead") else []
+            near += [f"{row['standIn']}, the fund that follows it, on any timeframe"] if row.get("standIn") else []
+            name_ = re.sub(r"^the\s+", "", str(row["name"]), flags=re.I)
+            fact, nearest = f"it is the {name_}, which has no price bars here under those letters", ", or ".join(near)
+        else:
+            fact, nearest = _MARKET_NAMES.get(t, (None, None))
+        if not fact or not nearest:
+            return None
+        return (f"{t}: {fact}. The nearest UCT reads is {nearest}. Never write {t} as a ticker. Build with the nearest when the request "
+                f"still means the same with it, and say in `reply` what it reads in place of {t}; when it does not (a live reading of "
+                f"{t} itself), say plainly that {t} is not served and offer the nearest in the same reply.")
+    except Exception:                                  # noqa: BLE001 -- a note is never a failure
+        return None
+
+
+def market_names_in(text: Any) -> List[str]:
+    """The names of `market_name_rule` a member wrote, in capitals as a ticker is ("the NYSE TICK", never "tick" or "add"), less any
+    UCT reads under those very letters (VIX, SPX: their own note says how). Never raises."""
+    try:
+        from api.services import conversation_preflight
+        said = re.findall(r"(?<![A-Za-z0-9.:])\$?([A-Z]{3,6})(?![A-Za-z0-9.:])", str(text or ""))
+        return [t for t in dict.fromkeys(said) if market_name_rule(t) and conversation_preflight.served_index_read(t) is None]
+    except Exception:                                  # noqa: BLE001
+        return []
+
+
+def market_names_text(text: Any) -> str:
+    """`market_name_rule` of each market name the words hold, for the script lane's request ('' when none)."""
+    return "".join(f"\n{market_name_rule(t)}" for t in market_names_in(text)[:4])
+
+
 def check_symbol(ticker: str, chart_tf: Any = None, no_intraday: Optional[Iterable[str]] = None) -> Verdict:
     """``bar.symbol(ticker)`` on a chart of ``chart_tf`` (None: not known yet). ``no_intraday``: the symbols PROVEN to have
     no intraday bars (the ffseed ABSENT ledger), or None when the caller does not know (then nothing is refused for it)."""
