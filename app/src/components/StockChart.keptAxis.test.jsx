@@ -13,7 +13,7 @@
 //   K6 a frame already asked for when the column is set anew does not put the old width back
 //   K7 CONTROL a share made anew for the new ticker, as before: every chart renders, and the widths end the same
 // ...and STANDING STILL while somebody looks (`still`, 2027-01-01: 12 of 168 swapped presses moved 21 to 134 ms after their picture):
-//   K8 CONTROL the lasting share as it was: a ticker as wide as another's leaves, and the new picture is drawn, then moved
+//   K8 CONTROL the lasting share as it was: a typed ticker's flip draws the new picture at its own width, then moves it
 //   K9 standing still: no chart is told a width, and no picture moves
 //   K10 ...and settled, without one frame of the browser's, every column is what these three need
 //   K11 settled in front of somebody: one step, in the same frame for all, and none when less would be won than asked
@@ -206,45 +206,57 @@ describe('three charts with one price-axis width', () => {
   }, 120_000)
 })
 
-/** The widths each chart was drawn at, one entry a change, from the press on: looked at in every frame, behind the library's own. */
+/** The widths the charts stood at on screen from now on, one entry a change: read behind each frame, when all that asked for it have drawn. */
 function watchWidths() {
-  const seen = charts().map(() => [])
+  const seen = []
   let on = true
   const look = () => {
     if (!on) return
-    charts().forEach((c, i) => { const w = c.priceScale('right').width(); if (seen[i].at(-1) !== w) seen[i].push(w) })
-    requestAnimationFrame(look)
+    const w = widths()
+    if (seen.at(-1)?.join() !== w.join()) seen.push(w)
+    requestAnimationFrame(() => setTimeout(look, 0))
   }
-  requestAnimationFrame(look)
+  requestAnimationFrame(() => setTimeout(look, 0))
   return () => { on = false; return seen }
 }
 
 describe('the column while somebody looks', () => {
-  const FROM = ['WIDEA', 'LOWA', 'WIDEB'], TO = ['LOWC', 'LOWA', 'WIDEB']   // (two as wide: one leaves, and the other needs the column as it is)
-
-  it('K8 CONTROL the lasting share as it was: the new picture moves, and so does every other', async () => {
-    const b = await open(FROM, { rest: LONG })
-    const [w] = widths()
+  // A typed ticker's flip, as the share hears of it (charts/grid/CellChartLayers): the new ticker's chart has been drawn, hidden; the one
+  // it replaces set the column, and says it is gone. LOWC is the chart now in front, and MIDA beside it needs more room than it does.
+  async function flip(still) {
+    const b = await open(['LOWC', 'LOWA', 'MIDA'], { still }), left = {}
+    const need = widths()
+    act(() => { S.share.report(left, 120) })
+    await wait(200)
+    expect(widths(), 'the one that leaves set the column').toEqual([120, 120, 120])
+    S.told.forEach((t) => { t.length = 0 })
     const stop = watchWidths()
-    await b.to(TO)
+    act(() => { S.share.drop(left) })
+    await wait(1200)
     const seen = stop()
-    expect(S.told.map((t) => t[0]), 'every column was set to nothing').toEqual([0, 0, 0])
-    expect(seen[0].length, `the new ticker's own picture: ${seen[0]}`).toBeGreaterThan(1)
-    expect(Math.min(...seen[0])).toBeLessThan(w)
-    expect(widths(), 'and back').toEqual([w, w, w])
+    b.close()
+    return { seen, need: need[0], told: S.told }
+  }
+
+  it('K8 CONTROL the lasting share as it was: the new picture is drawn at its own width, then moved', async () => {
+    const own = await widthOf(['LOWC'])
+    const { seen, need, told } = await flip(false)
+    expect(own, 'NON-VACUITY').toBeLessThan(need)
+    expect(seen).toEqual([[120, 120, 120], [own, own, need], [need, need, need]])
+    expect(told.map((t) => t[0]), 'every column was set to nothing').toEqual([0, 0, 0])
   }, 120_000)
 
-  it('K9 standing still: no column is touched, no picture moves', async () => {
-    for (const to of [TO, ['LOWC', 'LOWA', 'LOWB']]) {   // (the second: nobody left needs it as wide)
-      const b = await open(to === TO ? FROM : ['WIDEA', 'LOWA', 'LOWB'], { still: true, rest: LONG })
-      const [w] = widths()
-      const stop = watchWidths()
-      await b.to(to)
-      expect(stop()).toEqual([[w], [w], [w]])
-      expect(S.told).toEqual([[], [], []])
-      expect(rendered()).toEqual(['LOWC'])
-      b.close()
-    }
+  it('K9 standing still: no column is touched, no picture moves, by a flip or by another ticker on the widest chart', async () => {
+    const { seen, told } = await flip(true)
+    expect(seen).toEqual([[120, 120, 120]])
+    expect(told).toEqual([[], [], []])
+    const b = await open(['WIDEA', 'LOWA', 'LOWB'], { still: true, rest: LONG })
+    const [w] = widths()
+    const stop = watchWidths()
+    await b.to(['LOWC', 'LOWA', 'LOWB'])
+    expect(stop()).toEqual([[w, w, w]])
+    expect([S.told[0].filter((x) => x !== w), S.told[1], S.told[2]]).toEqual([[], [], []])   // (the new ticker's own options name the width it has)
+    expect(rendered()).toEqual(['LOWC'])
   }, 120_000)
 
   it('K10 settled with no frame of the browser: every column is what these three need', async () => {
@@ -253,12 +265,13 @@ describe('the column while somebody looks', () => {
     const [w] = widths()
     await b.to(['LOWC', 'LOWA', 'MIDA'])
     expect([want < w, widths()], 'NON-VACUITY').toEqual([true, [w, w, w]])
-    const frames = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(() => 0)
+    const held = []   // (a page in the background: what asks for a frame gets the one of the return)
+    const frames = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((f) => held.push(f))
     try { act(() => { S.share.settle() }) } finally { frames.mockRestore() }
     expect(S.share.get()).toBe(want)
     expect(S.told.map((t) => t.at(-1)), 'every chart is given it').toEqual([want, want, want])
-    await wait(200)
-    expect(widths()).toEqual([want, want, want])
+    act(() => { for (const f of held) f(performance.now()) })
+    expect(widths(), 'the first frame of the return').toEqual([want, want, want])
     expect(rendered()).toEqual(['LOWC'])
   }, 120_000)
 
@@ -267,19 +280,16 @@ describe('the column while somebody looks', () => {
     const [w] = widths()
     await b.to(['LOWC', 'LOWA', 'MIDA'])
     await wait(LONG)
-    const frames = []   // (every chart's width in each frame, behind the library's own drawing)
-    let on = true
-    const look = () => { if (on) { frames.push(widths().join()); requestAnimationFrame(look) } }
-    await act(async () => { requestAnimationFrame(look); await new Promise((r) => setTimeout(r, 100)); S.share.settle(4); await new Promise((r) => setTimeout(r, 1000)) })
-    on = false
-    const steps = frames.filter((f, i) => f !== frames[i - 1]), [want] = widths()
+    const seen = watchWidths()
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)); S.share.settle(4); await new Promise((r) => setTimeout(r, 1000)) })
+    const [want] = widths()
     expect(want).toBeLessThan(w - 3)
-    expect(steps).toEqual([[w, w, w].join(), [want, want, want].join()])
+    expect(seen()).toEqual([[w, w, w], [want, want, want]])
     b.close()
     const c = await open(['WIDEA', 'LOWA', 'MIDA'], { still: true })
     await c.to(['LOWC', 'LOWA', 'MIDA'])
     const stop = watchWidths()
-    await act(async () => { S.share.settle(w - want + 1); await new Promise((r) => setTimeout(r, 1000)) })
-    expect([stop(), widths()]).toEqual([[[w], [w], [w]], [w, w, w]])
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)); S.share.settle(w - want + 1); await new Promise((r) => setTimeout(r, 1000)) })
+    expect(stop()).toEqual([[w, w, w]])
   }, 120_000)
 })
