@@ -13,6 +13,8 @@
 //      not one of both sessions; any of a saved answer, whichever of the two lands on the other; and all of the file's once the copy's rows are gone
 //   N5 a file at other prices: neither is drawn (`_disputes` is asked first)
 //   N6 the file's rows read once more, from the disk or from memory, also after the lake joined: the candle does not come back
+//   N7 a candle that both hold, with other values in the file: the copy's are drawn, also after the file's rows landed once more under a running
+//      candle (the copy is not joined again then). CONTROL: with the switch off the file's are. After the copy's span the file's values land as before
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -138,8 +140,9 @@ describe('N3 what stays as it was', () => {
   })
   it.each(FIRST)('one that the lake holds (the %s first)', async (first) => {
     const h = await typed({ at, first, saved: fileOf(NIGHT, [et(WED, 6)]), lake: fileOf(NIGHT, [NOON]) })
-    if (first === 'file') expect(h.has([et(WED, 6), NOON])).toEqual([NOON])          // (a second look of the copy takes it out, since 2026-12-17)
-    expect([h.shows(), h.why()]).toEqual([false, 'ext-hours'])
+    expect(h.has([et(WED, 6), NOON])).toEqual([NOON])
+    // (the file's rows add nothing to the copy and the lake's candle: shown, as without a file. The other way round the file's hole is asked about)
+    expect([h.shows(), h.why()]).toEqual(first === 'copy' ? [true, null] : [false, 'ext-hours'])
   })
   it.each(FIRST)('one of this page\'s live feed (the %s first)', async (first) => {
     const t = et(MON, 10, 45), live = { bar: { t: t * 1000, o: 10, h: 10.2, l: 9.9, c: 10.1, v: 500 }, rev: at * 1000, final: true }
@@ -181,7 +184,7 @@ describe('N4 at the reducer', () => {
     expect(joined()).toEqual([])
     for (const type of [ACTION.IDB_HIT, ACTION.MEM_HIT, ACTION.SEED_FROM_PACK]) {
       const h = after(device(), [type, file()[1]])
-      expect([h.has(ODD), h.s().bars.length, h.s().source === 'device'], type).toEqual([[], copy.rows.length, false])
+      expect([h.has(ODD), h.s().bars.length, h.s().source], type).toEqual([[], copy.rows.length, 'device'])
     }
   })
   it.each([['its stamp', { through: et(NYE, 12, 4) }, [NOON, ODD[2]]], ['its build', { built_at: et(NYE, 12, 4) * 1000 }, [NOON, ODD[2]]], ['the build it does not name', { built_at: undefined }, ODD],
@@ -224,5 +227,32 @@ describe('N6 the file\'s rows once more', () => {
       await vi.advanceTimersByTimeAsync(100)
       expect([h.has(ODD), h.shows(), h.why()], `${first} first, lake ${lake}`).toEqual([[], true, null])
     }
+  })
+})
+
+describe('N7 the file holds other values of a candle', () => {
+  const OTHER = [et(WED, 10), et(NYE, 15, 30)], other = (rows) => rows.map((b) => (OTHER.includes(b.t) ? { ...b, h: b.h + 0.5, v: b.v + 77 } : b)), saved = other(fileOf(NIGHT))
+  it.each(MOMENTS)('%s', async (_, at) => {
+    let ran = 0
+    for (const first of FIRST) for (const mem of [false, true]) for (const on of [true, false]) {
+      const h = await typed({ at, first, saved, mem, span: on })
+      const values = () => OTHER.map((t) => h.rows().find((b) => b[0] === t)), copys = OTHER.map((t) => h.copy.find((b) => b[0] === t))
+      if (on) expect([h.rows(), h.shows()], `${first} first`).toEqual([h.copy, true])
+      const running = h.s().developing != null
+      await h.again()
+      await vi.advanceTimersByTimeAsync(100)
+      if (on) expect([h.rows(), h.shows()], `${first} first, once more`).toEqual([h.copy, true])
+      else if (running && mem) { ran++; expect(values(), 'CONTROL').not.toEqual(copys) }
+    }
+    expect(ran > 0, 'NON-VACUITY: a running candle in the session').toBe(at === et(MON, 8, 2, 20) || at === et(MON, 11, 2, 20))
+  })
+  it('after the span, where the file is newer than the copy\'s build: as before', () => {
+    const at = et('2027-01-02', 12), copy = copyOf(at)
+    vi.setSystemTime(at * 1000)
+    const h = shelf({})
+    h.send(ACTION.DEVICE_HIT, { bars: copy.rows, eth: true, gaps_known: true, own_span: true, through: CLOSE, built_at: et(NYE, 12) * 1000 })
+    h.send(ACTION.IDB_HIT, { bars: saved })
+    const v = (rows, t) => rows.find((b) => b[0] === t)[5], mine = h.plain(copy.rows)
+    expect(OTHER.map((t) => v(h.rows(), t) - v(mine, t))).toEqual([0, 77])
   })
 })

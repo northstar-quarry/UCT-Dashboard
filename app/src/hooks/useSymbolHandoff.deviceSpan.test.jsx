@@ -4,7 +4,8 @@
 // an IndexedDB and a memory that answer as in a browser (what was read from the disk stays in memory and lands once more when the chart asks).
 // 5m, extended hours; all prices are synthetic.
 //   HS1 typed, whichever landed first, in the session, before it opens and on a closed day: the name in the press's own commit, nothing asked before it,
-//       never a blank, and such a candle in no picture, before or after the answer. CONTROL: with the switch off the old name stays until the
+//       never a blank, and such a candle in no picture, before or after the answer, which changes no candle either (one has other values in the
+//       file). CONTROL: with the switch off the old name stays until the
 //       answer, and the candles are in the page
 import { render, act } from '@testing-library/react'
 import { useLayoutEffect, useRef } from 'react'
@@ -39,6 +40,8 @@ const TRADES = { AAA: [...DAYS, MON].flatMap(all), BBB: [...DAYS, MON].flatMap(q
 const NEED = 600, FILE = 240, TF = '5'          // (the view's candles; the file's)
 /** What only the file has of B: a candle in the day session, one after its last trade of the last day. */
 const ODD = [et(NYE, 12), et(NYE, 19, 45)]
+/** ...and a candle that both have, with another high and volume in the file. */
+const OTHER = et(NYE, 15, 30)
 const before = (trades, at) => trades.filter(([t]) => t < at)
 const soon = (ms, v) => new Promise((resolve) => setTimeout(() => resolve(v()), ms))
 
@@ -51,8 +54,9 @@ function world({ at, copyMs, fileMs }) {
     const rows = rowsOf(before(TRADES.BBB, through), TF), last = rows.at(-1).t
     return { rows, n: rows.length, through, savedAt: through * 1000, builtAt: et('2027-01-01', 3) * 1000, formingT: endOf(last, TF) > through ? last : null, eth: true }
   }
-  const file = [...rowsOf(before(TRADES.BBB, et(NYE, 20)), TF), ...ODD.map((t) => ({ t, o: 10, h: 10, l: 10, c: 10, v: 0 }))].sort((a, b) => a.t - b.t).slice(-FILE)
+  const file = [...rowsOf(before(TRADES.BBB, et(NYE, 20)), TF).map((b) => (b.t === OTHER ? { ...b, h: b.h + 0.5, v: b.v + 77 } : b)), ...ODD.map((t) => ({ t, o: 10, h: 10, l: 10, c: 10, v: 0 }))].sort((a, b) => a.t - b.t).slice(-FILE)
   expect(ODD.every((t) => file.some((b) => b.t === t) && !copy().rows.some((b) => b.t === t)), 'NON-VACUITY: the file has them, the copy does not').toBe(true)
+  expect(file.find((b) => b.t === OTHER).v - copy().rows.find((b) => b.t === OTHER).v, 'NON-VACUITY').toBe(77)
   const record = { bars: file, lastT: file.at(-1).t, savedAt: et(NYE, 23) * 1000, meta: null, repairFromT: _intradayGapStart(file, TF) }
   let kept = null                                           // (the page's memory)
   const store = createBarStore({

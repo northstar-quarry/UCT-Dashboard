@@ -2109,7 +2109,7 @@ function _stretchKnown(state, rows) {
  * was drawn until the answer took it away again; and since the copy lacks it, it spoke against the copy (`_stretchKnown`, persist
  * `_joinRefused` 'held-newer'), and the chart waited. `file` (ascending) without them: a saved row, not the lake's, of a bucket `copy`
  * (ascending) lacks, in the span `from`..`until` (`ownSpanOf`). Everything else stays; `file` itself when there is no such row. One walk over
- * the two at most. Asked both ways: of the rows held when the copy lands, and of the file's when they land on the copy (read once more).
+ * the two at most. (The other way round, the file's rows landing on the copy, none of them is taken in that span: `_applyLocal`.)
  */
 export function withoutFileAlone(file, copy, { from, until }, st) {
   let out = null
@@ -2295,7 +2295,9 @@ function _applyLocal(state, action, ctx, source) {
     const held = withoutFileAlone(working.bars, rows, span, working)
     if (held !== working.bars) working = { ...working, bars: Object.freeze(held) }
   } else if (!_bulk(source) && state.deviceRows && state.deviceUntil != null && rev == null && ck == null && hist == null && ab == null) {
-    rows = withoutFileAlone(rows, state.bars, { from: state.deviceFrom, until: state.deviceUntil }, working)
+    // ...and the file's rows that land on the copy, from the disk or once more from memory as the chart subscribes, bring nothing into its span:
+    // no candle and no other values of one (a7263: with a running candle the copy is not joined again, and the answer changed them back)
+    rows = rows.filter((b) => !(b.t >= state.deviceFrom && bucketEnd(b.t, working) <= state.deviceUntil))
     if (!rows.length) return state
   }
   // (before the copy takes the place of what it covers, below: judged on what was held)
