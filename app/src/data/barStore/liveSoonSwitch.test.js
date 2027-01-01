@@ -2,7 +2,7 @@
 // server's chart-speed kill over any key, and a page left open hears that kill too.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { CHART_SPEED_COOKIE, __resetChartSpeedForTests } from '../../lib/chartSpeed'
-import { liveSoonOn, shortProofOn, wholeFirstOn, LIVE_SOON_KEY, SHORT_PROOF_KEY, WHOLE_FIRST_KEY, KILL_REREAD_MS, __resetLiveSoonForTests } from './liveSoonSwitch'
+import { dayOpensOn, liveSoonOn, shortProofOn, wholeFirstOn, DAY_OPENS_KEY, LIVE_SOON_KEY, SHORT_PROOF_KEY, WHOLE_FIRST_KEY, KILL_REREAD_MS, __resetLiveSoonForTests } from './liveSoonSwitch'
 
 const kill = () => { document.cookie = `${CHART_SPEED_COOKIE}=0; path=/` }
 const clear = () => { document.cookie = `${CHART_SPEED_COOKIE}=; max-age=0; path=/` }
@@ -47,26 +47,26 @@ describe('liveSoonOn', () => {
   })
 })
 
-describe('the two rules with a switch of their own (2026-12-30)', () => {
+describe('the rules with a switch of their own (2026-12-30, 2027-01-01)', () => {
   it.each([[null, true], ['1', true], ['0', false]])('the key %j -> %s, each alone', (v, on) => {
-    for (const [key, mine, other] of [[SHORT_PROOF_KEY, shortProofOn, wholeFirstOn], [WHOLE_FIRST_KEY, wholeFirstOn, shortProofOn]]) {
+    for (const [key, mine, other] of [[SHORT_PROOF_KEY, shortProofOn, wholeFirstOn], [WHOLE_FIRST_KEY, wholeFirstOn, shortProofOn], [DAY_OPENS_KEY, dayOpensOn, shortProofOn]]) {
       localStorage.clear(); newPageLoad()
       if (v !== null) localStorage.setItem(key, v)
       expect([mine(), other(), liveSoonOn()], key).toEqual([on, true, true])
     }
   })
 
-  it('storage refused: both on', () => {
+  it('storage refused: all on', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('refused') })
-    expect([shortProofOn(), wholeFirstOn()]).toEqual([true, true])
+    expect([shortProofOn(), wholeFirstOn(), dayOpensOn()]).toEqual([true, true, true])
   })
 
-  it('the proof of a kept copy is read as before with the early joining off, and under the server\'s kill, on a page left open too', () => {
+  it.each([['the proof of a kept copy is read', shortProofOn], ['the candle of a new day is asked for', dayOpensOn]])('%s as before with the early joining off, and under the server\'s kill, on a page left open too', (_, mine) => {
     localStorage.setItem(LIVE_SOON_KEY, '0')
-    expect(shortProofOn()).toBe(false)
+    expect(mine()).toBe(false)
     localStorage.clear(); newPageLoad()
-    expect(shortProofOn()).toBe(true)
+    expect(mine()).toBe(true)
     kill(); vi.setSystemTime(Date.now() + KILL_REREAD_MS)
-    expect(shortProofOn()).toBe(false)
+    expect(mine()).toBe(false)
   })
 })
