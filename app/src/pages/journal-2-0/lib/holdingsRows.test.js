@@ -102,6 +102,20 @@ describe('buildEquityRows — reconnect fidelity (2026-08-20)', () => {
     const rows = buildEquityRows(positions, prices, '2026-08-20')
     expect(rows[0].todayDollar).toBeCloseTo(5 * (434.78 - 437.55), 2)
   })
+  it('the percent beside the price is the stock’s day, also of a position bought in it, long or short', () => {
+    const p = { id: 1, symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-12-18', brokerPrice: 102.01, brokerPricePrev: 95.01, brokerPrevSession: '2026-12-17' }
+    const rows = buildEquityRows([p, { ...p, id: 2, side: 'Short' }], { AAA: { price: 102, prev_close: 95, change_pct: 7.37 } }, '2026-12-18', true)
+    expect(rows.map((r) => r.changePct.toFixed(2))).toEqual(['7.37', '7.37'])
+    expect(rows.map((r) => r.todayDollar.toFixed(2))).toEqual(['20.10', '-20.10'])
+  })
+
+  it('a stock without a trade yet has no change today', () => {
+    const row = { price: 102, day_close: 102, prev_close: 95, change_pct: 7.37, market_closed: true, session_close_at: Date.UTC(2026, 11, 18, 21) / 1000 }
+    const p = { id: 1, symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 80, entryDate: '2026-12-01' }
+    expect(buildEquityRows([p], { AAA: row }, '2026-12-21')[0]).toMatchObject({ changePct: 0, todayDollar: 0 })
+    expect(buildEquityRows([p], { AAA: row }, '2026-12-18')[0]).toMatchObject({ changePct: 7.37, todayDollar: 70 })
+  })
+
   it('prev_close 0 falls back to the change_pct derivation', () => {
     const positions = [{ id: 'p2', symbol: 'ORCL', side: 'Long', shares: 100, entryPrice: 126, entryDate: '2026-07-21T16:36:20Z' }]
     const prices = { ORCL: { price: 142.07, prev_close: 0, change_pct: -1.2099 } }

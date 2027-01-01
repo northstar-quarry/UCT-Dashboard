@@ -19,7 +19,7 @@ beforeEach(() => {
     ? { ok: false, status: 503 } : { ok: true, json: async () => ({ bars: BARS }) }))
 })
 afterEach(() => { vi.restoreAllMocks() })
-const curve = (enabled = true) => renderHook(() => useIntradayEquityCurve({ positions: POSITIONS, prices: PRICES, cash: 1000, enabled }))
+const curve = (enabled = true) => renderHook(() => useIntradayEquityCurve({ positions: POSITIONS, prices: PRICES, enabled }))
 
 it('draws the day from every holding, and asks for nothing until it is wanted', async () => {
   curve(false)
@@ -28,7 +28,162 @@ it('draws the day from every holding, and asks for nothing until it is wanted', 
   await waitFor(() => expect(result.current.loading).toBe(false))
   expect(reads()).toEqual(['AAA', 'BBB'])
   expect(result.current.failedSymbols).toEqual([])
-  expect(result.current.series.at(-1)).toMatchObject({ value: 1000 + 15 * 103 })
+  expect(result.current.series.at(-1)).toMatchObject({ value: 15 * 103 })
+  expect(Math.abs(result.current.readAt - Date.parse('2026-12-28T17:00:00Z') / 1000)).toBeLessThan(60)
+})
+
+it('a new price of a stock reads nothing again', async () => {
+  const { result, rerender } = renderHook(({ prices }) => useIntradayEquityCurve({ positions: POSITIONS, prices, enabled: true }), { initialProps: { prices: PRICES } })
+  await waitFor(() => expect(result.current.series).not.toBeNull())
+  rerender({ prices: { AAA: { price: 104, prev_close: 100 }, BBB: { price: 99, prev_close: 100 } } })
+  await act(async () => {})
+  expect(reads()).toEqual(['AAA', 'BBB'])
+})
+
+it('a stock bought in two goes is read once, and counted twice; a sale of some of it draws the line anew', async () => {
+  const lots = [{ symbol: 'AAA', shares: 10 }, { symbol: 'AAA', shares: 5 }]
+  const { result, rerender } = renderHook(({ positions }) => useIntradayEquityCurve({ positions, prices: PRICES, enabled: true }), { initialProps: { positions: lots } })
+  await waitFor(() => expect(result.current.series?.at(-1).value).toBe(15 * 103))
+  expect(reads()).toEqual(['AAA'])
+  rerender({ positions: [lots[0], { symbol: 'AAA', shares: 2 }] })
+  await waitFor(() => expect(result.current.series?.at(-1).value).toBe(12 * 103))
+})
+
+it('bought in this session it counts from its fill, and only since then', async () => {
+  const line = async (p) => {
+    const { result } = renderHook(() => useIntradayEquityCurve({ positions: [{ symbol: 'AAA', shares: 10, ...p }], prices: PRICES, enabled: true }))
+    await waitFor(() => expect(result.current.series).not.toBeNull())
+    return result.current.series.map((x) => x.value)
+  }
+  expect(await line({ entryPrice: 102, entryDate: '2026-12-28T14:41:00+00:00' })).toEqual([1020, 1030])     // in the second bar
+  expect(await line({ entryPrice: 103, entryDate: '2026-12-28' })).toEqual([1030, 1030])                     // only the day is known: the first bar at its price
+  expect(await line({ entryPrice: 99, entryDate: '2026-12-28' })).toEqual([990, 1010, 1030])                 // no bar at its price: all of them
+  expect(await line({ entryPrice: 102, entryDate: '2026-12-24T18:00:00+00:00' })).toEqual([1000, 1010, 1030])
+})
+
+it('a page that slept reads the bars once more; when that fails the line stays, and five minutes later it asks again', async () => {
+  const { result, rerender } = curve()
+  await waitFor(() => expect(result.current.series).not.toBeNull())
+  const before = result.current.series
+  const later = async (iso) => { vi.setSystemTime(new Date(iso)); rerender(); await act(async () => {}) }
+  await later('2026-12-28T17:06:00Z')                                    // awake: the chart notes the day itself
+  expect(reads()).toHaveLength(2)
+  broken.add('BBB')
+  await later('2026-12-28T17:40:00Z')
+  expect(reads()).toHaveLength(4)
+  expect(result.current.series).toBe(before)
+  broken.clear()
+  await later('2026-12-28T17:42:00Z')
+  expect(reads()).toHaveLength(4)
+  await later('2026-12-28T17:46:00Z')
+  expect(reads()).toHaveLength(6)
+  expect(result.current.failedSymbols).toEqual([])
+  await later('2026-12-28T17:51:00Z')
+  expect(reads()).toHaveLength(6)
+})
+
+it('a tab in the background reads nothing; back in front it is a page that slept, for the options’ prices stood still there', async () => {
+  const { rerender } = curve()
+  await waitFor(() => expect(reads()).toHaveLength(2))
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  const later = async (iso) => { vi.setSystemTime(new Date(iso)); rerender(); await act(async () => {}) }
+  for (const m of ['05', '10', '15', '20']) await later(`2026-12-28T17:${m}:30Z`)
+  expect(reads()).toHaveLength(2)
+  hidden.mockReturnValue(false)
+  await later('2026-12-28T17:21:00Z')
+  expect(reads()).toHaveLength(4)
+})
+
+it('asleep into the next session, it reads that one once', async () => {
+  vi.setSystemTime(new Date('2026-12-24T17:45:00Z'))
+  const { result, rerender } = curve()
+  await waitFor(() => expect(result.current.series?.at(-1).value).toBe(15 * 90))
+  vi.setSystemTime(new Date('2026-12-28T15:02:00Z')); rerender()
+  await waitFor(() => expect(result.current.series.at(-1).value).toBe(15 * 103))
+  expect(reads()).toHaveLength(4)
+})
+
+it('a fill that becomes known, or an option sold, and the day is read once more: what was noted of it no longer fits', async () => {
+  const start = { positions: POSITIONS, options: [{ id: 'o1', netEntry: 600 }] }
+  const { rerender } = renderHook((p) => useIntradayEquityCurve({ ...p, prices: PRICES, enabled: true }), { initialProps: start })
+  await waitFor(() => expect(reads()).toHaveLength(2))
+  const filled = { ...start, positions: [{ ...POSITIONS[0], entryPrice: 101, entryDate: '2026-12-28' }, POSITIONS[1]] }
+  rerender(filled)
+  await waitFor(() => expect(reads()).toHaveLength(4))
+  vi.setSystemTime(new Date('2026-12-28T17:06:00Z'))
+  rerender({ ...filled, options: [] })
+  await waitFor(() => expect(reads()).toHaveLength(6))
+})
+
+it('options that only arrive after the shares read nothing a second time', async () => {
+  const { rerender } = renderHook((p) => useIntradayEquityCurve({ positions: POSITIONS, prices: PRICES, enabled: true, ...p }), { initialProps: { options: [] } })
+  await waitFor(() => expect(reads()).toHaveLength(2))
+  vi.setSystemTime(new Date('2026-12-28T17:02:00Z'))
+  rerender({ options: [{ id: 'o1', netEntry: 600 }] })
+  await act(async () => {})
+  expect(reads()).toHaveLength(2)
+})
+
+it.each([['other shares', [{ symbol: 'AAA', shares: 2 }], 2 * 103], ['the same shares', POSITIONS, 15 * 103]])('another account with %s never wears the line of the one before it', async (_, positions, value) => {
+  const { result, rerender } = renderHook((p) => useIntradayEquityCurve({ prices: PRICES, enabled: true, ...p }), { initialProps: { account: 'a', positions: POSITIONS } })
+  await waitFor(() => expect(result.current.series?.at(-1).value).toBe(15 * 103))
+  const waiting = []
+  globalThis.fetch.mockImplementation(() => new Promise((ok) => { waiting.push(() => ok({ ok: true, json: async () => ({ bars: BARS }) })) }))
+  rerender({ account: 'b', positions })
+  expect(result.current).toMatchObject({ series: null, readAt: null, loading: true })
+  await act(async () => { waiting.forEach((arrive) => arrive()) })
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.series.at(-1).value).toBe(value)
+})
+
+it('from an account whose bars are on their way to one without shares: nothing is waited for', () => {
+  globalThis.fetch.mockImplementation(() => new Promise(() => {}))
+  const { result, rerender } = renderHook(({ positions }) => useIntradayEquityCurve({ positions, prices: PRICES, enabled: true }), { initialProps: { positions: POSITIONS } })
+  expect(result.current.loading).toBe(true)
+  rerender({ positions: [] })
+  expect(result.current.loading).toBe(false)
+})
+
+it('opened before the session has a bar, it begins the line by itself', async () => {
+  let today = []
+  globalThis.fetch.mockImplementation(async () => ({ ok: true, json: async () => ({ bars: [BARS[0], ...today] }) }))
+  const { result, rerender } = curve()
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.series).toBeNull()
+  today = BARS.slice(1)
+  for (const [iso, asked] of [['2026-12-28T17:03:00Z', 2], ['2026-12-28T17:05:00Z', 4], ['2026-12-28T17:10:00Z', 4]]) {
+    vi.setSystemTime(new Date(iso)); rerender(); await act(async () => {})
+    expect(globalThis.fetch).toHaveBeenCalledTimes(asked)
+  }
+  expect(result.current.series.at(-1).value).toBe(15 * 103)
+})
+
+it.each([
+  ['after midnight', '2026-12-29T06:00:00Z'], ['in the evening', '2026-12-29T00:30:00Z'],
+])('the line stays the session’s %s', async (_, now) => {
+  vi.setSystemTime(new Date(now))
+  const { result } = curve()
+  await waitFor(() => expect(result.current.series).not.toBeNull())
+  expect(result.current.series.at(-1).value).toBe(15 * 103)
+})
+
+it.each([['on Christmas Day', '2026-12-25T17:00:00Z'], ['on Sunday', '2026-12-27T17:00:00Z'], ['on Monday at 3:59', '2026-12-28T08:59:00Z']])('%s it is the line of December 24', async (_, now) => {
+  vi.setSystemTime(new Date(now))
+  const { result } = curve()
+  await waitFor(() => expect(result.current.series).not.toBeNull())
+  expect(result.current.series.at(-1).value).toBe(15 * 90)
+})
+
+it('a stock without a trade yet stands at its last close, and one without a known close is not drawn at nothing', async () => {
+  const quiet = { price: 98, day_close: 98, prev_close: 80, change_pct: 22.5, market_closed: true, session_close_at: Date.parse('2026-12-24T18:00:00Z') / 1000 }
+  globalThis.fetch.mockImplementation(async (url) => ({ ok: true, json: async () => ({ bars: url.includes('AAA') ? BARS : [] }) }))
+  const line = async (row) => {
+    const { result } = renderHook(() => useIntradayEquityCurve({ positions: POSITIONS, prices: { AAA: { prev_close: 100 }, BBB: row }, enabled: true }))
+    await waitFor(() => expect(result.current.series).not.toBeNull())
+    return result.current.series.at(-1).value
+  }
+  expect(await line(quiet)).toBe(10 * 103 + 5 * 98)
+  expect(await line({ price: 110, prev_close: 0, change_pct: 10 })).toBeCloseTo(10 * 103 + 5 * 100, 6)
 })
 
 it('a holding that could not be read: no curve, its name, and Try again reads the bars once more', async () => {

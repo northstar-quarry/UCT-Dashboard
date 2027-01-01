@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addedTo, addPatch, shownCols, brokerDays, buildBook, closedTodayMove, DEFAULT_COLUMNS, flagsOf, groupRows, monthWeeks, periodOf, pickedAccounts, realAccounts, sessionOf, shareRow, sortRows, totalOf, viewOf } from './portfolioModel'
 import { combined, positionColumns } from './positionColumns'
 import { writer } from './portfolioText'
@@ -74,7 +74,18 @@ describe('an account typed in', () => {
     expect(b.today).toBe(20)                      // 10 × (60 − 58)
     expect(b.closedToday).toHaveLength(1)
     expect(b.value).toBe(10098)
-    expect(closedTodayMove({ kind: 'share', pnl: 98, opened: today, sym: 'BBB' }, prices, today)).toBe(98)
+    expect(closedTodayMove({ kind: 'share', pnl: 98, entry: today, sym: 'BBB' }, prices, today)).toBe(98)
+  })
+  it('sold before its first trade of the day it counts from the last close, not from the one before', () => {
+    const row = { price: 61, day_close: 61, prev_close: 58, change_pct: 5.17, market_closed: true, session_close_at: Date.UTC(2026, 11, 29, 21) / 1000 }
+    const sold = (exitPrice, day = today) => book({ trades: [trade({ exitDate: day, exitPrice })], prices: { BBB: row }, today: day }).today
+    expect([sold(61), sold(61.5)]).toEqual([0, 5])
+    expect(sold(61, '2026-12-29')).toBe(30)        // on the day before it was that day's move
+  })
+  it('where nobody knows the close before it counts nothing, never all the trade ever made', () => {
+    const unknown = { price: 61, day_close: 61, prev_close: 0, change_pct: 0, market_closed: true, session_close_at: null }
+    for (const prices of [{ BBB: unknown }, {}]) expect(book({ trades: [trade({ exitDate: today })], prices }).today).toBe(0)
+    expect(book({ trades: [trade({ exitDate: today })], prices: { BBB: { price: 61, prev_close: 0, change_pct: 22 } } }).today).toBeCloseTo(10 * (60 - 50), 6)
   })
 })
 
@@ -96,10 +107,159 @@ describe('a broker account', () => {
   })
 })
 
+describe('a holiday, and a weekend', () => {
+  const broke = { ...broker, brokerTotalEquity: 19100, brokerCash: 18000 }
+  it('a value read on Christmas Day belongs to the 24th', () => {
+    const series = [['2026-12-23', 100], ['2026-12-24', 110], ['2026-12-25', 111], ['2026-12-28', 120]].map(([date, value]) => ({ date, value }))
+    expect([...brokerDays({ equitySeries: series }, '2026-12-29').days]).toEqual([['2026-12-24', 11], ['2026-12-28', 9]])
+  })
+  it('on New Year’s Day the last session is in the week once, whichever of the two days asks', () => {
+    const perf = { b: { equitySeries: [{ date: '2026-12-29', value: 19000 }, { date: '2026-12-30', value: 19080 }, { date: '2026-12-31', value: 19100 }], flows: [] } }
+    const b = book({ accounts: [broke], positions: [pos({ accountId: 'b', source: 'broker' })], perf, today: '2026-12-31' })
+    expect(b.today).toBe(20)
+    expect(periodOf(b, 'week', '2026-12-31').v).toBe(100)
+    expect(periodOf(b, 'week', '2027-01-01').v).toBe(100)
+    expect(monthWeeks(b.days, '2026-12', '2027-01-01').at(-1).v).toBe(100)
+  })
+  it('what was sold on Friday stays in Friday’s day at the weekend', () => {
+    const sold = trade({ accountId: 'b', entryDate: '2026-12-01', exitDate: '2026-12-18T19:00:00Z' })
+    const at = (today) => book({ accounts: [broke], trades: [sold], today })
+    expect(at('2026-12-18')).toMatchObject({ today: 20, closedToday: [{ sym: 'BBB' }] })
+    expect(at('2026-12-19').today).toBe(0)        // why the widget gives the session and not the calendar day (usePortfolio.js)
+  })
+  it('a trade typed in with Saturday’s date counts to Friday, once', () => {
+    const b = book({ trades: [trade({ exitDate: '2026-12-19', pnlDollar: 100, pnlDollarNet: 98 })], today: '2026-12-18' })
+    expect(b.closedToday.map((t) => t.sym)).toEqual(['BBB'])
+    expect([b.today, periodOf(b, 'day', '2026-12-18').v, periodOf(b, 'week', '2026-12-18').v]).toEqual([20, 20, 20])
+  })
+})
+
+describe('a coin that was sold', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const only = (b) => [...b.days].filter(([, v]) => v)
+  const coin = (o) => trade({ symbol: 'BTCUSD', shares: 1, entryPrice: 900, exitPrice: 1000, entryDate: '2026-12-10', exitDate: '2026-12-18', pnlDollar: 100, pnlDollarNet: 100, ...o })
+  /** [today, the cell of that Friday, how many were closed], with the coin's row as it is at that moment. */
+  const at = (utc, prev_close, o) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(utc))
+    const b = book({ trades: [coin(o)], prices: { BTCUSD: { price: 1100, prev_close, asset_class: 'crypto' } }, today: '2026-12-18' })
+    return [b.today, b.days.get('2026-12-18'), b.closedToday.length]
+  }
+  it('on its own day it counts from the close before; when the coin’s next day has begun it is no part of today, and its day has what it made', () => {
+    expect(at('2026-12-18T20:00:00Z', 950)).toEqual([50, 50, 1])
+    expect(at('2026-12-19T01:00:00Z', 1010)).toEqual([0, 100, 1])       // Friday, 20:00 in New York, and midnight past in London
+    expect(at('2026-12-19T17:00:00Z', 1010)).toEqual([0, 100, 1])
+    expect(at('2026-12-20T17:00:00Z', 1200)).toEqual([0, 100, 1])
+  })
+  it('sold in the evening after that midnight it counts from it', () => {
+    expect(at('2026-12-19T02:00:00Z', 1010, { exitDate: '2026-12-19T01:00:00+00:00' })).toEqual([-10, -10, 1])
+  })
+  it('sold during the day and typed in that evening, or a day later, it belongs to the day that was typed', () => {
+    expect(at('2026-12-19T02:00:00Z', 1010, { createdAt: '2026-12-19T01:00:00+00:00' })).toEqual([0, 100, 1])
+    expect(at('2026-12-19T17:00:00Z', 1010, { exitDate: '2026-12-18', createdAt: '2026-12-19T15:00:00+00:00' })).toEqual([0, 100, 1])
+  })
+  it('bought and sold within one of its days it counts whole', () => {
+    expect(at('2026-12-19T17:00:00Z', 960, { entryDate: '2026-12-19T01:30:00+00:00', exitDate: '2026-12-19T16:00:00+00:00' })).toEqual([100, 100, 1])
+  })
+  it.each(['BTCUSD', 'AAA'])('%s dated January 2 belongs to the new year, and dated on a Monday holiday to that week', (symbol) => {
+    const later = (exitDate, day) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(`${day}T17:00:00Z`)); return book({ trades: [coin({ symbol, exitDate })], today: day }) }
+    const january = later('2027-01-02', '2027-01-15')
+    expect(only(january)).toEqual([['2027-01-01', 100]])
+    expect(['year', 'month'].map((k) => periodOf(january, k, '2027-01-15').v)).toEqual([100, 100])
+    expect(monthWeeks(january.days, '2027-01', '2027-01-15')[0].v).toBe(100)
+    expect(periodOf(later('2027-01-18', '2027-01-19'), 'week', '2027-01-19').v).toBe(100)
+    expect(only(later('2027-01-10', '2027-01-15'))).toEqual([['2027-01-08', 100]])       // a Sunday: Friday's cell
+  })
+  it('bought on Friday and sold on Saturday, Saturday has only its own part', () => {
+    expect(at('2026-12-19T17:00:00Z', 960, { entryDate: '2026-12-18', exitDate: '2026-12-19' })).toEqual([40, 40, 1])
+  })
+})
+
+it('a stock without a trade yet: nothing today, in dollars and in percent', () => {
+  const row = { price: 102, day_close: 102, prev_close: 95, change_pct: 7.37, market_closed: true, session_close_at: Date.UTC(2026, 11, 18, 21) / 1000 }
+  expect(shareRow(pos(), { prices: { AAA: row }, today: '2026-12-21' })).toMatchObject({ day: 0, chg: 0 })
+  expect(shareRow(pos(), { prices: { AAA: row }, today: '2026-12-18' })).toMatchObject({ day: 70, chg: 7.37 })
+})
+
 describe('an option', () => {
   const call = (o) => ({ id: 's1', accountId: 'b', underlying: 'CCC', strategyType: 'long_call', status: 'open', source: 'broker', entryDate: '2026-12-28', netEntry: 300, fees: 0,
     legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 50, expiration: '2027-02-19', qty: 1, entryPrice: 3 }], ...o })
   const opened = (o) => { const b = book({ accounts: [broker], options: [call(o), call({ id: 's2', status: 'closed', closedAt: '2026-12-29T18:00:00Z', pnlDollar: 40, ...o })] }); return [b.rows[0].opened, b.done[0].opened] }
+  it('held for days and sold, it adds nothing to a linked account’s day: the days before have what it made', () => {
+    const day = (account, o, on = '2026-12-31') => { const b = book({ accounts: [account], options: [call({ accountId: account.id, status: 'closed', closedAt: `${on}T15:00:00Z`, pnlDollar: 5000, ...o })], today: on }); return [b.today, b.closedToday.length] }
+    expect(day(broker, { entryDate: '2026-12-21' })).toEqual([0, 1])
+    expect(day(broker, { entryDate: '2026-12-29' })).toEqual([0, 1])
+    expect(day(broker, { entryDate: '2026-12-30' })).toEqual([5000, 1])                           // one night
+    expect(day(broker, { entryDate: '2026-12-31' }, '2027-01-04')).toEqual([5000, 1])             // one night too: over New Year and the weekend
+    expect(day(broker, { entryDate: '2026-12-30' }, '2027-01-04')).toEqual([0, 1])
+    expect(day(broker, { entryDate: '2026-12-31', entryEstimated: true })).toEqual([0, 1])       // nobody knows since when
+    expect(day(broker, { entryDate: '2026-12-31' })).toEqual([5000, 1])
+    expect(day(typed, { entryDate: '2026-12-21' })).toEqual([5000, 1])                            // typed in: its days before have nothing of it
+  })
+  it('exercised or assigned in a linked account, the day is what the account made, whatever its shares met there', () => {
+    // As the server books it (api/services/journal_two/fifo.py): the oldest shares go first, and what is left of a stock is one row with its
+    // average price and the day of its first purchase. `n`: bought above 0, sold below.
+    const long = '2026-11-10T16:00:00+00:00', mean = (l) => l.reduce((a, x) => a + x.n * x.at, 0) / l.reduce((a, x) => a + x.n, 0)
+    const booked = (fills) => {
+      const lots = [], trades = []
+      for (const f of fills) {
+        let left = f.n; const way = Math.sign(f.n), took = []
+        while (left && lots.length && Math.sign(lots[0].n) !== way) {
+          const n = Math.min(Math.abs(lots[0].n), Math.abs(left)); took.push({ ...lots[0], n: -way * n }); lots[0].n += way * n; left -= way * n
+          if (!lots[0].n) lots.shift()
+        }
+        if (took.length) trades.push(trade({ id: `t${trades.length}`, accountId: 'b', symbol: 'CCC', side: way < 0 ? 'Long' : 'Short', shares: Math.abs(took.reduce((a, x) => a + x.n, 0)), entryPrice: mean(took), entryDate: took[0].when, exitPrice: f.at, exitDate: f.when, pnlDollar: null, pnlDollarNet: null }))
+        if (left) lots.push({ ...f, n: left })
+      }
+      for (const t of trades) t.pnlDollar = t.pnlDollarNet = (t.side === 'Long' ? 1 : -1) * t.shares * (t.exitPrice - t.entryPrice)
+      const n = lots.reduce((a, x) => a + x.n, 0)
+      return { trades, positions: n ? [pos({ accountId: 'b', source: 'broker', symbol: 'CCC', side: n > 0 ? 'Long' : 'Short', shares: Math.abs(n), entryPrice: mean(lots), entryDate: lots[0].when, entryEstimated: false })] : [] }
+    }
+    const wrong = [], friday = [[60, 61]], monday = [[61, 58], [61, 75]]; let seen = 0      // Friday's exercise can be dated Monday, when the stock stands beyond the strike no more
+    for (const [S, prices, legs] of [
+      ['2026-12-31', friday, [['call', 'buy', 50], ['call', 'buy', 60.5], ['put', 'sell', 70], ['put', 'sell', 61.5], ['put', 'buy', 70], ['put', 'buy', 61.5], ['call', 'sell', 50], ['call', 'sell', 60.5]]],
+      ['2027-01-04', monday, [['call', 'buy', 60], ['put', 'sell', 70], ['put', 'buy', 70], ['call', 'sell', 60]]],
+    ])
+      for (const [was, now] of prices) for (const [type, side, strike] of legs) for (const held of [0, 50, 100, 300, -100, -50]) for (const qty of [1, 2]) for (const since of ['weeks', 'the day before', 'that day']) for (const records of ['whole', 'without its fill', 'without the shares held', 'and its shares sold at once', 'and its shares sold with 50 bought that day']) {
+        const night = `${S}T00:00:00Z`, dir = side === 'buy' ? 1 : -1, up = type === 'call' ? 1 : -1, came = dir * up * qty * 100, more = records.endsWith('that day') ? 50 : 0, again = more || records.endsWith('at once')
+        if ((again && came < 0) || (more && held > 0) || (records === 'without the shares held' && !held)) continue      // older ones gone in the same order: only the server's lots know which are left
+        const worth = since === 'that day' ? 0 : dir * qty * 100 * Math.max(0, up * (was - strike)), paid = dir * qty * 380
+        const fills = [{ n: held, at: 40, when: long }, { n: came, at: strike, when: night }, { n: more, at: 60.8, when: `${S}T15:00:00Z` }, ...(again ? [{ n: -came - more, at: 60.5, when: `${S}T19:00:00Z` }] : [])].filter((f) => f.n)
+        const b = booked(fills), total = fills.reduce((a, f) => a + f.n, 0), flow = fills.slice(held ? 1 : 0).reduce((a, f) => a - f.n * f.at, 0)
+        const estimate = { entryEstimated: true, entryDate: '2027-01-01T05:30:00Z' }
+        if (records === 'without its fill') b.positions = b.positions.map((p) => ({ ...p, ...estimate }))
+        if (records === 'without the shares held') { b.trades = []; if (!total || Math.sign(total) === Math.sign(held)) b.positions = b.positions.map((p) => ({ ...p, ...estimate })) }
+        if (side === 'buy' && up * (now - strike) <= 0 && !b.trades.length && !b.positions.length) continue      // nobody can tell it from one sold for $0.00
+        const option = call({ strategyType: `${side === 'buy' ? 'long' : 'short'}_${type}`, status: side === 'buy' ? 'closed' : 'assigned', closedAt: night, netExit: 0, netEntry: paid, pnlDollar: -paid,
+          entryDate: { weeks: '2026-12-01T16:00:00+00:00', 'the day before': `${S > '2027' ? '2026-12-31' : '2026-12-30'}T16:00:00+00:00`, 'that day': `${S}T15:00:00+00:00` }[since],
+          legs: [{ legIndex: 0, side, contractType: type, strike, expiration: S, qty, entryPrice: 3.8, exitPrice: 0 }] })
+        const made = total * now + flow - (since === 'that day' ? paid : 0) - held * was - worth
+        const { today: said } = book({ accounts: [broker], today: S, prices: { CCC: { price: now, prev_close: was } }, options: [option], ...b })
+        seen++; if (Math.abs(said - made) > 0.01) wrong.push(`${was} to ${now}: ${side} ${type} ${strike}, ${held} held, ${qty} contracts, opened ${since}, records ${records}: ${said} and not ${made}`)
+      }
+    expect([seen, wrong]).toEqual([2058, []])
+  })
+  it('sold for $0.00 in a linked account it brought no shares: what it was worth, or what one night cost', () => {
+    const day = (entryDate, strike, close) => book({ accounts: [broker], today: '2026-12-31', prices: { CCC: { price: 61, prev_close: close } }, options: [call({ status: 'closed', entryDate, closedAt: '2026-12-31T15:00:00Z', netExit: 0, pnlDollar: -300, legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike, expiration: '2026-12-31', qty: 1, entryPrice: 3 }] })] }).today
+    expect([day('2026-12-10', 65, 60), day('2026-12-10', 62, 63), day('2026-12-30', 65, 60), day('2026-12-31', 65, 60)]).toEqual([0, -100, -300, -300])
+    // 50 shares of it bought that day at $60.80 are not its own
+    const beside = (strike, type, side) => book({ accounts: [broker], today: '2026-12-31', prices: { CCC: { price: 61, prev_close: 60 } }, positions: [pos({ accountId: 'b', source: 'broker', symbol: 'CCC', shares: 50, entryPrice: 60.8, entryDate: '2026-12-31T15:30:00Z' })], options: [call({ status: 'closed', entryDate: '2026-12-10', closedAt: '2026-12-31T15:00:00Z', netExit: 0, pnlDollar: -300, legs: [{ legIndex: 0, side, contractType: type, strike, expiration: '2026-12-31', qty: 1, entryPrice: 3, exitPrice: 0 }] })] }).today
+    expect([beside(65, 'call', 'buy'), beside(55, 'put', 'sell')].map((v) => Math.round(v * 100) / 100)).toEqual([10, 10])
+  })
+  it('exercised or assigned in a linked account, it takes back what it was worth at the close before, and its shares bring the rest', () => {
+    // the stock closed at $60 and stands at $61
+    const day = (o, leg, shares) => book({
+      accounts: [broker], today: '2026-12-31', prices: { CCC: { price: 61, prev_close: 60 } },
+      options: [call({ status: 'closed', entryDate: '2026-12-10', closedAt: '2026-12-31T21:00:00Z', netExit: 0, pnlDollar: -300, legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 50, expiration: '2026-12-31', qty: 1, entryPrice: 3, ...leg }], ...o })],
+      ...shares,
+    }).today
+    const bought = (side, at) => ({ positions: [pos({ accountId: 'b', source: 'broker', symbol: 'CCC', side, shares: 100, entryPrice: at, entryDate: '2026-12-31T21:00:00Z' })] })
+    expect(day({}, {}, bought('Long', 50))).toBeCloseTo(100, 6)                                                                                   // a call at $50: −$1,000 and +$1,100
+    expect(day({ strategyType: 'long_put' }, { contractType: 'put', strike: 70 }, bought('Short', 70))).toBeCloseTo(-100, 6)                       // a put at $70: −$1,000 and +$900
+    expect(day({ strategyType: 'short_put', netEntry: -300 }, { side: 'sell', contractType: 'put', strike: 70 }, bought('Long', 70))).toBeCloseTo(100, 6)   // sold to another, who used it
+    expect(day({ status: 'expired' }, { strike: 65 })).toBe(0)                                                                                    // ran out worth nothing
+    expect(day({ netExit: 1200, pnlDollar: 900 }, {})).toBe(0)                                                                                    // sold: see above
+  })
   it('was opened on its day; of one only seen in the broker’s list nobody knows since when it was held', () => {
     expect(opened({ entryEstimated: false })).toEqual(['2026-12-28', '2026-12-28'])
     expect(opened({ entryEstimated: true })).toEqual([null, null])
@@ -107,8 +267,9 @@ describe('an option', () => {
 })
 
 describe('the calendar', () => {
-  it('a weekend counts as its Friday; days with nothing known stay empty', () => {
-    expect(sessionOf('2026-12-27')).toBe('2026-12-25')
+  it('a weekend and a holiday count as the last session before them; days with nothing known stay empty', () => {
+    expect(['2026-12-20', '2026-12-25', '2026-12-27', '2026-12-28', '2027-01-01', '2027-01-18'].map(sessionOf))
+      .toEqual(['2026-12-18', '2026-12-24', '2026-12-24', '2026-12-28', '2026-12-31', '2027-01-15'])
     const w = monthWeeks(new Map([['2026-12-15', 98]]), '2026-12', today)
     expect(w).toHaveLength(5)
     expect(w[0].cells[0]).toMatchObject({ day: '2026-11-30', inMonth: false, v: null })

@@ -36,6 +36,21 @@ describe('Today', () => {
     await waitFor(() => expect(container.querySelector('[data-today-uct20-changes]').textContent).toMatch(/\+NVDA/))
   })
 
+  test.each([
+    ['2026-12-30T17:00:00Z', 'Market open', 'a Wednesday at noon'],
+    ['2026-12-30T13:00:00Z', 'Pre-market', 'the same day at 8:00'],
+    ['2027-01-01T17:00:00Z', 'Market closed', 'New Year’s Day at noon'],
+    ['2026-11-27T19:00:00Z', 'Market closed', 'a half day at 2 PM'],
+    ['2026-12-19T17:00:00Z', 'Weekend', 'a Saturday'],
+  ])('%s: the header says %s (%s)', async (now, words) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(now))
+    try {
+      const { container } = renderWithProviders(<Today />)
+      await waitFor(() => expect(container.querySelector('[data-session]').textContent).toBe(words))
+    } finally { vi.useRealTimers() }
+  })
+
   test('Customize hides a widget and saves the layout as the today_layout preference', async () => {
     const { container } = renderWithProviders(<Today />)
     fireEvent.click(screen.getByRole('button', { name: /Customize/ }))

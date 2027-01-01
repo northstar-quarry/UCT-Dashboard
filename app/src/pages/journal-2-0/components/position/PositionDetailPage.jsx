@@ -18,6 +18,7 @@ import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import useFundamentalSnapshot from '../../../../hooks/useFundamentalSnapshot'
 import useRealtimePrices from '../../../../hooks/useRealtimePrices'
 import useBrokerMarkPreference from '../../../../hooks/useBrokerMarkPreference'
+import useShownSession from '../../../../hooks/useShownSession'
 import useEarningsTable from '../../../../hooks/useEarningsTable'
 import MenuButton from '../../board/MenuButton'
 import useJ2OptionMarks from '../../hooks/useJ2OptionMarks'
@@ -36,7 +37,7 @@ import { optionToRow } from '../../lib/openBook'
 import { optionClosedToRow } from '../../lib/optionCalcs'
 import { positionChoices } from '../../lib/positionChoices'
 import { yourPositionModel, statsModel, analystModel } from '../../lib/positionDetail'
-import { money, moneySigned, percent } from '../../../../lib/journal-2-0'
+import { dayPctFor, money, moneySigned, percent } from '../../../../lib/journal-2-0'
 import { symbolKey } from '../../../../lib/journal-2-0/scope'
 import BackLink from '../BackLink'
 import HoldingsList from '../HoldingsList'
@@ -77,21 +78,22 @@ const TF_CODES = ['5', '30', '60', 'D', 'W']
 /**
  * Combine multiple open J2 rows on the same symbol+side into one RH-style
  * position (total shares, weighted avg cost). Mixed long/short books render
- * one block per side. Earliest entryDate wins so the today-reference rule
- * stays conservative (prev close) unless every row opened today.
+ * one block per side. `lots`: the rows themselves, for what the day made: each
+ * counts from its own start (the fill of one bought today, the close before else).
  */
 export function combinePositions(rows) {
   const bySide = new Map()
   for (const p of rows || []) {
     const cur = bySide.get(p.side)
     if (!cur) {
-      bySide.set(p.side, { ...p })
+      bySide.set(p.side, { ...p, lots: [p] })
       continue
     }
     const shares = (cur.shares || 0) + (p.shares || 0)
     const cost = (cur.entryPrice || 0) * (cur.shares || 0) + (p.entryPrice || 0) * (p.shares || 0)
     bySide.set(p.side, {
       ...cur,
+      lots: [...cur.lots, p],
       shares,
       entryPrice: shares ? cost / shares : cur.entryPrice,
       entryDate: p.entryDate < cur.entryDate ? p.entryDate : cur.entryDate,
@@ -175,10 +177,7 @@ export default function PositionDetailPage() {
   const { attention, error: attentionError, retry: askAttention } = useJ2PositionsAttention()
   const attentionEntry = attention[sym]
 
-  const todayIso = useMemo(
-    () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
-    [],
-  )
+  const todayIso = useShownSession()
   // One stock, one page: shares stand in the Journal as BRK-B, an option put in by hand as it was typed (BRK.B), and a link carries either.
   const ofThis = useMemo(() => (symbol) => symbolKey(symbol) === symbolKey(sym), [sym])
   // As they were bought: each one is changed and closed by itself.
@@ -225,7 +224,7 @@ export default function PositionDetailPage() {
   const analyst = useMemo(() => analystModel(grades), [grades])
 
   const price = useAnimatedNumber(live?.price)   // slides on ticks, snaps on load
-  const changePct = live?.change_pct
+  const changePct = dayPctFor(live, todayIso)
   // Until the company is known its feed answers with the symbol itself, which the page already says.
   const company = snapshot?.name && snapshot.name.toUpperCase() !== sym ? snapshot.name : null
   const back = <div className={p.top}><BackLink fallback={TRADES} /></div>

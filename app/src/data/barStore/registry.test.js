@@ -70,6 +70,23 @@ describe('BarStore registry', () => {
     expect(few.keys().sort()).toEqual([k('AAA'), k('DDD')])
   })
 
+  // (2027-01-01, review of #7156: naming the ticker kept every window of it, twice the budget with date after date at the widest zoom)
+  it('(red first) a lane may name ONE KEY: it stays, and nothing else of its ticker is kept for it', () => {
+    const k = (tf) => keyOf({ sym: 'AAA', tf })
+    const reg = createRegistry({ barBudget: 25, ctx: () => ({ nowMs: NOW }) })
+    const land = (key) => reg.dispatch(key, full(20))
+    reg.expect('date', k('5')); land(k('5')); land(k('15'))
+    expect(reg.keys().sort(), 'over the budget, and nothing to take but the one that lands').toEqual([k('15'), k('5')].sort())
+    land(k('30'))
+    expect(reg.keys().sort(), 'the other window of the same ticker goes').toEqual([k('30'), k('5')].sort())
+    reg.expect('date', k('30')); land(k('15'))
+    expect(reg.keys().sort(), 'a newer key on the lane').toEqual([k('15'), k('30')].sort())
+    const few = createRegistry({ maxKeys: 2, ctx: () => ({ nowMs: NOW }) })
+    few.expect('date', k('5'))
+    for (const tf of ['5', '15', '30']) few.dispatch(k(tf), full(1))
+    expect(few.keys().sort(), 'over the count of entries').toEqual([k('30'), k('5')].sort())
+  })
+
   it('evicts by bar budget and applies per-tf depth caps', () => {
     const reg = createRegistry({ barBudget: 25, depthCaps: { '5': 10 }, ctx: () => ({ nowMs: NOW }) })
     const k = (s) => keyOf({ sym: s, tf: '5' })

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 
 // Select a daily (non-1D) range so the mocked broker-performance equitySeries
@@ -26,7 +26,8 @@ let mockPerf = {
 vi.mock('../hooks/useJ2BrokerPerformance', () => ({ default: () => mockPerf }))
 
 let mockToday = { series: null, loading: false, failedSymbols: [] }
-vi.mock('../hooks/useIntradayEquityCurve', () => ({ default: () => mockToday }))
+let mockAsked = null                 // what the line of the day was asked for
+vi.mock('../hooks/useIntradayEquityCurve', () => ({ default: (of) => { mockAsked = of; return mockToday } }))
 
 import BrokerAccountHero, { indexFromFraction } from './BrokerAccountHero'
 import { resolveHeadlineEquity } from '../lib/accountHeadline'
@@ -273,13 +274,16 @@ describe('the chart alone', () => {
   })
 
   it('without a line of today it says why', () => {
-    const held = [{ symbol: 'NVDA', side: 'Long', shares: 10, entryPrice: 100 }]
+    const held = [{ symbol: 'NVDA', side: 'Long', shares: 10, entryPrice: 100, source: 'broker' }]
     const { unmount } = chart({ positions: held })
     expect(screen.getByText('Today’s line starts when the market opens.')).toBeInTheDocument()
     unmount()
     const { unmount: second } = chart({ positions: [] })
     expect(screen.getByText('Today’s line is drawn from shares, and you hold none.')).toBeInTheDocument()
     second()
+    const { unmount: third } = chart({ positions: [{ ...held[0], source: 'manual' }] })
+    expect(screen.getByText('Today’s line is drawn from the shares your broker sent, and there are none.')).toBeInTheDocument()
+    third()
     const retry = vi.fn()
     mockToday = { series: null, loading: false, failedSymbols: ['NVDA', 'PLTR'], retry }
     chart({ positions: held })
@@ -289,8 +293,139 @@ describe('the chart alone', () => {
   })
 })
 
+// ── The line of the day ends and starts at the figures above it ──────────────
+describe('the line of the day', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); mockToday = { series: null, loading: false, failedSymbols: [] } })
+  const bar = (iso, value) => ({ t: Date.parse(iso) / 1000, value })
+  // Friday: 10 shares from 95 to 102 at the close, and to 120 in the evening
+  const SHARES = [{ ...bar('2026-12-18T14:29:59Z', 950), baseline: true }, bar('2026-12-18T14:30:00Z', 1000), bar('2026-12-18T20:55:00Z', 1020), bar('2026-12-18T23:00:00Z', 1200)]
+  const AAPL = { symbol: 'AAPL', side: 'Long', shares: 10, entryPrice: 80, entryDate: '2026-06-01', source: 'broker' }
+  const CALL = { id: 'o1', source: 'broker', netEntry: 600 }
+  const hero = (props) => <BrokerAccountHero full account={brokerAccount} aggregates={aggregates} positions={[AAPL]} prices={{ AAPL: { price: 102, prev_close: 95 } }} {...props} />
+  const live = (today, optionsToday = 0) => ({ liveSummary: { netLiq: 14632.18, today, todayPct: today / 14632, optionsToday } })
+  const now = (iso) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso)) }
+  /** Somebody looks at the page until then: it is drawn anew every minute. */
+  const stay = (rerender, until, props) => { for (let t = Date.now() + 60_000; t <= Date.parse(until); t += 60_000) { vi.setSystemTime(t); rerender(hero(props)) } }
+  /** What stands above the chart with the pointer at `share` of its width. */
+  const under = (container, share) => {
+    const curve = container.querySelector('svg[viewBox="0 0 100 100"]').parentElement
+    curve.getBoundingClientRect = () => ({ left: 0, width: 300, top: 0, height: 170, right: 300, bottom: 170 })
+    fireEvent.pointerMove(curve, { clientX: 300 * share, pointerType: 'mouse' })
+    return container.querySelector('header').textContent.replace(/\s+/g, ' ')
+  }
+  /** What the line says at each of its `n` points after the first. */
+  const along = (container, n) => Array.from({ length: n }, (_, i) => /([+-]?\$[\d.]+) \([^)]*\) (\d+:\d\d [AP]M)/.exec(under(container, (i + 1) / n)).slice(1).join(' '))
+
+  it('on Saturday it ends with Friday’s session, as "Today" does, and not with the evening', () => {
+    now('2026-12-19T17:00:00Z')
+    mockToday = { series: SHARES, loading: false, failedSymbols: [] }
+    const { container } = render(hero({ liveSummary: { netLiq: 14632.18, today: 70, todayPct: 0.005 } }))
+    expect(under(container, 1)).toMatch(/\$14,632\.18.*\+\$70\.00 .* 3:55 PM/)
+    expect(under(container, 0)).toMatch(/\$14,562\.18/)
+  })
+  it('on a losing day it is red, also when the shares’ own bars rose', () => {
+    now('2026-12-19T17:00:00Z')
+    mockToday = { series: SHARES, loading: false, failedSymbols: [] }
+    const { container } = render(hero({ liveSummary: { netLiq: 14632.18, today: -20, todayPct: -0.001 } }))
+    expect(container.querySelector('svg[viewBox="0 0 100 100"] path[fill="none"]')).toHaveAttribute('stroke', 'var(--set-down)')
+  })
+  it('on Friday evening it is today and after hours together', () => {
+    now('2026-12-18T23:30:00Z')
+    mockToday = { series: SHARES, loading: false, failedSymbols: [] }
+    const { container } = render(hero({
+      liveSummary: { netLiq: 14632.18, today: 250, todayPct: 0.02, optionsToday: 0 },
+      prices: { AAPL: { price: 120, ext_price: 120, ext_session: 'post_market', day_close: 102, prev_close: 95 } },
+    }))
+    expect(container.querySelector('header')).toHaveTextContent(/\+\$70\.00.*\+\$180\.00/)
+    expect(under(container, 1)).toMatch(/\+\$250\.00 .* 6:30 PM/)
+    expect(under(container, 0.5)).toMatch(/\+\$70\.00 .* 3:55 PM/)       // the start, 9:30, 15:55, 18:00, now
+  })
+  it('opened in the evening it is right at once when the option’s price comes last', () => {
+    now('2026-12-18T22:31:05Z')
+    mockToday = { series: [...SHARES.slice(0, 3), bar('2026-12-18T22:25:00Z', 1040)], readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const prices = { AAPL: { price: 104, ext_price: 104, ext_session: 'post_market', day_close: 102, prev_close: 95 } }
+    const { container, rerender } = render(hero({ ...live(90), prices, options: [CALL] }))
+    rerender(hero({ ...live(390, 300), prices, options: [CALL] }))
+    expect(along(container, 4)).toEqual(['+$53.85 9:30 AM', '+$370.00 3:55 PM', '+$390.00 5:25 PM', '+$390.00 5:31 PM'])
+  })
+  it('opened in the evening, a stock has not traded since: the value has it at its close, the line has the evening it says', () => {
+    const quiet = (ext) => ({ ...live(70), prices: { AAPL: { price: 102, ext_price: ext, ext_session: 'post_market', day_close: 102, prev_close: 95 } } })
+    now('2026-12-18T23:31:05Z')
+    mockToday = { series: SHARES, readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const { container, rerender } = render(hero(quiet(120)))
+    expect(container.querySelector('header')).toHaveTextContent(/\$14,632\.18.*\+\$70\.00.*\+\$180\.00/)
+    expect(along(container, 4)).toEqual(['+$50.00 9:30 AM', '+$70.00 3:55 PM', '+$250.00 6:00 PM', '+$250.00 6:31 PM'])
+    stay(rerender, '2026-12-18T23:36:05Z', { ...live(260), prices: { AAPL: { price: 121, ext_price: 121, ext_session: 'post_market', day_close: 102, prev_close: 95 } } })
+    expect(along(container, 5).slice(2)).toEqual(['+$250.00 6:00 PM', '+$260.00 6:30 PM', '+$260.00 6:36 PM'])
+  })
+  it('in the night before a session it still trades: the line goes on to what the account is worth now. Before a weekend it ends with the evening', () => {
+    const night = (price) => ({ ...live(10 * (price - 95)), prices: { AAPL: { price, ext_price: price, ext_session: 'post_market', day_close: 102, prev_close: 95 } } })
+    now('2026-12-18T03:03:00Z')                                                                                    // Thursday, 10:03 PM
+    mockToday = { series: SHARES.map((p) => ({ ...p, t: p.t - 86400 })), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const { container, rerender } = render(hero(night(110)))
+    expect(along(container, 4)).toEqual(['+$50.00 9:30 AM', '+$70.00 3:55 PM', '+$250.00 6:00 PM', '+$150.00 10:03 PM'])
+    vi.setSystemTime(new Date('2026-12-19T03:03:00Z'))
+    mockToday = { ...mockToday, series: SHARES }
+    rerender(hero(night(120)))
+    expect(along(container, 3)).toEqual(['+$50.00 9:30 AM', '+$70.00 3:55 PM', '+$250.00 6:00 PM'])
+  })
+  it('left open it goes on: every five minutes what the day had made by then, and now at its end', () => {
+    now('2026-12-18T18:00:30Z')
+    mockToday = { series: SHARES.slice(0, 2), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const { container, rerender } = render(hero(live(50)))
+    stay(rerender, '2026-12-18T18:04:30Z', live(55)); stay(rerender, '2026-12-18T18:09:30Z', live(60)); stay(rerender, '2026-12-18T18:11:30Z', live(20))
+    expect(along(container, 4)).toEqual(['+$50.00 9:30 AM', '+$55.00 1:00 PM', '+$60.00 1:05 PM', '+$20.00 1:11 PM'])
+  })
+  it('left open over the close it stays what it was, and the evening goes on behind it', () => {
+    now('2026-12-18T20:51:00Z')
+    mockToday = { series: [...SHARES.slice(0, 2), bar('2026-12-18T20:50:00Z', 1008)], readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const { container, rerender } = render(hero(live(58)))
+    stay(rerender, '2026-12-18T20:54:00Z', live(60)); stay(rerender, '2026-12-18T21:05:00Z', live(70))
+    stay(rerender, '2026-12-18T21:06:00Z', { ...live(90), prices: { AAPL: { price: 104, ext_price: 104, ext_session: 'post_market', day_close: 102, prev_close: 95 } } })
+    expect(container.querySelector('header')).toHaveTextContent(/\+\$70\.00.*\+\$20\.00/)
+    expect(along(container, 5)).toEqual(['+$50.00 9:30 AM', '+$60.00 3:50 PM', '+$70.00 3:55 PM', '+$70.00 4:00 PM', '+$90.00 4:06 PM'])
+  })
+  it('an option sold draws no step: what was noted until then was of another book', () => {
+    now('2026-12-18T18:00:30Z')
+    mockToday = { series: SHARES.slice(0, 2), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const { container, rerender } = render(hero({ ...live(350, 300), options: [CALL] }))
+    stay(rerender, '2026-12-18T18:04:30Z', { ...live(350, 300), options: [CALL] }); stay(rerender, '2026-12-18T18:06:30Z', { ...live(360, 300), options: [CALL] })
+    // $300 since 9:30, evenly until 1:04 PM, when it was noted last
+    expect(along(container, 3)).toEqual(['+$57.01 9:30 AM', '+$350.00 1:00 PM', '+$360.00 1:06 PM'])
+    rerender(hero({ ...live(60), options: [] }))
+    expect(along(container, 2)).toEqual(['+$50.00 9:30 AM', '+$60.00 1:06 PM'])
+  })
+  it('what an option made that was bought today begins with its fill', () => {
+    now('2026-12-18T18:00:30Z')
+    mockToday = { series: SHARES.slice(0, 2), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const summary = live(350, 300).liveSummary
+    const { container } = render(hero({ liveSummary: { ...summary, optionsFrom: Date.parse('2026-12-18T17:00:00Z') / 1000 }, options: [CALL] }))
+    expect(along(container, 2)).toEqual(['+$50.00 9:30 AM', '+$350.00 1:00 PM'])
+  })
+  it.each([
+    ['before the first price', { prices: {} }, false],
+    ['while nobody knows the close before', { prices: { AAPL: { price: 102 } } }, false],
+    ['in the background, where only the stream speaks', {}, true],
+  ])('%s nothing is noted: "Today" is not whole then, and the line is', (_, props, hidden) => {
+    now('2026-12-18T18:00:30Z')
+    const away = vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden)
+    mockToday = { series: SHARES.slice(0, 2), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const { container, rerender } = render(hero({ ...live(0), ...props }))
+    stay(rerender, '2026-12-18T18:04:30Z', { ...live(0), ...props })
+    away.mockReturnValue(false)
+    stay(rerender, '2026-12-18T18:06:30Z', live(55))
+    expect(along(container, 2)).toEqual(['+$50.00 9:30 AM', '+$55.00 1:06 PM'])
+  })
+  it('it is made of what the broker sent, as its value is, and not of what was typed in beside it', () => {
+    now('2026-12-18T18:00:30Z')
+    render(hero({ ...live(50), positions: [AAPL, { ...AAPL, symbol: 'TTT', source: 'manual' }], options: [CALL, { ...CALL, id: 'o2', source: 'moved' }] }))
+    expect(mockAsked).toMatchObject({ account: 'a1', positions: [AAPL], options: [CALL], enabled: true })
+  })
+})
+
 // ── RH extended-hours split (After-Hours / Overnight) ───────────────────────
 describe('extended-hours hero rows', () => {
+  afterEach(() => { vi.useRealTimers() })
   const positions = [
     { symbol: 'AAPL', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01', source: 'broker' },
   ]
@@ -317,6 +452,18 @@ describe('extended-hours hero rows', () => {
     expect(screen.getAllByText(/\+\$20\.00/)).toHaveLength(2)
     expect(screen.getByText('Today', { selector: 'span span' })).toBeInTheDocument()
     expect(screen.getByText('After hours')).toBeInTheDocument()
+  })
+
+  it('at the weekend what was bought on Friday counts from its fill', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-19T17:00:00Z'))
+    const prices = { AAPL: { price: 102, ext_price: 102, ext_session: 'post_market', day_close: 102, prev_close: 95 } }
+    render(
+      <BrokerAccountHero full account={brokerAccount} aggregates={aggregates} liveSummary={{ netLiq: 14632, today: 20, todayPct: 0.001 }}
+        positions={[{ ...positions[0], entryDate: '2026-12-18' }]} prices={prices} />,
+    )
+    expect(screen.getByText(/\+\$20\.00/)).toBeInTheDocument()      // with the calendar day: +$70.00, from Thursday's close
+    expect(screen.queryByText(/\$70\.00/)).toBeNull()
   })
 
   it('REFUSES the split when the hero is composed from the brokers own marks', () => {

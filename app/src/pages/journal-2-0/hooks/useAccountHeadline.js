@@ -2,6 +2,7 @@
 import { useMemo } from 'react'
 import useJ2SelectedAccount from './useJ2SelectedAccount'
 import useJ2BrokerPerformance from './useJ2BrokerPerformance'
+import useShownSession from '../../../hooks/useShownSession'
 import { brokerLiveSummary } from '../../../lib/journal-2-0'
 import { accountHeadline, isBrokerAccount } from '../lib/accountHeadline'
 
@@ -14,7 +15,7 @@ export default function useAccountHeadline({ held, heldOptions, prices, optionMa
   // The chosen account's own history, never that of all brokers together: with two connected, one account's name stood over the sum of
   // both. One read, shared with the chart (the same address), and none at all for an account kept by hand.
   const { data } = useJ2BrokerPerformance(ofBroker ? account.id : null, '1W')
-  const todayIso = useMemo(() => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), [])
+  const todayIso = useShownSession()
   return useMemo(() => {
     if (!ofBroker) return { account, headline: null, live: null, optionMarketValue: 0 }
     const live = brokerLiveSummary(account, held, heldOptions, prices, todayIso, optionMarks, preferBrokerMarks)
