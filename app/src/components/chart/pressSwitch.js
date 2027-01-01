@@ -123,6 +123,9 @@
 //     board's hidden charts do: Enter shows it when the double buffer's own proofs allow. Only with the lasting axis share above on.
 //     Read when the grid opens.
 //     ⭐ ON FOR EVERYONE since 2026-12-31, with the early fit's ways back: '0' in the key, VITE_GRID_TYPED_LAYER=0, the server's kill.
+//   A CLICKED ROW IS MARKED RIGHT AFTER THE CHARTS' PICTURE   localStorage 'uct.press.rowAfter'   (no build constant)
+//     (2027-01-01) An arrow's row always was; a click's two rows were rendered and painted in the very frame that shows the charts (pages/Watchlists
+//     onRowSelect). On a slow PC drawing plus screen took 63 ms after a click and 50 after an arrow. ⭐ ON FOR EVERYONE, under the server's kill.
 //   ENTER IN A GRID'S CELL SHOWS THE HIDDEN CHART IN THE PRESS'S OWN FRAME   localStorage 'uct.grid.ownFrame'   (no build constant)
 //     (2026-12-31) The cell swaps to its hidden chart in the key's own task (hooks/useSymbolHandoff swapInPress), as a linked board's
 //     charts do, instead of after React's second render, one or two screen frames later. Only where the typed layer above is.
@@ -598,6 +601,23 @@ export function pressLeftWorkOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressLeftWorkForTests(v) { _leftWork = v === null || v === undefined ? null : !!v }
+
+export const PRESS_ROW_AFTER_KEY = 'uct.press.rowAfter'
+
+function _storedRowAfter() {
+  try { return globalThis.localStorage?.getItem(PRESS_ROW_AFTER_KEY) ?? null } catch { return null }
+}
+
+let _rowAfter = null
+/** Is a clicked list row marked right after the charts' picture, as an arrow key's is (pages/Watchlists onRowSelect)? Yes, unless the
+ *  browser turned it off; never under the server's kill, as above. Off: in the picture's own frame, as before. */
+export function pressRowAfterOn() {
+  if (chartSpeedKilled()) return false
+  if (_rowAfter === null) _rowAfter = resolvePressSwitchOn({ stored: _storedRowAfter() })
+  return _rowAfter
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressRowAfterForTests(v) { _rowAfter = v === null || v === undefined ? null : !!v }
 
 export const GRID_AXIS_KEEP_KEY = 'uct.grid.axisKeep'
 
