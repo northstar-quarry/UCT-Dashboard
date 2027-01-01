@@ -13,7 +13,8 @@
 //   N1 CONTROL: a copy saved AFTER the build (a correction since) lands as before, through both doors, and in S3's order the
 //      device's copy is refused as before
 //   N2 a save time or a build time that is unknown: as before (only a proven-older copy is held back)
-//   N3 a daily key: the rule is W / M only (the same answer with and without a build time), both orders (N3b)
+//   N3 a daily key: this rule is W / M only (the same answer with and without a build time), both orders (N3b). Since 2027-01-02 a daily and an intraday
+//      copy have their own (`uct.press.deviceSaved`, store.deviceSaved.test.js): off here
 //   N4 an entry the server has answered: the saved copy's deeper rows still join (the rule is for the device's rows alone)
 //   N5 an entry whose device rows went (an invalidate): a saved copy lands on it as on any entry
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -23,6 +24,7 @@ import { keyOf, ACTION } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { memClear } from '../../utils/barsMemCache'
 import { setDeviceWmNamed } from '../deviceStore/tfs'
+import { __setPressDeviceSavedForTests } from '../../components/chart/pressSwitch'
 vi.hoisted(() => { vi.stubGlobal('localStorage', { getItem: (k) => (k === 'uct.deviceWM' ? '0' : null), setItem() {}, removeItem() {} }) })
 vi.unstubAllGlobals()
 
@@ -134,7 +136,7 @@ async function deviceAfterIdb({ tf, savedAt, built = BUILT } = {}) {
 
 beforeAll(() => { installFakeIndexedDB() })
 beforeEach(() => { memClear(); vi.useFakeTimers(); vi.setSystemTime(NOW); setDeviceWmNamed(true); skewOn = true; stampedRec = false })
-afterEach(() => { vi.useRealTimers(); setDeviceWmNamed(false) })
+afterEach(() => { vi.useRealTimers(); setDeviceWmNamed(false); __setPressDeviceSavedForTests(null) })
 
 const BEFORE = BUILT - 14 * 3600e3      // 12-21 17:54Z: before the build
 let skewOn = true                       // the page's server-clock skew is known (persist `skewKnown`)
@@ -170,6 +172,8 @@ describe('a saved W / M copy and the device copy whose pack was built after it',
     expect(await deviceAfterSaved({ savedAt: null }), 'device after it, no save time').toEqual({ source: 'mem', v: OLD_V, same: true })
   })
   it('N3 a daily key: the same answer with and without a build time', () => {
+    expect(weekV(memAfterDevice({ tf: 'D', savedAt: BEFORE }).s, 'D'), 'its own rule on: the device\'s day').toBe(GOOD_V)
+    __setPressDeviceSavedForTests(false)
     const a = memAfterDevice({ tf: 'D', savedAt: BEFORE }).s
     const b = memAfterDevice({ tf: 'D', savedAt: BEFORE, built: null }).s
     expect([a.source, a.bars.map((x) => x.v), a.developing?.v ?? null]).toEqual([b.source, b.bars.map((x) => x.v), b.developing?.v ?? null])
@@ -179,6 +183,7 @@ describe('a saved W / M copy and the device copy whose pack was built after it',
     expect([w[0], w[1][10 + WEEK]], 'W').toEqual(['device', GOOD_V])
     const wc = await deviceAfterIdb({ tf: 'W', savedAt: AFTER })
     expect([wc[0], wc[1][10 + WEEK]], 'W CONTROL: saved after the build').toEqual(['idb', OLD_V])
+    __setPressDeviceSavedForTests(false)
     expect(await deviceAfterIdb({ tf: 'D', savedAt: BEFORE }), 'D').toEqual(await deviceAfterIdb({ tf: 'D', savedAt: BEFORE, built: null }))
   })
   it('N4 an answered entry holding the device\'s rows: an older saved copy\'s deeper rows still join', () => {
