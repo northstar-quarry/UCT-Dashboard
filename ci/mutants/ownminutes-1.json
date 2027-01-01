@@ -1,0 +1,86 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "OM1",
+   "mutant": "judged as soon as it has ended",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "            if s < ts[0] or e > ts[-1] or e > now - settle_s or s not in rows:\n",
+   "to": "            if s < ts[0] or e > ts[-1] or e > now or s not in rows:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM3",
+   "mutant": "judged though its last minutes are not in the answer",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "            if s < ts[0] or e > ts[-1] or e > now - settle_s or s not in rows:\n",
+   "to": "            if s < ts[0] or e > now - settle_s or s not in rows:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM5",
+   "mutant": "the close is not compared",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "                        and _rel(_num(rows[s][\"c\"]), _num(at[ts[j - 1]][\"c\"])) <= PRICE_TOL)\n",
+   "to": "                        and True)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM7",
+   "mutant": "the minute after it counts as its last",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "i, j = bisect.bisect_left(ts, s), bisect.bisect_left(ts, e)\n",
+   "to": "i, j = bisect.bisect_left(ts, s), bisect.bisect_right(ts, e)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM9",
+   "mutant": "nothing compared reads as right",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "    if not n:\n        return Verdict(SKIP, \"nothing to compare\")\n    if not off:\n",
+   "to": "    if not off:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM11",
+   "mutant": "the last wrong candle is named",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "et_dt(off[0]).strftime(\"%m-%d %H:%M\") + (f\" and {len(off) - 1} more\"",
+   "to": "et_dt(off[-1]).strftime(\"%m-%d %H:%M\") + (f\" and {len(off) - 1} more\"",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM13",
+   "mutant": "the grid of the other session",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "        for s, e in (day_buckets(d, tf, session) if is_trading_day(d) else ()):\n            # (a minute",
+   "to": "        for s, e in (day_buckets(d, tf) if is_trading_day(d) else ()):\n            # (a minute",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM15",
+   "mutant": "a ticker asked again drops out of the alert",
+   "file": "api/services/chart_monitor/runner.py",
+   "from": "        if OWN_MINUTES in r[\"checks\"]:       # (judged",
+   "to": "        if False:                            # (judged",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM17",
+   "mutant": "the 1m bars stay",
+   "file": "api/services/chart_monitor/runner.py",
+   "from": "            minutes = r.pop(\"bars\", None) or minutes\n",
+   "to": "            minutes = r.get(\"bars\") or minutes\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM19",
+   "mutant": "the longer series are never compared",
+   "file": "api/services/chart_monitor/runner.py",
+   "from": "    elif minutes:\n        ck[OWN_MINUTES]",
+   "to": "    elif False:\n        ck[OWN_MINUTES]",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  }
+ ]
+}

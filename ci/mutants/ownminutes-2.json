@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "scratch, never merged",
+ "mutants": [
+  {
+   "id": "OM2",
+   "mutant": "judged though its first minutes are not in the answer",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "            if s < ts[0] or e > ts[-1] or e > now - settle_s or s not in rows:\n",
+   "to": "            if e > ts[-1] or e > now - settle_s or s not in rows:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM4",
+   "mutant": "the open is not compared",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "                same = (_rel(_num(rows[s][\"o\"]), _num(at[ts[i]][\"o\"])) <= PRICE_TOL\n",
+   "to": "                same = (True\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM6",
+   "mutant": "the high is compared too",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "                        and _rel(_num(rows[s][\"c\"]), _num(at[ts[j - 1]][\"c\"])) <= PRICE_TOL)\n",
+   "to": "                        and _rel(_num(rows[s][\"c\"]), _num(at[ts[j - 1]][\"c\"])) <= PRICE_TOL\n                        and _rel(_num(rows[s][\"h\"]), max(_num(at[t][\"h\"]) for t in ts[i:j])) <= PRICE_TOL)\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM8",
+   "mutant": "a thin name pages",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "    return Verdict(WARN if thin else FAIL,\n                   et_dt(off[0])",
+   "to": "    return Verdict(FAIL,\n                   et_dt(off[0])",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM10",
+   "mutant": "the last day is left out",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "    while d <= until:\n        for s, e in (day_buckets(d, tf, session)",
+   "to": "    while d < until:\n        for s, e in (day_buckets(d, tf, session)",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM12",
+   "mutant": "counted one too many",
+   "file": "api/services/chart_monitor/checks.py",
+   "from": "f\" and {len(off) - 1} more\"",
+   "to": "f\" and {len(off)} more\"",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM14",
+   "mutant": "another ticker's minutes",
+   "file": "api/services/chart_monitor/runner.py",
+   "from": "        minutes = None                       # this ticker's 1m bars of this cycle (SERIES asks them first)\n        for lab, tf, sess in SERIES:\n",
+   "to": "        minutes = locals().get(\"minutes\")\n        for lab, tf, sess in SERIES:\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM16",
+   "mutant": "the bars of a 1m series asked again stay",
+   "file": "api/services/chart_monitor/runner.py",
+   "from": "        again.pop(\"bars\", None)\n",
+   "to": "",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  },
+  {
+   "id": "OM18",
+   "mutant": "the alert does not name the candle",
+   "file": "api/services/chart_monitor/runner.py",
+   "from": "s[\"fail\"].append(f\"{r['sym']} ({v.detail})\" if name == OWN_MINUTES else r[\"sym\"])\n",
+   "to": "s[\"fail\"].append(r[\"sym\"])\n",
+   "rail": "python -m pytest -q -x -p no:cacheprovider tests/test_chart_monitor_own_minutes.py"
+  }
+ ]
+}
