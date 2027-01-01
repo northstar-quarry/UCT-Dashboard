@@ -23,7 +23,7 @@ let es = [], rev = 0
 class FakeES {
   constructor(url) {
     const q = new URL(url, 'http://x').searchParams
-    Object.assign(this, { pairs: q.get('bars').split(','), on: {}, closed: false })
+    Object.assign(this, { pairs: [...q.get('bars').split(','), ...(q.get('ahead') || '').split(',')], on: {}, closed: false })
     es.push(this)
     setTimeout(() => { if (!this.closed) this.onopen?.({}) }, OPENS_MS)
   }
@@ -66,6 +66,7 @@ describe('what waits for the page\'s pace when the store leaves a pair', () => {
   it.each([['the mouse passes it', { early: true }], ['it was made ready ahead', { pushOnly: true }]])('L1 (red first) a row, %s: its newest candle is in the store, and in the first look of the chart that opens later', async (_name, how) => {
     const store = newStore()
     ;(await chart(store))()                                    // the row's copy: its chart was open a while ago
+    if (how.pushOnly) await chart(store, keyOf({ sym: 'SPY', tf: '5', session: 'rth' }))   // (a row ahead rides on a chart's connection)
     await run(3000)
     const passed = store.live.attach(K(), { session: 'rth', ...how })
     await run(600)
