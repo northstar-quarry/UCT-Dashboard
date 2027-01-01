@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import useShownSession from '../../../hooks/useShownSession'
 import { countsFromFill, todayReferenceFor } from '../../../lib/journal-2-0'
 import { serverNow } from '../../../lib/serverClock'
-import { buildIntradayEquitySeries } from '../lib/intradayEquity'
+import { bookOf, buildIntradayEquitySeries } from '../lib/intradayEquity'
 
 // TERM-033: the marker a FAILED bars read resolves to (never an empty session).
 const BARS_FAILED = Symbol('bars read failed')
@@ -35,6 +35,7 @@ function sinceFill(bars, p) {
 
 export default function useIntradayEquityCurve({
   positions = [],
+  options = [],                                         // not in the line; but when one is sold, the day is read once more (bookOf)
   prices = {},
   enabled = false,
 }) {
@@ -45,7 +46,7 @@ export default function useIntradayEquityCurve({
 
   const held = useMemo(() => positions.filter((p) => p && !p.isOption && Number.isFinite(p.shares)), [positions])
   const symbols = useMemo(() => [...new Set(held.map((p) => p.symbol))], [held])
-  const heldKey = held.map((p) => `${p.symbol} ${p.side} ${p.shares}`).join(',')
+  const heldKey = bookOf(held, options)
   // Key ONLY on prev_close (stable all day) — keying on price/change_pct made
   // the effect re-run on EVERY live tick, re-firing the whole per-position
   // /api/bars fan-out every ~2s (the 524-class fetch storm). The price-derived
@@ -59,20 +60,25 @@ export default function useIntradayEquityCurve({
   const session = useShownSession()
   const drawn = useRef(null)                            // what the line on the screen was read for
 
-  // A page that slept (the computer, or a tab the browser froze) has missed bars: read them once more. And five minutes later again, when
-  // that failed or the session had no bar yet: a page opened before the market begins the line by itself.
+  // A page that slept (the computer, or a tab in the background, where the options' prices stand still) has missed bars: read them once
+  // more. And five minutes later again, when that failed or the session had no bar yet: a page opened before the market begins the line by
+  // itself. A new session is read anyway, below.
   const slot = Math.floor(serverNow() / 300_000)
-  const lastSlot = useRef(slot)
+  const away = document.hidden
+  const last = useRef({ slot, session })
   const again = useRef(false)
   useEffect(() => {
-    if (enabled && (slot - lastSlot.current > 2 || (again.current && slot !== lastSlot.current))) setAsked((n) => n + 1)
-    lastSlot.current = slot
-  }, [enabled, slot])
+    if (away) return
+    const was = last.current
+    if (enabled && was.session === session && (slot - was.slot > 2 || (again.current && slot !== was.slot))) setAsked((n) => n + 1)
+    last.current = { slot, session }
+  }, [enabled, slot, session, away])
 
   useEffect(() => {
     if (!enabled || !symbols.length) {
       setSeries(null)
       setFailedSymbols([])
+      setLoading(false)                                 // of an account whose bars were still on their way
       return undefined
     }
     let cancelled = false

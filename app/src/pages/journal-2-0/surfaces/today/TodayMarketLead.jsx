@@ -96,6 +96,7 @@ export default function TodayMarketLead({
           liveSummary={liveSummary}
           isLive={isStreaming && liveSummary?.netLiq != null}
           positions={positions}
+          options={optionStrategies}
           prices={prices}
           optionMarketValue={optionMarketValue}
         />

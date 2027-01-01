@@ -25,7 +25,8 @@ const iso = (d) => d.toISOString().slice(0, 10)
 export const addDays = (day, n) => { const d = at(day); d.setUTCDate(d.getUTCDate() + n); return iso(d) }
 // A day without trading counts as the last one before it: Saturday and Sunday (the calendar has five columns), and a holiday.
 export { sessionOf }
-// A coin trades on holidays too: only its weekend counts as Friday. (As December 31, one sold on January 2 was missing from the new year.)
+// The calendar cell of a sale: its own day, and Friday's for a weekend's. Not the session before a holiday: what was sold, or typed in,
+// on January 2 was then missing from the new year.
 const weekdayOf = (day) => addDays(day, [-2, 0, 0, 0, 0, 0, -1][at(day).getUTCDay()])
 export const mondayOf = (day) => addDays(day, -((at(day).getUTCDay() + 6) % 7))
 export const daysBetween = (a, b) => Math.max(0, Math.round((at(b) - at(a)) / 864e5))
@@ -88,34 +89,32 @@ export function optionRow(s, { marks, today }) {
   }
 }
 
-/** The day a coin was sold, in London, where its day turns at midnight. Of a date typed in without a time: the day it was typed in, when
- *  that was the same day in New York. */
-function coinDay(t) {
-  const typed = !(Date.parse(t.exitDate) % 864e5) && tradeDay(t.createdAt) === t.exitDate.slice(0, 10)
-  return (typed ? t.createdAt : t.exitDate).slice(0, 10)
-}
-
-/** A finished trade, of shares or options, as one line. `day`: the calendar cell it stands in. `coinDay`: only of a coin. */
+/** A finished trade, of shares or options, as one line. `day`: the calendar cell it stands in. `coinDay`, only of a coin: the day it was sold
+ *  on in London, where its day turns at midnight; of a date typed in without a time, that date. */
 export function doneTrade(t, kind = 'share') {
   if (kind === 'option') {
     const f = strategyFace(t)
     const day = tradeDay(t.closedAt)
     const pnl = fin(t.pnlDollar) ? t.pnlDollar : null
-    return { id: `o${t.id}`, kind, accountId: t.accountId, sym: t.underlying, name: f.symbol, dir: f.long ? 1 : -1, qty: f.contracts, en: f.entryPrice, ex: f.exitPrice, opened: openedOn(t), closed: day, day: sessionOf(day), pnl, pct: pnl != null && t.netEntry ? pnl / Math.abs(t.netEntry) * 100 : null }
+    return { id: `o${t.id}`, kind, accountId: t.accountId, sym: t.underlying, name: f.symbol, dir: f.long ? 1 : -1, qty: f.contracts, en: f.entryPrice, ex: f.exitPrice, opened: openedOn(t), closed: day, day: day && weekdayOf(day), pnl, pct: pnl != null && t.netEntry ? pnl / Math.abs(t.netEntry) * 100 : null }
   }
   const closed = tradeDay(t.exitDate), coin = isPairShaped(t.symbol)
-  return { id: t.id, kind, accountId: t.accountId, sym: t.symbol, name: t.symbol, dir: t.side === 'Short' ? -1 : 1, qty: t.shares, en: t.entryPrice, ex: t.exitPrice, entry: t.entryDate, opened: tradeDay(t.entryDate), closed, day: closed && (coin ? weekdayOf(closed) : sessionOf(closed)), coinDay: coin && closed ? coinDay(t) : null, pnl: netOf(t), pct: t.entryPrice ? (t.side === 'Short' ? -1 : 1) * (t.exitPrice - t.entryPrice) / t.entryPrice * 100 : null }
+  return { id: t.id, kind, accountId: t.accountId, sym: t.symbol, name: t.symbol, dir: t.side === 'Short' ? -1 : 1, qty: t.shares, en: t.entryPrice, ex: t.exitPrice, entry: t.entryDate, opened: tradeDay(t.entryDate), closed, day: closed && weekdayOf(closed), coinDay: coin && closed ? t.exitDate.slice(0, 10) : null, pnl: netOf(t), pct: t.entryPrice ? (t.side === 'Short' ? -1 : 1) * (t.exitPrice - t.entryPrice) / t.entryPrice * 100 : null }
 }
 
 /** A coin sold before its present day began, at midnight in London: from then on it is a past trade. Its row's `prev_close` is a close from
  *  after the sale (one sold on Friday with a gain was a loss "today" on Sunday), and what it ever made is not what today did. */
 const coinIsPast = (t) => t.coinDay != null && t.coinDay < new Date(serverNow()).toISOString().slice(0, 10)
 
-/** What a trade closed today did to the day: from where the stock's own day started, or from the entry when it was opened today too. */
-export function closedTodayMove(t, prices, today) {
+/** What a trade closed today did to the day: from where the stock's own day started, or from the entry when it was opened today too.
+ *  `linked`: the account's past days are its broker's own values. */
+export function closedTodayMove(t, prices, today, linked = false) {
   if (t.pnl == null || coinIsPast(t)) return 0
   const inOneDay = t.coinDay ? t.opened >= t.closed || openedTodayFill({ entryDate: t.entry }, t.coinDay, true) : openedTodayFill({ entryDate: t.entry }, today)
-  if (t.kind === 'option' || inOneDay) return t.pnl
+  if (inOneDay) return t.pnl
+  // ⛔ (2027-01-01) What an option made on the days before is in those days already, and nobody knows its close before once it is sold: a
+  // linked account said +$5,000 "today" for a call that had made $100 that day. The rest comes with the broker's value at the next session.
+  if (t.kind === 'option') return linked && !(t.opened >= today) ? 0 : t.pnl
   // ⛔ (2027-01-01) Where nobody knows the close before, nothing, as for shares still held. With the trade's whole result here, BRK-B held
   // since January and sold on a Friday said +$450 "today" all weekend.
   const from = knownCloseBefore(prices?.[t.sym], today)
@@ -139,12 +138,13 @@ export function brokerDays(perf, today) {
 function accountBook(account, ctx) {
   const mine = (list) => list.filter((x) => x.accountId === account.id)
   const positions = mine(ctx.positions), options = mine(ctx.options).filter((s) => s.status === 'open')
-  const done = [...mine(ctx.trades).filter((t) => !t.analyticsExcluded).map((t) => doneTrade(t)), ...mine(ctx.options).filter((s) => s.closedAt).map((s) => doneTrade(s, 'option'))].filter((t) => t.closed)
   const broker = isBrokerAccount(account)
+  const done = [...mine(ctx.trades).filter((t) => !t.analyticsExcluded).map((t) => doneTrade(t)), ...mine(ctx.options).filter((s) => s.closedAt).map((s) => doneTrade(s, 'option'))].filter((t) => t.closed)
+    .map((t) => (broker ? { ...t, day: sessionOf(t.closed) } : t))      // its days are sessions (brokerDays), and so are its sales'
   const prefer = broker && preferBrokerMarks(account, ctx.sessionClosed, ctx.lastClosedSessionET)
   const rows = [...positions.map((p) => shareRow(p, { ...ctx, prefer })), ...options.map((s) => optionRow(s, ctx))]
   const closedToday = done.filter((t) => t.closed >= ctx.today)      // put in by hand with the weekend's date: the session before it
-  const realized = sum(closedToday, (t) => closedTodayMove(t, ctx.prices, ctx.today))
+  const realized = sum(closedToday, (t) => closedTodayMove(t, ctx.prices, ctx.today, broker))
   const now = sessionOf(ctx.today)
   if (broker) {
     const live = brokerLiveSummary(account, positions, options, ctx.prices, ctx.today, ctx.marks, prefer)

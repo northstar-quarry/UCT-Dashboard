@@ -81,6 +81,46 @@ it('a page that slept reads the bars once more; when that fails the line stays, 
   expect(reads()).toHaveLength(6)
 })
 
+it('a tab in the background reads nothing; back in front it is a page that slept, for the options’ prices stood still there', async () => {
+  const { rerender } = curve()
+  await waitFor(() => expect(reads()).toHaveLength(2))
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  const later = async (iso) => { vi.setSystemTime(new Date(iso)); rerender(); await act(async () => {}) }
+  for (const m of ['05', '10', '15', '20']) await later(`2026-12-28T17:${m}:30Z`)
+  expect(reads()).toHaveLength(2)
+  hidden.mockReturnValue(false)
+  await later('2026-12-28T17:21:00Z')
+  expect(reads()).toHaveLength(4)
+})
+
+it('asleep into the next session, it reads that one once', async () => {
+  vi.setSystemTime(new Date('2026-12-24T17:45:00Z'))
+  const { result, rerender } = curve()
+  await waitFor(() => expect(result.current.series?.at(-1).value).toBe(15 * 90))
+  vi.setSystemTime(new Date('2026-12-28T15:02:00Z')); rerender()
+  await waitFor(() => expect(result.current.series.at(-1).value).toBe(15 * 103))
+  expect(reads()).toHaveLength(4)
+})
+
+it('a fill that becomes known, or an option sold, and the day is read once more: what was noted of it no longer fits', async () => {
+  const start = { positions: POSITIONS, options: [{ id: 'o1', netEntry: 600 }] }
+  const { rerender } = renderHook((p) => useIntradayEquityCurve({ ...p, prices: PRICES, enabled: true }), { initialProps: start })
+  await waitFor(() => expect(reads()).toHaveLength(2))
+  const filled = { ...start, positions: [{ ...POSITIONS[0], entryPrice: 101, entryDate: '2026-12-28' }, POSITIONS[1]] }
+  rerender(filled)
+  await waitFor(() => expect(reads()).toHaveLength(4))
+  rerender({ ...filled, options: [] })
+  await waitFor(() => expect(reads()).toHaveLength(6))
+})
+
+it('from an account whose bars are on their way to one without shares: nothing is waited for', () => {
+  globalThis.fetch.mockImplementation(() => new Promise(() => {}))
+  const { result, rerender } = renderHook(({ positions }) => useIntradayEquityCurve({ positions, prices: PRICES, enabled: true }), { initialProps: { positions: POSITIONS } })
+  expect(result.current.loading).toBe(true)
+  rerender({ positions: [] })
+  expect(result.current.loading).toBe(false)
+})
+
 it('opened before the session has a bar, it begins the line by itself', async () => {
   let today = []
   globalThis.fetch.mockImplementation(async () => ({ ok: true, json: async () => ({ bars: [BARS[0], ...today] }) }))

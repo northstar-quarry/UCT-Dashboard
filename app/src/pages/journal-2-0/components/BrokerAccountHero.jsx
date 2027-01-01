@@ -24,7 +24,7 @@ import { serverNow } from '../../../lib/serverClock'
 import Waiting from '../board/Waiting'
 import PrivacyToggle from '../../../components/a11y/PrivacyToggle'
 import { accountHeadline, isBrokerAccount } from '../lib/accountHeadline'
-import { dayNotes, lineOfTheDay } from '../lib/intradayEquity'
+import { bookOf, dayNotes, lineOfTheDay } from '../lib/intradayEquity'
 import LoadFailed from './LoadFailed'
 import styles from './BrokerAccountHero.module.css'
 
@@ -40,6 +40,7 @@ const RANGES = [
   { period: 'ALL', label: 'All time', said: 'in all' },
 ]
 const PERIODS = RANGES.map((r) => ({ value: r.period, label: r.label }))
+const sentByBroker = (list) => list.filter((x) => x?.source === 'broker')
 const signClass = (n) => (n > 0 ? styles.pos : n < 0 ? styles.neg : '')
 const named = (list) => (list.length > 3 ? `${list.slice(0, 2).join(', ')} and ${list.length - 2} more` : list.join(', ').replace(/, ([^,]*)$/, ' and $1'))
 
@@ -71,7 +72,7 @@ function pointLabel(p) {
 
 export default function BrokerAccountHero({
   account, aggregates, liveSummary = null, isLive = false,
-  positions = [], prices = {}, optionMarketValue = 0,
+  positions = [], options = [], prices = {}, optionMarketValue = 0,      // `options`: the open ones
   // True when the book was composed from the BROKER's own marks (closed session: useBrokerMarkPreference).
   preferBrokerMarks = false,
   full = false,
@@ -93,8 +94,10 @@ export default function BrokerAccountHero({
   const { data, isLoading: perfLoading, error: perfError, refresh: refreshPerf } = useJ2BrokerPerformance(
     isBroker ? account.id : null, isIntraday ? '1W' : range.period,
   )
+  // The line is made of what the value and "Today" are made of: what the broker sent, not what was typed in beside it.
+  const shares = sentByBroker(positions), contracts = sentByBroker(options)
   const { series: intradaySeries, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
-    positions, prices, enabled: isIntraday && isBroker,
+    positions: shares, options: contracts, prices, enabled: isIntraday && isBroker,
   })
 
   const isLoading = isIntraday ? intraLoading : perfLoading
@@ -112,19 +115,21 @@ export default function BrokerAccountHero({
   const made = headline ? liveSummary?.today ?? null : null                            // of the value above, which may not have the whole evening yet
   const clock = Math.floor(serverNow() / 60_000) * 60            // the minute, in epoch seconds
   const trading = sessionAt(clock * 1000) !== 'closed'
+  const ofOptions = liveSummary?.optionsToday ?? 0
+  const priced = shares.some((p) => prices?.[p.symbol])          // before the first price "Today" is $0.00, and that is no note of the day
   const [notes] = useState(dayNotes)
-  const notedOf = `${account?.id}|${todayIso}`
+  const notedOf = `${account?.id}|${todayIso}|${bookOf(shares, contracts)}`
   useEffect(() => {
-    if (isIntraday && trading && made != null) notes.put(notedOf, clock, made)
-  }, [notes, isIntraday, trading, made, notedOf, clock])
+    if (isIntraday && trading && made != null && priced) notes.put(notedOf, clock, made, ofOptions)
+  }, [notes, isIntraday, trading, made, priced, ofOptions, notedOf, clock])
   const series = useMemo(() => {
     if (!isIntraday) return data?.equitySeries || []
     const close = closeTime(todayIso)
     return lineOfTheDay(intradaySeries, {
-      value: headTarget, made, atClose, close: close ? close.getTime() / 1000 : Infinity, now: trading ? clock : null,
+      value: headTarget, made, options: ofOptions, atClose, close: close ? close.getTime() / 1000 : Infinity, now: trading ? clock : null,
       seen: notes.seen(notedOf),
     })
-  }, [isIntraday, data, intradaySeries, headTarget, made, atClose, todayIso, trading, clock, notes, notedOf])
+  }, [isIntraday, data, intradaySeries, headTarget, made, ofOptions, atClose, todayIso, trading, clock, notes, notedOf])
 
   const model = useMemo(() => {
     if (series.length < 2) return null
@@ -256,7 +261,7 @@ export default function BrokerAccountHero({
         // ⛔ A price that could not be read is said: drawn without it, the curve of today would be made up.
         isIntraday && failedSymbols.length > 0 ? <LoadFailed compact what={`today's prices of ${named(failedSymbols)}`} error onRetry={retryToday} />
           : !isIntraday && perfError ? <LoadFailed compact what="your account value in this period" error={perfError} onRetry={refreshPerf} />
-            : <p className={styles.none}>{isIntraday ? noLineToday(positions) : 'No account values in this period yet.'}</p>
+            : <p className={styles.none}>{isIntraday ? noLineToday(shares) : 'No account values in this period yet.'}</p>
       )}
       {!model && isLoading && <div className={styles.toCome}><Waiting kind="chart" /></div>}
 

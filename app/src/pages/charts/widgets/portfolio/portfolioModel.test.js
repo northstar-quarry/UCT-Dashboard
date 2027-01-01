@@ -151,16 +151,18 @@ describe('a coin that was sold', () => {
     expect(at('2026-12-19T17:00:00Z', 1010)).toEqual([0, 100, 1])
     expect(at('2026-12-20T17:00:00Z', 1200)).toEqual([0, 100, 1])
   })
-  it('sold in the evening after that midnight it counts from it, whether the moment is known or only the day', () => {
+  it('sold in the evening after that midnight it counts from it', () => {
     expect(at('2026-12-19T02:00:00Z', 1010, { exitDate: '2026-12-19T01:00:00+00:00' })).toEqual([-10, -10, 1])
-    expect(at('2026-12-19T02:00:00Z', 1010, { createdAt: '2026-12-19T01:00:00+00:00' })).toEqual([-10, -10, 1])
-    expect(at('2026-12-19T17:00:00Z', 1010, { exitDate: '2026-12-18', createdAt: '2026-12-19T15:00:00+00:00' })).toEqual([0, 100, 1])   // typed in a day later
+  })
+  it('sold during the day and typed in that evening, or a day later, it belongs to the day that was typed', () => {
+    expect(at('2026-12-19T02:00:00Z', 1010, { createdAt: '2026-12-19T01:00:00+00:00' })).toEqual([0, 100, 1])
+    expect(at('2026-12-19T17:00:00Z', 1010, { exitDate: '2026-12-18', createdAt: '2026-12-19T15:00:00+00:00' })).toEqual([0, 100, 1])
   })
   it('bought and sold within one of its days it counts whole', () => {
     expect(at('2026-12-19T17:00:00Z', 960, { entryDate: '2026-12-19T01:30:00+00:00', exitDate: '2026-12-19T16:00:00+00:00' })).toEqual([100, 100, 1])
   })
-  it('sold on January 2 it belongs to the new year, and on a Monday holiday to that week', () => {
-    const later = (exitDate, day) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(`${day}T17:00:00Z`)); return book({ trades: [coin({ exitDate })], today: day }) }
+  it.each(['BTCUSD', 'AAA'])('%s dated January 2 belongs to the new year, and dated on a Monday holiday to that week', (symbol) => {
+    const later = (exitDate, day) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(`${day}T17:00:00Z`)); return book({ trades: [coin({ symbol, exitDate })], today: day }) }
     const january = later('2027-01-02', '2027-01-15')
     expect(only(january)).toEqual([['2027-01-01', 100]])
     expect(['year', 'month'].map((k) => periodOf(january, k, '2027-01-15').v)).toEqual([100, 100])
@@ -183,6 +185,13 @@ describe('an option', () => {
   const call = (o) => ({ id: 's1', accountId: 'b', underlying: 'CCC', strategyType: 'long_call', status: 'open', source: 'broker', entryDate: '2026-12-28', netEntry: 300, fees: 0,
     legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 50, expiration: '2027-02-19', qty: 1, entryPrice: 3 }], ...o })
   const opened = (o) => { const b = book({ accounts: [broker], options: [call(o), call({ id: 's2', status: 'closed', closedAt: '2026-12-29T18:00:00Z', pnlDollar: 40, ...o })] }); return [b.rows[0].opened, b.done[0].opened] }
+  it('held over a night and sold, it adds nothing to a linked account’s day: the days before have what it made', () => {
+    const day = (account, o) => { const b = book({ accounts: [account], options: [call({ accountId: account.id, status: 'closed', closedAt: '2026-12-31T15:00:00Z', pnlDollar: 5000, ...o })], today: '2026-12-31' }); return [b.today, b.closedToday.length] }
+    expect(day(broker, { entryDate: '2026-12-21' })).toEqual([0, 1])
+    expect(day(broker, { entryDate: '2026-12-31', entryEstimated: true })).toEqual([0, 1])       // nobody knows since when
+    expect(day(broker, { entryDate: '2026-12-31' })).toEqual([5000, 1])
+    expect(day(typed, { entryDate: '2026-12-21' })).toEqual([5000, 1])                            // typed in: its days before have nothing of it
+  })
   it('was opened on its day; of one only seen in the broker’s list nobody knows since when it was held', () => {
     expect(opened({ entryEstimated: false })).toEqual(['2026-12-28', '2026-12-28'])
     expect(opened({ entryEstimated: true })).toEqual([null, null])
