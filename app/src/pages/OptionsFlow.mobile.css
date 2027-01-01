@@ -222,11 +222,14 @@
      width and whatever the prices are. Each index gives up 8 px of side
      padding (14 -> 6) so that two of them still share a line at 390 px
      (134 + 139 = 273 px in the 288 px left of the button); on a narrower
-     screen they wrap, and still stay clear. (iOS app punch list.) */
+     screen they wrap, and still stay clear. (iOS app punch list.)
+     The indexes are named as "every child but the button", not as `> div`:
+     no element name may stand to the right of a `:has()`
+     (styles/hasNoTypeOnRight.test.js). */
   .of-mroot div:has(> .of-refresh) {
     padding-right: 66px !important;
   }
-  .of-mroot div:has(> .of-refresh) > div {
+  .of-mroot div:has(> .of-refresh) > :not(.of-refresh) {
     padding-left: 6px !important;
     padding-right: 6px !important;
   }
